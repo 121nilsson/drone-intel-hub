@@ -354,6 +354,9 @@ describe("adapter timestamp provenance", () => {
 describe("registered build identity and client safety", () => {
   it("never claims verification and reports unavailable cleanly", () => {
     expect(registeredBuildIdentity({})).toEqual(UNAVAILABLE_BUILD_IDENTITY);
+    expect(
+      registeredBuildIdentity({ D5_BUILD_GIT_SHA: "unknown", D5_BUILD_ID: "unknown" }),
+    ).toEqual(UNAVAILABLE_BUILD_IDENTITY);
     expect(registeredBuildIdentity({ D5_BUILD_GIT_SHA: "abcdef1234" })).toEqual({
       gitSha: "abcdef1234",
       source: "build_env",

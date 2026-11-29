@@ -14,6 +14,8 @@ const BUILD_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 function clean(value: string | undefined, pattern: RegExp): string | undefined {
   if (typeof value !== "string") return undefined;
   const v = value.trim();
+  // The Dockerfile default is the literal "unknown": it means no identity was supplied.
+  if (v.toLowerCase() === "unknown") return undefined;
   return pattern.test(v) ? v : undefined;
 }
 
