@@ -142,6 +142,11 @@ export interface BManifest {
  * A version-bound profile. An empty profile is fail-closed: no publishedAt and no contentHash can
  * be accepted without a positive, versioned proof. The CLI only exposes the fail-closed profile;
  * tests construct named profiles directly so that every accept path stays a deliberate choice.
+ *
+ * LIMITATION (review finding I5): a non-empty profile is a test seam, not a production mechanism.
+ * It checks that a proof string exists; it does not verify the versioned adapter/period/implementation
+ * chain the contract requires. No positive production profile is exposed by any CLI, and none may
+ * be activated until the register is reproducible and tied to the exact transformation version.
  */
 export interface D5Profile {
   readonly version: string;

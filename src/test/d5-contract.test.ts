@@ -11,6 +11,7 @@ import {
   buildAFiles,
   byCodeUnits,
   canonicalJson,
+  checkTableIdentity,
   hashCanon,
   hashIdList,
   hashText,
@@ -26,6 +27,8 @@ import {
   FAIL_CLOSED_PROFILE,
   transformationVersion,
   validateBManifest,
+  validateDisposition,
+  validateQuarantineRecord,
   type D5Profile,
   type Disposition,
 } from "../../scripts/lib/d5-types";
@@ -654,6 +657,151 @@ describe("D5 determinism, manifests and verification", () => {
     expect(b.manifest.candidateCount).toBe(0);
     expect(b.dispositions[0]?.primaryStage).toBe("C1a");
     expect(transformationVersion(FAIL_CLOSED_PROFILE)).toBe("d5-candidate-1.0.0+fail-closed-v1");
+  });
+});
+
+describe("D5 review fixes I1–I4", () => {
+  it("numbers candidate rows by candidate-file position, not disposition position", () => {
+    const a = makeA(
+      [
+        droneRow([
+          claimRow({
+            id: "excluded",
+            source: "Analyst",
+            extractionEngine: "analyst",
+            review: { verdict: "confirmed", at: "2026-01-01T00:00:00Z" },
+          }),
+          claimRow({ id: "first-candidate" }),
+          claimRow({ id: "quarantined", raw: 5 }),
+          claimRow({ id: "second-candidate" }),
+        ]),
+      ],
+      [dispatchRow()],
+    );
+    const b = transformA(a, ACCEPT);
+    expect(b.dispositions.map((d) => d.primaryOutcome)).toEqual([
+      "excluded",
+      "candidate",
+      "quarantined",
+      "candidate",
+    ]);
+    expect(b.dispositions.map((d) => d.candidateOrdinal)).toEqual([null, 1, null, 2]);
+    expect(verifyD5(a, b, ACCEPT)).toEqual([]);
+
+    const broken = transformA(a, ACCEPT);
+    broken.dispositions = broken.dispositions.map((d) =>
+      d.primaryOutcome === "candidate" ? { ...d, candidateOrdinal: 99 } : d,
+    ) as typeof broken.dispositions;
+    expect(verifyD5(a, broken, ACCEPT).some((s) => s.includes("expected 1"))).toBe(true);
+  });
+
+  it("rejects a consistently hashed A whose occurrences are out of locator order", () => {
+    const a = makeA(
+      [droneRow([claimRow({ id: "one" }), claimRow({ id: "two" })])],
+      [dispatchRow()],
+    );
+    const swapped = [a.envelopes[1]!, a.envelopes[0]!];
+    const claimsText = toJsonl(swapped);
+    const manipulated: AFiles = {
+      ...a,
+      envelopes: swapped,
+      claimsText,
+      manifest: { ...a.manifest, claimsSha256: hashText(claimsText) },
+    };
+    const b = transformA(manipulated, ACCEPT);
+    expect(hashText(manipulated.claimsText)).toBe(b.manifest.aClaimsSha256);
+    const issues = verifyD5(manipulated, b, ACCEPT);
+    expect(issues).toContain("A claims line 2 is not in canonical locator order");
+  });
+
+  it("rejects duplicate locators and duplicate dispatch ids even with consistent hashes", () => {
+    const a = makeA(
+      [droneRow([claimRow(), claimRow({ id: "two" })])],
+      [dispatchRow(), dispatchRow({ id: "src-2" })],
+    );
+    const dupClaims = [a.envelopes[0]!, { ...a.envelopes[0]! }];
+    const claimsText = toJsonl(dupClaims);
+    const dupDispatch = [a.dispatches[0]!, { ...a.dispatches[0]! }];
+    const dispatchesText = toJsonl(dupDispatch);
+    const manipulated: AFiles = {
+      ...a,
+      envelopes: dupClaims,
+      dispatches: dupDispatch,
+      claimsText,
+      dispatchesText,
+      manifest: {
+        ...a.manifest,
+        claimsSha256: hashText(claimsText),
+        dispatchesSha256: hashText(dispatchesText),
+        claimBearingSpecAttributeCount: 1,
+      },
+    };
+    const issues = verifyD5(manipulated, transformA(manipulated, ACCEPT), ACCEPT);
+    expect(issues).toContain("A contains a duplicate claim locator");
+    expect(issues).toContain("A contains a duplicate dispatch id");
+  });
+
+  it("rejects noncanonical bytes and bad line endings even with consistent hashes", () => {
+    const a = makeA([droneRow([claimRow()])], [dispatchRow()]);
+    const first = JSON.parse(a.claimsText.split("\n")[0]!) as Obj;
+    const pretty = `{ "claim": ${JSON.stringify(first["claim"])}, "claimIndex": 0 }`;
+    const claimsText = `${pretty}\n`;
+    const manipulated: AFiles = {
+      ...a,
+      claimsText,
+      manifest: { ...a.manifest, claimsSha256: hashText(claimsText) },
+    };
+    const b = transformA(manipulated, ACCEPT);
+    const issues = verifyD5(manipulated, b, ACCEPT);
+    expect(issues.some((s) => s.includes("is not canonical JSON"))).toBe(true);
+
+    const crText = `${a.claimsText.replace(/\n/g, "\r\n")}`;
+    const crA: AFiles = {
+      ...a,
+      claimsText: crText,
+      manifest: { ...a.manifest, claimsSha256: hashText(crText) },
+    };
+    const crIssues = verifyD5(crA, transformA(crA, ACCEPT), ACCEPT);
+    expect(crIssues.some((s) => s.includes("contains CR bytes"))).toBe(true);
+  });
+
+  it("omits invalid claim ids from B while preserving them in A", () => {
+    for (const invalid of ["", "   ", null, 7]) {
+      const { a, b, disposition } = one(claimRow({ id: invalid }));
+      expect(a.envelopes[0]!.claim["id"]).toBe(invalid);
+      expect(disposition).not.toHaveProperty("claimId");
+      expect(disposition.primaryReason).toBe("invalid_claim_id_frame");
+      expect(disposition.diagnostics).toContainEqual({
+        stage: "B1",
+        code: "invalid_claim_id_frame",
+        field: "id",
+        observedType: typeof invalid === "object" ? "null" : typeof invalid,
+      });
+      expect(() => validateDisposition(b.dispositions[0], "disposition")).not.toThrow();
+      expect(b.quarantine[0]).not.toHaveProperty("claimId");
+      expect(() => validateQuarantineRecord(b.quarantine[0], "quarantine")).not.toThrow();
+      expect(verifyD5(a, b, ACCEPT)).toEqual([]);
+    }
+  });
+
+  it("verifies table ids against JSONB ids and refuses duplicates", () => {
+    const row = dispatchRow();
+    expect(checkTableIdentity([{ id: "src-1", data: row }], "dispatches")).toEqual([row]);
+    expect(() => checkTableIdentity([{ id: "other", data: row }], "dispatches")).toThrow(
+      /JSONB id disagrees/,
+    );
+    expect(() =>
+      checkTableIdentity(
+        [
+          { id: "src-1", data: row },
+          { id: "src-1", data: row },
+        ],
+        "dispatches",
+      ),
+    ).toThrow(/duplicate table id/);
+    expect(() => checkTableIdentity([{ id: "src-1", data: "{}" }], "dispatches")).toThrow(
+      /expected an object/,
+    );
   });
 });
 

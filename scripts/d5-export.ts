@@ -12,7 +12,7 @@
 // eslint-disable-next-line @repo/no-raw-db-import
 import postgres from "postgres";
 import { readFlags } from "../src/entities/normalization/semantic-eval/cli-args";
-import { buildAFiles, refuseIfNotEmpty, writeAFiles } from "./lib/d5-shared";
+import { buildAFiles, checkTableIdentity, refuseIfNotEmpty, writeAFiles } from "./lib/d5-shared";
 import { checkE2OutputPath } from "./lib/e2-output-guard";
 
 function refuse(message: string): never {
@@ -38,11 +38,11 @@ async function main(): Promise<void> {
   try {
     const files = await sql.begin(async (conn) => {
       await conn.unsafe(`set transaction isolation level repeatable read read only`);
-      const droneRows = await conn.unsafe<{ data: unknown }[]>(
-        `select data from drones order by id`,
+      const droneRows = await conn.unsafe<{ id: string; data: unknown }[]>(
+        `select id, data from drones order by id`,
       );
-      const dispatchRows = await conn.unsafe<{ data: unknown }[]>(
-        `select data from dispatches order by id`,
+      const dispatchRows = await conn.unsafe<{ id: string; data: unknown }[]>(
+        `select id, data from dispatches order by id`,
       );
       const counted = await conn.unsafe<{ count: string }[]>(
         `select count(*)::text as count from dispatches`,
@@ -52,8 +52,8 @@ async function main(): Promise<void> {
         throw new Error("the same-transaction dispatch count is unavailable");
       }
       return buildAFiles({
-        drones: droneRows.map((r) => r.data),
-        dispatches: dispatchRows.map((r) => r.data),
+        drones: checkTableIdentity(droneRows, "drones"),
+        dispatches: checkTableIdentity(dispatchRows, "dispatches"),
         dispatchVerificationCount: verificationCount,
       });
     });

@@ -570,7 +570,9 @@ export function transformA(a: AFiles, profile: D5Profile): BFiles {
       schemaVersion: D5_CANDIDATE_SCHEMA_VERSION as typeof D5_CANDIDATE_SCHEMA_VERSION,
       transformationVersion: version,
       locator,
-      ...(isString(envelope.claim["id"]) ? { claimId: envelope.claim["id"] as string } : {}),
+      ...(isNonEmptyString(envelope.claim["id"])
+        ? { claimId: envelope.claim["id"] as string }
+        : {}),
       aClaimSha256: hashCanon(envelope.claim),
       diagnostics: evaluation.diagnostics,
     };

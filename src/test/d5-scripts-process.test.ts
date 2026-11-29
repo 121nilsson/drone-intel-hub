@@ -131,6 +131,19 @@ describe("d5-transform.ts and d5-verify.ts as processes", () => {
     expect(v.stderr).toContain("verification failed");
   });
 
+  it("exposes only the fail-closed profile on the CLI", () => {
+    const cwd = freshDir("profile");
+    const a = join(cwd, "a");
+    writeSyntheticA(a);
+    const t = run(
+      "d5-transform.ts",
+      ["--in", a, "--out", join(cwd, "b"), "--e2-root", cwd, "--profile", "test-accept-v1"],
+      cwd,
+    );
+    expect(t.status).toBe(2);
+    expect(t.stderr).toContain("unknown transformation profile");
+  });
+
   it("never contacts the database during transform or verify", () => {
     const cwd = freshDir("no-db");
     const a = join(cwd, "a");

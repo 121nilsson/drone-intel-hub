@@ -92,6 +92,31 @@ export function hasOwn(o: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(o, key);
 }
 
+export interface IdentifiedRow {
+  id: string;
+  data: unknown;
+}
+
+/**
+ * The table `id` is the database identity. A JSONB document whose own id disagrees must abort A:
+ * choosing the embedded id would make locators and the dispatch join point at different rows.
+ */
+export function checkTableIdentity(rows: readonly IdentifiedRow[], label: string): unknown[] {
+  const seen = new Set<string>();
+  return rows.map((row, i) => {
+    if (typeof row.id !== "string" || row.id.trim().length === 0) {
+      fail(`${label}[${i}].id`, "expected a non-empty table id");
+    }
+    if (seen.has(row.id)) fail(`${label}[${i}].id`, "duplicate table id");
+    seen.add(row.id);
+    if (!isRecord(row.data)) fail(`${label}[${i}].data`, "expected an object");
+    if (row.data["id"] !== row.id) {
+      fail(`${label}[${i}].data.id`, "JSONB id disagrees with the table id");
+    }
+    return row.data;
+  });
+}
+
 export function sortDiagnostics(diagnostics: readonly Diagnostic[]): Diagnostic[] {
   return [...diagnostics].sort(
     (a, b) =>
@@ -111,7 +136,10 @@ function maxString(values: readonly string[]): string | undefined {
   return [...values].sort(byCodeUnits).at(-1);
 }
 
-function locatorCompare(a: ClaimOccurrenceEnvelope, b: ClaimOccurrenceEnvelope): number {
+export function compareEnvelopeLocator(
+  a: ClaimOccurrenceEnvelope,
+  b: ClaimOccurrenceEnvelope,
+): number {
   return (
     byCodeUnits(a.droneId, b.droneId) ||
     a.specIndex - b.specIndex ||
@@ -209,7 +237,7 @@ export function buildAFiles(input: {
     );
   }
 
-  envelopes.sort(locatorCompare);
+  envelopes.sort(compareEnvelopeLocator);
   dispatches.sort((a, b) => byCodeUnits(a["id"] as string, b["id"] as string));
 
   const claimsText = toJsonl(envelopes);
