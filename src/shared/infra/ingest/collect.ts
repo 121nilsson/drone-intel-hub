@@ -8,12 +8,14 @@ import {
   DISPATCH_PROVENANCE_SCHEMA_VERSION,
   type BuildIdentityProvenance,
   type DispatchProvenance,
+  type ExecutionProvenance,
   type RawDispatch,
+  type RuntimeEnvironment,
 } from "@/entities/dispatch/types";
 import type { FetchedPost } from "@/shared/infra/sources/source-fetch.functions";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { CollectReport } from "@/shared/infra/ingest/ingest-reports";
-import { registeredBuildIdentity } from "@/shared/infra/build-identity";
+import { UNAVAILABLE_BUILD_IDENTITY } from "@/shared/infra/build-identity";
 
 export type Fetcher = (
   s: MonitoredSource,
@@ -36,20 +38,34 @@ export const PLATFORM_ADAPTER: Record<MonitoredSource["platform"], string> = {
  */
 export function dispatchProvenanceFor(
   post: FetchedPost,
-  build: BuildIdentityProvenance,
+  hashExecution: ExecutionProvenance,
   fingerprint: string | undefined,
   collectedAt: string,
   fallbackAdapterId: string,
 ): DispatchProvenance {
   const sourceTimestamp = post.provenance?.sourceTimestamp;
+  const adapterExecution: ExecutionProvenance = post.provenance?.adapterExecution ?? {
+    environment: "unknown",
+  };
+  const hasTimestampValue =
+    sourceTimestamp !== undefined &&
+    typeof sourceTimestamp.originalValue === "string" &&
+    sourceTimestamp.originalValue.length > 0;
   return {
     schemaVersion: DISPATCH_PROVENANCE_SCHEMA_VERSION,
     adapterId: post.provenance?.adapterId ?? fallbackAdapterId,
+    // "captured" is a declared-chain claim, never "verified". A timestamp object without a value
+    // or an unknown runtime cannot produce it.
     status:
-      sourceTimestamp !== undefined && build.source !== "unavailable" ? "captured" : "partial",
+      hasTimestampValue &&
+      adapterExecution.environment !== "unknown" &&
+      hashExecution.environment !== "unknown"
+        ? "captured"
+        : "partial",
     ...(sourceTimestamp !== undefined ? { sourceTimestamp } : {}),
     collectionTimestamp: post.provenance?.collectionTimestamp ?? collectedAt,
-    build,
+    adapterExecution,
+    hashExecution,
     ...(fingerprint !== undefined
       ? {
           hash: {
@@ -73,10 +89,18 @@ export function dispatchProvenanceFor(
  * what stops one fact from being extracted three times over and recorded as three claim sources in
  * consensus().
  */
+export interface CollectOptions {
+  /** Environment that computed the fingerprint and stored the dispatch. Browser calls are "client". */
+  collectorEnvironment?: RuntimeEnvironment;
+  /** Declared build identity of that collector; absent/unavailable in the browser. */
+  collectorBuild?: BuildIdentityProvenance;
+}
+
 export async function collectSource(
   s: MonitoredSource,
   fetcher: Fetcher,
   dispatches: DispatchRepository,
+  options: CollectOptions = {},
 ): Promise<CollectReport> {
   const started = Date.now();
   const res = await fetcher(s);
@@ -90,7 +114,10 @@ export async function collectSource(
       error: res.error,
     };
   const now = new Date().toISOString();
-  const build = registeredBuildIdentity();
+  const hashExecution: ExecutionProvenance = {
+    environment: options.collectorEnvironment ?? "client",
+    build: options.collectorBuild ?? UNAVAILABLE_BUILD_IDENTITY,
+  };
   let stored = 0;
   let duplicates = 0;
   // A feed re-serves posts older than the cache window; without this they look new, are inserted,
@@ -125,7 +152,7 @@ export async function collectSource(
           duplicateOf,
           provenance: dispatchProvenanceFor(
             p,
-            build,
+            hashExecution,
             fingerprint,
             now,
             PLATFORM_ADAPTER[s.platform],
@@ -144,7 +171,7 @@ export async function collectSource(
           contentHash: fingerprint,
           provenance: dispatchProvenanceFor(
             p,
-            build,
+            hashExecution,
             fingerprint,
             now,
             PLATFORM_ADAPTER[s.platform],

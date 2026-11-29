@@ -688,6 +688,9 @@ export interface Candidate {
   dispatchId?: string;
   /** When that post was published: an activity figure's month without a year is placed by it. */
   publishedAt?: string;
+  /** Copied from the dispatch at analysis time; never recomputed when the candidate is resolved. */
+  contentHash?: string;
+  hashProvenance?: DispatchHashLineage;
   createdAt: string;
   tier: 1 | 2;
   extraction: Extraction;

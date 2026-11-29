@@ -50,8 +50,14 @@ const provenanceOf = (c: Candidate) => ({
   ...(c.dispatchId ? { sourceId: c.dispatchId } : {}),
   ...(c.publishedAt ? { publishedAt: c.publishedAt } : {}),
   ...readBy(c.extraction),
-  // No contentHash here: a queued candidate does not carry its dispatch's fingerprint.
-  lineage: lineageOf(c.extraction),
+  // A queued candidate carries the dispatch hash and its declared implementation; promote and
+  // merge copy them instead of recomputing a fingerprint at resolution time.
+  lineage: lineageOf(c.extraction, {
+    ...(c.contentHash !== undefined ? { contentHash: c.contentHash } : {}),
+    ...(c.contentHash !== undefined && c.hashProvenance !== undefined
+      ? { hashProvenance: c.hashProvenance }
+      : {}),
+  }),
 });
 
 export function promote(

@@ -193,6 +193,10 @@ export async function runTwoTier(
     source,
     ...(context.dispatchId ? { dispatchId: context.dispatchId } : {}),
     ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
+    ...(context.contentHash ? { contentHash: context.contentHash } : {}),
+    ...(context.contentHash !== undefined && context.hashProvenance !== undefined
+      ? { hashProvenance: context.hashProvenance }
+      : {}),
     createdAt: new Date().toISOString(),
     tier,
     extraction,

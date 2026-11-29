@@ -1,6 +1,6 @@
 import { mapWithConcurrency } from "./pool";
 import type { MonitoredSource, SourcePlatform } from "@/entities/source/types";
-import type { FetchedProvenance } from "@/entities/dispatch/types";
+import type { ExecutionProvenance, FetchedProvenance } from "@/entities/dispatch/types";
 
 type SourcePick = { platform: SourcePlatform; handle: string };
 import { getFilterForPlatform } from "./content-filters";
@@ -253,6 +253,8 @@ export interface FetchOptions {
   xBridgeBase?: string;
   /** Fall back to Jina Reader instead of an RSS bridge when no bridge URL is available. */
   xJinaReader?: boolean;
+  /** Declared environment/build of the adapter that interprets the source time field. */
+  execution?: ExecutionProvenance;
 }
 
 /**
@@ -360,7 +362,7 @@ function parseJinaTwitter(body: string): FetchedPost[] {
   return out;
 }
 
-export async function fetchOne(source: SourcePick, opts: FetchOptions = {}): Promise<FetchResult> {
+async function fetchOneInner(source: SourcePick, opts: FetchOptions): Promise<FetchResult> {
   const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
   try {
     if (source.platform === "X") {
@@ -411,6 +413,20 @@ export async function fetchOne(source: SourcePick, opts: FetchOptions = {}): Pro
   }
 }
 
+/** Public entry: attaches the caller-declared adapter execution to every returned post. */
+export async function fetchOne(source: SourcePick, opts: FetchOptions = {}): Promise<FetchResult> {
+  const result = await fetchOneInner(source, opts);
+  if (!result.ok || opts.execution === undefined) return result;
+  return {
+    ok: true,
+    posts: result.posts.map((p) =>
+      p.provenance === undefined
+        ? p
+        : { ...p, provenance: { ...p.provenance, adapterExecution: opts.execution! } },
+    ),
+  };
+}
+
 async function fetchBluesky(source: SourcePick, timeoutMs: number): Promise<FetchResult> {
   const { handle } = source;
   // @ts-expect-error - noUncheckedIndexedAccess makes destructured handle possibly undefined,
@@ -439,19 +455,26 @@ async function fetchBluesky(source: SourcePick, timeoutMs: number): Promise<Fetc
         const record = (p as { record?: unknown }).record as
           { text?: string; createdAt?: string } | undefined;
         if (!rkey || !record?.text) return null;
+        const createdAt = record.createdAt;
+        const hasCreatedAt = typeof createdAt === "string" && createdAt.length > 0;
         return {
           id: `bsky:${rkey}`,
           text: record.text,
           url: `https://bsky.app/profile/${cleaned}/post/${rkey}`,
-          date: record.createdAt,
+          ...(hasCreatedAt ? { date: createdAt } : {}),
           provenance: {
             adapterId: "bluesky",
-            sourceTimestamp: {
-              field: "record.createdAt",
-              semantics: "author_declared_created",
-              originalValue: record.createdAt,
-              evidence: "declared",
-            },
+            // A known field name is not a value. Without createdAt there is no source timestamp.
+            ...(hasCreatedAt
+              ? {
+                  sourceTimestamp: {
+                    field: "record.createdAt",
+                    semantics: "author_declared_created" as const,
+                    originalValue: createdAt as string,
+                    evidence: "declared" as const,
+                  },
+                }
+              : {}),
           },
         };
       })

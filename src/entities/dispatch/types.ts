@@ -114,19 +114,37 @@ export interface HashProvenance {
   evidence: ProvenanceEvidence;
 }
 
+/**
+ * Where a piece of work ran. "unknown" is explicit: adapter and collector may run in different
+ * processes, and one identity must never be assumed from the other.
+ */
+export type RuntimeEnvironment = "server" | "client" | "unknown";
+
+export interface ExecutionProvenance {
+  environment: RuntimeEnvironment;
+  /** Declared build identity, if the environment supplied one. Never independent verification. */
+  build?: BuildIdentityProvenance;
+}
+
 export interface DispatchProvenance {
   schemaVersion: typeof DISPATCH_PROVENANCE_SCHEMA_VERSION;
   adapterId: string;
+  /**
+   * "captured" requires an actual timestamp value AND a known execution environment; it never
+   * means independently verified. "partial" means some declared metadata exists but not enough
+   * to claim a complete declared chain.
+   */
   status: "captured" | "partial";
   sourceTimestamp?: SourceTimestampProvenance;
   collectionTimestamp?: string;
-  build?: BuildIdentityProvenance;
+  adapterExecution: ExecutionProvenance;
+  hashExecution: ExecutionProvenance;
   hash?: HashProvenance;
 }
 
 /** The part of dispatch provenance an adapter can honestly supply before storage. */
 export type FetchedProvenance = Pick<DispatchProvenance, "adapterId"> &
-  Partial<Pick<DispatchProvenance, "sourceTimestamp" | "collectionTimestamp">>;
+  Partial<Pick<DispatchProvenance, "sourceTimestamp" | "collectionTimestamp" | "adapterExecution">>;
 
 /** Lineage metadata copied from the dispatch, never recomputed here. */
 export interface DispatchHashLineage {

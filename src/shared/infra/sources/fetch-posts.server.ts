@@ -23,6 +23,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
 import { repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { serverServices } from "../server-services.server";
+import { serverBuildIdentity } from "../build-identity.server";
 import { DEFAULT_SETTINGS } from "../settings-defaults";
 import { readProviderEnvConfig } from "../provider-env.server";
 import {
@@ -38,6 +39,11 @@ import {
 } from "@/shared/infra/ingest/auto-ingest";
 import { fetchOne, FETCH_CONCURRENCY, sourceHost } from "./fetch-posts";
 import { mapWithConcurrency } from "./pool";
+
+const serverCollectOptions = () => ({
+  collectorEnvironment: "server" as const,
+  collectorBuild: serverBuildIdentity(),
+});
 import {
   afterProbe,
   healthAfterFetch,
@@ -101,7 +107,7 @@ export async function runSourceProbes(deps: ProbeDeps, now = Date.now()): Promis
     let duplicates = 0;
     let error: string | undefined;
     try {
-      const c = await collectSource(s, deps.fetcher, deps.dispatches);
+      const c = await collectSource(s, deps.fetcher, deps.dispatches, serverCollectOptions());
       fetched = c.fetched;
       duplicates = c.duplicates;
       error = c.error;
@@ -268,6 +274,7 @@ export async function fetchAllSources(
       ...(process.env["X_BRIDGE_BASE"] ? { xBridgeBase: process.env["X_BRIDGE_BASE"] } : {}),
       ...(process.env["X_JINA_READER"] === "1" ? { xJinaReader: true } : {}),
       ...(articleText ? { articleText } : {}),
+      execution: { environment: "server", build: serverBuildIdentity() },
     });
 
   // How many posts each fetched source returned, for the drift check below. A source that
@@ -278,7 +285,7 @@ export async function fetchAllSources(
     targets,
     FETCH_CONCURRENCY,
     async (s) => {
-      const c = await collectSource(s, fetcher, dispatches);
+      const c = await collectSource(s, fetcher, dispatches, serverCollectOptions());
       if (!c.error) fetchedById.set(s.id, c.fetched);
       sources.update(s.id, {
         lastFetched: new Date().toISOString(),

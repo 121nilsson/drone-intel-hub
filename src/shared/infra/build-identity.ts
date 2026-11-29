@@ -1,10 +1,10 @@
 /**
  * Registered build identity for forward provenance capture.
  *
- * A value read from the environment is REGISTERED, not verified: verification requires an
- * independent check of the build/deployment record, which is deliberately out of scope in Phase 1.
- * No secret is read here, and the module is server-only by convention (it is imported only by the
- * ingest path, never by a client component).
+ * This module is pure and safe to import from client code: it NEVER reads a Node global. The caller
+ * must pass the environment it is authorised to read. A value read from the environment is
+ * REGISTERED, not verified: independent verification of the build/deployment record is out of
+ * scope in this phase. No secret is read here.
  */
 import type { BuildIdentityProvenance } from "@/entities/dispatch/types";
 
@@ -17,9 +17,9 @@ function clean(value: string | undefined, pattern: RegExp): string | undefined {
   return pattern.test(v) ? v : undefined;
 }
 
-/** Pure so tests can pass a controlled environment; defaults to the server process environment. */
+/** Pure: pass `process.env` only from a server module, or `{}` from a client/browser path. */
 export function registeredBuildIdentity(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined>,
 ): BuildIdentityProvenance {
   const buildSha = clean(env["D5_BUILD_GIT_SHA"], SHA);
   const buildLabel = clean(env["D5_BUILD_ID"], BUILD_ID);
@@ -43,3 +43,8 @@ export function registeredBuildIdentity(
   }
   return { source: "unavailable", evidence: "unverified" };
 }
+
+export const UNAVAILABLE_BUILD_IDENTITY: BuildIdentityProvenance = {
+  source: "unavailable",
+  evidence: "unverified",
+};
