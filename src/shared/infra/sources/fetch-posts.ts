@@ -403,9 +403,18 @@ async function fetchOneInner(source: SourcePick, opts: FetchOptions): Promise<Fe
     const r = await getText(source.handle, timeoutMs);
     if (!r.ok) return { ok: false, error: r.error };
     const isFeed = source.platform === "RSS" || /<rss|<feed/i.test(r.body.slice(0, 500));
+    const posts = isFeed
+      ? await rssPosts(r.body, opts)
+      : await webPosts(r.body, source.handle, opts);
+    // A Web index/article has no source timestamp, but the parser that produced it is still known.
+    // A Web URL that is actually a feed goes through parseRss and keeps that adapter id instead.
     return {
       ok: true,
-      posts: isFeed ? await rssPosts(r.body, opts) : await webPosts(r.body, source.handle, opts),
+      posts: isFeed
+        ? posts
+        : posts.map((p) =>
+            p.provenance === undefined ? { ...p, provenance: { adapterId: "web" } } : p,
+          ),
     };
   } catch (e) {
     // parseWeb/parseRss can throw on malformed markup; a parser failure must fail this source only.
@@ -419,11 +428,13 @@ export async function fetchOne(source: SourcePick, opts: FetchOptions = {}): Pro
   if (!result.ok || opts.execution === undefined) return result;
   return {
     ok: true,
-    posts: result.posts.map((p) =>
-      p.provenance === undefined
-        ? p
-        : { ...p, provenance: { ...p.provenance, adapterExecution: opts.execution! } },
-    ),
+    posts: result.posts.map((p) => ({
+      ...p,
+      provenance: {
+        ...(p.provenance ?? { adapterId: "unknown" }),
+        adapterExecution: opts.execution!,
+      },
+    })),
   };
 }
 

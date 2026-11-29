@@ -8,7 +8,9 @@ import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { DispatchHashLineage, RawDispatch } from "@/entities/dispatch/types";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline-types";
-import type { Drone, Extraction } from "@/entities/drone/types";
+import { processPending } from "@/shared/infra/ingest/auto-ingest";
+import type { IntelExtractor } from "@/shared/contracts/ai";
+import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
 import {
   compileRuleSnapshot,
   emptySnapshot,
@@ -114,6 +116,54 @@ function memoryDeps(drones: Drone[], autoMerge = 2, autoPromote = 2) {
   return { deps, items, cands };
 }
 
+function dispatchRepo(seed: RawDispatch[] = []) {
+  let items = [...seed];
+  const repo: DispatchRepository = {
+    list: () => items,
+    has: (id) => items.some((d) => d.id === id),
+    add: (d) => {
+      if (items.some((x) => x.id === d.id)) return false;
+      items = [d, ...items];
+      return true;
+    },
+    update: (id, patch) => {
+      items = items.map((x) => (x.id === id ? { ...x, ...patch } : x));
+    },
+    pending: (limit) =>
+      items
+        .filter((d) => d.status === "pending")
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .slice(0, limit),
+  };
+  return repo;
+}
+
+const scripted = (extraction: Extraction): IntelExtractor =>
+  ({
+    tier: 1,
+    label: "scripted",
+    extract: async () => extraction,
+  }) as IntelExtractor;
+
+const catalogDrone = (): Drone =>
+  ({
+    id: "shahed-136",
+    name: "Shahed-136",
+    aliases: [],
+    domain: "Air",
+    origin: "IR",
+    operators: [],
+    propulsion: "Unknown",
+    summary: "",
+    specs: [],
+    rf: [],
+    components: [],
+    evolution: [],
+    counterpartIds: [],
+    createdAt: "2026-10-01T00:00:00Z",
+    updatedAt: "2026-10-01T00:00:00Z",
+  }) as unknown as Drone;
+
 describe("adapter timestamp provenance", () => {
   it("records which RSS element was selected and preserves the original value", async () => {
     const xml = `<?xml version="1.0"?><rss><channel>
@@ -215,7 +265,7 @@ describe("adapter timestamp provenance", () => {
     expect(rss.posts[0]?.provenance?.adapterId).toBe("rss");
   });
 
-  it("attaches a declared adapter execution only to posts that already have provenance", async () => {
+  it("attaches a declared adapter execution to every fetched post", async () => {
     const xml = `<?xml version="1.0"?><rss><channel><item>
       <title>A long enough report about a drone strike in the region</title>
       <description>A long enough report body about a drone strike in the region.</description>
@@ -232,6 +282,72 @@ describe("adapter timestamp provenance", () => {
     const r = await fetchOne(source(), { execution });
     if (!r.ok) throw new Error(r.error);
     expect(r.posts[0]?.provenance?.adapterExecution).toEqual(execution);
+  });
+
+  it("registers web adapter identity without inventing a source timestamp", async () => {
+    const indexHtml = `<html><body>
+      <a href="https://example.test/story-1">First headline about a drone strike in Odesa region yesterday</a>
+      <a href="https://example.test/story-2">Second headline about loitering munitions delivered to the front line</a>
+    </body></html>`;
+    const execution = {
+      environment: "server" as const,
+      build: registeredBuildIdentity({ D5_BUILD_ID: "b1" }),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => ok(indexHtml)),
+    );
+    const web = await fetchOne(source({ platform: "Web", handle: "https://example.test/index" }), {
+      execution,
+    });
+    if (!web.ok) throw new Error(web.error);
+    for (const p of web.posts) {
+      expect(p.provenance?.adapterId).toBe("web");
+      expect(p.provenance?.adapterExecution).toEqual(execution);
+      expect(p.provenance?.sourceTimestamp).toBeUndefined();
+      expect(p.date).toBeUndefined();
+    }
+
+    const articleBody =
+      "A long enough article body about a drone strike in the region for the web parser. ".repeat(
+        8,
+      );
+    const articleHtml = `<html><article><p>${articleBody}</p></article></html>`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => ok(articleHtml)),
+    );
+    const article = await fetchOne(
+      source({ platform: "Web", handle: "https://example.test/article" }),
+      {
+        execution,
+        articleText: async () => articleBody,
+      },
+    );
+    if (!article.ok) throw new Error(article.error);
+    expect(article.posts[0]?.provenance?.adapterId).toBe("web");
+    expect(article.posts[0]?.provenance?.adapterExecution).toEqual(execution);
+    expect(article.posts[0]?.provenance?.sourceTimestamp).toBeUndefined();
+  });
+
+  it("uses the RSS parser identity when a Web URL serves feed content", async () => {
+    const xml = `<?xml version="1.0"?><rss><channel><item>
+      <title>A long enough report about a drone strike in the region</title>
+      <description>A long enough report body about a drone strike in the region.</description>
+      <link>https://example.test/a</link><pubDate>Mon, 06 Oct 2026 10:00:00 GMT</pubDate>
+    </item></channel></rss>`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => ok(xml)),
+    );
+    const r = await fetchOne(
+      source({ platform: "Web", handle: "https://example.test/feed-as-web" }),
+      { execution: { environment: "server" } },
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.posts[0]?.provenance?.adapterId).toBe("rss");
+    expect(r.posts[0]?.provenance?.sourceTimestamp?.field).toBe("pubDate");
+    expect(r.posts[0]?.provenance?.adapterExecution?.environment).toBe("server");
   });
 });
 
@@ -277,6 +393,28 @@ describe("registered build identity and client safety", () => {
     expect(p.hashExecution.build).toEqual(UNAVAILABLE_BUILD_IDENTITY);
     expect(p.adapterExecution.environment).toBe("server");
     expect(p.status).toBe("captured");
+  });
+
+  it("records unknown when a caller omits the collector environment", async () => {
+    const repo = fakeRepo();
+    await collectSource(source(), async () => ({ ok: true, posts: [] }), repo);
+    await collectSource(
+      source(),
+      async () => ({
+        ok: true,
+        posts: [
+          {
+            id: "p0",
+            text: "A sufficiently long collected text about a drone system.".repeat(4),
+            url: "https://example.test/p0",
+            provenance: { adapterId: "rss", adapterExecution: { environment: "server" } },
+          },
+        ],
+      }),
+      repo,
+    );
+    expect(repo.stored[0]!.provenance?.hashExecution.environment).toBe("unknown");
+    expect(repo.stored[0]!.provenance?.status).toBe("partial");
   });
 });
 
@@ -364,6 +502,108 @@ describe("collector provenance", () => {
       collectorEnvironment: "server",
     });
     expect(again.stored).toBe(0);
+  });
+
+  it("does not register a hash producer when SimHash has no usable features", async () => {
+    const repo = fakeRepo();
+    await collectSource(
+      source(),
+      async () => ({
+        ok: true,
+        posts: [
+          {
+            id: "p-empty",
+            text: ".".repeat(200),
+            url: "https://example.test/empty",
+            provenance: { adapterId: "rss", adapterExecution: { environment: "server" } },
+          },
+        ],
+      }),
+      repo,
+      { collectorEnvironment: "server" },
+    );
+    const d = repo.stored[0]!;
+    expect(d.contentHash).toBe("");
+    expect(d.provenance?.hash).toBeUndefined();
+  });
+});
+
+describe("dispatch to claim integration", () => {
+  const validDispatch = (): RawDispatch => ({
+    id: "src-1|p1",
+    sourceId: "src-1",
+    sourceName: "Test Feed",
+    externalId: "p1",
+    url: "https://example.test/p1",
+    text: "A drone report with a range of 120 km.",
+    publishedAt: "2026-10-06T10:00:00Z",
+    createdAt: "2026-10-06T11:00:00Z",
+    status: "pending",
+    contentHash: "0123456789abcdef",
+    provenance: dispatchProvenanceFor(
+      {
+        id: "p1",
+        text: "A drone report with a range of 120 km.",
+        url: "https://example.test/p1",
+        provenance: { adapterId: "rss", adapterExecution: { environment: "server" } },
+      },
+      { environment: "server" },
+      "0123456789abcdef",
+      "2026-10-06T11:00:00Z",
+      "rss",
+    ),
+  });
+
+  const extraction: Extraction = {
+    aliases: [],
+    operators: [],
+    specs: [{ key: "range.max", label: "Range", value: 120, evidence: "range of 120 km" }],
+    rfBands: [],
+    confidence: 0.95,
+    rationale: "test",
+    name: "Shahed-136",
+    matchId: "shahed-136",
+  };
+
+  it("processPending copies dispatch id, hash value and hash version onto claim lineage", async () => {
+    const repo = dispatchRepo([validDispatch()]);
+    const base = memoryDeps([catalogDrone()], 0.1, 2);
+    const extractor = scripted(extraction);
+    const deps = { ...base.deps, tier1: extractor, tier2: extractor } as PipelineDeps;
+
+    const report = await processPending(repo, deps);
+    expect(report.merged + report.promoted + report.queued).toBeGreaterThan(0);
+    const claims = base.items.flatMap((d) => d.specs.flatMap((s) => s.claims));
+    const claim = claims.find((c) => c.sourceId === "src-1|p1");
+    expect(claim).toBeDefined();
+    expect(claim?.lineage?.contentHash).toBe("0123456789abcdef");
+    expect(claim?.lineage?.dispatchHash).toEqual(HASH_PROVENANCE);
+    expect(JSON.stringify(claim?.lineage)).not.toContain('"verified"');
+  });
+
+  it("does not copy hash lineage when the dispatch produced no hash", async () => {
+    const d = validDispatch();
+    d.contentHash = "";
+    d.provenance = dispatchProvenanceFor(
+      {
+        id: "p1",
+        text: d.text,
+        url: d.url,
+        provenance: { adapterId: "rss", adapterExecution: { environment: "server" } },
+      },
+      { environment: "server" },
+      undefined,
+      d.createdAt,
+      "rss",
+    );
+    const repo = dispatchRepo([d]);
+    const base = memoryDeps([catalogDrone()], 0.1, 2);
+    const extractor = scripted(extraction);
+    const deps = { ...base.deps, tier1: extractor, tier2: extractor } as PipelineDeps;
+    await processPending(repo, deps);
+    const claims = base.items.flatMap((x) => x.specs.flatMap((s) => s.claims));
+    const claim = claims.find((c) => c.sourceId === d.id);
+    expect(claim?.lineage?.dispatchHash).toBeUndefined();
   });
 });
 

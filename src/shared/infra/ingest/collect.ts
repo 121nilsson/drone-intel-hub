@@ -115,7 +115,7 @@ export async function collectSource(
     };
   const now = new Date().toISOString();
   const hashExecution: ExecutionProvenance = {
-    environment: options.collectorEnvironment ?? "client",
+    environment: options.collectorEnvironment ?? "unknown",
     build: options.collectorBuild ?? UNAVAILABLE_BUILD_IDENTITY,
   };
   let stored = 0;
@@ -136,6 +136,10 @@ export async function collectSource(
         ? (dispatches.duplicateOf?.(simHash64(p.text)) ?? null)
         : null);
     const fingerprint = p.text.length >= MIN_CHARS_FOR_DEDUPE ? simHash64(p.text) : undefined;
+    // An empty fingerprint is not a hash. It keeps the existing storage/dedupe semantics but must
+    // never be registered as a produced hash or copied onto a claim's lineage.
+    const producedHash =
+      fingerprint !== undefined && fingerprint.length > 0 ? fingerprint : undefined;
 
     const d: RawDispatch = duplicateOf
       ? {
@@ -153,7 +157,7 @@ export async function collectSource(
           provenance: dispatchProvenanceFor(
             p,
             hashExecution,
-            fingerprint,
+            producedHash,
             now,
             PLATFORM_ADAPTER[s.platform],
           ),
@@ -172,7 +176,7 @@ export async function collectSource(
           provenance: dispatchProvenanceFor(
             p,
             hashExecution,
-            fingerprint,
+            producedHash,
             now,
             PLATFORM_ADAPTER[s.platform],
           ),
