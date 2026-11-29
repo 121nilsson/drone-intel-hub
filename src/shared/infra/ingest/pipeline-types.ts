@@ -1,3 +1,4 @@
+import type { DispatchHashLineage } from "@/entities/dispatch/types";
 import type {
   Candidate,
   CandidateQuality,
@@ -62,6 +63,8 @@ export interface AnalysisContext {
   publishedAt?: string;
   /** SimHash of the post text (RawDispatch.contentHash), carried onto each claim's lineage. */
   contentHash?: string;
+  /** Declared implementation identity copied from the dispatch, never recomputed here. */
+  hashProvenance?: DispatchHashLineage;
 }
 
 export type PipelinePrimaryResult =

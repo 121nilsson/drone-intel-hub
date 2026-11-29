@@ -56,6 +56,8 @@ export interface RawDispatch {
    * (its claims and still-pending candidates) instead of adding a second copy of it.
    */
   reanalyze?: boolean;
+  /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
+  provenance?: DispatchProvenance;
   analysis?: {
     schemaVersion: number;
     engine: string;
@@ -71,3 +73,83 @@ export interface RawDispatch {
 }
 
 export const MAX_ATTEMPTS = 3;
+
+/**
+ * Forward provenance capture, schema 1.0.0.
+ *
+ * These fields describe where a value came from; they are NOT proof that the provenance was
+ * independently verified. Phase 1 never writes the literal "verified": a build id that comes from
+ * the environment is registered but unchecked evidence, and a source-declared timestamp stays
+ * declared. Keeping that distinction in the type prevents a string from silently becoming proof.
+ */
+export const DISPATCH_PROVENANCE_SCHEMA_VERSION = "dispatch-provenance-1.0.0";
+
+export type TimestampSemantics =
+  "source_published" | "author_declared_created" | "collection_time" | "unknown";
+
+export type ProvenanceEvidence = "declared" | "unverified";
+
+export interface SourceTimestampProvenance {
+  /** Exact field the value was read from, e.g. "pubDate" or "record.createdAt". */
+  field: string;
+  semantics: TimestampSemantics;
+  /** Value as it was stored by the adapter, before any downstream normalisation. */
+  originalValue?: string;
+  evidence: ProvenanceEvidence;
+}
+
+export interface BuildIdentityProvenance {
+  gitSha?: string;
+  buildId?: string;
+  source: "build_env" | "runtime_env" | "unavailable";
+  evidence: ProvenanceEvidence;
+}
+
+export interface HashProvenance {
+  algorithmId: "simhash64";
+  /** Implementation identity, e.g. a commit-qualified source path. Declared, not verified. */
+  implementationVersion: string;
+  /** Computed from the collected post text; duplicate stubs strip that text only after hashing. */
+  input: "collected_post_text";
+  evidence: ProvenanceEvidence;
+}
+
+/**
+ * Where a piece of work ran. "unknown" is explicit: adapter and collector may run in different
+ * processes, and one identity must never be assumed from the other.
+ */
+export type RuntimeEnvironment = "server" | "client" | "unknown";
+
+export interface ExecutionProvenance {
+  environment: RuntimeEnvironment;
+  /** Declared build identity, if the environment supplied one. Never independent verification. */
+  build?: BuildIdentityProvenance;
+}
+
+export interface DispatchProvenance {
+  schemaVersion: typeof DISPATCH_PROVENANCE_SCHEMA_VERSION;
+  adapterId: string;
+  /**
+   * "captured" requires an actual timestamp value AND a known execution environment; it never
+   * means independently verified. "partial" means some declared metadata exists but not enough
+   * to claim a complete declared chain.
+   */
+  status: "captured" | "partial";
+  sourceTimestamp?: SourceTimestampProvenance;
+  collectionTimestamp?: string;
+  adapterExecution: ExecutionProvenance;
+  hashExecution: ExecutionProvenance;
+  hash?: HashProvenance;
+}
+
+/** The part of dispatch provenance an adapter can honestly supply before storage. */
+export type FetchedProvenance = Pick<DispatchProvenance, "adapterId"> &
+  Partial<Pick<DispatchProvenance, "sourceTimestamp" | "collectionTimestamp" | "adapterExecution">>;
+
+/** Lineage metadata copied from the dispatch, never recomputed here. */
+export interface DispatchHashLineage {
+  copiedFrom: "dispatch.contentHash";
+  algorithmId: HashProvenance["algorithmId"];
+  implementationVersion: string;
+  evidence: ProvenanceEvidence;
+}

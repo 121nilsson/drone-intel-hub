@@ -11,8 +11,16 @@
  */
 
 import { seededRandom, shuffle } from "../../drone/audit";
-import { detectLanguage } from "../language";
+import { detectLanguageWithEvidence } from "../language";
 import { sha256Hex } from "../sha256";
+import {
+  OTHER_FAMILY,
+  FAMILIES,
+  classifyFamily,
+  evidenceClusterIdFor,
+  exampleIdFor,
+  sourceClusterIdFor,
+} from "./frame-identity";
 import type { ReadonlySemanticSnapshot } from "../semantic-resolver";
 import { canonicalJson } from "./validate";
 import {
@@ -21,139 +29,29 @@ import {
   LANGUAGES,
   RESOLVER_STATUSES,
   RESOLVER_STATUS_COUNT,
+  SEMANTIC_EVAL_SCHEMA_VERSION,
+  SEMANTIC_EVAL_SCHEMA_VERSION_1_1,
   parseStratumKey,
   stratumKey,
   type CellStat,
   type Exclusion,
   type Example,
   type FrameRow,
+  type Language,
   type Prediction,
   type SourceConcentration,
 } from "./types";
 
-/** The 12 families of the proposed pilot frame, derived from the canonical manifest. */
-export const OTHER_FAMILY = "other_programme_metadata";
-const ABSORBED_FAMILIES = new Set(["production", "inventory", "guidance"]);
-
-const MANIFEST_FAMILIES = [
-  "speed",
-  "range",
-  "altitude",
-  "payload",
-  "weight",
-  "dimension",
-  "power",
-  "endurance",
-  "maneuver",
-  "capacity",
-  "cost",
-] as const;
-
-/** Canonical families plus one explicit bucket for long-tail metadata: 12 cells on family. */
-export const FAMILIES: readonly string[] = [...MANIFEST_FAMILIES, OTHER_FAMILY].sort();
-
-interface FamilyRule {
-  readonly family: string;
-  readonly pattern: RegExp;
-}
-
-/**
- * Deterministic keyword classifier, independent of the resolver (no alias rules, no snapshot).
- * Keys arrive with underscores, hyphens and mixed scripts, so text is delimited-normalised before
- * matching — otherwise `load_factor` and `боевая_часть` silently land in the long-tail bucket.
- * Order matters: specific families are tested before broad ones (`warhead weight` -> payload,
- * not weight; `масса боевой части` -> payload, not weight). Documented bias: words, not the
- * resolver's concept map, and the same rules for every language.
- */
-const classifyText = (s: string): string =>
-  s
-    .normalize("NFKC")
-    .replace(/[_\-.\\/]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
-const FAMILY_RULES: readonly FamilyRule[] = [
-  {
-    family: "payload",
-    pattern:
-      /warhead|payload|munition|explosive|charge|боев(ая|ой|ої) част|боевой части|боєвої частини|корисн(е|ий) навантаж|навантаженн[яи]|навантаж/i,
-  },
-  { family: "weight", pattern: /weight|mtow|take ?off|mass|мас[аи]|ваг[аи]/i },
-  {
-    family: "speed",
-    pattern: /speed|velocity|cruise|dive|\bvne\b|mach|knot|швидкіст|скорост/i,
-  },
-  { family: "altitude", pattern: /altitude|ceiling|elevation|висот|потолок|стел/i },
-  {
-    family: "dimension",
-    pattern:
-      /wingspan|span|length|width|beam|diameter|depth|draft|caliber|height|dimension|довжин|ширин|розмах|висот/i,
-  },
-  {
-    family: "range",
-    pattern:
-      /range|radius|distance|ferry|fiber|link|engagement|detection|дальніст|дальност|радіус/i,
-  },
-  {
-    family: "power",
-    pattern: /power|watt|\bkw\b|jamm|engine output|thrust|потужніст|мощност|двигун/i,
-  },
-  {
-    family: "endurance",
-    pattern: /endurance|loiter|flight time|flight duration|\bhours?\b|триваліст|витрим/i,
-  },
-  {
-    family: "maneuver",
-    pattern: /load factor|g[- ]?limit|maximum g|max g|maneuver|manoeuvre|acceleration|перевантаж/i,
-  },
-  { family: "capacity", pattern: /capacity|fuel|channels|volume|seats|палив|ємніст|емкост|канал/i },
-  { family: "cost", pattern: /cost|price|procurement|вартіст|ціна|стоїм/i },
-];
-
-export function classifyFamily(rawKey: string, rawLabel?: string): string {
-  const text = classifyText(`${rawKey} ${rawLabel ?? ""}`);
-  for (const rule of FAMILY_RULES) if (rule.pattern.test(text)) return rule.family;
-  return OTHER_FAMILY;
-}
-
-const norm = (s: string): string => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
-
-/**
- * Identical evidence collapses before the frame is frozen. The rule is intentionally
- * source-independent: normalized quote + key + value + unit only. Two outlets carrying the same
- * syndicated measurement therefore become one unit, while two genuinely independent observations
- * that happen to share the exact wording also collapse. That is the accepted rule for this pilot;
- * source and sourceClusterId are reported separately instead of entering the evidence key.
- */
-export function evidenceClusterIdFor(row: FrameRow): string {
-  return sha256Hex(
-    [norm(row.excerpt), norm(row.rawKey), norm(row.rawValue ?? ""), norm(row.rawUnit ?? "")].join(
-      "|",
-    ),
-  );
-}
-
-/**
- * Names one occurrence, so the same attribute twice in one text gets two different IDs.
- * The evidence hash is part of the ID because the locator alone is not unique: two rows with the
- * same source, key and value but a different unit, label or excerpt are different evidence and
- * must not collapse onto one ID in the maps that consume it downstream.
- */
-export function exampleIdFor(row: FrameRow): string {
-  const locator = `${row.claimId ?? row.sourceId}#${row.occurrenceIndex ?? 0}`;
-  return sha256Hex(
-    `${row.sourceId}|${locator}|${row.rawKey}|${row.rawValue ?? ""}|${evidenceClusterIdFor(row)}`,
-  );
-}
-
-/** Same or near-identical publication: SimHash when present, else URL + excerpt prefix. */
-export function sourceClusterIdFor(row: FrameRow): string {
-  const proxy = `${row.url ?? ""}|${norm(row.excerpt).slice(0, 120)}`;
-  return sha256Hex(
-    row.contentHash !== undefined && row.contentHash.length > 0 ? row.contentHash : proxy,
-  );
-}
+// Moved unchanged to frame-identity.ts so E2 can import them without loading the language
+// detector. The re-export keeps every existing import path and public symbol intact.
+export {
+  OTHER_FAMILY,
+  FAMILIES,
+  classifyFamily,
+  evidenceClusterIdFor,
+  exampleIdFor,
+  sourceClusterIdFor,
+};
 
 /** A frozen unit: everything an Example is, before the resolver fixes its status. */
 export type FrozenUnit = Omit<Example, "resolverStatus" | "stratum">;
@@ -163,6 +61,16 @@ export interface FreezeOptions {
   readonly cutoff?: string;
   readonly isPilot?: boolean;
   readonly defaultOrigin?: FrameRow["origin"];
+  /**
+   * Which Example schema to write. Default 1.0.0, so every existing caller, test and committed
+   * directory is unchanged. 1.1.0 records language provenance (declared vs detected).
+   * With 1.1.0 a row that sets the legacy `FrameRow.language` is refused (R1): only
+   * `FrameRow.declaredLanguage` is a declaration, and detection is done by the freeze itself.
+   * With 1.0.0 `FrameRow.language` is required, and a row carrying `declaredLanguage` is refused
+   * rather than silently flattened.
+   */
+  readonly schemaVersion?:
+    typeof SEMANTIC_EVAL_SCHEMA_VERSION | typeof SEMANTIC_EVAL_SCHEMA_VERSION_1_1;
 }
 
 export interface FreezeResult {
@@ -181,6 +89,7 @@ export function freezeFrame(rows: readonly FrameRow[], options: FreezeOptions): 
   const exclusions = new Map<string, number>();
   let truncated = 0;
   const candidates: FrozenUnit[] = [];
+  const provenance = options.schemaVersion === SEMANTIC_EVAL_SCHEMA_VERSION_1_1;
 
   // Full-row stable key: a shorter key leaves ties that depend on input order, which would make
   // "first occurrence wins" in the dedupe non-reproducible across exports of the same records.
@@ -219,6 +128,33 @@ export function freezeFrame(rows: readonly FrameRow[], options: FreezeOptions): 
       row.priorAnalystVerdict !== undefined && row.claimId !== undefined
         ? { claimId: row.claimId, verdict: row.priorAnalystVerdict }
         : undefined;
+    if (!provenance && row.declaredLanguage !== undefined) {
+      throw new Error(
+        `row ${row.sourceId}/${row.rawKey} has declaredLanguage; freeze with schemaVersion 1.1.0`,
+      );
+    }
+    // 1.1.0 separates declared from detected language. The legacy `language` field cannot say
+    // which one it holds (an exporter may have filled it from detection), so it is never read as
+    // a declaration: a non-decisive detection must not become a declared language that reaches
+    // the resolver (review finding R1).
+    if (provenance && row.language !== undefined) {
+      throw new Error(
+        `row ${row.sourceId}/${row.rawKey} sets the legacy language field; schema 1.1.0 does not read it, put a real declaration in declaredLanguage and leave detection to the sampler`,
+      );
+    }
+    // A 1.0.0 frame carries no detector stamp, so it must not depend on detection at all.
+    if (!provenance && row.language === undefined) {
+      throw new Error(
+        `row ${row.sourceId}/${row.rawKey} has no language; schema 1.0.0 does not record a detector, use schemaVersion 1.1.0`,
+      );
+    }
+    // 1.1.0 detects on the stored (truncated) excerpt, so the stored provenance can be reproduced
+    // from the stored text. Detection on the full text would not be re-verifiable.
+    const detection = provenance ? detectLanguageWithEvidence(excerpt) : undefined;
+    // 1.1.0: declared if present, else unknown (LANGUAGE_STRATUM_RULE). Detection is stored beside
+    // the declaration as provenance only: no detector is approved, so it decides nothing here.
+    const declared = provenance ? row.declaredLanguage : undefined;
+    const language: Language = detection ? (declared ?? "unknown") : row.language!;
     candidates.push({
       exampleId,
       sourceClusterId: sourceClusterIdFor(row),
@@ -229,7 +165,15 @@ export function freezeFrame(rows: readonly FrameRow[], options: FreezeOptions): 
         ...(row.publishedAt !== undefined ? { publishedAt: row.publishedAt } : {}),
       },
       excerpt,
-      language: row.language ?? detectLanguage(row.excerpt),
+      language,
+      ...(detection
+        ? {
+            ...(declared !== undefined ? { declaredLanguage: declared } : {}),
+            detectedLanguage: detection.language,
+            languageDetectionDecisive: detection.decisive,
+            languageDetectionReason: detection.reason,
+          }
+        : {}),
       rawKey: row.rawKey,
       ...(row.rawLabel !== undefined ? { rawLabel: row.rawLabel } : {}),
       ...(row.rawValue !== undefined ? { rawValue: row.rawValue } : {}),
@@ -244,7 +188,7 @@ export function freezeFrame(rows: readonly FrameRow[], options: FreezeOptions): 
       origin: row.origin ?? options.defaultOrigin ?? "historical",
       isPilot: options.isPilot ?? false,
       frameId: options.frameId,
-      schemaVersion: "1.0.0",
+      schemaVersion: provenance ? SEMANTIC_EVAL_SCHEMA_VERSION_1_1 : SEMANTIC_EVAL_SCHEMA_VERSION,
     });
   }
 
@@ -264,6 +208,7 @@ export function freezeFrame(rows: readonly FrameRow[], options: FreezeOptions): 
       group.map((u) =>
         canonicalJson({
           language: u.language,
+          ...(u.declaredLanguage !== undefined ? { declaredLanguage: u.declaredLanguage } : {}),
           context: u.context,
           ...(u.priorAnalystReview !== undefined
             ? { priorAnalystReview: u.priorAnalystReview }
@@ -274,6 +219,18 @@ export function freezeFrame(rows: readonly FrameRow[], options: FreezeOptions): 
     if (signatures.size > 1) conflictingEvidence.add(id);
   }
   conflictingEvidence.forEach(() => addExclusion(exclusions, "conflicting_evidence_metadata"));
+  // W4: within a kept cluster, the first unit in canonical order keeps its own detection. If the
+  // cluster's rows were detected differently, every detected language is recorded on the kept
+  // example, so the sort order never silently decides what a detection analysis sees.
+  const clusterDetections = new Map<string, readonly Language[]>();
+  for (const [id, group] of byEvidence) {
+    const detected = [
+      ...new Set(
+        group.flatMap((u) => (u.detectedLanguage !== undefined ? [u.detectedLanguage] : [])),
+      ),
+    ].sort();
+    if (detected.length > 1) clusterDetections.set(id, detected);
+  }
 
   const seenEvidence = new Set<string>();
   const seenIds = new Set<string>();
@@ -292,7 +249,8 @@ export function freezeFrame(rows: readonly FrameRow[], options: FreezeOptions): 
     }
     seenEvidence.add(unit.evidenceClusterId);
     seenIds.add(unit.exampleId);
-    units.push(unit);
+    const differing = clusterDetections.get(unit.evidenceClusterId);
+    units.push(differing ? { ...unit, clusterDetectedLanguages: differing } : unit);
   }
   return {
     units,
@@ -308,6 +266,18 @@ export interface ResolvedFrame {
   readonly predictions: readonly Prediction[];
 }
 
+/**
+ * The language a frame replay hands to `resolve()`: only a declared one. A 1.1.0 unit passes its
+ * declared language and nothing else: a detected language, decisive or not, is never passed
+ * (decision 2026-11-27, no detector approved), so without a declaration only `all`-scoped rules
+ * apply. A 1.0.0 unit keeps its old rule: any language but `unknown`.
+ */
+export function languageForResolver(unit: FrozenUnit): Language | undefined {
+  const language =
+    unit.schemaVersion === SEMANTIC_EVAL_SCHEMA_VERSION_1_1 ? unit.declaredLanguage : unit.language;
+  return language === undefined || language === "unknown" ? undefined : language;
+}
+
 /** Whole-frame replay: every unit gets a frozen resolverStatus and a hash-stamped prediction. */
 export function resolveFrozenFrame(
   units: readonly FrozenUnit[],
@@ -317,6 +287,7 @@ export function resolveFrozenFrame(
   const examples: Example[] = [];
   const predictions: Prediction[] = [];
   for (const unit of units) {
+    const language = languageForResolver(unit);
     const result = snapshot.resolve({
       rawKey: unit.rawKey,
       ...(unit.rawLabel !== undefined ? { rawLabel: unit.rawLabel } : {}),
@@ -324,7 +295,7 @@ export function resolveFrozenFrame(
       ...(unit.context.domain !== undefined ? { domain: unit.context.domain } : {}),
       ...(unit.context.systemClass !== undefined ? { systemClass: unit.context.systemClass } : {}),
       ...(unit.context.subsystem !== undefined ? { subsystem: unit.context.subsystem } : {}),
-      ...(unit.language !== "unknown" ? { language: unit.language } : {}),
+      ...(language !== undefined ? { language } : {}),
     });
     const resolverStatus = result.status === "resolved" ? "resolved" : "withheld";
     examples.push({

@@ -104,6 +104,10 @@ export function applyRelatedSystems(
       source,
       ...(context.dispatchId ? { dispatchId: context.dispatchId } : {}),
       ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
+      ...(context.contentHash ? { contentHash: context.contentHash } : {}),
+      ...(context.contentHash !== undefined && context.hashProvenance !== undefined
+        ? { hashProvenance: context.hashProvenance }
+        : {}),
       createdAt: new Date().toISOString(),
       tier: primary.candidate.tier,
       extraction,
@@ -170,7 +174,10 @@ export function applyRelatedSystems(
                     ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
                     extractionConfidence: extraction.confidence,
                     ...readBy(extraction),
-                    lineage: lineageOf(extraction, { contentHash: context.contentHash }),
+                    lineage: lineageOf(extraction, {
+                      contentHash: context.contentHash,
+                      hashProvenance: context.hashProvenance,
+                    }),
                   }),
                   extraction,
                 ),

@@ -23,7 +23,8 @@ import {
   type AIProvider,
 } from "./ai-providers";
 import { parseModelJson } from "./model-json";
-import { detectLanguage } from "@/entities/normalization/language";
+import { detectLanguageWithEvidence } from "@/entities/normalization/language";
+import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 
 export interface ChatInput {
   baseUrl?: string;
@@ -447,13 +448,31 @@ export async function translateCompletion(d: {
     : callSingleProvider(adapt(input, first), first);
 }
 
+/** Reasons of a non-decisive Cyrillic result: the language is a routing guess, so it is logged. */
+const CYRILLIC_GUESS_REASONS: ReadonlySet<string> = new Set([
+  "cyrillic_undetermined",
+  "cyrillic_mixed",
+  "conflicting_evidence",
+]);
+
 /** What is specific to NVIDIA's Riva-Translate models. */
 const riva = {
   is: (model: string) => /riva-translate/i.test(model),
   /** The system message that names the pair, for the sources this catalogue reads. */
   pairFor(text: string): string | null {
-    const lang = detectLanguage(text);
-    return lang === "ru" || lang === "uk" ? `${lang}-en` : null;
+    // Routing uses the rule from before D0, always: detector 3.1.0 is not approved for production
+    // use of decisive decisions (2026-11-27), so its answer never chooses the pair.
+    const routed = detectLanguagePreD0(text);
+    // Diagnostics only: when the D0 detector cannot place Cyrillic text, log its reason and
+    // counts (never the text). The log does not affect the pair.
+    const { decisive, reason, evidence } = detectLanguageWithEvidence(text);
+    if (!decisive && CYRILLIC_GUESS_REASONS.has(reason)) {
+      const e = evidence;
+      console.warn(
+        `[ai-proxy] translation language undetermined — ${reason} — cyrillic=${e.cyrillic} latin=${e.latin} uk_only=${e.ukrainianOnly} ru_only=${e.russianOnly} uk_in_names=${e.ukrainianOnlyInNames} ru_in_names=${e.russianOnlyInNames} uk_evidence=${e.ukrainianEvidenceDistinct} uk_channels=${e.ukrainianChannels.join("+") || "-"} ru_evidence=${e.russianEvidenceDistinct} ru_channels=${e.russianChannels.join("+") || "-"}; routing as ${routed}-en`,
+      );
+    }
+    return routed === "ru" || routed === "uk" ? `${routed}-en` : null;
   },
 };
 

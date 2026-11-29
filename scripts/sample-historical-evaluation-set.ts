@@ -6,6 +6,12 @@
  *   npx tsx --env-file=.env.local scripts/sample-historical-evaluation-set.ts --apply
  *   npx tsx scripts/sample-historical-evaluation-set.ts --in my-frame.jsonl --seed my-seed --apply
  *
+ *   npx tsx scripts/sample-historical-evaluation-set.ts --schema-version 1.1.0 --in rows.jsonl --out dir
+ *
+ * Schema 1.1.0 (language provenance) refuses rows that set the legacy `language` field: put a real
+ * declaration in `declaredLanguage` or leave it empty. The committed pilot rows set `language` on
+ * every row, so they freeze only under the default 1.0.0. A refused input exits 2.
+ *
  * The input is a JSONL export of eligible spec attributes (FrameRow records). D1: this script never
  * reads verification_audit. It only uses the deterministic code-seed snapshot; no DB, no network.
  */
@@ -13,6 +19,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { format, resolveConfig } from "prettier";
+import { LANGUAGE_DETECTOR_VERSION } from "../src/entities/normalization/language";
 import {
   CODE_SEED_SNAPSHOT,
   SEMANTIC_RESOLVER_VERSION,
@@ -33,6 +40,9 @@ import {
   SAMPLING_SEED,
   type FrameRow,
   type SamplingManifest,
+  LANGUAGE_STRATUM_RULE,
+  SEMANTIC_EVAL_SCHEMA_VERSION,
+  SEMANTIC_EVAL_SCHEMA_VERSION_1_1,
 } from "../src/entities/normalization/semantic-eval/types";
 import {
   canonicalJson,
@@ -41,20 +51,42 @@ import {
   validateFrameRow,
 } from "../src/entities/normalization/semantic-eval/validate";
 import { sha256Hex } from "../src/entities/normalization/sha256";
+import { readFlags } from "../src/entities/normalization/semantic-eval/cli-args";
 
 const args = process.argv.slice(2);
-const value = (flag: string, fallback: string): string => {
-  const i = args.indexOf(flag);
-  return i >= 0 && args[i + 1] ? args[i + 1]! : fallback;
-};
+// Every value flag is read once, here, with the shared rule (T3): a missing value or the next flag
+// in its place exits 2 before anything is read or written.
+const flags = readFlags(args, {
+  // 1.0.0 stays the default; 1.1.0 (language provenance) is opt-in for new directories only.
+  "--schema-version": SEMANTIC_EVAL_SCHEMA_VERSION,
+  "--in": "src/test/fixtures/semantic-eval/frame-rows.jsonl",
+  "--out": "src/test/fixtures/semantic-eval",
+  "--report": "scripts/output/semantic-sampling.md",
+  "--ceiling": String(PILOT_CEILING),
+  "--seed": SAMPLING_SEED,
+  "--cutoff": FRAME_CUTOFF,
+});
+if (!flags.ok) {
+  process.stderr.write(`${flags.reason}\n`);
+  process.exit(2);
+}
+const value = (flag: keyof typeof flags.values): string => flags.values[flag];
 const apply = args.includes("--apply");
+const schemaFlag = value("--schema-version");
+if (
+  schemaFlag !== SEMANTIC_EVAL_SCHEMA_VERSION &&
+  schemaFlag !== SEMANTIC_EVAL_SCHEMA_VERSION_1_1
+) {
+  process.stderr.write("--schema-version must be 1.0.0 or 1.1.0\n");
+  process.exit(2);
+}
 
-const inPath = resolve(value("--in", "src/test/fixtures/semantic-eval/frame-rows.jsonl"));
-const outDir = resolve(value("--out", "src/test/fixtures/semantic-eval"));
-const reportPath = resolve(value("--report", "scripts/output/semantic-sampling.md"));
-const ceiling = Number(value("--ceiling", String(PILOT_CEILING)));
-const seed = value("--seed", SAMPLING_SEED);
-const cutoff = value("--cutoff", FRAME_CUTOFF);
+const inPath = resolve(value("--in"));
+const outDir = resolve(value("--out"));
+const reportPath = resolve(value("--report"));
+const ceiling = Number(value("--ceiling"));
+const seed = value("--seed");
+const cutoff = value("--cutoff");
 // Pilot status follows the configuration, so the report never has to guess from the ceiling.
 const pilot = ceiling <= PILOT_CEILING;
 
@@ -79,14 +111,23 @@ const rows: FrameRow[] = parseJsonl(
   validateFrameRow,
   "frame-rows.jsonl",
 );
-const built = buildFrame(rows, {
-  frameId: "", // replaced below once ids are known; frameIdFor hashes the frozen example ids
-  snapshot: CODE_SEED_SNAPSHOT,
-  resolverVersion: SEMANTIC_RESOLVER_VERSION,
-  cutoff,
-  isPilot: pilot,
-  defaultOrigin: "historical",
-});
+let built: ReturnType<typeof buildFrame>;
+try {
+  built = buildFrame(rows, {
+    frameId: "", // replaced below once ids are known; frameIdFor hashes the frozen example ids
+    snapshot: CODE_SEED_SNAPSHOT,
+    resolverVersion: SEMANTIC_RESOLVER_VERSION,
+    cutoff,
+    isPilot: pilot,
+    defaultOrigin: "historical",
+    schemaVersion: schemaFlag,
+  });
+} catch (e) {
+  // An input the freeze refuses (for example the legacy `language` field under 1.1.0) is a
+  // controlled refusal with the reason, not a stack trace (Q3).
+  process.stderr.write(`refused: ${(e as Error).message}\n`);
+  process.exit(2);
+}
 const frameId = frameIdFor(built.examples);
 const examples = built.examples.map((e) => ({ ...e, frameId }));
 const sample = drawSample(examples, { seed, ceiling });
@@ -117,6 +158,12 @@ const manifest: SamplingManifest = {
   exclusions: built.exclusions,
   examplesSha256: sha256Hex(examplesJsonl),
   predictionsSha256: sha256Hex(predictionsJsonl),
+  ...(schemaFlag === SEMANTIC_EVAL_SCHEMA_VERSION_1_1
+    ? {
+        languageRule: LANGUAGE_STRATUM_RULE,
+        languageDetectorVersion: LANGUAGE_DETECTOR_VERSION,
+      }
+    : {}),
 };
 const manifestHash = sha256Hex(canonicalJson(manifest));
 const report = renderSamplingReport({

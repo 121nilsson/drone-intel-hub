@@ -1,3 +1,4 @@
+import type { DispatchHashLineage } from "@/entities/dispatch/types";
 import type { Money, MoneyRange } from "@/entities/normalization/currency";
 import type { NormalizedRFLink } from "@/entities/normalization/rf";
 import type { NormalizedQuantity } from "@/entities/normalization/units";
@@ -22,6 +23,12 @@ export interface ClaimLineage {
   matchedVia?: "name" | "alias" | "rule_alias";
   /** SimHash of the post the claim came from (the dispatch's contentHash), when known. */
   contentHash?: string;
+  /**
+   * Which dispatch hash implementation produced the copied value. Present only when the dispatch
+   * carried that metadata. `claim.sourceId` remains the claim-to-dispatch identity; this field adds
+   * no competing id.
+   */
+  dispatchHash?: DispatchHashLineage;
 }
 
 /**
@@ -681,6 +688,9 @@ export interface Candidate {
   dispatchId?: string;
   /** When that post was published: an activity figure's month without a year is placed by it. */
   publishedAt?: string;
+  /** Copied from the dispatch at analysis time; never recomputed when the candidate is resolved. */
+  contentHash?: string;
+  hashProvenance?: DispatchHashLineage;
   createdAt: string;
   tier: 1 | 2;
   extraction: Extraction;

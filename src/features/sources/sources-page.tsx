@@ -68,6 +68,7 @@ export function SourcesPage() {
         s,
         (x) => fetchFn({ data: { platform: x.platform, handle: x.handle } }),
         sv.dispatches,
+        { collectorEnvironment: "client" },
       );
       sv.sources.update(s.id, {
         lastFetched: new Date().toISOString(),

@@ -320,6 +320,37 @@ silent in the same run, the sync log names it as likely parser drift rather than
 **Unattended running.** Both containers use `restart: unless-stopped`, so the stack comes back
 after a crash or a host reboot.
 
+## Reproducible image identity
+
+Use `npm run build:image -- <image-tag>` instead of a bare `docker build`. The script computes the
+full Git SHA and tree of the checkout, derives a deterministic build id from both, passes them as
+build args, and copies them into the image environment and OCI labels
+(`org.opencontainers.image.revision`, `org.opencontainers.image.version`). The same checkout always
+yields the same image identity. With plain `docker build`, the args default to `unknown`, which the
+server records as an unavailable — never verified — build identity.
+
+## Release image and rollback
+
+Build from a clean detached worktree with `npm run release:image -- <tag>`. The printed
+`source_commit`, `git_tree`, `build_id`, `image_id` and digest are the declared identity of that
+image; they are not proof of bitwise reproducibility. The six untracked Phase 3.2 files stay in the
+main checkout and are deliberately absent from the release build.
+
+Deploy only with the override, which removes `build: .` and pins an explicit image:
+
+```
+D5_RELEASE_IMAGE=<tag-or-digest> docker compose -f docker-compose.yml -f docker-compose.release.yml up -d --no-deps app
+```
+
+Roll back by setting `D5_RELEASE_IMAGE` to the previous **immutable** tag and repeating the same
+command — never by moving a floating `latest` tag. The PostgreSQL service and `pgdata` volume are
+not touched by either command.
+
+`npm run db:preflight` is read-only: it reports migration files, the current `schema_migrations`
+state and pending files without creating tables or applying SQL. Recreating the app container,
+connecting to PostgreSQL, scheduled jobs and an actual schema migration are four different events;
+a deployment with pending migrations requires its own decision.
+
 ## PostgreSQL
 
 `docker compose up` starts PostgreSQL 18 with the schema in `migrations/` (plain, portable SQL),

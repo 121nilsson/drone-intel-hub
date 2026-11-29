@@ -126,6 +126,16 @@ export async function processPending(
           url: d.url,
           ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
           ...(d.contentHash ? { contentHash: d.contentHash } : {}),
+          ...(d.contentHash !== undefined && d.provenance?.hash !== undefined
+            ? {
+                hashProvenance: {
+                  copiedFrom: "dispatch.contentHash" as const,
+                  algorithmId: d.provenance.hash.algorithmId,
+                  implementationVersion: d.provenance.hash.implementationVersion,
+                  evidence: d.provenance.hash.evidence,
+                },
+              }
+            : {}),
         });
         if (d.reanalyze)
           supersedeCandidates(

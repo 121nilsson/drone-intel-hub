@@ -333,24 +333,28 @@ describe("fetchOne fetch options", () => {
         text: "First headline about a drone strike in Odesa region yesterday",
         url: "https://x.test/story-1",
         date: undefined,
+        provenance: { adapterId: "web" },
       },
       {
         id: "web:https://x.test/story-2",
         text: "Second headline about new loitering munitions delivered to front line",
         url: "https://x.test/story-2",
         date: undefined,
+        provenance: { adapterId: "web" },
       },
       {
         id: "web:https://x.test/story-3",
         text: "Third headline about interceptor drones engaging enemy reconnaissance UAVs",
         url: "https://x.test/story-3",
         date: undefined,
+        provenance: { adapterId: "web" },
       },
       {
         id: "web:https://x.test/story-4",
         text: "Fourth headline about electronic warfare units reporting jammed frequencies",
         url: "https://x.test/story-4",
         date: undefined,
+        provenance: { adapterId: "web" },
       },
     ]);
   });

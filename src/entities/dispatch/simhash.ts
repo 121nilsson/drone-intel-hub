@@ -43,6 +43,9 @@ export const MIN_CHARS_FOR_DEDUPE = 120;
  */
 export const DUPLICATE_TOLERANCE = 10;
 
+/** Declared implementation identity for forward provenance. Not an independent version proof. */
+export const SIMHASH_IMPLEMENTATION_VERSION = "simhash64-1.0.0";
+
 /** A 64-bit fingerprint is 16 hex characters; anything else is "no fingerprint". */
 const FINGERPRINT_LENGTH = 16;
 

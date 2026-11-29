@@ -1,15 +1,83 @@
 import type { MonitoredSource } from "@/entities/source/types";
-import { MIN_CHARS_FOR_DEDUPE, simHash64 } from "@/entities/dispatch/simhash";
-import type { RawDispatch } from "@/entities/dispatch/types";
+import {
+  MIN_CHARS_FOR_DEDUPE,
+  SIMHASH_IMPLEMENTATION_VERSION,
+  simHash64,
+} from "@/entities/dispatch/simhash";
+import {
+  DISPATCH_PROVENANCE_SCHEMA_VERSION,
+  type BuildIdentityProvenance,
+  type DispatchProvenance,
+  type ExecutionProvenance,
+  type RawDispatch,
+  type RuntimeEnvironment,
+} from "@/entities/dispatch/types";
 import type { FetchedPost } from "@/shared/infra/sources/source-fetch.functions";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { CollectReport } from "@/shared/infra/ingest/ingest-reports";
+import { UNAVAILABLE_BUILD_IDENTITY } from "@/shared/infra/build-identity";
 
 export type Fetcher = (
   s: MonitoredSource,
 ) => Promise<{ ok: true; posts: FetchedPost[] } | { ok: false; error: string }>;
 
 export const dispatchId = (sourceId: string, externalId: string) => `${sourceId}|${externalId}`;
+
+/** Adapter id from the source platform when an adapter did not supply a more precise one. */
+export const PLATFORM_ADAPTER: Record<MonitoredSource["platform"], string> = {
+  X: "x",
+  Telegram: "telegram",
+  RSS: "rss",
+  Web: "web",
+  Bluesky: "bluesky",
+};
+
+/**
+ * Build the optional forward-provenance block for a newly collected dispatch.
+ * Every claim here is declared by the collector, never independently verified.
+ */
+export function dispatchProvenanceFor(
+  post: FetchedPost,
+  hashExecution: ExecutionProvenance,
+  fingerprint: string | undefined,
+  collectedAt: string,
+  fallbackAdapterId: string,
+): DispatchProvenance {
+  const sourceTimestamp = post.provenance?.sourceTimestamp;
+  const adapterExecution: ExecutionProvenance = post.provenance?.adapterExecution ?? {
+    environment: "unknown",
+  };
+  const hasTimestampValue =
+    sourceTimestamp !== undefined &&
+    typeof sourceTimestamp.originalValue === "string" &&
+    sourceTimestamp.originalValue.length > 0;
+  return {
+    schemaVersion: DISPATCH_PROVENANCE_SCHEMA_VERSION,
+    adapterId: post.provenance?.adapterId ?? fallbackAdapterId,
+    // "captured" is a declared-chain claim, never "verified". A timestamp object without a value
+    // or an unknown runtime cannot produce it.
+    status:
+      hasTimestampValue &&
+      adapterExecution.environment !== "unknown" &&
+      hashExecution.environment !== "unknown"
+        ? "captured"
+        : "partial",
+    ...(sourceTimestamp !== undefined ? { sourceTimestamp } : {}),
+    collectionTimestamp: post.provenance?.collectionTimestamp ?? collectedAt,
+    adapterExecution,
+    hashExecution,
+    ...(fingerprint !== undefined
+      ? {
+          hash: {
+            algorithmId: "simhash64" as const,
+            implementationVersion: SIMHASH_IMPLEMENTATION_VERSION,
+            input: "collected_post_text" as const,
+            evidence: "unverified" as const,
+          },
+        }
+      : {}),
+  };
+}
 
 /**
  * Stage 1 — network only. Fetch a source and store every new post as a pending dispatch.
@@ -21,10 +89,18 @@ export const dispatchId = (sourceId: string, externalId: string) => `${sourceId}
  * what stops one fact from being extracted three times over and recorded as three claim sources in
  * consensus().
  */
+export interface CollectOptions {
+  /** Environment that computed the fingerprint and stored the dispatch. Browser calls are "client". */
+  collectorEnvironment?: RuntimeEnvironment;
+  /** Declared build identity of that collector; absent/unavailable in the browser. */
+  collectorBuild?: BuildIdentityProvenance;
+}
+
 export async function collectSource(
   s: MonitoredSource,
   fetcher: Fetcher,
   dispatches: DispatchRepository,
+  options: CollectOptions = {},
 ): Promise<CollectReport> {
   const started = Date.now();
   const res = await fetcher(s);
@@ -38,6 +114,10 @@ export async function collectSource(
       error: res.error,
     };
   const now = new Date().toISOString();
+  const hashExecution: ExecutionProvenance = {
+    environment: options.collectorEnvironment ?? "unknown",
+    build: options.collectorBuild ?? UNAVAILABLE_BUILD_IDENTITY,
+  };
   let stored = 0;
   let duplicates = 0;
   // A feed re-serves posts older than the cache window; without this they look new, are inserted,
@@ -56,6 +136,10 @@ export async function collectSource(
         ? (dispatches.duplicateOf?.(simHash64(p.text)) ?? null)
         : null);
     const fingerprint = p.text.length >= MIN_CHARS_FOR_DEDUPE ? simHash64(p.text) : undefined;
+    // An empty fingerprint is not a hash. It keeps the existing storage/dedupe semantics but must
+    // never be registered as a produced hash or copied onto a claim's lineage.
+    const producedHash =
+      fingerprint !== undefined && fingerprint.length > 0 ? fingerprint : undefined;
 
     const d: RawDispatch = duplicateOf
       ? {
@@ -70,6 +154,13 @@ export async function collectSource(
           status: "duplicate",
           contentHash: fingerprint,
           duplicateOf,
+          provenance: dispatchProvenanceFor(
+            p,
+            hashExecution,
+            producedHash,
+            now,
+            PLATFORM_ADAPTER[s.platform],
+          ),
         }
       : {
           id,
@@ -82,6 +173,13 @@ export async function collectSource(
           createdAt: now,
           status: "pending",
           contentHash: fingerprint,
+          provenance: dispatchProvenanceFor(
+            p,
+            hashExecution,
+            producedHash,
+            now,
+            PLATFORM_ADAPTER[s.platform],
+          ),
         };
     // add() still dedupes on the external id, so a re-fetch of a known post stores nothing and is
     // counted in neither bucket.

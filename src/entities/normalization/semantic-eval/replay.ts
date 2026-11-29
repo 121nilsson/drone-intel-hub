@@ -15,6 +15,7 @@
  */
 
 import { isValidCanonicalId } from "../canonical-manifest";
+import { readFlags } from "./cli-args";
 import {
   compileSemanticSnapshot,
   type Class1_3AliasDefinition,
@@ -683,4 +684,36 @@ export function renderReport(input: ReportInput): string {
     "",
   );
   return lines.join("\n");
+}
+
+/** The committed parity report that `evaluate-semantic-registry` regenerates in replay mode. */
+export const DEFAULT_REPLAY_REPORT_PATH = "scripts/output/semantic-replay.md";
+
+/**
+ * Where `evaluate-semantic-registry` writes the parity replay report, from its arguments.
+ * Replay mode (no `--report`) regenerates the committed report by default. Under `--report` (S5)
+ * the run is a check of an evaluation directory, so it writes the replay report only when `--out`
+ * or `--stdout` asks for it and never rewrites the committed file implicitly (review finding R6).
+ */
+export function replayReportTarget(
+  args: readonly string[],
+):
+  | { readonly kind: "stdout" }
+  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "skip" }
+  | { readonly kind: "invalid"; readonly reason: string } {
+  if (args.includes("--out")) {
+    // A missing value, or the next flag in its place, is an error, never a file name (Q4); the
+    // rule is the shared one in cli-args.ts (T3).
+    const r = readFlags(args, { "--out": "" });
+    if (!r.ok) return { kind: "invalid", reason: "--out needs a file path" };
+    const out = r.values["--out"];
+    if (args.includes("--stdout")) {
+      return { kind: "invalid", reason: "--out and --stdout exclude each other" };
+    }
+    return { kind: "file", path: out };
+  }
+  if (args.includes("--stdout")) return { kind: "stdout" };
+  if (args.includes("--report")) return { kind: "skip" };
+  return { kind: "file", path: DEFAULT_REPLAY_REPORT_PATH };
 }
