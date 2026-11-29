@@ -320,6 +320,15 @@ silent in the same run, the sync log names it as likely parser drift rather than
 **Unattended running.** Both containers use `restart: unless-stopped`, so the stack comes back
 after a crash or a host reboot.
 
+## Reproducible image identity
+
+Use `npm run build:image -- <image-tag>` instead of a bare `docker build`. The script computes the
+full Git SHA and tree of the checkout, derives a deterministic build id from both, passes them as
+build args, and copies them into the image environment and OCI labels
+(`org.opencontainers.image.revision`, `org.opencontainers.image.version`). The same checkout always
+yields the same image identity. With plain `docker build`, the args default to `unknown`, which the
+server records as an unavailable — never verified — build identity.
+
 ## PostgreSQL
 
 `docker compose up` starts PostgreSQL 18 with the schema in `migrations/` (plain, portable SQL),

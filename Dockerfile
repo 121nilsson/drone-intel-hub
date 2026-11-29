@@ -19,6 +19,10 @@ ARG D5_BUILD_GIT_SHA=unknown
 ARG D5_BUILD_ID=unknown
 ENV D5_BUILD_GIT_SHA=${D5_BUILD_GIT_SHA}
 ENV D5_BUILD_ID=${D5_BUILD_ID}
+# Image labels make the commit/build mapping inspectable without starting the application.
+LABEL org.opencontainers.image.revision="${D5_BUILD_GIT_SHA}" \
+      org.opencontainers.image.version="${D5_BUILD_ID}" \
+      org.opencontainers.image.source="https://github.com/121nilsson/drone-intel-hub"
 COPY --from=build /app/.output ./.output
 # Read from disk at runtime, relative to the working directory: the migration runner applies
 # /migrations at start, and the rule sandbox replays the checked-in git corpus.
