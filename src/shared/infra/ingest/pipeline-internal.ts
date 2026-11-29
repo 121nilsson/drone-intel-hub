@@ -1,3 +1,4 @@
+import type { DispatchHashLineage } from "@/entities/dispatch/types";
 import type { ClaimLineage, Drone, Extraction, SystemExtraction } from "@/entities/drone/types";
 import { phoneticKey, phoneticText } from "@/entities/drone/name-key";
 import { linkVariant } from "@/entities/drone/merge-intelligence";
@@ -28,7 +29,10 @@ export const readBy = (extraction: Pick<Extraction, "metadata">) => ({
  */
 export function lineageOf(
   extraction: Pick<Extraction, "metadata" | "name" | "matchId" | "systems">,
-  opts: { contentHash?: string | undefined } = {},
+  opts: {
+    contentHash?: string | undefined;
+    hashProvenance?: DispatchHashLineage | undefined;
+  } = {},
 ): ClaimLineage {
   const system = extraction.systems?.find(
     (s) =>
@@ -46,6 +50,9 @@ export function lineageOf(
     ...(matchedName ? { matchedName } : {}),
     ...(system?.matchedVia ? { matchedVia: system.matchedVia } : {}),
     ...(opts.contentHash ? { contentHash: opts.contentHash } : {}),
+    ...(opts.contentHash !== undefined && opts.hashProvenance !== undefined
+      ? { dispatchHash: opts.hashProvenance }
+      : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { mapWithConcurrency } from "./pool";
 import type { MonitoredSource, SourcePlatform } from "@/entities/source/types";
+import type { FetchedProvenance } from "@/entities/dispatch/types";
 
 type SourcePick = { platform: SourcePlatform; handle: string };
 import { getFilterForPlatform } from "./content-filters";
@@ -9,6 +10,8 @@ export interface FetchedPost {
   text: string;
   url: string;
   date?: string | undefined;
+  /** Adapter-declared provenance. Never asserts independent verification. */
+  provenance?: FetchedProvenance;
 }
 export type FetchResult = { ok: true; posts: FetchedPost[] } | { ok: false; error: string };
 
@@ -72,7 +75,25 @@ function parseTelegram(html: string, chan: string): FetchedPost[] {
     // this fetch-time English-only filter silently discarded Ukrainian-language posts. See prior
     // measurement: @DeepStateUA and @ssternenko collected zero due to this gate. The downstream
     // relevance gate remains the single source of truth, so Telegram posts stay language-fair.
-    out.push({ id: `tg:${post}`, text, url: `https://t.me/${post}`, date });
+    out.push({
+      id: `tg:${post}`,
+      text,
+      url: `https://t.me/${post}`,
+      date,
+      provenance: {
+        adapterId: "telegram",
+        ...(date !== undefined
+          ? {
+              sourceTimestamp: {
+                field: "datetime",
+                semantics: "source_published" as const,
+                originalValue: date,
+                evidence: "declared" as const,
+              },
+            }
+          : {}),
+      },
+    });
   }
   return out.reverse().slice(0, 20);
 }
@@ -86,7 +107,7 @@ function parseTelegram(html: string, chan: string): FetchedPost[] {
  */
 const RSS_ITEM_CHARS = 50_000;
 
-function parseRss(xml: string): FetchedPost[] {
+function parseRss(xml: string, adapterId = "rss"): FetchedPost[] {
   const items = xml.split(/<item[\s>]|<entry[\s>]/).slice(1);
   return items
     .slice(0, 20)
@@ -102,7 +123,11 @@ function parseRss(xml: string): FetchedPost[] {
         it.match(/<link[^>]*href="([^"]+)"/)?.[1] ??
         "";
       const guid = it.match(/<(?:guid|id)[^>]+>([^<]+)</)?.[1] ?? link ?? title;
-      const date = it.match(/<(?:pubDate|published|updated)>([^<]+)</)?.[1];
+      // One regex over three element names, first match in document order. Capture WHICH element
+      // was selected: `updated` is not publication time, and A must not have to guess later.
+      const dateMatch = it.match(/<(pubDate|published|updated)>([^<]+)</);
+      const dateField = dateMatch?.[1];
+      const date = dateMatch?.[2];
       const filter = getFilterForPlatform("RSS");
       const filteredText = filter(`${title}. ${desc}`);
       return {
@@ -110,6 +135,20 @@ function parseRss(xml: string): FetchedPost[] {
         text: filteredText.slice(0, RSS_ITEM_CHARS),
         url: link.trim(),
         date,
+        provenance: {
+          adapterId,
+          ...(dateField !== undefined && date !== undefined
+            ? {
+                sourceTimestamp: {
+                  field: dateField,
+                  semantics:
+                    dateField === "updated" ? ("unknown" as const) : ("source_published" as const),
+                  originalValue: date,
+                  evidence: "declared" as const,
+                },
+              }
+            : {}),
+        },
       };
     })
     .filter((p) => p.text.length > 40);
@@ -300,7 +339,22 @@ function parseJinaTwitter(body: string): FetchedPost[] {
       .replace(/\s+/g, " ")
       .trim();
     if (text.length < 20) continue;
-    out.push({ id, text, url, date: new Date().toISOString() });
+    const collectedAt = new Date().toISOString();
+    out.push({
+      id,
+      text,
+      url,
+      date: collectedAt,
+      provenance: {
+        adapterId: "x-jina",
+        sourceTimestamp: {
+          field: "collection_time",
+          semantics: "collection_time",
+          originalValue: collectedAt,
+          evidence: "declared",
+        },
+      },
+    });
     if (out.length >= 10) break;
   }
   return out;
@@ -317,7 +371,7 @@ export async function fetchOne(source: SourcePick, opts: FetchOptions = {}): Pro
           return { ok: false, error: "X_BRIDGE_BASE must start with https://" };
         const r = await getText(opts.xBridgeBase.replace(/\/$/, "") + "/" + handle, timeoutMs);
         if (!r.ok) return { ok: false, error: r.status ? "X " + r.status : r.error };
-        return { ok: true, posts: parseRss(r.body) };
+        return { ok: true, posts: parseRss(r.body, "x-bridge") };
       }
       if (opts.xJinaReader) {
         const r = await getText("https://r.jina.ai/https://x.com/" + handle, timeoutMs);
@@ -390,6 +444,15 @@ async function fetchBluesky(source: SourcePick, timeoutMs: number): Promise<Fetc
           text: record.text,
           url: `https://bsky.app/profile/${cleaned}/post/${rkey}`,
           date: record.createdAt,
+          provenance: {
+            adapterId: "bluesky",
+            sourceTimestamp: {
+              field: "record.createdAt",
+              semantics: "author_declared_created",
+              originalValue: record.createdAt,
+              evidence: "declared",
+            },
+          },
         };
       })
       .filter((p: FetchedPost | null): p is FetchedPost => p !== null && p.text.length > 20);

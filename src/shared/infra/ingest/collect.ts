@@ -1,15 +1,67 @@
 import type { MonitoredSource } from "@/entities/source/types";
-import { MIN_CHARS_FOR_DEDUPE, simHash64 } from "@/entities/dispatch/simhash";
-import type { RawDispatch } from "@/entities/dispatch/types";
+import {
+  MIN_CHARS_FOR_DEDUPE,
+  SIMHASH_IMPLEMENTATION_VERSION,
+  simHash64,
+} from "@/entities/dispatch/simhash";
+import {
+  DISPATCH_PROVENANCE_SCHEMA_VERSION,
+  type BuildIdentityProvenance,
+  type DispatchProvenance,
+  type RawDispatch,
+} from "@/entities/dispatch/types";
 import type { FetchedPost } from "@/shared/infra/sources/source-fetch.functions";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { CollectReport } from "@/shared/infra/ingest/ingest-reports";
+import { registeredBuildIdentity } from "@/shared/infra/build-identity";
 
 export type Fetcher = (
   s: MonitoredSource,
 ) => Promise<{ ok: true; posts: FetchedPost[] } | { ok: false; error: string }>;
 
 export const dispatchId = (sourceId: string, externalId: string) => `${sourceId}|${externalId}`;
+
+/** Adapter id from the source platform when an adapter did not supply a more precise one. */
+export const PLATFORM_ADAPTER: Record<MonitoredSource["platform"], string> = {
+  X: "x",
+  Telegram: "telegram",
+  RSS: "rss",
+  Web: "web",
+  Bluesky: "bluesky",
+};
+
+/**
+ * Build the optional forward-provenance block for a newly collected dispatch.
+ * Every claim here is declared by the collector, never independently verified.
+ */
+export function dispatchProvenanceFor(
+  post: FetchedPost,
+  build: BuildIdentityProvenance,
+  fingerprint: string | undefined,
+  collectedAt: string,
+  fallbackAdapterId: string,
+): DispatchProvenance {
+  const sourceTimestamp = post.provenance?.sourceTimestamp;
+  return {
+    schemaVersion: DISPATCH_PROVENANCE_SCHEMA_VERSION,
+    adapterId: post.provenance?.adapterId ?? fallbackAdapterId,
+    status:
+      sourceTimestamp !== undefined && build.source !== "unavailable" ? "captured" : "partial",
+    ...(sourceTimestamp !== undefined ? { sourceTimestamp } : {}),
+    collectionTimestamp: post.provenance?.collectionTimestamp ?? collectedAt,
+    build,
+    ...(fingerprint !== undefined
+      ? {
+          hash: {
+            algorithmId: "simhash64" as const,
+            implementationVersion: SIMHASH_IMPLEMENTATION_VERSION,
+            input: "collected_post_text" as const,
+            evidence: "unverified" as const,
+          },
+        }
+      : {}),
+  };
+}
 
 /**
  * Stage 1 — network only. Fetch a source and store every new post as a pending dispatch.
@@ -38,6 +90,7 @@ export async function collectSource(
       error: res.error,
     };
   const now = new Date().toISOString();
+  const build = registeredBuildIdentity();
   let stored = 0;
   let duplicates = 0;
   // A feed re-serves posts older than the cache window; without this they look new, are inserted,
@@ -70,6 +123,13 @@ export async function collectSource(
           status: "duplicate",
           contentHash: fingerprint,
           duplicateOf,
+          provenance: dispatchProvenanceFor(
+            p,
+            build,
+            fingerprint,
+            now,
+            PLATFORM_ADAPTER[s.platform],
+          ),
         }
       : {
           id,
@@ -82,6 +142,13 @@ export async function collectSource(
           createdAt: now,
           status: "pending",
           contentHash: fingerprint,
+          provenance: dispatchProvenanceFor(
+            p,
+            build,
+            fingerprint,
+            now,
+            PLATFORM_ADAPTER[s.platform],
+          ),
         };
     // add() still dedupes on the external id, so a re-fetch of a known post stores nothing and is
     // counted in neither bucket.

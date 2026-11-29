@@ -170,7 +170,10 @@ export function applyRelatedSystems(
                     ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
                     extractionConfidence: extraction.confidence,
                     ...readBy(extraction),
-                    lineage: lineageOf(extraction, { contentHash: context.contentHash }),
+                    lineage: lineageOf(extraction, {
+                      contentHash: context.contentHash,
+                      hashProvenance: context.hashProvenance,
+                    }),
                   }),
                   extraction,
                 ),
