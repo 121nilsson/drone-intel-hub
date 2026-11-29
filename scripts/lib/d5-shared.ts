@@ -5,6 +5,7 @@
  * semantic-eval helpers: D5 must not import the resolver or the language detector to prove that
  * its own bytes are reproducible. SHA-256 comes from the pure, import-free implementation.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256Hex } from "../../src/entities/normalization/sha256";
@@ -32,6 +33,9 @@ export interface AFiles {
   dispatches: Record<string, unknown>[];
   claimsText: string;
   dispatchesText: string;
+  /** Exact bytes when read from disk. In-memory builds fall back to UTF-8 encoding of the text. */
+  claimsBytes?: Uint8Array;
+  dispatchesBytes?: Uint8Array;
   manifest: AManifest;
 }
 
@@ -42,6 +46,9 @@ export interface BFiles {
   candidateRowsText: string;
   dispositionsText: string;
   quarantineText: string;
+  candidateRowsBytes?: Uint8Array;
+  dispositionsBytes?: Uint8Array;
+  quarantineBytes?: Uint8Array;
   manifest: BManifest;
 }
 
@@ -68,6 +75,35 @@ export function toJsonl(records: readonly unknown[]): string {
 
 export function hashText(text: string): string {
   return sha256Hex(text);
+}
+
+/** Hash the bytes that are actually on disk, not a lossy UTF-8 decode of them. */
+export function hashBytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function fileHash(bytes: Uint8Array | undefined, text: string): string {
+  return hashBytes(bytes ?? Buffer.from(text, "utf8"));
+}
+
+/**
+ * Fatal decoding: invalid UTF-8 must fail verification instead of silently becoming U+FFFD.
+ * A genuine U+FFFD in stored text is encoded as EF BF BD and decodes normally.
+ */
+export function decodeUtf8Strict(buffer: Buffer, label: string): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch (e) {
+    return fail(label, `invalid UTF-8: ${(e as Error).message}`);
+  }
+}
+
+export function readBytes(path: string, label: string): Buffer {
+  try {
+    return readFileSync(path);
+  } catch (e) {
+    return fail(label, `cannot read ${path}: ${(e as Error).message}`);
+  }
 }
 
 export function hashCanon(value: unknown): string {
@@ -131,9 +167,27 @@ const CLAIMS_ORDERING_RULE =
   "droneId asc (UTF-16 code units), specIndex asc, claimIndex asc, canonical JSON tie-break";
 const DISPATCHES_ORDERING_RULE = "dispatch.id asc (UTF-16 code units)";
 
-function maxString(values: readonly string[]): string | undefined {
-  if (values.length === 0) return undefined;
-  return [...values].sort(byCodeUnits).at(-1);
+const ISO_WITH_TIMEZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * Descriptive maxima compare UTC instants, not string order. Values without an explicit timezone
+ * are skipped rather than guessed; original strings are kept, never rewritten.
+ */
+function maxTimestamp(values: readonly string[]): string | undefined {
+  let best: { text: string; instant: number } | undefined;
+  for (const text of values) {
+    if (!ISO_WITH_TIMEZONE.test(text)) continue;
+    const instant = Date.parse(text);
+    if (!Number.isFinite(instant)) continue;
+    if (
+      best === undefined ||
+      instant > best.instant ||
+      (instant === best.instant && byCodeUnits(text, best.text) > 0)
+    ) {
+      best = { text, instant };
+    }
+  }
+  return best?.text;
 }
 
 export function compareEnvelopeLocator(
@@ -245,8 +299,8 @@ export function buildAFiles(input: {
   const publishedAtValues = dispatches
     .map((d) => d["publishedAt"])
     .filter((v): v is string => typeof v === "string");
-  const maximumPublishedAt = maxString(publishedAtValues);
-  const maximumCreatedAt = maxString(createdAtValues);
+  const maximumPublishedAt = maxTimestamp(publishedAtValues);
+  const maximumCreatedAt = maxTimestamp(createdAtValues);
 
   const manifest: AManifest = {
     stage: "raw",
@@ -289,12 +343,7 @@ function parseJsonlRecords(text: string, label: string): unknown[] {
 }
 
 function readJson(path: string, label: string): unknown {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (e) {
-    return fail(label, `cannot read ${path}: ${(e as Error).message}`);
-  }
+  const text = decodeUtf8Strict(readBytes(path, label), label);
   try {
     return JSON.parse(text) as unknown;
   } catch (e) {
@@ -303,8 +352,10 @@ function readJson(path: string, label: string): unknown {
 }
 
 export function readAFiles(dir: string): AFiles {
-  const claimsText = readFileSync(join(dir, "claims.jsonl"), "utf8");
-  const dispatchesText = readFileSync(join(dir, "dispatches.jsonl"), "utf8");
+  const claimsBytes = readBytes(join(dir, "claims.jsonl"), "A claims");
+  const dispatchesBytes = readBytes(join(dir, "dispatches.jsonl"), "A dispatches");
+  const claimsText = decodeUtf8Strict(claimsBytes, "A claims");
+  const dispatchesText = decodeUtf8Strict(dispatchesBytes, "A dispatches");
   const envelopes = parseJsonlRecords(claimsText, "A claims").map((v, i) =>
     validateEnvelope(v, `A claims line ${i + 1}`),
   );
@@ -312,28 +363,45 @@ export function readAFiles(dir: string): AFiles {
     validateDispatch(v, `A dispatches line ${i + 1}`),
   );
   const manifest = validateAManifest(readJson(join(dir, "manifest.json"), "A manifest"));
-  return { envelopes, dispatches, claimsText, dispatchesText, manifest };
+  return {
+    envelopes,
+    dispatches,
+    claimsText,
+    dispatchesText,
+    claimsBytes,
+    dispatchesBytes,
+    manifest,
+  };
 }
 
 export function writeAFiles(dir: string, files: AFiles): void {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "claims.jsonl"), files.claimsText);
-  writeFileSync(join(dir, "dispatches.jsonl"), files.dispatchesText);
-  writeFileSync(join(dir, "manifest.json"), `${canonicalJson(files.manifest)}\n`);
+  writeFileSync(join(dir, "claims.jsonl"), Buffer.from(files.claimsText, "utf8"));
+  writeFileSync(join(dir, "dispatches.jsonl"), Buffer.from(files.dispatchesText, "utf8"));
+  writeFileSync(
+    join(dir, "manifest.json"),
+    Buffer.from(`${canonicalJson(files.manifest)}\n`, "utf8"),
+  );
 }
 
 export function writeBFiles(dir: string, files: BFiles): void {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "candidate-rows.jsonl"), files.candidateRowsText);
-  writeFileSync(join(dir, "dispositions.jsonl"), files.dispositionsText);
-  writeFileSync(join(dir, "quarantine.jsonl"), files.quarantineText);
-  writeFileSync(join(dir, "manifest.json"), `${canonicalJson(files.manifest)}\n`);
+  writeFileSync(join(dir, "candidate-rows.jsonl"), Buffer.from(files.candidateRowsText, "utf8"));
+  writeFileSync(join(dir, "dispositions.jsonl"), Buffer.from(files.dispositionsText, "utf8"));
+  writeFileSync(join(dir, "quarantine.jsonl"), Buffer.from(files.quarantineText, "utf8"));
+  writeFileSync(
+    join(dir, "manifest.json"),
+    Buffer.from(`${canonicalJson(files.manifest)}\n`, "utf8"),
+  );
 }
 
 export function readBFiles(dir: string): BFiles {
-  const candidateRowsText = readFileSync(join(dir, "candidate-rows.jsonl"), "utf8");
-  const dispositionsText = readFileSync(join(dir, "dispositions.jsonl"), "utf8");
-  const quarantineText = readFileSync(join(dir, "quarantine.jsonl"), "utf8");
+  const candidateRowsBytes = readBytes(join(dir, "candidate-rows.jsonl"), "B candidate rows");
+  const dispositionsBytes = readBytes(join(dir, "dispositions.jsonl"), "B dispositions");
+  const quarantineBytes = readBytes(join(dir, "quarantine.jsonl"), "B quarantine");
+  const candidateRowsText = decodeUtf8Strict(candidateRowsBytes, "B candidate rows");
+  const dispositionsText = decodeUtf8Strict(dispositionsBytes, "B dispositions");
+  const quarantineText = decodeUtf8Strict(quarantineBytes, "B quarantine");
   const candidateRows = parseJsonlRecords(candidateRowsText, "B candidate rows") as FrameRow[];
   const dispositions = parseJsonlRecords(dispositionsText, "B dispositions").map((v, i) =>
     validateDisposition(v, `B dispositions line ${i + 1}`),
@@ -349,6 +417,9 @@ export function readBFiles(dir: string): BFiles {
     candidateRowsText,
     dispositionsText,
     quarantineText,
+    candidateRowsBytes,
+    dispositionsBytes,
+    quarantineBytes,
     manifest,
   };
 }

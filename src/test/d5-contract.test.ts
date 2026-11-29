@@ -3,7 +3,7 @@
  * Covers the frozen A/B schemas, the C1a–C15 predicates, field mappings, diagnostics separation,
  * manifests, deterministic ordering and the two implementation findings (ID hashing, ordering).
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import {
   byCodeUnits,
   canonicalJson,
   checkTableIdentity,
+  hashBytes,
   hashCanon,
   hashIdList,
   hashText,
@@ -802,6 +803,63 @@ describe("D5 review fixes I1–I4", () => {
     expect(() => checkTableIdentity([{ id: "src-1", data: "{}" }], "dispatches")).toThrow(
       /expected an object/,
     );
+  });
+});
+
+describe("D5 byte integrity and timestamp metadata", () => {
+  it("fails closed on invalid UTF-8 and hashes the raw bytes, not a lossy decode", () => {
+    const dir = mkdtempSync(join(tmpdir(), "d5-utf8-"));
+    try {
+      const a = makeA([droneRow([claimRow({ evidence: "range \uFFFD 100 km" })])], [dispatchRow()]);
+      const aDir = join(dir, "a");
+      writeAFiles(aDir, a);
+      const valid = readAFiles(aDir);
+      const b = transformA(valid, ACCEPT);
+      expect(verifyD5(valid, b, ACCEPT)).toEqual([]);
+
+      const path = join(aDir, "claims.jsonl");
+      const bytes = readFileSync(path);
+      const validSequence = Buffer.from("\uFFFD");
+      const index = bytes.indexOf(validSequence);
+      expect(index).toBeGreaterThan(-1);
+      const tampered = Buffer.concat([
+        bytes.subarray(0, index),
+        Buffer.from([0xff]),
+        bytes.subarray(index + validSequence.length),
+      ]);
+      // Node's ordinary UTF-8 decode hides the change; the raw-byte hash does not.
+      expect(tampered.toString("utf8")).toBe(bytes.toString("utf8"));
+      expect(hashBytes(tampered)).not.toBe(hashBytes(bytes));
+
+      writeFileSync(path, tampered);
+      expect(() => readAFiles(aDir)).toThrow(/invalid UTF-8/);
+
+      const simulated: AFiles = { ...valid, claimsBytes: tampered };
+      const issues = verifyD5(simulated, b, ACCEPT);
+      expect(issues).toContain("A manifest claimsSha256 disagrees with claims bytes");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("chooses maximum timestamps by UTC instant with a deterministic tie-break", () => {
+    const a = makeA(
+      [droneRow([claimRow()], { createdAt: "2026-01-01T23:30:00Z" })],
+      [
+        dispatchRow({
+          id: "src-1",
+          publishedAt: "2026-01-02T00:00:00+02:00",
+          createdAt: "2026-01-01T00:00:00Z",
+        }),
+        dispatchRow({
+          id: "src-2",
+          publishedAt: "2026-01-01T23:30:00Z",
+          createdAt: "2026-01-01T12:00:00Z",
+        }),
+      ],
+    );
+    expect(a.manifest.snapshotBoundary.maximumPublishedAt).toBe("2026-01-01T23:30:00Z");
+    expect(a.manifest.snapshotBoundary.maximumCreatedAt).toBe("2026-01-01T23:30:00Z");
   });
 });
 

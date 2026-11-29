@@ -7,6 +7,7 @@ import {
   byCodeUnits,
   canonicalJson,
   compareEnvelopeLocator,
+  fileHash,
   hashCanon,
   hashIdList,
   hashText,
@@ -84,11 +85,11 @@ export function verifyD5(a: AFiles, b: BFiles, profile: D5Profile): string[] {
 
   // A file bytes and the counts that A itself can prove.
   check(
-    a.manifest.claimsSha256 === hashText(a.claimsText),
+    a.manifest.claimsSha256 === fileHash(a.claimsBytes, a.claimsText),
     "A manifest claimsSha256 disagrees with claims bytes",
   );
   check(
-    a.manifest.dispatchesSha256 === hashText(a.dispatchesText),
+    a.manifest.dispatchesSha256 === fileHash(a.dispatchesBytes, a.dispatchesText),
     "A manifest dispatchesSha256 disagrees with dispatches bytes",
   );
   check(
@@ -148,13 +149,13 @@ export function verifyD5(a: AFiles, b: BFiles, profile: D5Profile): string[] {
 
   // Replay from A and compare exact bytes.
   const replay = transformA(a, profile);
-  for (const [label, expected, actual] of [
-    ["candidateRowsSha256", replay.candidateRowsText, b.candidateRowsText],
-    ["dispositionsSha256", replay.dispositionsText, b.dispositionsText],
-    ["quarantineSha256", replay.quarantineText, b.quarantineText],
+  for (const [label, expected, actual, bytes] of [
+    ["candidateRowsSha256", replay.candidateRowsText, b.candidateRowsText, b.candidateRowsBytes],
+    ["dispositionsSha256", replay.dispositionsText, b.dispositionsText, b.dispositionsBytes],
+    ["quarantineSha256", replay.quarantineText, b.quarantineText, b.quarantineBytes],
   ] as const) {
     check(
-      hashText(actual) === hashText(expected),
+      fileHash(bytes, actual) === hashText(expected),
       `B ${label} disagrees with a byte replay from A`,
     );
   }
