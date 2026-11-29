@@ -1,0 +1,7 @@
+# Release override: use one explicitly identified image and never rebuild it on the host.
+# Usage: D5_RELEASE_IMAGE=<tag-or-digest> docker compose -f docker-compose.yml -f docker-compose.release.yml up -d --no-deps app
+# The PostgreSQL service, its volume and the development `build: .` are left untouched.
+services:
+  app:
+    build: !reset null
+    image: ${D5_RELEASE_IMAGE:?D5_RELEASE_IMAGE must name an immutable image tag or digest}
