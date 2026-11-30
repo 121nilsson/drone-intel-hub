@@ -10,6 +10,7 @@ import {
 } from "@/shared/contracts/store";
 import { db, type Sql } from "./db.server";
 import { sanitizeJson, sanitizeText } from "@/shared/infra/json-sanitize";
+import { scheduledCaptureFor } from "../dispatch-capture/capture-event.server";
 
 const ORDER: Record<Collection, { by: string; cap?: number }> = {
   // `id` makes the order total: without it ties can come back in a different order between
@@ -184,7 +185,14 @@ export class PostgresStore implements DocumentStore {
     doc: CollectionMap[C],
     expectedRev: number | null,
   ): Promise<{ rev: string | number }[]> {
-    const data = db.json(sanitizeJson(doc as never));
+    let document = doc;
+    if (c === "dispatches") {
+      const d = doc as CollectionMap["dispatches"];
+      const { capture: _clientCapture, ...dispatch } = d;
+      const capture = scheduledCaptureFor(d);
+      document = (capture ? { ...dispatch, capture } : dispatch) as CollectionMap[C];
+    }
+    const data = db.json(sanitizeJson(document as never));
     if (c === "drones") {
       const d = doc as CollectionMap["drones"];
       const guard = expectedRev === null ? db`where true` : db`where drones.rev = ${expectedRev}`;
@@ -214,12 +222,17 @@ export class PostgresStore implements DocumentStore {
       //
       // content_hash is mirrored because dedupe reads it (it is produced by collectSource, so a
       // document that has never been re-collected simply keeps whatever it was written with).
+      // Capture is insert-only. Even a queued write with a newly reloaded revision cannot
+      // enroll an existing row or replace the capture of another collector that won the insert.
       const guard =
         expectedRev === null ? db`where true` : db`where dispatches.rev = ${expectedRev}`;
       return (await db`insert into dispatches (id, source_id, status, created_at, processed_at, content_hash, data)
         values (${d.id}, ${d.sourceId}, ${d.status}, ${d.createdAt}, ${d.processedAt ?? null}, ${d.contentHash ?? null}, ${data})
         on conflict (id) do update set status = excluded.status, processed_at = excluded.processed_at,
-          content_hash = excluded.content_hash, data = excluded.data,
+          content_hash = excluded.content_hash,
+          data = case when dispatches.data ? 'capture'
+            then jsonb_set(excluded.data, '{capture}', dispatches.data->'capture')
+            else excluded.data - 'capture' end,
           rev = dispatches.rev + 1 ${guard} returning rev`) as unknown as {
         rev: string | number;
       }[];

@@ -94,6 +94,8 @@ export interface CollectOptions {
   collectorEnvironment?: RuntimeEnvironment;
   /** Declared build identity of that collector; absent/unavailable in the browser. */
   collectorBuild?: BuildIdentityProvenance;
+  /** The scheduled entry point supplies this hook. The returned event follows cache acceptance. */
+  prepareCapture?: (dispatch: RawDispatch, collectedText: string) => (() => void) | undefined;
 }
 
 export async function collectSource(
@@ -183,7 +185,12 @@ export async function collectSource(
         };
     // add() still dedupes on the external id, so a re-fetch of a known post stores nothing and is
     // counted in neither bucket.
+    const emitCapture =
+      options.prepareCapture && !dispatches.has(d.id)
+        ? options.prepareCapture(d, p.text)
+        : undefined;
     if (dispatches.add(d)) {
+      emitCapture?.();
       if (duplicateOf) duplicates++;
       else stored++;
     }

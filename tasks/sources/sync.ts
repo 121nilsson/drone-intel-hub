@@ -1,6 +1,9 @@
 import { defineTask } from "nitro/task";
 import { ensureMigrated } from "../../src/shared/infra/postgres/migrate.server";
-import { runAutoSync } from "../../src/shared/infra/sources/source-sync.server";
+import {
+  runAutoSync,
+  runScheduledAutoSync,
+} from "../../src/shared/infra/sources/source-sync.server";
 import { ranOutcome, recordTaskRun } from "../../src/shared/infra/task-runs.server";
 
 /**
@@ -16,12 +19,19 @@ export default defineTask({
     name: "sources:sync",
     description: "Poll monitored sources and ingest new drone reports",
   },
-  async run() {
+  async run(event) {
     await ensureMigrated();
+    const minIntervalMs = 9 * 60_000;
+    // Nitro exposes a task-invocation HTTP route in its dev preset. Its payload is browser
+    // input, so it cannot enroll captures. The built Node cron sets scheduledTime itself.
+    const scheduled =
+      import.meta.env.PROD &&
+      typeof event.payload["scheduledTime"] === "number" &&
+      Number.isFinite(event.payload["scheduledTime"]);
     const res = await recordTaskRun(
       "sources:sync",
       "schedule",
-      () => runAutoSync({ minIntervalMs: 9 * 60_000 }),
+      () => (scheduled ? runScheduledAutoSync(minIntervalMs) : runAutoSync({ minIntervalMs })),
       ranOutcome,
     );
     console.log(`[sources:sync] ${res.ran ? "ran" : "skipped"} - ${res.reason}`);

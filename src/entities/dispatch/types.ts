@@ -1,3 +1,5 @@
+import type { DispatchCaptureV1 } from "./capture-contract";
+
 /**
  * A raw post/article captured from a monitored source, stored before any AI work.
  * Collection (network) and processing (AI) are decoupled through this record.
@@ -58,6 +60,8 @@ export interface RawDispatch {
   reanalyze?: boolean;
   /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
   provenance?: DispatchProvenance;
+  /** Forward capture declaration written at scheduled collection time. */
+  capture?: DispatchCaptureV1;
   analysis?: {
     schemaVersion: number;
     engine: string;
