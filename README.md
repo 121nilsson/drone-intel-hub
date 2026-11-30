@@ -381,6 +381,71 @@ state and pending files without creating tables or applying SQL. Recreating the 
 connecting to PostgreSQL, scheduled jobs and an actual schema migration are four different events;
 a deployment with pending migrations requires its own decision.
 
+### Independent deployment and execution observations
+
+Run the observer with Node.js, Git, and Docker CLI access from an operator account. It uses the
+current Docker context for a local Linux engine over a Unix socket or Windows named pipe. It
+needs no running application, database credentials, or Docker socket mounted into the app.
+Provision an existing absolute evidence directory outside the checkout and Git metadata, with
+hard-link support and write access restricted to the operator.
+
+```sh
+node scripts/observe-deployment.mjs --project <compose-project> --service app \
+  --evidence-dir <absolute-directory> --intended-image-id <sha256-image-id> \
+  --build-evidence <retained-build-file> --build-digest <independently-retained-sha256> \
+  --runtime-profile drone-intel-hub
+```
+
+Both the intended image ID and the retained build evidence pair are optional. Supply the intended
+ID from the release decision. A tag is mutable and the observer never resolves it. Supply the
+digest as `sha256:<64 lowercase hex characters>` from a separately trusted channel. An editable
+filename or sibling digest cannot authenticate the build record. The observer checks exact build
+evidence bytes, the V1 contract, and the build IID and artifact relationship. It compares retained
+and actual image IDs only within the same engine ID. The build context name is recorded and can
+be a different alias for that engine. The evidence contains engine-local Docker image IDs. It
+establishes no registry manifest, OCI index, or separately observed OCI config digest.
+
+`DeploymentObservationV1` is one content-addressed JSON envelope per invocation. It records
+operator intent, build evidence admission, engine scope, the discovery outcome, and per-container
+artifact comparisons. The observer checks both Compose labels against the requested scope and
+inspects every discovered full container ID, including stopped containers. It supports up to 64
+candidates. A changed candidate set, inspection failure, or engine/context drift produces explicit
+partial or unavailable evidence. A successful individual inspection remains a point-in-time fact
+when later inspection or discovery fails. A missing image is unavailable evidence. A known image
+that differs from a bound image ID is a conflict.
+
+Each running sample embeds an `ExecutionObservationV1` with its own observation ID, the full
+container ID, creation time when available, the Docker start time, image ID, scope, and evidence
+references. The generation ID hashes the engine ID, container ID, and start time at nanosecond
+precision. Repeated samples get new observation IDs and retain the same generation. A restart
+changes the start time, and replacement changes the container ID. A rollback is observed when a
+new execution actually uses the previous image. Replicas are reported individually. Docker
+inspections and listings are separate samples and establish neither continuous runtime nor an
+atomic view of all instances.
+
+The optional runtime profile checks the expected startup executable, arguments, working directory,
+and selected runtime options. It counts mount destinations that overlap known code and runtime
+paths, as well as recognized configuration or data destinations and unclassified mounts. The
+record contains these assessments and counts, with limited evidence for unsupported or incomplete
+checks. It excludes environment variables, argument values, mount paths, other labels, and raw
+Docker output. Matching checks leave environment-driven behavior, writable-layer changes, and
+process integrity outside their scope.
+
+The CLI prints the envelope path and its SHA-256. It exits `0` for complete discovery with at
+least one running execution, no candidate field failures, and a match for each requested artifact
+comparison. It exits `2` when it publishes an incomplete or conflicting observation, and `1`
+when publication fails or the invocation is invalid. Runtime assessments are reported separately
+from the exit status. Published files are linked into place without replacing an earlier record.
+An interrupted process may leave a hidden staging file. Only the content-addressed JSON files
+are published evidence. Retain the printed digest independently to detect later byte changes.
+The operator, local Docker client and engine, and evidence store are trusted. These records
+provide local observations without cryptographic attestation or dispatch-level attribution.
+
+Run the fake-Docker tests with `npm test -- src/test/deployment-observation.test.ts`. On an isolated
+local Linux x86-64 Docker engine, run `node scripts/test-deployment-observation-docker.mjs` to
+exercise two scratch builds, concurrent containers, restart, replacement, and rollback. The
+fixture disables container networking and cleans up resources carrying its unique ownership label.
+
 ## PostgreSQL
 
 `docker compose up` starts PostgreSQL 18 with the schema in `migrations/` (plain, portable SQL),

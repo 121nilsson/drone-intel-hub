@@ -2,12 +2,15 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
+  constants,
   existsSync,
+  fstatSync,
   fsyncSync,
   linkSync,
   mkdtempSync,
   openSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmdirSync,
   statSync,
@@ -20,7 +23,8 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 const gitId = /^[a-f0-9]{40}$/;
 const imageId = /^sha256:[a-f0-9]{64}$/;
 const dockerVersion = /^v?\d+\.\d+\.\d+[a-zA-Z0-9.+-]*$/;
-const digestOf = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+const maxEvidenceBytes = 512 * 1024;
+export const digestOf = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const imageFields = [
   "{{json .Id}}",
@@ -42,7 +46,7 @@ function execute(command, args, options) {
   return result.stdout;
 }
 
-function outputOutsideRepository(directory, root, gitDirectory) {
+export function outputOutsideRepository(directory, root, gitDirectory) {
   if (!isAbsolute(directory)) throw new Error("evidence directory must be absolute");
   const output = realpathSync(directory);
   if (!statSync(output).isDirectory()) throw new Error("evidence path must be a directory");
@@ -152,14 +156,17 @@ function dockerignoreRules(bytes) {
   };
 }
 
-function publish(output, attemptId, observation, writeEvidence) {
+export function publishEvidence(output, observationId, observation, writeEvidence = writeFileSync) {
+  if (!/^[a-f0-9-]{36}$/.test(observationId)) throw new Error("invalid evidence publication ID");
   const bytes = Buffer.from(`${JSON.stringify(observation, null, 2)}\n`);
+  if (bytes.length > maxEvidenceBytes) throw new Error("evidence exceeds size limit");
   const path = join(output, `${digestOf(bytes).replace(":", "-")}.json`);
-  const staged = join(output, `.${attemptId}.tmp`);
+  const staged = join(output, `.${observationId}.tmp`);
   const fd = openSync(staged, "wx", 0o600);
   try {
     try {
       writeEvidence(fd, bytes);
+      if (fstatSync(fd).size !== bytes.length) throw new Error("incomplete evidence write");
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -167,17 +174,50 @@ function publish(output, attemptId, observation, writeEvidence) {
     // Same-volume hard link publishes the fully written file without replacing an existing record.
     linkSync(staged, path);
   } finally {
-    unlinkSync(staged);
+    try {
+      unlinkSync(staged);
+    } catch {
+      // Publication is decided by linkSync. A cleanup error can only leave hidden staging.
+    }
   }
   return path;
 }
 
+export function readEvidenceJson(path, expectedDigest) {
+  if (typeof expectedDigest !== "string" || !imageId.test(expectedDigest)) {
+    throw new Error("invalid expected evidence digest");
+  }
+  // Bound the bytes read even if the file grows. A FIFO must not hold up the observer.
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  const buffer = Buffer.alloc(maxEvidenceBytes + 1);
+  let length = 0;
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error("evidence must be a regular file");
+    while (length < buffer.length) {
+      const count = readSync(fd, buffer, length, buffer.length - length, null);
+      if (count === 0) break;
+      length += count;
+    }
+    if (length === buffer.length) throw new Error("evidence exceeds size limit");
+  } finally {
+    closeSync(fd);
+  }
+  const bytes = buffer.subarray(0, length);
+  if (digestOf(bytes) !== expectedDigest) {
+    throw Object.assign(new Error("evidence digest mismatch"), {
+      code: "EVIDENCE_DIGEST_MISMATCH",
+    });
+  }
+  const record = JSON.parse(utf8.decode(bytes));
+  if (record === null || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error("evidence must be an object");
+  }
+  return record;
+}
+
 /** Check exact bytes against a digest retained through the operator's trusted evidence channel. */
 export function readBuildObservation(path, expectedDigest) {
-  if (!imageId.test(expectedDigest)) throw new Error("invalid expected evidence digest");
-  const bytes = readFileSync(path);
-  if (digestOf(bytes) !== expectedDigest) throw new Error("build evidence digest mismatch");
-  const record = JSON.parse(utf8.decode(bytes));
+  const record = readEvidenceJson(path, expectedDigest);
   if (record.schemaVersion !== "build-observation-1.0.0")
     throw new Error("unsupported build evidence schema");
   return record;
@@ -324,7 +364,7 @@ export function buildWithEvidence(
       labels: { state: "consistent", revision, buildId: version },
       registryManifest: { state: "unavailable", reason: "not_observed" },
     };
-    return { observation, path: publish(output, attemptId, observation, writeEvidence) };
+    return { observation, path: publishEvidence(output, attemptId, observation, writeEvidence) };
   } catch (error) {
     if (buildFinished)
       throw new Error(`Docker build succeeded but evidence failed: ${error.message}`);
