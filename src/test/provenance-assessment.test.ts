@@ -924,7 +924,7 @@ describe("deterministic conflicts and separate observations", () => {
     });
   });
 
-  it("audits an invalid embedded attempt even when another copy can corroborate the image", () => {
+  it("keeps an invalid embedded attempt visible alongside the deployment binding conflict", () => {
     const valid = deployment();
     const broken = deployment();
     broken.record.buildEvidence.reference.attemptId = id(100);
@@ -934,7 +934,10 @@ describe("deterministic conflicts and separate observations", () => {
       file("deployment", broken.record),
     ];
     const report = verifyReleaseEvidence(inputs, policy(inputs));
-    expect(selected(inputs, "build_execution_artifact_match").state).toBe("corroborated");
+    expect(selected(inputs, "build_execution_artifact_match")).toMatchObject({
+      state: "conflicting",
+      reasons: ["deployment_build_reference_conflict"],
+    });
     expect(
       report.evidence.find(({ digest }) => digest === hash(inputs[2]!.bytes))?.issues,
     ).toContainEqual({
@@ -942,6 +945,109 @@ describe("deterministic conflicts and separate observations", () => {
       state: "invalid",
       reason: "build_reference_mismatch",
     });
+  });
+
+  it.each([
+    ["invalid", "invalid_build_reference", { state: "admitted", reference: { invalid: true } }],
+    [
+      "unavailable",
+      "build_reference_unavailable",
+      { state: "unavailable", reason: "build_evidence_unreadable" },
+    ],
+  ])(
+    "blocks a build match when another pinned copy has an %s reference",
+    (state, reason, buildEvidence) => {
+      const changed = { ...deployment().record, buildEvidence };
+      const inputs = [
+        file("build", build()),
+        file("deployment", deployment().record),
+        file("deployment", changed),
+      ];
+      const trust = policy(inputs);
+      const report = verifyReleaseEvidence(inputs, trust);
+      expect(selected(inputs, "build_execution_artifact_match")).toMatchObject({
+        state,
+        reasons: [reason],
+        admittedEvidence: expect.arrayContaining(
+          inputs.slice(1).map(({ bytes }) => ({
+            kind: "deployment",
+            id: id(2),
+            digest: hash(bytes),
+          })),
+        ),
+      });
+      expect(
+        report.evidence.find(({ digest }) => digest === hash(inputs[2]!.bytes))?.issues,
+      ).toContainEqual({ state, reason });
+      expect(selected(inputs, "deployment_artifact_observed").state).toBe("corroborated");
+      // An unpinned sibling is visible in the evidence audit without blocking admitted evidence.
+      const onlyOriginal = verifyReleaseEvidence(inputs, policy(inputs.slice(0, 2)));
+      expect(onlyOriginal.assessments.every(({ state }) => state === "corroborated")).toBe(true);
+      expect(onlyOriginal.evidence).toContainEqual(
+        expect.objectContaining({
+          digest: hash(inputs[2]!.bytes),
+          state: "declared",
+        }),
+      );
+    },
+  );
+
+  it("allows same-image builds across separate observations and rejects two exact bindings in one UUID", () => {
+    const a = build();
+    const b = build(8);
+    const first = file("deployment", deployment({ buildRecord: a }).record);
+    const builds = [file("build", a), file("build", b)];
+    const sameUuid = [...builds, first, file("deployment", deployment({ buildRecord: b }).record)];
+    expect(selected(sameUuid, "build_execution_artifact_match")).toMatchObject({
+      state: "conflicting",
+      reasons: ["deployment_build_reference_conflict"],
+    });
+    const separate = [
+      ...builds,
+      first,
+      file("deployment", deployment({ sequence: 3, buildRecord: b }).record),
+    ];
+    const trust = policy(separate);
+    const report = verifyReleaseEvidence(separate, trust);
+    expect(
+      report.assessments.filter(({ predicate }) => predicate === "build_execution_artifact_match"),
+    ).toHaveLength(2);
+    expect(report.assessments.every(({ state }) => state === "corroborated")).toBe(true);
+    expect(verifyReleaseEvidence([...separate, first, first], trust)).toEqual(report);
+  });
+
+  it("detects an incompatible reference in a partial same-UUID envelope with no container sample", () => {
+    const changed = {
+      ...deployment({ buildRecord: build(8) }).record,
+      discovery: { state: "partial", issues: ["container_membership_changed"] },
+      containers: [],
+    };
+    const inputs = [
+      file("build", build()),
+      file("deployment", deployment().record),
+      file("deployment", changed),
+    ];
+    const report = verifyReleaseEvidence(inputs, policy(inputs));
+    expect(selected(inputs, "build_execution_artifact_match")).toMatchObject({
+      state: "conflicting",
+      reasons: ["deployment_build_reference_conflict"],
+    });
+    expect(
+      report.evidence.find(({ digest }) => digest === hash(inputs[2]!.bytes))?.conflicts,
+    ).toMatchObject([{ reason: "deployment_build_reference_conflict" }]);
+  });
+
+  it("compares normalized build references and keeps distinct pins for equivalent envelopes", () => {
+    const record = deployment().record;
+    const pinned = file("deployment", record);
+    const compact = { kind: "deployment" as const, bytes: Buffer.from(JSON.stringify(record)) };
+    const inputs = [file("build", build()), pinned, compact];
+    const trust = policy(inputs);
+    const report = verifyReleaseEvidence(inputs, trust);
+    expect(report.assessments.every(({ state }) => state === "corroborated")).toBe(true);
+    expect(selected(inputs, "build_execution_artifact_match").admittedEvidence).toHaveLength(3);
+    expect(report.evidence).toHaveLength(3);
+    expect(verifyReleaseEvidence([...inputs, compact, pinned].reverse(), trust)).toEqual(report);
   });
 
   it("reports incompatible supported runtime values for the same retained inspect sample", () => {
@@ -954,6 +1060,23 @@ describe("deterministic conflicts and separate observations", () => {
       reasons: ["runtime_observation_conflict"],
     });
     expect(selected(inputs, "execution_generation_consistency").state).toBe("corroborated");
+  });
+
+  it("reports conflicting deployment intent when an admitted copy explicitly has no intent", () => {
+    const absent = deployment();
+    Object.assign(absent.record.intent, { artifact: null });
+    const inputs = [file("deployment", deployment().record), file("deployment", absent.record)];
+    const report = verifyReleaseEvidence(inputs, policy(inputs));
+    expect(selected(inputs, "deployment_intent_match")).toMatchObject({
+      state: "conflicting",
+      reasons: ["deployment_intent_conflict"],
+    });
+    expect(
+      report.evidence.filter(({ kind }) => kind === "deployment").map(({ conflicts }) => conflicts),
+    ).toMatchObject([
+      [{ reason: "deployment_intent_conflict" }],
+      [{ reason: "deployment_intent_conflict" }],
+    ]);
   });
 
   it("audits a malformed sibling and invalid bytes without suppressing a valid subject", () => {
@@ -985,6 +1108,75 @@ describe("deterministic conflicts and separate observations", () => {
 });
 
 describe("offline CLI", () => {
+  it("blocks a corroborated build link when a pinned copy references an unavailable digest", () => {
+    const original = deployment();
+    const changed = deployment();
+    changed.record.buildEvidence.reference.evidence.digest = hash("unavailable build");
+    const inputs = [
+      file("build", build()),
+      file("deployment", original.record),
+      file("deployment", changed.record),
+    ];
+    const trust = policy(inputs);
+    const report = verifyReleaseEvidence(inputs, trust);
+    expect
+      .soft(report.assessments.filter(({ state }) => state !== "corroborated"))
+      .toMatchObject([{ predicate: "build_execution_artifact_match", state: "conflicting" }]);
+    expect.soft(selected(inputs, "build_execution_artifact_match")).toMatchObject({
+      state: "conflicting",
+      reasons: ["deployment_build_reference_conflict"],
+      conflicts: [
+        {
+          reason: "deployment_build_reference_conflict",
+          evidence: expect.arrayContaining(
+            inputs.slice(1).map(({ bytes }) => ({
+              kind: "deployment",
+              id: original.record.observationId,
+              digest: hash(bytes),
+            })),
+          ),
+        },
+      ],
+    });
+    expect
+      .soft(report.evidence.find(({ digest }) => digest === hash(inputs[2]!.bytes))?.issues)
+      .toContainEqual({
+        containerId: container,
+        state: "unavailable",
+        reason: "referenced_build_evidence_missing",
+      });
+    expect(
+      report.evidence.filter(({ kind }) => kind === "deployment").map(({ conflicts }) => conflicts),
+    ).toMatchObject([
+      [{ reason: "deployment_build_reference_conflict" }],
+      [{ reason: "deployment_build_reference_conflict" }],
+    ]);
+    for (const order of permutations(inputs)) {
+      expect(verifyReleaseEvidence([...order, order[0]!], trust)).toEqual(report);
+    }
+
+    const directory = mkdtempSync(join(tmpdir(), "phase-2b-conflict-"));
+    try {
+      const policyPath = join(directory, "policy.json");
+      writeFileSync(policyPath, JSON.stringify(trust));
+      const evidenceFlags = inputs.flatMap(({ kind, bytes }, index) => {
+        const path = join(directory, `evidence-${index}.json`);
+        writeFileSync(path, bytes);
+        return [`--${kind}-evidence`, path];
+      });
+      const cli = spawnSync(
+        process.execPath,
+        ["scripts/verify-release-evidence.ts", "--policy", policyPath, ...evidenceFlags, "--json"],
+        { encoding: "utf8", windowsHide: true },
+      );
+      expect(cli.stderr).toBe("");
+      expect.soft(cli.status).toBe(2);
+      expect(JSON.parse(cli.stdout)).toMatchObject(report);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("accepts retained bytes published by the unmodified Phase 2A2 producer with fake Docker", () => {
     const directory = mkdtempSync(join(tmpdir(), "phase-2b-producer-"));
     vi.useFakeTimers({ toFake: ["Date"] });

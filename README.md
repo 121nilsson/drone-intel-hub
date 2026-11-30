@@ -506,6 +506,14 @@ precision. Time comparisons use the recorded timestamps and inspection window. C
 about the same generation are surfaced across separately retained samples. A partial discovery can
 still support an individual, successful inspection. The report marks its scope incomplete.
 
+Pinned copies of one deployment UUID must agree on their build reference and declared intent.
+Different well-formed build references cause `deployment_build_reference_conflict` even if one
+target is unavailable or both builds produced the same image. A malformed or unavailable
+reference also blocks a positive build match when another pinned copy supplies a reference.
+Declaring an intended image and explicitly declaring no intent in copies of the same UUID cause
+`deployment_intent_conflict`. These checks apply to their respective predicates. Distinct
+deployment UUIDs can independently reference different build attempts.
+
 Each assessment reports its state, reason codes, policy identity and fingerprint, admitted
 digests, conflicts, and limitations. `declared` means a relevant record lacks a policy pin.
 `unavailable` covers missing, unsupported, or revoked evidence. `invalid` covers malformed evidence

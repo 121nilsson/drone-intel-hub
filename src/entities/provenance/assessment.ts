@@ -4,6 +4,7 @@ import {
   deploymentPredicates,
   executionSchema,
   uuid,
+  verifier,
   type AssessmentState,
   type AssessmentV1,
   type Conflict,
@@ -28,7 +29,6 @@ import {
 } from "./admission.ts";
 import { checkRuntime, type Candidate, type Deployment } from "./observations.ts";
 
-const verifier = "drone-intel-hub/phase-2b@1.0.0" as const;
 const limitations = [
   "operator_and_docker_must_be_trusted",
   "independent_control_of_policy_source_is_assumed",
@@ -128,6 +128,37 @@ function deploymentHeaderConflicts(entries: Entry[]): Conflict[] {
     }
   }
   return conflicts;
+}
+
+function deploymentFieldProblem(
+  entries: Entry[],
+  field: "buildReference" | "intent",
+): Outcome | undefined {
+  const claims = entries.filter(isAdmitted).map(({ deployment, reference }) => ({
+    claim: deployment![field],
+    reference,
+  }));
+  const known = claims.filter(({ claim }) => claim.value !== undefined);
+  const first = known[0];
+  if (!first) return undefined;
+  // An observation UUID fixes the field even when a container sample or the referenced
+  // build file is missing. Compare pinned declarations before looking up their targets.
+  if (known.some(({ claim }) => !same(first.claim.value, claim.value))) {
+    return conflictOutcome([
+      {
+        reason:
+          field === "buildReference"
+            ? "deployment_build_reference_conflict"
+            : "deployment_intent_conflict",
+        evidence: references(known.map(({ reference }) => reference)),
+      },
+    ]);
+  }
+  const problems = claims.flatMap(({ claim, reference }) =>
+    claim.problem ? [{ ...problemOutcome(claim.problem), evidence: [reference] }] : [],
+  );
+  if (problems.length === 0) return undefined;
+  return { ...select(problems), evidence: references(claims.map(({ reference }) => reference)) };
 }
 
 function executionProblem(scope: Scope, policy: VerificationPolicyV1): Outcome | undefined {
@@ -335,17 +366,11 @@ function candidateConflicts(
       const rightExecution = executionProblem(b, policy) ? undefined : b.candidate.execution.value;
       const executionDependent =
         predicate !== "deployment_artifact_observed" && predicate !== "deployment_intent_match";
-      const intentConflict =
-        predicate === "deployment_intent_match" &&
-        a.deployment.intent.value !== undefined &&
-        b.deployment.intent.value !== undefined &&
-        different(a.deployment.intent.value, b.deployment.intent.value);
       if (
         !same(left.source, right.source) ||
         different(left.status, right.status) ||
         different(left.createdAt, right.createdAt) ||
         (policy.artifactKinds.length > 0 && different(left.actualArtifact, right.actualArtifact)) ||
-        intentConflict ||
         (executionDependent &&
           leftExecution &&
           rightExecution &&
@@ -475,10 +500,16 @@ function auditScopes(
     }
     const excluded = policy && candidate.execution.value && executionProblem(scope, policy);
     for (const reason of excluded?.reasons ?? []) checks.push({ state: "unavailable", reason });
-    if (entry.reference && policy && candidate.execution.value && !excluded) {
+    if (
+      entry.reference &&
+      policy &&
+      candidate.execution.value &&
+      !excluded &&
+      deployment.buildReference.value
+    ) {
       const link = linkBuild(scope, builds, attempts);
-      if (link.state === "invalid")
-        for (const reason of link.reasons) checks.push({ state: "invalid", reason });
+      if (link.state === "invalid" || link.state === "unavailable" || link.state === "declared")
+        for (const reason of link.reasons) checks.push({ state: link.state, reason });
     }
     return checks.map((issue) => ({ containerId: candidate.id, ...issue }));
   });
@@ -554,8 +585,15 @@ export function verifyReleaseEvidence(
     entries.filter(({ deployment }) => deployment),
     ({ deployment }) => deployment!.observationId,
   );
-  const envelopeConflicts = new Map(
-    [...deployments].map(([id, group]) => [id, deploymentHeaderConflicts(group)]),
+  const envelopeProblems = new Map(
+    [...deployments].map(([id, group]) => [
+      id,
+      {
+        conflicts: deploymentHeaderConflicts(group),
+        buildReference: deploymentFieldProblem(group, "buildReference"),
+        intent: deploymentFieldProblem(group, "intent"),
+      },
+    ]),
   );
   const scopes = [...deployments.values()].flatMap((group) =>
     group.flatMap((entry) =>
@@ -569,16 +607,25 @@ export function verifyReleaseEvidence(
   const executionIssues = executionConflicts(scopes, policy.config);
   const byDeployment = grouped(scopes, ({ deployment }) => deployment.observationId);
   for (const [observationId, samples] of byDeployment) {
+    const envelope = envelopeProblems.get(observationId)!;
     for (const [containerId, group] of grouped(samples, ({ candidate }) => candidate.id)) {
       const subject = { kind: "deployment_container", observationId, containerId } as const;
       for (const predicate of deploymentPredicates) {
+        const fieldProblem =
+          predicate === "build_execution_artifact_match"
+            ? envelope.buildReference
+            : predicate === "deployment_intent_match"
+              ? envelope.intent
+              : undefined;
         const conflicts = [
-          ...envelopeConflicts.get(observationId)!,
+          ...envelope.conflicts,
+          ...(fieldProblem?.conflicts ?? []),
           ...candidateConflicts(group, predicate, policy.config),
         ];
         const result = conflicts.length
           ? conflictOutcome(conflicts)
-          : select(
+          : (fieldProblem ??
+            select(
               group.map((scope) =>
                 policy.config
                   ? assessSample(
@@ -591,7 +638,7 @@ export function verifyReleaseEvidence(
                     )
                   : exclude(scope.entry),
               ),
-            );
+            ));
         assessments.push(assessment(subject, predicate, policy.identity, result));
       }
     }
@@ -601,19 +648,19 @@ export function verifyReleaseEvidence(
     verifier,
     policy: policy.identity,
     policyProblem: policy.problem,
-    evidence: entries.map((entry) =>
-      auditScopes(
-        entry,
-        policy.config,
-        entry.reference
-          ? (envelopeConflicts.get(entry.reference.id) ?? []).filter(({ evidence }) =>
-              evidence.some((ref) => evidenceKey(ref) === evidenceKey(entry.reference!)),
-            )
-          : [],
-        byDigest,
-        attemptConflicts,
-      ),
-    ),
+    evidence: entries.map((entry) => {
+      const envelope = entry.deployment && envelopeProblems.get(entry.deployment.observationId);
+      const conflicts = envelope
+        ? [
+            ...envelope.conflicts,
+            ...(envelope.buildReference?.conflicts ?? []),
+            ...(envelope.intent?.conflicts ?? []),
+          ].filter(({ evidence }) =>
+            evidence.some(({ digest }) => digest === entry.reference?.digest),
+          )
+        : [];
+      return auditScopes(entry, policy.config, conflicts, byDigest, attemptConflicts);
+    }),
     assessments: unique(assessments, ({ subject, predicate }) =>
       JSON.stringify([subject, predicate]),
     ),

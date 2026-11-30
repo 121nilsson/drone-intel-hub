@@ -5,6 +5,7 @@ export const buildSchema = "build-observation-1.0.0";
 export const deploymentSchema = "deployment-observation-1.0.0";
 export const executionSchema = "execution-observation-1.0.0";
 export const policySchema = "provenance-policy-1.0.0";
+export const verifier = "drone-intel-hub/phase-2b@1.0.1";
 export const operatorAuthority = "operator_observation";
 export const imageKind = "docker_engine_image_id";
 export const runtimeProfile = "drone-intel-hub";
@@ -109,7 +110,7 @@ export type PolicyIdentity = {
 };
 export type AssessmentV1 = {
   schemaVersion: "provenance-assessment-1.0.0";
-  verifier: "drone-intel-hub/phase-2b@1.0.0";
+  verifier: typeof verifier;
   subject: Subject;
   predicate: Predicate;
   state: AssessmentState;
