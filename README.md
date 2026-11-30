@@ -336,6 +336,36 @@ Build from a clean detached worktree with `npm run release:image -- <tag>`. The 
 image; they are not proof of bitwise reproducibility. The six untracked Phase 3.2 files stay in the
 main checkout and are deliberately absent from the release build.
 
+For an operator-side `BuildObservationV1`, use `npm run release:image -- <tag> --evidence-dir <absolute-directory>`.
+Provision that directory outside the checkout and Git metadata, on a filesystem supporting hard
+links. Restrict write access to the release operator and keep a separately controlled copy of the
+record or its SHA-256. The app and its database credentials should have no write access. The command
+prints the path of the completed record. Its filename contains the SHA-256 of the exact record
+bytes. `readBuildObservation` in `scripts/lib/release-evidence.mjs` checks those bytes against an
+expected digest from a trusted copy. A digest stored alongside editable evidence provides no
+authentication against someone who can replace both.
+
+Evidence mode reads the committed tree and hashes the binary Git tar passed directly to Docker
+stdin. Dirty and untracked files stay outside the tar. It applies the root `.dockerignore` before
+archiving because a tar build can expose ignored files to `COPY`. It supports root literals, the
+`.env.*` pattern, and ordered `!` exceptions for those rules. It independently excludes dotenv paths
+except the root `.env.example` and `.env.local.example` samples, which remain subject to the ignore
+rules. Other pattern syntax, Dockerfile-specific ignore files, symlinks, submodules, and tracked or
+repository-local Git attributes are rejected. Global and system Git attributes are disabled for the
+archive. Checkout materialization such as line-ending conversion and filter hydration is outside the
+archive contract. The output records the original `.dockerignore` digest separately when present.
+
+The build uses the current local Docker engine and its single-node Docker driver. It reads an IID
+from that invocation and inspects the exact engine-local image ID. The tag is a label for the
+operator, and registry manifest evidence is reported as unavailable. An evidence failure after a
+successful build exits nonzero and identifies both outcomes. The resulting image can still exist.
+
+The record represents observations by a trusted operator tool, Git, Docker client, builder, and
+engine. The archive digest identifies the submitted bytes. Base images, external fetches, caches,
+and build instructions can affect the result. The record gives neither a cryptographic attestation
+nor evidence about a running deployment. Use the existing release workflow without the flag for
+the legacy build path.
+
 Deploy only with the override, which removes `build: .` and pins an explicit image:
 
 ```
