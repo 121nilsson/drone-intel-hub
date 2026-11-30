@@ -446,6 +446,93 @@ local Linux x86-64 Docker engine, run `node scripts/test-deployment-observation-
 exercise two scratch builds, concurrent containers, restart, replacement, and rollback. The
 fixture disables container networking and cleans up resources carrying its unique ownership label.
 
+### Offline verification of retained release evidence
+
+Run the Phase 2B verifier with Node.js 24 and the repository dependencies installed. It takes
+retained files and a separate operator policy. The command reads local files and writes the report
+to standard output. Docker, application processes, database credentials, and network access are
+unnecessary.
+
+```sh
+node scripts/verify-release-evidence.ts --policy <operator-policy.json> \
+  --build-evidence <retained-build.json> --build-digest <expected-build-sha256> \
+  --deployment-evidence <retained-deployment.json> --deployment-digest <expected-deployment-sha256> \
+  --json
+```
+
+Omit `--json` for text. Repeat either evidence option to audit more records. Each optional
+`--*-digest` belongs immediately after its file and checks the exact bytes for transfer errors.
+Only a matching entry in the policy's `pins` admits evidence. Use the SHA-256 retained through a
+trusted operator channel when populating the policy. An example policy shape follows. Replace the
+empty pin list with entries for each retained file, using kind `build` or `deployment` and
+`digest` in the form `sha256:<64 lowercase hex characters>`.
+
+```json
+{
+  "schemaVersion": "provenance-policy-1.0.0",
+  "id": "local-release-audit",
+  "revision": 1,
+  "authority": "operator_observation",
+  "repositories": ["https://github.com/121nilsson/drone-intel-hub"],
+  "engineIds": ["fixture-engine-identity"],
+  "evidenceSchemas": [
+    "build-observation-1.0.0",
+    "deployment-observation-1.0.0",
+    "execution-observation-1.0.0"
+  ],
+  "deploymentObservers": ["observe-deployment@1.0.0"],
+  "artifactKinds": ["docker_engine_image_id"],
+  "pins": [],
+  "revoked": { "digests": [], "observations": [], "executionObservationIds": [] }
+}
+```
+
+Use the exact credential-free repository URL recorded by the build and the allowed Docker engine
+IDs. Build V1 has no separate observer identifier. Policy V1 admits the build producer format by
+its schema, authority, repository, engine, and pin. Deployment V1 adds the observer name and
+version. An execution is scoped to its pinned deployment envelope. The optional `revoked` object
+accepts whole-file digests, `{ "kind": "build" | "deployment", "id": "<uuid>" }` entries for
+attempt or observation IDs, and nested execution UUIDs. A newer policy revision can change
+allowlists, pins, or revocations. Unsupported policy schemas and configurations fail closed.
+
+A build subject is one attempt UUID. A deployment subject is one envelope UUID and full container
+ID. The verifier checks build record integrity and build artifact identity, observed deployment
+image, declared intent versus observed image, execution generation, build versus execution image,
+and runtime profile conformance as separate predicates. The join requires the deployment's typed
+build reference, exact pinned build bytes and attempt, the same engine ID, and equal local image
+IDs. A context alias may differ between the build and deployment. The execution generation is
+recomputed from the engine ID, full container ID, and canonical Docker start at nanosecond
+precision. Time comparisons use the recorded timestamps and inspection window. Contradictions
+about the same generation are surfaced across separately retained samples. A partial discovery can
+still support an individual, successful inspection. The report marks its scope incomplete.
+
+Each assessment reports its state, reason codes, policy identity and fingerprint, admitted
+digests, conflicts, and limitations. `declared` means a relevant record lacks a policy pin.
+`unavailable` covers missing, unsupported, or revoked evidence. `invalid` covers malformed evidence
+or a failed integrity or identity check. `conflicting` reports incompatible admissible evidence or
+a known deviation from a requested runtime profile. `corroborated` applies to the named predicate
+under the selected policy. The audit includes excluded files and scoped problems even when other
+subjects are corroborated. The JSON report also includes the exact policy file digest.
+
+The policy assumes its source was independently controlled. The verifier cannot establish this
+separation from the supplied files. It relies on the operator, host, and Docker observations.
+For runtime, the verifier checks the completeness and agreement of the retained startup,
+configuration, and mount summaries. Phase 2A2 retains redacted checks, so the verifier cannot
+replay those checks from raw Docker state. The strongest result is a historical, engine-local link
+between a pinned build attempt's image and a container execution generation. Reproducibility,
+registry identity, continuous or current execution, process integrity, dispatch attribution, and
+cryptographic attestation are outside this evidence scope.
+
+- Exit `0` means help was shown or every reported predicate was corroborated, discovery was
+  complete with a container sample, and the evidence audit had no exclusions or issues.
+- Exit `1` means invalid arguments or unreadable, malformed, or unsupported policy.
+- Exit `2` means a report was produced with uncorroborated predicates or incomplete evidence. Read
+  the reason codes for missing observations, contradictions, invalid inputs, or runtime limits.
+
+The verifier leaves retained evidence and earlier reports in place. If retaining a report, save
+each run as a separate artifact and retain the policy and evidence it references. Reassess
+historical evidence under a new policy without replacing earlier reports.
+
 ## PostgreSQL
 
 `docker compose up` starts PostgreSQL 18 with the schema in `migrations/` (plain, portable SQL),
