@@ -1,7 +1,9 @@
-import { admitEvidence, configurePolicy, unique } from "../provenance/admission.ts";
+import { admitEvidence, configurePolicy, sorted, unique } from "../provenance/admission.ts";
+import { verifyReleaseEvidence } from "../provenance/assessment.ts";
 import {
   executionSchema,
   type AssessmentState,
+  type Conflict,
   type EvidenceInput,
 } from "../provenance/contract.ts";
 import type { DispatchReceiptV1 } from "./capture-evidence.ts";
@@ -13,8 +15,21 @@ type Binding = {
   generationId?: string;
   artifactId?: string;
   evidenceDigests?: string[];
+  conflicts?: Conflict[];
 };
 const binding = (state: AssessmentState, reason: string): Binding => ({ state, reasons: [reason] });
+
+function conflictingBinding(found: Conflict[]): Binding {
+  const conflicts = unique(found, (conflict) => JSON.stringify(conflict));
+  return {
+    state: "conflicting",
+    reasons: sorted(conflicts.map(({ reason }) => reason)),
+    evidenceDigests: sorted(
+      conflicts.flatMap(({ evidence }) => evidence.map(({ digest }) => digest)),
+    ),
+    conflicts,
+  };
+}
 
 /** A continuity inference under an explicitly trusted Docker host clock and retained observations. */
 export function assessCaptureExecution(
@@ -39,24 +54,13 @@ export function assessCaptureExecution(
     const candidate = deployment.containers.find(({ id }) => id === containerId);
     if (!candidate) return [];
     const execution = candidate.execution.value;
-    return [
-      {
-        deployment,
-        reference: reference!,
-        candidate,
-        execution:
-          execution &&
-          !policy.config?.revoked?.executionObservationIds.includes(execution.observationId)
-            ? execution
-            : undefined,
-      },
-    ];
+    if (
+      execution &&
+      policy.config?.revoked?.executionObservationIds.includes(execution.observationId)
+    )
+      return [];
+    return [{ deployment, reference: reference!, execution }];
   });
-  if (
-    new Set(deployments.map(({ deployment }) => deployment.observationId)).size !==
-    deployments.length
-  )
-    return binding("conflicting", "deployment_observation_identity_conflict");
   const samples = deployments.flatMap((entry) =>
     entry.execution && entry.deployment.complete ? [{ ...entry, execution: entry.execution }] : [],
   );
@@ -74,16 +78,20 @@ export function assessCaptureExecution(
   if (!bracket) return binding("unavailable", "event_generation_not_bracketed");
   const { left, right, group, generationId } = bracket;
   const { execution } = left;
-  const signature = (sample: typeof execution) =>
-    JSON.stringify([
-      sample.artifact.id,
-      sample.createdAt,
-      sample.scope.project,
-      sample.scope.service,
-    ]);
+  // Phase 2B compares identities across all admitted evidence, including records that cannot
+  // bracket this event. Only contradictions touching the supporting subjects reach this binding.
+  const releaseAssessments = verifyReleaseEvidence(release.inputs, release.policy).assessments;
+  const deploymentIds = new Set(group.map(({ deployment }) => deployment.observationId));
+  const executionConflicts = releaseAssessments.flatMap(({ predicate, subject, conflicts }) =>
+    predicate === "execution_generation_consistency" &&
+    subject.kind === "deployment_container" &&
+    subject.containerId === containerId &&
+    deploymentIds.has(subject.observationId)
+      ? conflicts
+      : [],
+  );
+  if (executionConflicts.length) return conflictingBinding(executionConflicts);
   if (
-    left.execution.observationId === right.execution.observationId ||
-    group.some((sample) => signature(sample.execution) !== signature(execution)) ||
     deployments.some((sample) => {
       return (
         sample.deployment.observedAt >= left.deployment.startedAt &&
@@ -106,6 +114,15 @@ export function assessCaptureExecution(
       build.artifact.platform.startsWith(`${execution.engine.os}/`),
   );
   if (!builds.length) return binding("unavailable", "matching_pinned_build_image_unavailable");
+  const attemptIds = new Set(builds.map(({ build }) => build.attemptId));
+  const buildConflicts = releaseAssessments.flatMap(({ predicate, subject, conflicts }) =>
+    predicate === "build_record_integrity" &&
+    subject.kind === "build_attempt" &&
+    attemptIds.has(subject.attemptId)
+      ? conflicts
+      : [],
+  );
+  if (buildConflicts.length) return conflictingBinding(buildConflicts);
   const buildSources = new Set(
     builds.map(({ build }) =>
       JSON.stringify([
@@ -116,15 +133,13 @@ export function assessCaptureExecution(
       ]),
     ),
   );
-  if (buildSources.size > 1) return binding("conflicting", "matching_image_build_sources_conflict");
-  if (
-    builds.some(
-      ({ build }) =>
-        buildEntries.filter((candidate) => candidate.build.attemptId === build.attemptId).length >
-        1,
-    )
-  )
-    return binding("conflicting", "build_observation_identity_conflict");
+  if (buildSources.size > 1)
+    return conflictingBinding([
+      {
+        reason: "matching_image_build_sources_conflict",
+        evidence: builds.map(({ reference }) => reference),
+      },
+    ]);
   return {
     ...binding("corroborated", "event_bracketed_in_observed_generation_and_build_image"),
     generationId,

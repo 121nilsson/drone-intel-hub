@@ -68,7 +68,7 @@ projection still matches.
 
 ## Future operator procedure
 
-Use the following after a deployment and read-only identity have been separately approved and
+Use the following after a deployment and dedicated observer login have been separately approved and
 provisioned. The operator tools require Node.js 24 and the repository dependencies.
 
 1. Establish an operator-only output directory outside the checkout and Git directory. Keep it
@@ -125,10 +125,15 @@ operator channel and verify TLS identity, instance, and lineage before pinning e
 Physical clones may share a PostgreSQL system identifier. Use a distinct enrolled endpoint and an
 unambiguous dataset scope. Each policy accepts only one profile for a cluster-identifier and
 database-name pair. Withhold enrollment if identity or lineage is uncertain.
-The tool verifies the TLS server name, the server's control-file identity, database, session
-and effective role, and the read-only transaction state. PostgreSQL exposes the cluster system
-identifier through `pg_control_system()`.
+The tool verifies the TLS server name, cluster system identifier, database, session and effective
+role, and read-only mode for the observation transaction. The privilege screen checks selected role
+attributes, CREATE on `public`, and the listed privileges on `public.dispatches`. A reported
+privilege or an inconclusive screen blocks the read with `role_can_write`. Treat a successful
+observation as evidence of the session identity and transaction mode. The operator is responsible
+for auditing the login's wider privileges, including other schemas, ownership, role membership, and
+routines it can invoke.
 [PostgreSQL system information functions](https://www.postgresql.org/docs/current/functions-info.html)
+[PostgreSQL transaction modes](https://www.postgresql.org/docs/current/sql-set-transaction.html)
 
 Provision a dedicated login with CONNECT to the observed database, USAGE on the dispatch schema,
 SELECT on only the needed dispatch columns, and explicit EXECUTE on `pg_catalog.pg_control_system()`.
@@ -203,6 +208,9 @@ values. Start with empty pins and add exact byte digests after acquisition.
   `--build` and `--deployment`. The admitted deployment inspection windows must bracket all
   supplied timestamps for the event in the same full container and generation. The independently
   observed engine-local image ID must match a pinned build on that engine. A restart or incompatible
-  sample can leave the result unavailable or conflicting. Preserve the existing Phase 2B policy
-  and pin requirements. The result is a scoped clock and observation inference about container
+  sample can leave the result unavailable or conflicting. Phase 2B identity conflicts involving
+  the supporting observations or build attempts carry their evidence references into the result,
+  even when a contradictory record falls outside the bracket. A later restart with a fresh
+  execution observation UUID can coexist with a corroborated historical bracket. The result is a
+  scoped clock and observation inference about container
   execution. Adapter execution, source truth, and cryptographic attestation remain unestablished.

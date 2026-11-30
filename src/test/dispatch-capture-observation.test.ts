@@ -39,7 +39,7 @@ const bound = [
     database: dataset.database,
     role: dataset.role,
     login: dataset.role,
-    can_write: false,
+    disallowed_privilege: false,
   },
 ];
 type Db = Parameters<typeof observeDispatchRow>[0];
@@ -88,6 +88,13 @@ describe("PostgreSQL observer with a fake SQL connection", () => {
     expect(fake.begin).toHaveBeenCalledWith("read only", expect.any(Function));
     expect(fake.statements[0]?.sql).toBe("show transaction_read_only");
     expect(fake.statements[1]?.sql).toMatch(/pg_catalog\.pg_control_system/);
+    expect(fake.statements[1]?.sql).toContain("has_schema_privilege('public', 'CREATE')");
+    expect(fake.statements[1]?.sql).toContain(
+      "has_table_privilege('public.dispatches', 'DELETE,TRUNCATE,TRIGGER')",
+    );
+    expect(fake.statements[1]?.sql).toContain(
+      "has_any_column_privilege('public.dispatches', 'INSERT,UPDATE,REFERENCES')",
+    );
     expect(fake.statements[2]?.sql).toMatch(/from public\.dispatches where id = \?/);
     expect(fake.statements[2]?.args).toEqual([1024 * 1024, rawDispatch.id]);
     expect(
@@ -122,7 +129,8 @@ describe("PostgreSQL observer with a fake SQL connection", () => {
     ["dataset_mismatch", mode, [{ ...bound[0], cluster_id: "1" }]],
     ["dataset_mismatch", mode, [{ ...bound[0], role: "application_writer" }]],
     ["dataset_mismatch", mode, [{ ...bound[0], login: "application_writer" }]],
-    ["role_can_write", mode, [{ ...bound[0], can_write: true }]],
+    ["role_can_write", mode, [{ ...bound[0], disallowed_privilege: true }]],
+    ["role_can_write", mode, [{ ...bound[0], disallowed_privilege: null }]],
   ])(
     "returns %s and never runs the row query for unsafe sessions",
     async (expected, readOnly, scope) => {

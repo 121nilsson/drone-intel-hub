@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assessDispatchCapture } from "@/entities/dispatch/capture-assessment";
 import { dispatchSha256 } from "@/entities/dispatch/capture-projection";
+import { verifyReleaseEvidence } from "@/entities/provenance/assessment";
 import type { VerificationPolicyV1, EvidenceKind } from "@/entities/provenance/contract";
 import {
   captureId,
@@ -59,7 +60,13 @@ function build(imageId = image, commit = "1".repeat(40)) {
   };
 }
 
-function deployment(id: number, second: string, generationStart = start, container = containerId) {
+function deployment(
+  id: number,
+  second: string,
+  generationStart = start,
+  container = containerId,
+  imageId = image,
+) {
   const observationId = fixtureId(id);
   const observedAt = `2026-03-01T10:01:${second}.500Z`;
   const identity = { kind: "docker_container_id", id: container };
@@ -78,7 +85,7 @@ function deployment(id: number, second: string, generationStart = start, contain
     observedAt: `2026-03-01T10:01:${second}.900Z`,
     engine: deploymentEngine,
     scope: projectScope,
-    intent: { kind: "operator_declared", artifact: artifact(image) },
+    intent: { kind: "operator_declared", artifact: artifact(imageId) },
     runtimeProfile: null,
     buildEvidence: { state: "not_observed", reason: "no_build_reference" },
     discovery: { state: "complete" },
@@ -86,7 +93,7 @@ function deployment(id: number, second: string, generationStart = start, contain
       {
         container: identity,
         status: "running",
-        actualArtifact: artifact(image),
+        actualArtifact: artifact(imageId),
         issues: [],
         createdAt,
         source,
@@ -98,7 +105,7 @@ function deployment(id: number, second: string, generationStart = start, contain
           engine: deploymentEngine,
           scope: projectScope,
           status: "running",
-          artifact: artifact(image),
+          artifact: artifact(imageId),
           createdAt,
           startedAt: generationStart,
           generation: {
@@ -148,7 +155,10 @@ function assess(
   releasePolicy = phase2b(inputs),
 ) {
   const policy = policyFor(receipts);
-  if (trusted) policy.enrollments[0]!.streams[0]!.clock = "continuous_docker_host_utc";
+  if (trusted) {
+    for (const stream of policy.enrollments[0]!.streams)
+      stream.clock = "continuous_docker_host_utc";
+  }
   return assessDispatchCapture(captureId, receipts, policy, { policy: releasePolicy, inputs })
     .predicates.capture_execution_binding;
 }
@@ -163,6 +173,153 @@ describe("execution attribution with retained Docker fixtures", () => {
     });
     expect(assess([buildFile, after, before, buildFile])).toEqual(result);
     expect(assess([before, after, buildFile], false).state).toBe("unavailable");
+  });
+
+  it("preserves the Phase 2B conflict when an execution UUID is reused outside the capture bracket", () => {
+    const restarted = deployment(407, "06", newStart);
+    restarted.containers[0]!.execution.observationId = fixtureId(1400);
+    const reused = file("deployment", restarted);
+    const inputs = [before, after, reused, buildFile];
+    const releasePolicy = phase2b(inputs);
+    const expectedConflict = {
+      reason: "execution_observation_conflict",
+      evidence: [
+        { kind: "deployment", id: fixtureId(400), digest: dispatchSha256(before.bytes) },
+        { kind: "deployment", id: fixtureId(407), digest: dispatchSha256(reused.bytes) },
+      ].sort((a, b) => a.digest.localeCompare(b.digest)),
+    };
+    const report = verifyReleaseEvidence(inputs, releasePolicy);
+    expect(report.evidence).toHaveLength(4);
+    expect(report.evidence.map(({ state }) => state)).toEqual(Array(4).fill("admitted"));
+    const phase2bBracketEndpoint = report.assessments.find(
+      ({ predicate, subject }) =>
+        predicate === "execution_generation_consistency" &&
+        subject.kind === "deployment_container" &&
+        subject.observationId === fixtureId(400),
+    );
+    expect(phase2bBracketEndpoint).toMatchObject({
+      state: "conflicting",
+      conflicts: [expectedConflict],
+    });
+
+    const result = assess(inputs, true, [receipt], releasePolicy);
+    expect(result).toMatchObject({
+      state: "conflicting",
+      reasons: ["execution_observation_conflict"],
+      evidenceDigests: expectedConflict.evidence.map(({ digest }) => digest),
+      conflicts: [expectedConflict],
+    });
+    expect(
+      assess(
+        [buildFile, reused, after, before, reused],
+        true,
+        [receipt],
+        phase2b([...inputs, reused]),
+      ),
+    ).toEqual(result);
+    const revoked = {
+      ...releasePolicy,
+      revoked: {
+        digests: [],
+        executionObservationIds: [],
+        observations: [{ kind: "deployment" as const, id: fixtureId(407) }],
+      },
+    };
+    expect(assess(inputs, true, [receipt], revoked)).toEqual(assess([before, after, buildFile]));
+  });
+
+  it("keeps a historical bracket through an unrelated restart and unrelated identity conflict", () => {
+    const later = deployment(408, "06", newStart);
+    const distinctRestart = file("deployment", later);
+    const original = assess([before, after, buildFile]);
+    expect(original.state).toBe("corroborated");
+    expect(assess([distinctRestart, after, before, buildFile])).toEqual(original);
+    const unrelated = deployment(409, "07", "2026-03-01T10:01:06.010203040Z");
+    unrelated.containers[0]!.execution.observationId = later.containers[0]!.execution.observationId;
+    expect(
+      assess([distinctRestart, after, file("deployment", unrelated), before, buildFile]),
+    ).toEqual(original);
+  });
+
+  it("uses a partial admitted observation to surface a UUID conflict across containers", () => {
+    const restarted = deployment(410, "06", newStart, replicaId);
+    restarted.containers[0]!.execution.observationId = fixtureId(1400);
+    const partial = {
+      ...restarted,
+      discovery: { state: "partial", issues: ["inspection_incomplete"] },
+    };
+    const original = assess([before, after, buildFile]);
+    expect(assess([before, after, file("deployment", partial), buildFile]).reasons).toEqual([
+      "execution_observation_conflict",
+    ]);
+    restarted.containers[0]!.execution.generation.id = dispatchSha256("invalid generation");
+    expect(assess([before, after, file("deployment", partial), buildFile])).toEqual(original);
+    const partialEndpoint = { ...deployment(411, "03"), discovery: partial.discovery };
+    expect(assess([before, file("deployment", partialEndpoint), buildFile]).state).toBe(
+      "unavailable",
+    );
+  });
+
+  it("allows identical evidence and Phase 2B-equivalent copies of a retained observation", () => {
+    const reserialized = {
+      ...before,
+      bytes: Buffer.from(JSON.stringify(deployment(400, "01"), null, 2)),
+    };
+    const reserializedBuild = {
+      ...buildFile,
+      bytes: Buffer.from(JSON.stringify(build(), null, 2)),
+    };
+    const inputs = [reserializedBuild, before, after, before, buildFile, reserialized, after];
+    const result = assess(inputs);
+    expect(result).toMatchObject({
+      state: "corroborated",
+      generationId: deployment(400, "01").containers[0]?.execution.generation.id,
+    });
+    expect(assess([...inputs].reverse())).toEqual(result);
+  });
+
+  it("keeps an in-bracket revoked execution from influencing the historical inference", () => {
+    const excluded = file("deployment", deployment(412, "02", "2026-03-01T10:01:01.010203040Z"));
+    const all = [before, after, excluded, buildFile];
+    const revoked = {
+      ...phase2b(all),
+      revoked: {
+        digests: [],
+        observations: [],
+        executionObservationIds: [fixtureId(1412)],
+      },
+    };
+    expect(assess(all).state).toBe("conflicting");
+    expect(assess(all, true, [receipt], revoked)).toEqual(assess([before, after, buildFile]));
+  });
+
+  it("attributes a rollback to its own generation using the previously built image", () => {
+    const newerImage = dispatchSha256("newer image");
+    const upgraded = file(
+      "deployment",
+      deployment(413, "06", newStart, "e".repeat(64), newerImage),
+    );
+    const rollbackStart = "2026-03-01T10:01:07.010203040Z";
+    const rollbackBefore = deployment(414, "08", rollbackStart, replicaId);
+    const rollbackAfter = deployment(415, "10", rollbackStart, replicaId);
+    const inputs = [
+      before,
+      after,
+      buildFile,
+      upgraded,
+      file("deployment", rollbackBefore),
+      file("deployment", rollbackAfter),
+    ];
+    expect(assess(inputs)).toEqual(assess([before, after, buildFile]));
+    const rollbackReceipt = fixtureEvidence(
+      "receipt",
+      receiptFor(undefined, replicaId, "2026-03-01T10:01:09.123456789Z"),
+    );
+    expect(assess(inputs, true, [rollbackReceipt])).toMatchObject({
+      state: "corroborated",
+      artifactId: image,
+      generationId: rollbackBefore.containers[0]?.execution.generation.id,
+    });
   });
 
   it("does not promote a tag match, an unpinned build, or a single deployment snapshot", () => {
@@ -181,6 +338,30 @@ describe("execution attribution with retained Docker fixtures", () => {
     expect(assess([before, after, buildFile, file("build", conflictingBuild)]).state).toBe(
       "conflicting",
     );
+  });
+
+  it("uses the Phase 2B build attempt conflict and preserves both pinned references", () => {
+    const contradictory = file("build", build(dispatchSha256("other image")));
+    const inputs = [before, after, buildFile, contradictory];
+    const report = verifyReleaseEvidence(inputs, phase2b(inputs));
+    const assessment = report.assessments.find(
+      ({ predicate, subject }) =>
+        predicate === "build_record_integrity" &&
+        subject.kind === "build_attempt" &&
+        subject.attemptId === fixtureId(5),
+    );
+    expect(assessment?.state).toBe("conflicting");
+    expect(assess(inputs)).toMatchObject({
+      state: "conflicting",
+      reasons: ["build_attempt_conflict"],
+      conflicts: assessment?.conflicts,
+    });
+    const unrelatedAttempt = inputs.map((input) =>
+      input === contradictory
+        ? file("build", { ...build(dispatchSha256("other image")), attemptId: fixtureId(7) })
+        : input,
+    );
+    expect(assess(unrelatedAttempt)).toEqual(assess([before, after, buildFile]));
   });
 
   it("does not attribute logs across a restart, rollback, or replica substitution", () => {

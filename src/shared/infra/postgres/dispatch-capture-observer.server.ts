@@ -148,15 +148,22 @@ export async function observeDispatchRow(
     row = await db.begin("read only", async (tx): Promise<ObservedDispatchRow> => {
       const [mode] = await tx<{ transaction_read_only: string }[]>`show transaction_read_only`;
       if (mode?.transaction_read_only !== "on") return { state: "read_only_unconfirmed" };
+      // The transaction mode guards this read. The role query screens selected privileges.
       const [scope] = await tx<
-        { cluster_id: string; database: string; role: string; login: string; can_write: boolean }[]
+        {
+          cluster_id: string;
+          database: string;
+          role: string;
+          login: string;
+          disallowed_privilege: boolean | null;
+        }[]
       >`
         select control.system_identifier::text as cluster_id,
           pg_catalog.current_database() as database, current_user::text as role, session_user::text as login,
           (r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls
             or pg_catalog.has_schema_privilege('public', 'CREATE')
             or pg_catalog.has_table_privilege('public.dispatches', 'DELETE,TRUNCATE,TRIGGER')
-            or pg_catalog.has_any_column_privilege('public.dispatches', 'INSERT,UPDATE,REFERENCES')) as can_write
+            or pg_catalog.has_any_column_privilege('public.dispatches', 'INSERT,UPDATE,REFERENCES')) as disallowed_privilege
         from pg_catalog.pg_control_system() as control
         cross join pg_catalog.pg_roles as r where r.rolname = current_user`;
       if (
@@ -166,7 +173,7 @@ export async function observeDispatchRow(
         scope.login !== profile.role
       )
         return { state: "dataset_mismatch" };
-      if (scope.can_write !== false) return { state: "role_can_write" };
+      if (scope.disallowed_privilege !== false) return { state: "role_can_write" };
       // The exact primary key is supplied privately. Bound payload transfer independently of the
       // row's processing/analysis size. No search of historical dispatches is needed.
       const [result] = await tx<DbRow[]>`
