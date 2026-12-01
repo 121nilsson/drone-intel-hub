@@ -43,6 +43,7 @@ const request = z
     password: z.string().regex(/^[a-f0-9]{64}$/),
     trust: z.object({ ca: z.string().max(16384), certificate: digest }).strict(),
     rows: scenario,
+    reviewCandidateForReanalysis: z.boolean().default(true),
   })
   .strict();
 
@@ -163,7 +164,7 @@ export async function runWorker(input: unknown) {
     password: args.password,
     ssl: pinnedPostgresTls(names.host, args.trust),
     max: 1,
-    fetch_types: false,
+    // Keep driver type discovery enabled, as in the application pool, for PostgresStore array parameters.
     prepare: false,
     connect_timeout: 5,
     idle_timeout: 5,
@@ -367,12 +368,16 @@ export async function runWorker(input: unknown) {
       // Record the simulated analyst's review of the original candidate, so the real reanalysis
       // path retains this one older decision while replacing the other automatic occurrence.
       const reviewedId = claim.processingLineage.candidateId;
-      if (!candidates.list().some(({ id }) => id === reviewedId))
-        throw new Error("reviewed_candidate_unavailable");
-      candidates.update(reviewedId, { resolvedBy: "analyst" });
+      if (args.reviewCandidateForReanalysis) {
+        if (!candidates.list().some(({ id }) => id === reviewedId))
+          throw new Error("reviewed_candidate_unavailable");
+        candidates.update(reviewedId, { resolvedBy: "analyst" });
+      }
       await Promise.all([drones.flush(), candidates.flush()]);
-      const reviewed = (await store.loadByIds("candidates", [reviewedId]))[0];
-      stopUnless(reviewed?.doc.resolvedBy === "analyst", "candidate_review_not_persisted");
+      if (args.reviewCandidateForReanalysis) {
+        const reviewed = (await store.loadByIds("candidates", [reviewedId]))[0];
+        stopUnless(reviewed?.doc.resolvedBy === "analyst", "candidate_review_not_persisted");
+      }
       const updated = await store.loadByIds("drones", [source.id, target.id]);
       stopUnless(
         updated.length === 2 &&

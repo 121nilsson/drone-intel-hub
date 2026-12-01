@@ -1,15 +1,44 @@
-# Phase 2E disposable integration runbook
+# Phase 2E integration runbook
 
-Issue #18 covers a synthetic rehearsal in an independently provisioned disposable Linux VM.
-Use a private VM on a new developer computer if needed. The provisioning owner must identify
-the VM, its local engine and its empty PostgreSQL dataset before the rehearsal operator uses
-them. A shared daemon, a different Compose project or self-reported labels are insufficient.
-If the owner cannot establish this scope, report **NOT RUN: isolated environment not established**
-and run the offline suite only.
+Revised Issue #18 authorizes a synthetic smoke test on the maintainer's Windows Docker Desktop
+development engine. PR #19 shipped the optional disposable Linux VM rehearsal below.
 
 See the [implementation report](phase-2e-real-integration-result.md), the [Phase 2D readiness
 contract](phase-2d-audit-readiness.md) and the [separate pilot proposal](phase-2d-production-pilot.md).
 Any readiness disposition applies only to the selected disposable scope.
+
+## Docker Desktop smoke test
+
+Use the development checkout with Node.js 24 and its lockfile dependencies installed. Obtain
+the maintainer's confirmation for `desktop-linux` before using the engine. The command checks
+for the Docker Desktop Linux named pipe and rejects ambient Docker and database overrides.
+
+```powershell
+node scripts/phase-2e/local-smoke.mjs --context desktop-linux
+```
+
+The command builds the root image from the committed Git archive and runs the existing bounded
+fixture worker bundled from the working tree. It creates a private internal network, a PostgreSQL
+18.6 container with a fresh volume and database, and a worker container. The test publishes no
+ports. A separate observer process in the worker container uses its own read-only login and a
+pinned test TLS certificate. The worker uses synthetic input and deterministic extraction. The
+run covers capture, the primary row, a duplicate, a failed write, processing, an analyst move,
+and a worker restart. It runs the offline readiness CLI against the full synthetic evidence and
+again with the primary row pin omitted from the manifest.
+
+Keep the printed evidence directory. `resources.json` records created resources as the command
+proceeds. `result.json` includes the evidence digests and cleanup status after verification. A
+successful run removes its own containers, network, volume, and worker image tag. If the run
+stops early, use the recorded IDs and ownership label to identify any remaining resources before
+individual cleanup. Leave anything that cannot be positively identified. The shared engine gives
+weaker isolation than the VM. The local run leaves independently reviewed custody and common
+clock continuity unavailable, and the verifier leaves processing-execution attribution unavailable.
+
+## Optional disposable Linux VM rehearsal
+
+The provisioning owner must identify the VM, its local engine and its empty PostgreSQL dataset
+before the rehearsal operator uses them. If this environment is unavailable, the VM rehearsal
+is **NOT RUN**.
 
 ## Provisioning owner
 

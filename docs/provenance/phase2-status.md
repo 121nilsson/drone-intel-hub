@@ -12,7 +12,7 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 - **Phase 2C1:** merged via PR #12 at `83fa3b39ddc01531ea607f9bafb720a8ea8709c8`. Opt-in scheduled dispatch capture, operator receipts, independent read-only PostgreSQL dispatch observation, and collection execution-binding evidence.
 - **Phase 2C2:** merged via PR #15 at `4e5d2bd78659143b96cbb6a305183833558b0a98`. Forward processing attempt, candidate and claim occurrence records are paired with independently pinned read-only observations. The analysis execution predicate remains unavailable.
 - **Phase 2D:** merged via PR #17 at `3e904ad77f61f9b8eaaa0894bba97040a0f79177`. See the [offline gate and rehearsal](../phase-2d-audit-readiness.md) and the [unexecuted pilot proposal](../phase-2d-production-pilot.md). Production access and activation require separate human authorization.
-- **Phase 2E:** in progress on `feature/phase-2e-isolated-integration` for Issue #18. See the [disposable rehearsal runbook](../phase-2e-isolated-integration.md) and [implementation report](../phase-2e-real-integration-result.md). Production activation is outside this phase. Real integration has not run.
+- **Phase 2E:** the disposable VM harness merged via PR #19 at `ee2c46aeb0f711f00801fdd5621177fa1a72671f`. The scoped Docker Desktop smoke test for revised Issue #18 passed on 2026-12-01. The local changes and retained evidence await review. See the [runbook](../phase-2e-isolated-integration.md) and [integration results](../phase-2e-real-integration-result.md).
 
 ## Hard evidence and safety boundaries
 
@@ -34,5 +34,5 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Next handoff checklist
 
 1. Check the current `main` SHA and the merged and open GitHub records before beginning the next phase.
-2. Verify Phase 2E isolation before running Docker or PostgreSQL integration. Review any authorized Phase 2E PR on its exact GitHub head.
+2. Verify the approved Docker Desktop context or optional VM enrollment before a Phase 2E run. Review any authorized Phase 2E PR on its exact GitHub head.
 3. Keep production DB, release image and frozen historical evidence outside implementation and review.
