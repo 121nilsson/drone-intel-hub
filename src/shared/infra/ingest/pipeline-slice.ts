@@ -21,6 +21,7 @@ import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations"
 import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { toRFLink } from "@/entities/normalization/apply";
+import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
 
 /**
  * One system's slice of a multi-system extraction, as a standalone extraction.
@@ -162,6 +163,7 @@ export function applyRelatedSystems(
       !isDistinctVariant
     ) {
       if (target) {
+        describeCandidateOutput(candidate, context.processingAttempt, "merged");
         // Only this slice's new claims are verified, against the post they came from. Read from
         // `base`, so a conflict replay never checks another writer's claim against this text.
         const applyMerge = (base: Drone) =>
@@ -170,6 +172,7 @@ export function applyRelatedSystems(
               mergeDroneIntelligence(
                 withNormalizedRf(
                   mergeSpecs(base, extraction.specs, source, {
+                    ...claimProcessingRef(candidate, "processing"),
                     ...(context.dispatchId ? { sourceId: context.dispatchId } : {}),
                     ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
                     extractionConfidence: extraction.confidence,
@@ -216,8 +219,9 @@ export function applyRelatedSystems(
       !notASystemName(extraction.name, source) &&
       !suppressed.has(collisionKey(extraction.name))
     ) {
+      describeCandidateOutput(candidate, context.processingAttempt, "promoted");
       d.candidates.add(candidate);
-      const promoted = promote(candidate, d);
+      const promoted = promote(candidate, d, undefined, "processing");
       // Persisted, not just set on the local object: add() has already written the candidate.
       d.candidates.update(candidate.id, { resolvedBy: "auto" });
       candidate.status = "promoted";
@@ -237,6 +241,12 @@ export function applyRelatedSystems(
       candidate.resolvedBy = "auto";
       if (candidate.quality) candidate.quality.decision = "auto-discarded";
     }
+    if (!candidate.processingLineage)
+      describeCandidateOutput(
+        candidate,
+        context.processingAttempt,
+        candidate.status === "discarded" ? "discarded" : "queued",
+      );
     d.candidates.add(candidate);
     relatedCandidates.push(candidate);
   }

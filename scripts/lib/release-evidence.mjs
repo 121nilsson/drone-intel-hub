@@ -48,10 +48,11 @@ function execute(command, args, options) {
 
 export function outputOutsideRepository(directory, root, gitDirectory) {
   if (!isAbsolute(directory)) throw new Error("evidence directory must be absolute");
-  const output = realpathSync(directory);
+  // Windows can return the same directory through its 8.3 alias and its long path.
+  const output = realpathSync.native(directory);
   if (!statSync(output).isDirectory()) throw new Error("evidence path must be a directory");
   for (const protectedPath of [root, gitDirectory]) {
-    const path = relative(realpathSync(protectedPath), output);
+    const path = relative(realpathSync.native(protectedPath), output);
     if (path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`))) {
       throw new Error("evidence directory must be outside the checkout and Git directory");
     }

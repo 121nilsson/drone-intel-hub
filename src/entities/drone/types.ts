@@ -41,6 +41,7 @@ export type SourceUnitBasis =
   "value_text" | "quote" | "extractor_unverified" | "conflict" | "unknown";
 
 export interface SpecClaim {
+  processingLineage?: import("../dispatch/processing-lineage").ClaimProcessingV1;
   /** Stable identity assigned at creation. Older claims without one fall back to a composite key. */
   id?: string;
   value: number | string;
@@ -678,6 +679,7 @@ export interface CandidateQuality {
 }
 
 export interface Candidate {
+  processingLineage?: import("../dispatch/processing-lineage").CandidateProcessingV1;
   id: string;
   raw: string;
   source: string;

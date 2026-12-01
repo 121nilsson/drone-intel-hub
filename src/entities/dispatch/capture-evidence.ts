@@ -106,6 +106,14 @@ const noRow = z
   })
   .strict();
 
+export const observedDispatchRowRecord = z
+  .union([rowFound, noRow])
+  .refine(
+    (row) =>
+      row.state !== "found" ||
+      (row.capture.state === "unavailable") === (row.mirror === "unavailable"),
+  );
+
 export const rowObservationRecord = z
   .object({
     schemaVersion: z.literal(rowVersion),
@@ -119,14 +127,9 @@ export const rowObservationRecord = z
     epochId: captureUuid,
     rowRef: captureDigest,
     projectionComparison: z.enum(["match", "mismatch", "unavailable"]),
-    row: z.union([rowFound, noRow]),
+    row: observedDispatchRowRecord,
   })
-  .strict()
-  .refine(
-    ({ row }) =>
-      row.state !== "found" ||
-      (row.capture.state === "unavailable") === (row.mirror === "unavailable"),
-  );
+  .strict();
 export type DispatchRowObservationV1 = z.infer<typeof rowObservationRecord>;
 export type ObservedDispatchRow = DispatchRowObservationV1["row"];
 

@@ -74,7 +74,7 @@ export function admitCaptureEvidence(
 
 export function compareCaptureRow(
   receipt: DispatchReceiptV1,
-  observed: Omit<DispatchRowObservationV1, "projectionComparison">,
+  observed: Pick<DispatchRowObservationV1, "captureId" | "epochId" | "rowRef" | "row">,
 ) {
   const { event } = receipt;
   const { row } = observed;

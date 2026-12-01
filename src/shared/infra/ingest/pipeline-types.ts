@@ -58,6 +58,7 @@ export interface PipelineDeps {
 }
 
 export interface AnalysisContext {
+  processingAttempt?: import("@/entities/dispatch/processing-lineage").ProcessingAttemptV1;
   dispatchId?: string;
   url?: string;
   publishedAt?: string;

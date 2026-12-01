@@ -8,6 +8,7 @@ import type {
 import { consensus } from "@/entities/drone/consensus";
 import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalization/semantic";
 import { isActivitySpec, toActivity, withActivity } from "./activity";
+import type { ClaimProcessingV1 } from "../dispatch/processing-lineage";
 
 export interface SpecSourceRef {
   sourceId?: string;
@@ -18,6 +19,10 @@ export interface SpecSourceRef {
   extractionEngine?: string;
   model?: string;
   lineage?: ClaimLineage;
+  processingLineage?: Omit<
+    ClaimProcessingV1,
+    "claimId" | "droneId" | "specKey" | "extractedKey" | "semantic"
+  >;
 }
 
 export function attributeSemantic(spec: { key: string; label: string; semantic?: string }): string {
@@ -147,6 +152,16 @@ export function mergeSpecs(
     const sig = `${semantic}|${String(claim.value)}|${claim.evidence ?? ""}`;
     if (added.has(sig)) continue;
     added.add(sig);
+    if (ref?.processingLineage && claim.id) {
+      claim.processingLineage = {
+        ...ref.processingLineage,
+        claimId: claim.id,
+        droneId: drone.id,
+        specKey: hit?.key ?? e.key,
+        extractedKey: e.key,
+        semantic,
+      };
+    }
     if (hit) {
       if (!hit.semantic) hit.semantic = semantic;
       if (!hit.canonicalUnit && e.normalized?.canonicalUnit)

@@ -17,6 +17,7 @@ import { buildConflictMap, intakeAliasClaims } from "@/entities/drone/alias-clai
 import { toRFLink } from "@/entities/normalization/apply";
 import { verifyNewClaims } from "@/entities/drone/verification";
 import { originFor, UNKNOWN_ORIGIN, withOriginClaim } from "@/entities/drone/origin-audit";
+import { claimProcessingRef } from "./processing-lineage";
 
 /**
  * The entry with this report's reading of its origin recorded (entities/drone/origin-audit.ts),
@@ -64,6 +65,7 @@ export function promote(
   c: Candidate,
   d: Pick<PipelineDeps, "drones" | "candidates">,
   nameOverride?: string,
+  application: "processing" | "later_resolution" = "later_resolution",
 ): Drone {
   const e = applyNormalization(c.extraction).extraction;
   const name =
@@ -124,6 +126,7 @@ export function promote(
   const drone = verifyNewClaims(
     mergeSpecs(recordOrigin(withAliases, e, c), e.specs, c.source, {
       ...provenanceOf(c),
+      ...claimProcessingRef(c, application),
       extractionConfidence: e.confidence,
     }),
     NO_CLAIMS,
@@ -176,6 +179,7 @@ export function mergeInto(
       withNormalizedRf(
         mergeSpecs(base, extracted.specs, c.source, {
           ...provenanceOf(c),
+          ...claimProcessingRef(c, "later_resolution"),
           extractionConfidence: extracted.confidence,
         }),
         extracted,
