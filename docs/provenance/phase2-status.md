@@ -5,14 +5,14 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Canonical repository
 
 - Repository: https://github.com/121nilsson/drone-intel-hub
-- Last checked `main`: `3e904ad77f61f9b8eaaa0894bba97040a0f79177` (PR #17 merge).
+- Last checked `main`: `be3402a7526819c66b85dac896e3aafb884b159a` (PR #20 merge).
 - **Phase 2A1:** merged via PR #9. BuildObservationV1 and exact-byte build evidence.
 - **Phase 2A2:** merged via PR #10. DeploymentObservationV1 and ExecutionObservationV1, operator-side Docker snapshots.
 - **Phase 2B:** merged via PR #11. Offline, versioned policy and deterministic verification predicates.
 - **Phase 2C1:** merged via PR #12 at `83fa3b39ddc01531ea607f9bafb720a8ea8709c8`. Opt-in scheduled dispatch capture, operator receipts, independent read-only PostgreSQL dispatch observation, and collection execution-binding evidence.
 - **Phase 2C2:** merged via PR #15 at `4e5d2bd78659143b96cbb6a305183833558b0a98`. Forward processing attempt, candidate and claim occurrence records are paired with independently pinned read-only observations. The analysis execution predicate remains unavailable.
 - **Phase 2D:** merged via PR #17 at `3e904ad77f61f9b8eaaa0894bba97040a0f79177`. See the [offline gate and rehearsal](../phase-2d-audit-readiness.md) and the [unexecuted pilot proposal](../phase-2d-production-pilot.md). Production access and activation require separate human authorization.
-- **Phase 2E:** the disposable VM harness merged via PR #19 at `ee2c46aeb0f711f00801fdd5621177fa1a72671f`. The scoped Docker Desktop smoke test for revised Issue #18 passed on 2026-12-01. The local changes and retained evidence await review. See the [runbook](../phase-2e-isolated-integration.md) and [integration results](../phase-2e-real-integration-result.md).
+- **Phase 2E:** the disposable VM harness merged via PR #19 at `ee2c46aeb0f711f00801fdd5621177fa1a72671f`. The scoped Docker Desktop smoke test passed on 2026-12-01 and merged via PR #20. [Issue #18](https://github.com/121nilsson/drone-intel-hub/issues/18) is closed and Phase 2 is complete under that revised scope. The local readiness result was `not_ready` with 35 of 37 required predicates corroborated. See the [runbook](../phase-2e-isolated-integration.md) and [integration results](../phase-2e-real-integration-result.md).
 
 ## Hard evidence and safety boundaries
 
@@ -34,5 +34,5 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Next handoff checklist
 
 1. Check the current `main` SHA and the merged and open GitHub records before beginning the next phase.
-2. Verify the approved Docker Desktop context or optional VM enrollment before a Phase 2E run. Review any authorized Phase 2E PR on its exact GitHub head.
+2. [Issue #21](https://github.com/121nilsson/drone-intel-hub/issues/21) authorizes pilot preparation only. The scheduled sync polls all due sources and leases from the shared pending queue. Before pilot activation, establish an enforceable source and new-row limit and restrict processing to the pilot's new rows.
 3. Keep production DB, release image and frozen historical evidence outside implementation and review.
