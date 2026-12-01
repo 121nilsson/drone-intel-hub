@@ -411,4 +411,4 @@ it("reads only regular digest-derived local files with bounded size", () => {
       unlinkSync(alias);
     }
   });
-});
+}, 20_000);

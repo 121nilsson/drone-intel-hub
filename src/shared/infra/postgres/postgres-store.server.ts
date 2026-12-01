@@ -27,8 +27,10 @@ const ORDER: Record<Collection, { by: string; cap?: number }> = {
 
 /** PostgreSQL implementation. Schema lives in /migrations (plain SQL, portable). */
 export class PostgresStore implements DocumentStore {
+  constructor(private readonly connection: () => Sql = db) {}
+
   async load<C extends Collection>(c: C): Promise<VersionedDoc<CollectionMap[C]>[] | null> {
-    const conn = db();
+    const conn = this.connection();
     const o = ORDER[c];
     const rows = await conn.unsafe<{ data: CollectionMap[C]; rev: string | number }[]>(
       `select data, rev from ${c} order by ${o.by}${o.cap ? ` limit ${o.cap}` : ""}`,
@@ -45,7 +47,7 @@ export class PostgresStore implements DocumentStore {
     ids: string[],
   ): Promise<VersionedDoc<CollectionMap[C]>[]> {
     if (!ids.length) return [];
-    const rows = await db().unsafe<{ data: CollectionMap[C]; rev: string | number }[]>(
+    const rows = await this.connection().unsafe<{ data: CollectionMap[C]; rev: string | number }[]>(
       `select data, rev from ${c} where id = any($1::text[])`,
       [ids],
     );
@@ -56,7 +58,7 @@ export class PostgresStore implements DocumentStore {
     c: C,
     opts: StorePageOptions,
   ): Promise<StorePage<CollectionMap[C]> | null> {
-    const conn = db();
+    const conn = this.connection();
     const o = ORDER[c];
     const offset = Math.max(0, Math.floor(opts.offset));
     const limit = Math.max(1, Math.floor(opts.limit));
@@ -91,7 +93,7 @@ export class PostgresStore implements DocumentStore {
    * row in a batch gets the same expiry.
    */
   async claim(c: Collection, opts: { limit: number; leaseMs: number; owner: string }) {
-    const conn = db();
+    const conn = this.connection();
     const { limit, leaseMs, owner } = opts;
     const rows = await conn.unsafe<{ id: string }[]>(
       `update dispatches
@@ -113,7 +115,7 @@ export class PostgresStore implements DocumentStore {
 
   async release(c: Collection, ids: string[], owner: string) {
     if (!ids.length) return;
-    await db().unsafe(
+    await this.connection().unsafe(
       `update dispatches set lease_until = null, lease_by = null
         where id = any($1::text[]) and lease_by = $2`,
       [ids, owner],
@@ -121,7 +123,7 @@ export class PostgresStore implements DocumentStore {
   }
 
   async seed<C extends Collection>(c: C, items: CollectionMap[C][]) {
-    const conn = db();
+    const conn = this.connection();
     await conn.begin(async (tx) => {
       const [meta] = await tx`select 1 from collection_meta where name = ${c} for update`;
       if (meta) return;
@@ -144,7 +146,7 @@ export class PostgresStore implements DocumentStore {
     doc: CollectionMap[C],
     expectedRev: number | null,
   ): Promise<number> {
-    const conn = db();
+    const conn = this.connection();
     let rev = 0;
     await conn.begin(async (tx) => {
       if (expectedRev !== null) {
@@ -167,12 +169,12 @@ export class PostgresStore implements DocumentStore {
   }
 
   async remove(c: Collection, id: string) {
-    await db().unsafe(`delete from ${c} where id = $1`, [id]);
+    await this.connection().unsafe(`delete from ${c} where id = $1`, [id]);
   }
 
   /** Counts the whole archive through the hot status column (indexed, migration 003). */
   async archiveCounts(): Promise<DispatchCounts> {
-    const [row] = await db()<DispatchCounts[]>`
+    const [row] = await this.connection()<DispatchCounts[]>`
       select count(*)::int as total,
              count(*) filter (where status = 'pending')::int as pending
         from dispatches`;

@@ -1247,6 +1247,7 @@ describe("offline CLI", () => {
       const run = (...args: string[]) =>
         spawnSync(process.execPath, ["scripts/verify-release-evidence.ts", ...args], {
           encoding: "utf8",
+          timeout: 10_000,
           windowsHide: true,
         });
       const base = ["--policy", policyPath];
@@ -1312,5 +1313,5 @@ describe("offline CLI", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
 });

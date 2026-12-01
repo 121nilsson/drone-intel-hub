@@ -225,7 +225,7 @@ export function readBuildObservation(path, expectedDigest) {
 }
 
 export function buildWithEvidence(
-  { tag, directory, cwd = process.cwd() },
+  { tag, directory, cwd = process.cwd(), offline = false, retainContext, sourceCommit },
   run = execute,
   writeEvidence = writeFileSync,
 ) {
@@ -247,7 +247,9 @@ export function buildWithEvidence(
   if (existsSync(gitText("rev-parse", "--path-format=absolute", "--git-path", "info/attributes"))) {
     throw new Error("evidence mode does not support local Git info/attributes");
   }
-  const commit = gitText("rev-parse", "--verify", "HEAD^{commit}");
+  if (sourceCommit !== undefined && !gitId.test(sourceCommit))
+    throw new Error("invalid source commit");
+  const commit = gitText("rev-parse", "--verify", `${sourceCommit ?? "HEAD"}^{commit}`);
   if (!gitId.test(commit)) throw new Error("unexpected Git commit identity");
   const tree = gitText("rev-parse", "--verify", `${commit}^{tree}`);
   if (!gitId.test(tree)) throw new Error("unexpected Git tree identity");
@@ -303,6 +305,7 @@ export function buildWithEvidence(
       throw new Error("unknown Docker tool version");
     }
 
+    retainContext?.(archive, archiveDigest);
     // The digest covers the same Buffer passed to stdin. No text conversion or archive reopening.
     command(
       "docker",
@@ -315,6 +318,7 @@ export function buildWithEvidence(
         context,
         "--load",
         "--provenance=false",
+        ...(offline ? ["--network", "none", "--pull=false"] : []),
         "--iidfile",
         iidFile,
         "--build-arg",
