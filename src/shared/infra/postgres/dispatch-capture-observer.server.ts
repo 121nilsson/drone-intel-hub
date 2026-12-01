@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { checkServerIdentity } from "node:tls";
 import postgres from "postgres";
 import { z } from "zod";
 import { dispatchCapture } from "../../../entities/dispatch/capture-contract.ts";
@@ -89,8 +91,28 @@ export function inspectDispatchRow(
   };
 }
 
+export function pinnedPostgresTls(host: string, trust: { ca: string; certificate: string }) {
+  return {
+    ca: trust.ca,
+    servername: host,
+    rejectUnauthorized: true,
+    checkServerIdentity(name: string, certificate: Parameters<typeof checkServerIdentity>[1]) {
+      const error = checkServerIdentity(host, certificate);
+      if (error) return error;
+      const sha = createHash("sha256").update(certificate.raw).digest("hex");
+      if (name !== host || `sha256:${sha}` !== trust.certificate)
+        return new Error("PostgreSQL certificate pin mismatch");
+      return undefined;
+    },
+  };
+}
+
 /** Opens only the explicitly enrolled TLS endpoint. No application database configuration. */
-export function connectDispatchObserver(profileInput: DispatchDatasetV1, url: string) {
+export function connectDispatchObserver(
+  profileInput: DispatchDatasetV1,
+  url: string,
+  trust?: Parameters<typeof pinnedPostgresTls>[1],
+) {
   const profile = datasetProfile.parse(profileInput);
   try {
     const parsed = new URL(url);
@@ -111,7 +133,7 @@ export function connectDispatchObserver(profileInput: DispatchDatasetV1, url: st
       database: profile.database,
       user: profile.role,
       password: decodeURIComponent(parsed.password),
-      ssl: "verify-full",
+      ssl: trust ? pinnedPostgresTls(profile.host, trust) : "verify-full",
       connect_timeout: 5,
       max: 1,
       fetch_types: false,
@@ -134,9 +156,14 @@ export function connectDispatchObserver(profileInput: DispatchDatasetV1, url: st
 export async function checkDispatchObserverScope(
   tx: postgres.TransactionSql,
   profile: DispatchDatasetV1,
+  expectedServerVersion?: string,
 ) {
   const [mode] = await tx<{ transaction_read_only: string }[]>`show transaction_read_only`;
   if (mode?.transaction_read_only !== "on") return "read_only_unconfirmed";
+  if (expectedServerVersion) {
+    const [version] = await tx<{ server_version_num: string }[]>`show server_version_num`;
+    if (version?.server_version_num !== expectedServerVersion) return "dataset_mismatch";
+  }
   const [scope] = await tx<
     {
       cluster_id: string;
