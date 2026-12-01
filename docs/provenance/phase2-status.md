@@ -5,13 +5,13 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Canonical repository
 
 - Repository: https://github.com/121nilsson/drone-intel-hub
-- Last checked `main`: `16db205ca4211f8cd4c93af424a29e8158692116` (PR #13 merge).
+- Last checked `main`: `4e5d2bd78659143b96cbb6a305183833558b0a98` (PR #15 merge).
 - **Phase 2A1:** merged via PR #9. BuildObservationV1 and exact-byte build evidence.
 - **Phase 2A2:** merged via PR #10. DeploymentObservationV1 and ExecutionObservationV1, operator-side Docker snapshots.
 - **Phase 2B:** merged via PR #11. Offline, versioned policy and deterministic verification predicates.
 - **Phase 2C1:** merged via PR #12 at `83fa3b39ddc01531ea607f9bafb720a8ea8709c8`. Opt-in scheduled dispatch capture, operator receipts, independent read-only PostgreSQL dispatch observation, and collection execution-binding evidence.
-- **Phase 2C2:** in progress on `feature/phase-2c2-claim-lineage` for issue #14. Forward processing attempt, candidate and claim occurrence records are paired with independently pinned read-only observations. The analysis execution predicate is unavailable in this version. Independent review and human merge approval follow the repository workflow.
-- **Phase 2D:** not started. Operational audit and separately approved production observation.
+- **Phase 2C2:** merged via PR #15 at `4e5d2bd78659143b96cbb6a305183833558b0a98`. Forward processing attempt, candidate and claim occurrence records are paired with independently pinned read-only observations. The analysis execution predicate remains unavailable.
+- **Phase 2D:** in progress on `feature/phase-2d-audit-readiness` for Issue #16. See the [offline gate and rehearsal](../phase-2d-audit-readiness.md) and the [unexecuted pilot proposal](../phase-2d-production-pilot.md). Production access and activation require separate human authorization.
 
 ## Hard evidence and safety boundaries
 
@@ -33,5 +33,5 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Next handoff checklist
 
 1. Check the current `main` SHA and the merged and open GitHub records before beginning the next phase.
-2. Review Phase 2C2 against the pinned PR head and the operator procedure in `docs/dispatch-capture-receipts.md`.
+2. Review Phase 2D on the exact GitHub head once the owner authorizes a push and PR. Compare it with the operator procedure in `docs/dispatch-capture-receipts.md`.
 3. Keep production DB, release image and frozen historical evidence outside implementation and review.
