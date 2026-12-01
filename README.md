@@ -258,7 +258,7 @@ the built app**: Nitro is a build-time plugin here, so `npm run dev` schedules n
 | Where                                                      | What                                                                                       |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `vite.config.ts`                                           | Cron expression and the `sources:sync` task name                                           |
-| `tasks/sources/sync.ts`                                    | Task entry point; calls the shared `runAutoSync`                                           |
+| `tasks/sources/sync.ts`                                    | Scheduled entry point for source sync                                                      |
 | `src/shared/infra/sources/source-sync.server.ts`           | Throttle, cooldown and stored run state                                                    |
 | `src/shared/infra/sources/fetch-posts.server.ts`           | Server-side ingest body                                                                    |
 | `src/shared/infra/sources/fetch-posts.ts`                  | Transport parsing, shared with the browser                                                 |
@@ -445,6 +445,11 @@ Run the fake-Docker tests with `npm test -- src/test/deployment-observation.test
 local Linux x86-64 Docker engine, run `node scripts/test-deployment-observation-docker.mjs` to
 exercise two scratch builds, concurrent containers, restart, replacement, and rollback. The
 fixture disables container networking and cleans up resources carrying its unique ownership label.
+
+### Forward dispatch capture receipts
+
+The [operator procedure](docs/dispatch-capture-receipts.md) covers scheduled capture, independent
+receipt retention, read-only PostgreSQL observation, and offline assessment.
 
 ### Offline verification of retained release evidence
 

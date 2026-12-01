@@ -53,6 +53,11 @@ export type AutonomySwitchName = keyof typeof AUTONOMY_SWITCHES;
 
 export const AUTONOMY_SWITCH_NAMES = Object.keys(AUTONOMY_SWITCHES) as AutonomySwitchName[];
 
+/** Instrumentation within sources:sync. Explicit opt-in; it does not switch the loop itself. */
+export function dispatchCaptureEnabled(): boolean {
+  return process.env["DISPATCH_CAPTURE"] === "on";
+}
+
 /** Whether the named loop switch is on, read from its environment variable at call time. */
 export function autonomySwitchEnabled(name: AutonomySwitchName): boolean {
   const definition = AUTONOMY_SWITCHES[name];

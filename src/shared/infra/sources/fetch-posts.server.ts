@@ -55,7 +55,7 @@ import { pruneSourceFetchLog, recordSourceFetch, type SourceFetchEntry } from ".
 import { isDue, yieldBySource } from "@/entities/source/cadence";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { DispatchRepository, SourceRepository } from "@/shared/contracts/repository";
-import type { Fetcher } from "@/shared/infra/ingest/collect";
+import type { CollectOptions, Fetcher } from "@/shared/infra/ingest/collect";
 import {
   recordAutonomyEvent,
   type AutonomyEventInput,
@@ -164,6 +164,8 @@ export async function fetchAllSources(
     cooldownUntil?: string;
     /** Poll every collectable source, not just those the cadence says are due. Manual runs force. */
     force?: boolean;
+    /** Supplied only by the scheduled entry point, after winning the sync slot. */
+    prepareCapture?: NonNullable<CollectOptions["prepareCapture"]>;
   } = {},
 ): Promise<{ reports: SyncReport[]; stopReason?: string }> {
   const { backend } = serverServices();
@@ -285,7 +287,10 @@ export async function fetchAllSources(
     targets,
     FETCH_CONCURRENCY,
     async (s) => {
-      const c = await collectSource(s, fetcher, dispatches, serverCollectOptions());
+      const c = await collectSource(s, fetcher, dispatches, {
+        ...serverCollectOptions(),
+        ...(opts.prepareCapture ? { prepareCapture: opts.prepareCapture } : {}),
+      });
       if (!c.error) fetchedById.set(s.id, c.fetched);
       sources.update(s.id, {
         lastFetched: new Date().toISOString(),

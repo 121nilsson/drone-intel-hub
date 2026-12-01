@@ -9,6 +9,7 @@ import {
 } from "@/shared/infra/ingest/auto-ingest";
 import { serverServices } from "../server-services.server";
 import { parseSyncCooldown, readSyncState } from "../sync-state-read.server";
+import { scheduledDispatchCapture } from "../dispatch-capture/capture-event.server";
 
 export type { SyncState } from "../sync-state-read.server";
 export { readSyncState };
@@ -59,10 +60,23 @@ async function releaseSlot() {
  * Attempt one auto-ingest pass. `minIntervalMs` (default 1 min) is enforced by the
  * compare-and-swap above unless `force` is set, which the manual button uses.
  */
-export async function runAutoSync(opts?: {
+type SyncOptions = {
   minIntervalMs?: number;
   force?: boolean;
-}): Promise<{ ran: boolean; reason: string }> {
+};
+
+export function runAutoSync(opts?: SyncOptions) {
+  return runSync(opts, false);
+}
+
+export function runScheduledAutoSync(minIntervalMs: number) {
+  return runSync({ minIntervalMs }, true);
+}
+
+async function runSync(
+  opts: SyncOptions | undefined,
+  scheduled: boolean,
+): Promise<{ ran: boolean; reason: string }> {
   const minIntervalMs =
     typeof opts?.minIntervalMs === "number" && opts.minIntervalMs >= 0
       ? opts.minIntervalMs
@@ -94,7 +108,9 @@ export async function runAutoSync(opts?: {
     const cooldown = await readCooldown().catch(() => null);
     const cooling = cooldown && Date.parse(cooldown.until) > Date.now() ? cooldown : null;
     const { fetchAllSources } = await import("./fetch-posts.server");
+    const prepareCapture = scheduled ? scheduledDispatchCapture() : undefined;
     const { reports, stopReason } = await fetchAllSources(report, {
+      ...(prepareCapture ? { prepareCapture } : {}),
       ...(cooling ? { cooldownUntil: cooling.until } : {}),
       // Forcing the throttle (a manual run) also polls sources the cadence deferred: the
       // operator asked for the whole list, not the due part of it.
