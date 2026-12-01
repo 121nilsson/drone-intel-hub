@@ -17,6 +17,8 @@ import {
   maxDispatchLogBytes,
   retainDispatchExcerpt,
 } from "../src/entities/dispatch/capture-retention.ts";
+import { assessClaimLineage } from "../src/entities/dispatch/lineage-assessment.ts";
+import { lineageSelector } from "../src/entities/dispatch/lineage-observation.ts";
 import { parseJsonBytes } from "../src/entities/provenance/admission.ts";
 import { maxEvidenceBytes } from "../src/entities/provenance/contract.ts";
 import { outputOutsideRepository, publishEvidence } from "./lib/release-evidence.mjs";
@@ -26,6 +28,10 @@ const usage = `Usage (Node.js 24):
   dispatch-capture.mjs observe --policy FILE --receipt FILE --selector PRIVATE_FILE --output ABS_DIR
   dispatch-capture.mjs verify --capture-id ID --policy FILE [--receipt FILE]... [--row FILE]...
     [--release-policy FILE [--build FILE]... [--deployment FILE]...]
+  dispatch-capture.mjs observe-lineage --policy FILE --receipt FILE --row FILE
+    [--row FILE]... --selector PRIVATE_FILE --output ABS_DIR
+  dispatch-capture.mjs verify-lineage --capture-id ID [--policy FILE] [--lineage-policy FILE]
+    [--receipt FILE]... [--row FILE]... [--lineage FILE]...
 `;
 
 const layouts = {
@@ -35,6 +41,16 @@ const layouts = {
     required: ["capture-id", "policy"],
     optional: ["release-policy"],
     repeat: ["receipt", "row", "build", "deployment"],
+  },
+  "observe-lineage": {
+    required: ["policy", "receipt", "selector", "output"],
+    optional: [],
+    repeat: ["row"],
+  },
+  "verify-lineage": {
+    required: ["capture-id"],
+    optional: ["policy", "lineage-policy"],
+    repeat: ["receipt", "row", "lineage"],
   },
 };
 
@@ -75,12 +91,13 @@ function readLocal(path, limit = maxEvidenceBytes) {
 }
 
 function evidenceInput(kind, path) {
+  const locator = /^sha256-([a-f0-9]{64})\.json$/.exec(basename(path));
+  const expected = locator ? { expectedDigest: `sha256:${locator[1]}` } : {};
   try {
-    const locator = /^sha256-([a-f0-9]{64})\.json$/.exec(basename(path));
     return {
       kind,
       bytes: readLocal(path),
-      ...(locator ? { expectedDigest: `sha256:${locator[1]}` } : {}),
+      ...expected,
     };
   } catch (error) {
     const readError =
@@ -91,6 +108,7 @@ function evidenceInput(kind, path) {
       }[error.code] ?? "unreadable";
     return {
       kind,
+      ...expected,
       readError:
         ["receipt", "row"].includes(kind) && ["not_regular", "too_large"].includes(readError)
           ? "invalid_file"
@@ -122,6 +140,45 @@ function publish(directory, record) {
   return { file: basename(path), digest: basename(path, ".json").replace("sha256-", "sha256:") };
 }
 
+async function observeLineage(opts, policy) {
+  const output = outputDirectory(opts.get("output"));
+  const receiptInput = evidenceInput("receipt", opts.get("receipt"));
+  const admitted = admitCaptureEvidence(receiptInput, policy);
+  if (!admitted.receipt) return { error: "receipt_not_admitted", reason: admitted.reason };
+  const capture = assessDispatchCapture(
+    admitted.receipt.event.captureId,
+    [receiptInput, ...opts.get("row").map((path) => evidenceInput("row", path))],
+    policy,
+  );
+  const { capture_row_observed, capture_projection_match } = capture.predicates;
+  if (
+    capture_row_observed.state !== "corroborated" ||
+    capture_projection_match.state !== "corroborated"
+  )
+    return { error: "independent_capture_row_not_corroborated" };
+  const selector = lineageSelector.parse(
+    parseJsonBytes(readLocal(opts.get("selector"), 32 * 1024)),
+  );
+  const url = process.env["DISPATCH_OBSERVER_DATABASE_URL"];
+  if (!url) return { error: "observer_database_url_missing" };
+  const { connectDispatchObserver } =
+    await import("../src/shared/infra/postgres/dispatch-capture-observer.server.ts");
+  const { observeClaimLineage } =
+    await import("../src/shared/infra/postgres/claim-lineage-observer.server.ts");
+  const db = connectDispatchObserver(receiptDataset(policy, admitted.receipt), url);
+  try {
+    const record = await observeClaimLineage(db, {
+      profile: receiptDataset(policy, admitted.receipt),
+      receipt: admitted.receipt,
+      receiptDigest: admitted.digest,
+      selector,
+    });
+    return { state: record.snapshot.state, observation: publish(output, record) };
+  } finally {
+    await db.end({ timeout: 1 });
+  }
+}
+
 async function main(command, opts) {
   if (command === "retain") {
     const output = outputDirectory(opts.get("output"));
@@ -136,8 +193,28 @@ async function main(command, opts) {
     );
     return { ...excerpt, receipts: receipts.map((receipt) => publish(output, receipt)) };
   }
+  if (command === "verify-lineage") {
+    const policyFile = opts.has("policy") ? readLocal(opts.get("policy")) : undefined;
+    const lineagePolicyFile = opts.has("lineage-policy")
+      ? readLocal(opts.get("lineage-policy"))
+      : undefined;
+    return {
+      ...assessClaimLineage(
+        opts.get("capture-id"),
+        ["receipt", "row"].flatMap((kind) =>
+          opts.get(kind).map((path) => evidenceInput(kind, path)),
+        ),
+        opts.get("lineage").map((path) => evidenceInput("lineage", path)),
+        policyFile ? parseJsonBytes(policyFile) : undefined,
+        lineagePolicyFile ? parseJsonBytes(lineagePolicyFile) : undefined,
+      ),
+      policyFileDigest: policyFile ? dispatchSha256(policyFile) : null,
+      lineagePolicyFileDigest: lineagePolicyFile ? dispatchSha256(lineagePolicyFile) : null,
+    };
+  }
   const policyFile = readLocal(opts.get("policy"));
   const policy = dispatchCapturePolicy.parse(parseJsonBytes(policyFile));
+  if (command === "observe-lineage") return observeLineage(opts, policy);
   if (command === "observe") {
     const output = outputDirectory(opts.get("output"));
     const admitted = admitCaptureEvidence(evidenceInput("receipt", opts.get("receipt")), policy);

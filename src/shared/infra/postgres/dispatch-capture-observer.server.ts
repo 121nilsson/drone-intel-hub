@@ -23,8 +23,8 @@ import {
   dispatchTextDigest,
 } from "../../../entities/dispatch/capture-projection.ts";
 
-type Database = Pick<ReturnType<typeof postgres>, "begin">;
-type DbRow = {
+export type DispatchObserverDatabase = Pick<ReturnType<typeof postgres>, "begin">;
+export type DispatchObserverRow = {
   id: string;
   source_id: string;
   created_at_utc: string;
@@ -32,10 +32,13 @@ type DbRow = {
   rev: string;
   data: unknown;
 };
-const maxRowBytes = 1024 * 1024;
+export const maxDispatchObserverRowBytes = 1024 * 1024;
 const documentShape = z.record(z.unknown());
 
-function inspectRow(row: DbRow, dispatchId: string): ObservedDispatchRow {
+export function inspectDispatchRow(
+  row: DispatchObserverRow,
+  dispatchId: string,
+): ObservedDispatchRow {
   const found = { state: "found" as const, revision: row.rev };
   const parsed = documentShape.safeParse(row.data);
   if (!parsed.success)
@@ -128,8 +131,41 @@ export function connectDispatchObserver(profileInput: DispatchDatasetV1, url: st
   }
 }
 
+export async function checkDispatchObserverScope(
+  tx: postgres.TransactionSql,
+  profile: DispatchDatasetV1,
+) {
+  const [mode] = await tx<{ transaction_read_only: string }[]>`show transaction_read_only`;
+  if (mode?.transaction_read_only !== "on") return "read_only_unconfirmed";
+  const [scope] = await tx<
+    {
+      cluster_id: string;
+      database: string;
+      role: string;
+      login: string;
+      disallowed_privilege: boolean | null;
+    }[]
+  >`
+    select control.system_identifier::text as cluster_id,
+      pg_catalog.current_database() as database, current_user::text as role, session_user::text as login,
+      (r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls
+        or pg_catalog.has_schema_privilege('public', 'CREATE')
+        or pg_catalog.has_table_privilege('public.dispatches', 'DELETE,TRUNCATE,TRIGGER')
+        or pg_catalog.has_any_column_privilege('public.dispatches', 'INSERT,UPDATE,REFERENCES')) as disallowed_privilege
+    from pg_catalog.pg_control_system() as control
+    cross join pg_catalog.pg_roles as r where r.rolname = current_user`;
+  if (
+    scope?.cluster_id !== profile.clusterId ||
+    scope.database !== profile.database ||
+    scope.role !== profile.role ||
+    scope.login !== profile.role
+  )
+    return "dataset_mismatch";
+  return scope.disallowed_privilege === false ? null : "role_can_write";
+}
+
 export async function observeDispatchRow(
-  db: Database,
+  db: DispatchObserverDatabase,
   target: {
     profile: DispatchDatasetV1;
     receipt: DispatchReceiptV1;
@@ -146,42 +182,16 @@ export async function observeDispatchRow(
   let row: ObservedDispatchRow;
   try {
     row = await db.begin("read only", async (tx): Promise<ObservedDispatchRow> => {
-      const [mode] = await tx<{ transaction_read_only: string }[]>`show transaction_read_only`;
-      if (mode?.transaction_read_only !== "on") return { state: "read_only_unconfirmed" };
-      // The transaction mode guards this read. The role query screens selected privileges.
-      const [scope] = await tx<
-        {
-          cluster_id: string;
-          database: string;
-          role: string;
-          login: string;
-          disallowed_privilege: boolean | null;
-        }[]
-      >`
-        select control.system_identifier::text as cluster_id,
-          pg_catalog.current_database() as database, current_user::text as role, session_user::text as login,
-          (r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls
-            or pg_catalog.has_schema_privilege('public', 'CREATE')
-            or pg_catalog.has_table_privilege('public.dispatches', 'DELETE,TRUNCATE,TRIGGER')
-            or pg_catalog.has_any_column_privilege('public.dispatches', 'INSERT,UPDATE,REFERENCES')) as disallowed_privilege
-        from pg_catalog.pg_control_system() as control
-        cross join pg_catalog.pg_roles as r where r.rolname = current_user`;
-      if (
-        scope?.cluster_id !== profile.clusterId ||
-        scope.database !== profile.database ||
-        scope.role !== profile.role ||
-        scope.login !== profile.role
-      )
-        return { state: "dataset_mismatch" };
-      if (scope.disallowed_privilege !== false) return { state: "role_can_write" };
+      const restriction = await checkDispatchObserverScope(tx, profile);
+      if (restriction) return { state: restriction };
       // The exact primary key is supplied privately. Bound payload transfer independently of the
       // row's processing/analysis size. No search of historical dispatches is needed.
-      const [result] = await tx<DbRow[]>`
+      const [result] = await tx<DispatchObserverRow[]>`
         select id, source_id, content_hash, rev::text as rev,
           pg_catalog.to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at_utc,
-          case when pg_catalog.octet_length(data::text) <= ${maxRowBytes} then data end as data
+          case when pg_catalog.octet_length(data::text) <= ${maxDispatchObserverRowBytes} then data end as data
         from public.dispatches where id = ${dispatchId}`;
-      return result ? inspectRow(result, dispatchId) : { state: "absent" };
+      return result ? inspectDispatchRow(result, dispatchId) : { state: "absent" };
     });
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;

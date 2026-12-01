@@ -29,6 +29,7 @@ import { collidesWithCatalog, learnedNegativeKeys, notASystemName } from "./pipe
 import { applyRelatedSystems, extractionForSystem } from "./pipeline-slice";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
 import { applyEvidenceBrake } from "./evidence-brake";
+import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
 
 export async function runTwoTier(
   raw: string,
@@ -253,6 +254,7 @@ export async function runTwoTier(
   }
 
   if (extraction.matchId && extraction.confidence >= d.autoMergeThreshold) {
+    describeCandidateOutput(candidate, context.processingAttempt, "merged");
     // The guard above (re-checked synchronously, no awaits since) guarantees this exists.
     const target = d.drones.get(extraction.matchId)!;
     const specsBefore = target.specs.length;
@@ -266,6 +268,7 @@ export async function runTwoTier(
           mergeDroneIntelligence(
             withNormalizedRf(
               mergeSpecs(base, extraction.specs, source, {
+                ...claimProcessingRef(candidate, "processing"),
                 ...(context.dispatchId ? { sourceId: context.dispatchId } : {}),
                 ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
                 extractionConfidence: extraction.confidence,
@@ -339,8 +342,9 @@ export async function runTwoTier(
     !notASystemName(extraction.name, source) &&
     !suppressed.has(collisionKey(extraction.name))
   ) {
+    describeCandidateOutput(candidate, context.processingAttempt, "promoted");
     d.candidates.add(candidate);
-    const drone = promote(candidate, d);
+    const drone = promote(candidate, d, undefined, "processing");
     if (candidate.quality) candidate.quality.decision = "auto-promoted";
     d.candidates.update(candidate.id, { resolvedBy: "auto" });
     return applyRelatedSystems(
@@ -365,8 +369,14 @@ export async function runTwoTier(
     // storing it only grew the discard pile (2,060 nameless rows of 3,224 discarded, measured
     // live). The outcome still lands on the dispatch; no candidate row is recorded. A screen
     // that matched or named something keeps its audit row.
-    if (extraction.name || extraction.systems?.length || extraction.matchId)
-      d.candidates.add(candidate);
+    const keep = Boolean(extraction.name || extraction.systems?.length || extraction.matchId);
+    describeCandidateOutput(
+      candidate,
+      context.processingAttempt,
+      "discarded",
+      keep ? "queued" : "none",
+    );
+    if (keep) d.candidates.add(candidate);
     return applyRelatedSystems(
       { kind: "auto-discarded", candidate, trace },
       fullExtraction,
@@ -377,6 +387,7 @@ export async function runTwoTier(
     );
   }
   if (candidate.quality) candidate.quality.decision = "queued";
+  describeCandidateOutput(candidate, context.processingAttempt, "queued");
   d.candidates.add(candidate);
   return applyRelatedSystems(
     { kind: "queued", candidate, trace },

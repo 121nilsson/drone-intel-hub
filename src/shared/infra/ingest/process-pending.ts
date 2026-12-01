@@ -16,6 +16,7 @@ import {
   providerErrorKind,
 } from "@/shared/infra/ingest/provider-outage";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
+import { beginProcessingLineage, finishProcessingLineage } from "./processing-lineage";
 
 /**
  * Stage 2 — AI work on stored dispatches, bounded per run. Non-drone posts are reduced to a
@@ -27,6 +28,8 @@ export async function processPending(
   deps: PipelineDeps,
   limit = 20,
   opts: {
+    /** Supplied by the opt-in PostgreSQL-backed server ingest path. */
+    claimLineage?: boolean;
     leaseMs?: number;
     owner?: string;
     /** Epoch ms after which no new post is started; the rest stay pending for the next run. */
@@ -97,6 +100,7 @@ export async function processPending(
         /* progress must not fail the batch */
       }
       const now = new Date().toISOString();
+      const processingAttempt = beginProcessingLineage(d, opts.claimLineage);
       // A re-analysis replaces this post's earlier contribution rather than adding to it. Kept
       // restorable until the new run succeeds, so a failed re-run loses nothing.
       const retracted = d.reanalyze ? retractContribution(d, deps) : undefined;
@@ -104,6 +108,7 @@ export async function processPending(
       if (!isRelevant) {
         dispatches.update(d.id, {
           status: "irrelevant",
+          ...finishProcessingLineage(d, processingAttempt, "irrelevant"),
           text: "",
           processedAt: now,
           pipelineVersion: PIPELINE_VERSION,
@@ -123,6 +128,7 @@ export async function processPending(
       try {
         const r = await runTwoTier(d.text, `${d.sourceName} · ${d.url}`, deps, {
           dispatchId: d.id,
+          ...(processingAttempt ? { processingAttempt } : {}),
           url: d.url,
           ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
           ...(d.contentHash ? { contentHash: d.contentHash } : {}),
@@ -146,6 +152,10 @@ export async function processPending(
         retracted?.restoreReviews();
         dispatches.update(d.id, {
           status: "processed",
+          ...finishProcessingLineage(d, processingAttempt, "processed", [
+            r.candidate,
+            ...(r.relatedCandidates ?? []),
+          ]),
           processedAt: now,
           pipelineVersion: PIPELINE_VERSION,
           reanalyze: false,
@@ -214,7 +224,10 @@ export async function processPending(
           // error alone (say, a timeout) would not read as one.
           const formatted = formatProviderError(error);
           const kind = providerErrorKind(formatted);
-          dispatches.update(d.id, { error });
+          dispatches.update(d.id, {
+            error,
+            ...finishProcessingLineage(d, processingAttempt, "failed"),
+          });
           rep.failed++;
           rep.stopReason =
             kind && PROVIDER_OUTAGE_KINDS.has(kind) ? formatted : "Provider unavailable";
@@ -225,6 +238,7 @@ export async function processPending(
         dispatches.update(d.id, {
           attempts,
           error,
+          ...finishProcessingLineage(d, processingAttempt, "failed"),
           status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
         });
         rep.failed++;

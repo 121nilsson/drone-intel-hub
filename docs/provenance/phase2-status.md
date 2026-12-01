@@ -5,12 +5,12 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Canonical repository
 
 - Repository: https://github.com/121nilsson/drone-intel-hub
-- Last checked `main`: `38c89d8d8da60cd33d013b142e714de7ca95029c` (PR #11 merge).
+- Last checked `main`: `16db205ca4211f8cd4c93af424a29e8158692116` (PR #13 merge).
 - **Phase 2A1:** merged via PR #9. BuildObservationV1 and exact-byte build evidence.
 - **Phase 2A2:** merged via PR #10. DeploymentObservationV1 and ExecutionObservationV1, operator-side Docker snapshots.
 - **Phase 2B:** merged via PR #11. Offline, versioned policy and deterministic verification predicates.
-- **Phase 2C1:** **PR #12 OPEN; NOT merged when this file was written**. Branch `feature/phase-2c1-dispatch-receipts`, reviewed head `c0ac326e95571134e41cce6cdf10829b1d8d28c4`. Proposed opt-in forward-only scheduled dispatch capture, operator receipt, independent read-only PostgreSQL row observation, execution-binding evidence. Last independent review: PASS WITH FINDINGS / GO for PR; code review does **not** authorize production enablement.
-- **Phase 2C2:** not started. Proposed next step: forward dispatch-to-candidate/claim lineage. Start only from updated `main` after the prior phase is actually merged.
+- **Phase 2C1:** merged via PR #12 at `83fa3b39ddc01531ea607f9bafb720a8ea8709c8`. Opt-in scheduled dispatch capture, operator receipts, independent read-only PostgreSQL dispatch observation, and collection execution-binding evidence.
+- **Phase 2C2:** in progress on `feature/phase-2c2-claim-lineage` for issue #14. Forward processing attempt, candidate and claim occurrence records are paired with independently pinned read-only observations. The analysis execution predicate is unavailable in this version. Independent review and human merge approval follow the repository workflow.
 - **Phase 2D:** not started. Operational audit and separately approved production observation.
 
 ## Hard evidence and safety boundaries
@@ -32,9 +32,6 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 
 ## Next handoff checklist
 
-1. Check if PR #12 is merged and obtain current `main` SHA; update this document to reflect reality.
-2. Independently re-read merged 2C1 contracts and tests, not only summaries.
-3. Create a Phase 2C2 Issue and separate implementation branch from current `main`.
-4. Keep claim lineage forward-only. Distinguish original dispatch, duplicate stubs, pending/reanalysis, candidates, analyst-generated claims, and original/new records when an analyst moves a claim.
-5. Define negative tests for ambiguous dispatch-to-claim lineage, stale or edited claims, missing receipts, wrong dataset epoch, repeated analyses, and independent observation boundaries.
-6. Keep production DB, release image and frozen historical evidence untouched.
+1. Check the current `main` SHA and the merged and open GitHub records before beginning the next phase.
+2. Review Phase 2C2 against the pinned PR head and the operator procedure in `docs/dispatch-capture-receipts.md`.
+3. Keep production DB, release image and frozen historical evidence outside implementation and review.

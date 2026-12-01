@@ -214,3 +214,81 @@ values. Start with empty pins and add exact byte digests after acquisition.
   execution observation UUID can coexist with a corroborated historical bracket. The result is a
   scoped clock and observation inference about container
   execution. Adapter execution, source truth, and cryptographic attestation remain unestablished.
+
+## Forward candidate and claim occurrences (Phase 2C2)
+
+`DISPATCH_CLAIM_LINEAGE=on` opts server queue processing into lineage declarations for rows
+already carrying a 2C1 capture marker. A duplicate stub remains a collection event. Each initial
+analysis or reanalysis receives a new processing attempt UUID scoped to the capture, epoch and
+dispatch. The dispatch records the attempt and candidate dispositions until the next processing
+result. An uninstrumented run clears that pointer. Already enrolled candidates can carry their
+original attempt into a later resolution.
+A discarded output with no write intent can still appear in the dispatch's output list. Candidate
+rows carry their original disposition alongside their current status and resolution. A claim
+created from a candidate records its original drone and spec key and whether it was applied during
+processing or during a later resolution.
+
+The application records optimistic writes. The operator observer independently reads the
+dispatch, one candidate, and up to two explicitly selected drone rows within one read-only
+repeatable-read transaction. Every row uses an exact primary key and a 1 MiB JSONB text transfer
+limit. The observer retains SHA-256 digests of the UTF-8 bytes of each retrieved PostgreSQL
+`data::text` representation and its row revision. The receipt carries opaque row and spec
+references and hashes of the independently projected values and evidence. Keep selectors and
+receipts in operator custody. A party with predictable input may be able to guess a hashed value.
+
+After separate authorization for the target dataset and observer role, the same operator procedure
+and external output directory apply. Give the observer SELECT on `id, rev, data` for
+`public.drones`, `id, rev, data, status, tier` for `public.candidates`, and `status` for
+`public.dispatches`, in addition to the dispatch grants above. The transaction verifies its
+isolation mode and screens selected write privileges on both tables. Use only a dedicated
+observer login.
+
+Supply a private selector JSON file to observe one candidate. Add a `claim` object with
+`droneId`, `specKey`, and `claimId` to select an occurrence. A null `claimId` selects a
+unique UUID-less occurrence for presence reporting. An optional `movePeer` uses the same
+shape to select the other side of a move, on the same drone or another one. This example selects
+one occurrence.
+
+```json
+{
+  "dispatchId": "source|external-key",
+  "candidateId": "91ea6c1f-efd4-4a46-8118-b373c8252b7c",
+  "claim": {
+    "droneId": "selected-drone",
+    "specKey": "selected-spec",
+    "claimId": "73192be4-9f63-4c54-9cf5-e2273187c121"
+  }
+}
+```
+
+```sh
+node scripts/dispatch-capture.mjs observe-lineage --policy POLICY.json --receipt RECEIPT.json \
+  --row ROW.json --selector PRIVATE-SELECTOR.json --output /operator/evidence
+node scripts/dispatch-capture.mjs verify-lineage --capture-id CAPTURE_UUID \
+  --policy POLICY.json --receipt RECEIPT.json --row ROW.json \
+  --lineage-policy LINEAGE-POLICY.json --lineage LINEAGE.json
+```
+
+The lineage policy has `schemaVersion: "claim-lineage-policy-1.0.0"`,
+`authority: "operator_observation"`, and arrays `pins` and `revokedDigests` of SHA-256
+digests. Hash the exact published bytes through the independent operator channel before adding
+a pin. Supply every relevant pinned observation with repeated `--lineage` arguments, including
+contradictory samples. Offline verification reports the original capture anchor, row presence,
+candidate-to-dispatch linkage, claim occurrence and candidate linkage, reciprocal analyst moves,
+and processing execution separately. Exit status describes command execution.
+
+For a pinned lineage observation with an admitted capture receipt, a dataset ID or binding
+contradiction makes linkage conflicting for that capture and candidate. A reference to an admitted
+receipt for a different capture, epoch, or row makes linkage invalid for that subject. The
+assessment lists each affected candidate's rejected evidence by digest and reason. Only admitted
+snapshots contribute row projections. An unavailable receipt leaves the observation incomplete.
+
+The original rejected occurrence can still be attributed to its original processing placement.
+The newly filed occurrence has its own UUID and inherits source context. A paired assessment
+checks the reciprocal move and preserves the analyst's authority over the filed value and
+destination. Pending writes, superseded attempts, missing or stripped payloads, and incomplete
+moves leave the relevant comparison unavailable. Earlier pinned revisions stay auditable when a
+later independent read finds deletion or supersession. Same-revision contradictions and
+incompatible origin or payload evidence remain visible in the named predicates. Coverage is
+limited to supplied snapshots and known selectors. The collection execution generation belongs to
+2C1. Analysis execution attribution is unavailable in 2C2.

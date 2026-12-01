@@ -19,7 +19,10 @@ import { openAIProcurementExtractor } from "../procurement-extractor";
 import { outletWeights } from "@/entities/source/outlet-record";
 import { adjudicateContradictions } from "@/shared/infra/ingest/contradictions";
 import { autoCorrect } from "@/shared/infra/ingest/auto-correct";
-import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import {
+  autonomySwitchEnabled,
+  dispatchClaimLineageEnabled,
+} from "@/shared/infra/autonomy/switches.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
 import { repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { serverServices } from "../server-services.server";
@@ -396,6 +399,7 @@ export async function fetchAllSources(
   // from being narrowed to `null` for the rest of the function.
   let lastItem = null as WorkProgress | null;
   const p = await processPending(dispatches, deps, Math.min(limit, MAX_BATCH), {
+    claimLineage: dispatchClaimLineageEnabled(),
     deadline: Date.now() + AI_WINDOW_MS,
     onItem: async (event) => {
       lastItem = progressFromItem(event);

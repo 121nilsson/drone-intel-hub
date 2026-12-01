@@ -58,6 +58,11 @@ export function dispatchCaptureEnabled(): boolean {
   return process.env["DISPATCH_CAPTURE"] === "on";
 }
 
+/** Opt-in metadata for analysis of rows already enrolled by scheduled dispatch capture. */
+export function dispatchClaimLineageEnabled(): boolean {
+  return process.env["DISPATCH_CLAIM_LINEAGE"] === "on";
+}
+
 /** Whether the named loop switch is on, read from its environment variable at call time. */
 export function autonomySwitchEnabled(name: AutonomySwitchName): boolean {
   const definition = AUTONOMY_SWITCHES[name];

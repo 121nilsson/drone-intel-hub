@@ -1,4 +1,5 @@
 import type { DispatchCaptureV1 } from "./capture-contract";
+import type { DispatchProcessingV1 } from "./processing-lineage";
 
 /**
  * A raw post/article captured from a monitored source, stored before any AI work.
@@ -62,6 +63,7 @@ export interface RawDispatch {
   provenance?: DispatchProvenance;
   /** Forward capture declaration written at scheduled collection time. */
   capture?: DispatchCaptureV1;
+  processingLineage?: DispatchProcessingV1 | undefined;
   analysis?: {
     schemaVersion: number;
     engine: string;
