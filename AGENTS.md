@@ -33,3 +33,9 @@ Reasons, file names and history for every rule below are in [docs/architecture.m
 - A refactor that should only move code, or work delegated to agents: skill `refactor-waves`. Prove a move with `node scripts/verify-move.mjs`.
 - A new loop, switch, ledger event or `Proposal` kind: skill `autonomy-change`.
 - A path named in a doc must exist (`src/test/docs-paths.test.ts`). Check what a doc claims against the code, not only the paths you touched.
+
+## Agent handoff and review
+
+- Agent-to-agent implementation and review notes are in English. Use GitHub Issues, PR descriptions, reviews and `docs/provenance/phase2-status.md` as durable handoff; do not rely on a chat session as the only source of project decisions.
+- Follow `docs/agent-review-workflow.md`: fresh branch/session per phase, exact reviewed SHA, adversarial tests, independent review, human merge approval. **AI review is optional**, must never block ordinary CI by its absence and must not require a paid subscription or API secret.
+- No agent may interpret PR review approval as production deployment authorization or permission to access production DB/volumes. Keep D5/E2 historical material frozen unless separately authorized.
