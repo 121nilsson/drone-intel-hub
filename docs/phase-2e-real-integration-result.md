@@ -73,3 +73,11 @@ Phase 2B child process at 10 seconds. Assertions and fixtures are the same.
 
 **Verdict: PASS WITH FINDINGS.** Offline validation passed. Real integration and exact-head
 PR validation remain pending.
+
+## PR #19 review correction
+
+The mocked Docker adapter reproduced the review's same-millisecond counterexample before
+the fix. It now compares the Docker start and log window at nanosecond precision. The five
+new regression cases cover rejection before Docker logs, invalid starts, a valid window,
+a generation change during export and out-of-window timestamps. The Node guard suite passed
+all 16 tests. These checks used no Docker engine or PostgreSQL service.

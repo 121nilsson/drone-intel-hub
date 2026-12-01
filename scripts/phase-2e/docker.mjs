@@ -1,4 +1,6 @@
 import { lstatSync, realpathSync, writeFileSync } from "node:fs";
+import { captureTime } from "../../src/entities/dispatch/capture-contract.ts";
+import { dockerTimestamp } from "../lib/docker-observation-evidence.mjs";
 import { capturePort } from "./contract.ts";
 import {
   controlledRun,
@@ -156,10 +158,19 @@ export function assertContainer(container, id, proof, names, app, volume) {
   return container;
 }
 
+function readCreationRecord(path, uid) {
+  return JSON.parse(boundedFile(localPath(path, "file", uid), 1024).toString());
+}
+
 export function dockerGuard(
   proof,
   names,
-  { execute = controlledRun, uid = process.getuid(), socket = socketIdentity } = {},
+  {
+    execute = controlledRun,
+    uid = process.getuid(),
+    socket = socketIdentity,
+    readCreation = readCreationRecord,
+  } = {},
 ) {
   const config = names.root + "/client";
   const endpoint = pinnedEndpoint(names);
@@ -248,8 +259,7 @@ export function dockerGuard(
       const instance = assertContainer(inspectOne("container", id), id, proof, names, true, volume);
       if (id !== newlyCreated) {
         const slot = instance.Config.Labels[serviceLabel];
-        const file = localPath(names.root + "/" + slot + "-created.json", "file", uid);
-        const recorded = JSON.parse(boundedFile(file, 1024).toString());
+        const recorded = readCreation(names.root + "/" + slot + "-created.json", uid);
         stopUnless(
           recorded.id === id &&
             recorded.image === instance.Image &&
@@ -409,11 +419,19 @@ export function dockerGuard(
     },
     logs(id, since, until) {
       const app = inventory(id);
+      const start = dockerTimestamp(app.State?.StartedAt);
+      const lower = dockerTimestamp(captureTime.parse(since));
+      const upper = dockerTimestamp(captureTime.parse(until));
+      // The normalized UTC strings preserve Docker's fractional precision. Millisecond
+      // arithmetic is only used for the wall clock and duration of the request bounds.
       stopUnless(
         app.State?.Running &&
-          Date.parse(since) >= Date.parse(app.State.StartedAt) &&
+          start &&
+          lower &&
+          upper &&
+          lower >= start &&
+          lower < upper &&
           Date.parse(until) <= Date.now() &&
-          Date.parse(since) < Date.parse(until) &&
           Date.parse(until) - Date.parse(since) <= 180_000,
         "log_window_outside_live_generation",
       );
@@ -422,10 +440,22 @@ export function dockerGuard(
         { limit },
       );
       stopUnless(
-        exported.stderr.length === 0 &&
-          exported.stdout.length < limit &&
-          inventory(id).State.StartedAt === app.State.StartedAt,
+        exported.stderr.length === 0 && exported.stdout.length < limit,
         "log_export_unconfirmed",
+      );
+      const state = inventory(id).State;
+      stopUnless(
+        state?.Running && state.StartedAt === app.State.StartedAt,
+        "log_export_unconfirmed",
+      );
+      const lines = exported.stdout.toString("utf8").split("\n");
+      if (lines.at(-1) === "") lines.pop();
+      stopUnless(
+        lines.every((line) => {
+          const timestamp = dockerTimestamp(line.split(" ", 1)[0]);
+          return timestamp && lower <= timestamp && timestamp <= upper;
+        }),
+        "log_timestamp_outside_window",
       );
       return exported.stdout;
     },

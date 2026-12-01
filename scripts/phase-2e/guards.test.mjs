@@ -344,6 +344,139 @@ test("detects a changed private socket before context discovery", () => {
   assert.throws(() => guard.inventory(), /docker_socket_replaced/);
 });
 
+const logSince = "2026-03-01T10:01:02.124Z";
+const logUntil = "2026-03-01T10:01:02.125Z";
+const fullPrecisionStart = "2026-03-01T10:01:02.123456789Z";
+const logLine = (timestamp) => Buffer.from(timestamp + " [dispatch-capture] synthetic\n");
+
+function mockLogExport({
+  startedAt = fullPrecisionStart,
+  afterExport = startedAt,
+  stdout = logLine("2026-03-01T10:01:02.124000001Z"),
+} = {}) {
+  const database = {
+    ...instance,
+    Id: proof.docker.databaseContainerId,
+    Name: "/" + names.databaseContainer,
+    Image: proof.docker.databaseImage,
+    Config: {
+      Labels: labels,
+      Env: ["POSTGRES_DB=" + names.database, "POSTGRES_USER=phase2e_admin", "PG_VERSION=18.6"],
+    },
+    NetworkSettings: {
+      Networks: {
+        [names.network]: {
+          NetworkID: proof.docker.networkId,
+          IPAddress: proof.database.ip,
+          Aliases: [names.host],
+        },
+      },
+    },
+    Mounts: [
+      {
+        Type: "volume",
+        Name: names.volume,
+        Source: volume.Mountpoint,
+        Destination: "/var/lib/postgresql",
+        RW: true,
+      },
+    ],
+  };
+  const logCommands = [];
+  const response = (bytes) => ({
+    status: 0,
+    stdout: Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes),
+    stderr: Buffer.alloc(0),
+  });
+  const guard = dockerGuard(proof, names, {
+    uid: 1001,
+    socket: () => [1, 2],
+    readCreation(path, uid) {
+      assert.equal(path, names.root + "/app-created.json");
+      assert.equal(uid, 1001);
+      return {
+        id: appId,
+        image: instance.Image,
+        runId: proof.runId,
+        engine: proof.docker.engineId,
+      };
+    },
+    execute(binary, args) {
+      assert.equal(binary, "/usr/bin/docker");
+      if (args[0] === "context") return response(pinnedEndpoint(names));
+      assert.deepEqual(args.slice(0, 2), ["--host", pinnedEndpoint(names)]);
+      const [kind, operation, ...rest] = args.slice(2);
+      if (kind === "info")
+        return response(
+          JSON.stringify([proof.docker.engineId, "linux", "/var/lib/" + names.project]),
+        );
+      if (kind === "network" && operation === "inspect") return response(JSON.stringify([network]));
+      if (kind === "volume" && operation === "ls") return response(names.volume);
+      if (kind === "volume" && operation === "inspect") return response(JSON.stringify([volume]));
+      if (kind === "container" && operation === "ls") {
+        const db = proof.docker.databaseContainerId;
+        return response(rest.includes("--filter") ? db : db + "\n" + appId);
+      }
+      if (kind === "container" && operation === "inspect") {
+        if (rest[0] === database.Id) return response(JSON.stringify([database]));
+        assert.deepEqual(rest, [appId]);
+        const start = logCommands.length ? afterExport : startedAt;
+        return response(
+          JSON.stringify([{ ...instance, State: { ...instance.State, StartedAt: start } }]),
+        );
+      }
+      if (kind === "container" && operation === "logs") {
+        logCommands.push(rest);
+        return response(stdout);
+      }
+      assert.fail("unexpected mocked Docker command");
+    },
+  });
+  return { guard, logCommands, stdout };
+}
+
+test("refuses a lower bound in the start millisecond before issuing Docker logs", () => {
+  const { guard, logCommands } = mockLogExport();
+  assert.throws(
+    () => guard.logs(appId, "2026-03-01T10:01:02.123Z", logUntil),
+    /log_window_outside_live_generation/,
+  );
+  assert.deepEqual(logCommands, []);
+});
+
+test("refuses unavailable or malformed Docker starts before issuing Docker logs", () => {
+  for (const startedAt of [null, "0001-01-01T00:00:00Z", "2026-02-30T10:01:02.123456789Z"]) {
+    const { guard, logCommands } = mockLogExport({ startedAt });
+    assert.throws(
+      () => guard.logs(appId, logSince, logUntil),
+      /log_window_outside_live_generation/,
+    );
+    assert.deepEqual(logCommands, []);
+  }
+});
+
+test("returns exact bytes from a window after the full-precision start", () => {
+  const { guard, logCommands, stdout } = mockLogExport();
+  assert.deepEqual(guard.logs(appId, logSince, logUntil), stdout);
+  assert.deepEqual(logCommands, [
+    ["--timestamps", "--since", logSince, "--until", logUntil, appId],
+  ]);
+});
+
+test("discards Docker logs when the generation changes within the same millisecond", () => {
+  const { guard, logCommands } = mockLogExport({ afterExport: "2026-03-01T10:01:02.123456790Z" });
+  assert.throws(() => guard.logs(appId, logSince, logUntil), /log_export_unconfirmed/);
+  assert.equal(logCommands.length, 1);
+});
+
+test("rejects timestamps just outside the admitted window before returning Docker log bytes", () => {
+  for (const timestamp of ["2026-03-01T10:01:02.123999999Z", "2026-03-01T10:01:02.125000001Z"]) {
+    const { guard, logCommands } = mockLogExport({ stdout: logLine(timestamp) });
+    assert.throws(() => guard.logs(appId, logSince, logUntil), /log_timestamp_outside_window/);
+    assert.equal(logCommands.length, 1);
+  }
+});
+
 test("retains exact bytes and rejects clobbering and altered file bodies", () => {
   const parent = mkdtempSync(join(tmpdir(), "phase2e-test-"));
   const directory = join(parent, "owned");

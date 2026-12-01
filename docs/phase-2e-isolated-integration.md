@@ -144,7 +144,10 @@ channel. Use real values wherever the following shows placeholders.
 }
 ```
 
-Set a window of at most 24 hours. Keep input files mode 0600 in private 0700 directories outside
+Set a window of at most 24 hours. Expiry gates admission and is checked around Docker commands.
+An operation already accepted by Docker or PostgreSQL can finish after expiry. Allow time for
+the entire bounded stage before starting it. Expiry does not cancel in-flight daemon or SQL work.
+Keep input files mode 0600 in private 0700 directories outside
 the checkout, Git directory, daemon root and runtime directory. Use a further private directory
 for custody output. Put `postgresql://phase2e_observer:PASSWORD@PROJECT.test:5432/DB` in the
 observer credential file. Use the explicitly enrolled host and port. Use a clean checkout of
@@ -232,8 +235,11 @@ p2e observe --container "$rollbackId" --build-pin "$rollbackBuildPin" --expect m
 ```
 
 Show how a restart changes the generation for the same full ID and cannot replace the earlier
-after inspection in the audit bracket. The log exporter rejects windows that cross the latest
-known start. Preserve that negative result. Rollback uses a separate container and its own image.
+after inspection in the audit bracket. The log exporter compares the requested lower bound to the
+latest known start at nanosecond precision. Choose a millisecond lower bound at or after that
+exact start. An earlier bound in the same millisecond is rejected. The exporter discards results
+if the generation changes or any returned timestamp falls outside the requested window.
+Preserve the negative result. Rollback uses a separate container and its own image.
 Record database restore as `NOT RUN` unless a separately authorized dedicated rehearsal runs it.
 
 ### Independently pinned bundle and report
