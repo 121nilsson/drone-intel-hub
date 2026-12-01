@@ -5,7 +5,7 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Canonical repository
 
 - Repository: https://github.com/121nilsson/drone-intel-hub
-- Last checked `main`: `be3402a7526819c66b85dac896e3aafb884b159a` (PR #20 merge).
+- Last checked `main`: `175bbd18f2a7534d4525967c535f205991be4e81` ([PR #22](https://github.com/121nilsson/drone-intel-hub/pull/22), merged on 2026-12-01). The documentation-only PR was reviewed PASS WITH FINDINGS at `63932b39a4c7f725a30618f9b3343abfad86ee33`.
 - **Phase 2A1:** merged via PR #9. BuildObservationV1 and exact-byte build evidence.
 - **Phase 2A2:** merged via PR #10. DeploymentObservationV1 and ExecutionObservationV1, operator-side Docker snapshots.
 - **Phase 2B:** merged via PR #11. Offline, versioned policy and deterministic verification predicates.
@@ -34,5 +34,5 @@ _Last verified 2026-12-01. This file tracks **merged** state separately from **o
 ## Next handoff checklist
 
 1. Check the current `main` SHA and the merged and open GitHub records before beginning the next phase.
-2. [Issue #21](https://github.com/121nilsson/drone-intel-hub/issues/21) authorizes pilot preparation only. The scheduled sync polls all due sources and leases from the shared pending queue. Before pilot activation, establish an enforceable source and new-row limit and restrict processing to the pilot's new rows.
+2. [Issue #21](https://github.com/121nilsson/drone-intel-hub/issues/21) selects alternative B and authorizes preparation only. The proposed pilot observes one opportunity for ordinary scheduled sync, including the shared queue and existing maintenance settings. The 5–10 fresh dispatches are an evidence-review sample. Use the [operator decision sheet and checklist](../phase-2d-production-pilot.md) to obtain the maintainer's named approvals for preflight, rollout, window, observer reads and reversal.
 3. Keep production DB, release image and frozen historical evidence outside implementation and review.
