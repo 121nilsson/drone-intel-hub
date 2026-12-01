@@ -4,7 +4,12 @@ import { expect, it } from "vitest";
 it("runs the disposable integration guard regressions without an engine or database", () => {
   const result = spawnSync(
     process.execPath,
-    ["--test", "--test-reporter=tap", "scripts/phase-2e/guards.test.mjs"],
+    [
+      "--test",
+      "--test-reporter=tap",
+      "scripts/phase-2e/guards.test.mjs",
+      "scripts/phase-2e/local-smoke.test.mjs",
+    ],
     {
       env: { SystemRoot: process.env["SystemRoot"] },
       encoding: "utf8",

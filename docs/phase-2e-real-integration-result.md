@@ -1,5 +1,62 @@
 # Phase 2E implementation result
 
+## Docker Desktop smoke test passed on 2026-12-01
+
+Revised Issue #18 ran on the maintainer-confirmed `desktop-linux` context on Windows. The image
+was built from `ee2c46aeb0f711f00801fdd5621177fa1a72671f`, the merge of PR #19. The local harness
+and fixture bundle ran from the uncommitted `feature/phase-2e-local-smoke-test` working tree.
+
+```powershell
+node scripts/phase-2e/local-smoke.mjs --context desktop-linux
+node scripts/audit-readiness.ts --input-dir $runDirectory --manifest-digest $manifestDigest --json
+node --test --test-reporter=tap scripts/phase-2e/guards.test.mjs scripts/phase-2e/local-smoke.test.mjs
+npm.cmd run green
+```
+
+| Check                       | Result                                                                                                                                                                                                                                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real build and deployment   | The existing adapters retained the build and three deployment observations identifying the actual engine, worker image and container. The worker restart produced a new generation for the same container and image.                                                                          |
+| PostgreSQL and capture      | Existing migrations ran on the identified empty PostgreSQL 18.6 database. A separate read-only observer used pinned TLS and found the primary row and stripped duplicate at revision 0. The dispatch with the injected write failure was absent. The worker emitted three receipts.           |
+| Processing and analyst move | Deterministic extraction produced two candidates. After the worker restart, the observer found the processed dispatch at revision 1, both candidates at revision 0, and the original and filed move occurrences at drone revision 2. The offline verifier corroborated the cross-system move. |
+| Full readiness input        | Exit 2, `not_ready`. Of 37 required predicates, 35 were corroborated and two were unavailable (`capture_enrollment` and `capture_execution_binding`). Common-clock continuity review was unavailable.                                                                                         |
+| Missing primary row pin     | Exit 2, `not_ready`. The CLI reported the omitted active pin and left the committed-row check unavailable. It corroborated 24 of 37 required predicates.                                                                                                                                      |
+| Offline regressions         | `npm run green` passed against the baseline. All 19 Phase 2E guard cases passed.                                                                                                                                                                                                              |
+
+Processing-execution attribution and independent custody are unavailable. Image rollback, database
+restore, the normal web runtime, and the optional VM rehearsal were not run. The shared Docker
+Desktop engine provides weaker isolation than the VM. The result applies to this synthetic run
+on real local services.
+
+### Resource identities and cleanup
+
+- Run `db275d19-9a33-4cba-9eab-9a5760f80953`, engine `d7478643-41d7-4998-950b-1acd772038be`.
+- Worker container `722e2762b912a42d0efdcc82f2c305cd8f76d1d1752dc4b663f999846a9321d8`, image `sha256:3243f81570c04ba31d5075c180792ba186ff983605a52b024b57fed35d491f5b`.
+- Database container `eb41b53685f51382143d63f2fdd86bafba8748d8231d5c2eb52279882b7b0562`, image `sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722`.
+- Network `59d90300bb2a85a9ae576c9f8249b6a1aa7ce033035c9dd117b185fb574a855c`, volume `phase2e-db275d199a334cba9eab9a5760f80953-pg`, PostgreSQL cluster `7714443060526751792`, dataset `bf5ff5c4-8f27-45dc-af7f-800afc73097b`.
+
+Read-only checks confirmed removal of the test containers, networks, volumes and worker tags from
+this run and all earlier attempts. The evidence files remain under `%TEMP%` in
+`phase2e-db275d199a334cba9eab9a5760f80953-5L6xZH`. Its `result.json` includes the full resource
+inventory, both generation digests and the evidence index. All 21 content-addressed file hashes
+were rechecked with `Get-FileHash`.
+
+| Retained evidence                         | SHA-256                                                                                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Docker stdout excerpt                     | `001f8d7526a6b2c1215cc2f152a95e0792de05ca14f8faf3685bb07e47ea5ae2`                                                                     |
+| Primary row                               | `cb72d7e2d4667491d777552b7901e603fbae4847452d2a377b0de53790cbfc22`                                                                     |
+| Duplicate row                             | `de718eb188a2b72fd19794af224e5f45f5868f7d480dc5e61e39097fe353293a`                                                                     |
+| Absent row observation                    | `d5f0f58494e06b69cd8bf29fed627720dc5216716bfe9dbf282723b1bb0e21a8`                                                                     |
+| Move and other candidate snapshots        | `04dbd7b9d46a502489d7ff2d4b909ce7a8bf00436a5bd325a78efe728571827e`, `dd832157786935dfa4076e6ec87001a089b1cee1102ad49cddef4fbddb31120a` |
+| Full manifest and readiness report        | `d251c72891192320f00f361a00a5b9c205a4c2c5045148f82761eb913056f283`, `b2e00609634f11c52fa94f64679494ec4976db47377bbf1d3d5eeeae738ebf4a` |
+| Missing-row manifest and readiness report | `f5fca13f2d44475de22a68993bfb6b0f23db7c6ed75da743c8264b4fe0cc09c5`, `c08b79db5b13b5141494a4e2cec76f42cf3735e27a18eee468582fd18e060ac9` |
+
+Earlier attempts exposed a duplicate evidence publication, a PostgreSQL initialization permission
+error and disabled array type discovery in the fixture writer. The first complete execution also
+showed that the optional VM reanalysis setup invalidates the original candidate resolution for
+move corroboration. The local test skips that extra candidate review. The strict VM path keeps it.
+
+## Historical PR #19 VM result
+
 **Real integration — NOT RUN: isolated environment not established.** This checkout had no
 independently provisioned VM/engine/database enrollment, operator digest, TLS endpoint or
 custody handoff. No Docker or PostgreSQL command was issued. No production service was
