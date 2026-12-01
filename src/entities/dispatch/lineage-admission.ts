@@ -36,13 +36,22 @@ export interface AdmittedCaptureReceipt {
   digest: string;
 }
 
+type ScopeMismatch = "dataset_binding_mismatch" | "capture_reference_mismatch";
+type LineageAdmission = {
+  digest: string | null;
+  disposition: LineageEvidenceDisposition;
+  blocking: boolean;
+  admitted?: AdmittedLineage;
+  rejection?: { candidateId: string; digest: string; reason: ScopeMismatch };
+};
+
 export function admitLineageEvidence(
   input: LineageEvidenceInput,
   captureId: string,
   receipts: readonly AdmittedCaptureReceipt[],
   capturePolicy: DispatchCapturePolicyV1 | undefined,
   policy: LineagePolicyV1 | undefined,
-) {
+): LineageAdmission {
   const finish = (
     digest: string | null,
     disposition: LineageEvidenceDisposition,
@@ -101,16 +110,25 @@ export function admitLineageEvidence(
   if (observation.captureId !== captureId) return finish(digest, "unrelated_capture");
   const receipt = receipts.find((item) => item.digest === observation.receiptDigest)?.receipt;
   if (!receipt) return finish(digest, "receipt_unavailable");
+  // Keep the pinned contradiction scoped to its subject and discard its row projections.
+  const rejectScope = (reason: ScopeMismatch) => ({
+    ...finish(digest, reason),
+    rejection: { candidateId: observation.candidateId, digest, reason },
+  });
+  if (
+    receipt.event.captureId !== observation.captureId ||
+    receipt.event.epochId !== observation.epochId ||
+    receipt.event.rowRef !== observation.rowRef
+  )
+    return rejectScope("capture_reference_mismatch");
   const dataset = receiptDataset(capturePolicy, receipt);
   if (
     !dataset ||
     dataset.id !== observation.datasetId ||
     dispatchDatasetDigest(dataset) !== observation.datasetBinding
   )
-    return finish(digest, "dataset_binding_mismatch");
-  if (receipt.event.epochId !== observation.epochId || receipt.event.rowRef !== observation.rowRef)
-    return finish(digest, "capture_reference_mismatch", true);
-  return { ...finish(digest, "admitted"), digest, observation, receipt };
+    return rejectScope("dataset_binding_mismatch");
+  return { ...finish(digest, "admitted"), admitted: { digest, observation, receipt } };
 }
 
 export type AdmittedLineage = {

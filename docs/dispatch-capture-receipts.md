@@ -277,6 +277,12 @@ contradictory samples. Offline verification reports the original capture anchor,
 candidate-to-dispatch linkage, claim occurrence and candidate linkage, reciprocal analyst moves,
 and processing execution separately. Exit status describes command execution.
 
+For a pinned lineage observation with an admitted capture receipt, a dataset ID or binding
+contradiction makes linkage conflicting for that capture and candidate. A reference to an admitted
+receipt for a different capture, epoch, or row makes linkage invalid for that subject. The
+assessment lists each affected candidate's rejected evidence by digest and reason. Only admitted
+snapshots contribute row projections. An unavailable receipt leaves the observation incomplete.
+
 The original rejected occurrence can still be attributed to its original processing placement.
 The newly filed occurrence has its own UUID and inherits source context. A paired assessment
 checks the reciprocal move and preserves the analyst's authority over the filed value and

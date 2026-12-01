@@ -210,7 +210,7 @@ export function assessClaimLineage(
   const receiptEntries = captureInputs.flatMap((input) => {
     if (input.kind !== "receipt") return [];
     const admitted = admitCaptureEvidence(input, capturePolicy);
-    return "receipt" in admitted && admitted.receipt?.event.captureId === captureId
+    return "receipt" in admitted && admitted.receipt
       ? [{ receipt: admitted.receipt, digest: admitted.digest }]
       : [];
   });
@@ -218,11 +218,11 @@ export function assessClaimLineage(
     admitLineageEvidence(input, captureId, receiptEntries, capturePolicy, policy),
   );
   const admitted = unique(
-    entries.flatMap((entry): AdmittedLineage[] =>
-      "observation" in entry && entry.observation && entry.receipt
-        ? [{ digest: entry.digest, observation: entry.observation, receipt: entry.receipt }]
-        : [],
-    ),
+    entries.flatMap(({ admitted }) => (admitted ? [admitted] : [])),
+    ({ digest }) => digest,
+  ).sort((a, b) => compare(a.digest, b.digest));
+  const rejected = unique(
+    entries.flatMap(({ rejection }) => (rejection ? [rejection] : [])),
     ({ digest }) => digest,
   ).sort((a, b) => compare(a.digest, b.digest));
   const observations = admitted.flatMap((entry): Observed[] =>
@@ -291,8 +291,16 @@ export function assessClaimLineage(
   const occurrencesByKey = new Map(
     group(occurrences, ({ occurrence }) => occurrenceKey(occurrence)),
   );
-  const candidates = group(admitted, ({ observation }) => observation.candidateId).map(
-    ([candidateId, evidence]) => {
+  const subjects = group([...admitted, ...rejected], (entry) =>
+    "observation" in entry ? entry.observation.candidateId : entry.candidateId,
+  );
+  const candidates = subjects.map(
+    // A scoped conflict remains reportable even when the candidate has no admitted snapshot.
+    ([candidateId, candidateEvidence]) => {
+      const evidence = candidateEvidence.filter((entry) => "observation" in entry);
+      const adverseEvidence = candidateEvidence
+        .filter((entry) => "reason" in entry)
+        .map(({ digest, reason }) => ({ digest, reason }));
       const key = candidateKey(candidateId);
       const outputConflict = (snapshot: LineageSnapshot, rowRef: string) =>
         snapshot.dispatch.row.state === "found" &&
@@ -336,9 +344,12 @@ export function assessClaimLineage(
       const globalLinkIssues = [
         ...(captureFailure ? [captureFailure] : []),
         ...(blocked ? [blocked] : []),
+        ...adverseEvidence.map(({ reason }) =>
+          reason === "dataset_binding_mismatch" ? conflict(reason) : predicate("invalid", reason),
+        ),
         ...rows.map(({ link }) => link).filter(isAdverse),
       ];
-      const suppressPositive = Boolean(captureFailure || blocked);
+      const suppressPositive = Boolean(captureFailure || blocked || adverseEvidence.length);
       const linkage = summarized([
         ...rows
           .map(({ link }) => link)
@@ -446,6 +457,7 @@ export function assessClaimLineage(
           ]),
         },
         observations: evidence.map(describeObservation),
+        ...(adverseEvidence.length ? { adverseEvidence } : {}),
         claims: claimFindings,
         moves,
       };

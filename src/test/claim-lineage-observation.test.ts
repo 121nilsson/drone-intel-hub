@@ -12,12 +12,15 @@ import {
 } from "@/entities/drone/claim-review";
 import { observeClaimLineage } from "@/shared/infra/postgres/claim-lineage-observer.server";
 import {
+  captured,
   captureId,
   dataset,
+  fixtureEvidence,
   fixtureId,
   observedAt,
   policyFor,
   rawDispatch,
+  receiptFor,
 } from "./fixtures/dispatch-capture";
 import {
   assess,
@@ -187,10 +190,14 @@ describe("offline lineage admission and contradictory evidence", () => {
     expect(
       check([lineEvidence({ ...observed, datasetId: fixtureId(600) })]).evidence[0]?.disposition,
     ).toBe("dataset_binding_mismatch");
-    expect(
-      check([lineEvidence({ ...observed, datasetBinding: dispatchSha256("wrong dataset") })])
-        .candidates,
-    ).toEqual([]);
+    const wrongBinding = check([
+      lineEvidence({ ...observed, datasetBinding: dispatchSha256("wrong dataset") }),
+    ]);
+    expect(link(wrongBinding).state).toBe("conflicting");
+    expect(assessedCandidate(wrongBinding).observations).toEqual([]);
+    expect(assessedCandidate(wrongBinding).predicates.candidate_row_observed.state).toBe(
+      "unavailable",
+    );
     const badEpoch = lineEvidence({ ...observed, epochId: fixtureId(601) });
     const bad = check([evidence, badEpoch]);
     expect(
@@ -223,6 +230,137 @@ describe("offline lineage admission and contradictory evidence", () => {
       },
     });
     expect(link(check([evidence, unobservableMirror])).state).toBe("invalid");
+  });
+
+  it.each(["datasetId", "datasetBinding"] as const)(
+    "keeps a pinned %s contradiction adverse even with a corroborating sibling",
+    async (field) => {
+      const observed = await observe();
+      const wrong = {
+        ...observed,
+        [field]:
+          field === "datasetId" ? fixtureId(602) : dispatchSha256("different dataset profile"),
+      };
+      const result = await assess([observed, wrong]);
+      expect(link(result)).toEqual({ state: "conflicting", reasons: ["dataset_binding_mismatch"] });
+      expect(claimLink(result)).toEqual(link(result));
+      expect(assessedCandidate(result).predicates.candidate_row_observed.state).toBe(
+        "corroborated",
+      );
+      expect(assessedCandidate(result).adverseEvidence).toEqual([
+        {
+          digest: dispatchSha256(lineEvidence(wrong).bytes),
+          reason: "dataset_binding_mismatch",
+        },
+      ]);
+      expect(assessedCandidate(result).observations).toHaveLength(1);
+      expect(result).toEqual(await assess([wrong, observed, observed, wrong]));
+    },
+  );
+
+  it("isolates rejected observations by capture and candidate", async () => {
+    const observed = await observe();
+    const otherCandidateId = fixtureId(603);
+    const otherCandidate = await observe(rows, {
+      ...selection,
+      candidateId: otherCandidateId,
+      claim: undefined,
+    });
+    const result = await assess([
+      observed,
+      { ...observed, captureId: fixtureId(604), datasetId: fixtureId(602) },
+      { ...otherCandidate, datasetId: fixtureId(602) },
+      { ...otherCandidate, rowRef: dispatchSha256("different row") },
+    ]);
+    expect(link(result).state).toBe("corroborated");
+    expect(claimLink(result)?.state).toBe("corroborated");
+    expect(result.evidence.some(({ disposition }) => disposition === "unrelated_capture")).toBe(
+      true,
+    );
+    expect(
+      result.candidates.find(({ candidateId }) => candidateId === otherCandidateId)?.predicates
+        .candidate_dispatch_linkage,
+    ).toEqual({
+      state: "conflicting",
+      reasons: ["capture_reference_mismatch", "dataset_binding_mismatch"],
+    });
+  });
+
+  it("retains revoked, unpinned and missing evidence for audit without treating it as a conflict", async () => {
+    const observed = await observe();
+    const capture = await independentCapture();
+    const good = lineEvidence(observed);
+    const wrong = lineEvidence({ ...observed, datasetId: fixtureId(602) });
+    const revoked = dispatchSha256(wrong.bytes);
+    const missingLocator = dispatchSha256("missing observation file");
+    const missingReceipt = lineEvidence({
+      ...observed,
+      datasetId: fixtureId(602),
+      receiptDigest: dispatchSha256("missing capture receipt"),
+    });
+    const policy = linePolicy([good, wrong, missingReceipt], [revoked]);
+    policy.pins.push(missingLocator);
+    const result = assessClaimLineage(
+      captureId,
+      capture,
+      [good, wrong, missingReceipt, { expectedDigest: missingLocator, readError: "missing" }],
+      policyFor(capture),
+      policy,
+    );
+    expect(link(result).state).toBe("corroborated");
+    expect(claimLink(result)?.state).toBe("corroborated");
+    expect(result.evidence.map(({ disposition }) => disposition).sort()).toEqual([
+      "admitted",
+      "missing",
+      "receipt_unavailable",
+      "revoked",
+    ]);
+    const unpinned = assessClaimLineage(
+      captureId,
+      capture,
+      [good, wrong],
+      policyFor(capture),
+      linePolicy([good]),
+    );
+    expect(link(unpinned).state).toBe("corroborated");
+    expect(
+      unpinned.evidence.some(({ disposition }) => disposition === "operator_pin_missing"),
+    ).toBe(true);
+  });
+
+  it("distinguishes a reference to an admitted receipt for another capture from an unavailable receipt", async () => {
+    const observed = await observe();
+    const capture = await independentCapture();
+    const otherReceipt = fixtureEvidence(
+      "receipt",
+      receiptFor(captured(rawDispatch, fixtureId(605)).event),
+    );
+    const otherDigest = dispatchSha256(otherReceipt.bytes);
+    const inputs = [
+      lineEvidence(observed),
+      lineEvidence({ ...observed, receiptDigest: otherDigest }),
+    ];
+    const captures = [...capture, otherReceipt];
+    const result = assessClaimLineage(
+      captureId,
+      captures,
+      inputs,
+      policyFor(captures),
+      linePolicy(inputs),
+    );
+    expect(link(result)).toEqual({ state: "invalid", reasons: ["capture_reference_mismatch"] });
+    expect(claimLink(result)).toEqual(link(result));
+    const revoked = assessClaimLineage(
+      captureId,
+      captures,
+      inputs,
+      { ...policyFor(captures), revokedDigests: [otherDigest] },
+      linePolicy(inputs),
+    );
+    expect(link(revoked).state).toBe("corroborated");
+    expect(revoked.evidence.some(({ disposition }) => disposition === "receipt_unavailable")).toBe(
+      true,
+    );
   });
 
   it("keeps pinned sibling conflicts even when a sibling selected no claim", async () => {
