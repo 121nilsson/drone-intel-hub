@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { ClaimIssue, SpecAttribute } from "@/entities/drone/types";
 import { specIdentity } from "@/entities/drone/claim-review";
-import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import { useDrones, useServices } from "@/shared/infra/use-services";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn, Tag } from "@/shared/ui/primitives";
@@ -170,8 +169,9 @@ export function ClaimReviewPanel({
             {describeCorrection(fix)}
           </p>
           <CorrectionActions
-            key={canonicalJsonStringify(fix)}
-            proposal={fix}
+            droneId={droneId}
+            placement={sourcePlacement}
+            claim={claim}
             disabled={saving}
             onDecide={(response) =>
               svc.catalog.reviewCorrection(droneId, spec.key, claim, response, sourcePlacement)

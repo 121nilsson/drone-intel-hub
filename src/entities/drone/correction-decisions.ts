@@ -1,7 +1,7 @@
 import { convert } from "@/entities/normalization/units";
 import { canonicalJsonStringify } from "./claim-fingerprint";
 import { originalMoveReview, specIdentity } from "./claim-review";
-import type { AutoCorrection, Drone, SpecClaim } from "./types";
+import type { AutoCorrection, CorrectionReplacement, Drone, SpecClaim } from "./types";
 
 export function hasCorrectionProposal(
   fix: AutoCorrection,
@@ -9,12 +9,17 @@ export function hasCorrectionProposal(
   return fix.kind === "unit" && typeof fix.value === "number" && Number.isFinite(fix.value);
 }
 
-export function replacementReading(claim: SpecClaim): { value?: number; unit?: string } {
-  const { canonicalValue, canonicalUnit } = claim.normalized ?? {};
-  const value = canonicalValue ?? (typeof claim.value === "number" ? claim.value : undefined);
+export function replacementReading(claim: SpecClaim): Omit<CorrectionReplacement, "id"> {
+  const { canonicalValue, canonicalUnit, range } = claim.normalized ?? {};
+  const value =
+    canonicalValue ?? (!range && typeof claim.value === "number" ? claim.value : undefined);
+  // Exact points are fully described by the canonical value and unit.
+  const span =
+    range && (range.qualifier !== "exact" || canonicalValue === undefined) ? range : undefined;
   return {
     ...(value !== undefined ? { value } : {}),
     ...(canonicalUnit !== undefined ? { unit: canonicalUnit } : {}),
+    ...(span ? { range: { ...span } } : {}),
   };
 }
 
@@ -108,7 +113,8 @@ export function summarizeCorrectionDecisions(drones: readonly Drone[]) {
           continue;
         }
         if (replacement) {
-          const filed = spec.claims.find((c) => c.id === replacement.id);
+          const { id, ...recordedReading } = replacement;
+          const filed = spec.claims.find((c) => c.id === id);
           if (
             !replaced ||
             !filed ||
@@ -118,7 +124,7 @@ export function summarizeCorrectionDecisions(drones: readonly Drone[]) {
             filed.date !== review.at ||
             !originalMoveReview(filed, review.at) ||
             canonicalJsonStringify(replacementReading(filed)) !==
-              canonicalJsonStringify({ value: replacement.value, unit: replacement.unit })
+              canonicalJsonStringify(recordedReading)
           ) {
             summary.stale++;
             continue;

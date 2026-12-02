@@ -1,5 +1,6 @@
 import type { DispatchHashLineage } from "@/entities/dispatch/types";
 import type { Money, MoneyRange } from "@/entities/normalization/currency";
+import type { QuantityRange } from "@/entities/normalization/numeric";
 import type { NormalizedRFLink } from "@/entities/normalization/rf";
 import type { NormalizedQuantity } from "@/entities/normalization/units";
 
@@ -237,13 +238,20 @@ export interface AutoCorrection {
 export type CorrectionDecisionKind =
   "confirm_original" | "reject_without_replacement" | "accept_proposal" | "enter_replacement";
 
+export interface CorrectionReplacement {
+  id: string;
+  value?: number;
+  unit?: string;
+  range?: QuantityRange;
+}
+
 /** Current explicit response to the finding shown on this occurrence. Its timestamp is review.at. */
 export interface CorrectionDecision {
   version: 1;
   outcome: CorrectionDecisionKind;
   original: { droneId: string; claimId: string; placement: string };
   proposal: AutoCorrection;
-  replacement?: { id: string; value?: number; unit?: string };
+  replacement?: CorrectionReplacement;
   /** Analyst assertion, present only when explicitly selected for a replacement. */
   sourceChecked?: true;
 }

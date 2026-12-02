@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { heldReviews, restoreReviews, specIdentity } from "@/entities/drone/claim-review";
 import { summarizeCorrectionDecisions } from "@/entities/drone/correction-decisions";
+import { normalizeQuantity } from "@/entities/normalization/units";
 import {
   PermanentStoreError,
   type Collection,
@@ -223,6 +224,48 @@ describe("confirmed correction decisions", () => {
       legacy: 1,
     });
   });
+
+  it.each([
+    ["15 to 25 km", "35 to 45 km", { qualifier: "range", min: 15, max: 25 }],
+    ["less than 25 km", "up to 25 km", { qualifier: "less_than", max: 25 }],
+  ])(
+    "excludes a source-checked replacement when %s changes to %s",
+    async (value, changed, span) => {
+      const original = flagged("original");
+      const deps = await setup(drone("system", [range(original)]));
+      await decide(deps, original, { outcome: "enter_replacement", value, sourceChecked: true });
+      const saved = (await deps.stored("system"))!;
+      const [reviewed, replacement] = saved.specs[0]!.claims;
+      expect(summarizeCorrectionDecisions([saved])).toMatchObject({
+        decisions: 1,
+        sourceChecked: 1,
+        comparable: 0,
+        unknownComparison: 1,
+      });
+
+      await deps.store.concurrentEdit("system", (doc) => ({
+        ...doc,
+        specs: [
+          range(reviewed!, {
+            ...replacement!,
+            value: changed,
+            raw: changed,
+            normalized: normalizeQuantity(changed)!,
+          }),
+        ],
+      }));
+      expect(summarizeCorrectionDecisions([(await deps.stored("system"))!])).toMatchObject({
+        stale: 1,
+        decisions: 0,
+        sourceChecked: 0,
+      });
+      expect(reviewed!.review?.correctionDecision?.replacement).toEqual({
+        id: replacement!.id,
+        unit: "km",
+        range: span,
+      });
+    },
+  );
 
   it("refuses a stale or ambiguous original, an implausibility-only acceptance and invalid input", async () => {
     const original = flagged("original");

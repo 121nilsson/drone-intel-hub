@@ -1,7 +1,6 @@
 import { pct } from "@/shared/ui/format";
 import { useMemo } from "react";
 import { claimKey, specIdentity } from "@/entities/drone/claim-review";
-import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import { summarizeCorrectionDecisions } from "@/entities/drone/correction-decisions";
 import type { Drone } from "@/entities/drone/types";
 import { correctionTrust } from "@/shared/infra/ingest/auto-correct";
@@ -113,6 +112,7 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
         <div className="mt-3 space-y-2">
           {pending.slice(0, QUEUE_SIZE).map(({ drone, spec, claim }) => {
             const fix = claim.autoCorrection!;
+            const placement = specIdentity(spec);
             const post = claim.sourceId ? posts.get(claim.sourceId) : undefined;
             return (
               <Card
@@ -134,16 +134,11 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
                 />
                 <p className="break-words text-muted-foreground">{describeCorrection(fix)}</p>
                 <CorrectionActions
-                  key={canonicalJsonStringify(fix)}
-                  proposal={fix}
+                  droneId={drone.id}
+                  placement={placement}
+                  claim={claim}
                   onDecide={(response) =>
-                    svc.catalog.reviewCorrection(
-                      drone.id,
-                      spec.key,
-                      claim,
-                      response,
-                      specIdentity(spec),
-                    )
+                    svc.catalog.reviewCorrection(drone.id, spec.key, claim, response, placement)
                   }
                 />
               </Card>

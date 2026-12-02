@@ -1,19 +1,38 @@
 import { useRef, useState } from "react";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import { hasCorrectionProposal } from "@/entities/drone/correction-decisions";
-import type { AutoCorrection } from "@/entities/drone/types";
+import type { AutoCorrection, SpecClaim } from "@/entities/drone/types";
 import type { CorrectionResponse } from "@/shared/contracts/catalog";
 import { Input } from "./fields";
 import { Btn } from "./primitives";
 
+type ActionsProps = {
+  onDecide: (response: CorrectionResponse) => Promise<unknown>;
+  disabled?: boolean;
+};
+
 export function CorrectionActions({
+  droneId,
+  placement,
+  claim,
+  ...actions
+}: ActionsProps & { droneId: string; placement: string; claim: SpecClaim }) {
+  if (!claim.autoCorrection) return null;
+  // A refresh can preserve the claim ID and proposal while changing the evidence under review.
+  return (
+    <CorrectionForm
+      key={canonicalJsonStringify([droneId, placement, claim])}
+      proposal={claim.autoCorrection}
+      {...actions}
+    />
+  );
+}
+
+function CorrectionForm({
   proposal,
   onDecide,
   disabled,
-}: {
-  proposal: AutoCorrection;
-  onDecide: (response: CorrectionResponse) => Promise<unknown>;
-  disabled?: boolean;
-}) {
+}: ActionsProps & { proposal: AutoCorrection }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [checked, setChecked] = useState(false);
