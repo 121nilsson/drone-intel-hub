@@ -10,9 +10,9 @@ import {
   addManualSpecClaim,
   moveSpecClaim,
   moveSpecClaimToSystem,
+  reviewCorrection,
   reviewSpecClaim,
   undoSpecClaimToSystem,
-  verdictForCorrection,
 } from "./claims";
 import {
   addAnalystAlias,
@@ -33,12 +33,8 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     addSpecClaim: (droneId, spec, existing) => addManualSpecClaim(droneId, spec, existing, d),
     reviewClaim: (droneId, specKey, claim, verdict, placement) =>
       reviewSpecClaim(droneId, specKey, claim, verdict, d, undefined, placement),
-    reviewCorrection: async (droneId, specKey, claim, accept, placement) => {
-      const verdict = verdictForCorrection(claim, accept);
-      return verdict
-        ? reviewSpecClaim(droneId, specKey, claim, verdict, d, undefined, placement)
-        : undefined;
-    },
+    reviewCorrection: (droneId, specKey, claim, response, placement) =>
+      reviewCorrection(droneId, specKey, claim, response, d, placement),
     moveClaim: (droneId, specKey, claim, targetSpecKey, figure, placement) =>
       moveSpecClaim(droneId, specKey, claim, targetSpecKey, figure ?? "", d, undefined, placement),
     moveClaimToSystem: (droneId, specKey, claim, targetDroneId, targetSpecKey, figure, placement) =>

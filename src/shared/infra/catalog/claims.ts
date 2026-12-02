@@ -1,7 +1,15 @@
-import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import type { CorrectionDecision, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import {
+  hasCorrectionProposal,
+  replacementAgreement,
+  replacementReading,
+} from "@/entities/drone/correction-decisions";
+import { expectedUnit } from "@/entities/drone/unit-policy";
+import { convert } from "@/entities/normalization/units";
+import {
   addAnalystClaim,
+  addAnalystClaimWithIdentity,
   claimKey,
   fileMovedClaim,
   locateClaim,
@@ -15,7 +23,7 @@ import {
   systemMoveId,
   uniqueSpec,
 } from "@/entities/drone/claim-review";
-import type { ClaimVerdict } from "@/shared/contracts/catalog";
+import type { ClaimVerdict, CorrectionResponse } from "@/shared/contracts/catalog";
 import { confirmedDrones, confirmedVersion, guardCatalogChange, type CatalogDeps } from "./shared";
 
 type MovePlacement = { source: string; target: string };
@@ -113,18 +121,127 @@ export async function addManualSpecClaim(
   });
 }
 
-/** Map the analyst's decision about a correction onto the ordinary claim review. */
-export function verdictForCorrection(claim: SpecClaim, accept: boolean): ClaimVerdict | null {
-  const fix = claim.autoCorrection;
-  if (!fix) return null;
-  if (!accept) return { verdict: "confirmed" };
-  if (fix.kind === "implausible" || fix.value === undefined)
-    return { verdict: "rejected", issue: "value" };
-  return {
-    verdict: "rejected",
-    issue: "unit",
-    correctValue: fix.unit ? String(fix.value) + " " + fix.unit : String(fix.value),
-  };
+export async function reviewCorrection(
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  response: CorrectionResponse,
+  d: Pick<CatalogDeps, "drones">,
+  placement: string,
+  at = new Date().toISOString(),
+): Promise<Drone> {
+  const proposal = claim.autoCorrection;
+  if (!claim.id || !proposal || claim.review || claim.movedFrom) throw conflict();
+  const original = { droneId, claimId: claim.id, placement };
+  const { outcome } = response;
+  const input =
+    outcome === "accept_proposal" && hasCorrectionProposal(proposal)
+      ? [proposal.value, proposal.unit].filter((part) => part !== undefined).join(" ")
+      : outcome === "enter_replacement"
+        ? response.value.trim()
+        : "";
+  const replaces = outcome === "accept_proposal" || outcome === "enter_replacement";
+  if (replaces && !input) throw new Error("Enter a valid replacement figure.");
+
+  return confirmedDrones(d.drones).edit(droneId, (base) => {
+    const found = locateClaim(base, specKey, claim);
+    if (
+      !found ||
+      specIdentity(found.spec) !== placement ||
+      base.specs.filter((s) => specIdentity(s) === placement).length !== 1
+    )
+      throw conflict();
+
+    const { spec, claim: current } = found;
+    const revision = claim.correctionRevision ?? 0;
+    const expected = current.review
+      ? {
+          ...claim,
+          review: current.review,
+          correctionRevision: revision + 1,
+        }
+      : claim;
+    if (!same(current, expected)) throw conflict();
+
+    const added = replaces ? addAnalystClaimWithIdentity(base, spec, input, at) : undefined;
+    const replacement = added?.claim;
+    const reading = replacement && replacementReading(replacement);
+    const unit = expectedUnit(spec);
+    if (
+      replaces &&
+      (!replacement ||
+        (!replacement.normalized &&
+          (!Number.isFinite(replacement.value) ||
+            !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(input))) ||
+        (unit &&
+          reading?.unit &&
+          reading.unit !== unit &&
+          convert(1, reading.unit, unit) === undefined) ||
+        (outcome === "accept_proposal" &&
+          proposal.unit &&
+          replacementAgreement(proposal, reading!) !== true))
+    )
+      throw new Error("Enter a valid replacement figure with a compatible unit.");
+
+    const decision: CorrectionDecision = {
+      version: 1,
+      outcome,
+      original,
+      proposal,
+      ...(replacement?.id ? { replacement: { id: replacement.id, ...reading } } : {}),
+      ...(replacement && "sourceChecked" in response && response.sourceChecked === true
+        ? { sourceChecked: true }
+        : {}),
+    };
+    const issue =
+      ("issue" in response ? response.issue : undefined) ??
+      (proposal.kind === "unit" ? "unit" : "value");
+    const review = {
+      ...(outcome === "confirm_original"
+        ? { verdict: "confirmed" as const }
+        : { verdict: "rejected" as const, issue }),
+      at,
+      by: "analyst" as const,
+      correctionDecision: decision,
+    };
+    if (current.review) {
+      // An identical submission after the first commit must reuse the confirmed replacement.
+      const savedId = current.review.correctionDecision?.replacement?.id;
+      const savedDecision = {
+        ...decision,
+        ...(decision.replacement && savedId
+          ? { replacement: { ...decision.replacement, id: savedId } }
+          : {}),
+      };
+      if (
+        !same(current.review, {
+          ...review,
+          at: current.review.at,
+          correctionDecision: savedDecision,
+        })
+      )
+        throw conflict();
+      if (replacement) {
+        const saved = savedId && locateClaim(base, specKey, { ...replacement, id: savedId });
+        const savedAt = current.review.at;
+        if (
+          !saved ||
+          saved.spec !== spec ||
+          !same(saved.claim, {
+            ...replacement,
+            id: savedId,
+            date: savedAt,
+            review: { verdict: "confirmed", by: "analyst", at: savedAt },
+          })
+        )
+          throw conflict();
+      }
+      return base;
+    }
+    const next = reviewClaim(added?.drone ?? base, specKey, current, review);
+    if (!next) throw conflict();
+    return next;
+  });
 }
 
 export async function moveSpecClaim(

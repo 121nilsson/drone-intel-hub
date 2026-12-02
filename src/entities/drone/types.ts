@@ -42,6 +42,8 @@ export type SourceUnitBasis =
 
 export interface SpecClaim {
   processingLineage?: import("../dispatch/processing-lineage").ClaimProcessingV1;
+  /** Survives clearing the review so an earlier submission cannot recreate it. */
+  correctionRevision?: number;
   /** Stable identity assigned at creation. Older claims without one fall back to a composite key. */
   id?: string;
   value: number | string;
@@ -232,6 +234,20 @@ export interface AutoCorrection {
   at: string;
 }
 
+export type CorrectionDecisionKind =
+  "confirm_original" | "reject_without_replacement" | "accept_proposal" | "enter_replacement";
+
+/** Current explicit response to the finding shown on this occurrence. Its timestamp is review.at. */
+export interface CorrectionDecision {
+  version: 1;
+  outcome: CorrectionDecisionKind;
+  original: { droneId: string; claimId: string; placement: string };
+  proposal: AutoCorrection;
+  replacement?: { id: string; value?: number; unit?: string };
+  /** Analyst assertion, present only when explicitly selected for a replacement. */
+  sourceChecked?: true;
+}
+
 /** What an analyst found wrong with a claim. */
 export type ClaimIssue =
   /** The report gives the figure, but the figure is wrong. */
@@ -324,6 +340,7 @@ export interface ClaimReview {
    * re-analysed; this does not, so the filed copy can still be found for undo.
    */
   moveId?: string;
+  correctionDecision?: CorrectionDecision;
   at: string;
   by: "analyst";
 }

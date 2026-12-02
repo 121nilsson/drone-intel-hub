@@ -1,15 +1,17 @@
 import { pct } from "@/shared/ui/format";
 import { useMemo } from "react";
-import { toast } from "sonner";
 import { claimKey, specIdentity } from "@/entities/drone/claim-review";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
+import { summarizeCorrectionDecisions } from "@/entities/drone/correction-decisions";
 import type { Drone } from "@/entities/drone/types";
 import { correctionTrust } from "@/shared/infra/ingest/auto-correct";
 import { TRUST_AGREEMENT, TRUST_MIN_REVIEWS } from "@/shared/infra/ingest/earned-trust";
 import { useDispatches, useServices } from "@/shared/infra/use-services";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
+import { CorrectionActions } from "@/shared/ui/correction-actions";
 import { SystemChip } from "@/shared/ui/links";
 import { ReviewSource } from "@/shared/ui/review-source";
-import { Btn, Card, ListRow, Panel, Tag } from "@/shared/ui/primitives";
+import { Card, ListRow, Panel, Tag } from "@/shared/ui/primitives";
 
 /** Rows shown at once; the rest wait for the next ones to be answered. */
 const QUEUE_SIZE = 25;
@@ -29,6 +31,7 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
   const svc = useServices();
   const dispatches = useDispatches();
   const trust = useMemo(() => correctionTrust(drones), [drones]);
+  const summary = useMemo(() => summarizeCorrectionDecisions(drones), [drones]);
   const pending = useMemo(
     () =>
       drones.flatMap((d) =>
@@ -57,11 +60,6 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
         is applied automatically once {pct(TRUST_AGREEMENT)} of at least {TRUST_MIN_REVIEWS} answers
         agree with it, and stops being applied as soon as agreement falls.
       </p>
-      <p className="mt-2 text-xs text-muted-foreground">
-        For each figure below, read the source. If the corrector is right, press the left button; if
-        the report really states this figure for this system, press <strong>Figure is right</strong>
-        .{pending.length === 0 && " Nothing is waiting right now."}
-      </p>
       <ul className="mt-3 divide-y divide-border border-y border-border">
         {kinds.map((k) => {
           const t = trust.get(k);
@@ -89,6 +87,28 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
           );
         })}
       </ul>
+      <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+        <p>
+          <strong>Current explicit decisions</strong>
+        </p>
+        <p>
+          Flag agreed {summary.flagAgreed} of {summary.decisions}. Exact proposal accepted{" "}
+          {summary.accepted} of {summary.proposalsJudged} decisions with a proposed value.
+          Replacement matched {summary.exactMatches} of {summary.comparable} comparable
+          replacements.
+        </p>
+        <p>
+          {summary.alternatives} entered replacements · {summary.rejectedWithoutReplacement}{" "}
+          rejected without replacement · {summary.unknownComparison} comparisons unavailable ·{" "}
+          {summary.sourceChecked} of {summary.accepted + summary.alternatives} replacements marked
+          source-checked by the analyst.
+        </p>
+        <p>
+          Excluded {summary.legacy} reviews without an explicit decision, {summary.stale} stale
+          decisions, {summary.missing} missing replacement links, and {summary.ambiguous} ambiguous
+          links or placements.
+        </p>
+      </div>
       {pending.length > 0 && (
         <div className="mt-3 space-y-2">
           {pending.slice(0, QUEUE_SIZE).map(({ drone, spec, claim }) => {
@@ -113,41 +133,19 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
                   textClassName="italic"
                 />
                 <p className="break-words text-muted-foreground">{describeCorrection(fix)}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Btn
-                    className="px-2 py-1 text-xs"
-                    onClick={() =>
-                      void svc.catalog
-                        .reviewCorrection(drone.id, spec.key, claim, true, specIdentity(spec))
-                        .catch((error: unknown) =>
-                          toast.error(
-                            error instanceof Error
-                              ? error.message
-                              : "The correction could not be saved.",
-                          ),
-                        )
-                    }
-                  >
-                    {fix.kind === "unit" ? "Accept correction" : "Reject figure"}
-                  </Btn>
-                  <Btn
-                    variant="ghost"
-                    className="px-2 py-1 text-xs"
-                    onClick={() =>
-                      void svc.catalog
-                        .reviewCorrection(drone.id, spec.key, claim, false, specIdentity(spec))
-                        .catch((error: unknown) =>
-                          toast.error(
-                            error instanceof Error
-                              ? error.message
-                              : "The correction could not be saved.",
-                          ),
-                        )
-                    }
-                  >
-                    Figure is right
-                  </Btn>
-                </div>
+                <CorrectionActions
+                  key={canonicalJsonStringify(fix)}
+                  proposal={fix}
+                  onDecide={(response) =>
+                    svc.catalog.reviewCorrection(
+                      drone.id,
+                      spec.key,
+                      claim,
+                      response,
+                      specIdentity(spec),
+                    )
+                  }
+                />
               </Card>
             );
           })}
