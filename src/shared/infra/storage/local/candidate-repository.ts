@@ -9,6 +9,9 @@ export class LocalCandidateRepository
   constructor() {
     super("candidates", []);
   }
+  override editConfirmed(id: string, apply: (fresh: Candidate) => Candidate) {
+    return super.editConfirmed(id, apply);
+  }
   add(c: Candidate) {
     this.items = [c, ...this.items];
     this.save(c);

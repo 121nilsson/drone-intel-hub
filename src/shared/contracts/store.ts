@@ -114,6 +114,10 @@ export interface DocumentReader {
    * Optional: a store without it leaves the caller with the window it loaded.
    */
   loadByIds?<C extends Collection>(c: C, ids: string[]): Promise<VersionedDoc<CollectionMap[C]>[]>;
+  loadById?<C extends Collection>(
+    c: C,
+    id: string,
+  ): Promise<VersionedDoc<CollectionMap[C]> | undefined>;
 }
 
 /**
@@ -142,8 +146,14 @@ export interface DocumentWriter {
     c: C,
     doc: CollectionMap[C],
     expectedRev: number | null,
+    expectedDoc?: CollectionMap[C] | null,
   ): Promise<number>;
-  remove(c: Collection, id: string): Promise<void>;
+  /** With a snapshot, remove only the version that was copied to the retained document. */
+  remove<C extends Collection>(
+    c: C,
+    id: string,
+    expected?: VersionedDoc<CollectionMap[C]>,
+  ): Promise<void>;
 }
 
 /** Exclusive leasing of pending documents, for the work queue. */
@@ -190,7 +200,18 @@ export interface ArchiveCounter {
  * counting are optional capabilities, tested with `canLease` and `canCountArchive`.
  */
 export interface DocumentStore
-  extends DocumentReader, DocumentWriter, Partial<QueueLeasing>, Partial<ArchiveCounter> {}
+  extends DocumentReader, DocumentWriter, Partial<QueueLeasing>, Partial<ArchiveCounter> {
+  /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
+  readonly guardedDroneChange?:
+    ((change: GuardedDroneChange) => Promise<number | null>) | undefined;
+}
+
+export interface GuardedDroneChange {
+  current: VersionedDoc<Drone>;
+  prerequisite: VersionedDoc<Drone>;
+  /** Null retires the current document. */
+  replacement: Drone | null;
+}
 
 export const canLease = (s: DocumentStore): s is DocumentStore & QueueLeasing =>
   typeof s.claim === "function" && typeof s.release === "function";

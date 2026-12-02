@@ -4,8 +4,10 @@ import {
   type Collection,
   type CollectionMap,
   type DocumentStore,
+  type GuardedDroneChange,
   type VersionedDoc,
 } from "@/shared/contracts/store";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 
 const KEYS: Record<Collection, string> = {
   drones: "dti.drones.v1",
@@ -29,6 +31,47 @@ const REV_KEYS: Record<Collection, string> = {
 
 /** Browser-only store: one JSON array per collection in localStorage. */
 export class LocalStorageStore implements DocumentStore {
+  constructor(
+    private readonly lockDrones: (<T>(run: () => T) => Promise<T>) | undefined = typeof globalThis
+      .navigator?.locks?.request === "function"
+      ? (run) => navigator.locks.request(KEYS.drones, run)
+      : undefined,
+  ) {}
+
+  private withDroneLock<T>(collection: Collection, run: () => T): T | Promise<T> {
+    return collection === "drones" && this.lockDrones ? this.lockDrones(run) : run();
+  }
+
+  get guardedDroneChange() {
+    return this.lockDrones ? this.changeDrone.bind(this) : undefined;
+  }
+
+  private async changeDrone({ current, prerequisite, replacement }: GuardedDroneChange) {
+    return this.withDroneLock("drones", () => {
+      const id = current.doc.id;
+      const items = this.read("drones") ?? [];
+      const revs = this.readRevs("drones");
+      const matches = (snapshot: GuardedDroneChange["current"]) => {
+        const found = items.find((doc) => doc.id === snapshot.doc.id);
+        return (
+          found &&
+          (revs[found.id] ?? 0) === snapshot.rev &&
+          canonicalJsonStringify(found) === canonicalJsonStringify(snapshot.doc)
+        );
+      };
+      if (
+        id === prerequisite.doc.id ||
+        (replacement && replacement.id !== id) ||
+        !matches(current) ||
+        !matches(prerequisite)
+      )
+        throw new DocumentConflictError("drones", id);
+      if (replacement) return this.putUnlocked("drones", replacement, current.rev);
+      this.removeUnlocked("drones", id, current);
+      return null;
+    });
+  }
+
   /**
    * `null` means "nothing stored yet" and is the only case that may trigger a reseed.
    * Unparseable content is a different thing entirely: treating it as absent silently
@@ -127,8 +170,10 @@ export class LocalStorageStore implements DocumentStore {
     // Revision first: if the document write then fails, the stored revision is ahead of the
     // document. That is safe (a stale writer conflicts) whereas the reverse would let a later
     // write based on the old revision overwrite the document that did land.
-    this.writeRevs(c, Object.fromEntries(items.map((doc) => [doc.id, 0])));
-    this.write(c, items);
+    await this.withDroneLock(c, () => {
+      this.writeRevs(c, Object.fromEntries(items.map((doc) => [doc.id, 0])));
+      this.write(c, items);
+    });
   }
 
   async put<C extends Collection>(
@@ -136,6 +181,14 @@ export class LocalStorageStore implements DocumentStore {
     doc: CollectionMap[C],
     expectedRev: number | null,
   ): Promise<number> {
+    return this.withDroneLock(c, () => this.putUnlocked(c, doc, expectedRev));
+  }
+
+  private putUnlocked<C extends Collection>(
+    c: C,
+    doc: CollectionMap[C],
+    expectedRev: number | null,
+  ) {
     const items = (this.read(c) ?? []) as { id: string }[];
     const revs = this.readRevs(c);
     const i = items.findIndex((x) => x.id === doc.id);
@@ -156,12 +209,30 @@ export class LocalStorageStore implements DocumentStore {
     return expectedRev + 1;
   }
 
-  async remove(c: Collection, id: string) {
+  async remove<C extends Collection>(c: C, id: string, expected?: VersionedDoc<CollectionMap[C]>) {
+    await this.withDroneLock(c, () => this.removeUnlocked(c, id, expected));
+  }
+
+  private removeUnlocked<C extends Collection>(
+    c: C,
+    id: string,
+    expected?: VersionedDoc<CollectionMap[C]>,
+  ) {
+    const items = (this.read(c) ?? []) as { id: string }[];
+    const revs = this.readRevs(c);
+    if (expected) {
+      const target = items.find((doc) => doc.id === id);
+      if (
+        !target ||
+        (revs[id] ?? 0) !== expected.rev ||
+        canonicalJsonStringify(target) !== canonicalJsonStringify(expected.doc)
+      )
+        throw new DocumentConflictError(c, id);
+    }
     this.write(
       c,
-      ((this.read(c) ?? []) as { id: string }[]).filter((x) => x.id !== id),
+      items.filter((x) => x.id !== id),
     );
-    const revs = this.readRevs(c);
     if (id in revs) {
       delete revs[id];
       this.writeRevs(c, revs);
@@ -181,6 +252,7 @@ export class LocalStorageStore implements DocumentStore {
     c: Collection,
     opts: { limit: number; leaseMs: number; owner: string },
   ): Promise<string[] | null> {
+    if (c !== "dispatches") return null;
     type Leased = { id: string; status?: string; leaseUntil?: number; leaseBy?: string };
     const items = (this.read(c) ?? []) as Leased[];
     const now = Date.now();
@@ -204,7 +276,7 @@ export class LocalStorageStore implements DocumentStore {
   }
 
   async release(c: Collection, ids: string[], owner: string) {
-    if (!ids.length) return;
+    if (c !== "dispatches" || !ids.length) return;
     type Leased = { id: string; leaseUntil?: number; leaseBy?: string };
     const items = (this.read(c) ?? []) as Leased[];
     const set = new Set(ids);

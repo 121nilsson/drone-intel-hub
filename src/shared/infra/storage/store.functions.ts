@@ -3,9 +3,12 @@ import type { ProviderEnvConfig } from "@/shared/contracts/ai";
 import {
   COLLECTIONS,
   DocumentConflictError,
+  PermanentStoreError,
   canLease,
   type Collection,
+  type GuardedDroneChange,
 } from "@/shared/contracts/store";
+import type { Drone } from "@/entities/drone/types";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
 
 const checkCollection = (c: unknown): Collection => {
@@ -16,7 +19,7 @@ const checkDoc = (d: unknown) => {
   if (!d || typeof d !== "object" || typeof (d as { id?: unknown }).id !== "string")
     throw new Error("Invalid document");
   if (JSON.stringify(d).length > 500_000) throw new Error("Document too large");
-  return d;
+  return d as { id: string };
 };
 /** `null` is the insert-only case; a number is the revision the caller read. */
 const checkRev = (r: unknown): number | null => {
@@ -106,14 +109,18 @@ export const storeSeed = createServerFn({ method: "POST" })
   });
 
 export const storePut = createServerFn({ method: "POST" })
-  .validator((d: { c: Collection; doc: unknown; expectedRev: unknown }) => ({
-    c: checkCollection(d?.c),
-    doc: checkDoc(d?.doc),
-    expectedRev: checkRev(d?.expectedRev),
-  }))
+  .validator((d: { c: Collection; doc: unknown; expectedRev: unknown; expectedDoc?: unknown }) => {
+    const doc = checkDoc(d?.doc);
+    const expectedDoc =
+      d.expectedDoc == null ? (d.expectedDoc as null | undefined) : checkDoc(d.expectedDoc);
+    if (expectedDoc && expectedDoc.id !== doc.id) throw new Error("Invalid expected document");
+    return { c: checkCollection(d.c), doc, expectedRev: checkRev(d.expectedRev), expectedDoc };
+  })
   .handler(async ({ data }): Promise<{ ok: true; rev: number } | { ok: false }> => {
     try {
-      const rev = await (await store()).put(data.c, data.doc as never, data.expectedRev);
+      const rev = await (
+        await store()
+      ).put(data.c, data.doc as never, data.expectedRev, data.expectedDoc as never);
       return { ok: true, rev };
     } catch (e) {
       // A stale revision is an expected outcome, not a server fault: the caller reloads and
@@ -124,13 +131,64 @@ export const storePut = createServerFn({ method: "POST" })
   });
 
 export const storeRemove = createServerFn({ method: "POST" })
-  .validator((d: { c: Collection; id: string }) => {
+  .validator((d: { c: Collection; id: string; expected?: { rev: number; doc: unknown } }) => {
     if (typeof d?.id !== "string") throw new Error("Invalid id");
+    const c = checkCollection(d.c);
+    if (d.expected === undefined) return { c, id: d.id };
+    const doc = checkDoc(d.expected.doc);
+    const rev = checkRev(d.expected.rev);
+    if (doc.id !== d.id || rev === null) throw new Error("Invalid expected document");
+    return { c, id: d.id, expected: { doc, rev } };
+  })
+  .handler(async ({ data }) => {
+    try {
+      await (await store()).remove(data.c, data.id, data.expected as never);
+      return { ok: true };
+    } catch (e) {
+      if (e instanceof DocumentConflictError) return { ok: false };
+      throw e;
+    }
+  });
+
+export const storeLoadDocument = createServerFn({ method: "POST" })
+  .validator((d: { c: Collection; id: string }) => {
+    if (typeof d?.id !== "string" || !d.id.length) throw new Error("Invalid id");
     return { c: checkCollection(d.c), id: d.id };
   })
   .handler(async ({ data }) => {
-    await (await store()).remove(data.c, data.id);
-    return { ok: true };
+    const [item] = await (await store()).loadByIds(data.c, [data.id]);
+    return JSON.stringify(item ?? null);
+  });
+
+export const storeGuardedDroneChange = createServerFn({ method: "POST" })
+  .validator((change: GuardedDroneChange): GuardedDroneChange => {
+    const snapshot = (row: GuardedDroneChange["current"]) => {
+      const doc = checkDoc(row?.doc) as Drone;
+      const rev = checkRev(row?.rev);
+      if (rev === null) throw new Error("Invalid revision");
+      return { doc, rev };
+    };
+    const current = snapshot(change.current);
+    const prerequisite = snapshot(change.prerequisite);
+    const replacement =
+      change.replacement === null ? null : (checkDoc(change.replacement) as Drone);
+    if (
+      current.doc.id === prerequisite.doc.id ||
+      (replacement && replacement.id !== current.doc.id)
+    )
+      throw new Error("Invalid guarded catalog change");
+    return { current, prerequisite, replacement };
+  })
+  .handler(async ({ data }) => {
+    const backend = await store();
+    if (!backend.guardedDroneChange) return { ok: false, unsupported: true } as const;
+    try {
+      return { ok: true, rev: await backend.guardedDroneChange(data) } as const;
+    } catch (error) {
+      if (error instanceof DocumentConflictError) return { ok: false, unsupported: false } as const;
+      if (error instanceof PermanentStoreError) return { ok: false, unsupported: true } as const;
+      throw error;
+    }
   });
 
 /**

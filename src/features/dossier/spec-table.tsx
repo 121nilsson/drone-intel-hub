@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { consensus } from "@/entities/drone/consensus";
 import { groupSpecs } from "@/entities/drone/spec-groups";
-import { claimKey } from "@/entities/drone/claim-review";
+import { locateClaim, specIdentity } from "@/entities/drone/claim-review";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 import { ConfidenceTag, Tag } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
@@ -33,10 +33,8 @@ function statedRanges(c: ReturnType<typeof consensus>): string[] {
 }
 
 function liveSelection(drone: Drone, sel: ClaimSelection): ClaimSelection | null {
-  const spec = drone.specs.find((s) => s.key === sel.spec.key);
-  const key = claimKey(sel.claim);
-  const claim = spec?.claims.find((c) => claimKey(c) === key);
-  return spec && claim ? { spec, claim } : null;
+  const found = locateClaim(drone, sel.spec.key, sel.claim);
+  return found && specIdentity(found.spec) === specIdentity(sel.spec) ? found : null;
 }
 
 export function SpecTable({ drone }: { drone: Drone }) {
@@ -45,11 +43,16 @@ export function SpecTable({ drone }: { drone: Drone }) {
   // instead of on the copy that was clicked.
   const live = sel ? liveSelection(drone, sel) : null;
   // Each row reads its consensus in several columns; compute it once per attribute.
-  const consensusByKey = useMemo(
-    () => new Map(drone.specs.map((s) => [s.key, consensus(s)])),
+  const consensusBySpec = useMemo(
+    () => new Map(drone.specs.map((s) => [s, consensus(s)])),
     [drone.specs],
   );
-  const cons = (s: SpecAttribute) => consensusByKey.get(s.key) ?? consensus(s);
+  // This index is just a React key for the displayed row, never a claim placement.
+  const rowKeys = useMemo(
+    () => new Map(drone.specs.map((s, i) => [s, `${specIdentity(s)}|${i}`])),
+    [drone.specs],
+  );
+  const cons = (s: SpecAttribute) => consensusBySpec.get(s) ?? consensus(s);
   const chips = (s: SpecAttribute) => (
     <div className="mt-1.5 flex flex-wrap gap-1">
       {s.claims.map((claim, i) => (
@@ -132,13 +135,18 @@ export function SpecTable({ drone }: { drone: Drone }) {
   ];
   return (
     <>
+      {sel && !live && (
+        <p role="alert" className="text-sm text-destructive">
+          The selected claim changed or matches more than one row. Check the current specifications.
+        </p>
+      )}
       <DataTable
         bare
         label="Specifications"
         columns={columns}
         rows={drone.specs}
         sections={groupSpecs(drone.specs).map((g) => ({ id: g.id, label: g.label, rows: g.specs }))}
-        rowKey={(s) => s.key}
+        rowKey={(s) => rowKeys.get(s)!}
         card={(s) => {
           const c = cons(s);
           return (

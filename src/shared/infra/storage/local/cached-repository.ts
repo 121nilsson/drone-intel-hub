@@ -5,10 +5,12 @@ import {
   type Collection,
   type CollectionMap,
   type DocumentStore,
+  type GuardedDroneChange,
   type VersionedDoc,
 } from "@/shared/contracts/store";
 import { StorageProblems } from "./storage-problems";
 import { WriteQueue } from "./write-queue";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 
 export type Replay<T> = (fresh: T) => T;
 
@@ -155,6 +157,134 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
   /** Wait until every queued write and delete for this repository has settled. */
   async flush() {
     await this.queue.flush();
+  }
+
+  private confirmedTask<T>(id: string, run: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      this.queue.enqueue(id, async () => resolve(await run()), reject);
+    });
+  }
+
+  private async stored(id: string): Promise<VersionedDoc<CollectionMap[C]> | undefined> {
+    const store = this.store;
+    if (!store) {
+      const doc = this.items.find((item) => item.id === id);
+      return doc && { doc, rev: this.revs.get(id) ?? 0 };
+    }
+    if (store.loadById) return store.loadById(this.collection, id);
+    const rows = store.loadByIds
+      ? await store.loadByIds(this.collection, [id])
+      : await store.load(this.collection);
+    return rows?.find((row) => row.doc.id === id);
+  }
+
+  protected readConfirmed(id: string) {
+    return this.confirmedTask(id, () => this.stored(id));
+  }
+
+  private publishConfirmed(
+    id: string,
+    previous: CollectionMap[C] | undefined,
+    row?: VersionedDoc<CollectionMap[C]>,
+  ) {
+    // A newer optimistic edit already queued for this ID must still conflict and replay against
+    // the stored revision. Advancing its base revision here would let it overwrite this edit.
+    if (this.items.find((item) => item.id === id) !== previous) return;
+    if (row) {
+      this.items = previous
+        ? this.items.map((item) => (item === previous ? row.doc : item))
+        : [...this.items, row.doc];
+      this.revs.set(id, row.rev);
+    } else {
+      this.items = this.items.filter((item) => item.id !== id);
+      this.revs.delete(id);
+    }
+    this.emit();
+  }
+
+  protected editConfirmed(id: string, apply: Replay<CollectionMap[C]>) {
+    return this.confirmedTask(id, async () => {
+      const previous = this.items.find((item) => item.id === id);
+      let current = await this.stored(id);
+      for (let attempt = 0; current && attempt < 3; attempt++) {
+        const doc = apply(current.doc);
+        if (doc === current.doc) {
+          this.publishConfirmed(id, previous, current);
+          return doc;
+        }
+        try {
+          const base = current;
+          const rev = this.store
+            ? await this.withRetry(() => this.store!.put(this.collection, doc, base.rev, base.doc))
+            : base.rev + 1;
+          this.publishConfirmed(id, previous, { doc, rev });
+          return doc;
+        } catch (error) {
+          current = await this.stored(id);
+          if (current && canonicalJsonStringify(current.doc) === canonicalJsonStringify(doc)) {
+            this.publishConfirmed(id, previous, current);
+            return current.doc;
+          }
+          if (!(error instanceof DocumentConflictError)) throw error;
+        }
+      }
+      throw new DocumentConflictError(this.collection, id);
+    });
+  }
+
+  protected createConfirmed(doc: CollectionMap[C]) {
+    const { id } = doc;
+    return this.confirmedTask(id, async () => {
+      const previous = this.items.find((item) => item.id === id);
+      try {
+        const existing = await this.stored(id);
+        if (existing) throw new DocumentConflictError(this.collection, id);
+        const rev = this.store
+          ? await this.withRetry(() => this.store!.put(this.collection, doc, null, null))
+          : 0;
+        this.publishConfirmed(id, previous, { doc, rev });
+        return doc;
+      } catch (error) {
+        const committed = await this.stored(id);
+        if (!committed || canonicalJsonStringify(committed.doc) !== canonicalJsonStringify(doc))
+          throw error;
+        this.publishConfirmed(id, previous, committed);
+        return committed.doc;
+      }
+    });
+  }
+
+  protected changeGuarded(this: CachedRepository<"drones">, change: GuardedDroneChange) {
+    const { current, prerequisite, replacement } = change;
+    const { id } = current.doc;
+    return this.confirmedTask(id, async () => {
+      const store = this.store;
+      if (!store?.guardedDroneChange)
+        throw new PermanentStoreError("Storage cannot guard both catalog entries.");
+      const previous = this.items.find((item) => item.id === id);
+      try {
+        const rev = await this.withRetry(() => store.guardedDroneChange!(change));
+        this.publishConfirmed(
+          id,
+          previous,
+          replacement && rev !== null ? { doc: replacement, rev } : undefined,
+        );
+      } catch (error) {
+        // A lost acknowledgement can turn a committed write into a conflict on retry.
+        // These reads only reconcile an outcome. They never authorize a follow-up write.
+        const committed = await this.stored(id);
+        const stillRequired = await this.stored(prerequisite.doc.id);
+        if (
+          !stillRequired ||
+          stillRequired.rev !== prerequisite.rev ||
+          canonicalJsonStringify(stillRequired.doc) !== canonicalJsonStringify(prerequisite.doc) ||
+          canonicalJsonStringify(committed?.doc ?? null) !== canonicalJsonStringify(replacement)
+        ) {
+          throw error;
+        }
+        this.publishConfirmed(id, previous, committed);
+      }
+    });
   }
 
   /**

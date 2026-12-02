@@ -1,16 +1,77 @@
-import type { AliasClaim, Drone, SpecAttribute, SystemRelationClaim } from "@/entities/drone/types";
+import type {
+  AliasClaim,
+  Drone,
+  SpecAttribute,
+  SpecClaim,
+  SystemRelationClaim,
+} from "@/entities/drone/types";
 import {
   cleanRelations,
   isRelationActive,
   retargetRelations,
 } from "@/entities/drone/system-hierarchy";
 import { withActivity } from "@/entities/drone/activity";
-import { attributeSemantic } from "@/entities/drone/spec-engine";
+import { sameAttribute } from "@/entities/drone/spec-engine";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import { mergeLinks } from "@/entities/normalization/apply";
 import { aliasClaimsFromList, claimsToAliases } from "@/entities/drone/alias-claims";
 import { aliasFold } from "@/entities/drone/alias-policy";
-import type { CatalogDeps } from "./shared";
-import { linksTo } from "./shared";
+import {
+  confirmedDrones,
+  confirmedVersion,
+  guardCatalogChange,
+  linksTo,
+  type CatalogDeps,
+} from "./shared";
+
+function mergeSpecs(kept: SpecAttribute[], donor: SpecAttribute[]) {
+  const specs = kept.map((s) => ({ ...s, claims: [...s.claims] }));
+  const seen = new Map<string, { spec: SpecAttribute; claim: SpecClaim }>();
+  const incompatible = () =>
+    new Error(
+      "The same claim ID has conflicting records or placements. The systems were kept separate.",
+    );
+  for (const spec of specs) {
+    for (const claim of spec.claims) {
+      if (!claim.id) continue;
+      if (seen.has(claim.id)) throw incompatible();
+      seen.set(claim.id, { spec, claim });
+    }
+  }
+  for (const source of donor) {
+    const matches = specs.filter(
+      (s) =>
+        sameAttribute(s, source) &&
+        // Move links are keyed by the original attribute. Keep that key addressable.
+        (s.key === source.key || !source.claims.some((c) => c.movedFrom || c.review?.movedTo)) &&
+        s.unit === source.unit &&
+        s.canonicalUnit === source.canonicalUnit,
+    );
+    if (matches.length > 1)
+      throw new Error(
+        "A donor attribute matches several retained rows. The systems were kept separate.",
+      );
+    const spec = matches[0] ?? { ...source, claims: [] };
+    if (!matches.length) specs.push(spec);
+    for (const claim of source.claims) {
+      // A donor without persisted IDs cannot be copied idempotently after a partial merge.
+      if (!claim.id)
+        throw new Error("The donor has a claim without a saved ID. Reload before merging.");
+      const previous = seen.get(claim.id);
+      if (previous) {
+        if (
+          previous.spec !== spec ||
+          canonicalJsonStringify(previous.claim) !== canonicalJsonStringify(claim)
+        )
+          throw incompatible();
+        continue;
+      }
+      seen.set(claim.id, { spec, claim });
+      spec.claims.push(claim);
+    }
+  }
+  return specs;
+}
 
 /**
  * The pure half of a merge: take two catalog entries and return the one that should remain.
@@ -40,29 +101,7 @@ function mergeDronePair(keep: Drone, merge: Drone, reason?: string): Drone {
     (keep.summary?.length ?? 0) >= (merge.summary?.length ?? 0) ? keep.summary : merge.summary;
 
   // 2. Merge specs preserving all claims and provenance
-  const specsMap = new Map<string, SpecAttribute>();
-  for (const s of keep.specs) {
-    specsMap.set(attributeSemantic(s), { ...s, claims: [...s.claims] });
-  }
-  for (const s of merge.specs) {
-    const existing = specsMap.get(attributeSemantic(s));
-    if (existing) {
-      for (const claim of s.claims) {
-        const isDuplicate = existing.claims.some(
-          (c) => String(c.value) === String(claim.value) && c.source === claim.source,
-        );
-        if (!isDuplicate) {
-          existing.claims.push(claim);
-        }
-      }
-    } else {
-      specsMap.set(attributeSemantic(s), {
-        ...s,
-        semantic: attributeSemantic(s),
-        claims: [...s.claims],
-      });
-    }
-  }
+  const specs = mergeSpecs(keep.specs, merge.specs);
 
   // 3. Merge RF links
   const rf = mergeLinks(keep.rf, merge.rf);
@@ -87,14 +126,25 @@ function mergeDronePair(keep: Drone, merge: Drone, reason?: string): Drone {
   }));
   const evolution = [
     ...keep.evolution,
-    {
-      date: new Date().toISOString(),
-      kind: "other" as const,
-      description:
-        reason || `Merged duplicate system '${merge.name}' (${mergeId}) into '${name}' (${keepId})`,
-      source: "catalog-merge",
-    },
-    ...mergeEvolution,
+    ...(mergeRecorded(keep, mergeId)
+      ? []
+      : [
+          {
+            date: new Date().toISOString(),
+            kind: "other" as const,
+            description:
+              reason ||
+              `Merged duplicate system '${merge.name}' (${mergeId}) into '${name}' (${keepId})`,
+            source: "catalog-merge",
+            mergedFromId: mergeId,
+          },
+        ]),
+    ...mergeEvolution.filter(
+      (entry) =>
+        !keep.evolution.some(
+          (current) => canonicalJsonStringify(current) === canonicalJsonStringify(entry),
+        ),
+    ),
   ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
   // 6. Merge counterpart IDs (cleaning up references to self and merged id)
@@ -133,7 +183,7 @@ function mergeDronePair(keep: Drone, merge: Drone, reason?: string): Drone {
       ? { installationId: keep.installationId ?? merge.installationId }
       : {}),
     summary,
-    specs: Array.from(specsMap.values()),
+    specs,
     rf,
     components,
     payloads: [
@@ -263,48 +313,63 @@ function relinkAfterMerge(doc: Drone, from: string, to: string, at: string): Dro
   };
 }
 
-export function mergeDrones(
+function mergeRecorded(drone: Drone, donorId: string) {
+  return drone.evolution.some(
+    (event) => event.source === "catalog-merge" && event.mergedFromId === donorId,
+  );
+}
+
+export async function mergeDrones(
   keepId: string,
   mergeId: string,
   d: Pick<CatalogDeps, "drones" | "candidates">,
   reason?: string,
-): Drone | undefined {
+): Promise<Drone | undefined> {
   if (keepId === mergeId) return undefined;
-  const keep = d.drones.get(keepId);
-  const merge = d.drones.get(mergeId);
-  if (!keep || !merge) return undefined;
-
-  const result = mergeDronePair(keep, merge, reason);
-  // A conflicting write reapplies the merge to the freshest keep copy. The other side is
-  // re-read too: another writer may have enriched the entry being merged away in the meantime.
-  d.drones.upsert(result, (fresh) => {
-    const current = d.drones.get(mergeId);
-    return current && current.id !== fresh.id ? mergeDronePair(fresh, current, reason) : fresh;
-  });
-
-  const at = new Date().toISOString();
-  // 7. Update counterpart links on other drones pointing to mergeId
-  for (const other of d.drones.list()) {
-    if (other.id === keepId || other.id === mergeId) continue;
-    // linksTo, so a typed relation is moved with the legacy links rather than left dangling.
-    if (linksTo(other, mergeId)) {
-      d.drones.upsert(relinkAfterMerge(other, mergeId, keepId, at), (fresh) =>
-        relinkAfterMerge(fresh, mergeId, keepId, at),
+  const storage = confirmedDrones(d.drones);
+  const [keep, donor] = await Promise.all([storage.read(keepId), storage.read(mergeId)]);
+  if (!keep || (!donor && !mergeRecorded(keep.doc, mergeId))) return undefined;
+  let result = keep.doc;
+  if (donor) {
+    const guarded = guardCatalogChange(storage);
+    result = await storage.edit(keepId, (fresh) => mergeDronePair(fresh, donor.doc, reason));
+    try {
+      const prerequisite = await confirmedVersion(storage, result);
+      await guarded({ current: donor, prerequisite, replacement: null });
+    } catch (error) {
+      throw new Error(
+        "The retained entry was saved. Donor removal could not be confirmed. External references were left in place. Review both entries before retrying.",
+        { cause: error },
       );
     }
   }
 
-  // 8. Update candidates resolved into mergeId
-  if (d.candidates) {
-    for (const c of d.candidates.list()) {
-      if (c.resolvedInto === mergeId) {
-        d.candidates.update(c.id, { resolvedInto: keepId });
+  // Reference updates are resumable after a confirmed removal.
+  const at = new Date().toISOString();
+  try {
+    for (const other of d.drones.list()) {
+      if (other.id !== keepId && other.id !== mergeId && linksTo(other, mergeId)) {
+        await storage.edit(other.id, (fresh) =>
+          linksTo(fresh, mergeId) ? relinkAfterMerge(fresh, mergeId, keepId, at) : fresh,
+        );
       }
     }
+    if (d.candidates) {
+      for (const c of d.candidates.list()) {
+        if (c.resolvedInto === mergeId) {
+          if (!d.candidates.editConfirmed)
+            throw new Error("Candidate updates cannot be confirmed.");
+          await d.candidates.editConfirmed(c.id, (fresh) =>
+            fresh.resolvedInto === mergeId ? { ...fresh, resolvedInto: keepId } : fresh,
+          );
+        }
+      }
+    }
+  } catch (error) {
+    throw new Error(
+      "The systems were merged, but some references could not be updated. Retry to finish updating references.",
+      { cause: error },
+    );
   }
-
-  // 9. Remove merged drone
-  d.drones.remove?.(mergeId);
-
   return result;
 }

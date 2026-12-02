@@ -5,7 +5,12 @@ import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { ProviderOutageError, type IntelExtractor } from "@/shared/contracts/ai";
 import { PROVIDER_OUTAGE_KINDS, providerErrorKind } from "@/shared/infra/ingest/auto-ingest";
-import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
+import type { Candidate, Drone, Extraction, SpecClaim } from "@/entities/drone/types";
+import {
+  LocalCandidateRepository,
+  LocalDroneRepository,
+} from "@/shared/infra/storage/local-repository";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 
 const row = (id: string, text: string): RawDispatch => ({
   id,
@@ -73,6 +78,189 @@ const deps = (tier1: IntelExtractor): PipelineDeps =>
   }) as PipelineDeps;
 
 describe("processPending error handling", () => {
+  it("keeps the previous candidates and dispatch links when a rerun expands to a second catalog entry", async () => {
+    localStorage.clear();
+    const dispatch: RawDispatch = {
+      ...row("rerun", "A drone report about fixture systems"),
+      reanalyze: true,
+      candidateIds: ["prior"],
+      droneIds: ["first"],
+      analysisFingerprint: "previous",
+    };
+    const original: SpecClaim = {
+      id: "original",
+      value: 30,
+      source: "Fixture",
+      sourceId: dispatch.id,
+      date: dispatch.createdAt,
+      evidence: "First passage",
+      review: { verdict: "confirmed", by: "analyst", at: dispatch.createdAt },
+    };
+    const first: Drone = {
+      id: "first",
+      name: "First Fixture",
+      aliases: [],
+      domain: "Air",
+      origin: "SE",
+      operators: [],
+      propulsion: "Unknown",
+      summary: "",
+      rf: [],
+      components: [],
+      evolution: [],
+      counterpartIds: [],
+      createdAt: dispatch.createdAt,
+      updatedAt: dispatch.createdAt,
+      specs: [{ key: "speed", label: "Maximum speed", claims: [original], discoveredBy: "ai" }],
+    };
+    const second: Drone = { ...first, id: "second", name: "Second Fixture", specs: [] };
+    const prior: Candidate = {
+      id: "prior",
+      raw: dispatch.text,
+      source: "Fixture",
+      createdAt: dispatch.createdAt,
+      dispatchId: dispatch.id,
+      tier: 1,
+      status: "discarded",
+      extraction: okExtraction(first.name),
+    };
+    const store = new LocalStorageStore();
+    await store.seed("drones", [first, second]);
+    await store.seed("candidates", [prior]);
+    const drones = new LocalDroneRepository();
+    const candidates = new LocalCandidateRepository();
+    await drones.attach(store);
+    await candidates.attach(store);
+    const dispatches = makeDispatches([dispatch]);
+    const run = (target: Drone) =>
+      processPending(
+        dispatches,
+        {
+          ...deps({
+            tier: 1,
+            label: "local fixture",
+            extract: async () => ({ ...okExtraction(target.name), matchId: target.id }),
+          }),
+          drones,
+          candidates,
+        },
+        1,
+      );
+    expect(await run(second)).toMatchObject({ failed: 1, processed: 0 });
+    await candidates.flush();
+    expect(dispatch).toMatchObject({
+      status: "failed",
+      error: expect.stringMatching(/multiple catalog entries/i),
+      reanalyze: true,
+      candidateIds: ["prior"],
+      droneIds: ["first"],
+      analysisFingerprint: "previous",
+    });
+    expect((await store.load("drones"))?.map(({ doc }) => doc)).toEqual([first, second]);
+    expect((await store.load("candidates"))?.map(({ doc }) => doc)).toEqual([prior]);
+
+    dispatch.status = "pending";
+    expect(await run(first)).toMatchObject({ failed: 0, processed: 1 });
+    await candidates.flush();
+    expect(dispatch).toMatchObject({ status: "processed", reanalyze: false, droneIds: ["first"] });
+    const saved = (await store.load("candidates"))?.map(({ doc }) => doc) ?? [];
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ dispatchId: dispatch.id, resolvedInto: "first" });
+    expect(dispatch.candidateIds).toEqual([saved[0]!.id]);
+  });
+
+  it("keeps the original placements and concurrent reviews stored through a failed reanalysis and retry", async () => {
+    localStorage.clear();
+    const dispatch = { ...row("rerun", "A drone report about fixture system"), reanalyze: true };
+    const verdict = { verdict: "confirmed", by: "analyst", at: "2026-10-01" } as const;
+    const original: SpecClaim = {
+      id: "original",
+      value: 30,
+      source: "Fixture",
+      sourceId: dispatch.id,
+      date: "2026-10-01",
+      evidence: "First passage",
+      sourceUnit: "km/h",
+      review: verdict,
+      lineage: { promptVersion: "fixture" },
+    };
+    const another: SpecClaim = {
+      id: "independent",
+      value: original.value,
+      source: original.source,
+      sourceId: "another",
+      date: original.date,
+      evidence: "Second passage",
+    };
+    const system: Drone = {
+      id: "fixture",
+      name: "Fixture",
+      aliases: [],
+      domain: "Air",
+      origin: "SE",
+      operators: [],
+      propulsion: "Unknown",
+      summary: "",
+      rf: [],
+      components: [],
+      evolution: [],
+      counterpartIds: [],
+      createdAt: dispatch.createdAt,
+      updatedAt: dispatch.createdAt,
+      specs: [
+        {
+          key: "speed",
+          label: "Maximum speed",
+          semantic: "speed.max",
+          claims: [original],
+          discoveredBy: "ai",
+        },
+        {
+          key: "speed",
+          label: "Cruise speed",
+          semantic: "speed.cruise",
+          claims: [another],
+          discoveredBy: "ai",
+        },
+      ],
+    };
+    const store = new LocalStorageStore();
+    await store.seed("drones", [system]);
+    const drones = new LocalDroneRepository();
+    const analyst = new LocalDroneRepository();
+    await drones.attach(store);
+    await analyst.attach(store);
+    const tier1: IntelExtractor = {
+      tier: 1,
+      label: "failure fixture",
+      extract: async (_text, catalog) => {
+        expect(catalog[0]?.specs.map((s) => s.claims)).toEqual([
+          [expect.objectContaining({ id: "independent" })],
+        ]);
+        expect((await store.load("drones"))?.[0]?.doc.specs[0]?.claims).toEqual([original]);
+        await analyst.confirmed.edit(system.id, (fresh) => ({
+          ...fresh,
+          specs: [
+            fresh.specs[0]!,
+            { ...fresh.specs[1]!, claims: [{ ...another, review: verdict }] },
+          ],
+        }));
+        throw new Error("Injected extraction failure after the analyst edit");
+      },
+    };
+    const dispatches = makeDispatches([dispatch]);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const report = await processPending(dispatches, { ...deps(tier1), drones }, 1);
+      expect(report.failed).toBe(1);
+      expect(dispatch.error).toMatch(/Injected extraction failure/);
+      const saved = (await store.load("drones"))?.[0]?.doc;
+      expect(saved?.specs.map(({ semantic, claims }) => [semantic, claims])).toEqual([
+        ["speed.max", [original]],
+        ["speed.cruise", [{ ...another, review: verdict }]],
+      ]);
+    }
+  });
+
   it("continues the batch after a document-specific failure", async () => {
     // A parse bug or unexpected extraction shape says nothing about the next document:
     // only that post is retried, the rest of the queue is not starved.

@@ -41,19 +41,23 @@ export function VariantSplitPanel({
     return next;
   };
 
-  const split = () => {
-    const created = svc.catalog.splitVariant(
-      drone.id,
-      [claim.id, ...aliases.filter((a) => aliasIds.has(a.id)).map((a) => a.id)],
-      suggestion.claims.filter((c) => claimKeys.has(claimKey(c.claim))),
-    );
-    if (!created) {
-      toast.error("Not split: the entry or the alias has changed. Reload and try again.");
-      return;
+  const split = async () => {
+    try {
+      const created = await svc.catalog.splitVariant(
+        drone.id,
+        [claim.id, ...aliases.filter((a) => aliasIds.has(a.id)).map((a) => a.id)],
+        suggestion.claims.filter((c) => claimKeys.has(claimKey(c.claim))),
+      );
+      if (!created) {
+        toast.error("Not split: the entry or the alias has changed. Reload and try again.");
+        return;
+      }
+      toast.success(`${created.name} is now its own entry, a variant of ${drone.name}`);
+      onClose();
+      void navigate({ to: "/systems/$id", params: { id: created.id } });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The split could not be confirmed.");
     }
-    toast.success(`${created.name} is now its own entry, a variant of ${drone.name}`);
-    onClose();
-    void navigate({ to: "/systems/$id", params: { id: created.id } });
   };
 
   return (

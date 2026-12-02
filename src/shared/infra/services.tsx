@@ -181,7 +181,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
         setEnvCfg(status.provider ?? null);
         server = status.postgres;
         revisions = status.revisions;
-        store = server ? new RemoteStore() : new LocalStorageStore();
+        store = server ? new RemoteStore(revisions) : new LocalStorageStore();
       } catch (e) {
         if (cancelled) return;
         setEnvCfg(null);

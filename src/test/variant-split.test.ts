@@ -1,8 +1,10 @@
+import { LocalDroneRepository } from "@/shared/infra/storage/local/drone-repository";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+import { browserDroneLock } from "./fixtures/browser-drone-lock";
 import { describe, expect, it } from "vitest";
 import { consensus } from "@/entities/drone/consensus";
 import { distinctiveWords, splitSuggestion } from "@/entities/drone/variant-split";
 import type { AliasClaim, Drone, SpecClaim } from "@/entities/drone/types";
-import type { DroneRepository } from "@/shared/contracts/repository";
 import { splitVariant, undoSpecClaimToSystem } from "@/shared/infra/catalog-operations";
 
 const AT = "2026-11-06T12:00:00.000Z";
@@ -54,19 +56,14 @@ const pac3 = (): Drone => ({
   updatedAt: AT,
 });
 
-function repo(initial: Drone[]) {
-  const ds = [...initial];
-  return {
-    list: () => ds,
-    get: (id: string) => ds.find((d) => d.id === id),
-    upsert: (d: Drone) => {
-      const i = ds.findIndex((x) => x.id === d.id);
-      if (i >= 0) ds[i] = d;
-      else ds.push(d);
-    },
-    remove: () => {},
-    search: () => ds,
-  } as DroneRepository;
+async function storedDrones(seed: Drone[]) {
+  localStorage.clear();
+  const store = new LocalStorageStore(browserDroneLock());
+  await store.seed("drones", seed);
+  const drones = new LocalDroneRepository();
+  await drones.attach(store);
+  await drones.flush();
+  return drones;
 }
 
 describe("splitting a variant out of an entry", () => {
@@ -82,10 +79,10 @@ describe("splitting a variant out of an entry", () => {
     expect(s.claims.map((c) => c.claim.id)).toEqual(["a1"]);
   });
 
-  it("creates the variant, moves what was picked onto it and links it to its parent", () => {
-    const drones = repo([pac3()]);
+  it("creates the variant, moves what was picked onto it and links it to its parent", async () => {
+    const drones = await storedDrones([pac3()]);
     const s = splitSuggestion(drones.get("pac-3-3f04")!, "alias-pak3mse");
-    const created = splitVariant("pac-3-3f04", s.aliasIds, s.claims, { drones }, AT)!;
+    const created = (await splitVariant("pac-3-3f04", s.aliasIds, s.claims, { drones }, AT))!;
 
     expect(created.name).toBe("PAC-3 MSE");
     expect(created.id).toMatch(/^pac-3-mse-[0-9a-f]{4}$/);
@@ -106,21 +103,21 @@ describe("splitting a variant out of an entry", () => {
     expect(consensus(parent.specs[0]!).median).toBe(20);
   });
 
-  it("lets a claim moved by mistake be returned the ordinary way", () => {
-    const drones = repo([pac3()]);
+  it("lets a claim moved by mistake be returned the ordinary way", async () => {
+    const drones = await storedDrones([pac3()]);
     const s = splitSuggestion(drones.get("pac-3-3f04")!, "alias-pak3mse");
-    const created = splitVariant("pac-3-3f04", s.aliasIds, s.claims, { drones }, AT)!;
+    const created = (await splitVariant("pac-3-3f04", s.aliasIds, s.claims, { drones }, AT))!;
     const moved = drones.get("pac-3-3f04")!.specs[0]!.claims.find((c) => c.id === "a1")!;
-    undoSpecClaimToSystem("pac-3-3f04", "max_altitude", moved, { drones }, AT);
+    await undoSpecClaimToSystem("pac-3-3f04", "max_altitude", moved, { drones }, AT);
     expect(drones.get(created.id)!.specs[0]!.claims).toEqual([]);
     expect(drones.get("pac-3-3f04")!.specs[0]!.claims.find((c) => c.id === "a1")!.review).toBe(
       undefined,
     );
   });
 
-  it("refuses an alias the entry does not have", () => {
-    const drones = repo([pac3()]);
-    expect(splitVariant("pac-3-3f04", ["alias-none"], [], { drones }, AT)).toBeUndefined();
+  it("refuses an alias the entry does not have", async () => {
+    const drones = await storedDrones([pac3()]);
+    expect(await splitVariant("pac-3-3f04", ["alias-none"], [], { drones }, AT)).toBeUndefined();
     expect(drones.list()).toHaveLength(1);
   });
 });

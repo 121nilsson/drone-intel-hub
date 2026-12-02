@@ -1,12 +1,16 @@
 import {
   DocumentConflictError,
+  PermanentStoreError,
   type Collection,
   type CollectionMap,
   type DocumentStore,
+  type GuardedDroneChange,
   type VersionedDoc,
 } from "@/shared/contracts/store";
 import {
   storeClaim,
+  storeGuardedDroneChange,
+  storeLoadDocument,
   storeLoadPage,
   storePut,
   storeRelease,
@@ -22,6 +26,20 @@ interface LoadedPage<T> {
 
 /** Browser-side bridge to the server's DocumentStore (PostgreSQL) via server functions. */
 export class RemoteStore implements DocumentStore {
+  constructor(private readonly revisions = false) {}
+
+  get guardedDroneChange() {
+    return this.revisions ? this.changeDrone.bind(this) : undefined;
+  }
+
+  private async changeDrone(change: GuardedDroneChange) {
+    const result = await storeGuardedDroneChange({ data: change });
+    if (result.ok) return result.rev;
+    if (result.unsupported)
+      throw new PermanentStoreError("Storage cannot guard both catalog entries.");
+    throw new DocumentConflictError("drones", change.current.doc.id);
+  }
+
   /**
    * The server returns bounded pages, never the whole collection: a large catalog used to
    * exceed the server function's serialized-output ceiling and surfaced as "catalog unavailable".
@@ -51,17 +69,30 @@ export class RemoteStore implements DocumentStore {
   async seed<C extends Collection>(c: C, items: CollectionMap[C][]) {
     await storeSeed({ data: { c, items } });
   }
+  async loadById<C extends Collection>(
+    c: C,
+    id: string,
+  ): Promise<VersionedDoc<CollectionMap[C]> | undefined> {
+    const row = JSON.parse(await storeLoadDocument({ data: { c, id } })) as VersionedDoc<
+      CollectionMap[C]
+    > | null;
+    return row ?? undefined;
+  }
   async put<C extends Collection>(
     c: C,
     doc: CollectionMap[C],
     expectedRev: number | null,
+    expectedDoc?: CollectionMap[C] | null,
   ): Promise<number> {
-    const result = await storePut({ data: { c, doc, expectedRev } });
+    const result = await storePut({
+      data: { c, doc, expectedRev, ...(expectedDoc !== undefined ? { expectedDoc } : {}) },
+    });
     if (!result.ok) throw new DocumentConflictError(c, doc.id);
     return result.rev;
   }
-  async remove(c: Collection, id: string) {
-    await storeRemove({ data: { c, id } });
+  async remove<C extends Collection>(c: C, id: string, expected?: VersionedDoc<CollectionMap[C]>) {
+    const result = await storeRemove({ data: { c, id, ...(expected ? { expected } : {}) } });
+    if (result?.ok === false) throw new DocumentConflictError(c, id);
   }
 
   /** null means the backing store cannot lease (no claim support), so the caller should

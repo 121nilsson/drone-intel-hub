@@ -1,3 +1,6 @@
+import { LocalDroneRepository } from "@/shared/infra/storage/local/drone-repository";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+import { browserDroneLock } from "./fixtures/browser-drone-lock";
 import { describe, expect, it } from "vitest";
 import { detectCorrection, plausibleBounds } from "@/entities/drone/auto-correction";
 import { recheckDroneBounds, verifyClaim, verifyDrone } from "@/entities/drone/verification";
@@ -205,11 +208,15 @@ describe("setFlightProfile", () => {
     expect(setFlightProfile("nope", "ballistic", { drones: repo([]) as never })).toBeUndefined();
   });
 
-  it("survives a merge: the entry that remains keeps the profile either had", () => {
+  it("survives a merge: the entry that remains keeps the profile either had", async () => {
     const a = drone([], { id: "a", flightProfile: "ballistic" });
     const b = drone([], { id: "b" });
-    const r = repo([a, b]);
-    const merged = mergeDrones("b", "a", {
+    localStorage.clear();
+    const store = new LocalStorageStore(browserDroneLock());
+    await store.seed("drones", [a, b]);
+    const r = new LocalDroneRepository();
+    await r.attach(store);
+    const merged = await mergeDrones("b", "a", {
       drones: r as never,
       candidates: { list: () => [], upsert: () => {}, get: () => undefined } as never,
     });

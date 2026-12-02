@@ -56,6 +56,29 @@ function repo(initial: Drone[]) {
     remove: () => {},
     search: () => ds,
   } as DroneRepository;
+  drones.confirmed = {
+    read: async (id) => {
+      const doc = drones.get(id);
+      return doc && { doc, rev: 0 };
+    },
+    edit: async (id, apply) => {
+      const fresh = drones.get(id)!;
+      const next = apply(fresh);
+      if (next !== fresh) drones.upsert(next);
+      return next;
+    },
+    create: async (doc) => doc,
+    guarded: async ({ current, prerequisite, replacement }) => {
+      if (
+        drones.get(current.doc.id) !== current.doc ||
+        drones.get(prerequisite.doc.id) !== prerequisite.doc ||
+        !replacement
+      ) {
+        throw new Error("Stale catalog records");
+      }
+      drones.upsert(replacement);
+    },
+  };
   return { drones, all: () => ds, writes: () => writes };
 }
 
@@ -70,9 +93,9 @@ describe("moving a claim to another system", () => {
   const target = () =>
     drone("shahed-136", "Shahed-136", [spec("speed", "Cruise speed", "km/h", [])]);
 
-  it("keeps the source claim as rejected evidence and files a confirmed claim on the target", () => {
+  it("keeps the source claim as rejected evidence and files a confirmed claim on the target", async () => {
     const { drones, all } = repo([source(), target()]);
-    const out = moveSpecClaimToSystem(
+    const out = await moveSpecClaimToSystem(
       "lancet-3",
       "altitude",
       sourceClaim,
@@ -108,9 +131,9 @@ describe("moving a claim to another system", () => {
     expect(consensus(to!.specs[0]!)).toMatchObject({ display: "600 km/h", sources: 1 });
   });
 
-  it("does not file a second copy when the operation is retried", () => {
+  it("does not file a second copy when the operation is retried", async () => {
     const { drones, all, writes } = repo([source(), target()]);
-    moveSpecClaimToSystem(
+    await moveSpecClaimToSystem(
       "lancet-3",
       "altitude",
       sourceClaim,
@@ -121,7 +144,7 @@ describe("moving a claim to another system", () => {
       AT,
     );
     const afterFirst = writes();
-    moveSpecClaimToSystem(
+    await moveSpecClaimToSystem(
       "lancet-3",
       "altitude",
       sourceClaim,
@@ -135,9 +158,9 @@ describe("moving a claim to another system", () => {
     expect(writes()).toBe(afterFirst);
   });
 
-  it("undoes both halves of the move", () => {
+  it("undoes both halves of the move", async () => {
     const { drones, all } = repo([source(), target()]);
-    moveSpecClaimToSystem(
+    await moveSpecClaimToSystem(
       "lancet-3",
       "altitude",
       sourceClaim,
@@ -148,16 +171,22 @@ describe("moving a claim to another system", () => {
       AT,
     );
 
-    undoSpecClaimToSystem("lancet-3", "altitude", sourceClaim, { drones }, AT);
+    await undoSpecClaimToSystem(
+      "lancet-3",
+      "altitude",
+      all()[0]!.specs[0]!.claims[0]!,
+      { drones },
+      AT,
+    );
     const [from, to] = all();
     expect(from!.specs[0]!.claims[0]!.review).toBeUndefined();
     expect(consensus(from!.specs[0]!)).toMatchObject({ display: "600 km", sources: 1 });
     expect(to!.specs[0]!.claims).toHaveLength(0);
   });
 
-  it("undoes after a re-analysis recreates the source claim with a new id", () => {
+  it("undoes after a re-analysis recreates the source claim with a new id", async () => {
     const { drones, all } = repo([source(), target()]);
-    moveSpecClaimToSystem(
+    await moveSpecClaimToSystem(
       "lancet-3",
       "altitude",
       sourceClaim,
@@ -182,14 +211,20 @@ describe("moving a claim to another system", () => {
       spec("altitude", "Maximum altitude", "km", [reanalysedClaim]),
     ]);
     const later = repo([reanalysed, movedTarget!]);
-    undoSpecClaimToSystem("lancet-3", "altitude", reanalysedClaim, { drones: later.drones }, AT);
+    await undoSpecClaimToSystem(
+      "lancet-3",
+      "altitude",
+      reanalysedClaim,
+      { drones: later.drones },
+      AT,
+    );
     expect(later.all()[0]!.specs[0]!.claims[0]!.review).toBeUndefined();
     expect(later.all()[1]!.specs[0]!.claims).toHaveLength(0);
   });
 
-  it("writes nothing when the source claim or the target attribute is gone", () => {
+  it("writes nothing when the source claim or the target attribute is gone", async () => {
     const { drones, writes } = repo([source(), target()]);
-    expect(
+    await expect(
       moveSpecClaimToSystem(
         "lancet-3",
         "altitude",
@@ -200,8 +235,8 @@ describe("moving a claim to another system", () => {
         { drones },
         AT,
       ),
-    ).toBeUndefined();
-    expect(
+    ).rejects.toThrow(/claim or attribute/i);
+    await expect(
       moveSpecClaimToSystem(
         "lancet-3",
         "altitude",
@@ -212,8 +247,8 @@ describe("moving a claim to another system", () => {
         { drones },
         AT,
       ),
-    ).toBeUndefined();
-    expect(
+    ).rejects.toThrow(/claim or attribute/i);
+    await expect(
       moveSpecClaimToSystem(
         "lancet-3",
         "altitude",
@@ -224,7 +259,7 @@ describe("moving a claim to another system", () => {
         { drones },
         AT,
       ),
-    ).toBeUndefined();
+    ).rejects.toThrow(/claim or attribute/i);
     expect(writes()).toBe(0);
   });
 });

@@ -2,6 +2,7 @@ import type { MonitoredSource } from "@/entities/source/types";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Candidate, Domain, Drone } from "@/entities/drone/types";
 import type { Procurement } from "@/entities/procurement/types";
+import type { GuardedDroneChange, VersionedDoc } from "./store";
 
 /** Contract, grant and production-deal records, kept apart from drone specs. */
 export interface ProcurementRepository {
@@ -39,6 +40,15 @@ export interface DroneRepository {
   search(query: string, facets?: CatalogFacets): Drone[];
   /** Add seed entries the catalog lacks (the catalog page's "Load missing"); retired ids are excluded. */
   addMissingDefaults?(): number;
+  /** Analyst operations that must observe the result of a store write before acting on it. */
+  confirmed?: ConfirmedDroneEdits;
+}
+
+export interface ConfirmedDroneEdits {
+  read(id: string): Promise<VersionedDoc<Drone> | undefined>;
+  edit(id: string, apply: (fresh: Drone) => Drone): Promise<Drone>;
+  create(drone: Drone): Promise<Drone>;
+  readonly guarded?: ((change: GuardedDroneChange) => Promise<void>) | undefined;
 }
 
 export interface CandidateRepository {
@@ -46,6 +56,7 @@ export interface CandidateRepository {
   add(c: Candidate): void;
   update(id: string, patch: Partial<Candidate>): void;
   remove(id: string): void;
+  editConfirmed?(id: string, apply: (fresh: Candidate) => Candidate): Promise<Candidate>;
 }
 
 export interface Subscribable {

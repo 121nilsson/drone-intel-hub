@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ClaimIssue, SpecAttribute } from "@/entities/drone/types";
+import { specIdentity } from "@/entities/drone/claim-review";
 import { useDrones, useServices } from "@/shared/infra/use-services";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn, Tag } from "@/shared/ui/primitives";
@@ -30,33 +31,70 @@ export function ClaimReviewPanel({
   const [correct, setCorrect] = useState("");
   const [target, setTarget] = useState("");
   const [targetDroneId, setTargetDroneId] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [retryUndo, setRetryUndo] = useState<(() => Promise<unknown>) | null>(null);
   const { spec, claim } = selection;
+  const sourcePlacement = specIdentity(spec);
   const review = claim.review;
-  const apply = (verdict: Parameters<typeof svc.catalog.reviewClaim>[3]) => {
-    svc.catalog.reviewClaim(droneId, spec.key, claim, verdict);
-    setIssue(null);
-    setCorrect("");
-  };
   const reset = () => {
     setIssue(null);
     setTarget("");
     setTargetDroneId("");
     setCorrect("");
   };
+  const save = async (action: () => Promise<unknown>, canRetryUndo = false) => {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await action();
+      setRetryUndo(null);
+      reset();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The change could not be confirmed.");
+      if (canRetryUndo) setRetryUndo(() => action);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const apply = (verdict: Parameters<typeof svc.catalog.reviewClaim>[3]) =>
+    void save(() => svc.catalog.reviewClaim(droneId, spec.key, claim, verdict, sourcePlacement));
   const move = () => {
-    if (!target) return;
-    svc.catalog.moveClaim(droneId, spec.key, claim, target, correct.trim());
-    reset();
+    if (!attributeTarget) {
+      setError("The destination changed. Choose an attribute again.");
+      return;
+    }
+    void save(() =>
+      svc.catalog.moveClaim(droneId, spec.key, claim, attributeTarget.key, correct.trim(), {
+        source: sourcePlacement,
+        target,
+      }),
+    );
   };
   const moveSystem = () => {
-    if (!targetDroneId || !target) return;
-    svc.catalog.moveClaimToSystem(droneId, spec.key, claim, targetDroneId, target, correct.trim());
-    reset();
+    if (!targetDroneId || !systemTarget) {
+      setError("The destination changed. Choose a system and attribute again.");
+      return;
+    }
+    void save(() =>
+      svc.catalog.moveClaimToSystem(
+        droneId,
+        spec.key,
+        claim,
+        targetDroneId,
+        systemTarget.key,
+        correct.trim(),
+        { source: sourcePlacement, target },
+      ),
+    );
   };
   const undo = () => {
     if (review?.movedToDroneId) {
-      svc.catalog.undoMoveClaimToSystem(droneId, spec.key, claim);
-      reset();
+      void save(
+        () => svc.catalog.undoMoveClaimToSystem(droneId, spec.key, claim, sourcePlacement),
+        true,
+      );
       return;
     }
     apply(null);
@@ -67,7 +105,19 @@ export function ClaimReviewPanel({
   const filedCopy = Boolean(claim.movedFrom);
   const targetDrone = drones.find((d) => d.id === targetDroneId);
   const targetSpecs = targetDrone?.specs ?? [];
-  const targetUnit = targetSpecs.find((s) => s.key === target)?.unit;
+  const options = (rows: readonly SpecAttribute[]) =>
+    [...new Set(rows.map((s) => s.key))].map((key) => {
+      const matches = rows.filter((s) => s.key === key);
+      return (
+        <option key={key} value={specIdentity(matches[0]!)} disabled={matches.length > 1}>
+          {matches[0]!.label}
+          {matches.length > 1 ? " (ambiguous)" : ""}
+        </option>
+      );
+    });
+  const systemTarget = targetSpecs.find((s) => specIdentity(s) === target);
+  const attributeTarget = specs.find((s) => specIdentity(s) === target);
+  const targetUnit = systemTarget?.unit;
   const movedToDrone = review?.movedToDroneId
     ? drones.find((d) => d.id === review.movedToDroneId)
     : undefined;
@@ -79,6 +129,16 @@ export function ClaimReviewPanel({
       <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
         Analyst review
       </p>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {retryUndo && (
+        <Btn size="sm" disabled={saving} onClick={() => void save(retryUndo, true)}>
+          Retry undo
+        </Btn>
+      )}
       {fix && !review && (
         <div className="space-y-2 border border-border bg-secondary/40 p-3">
           <p className="text-xs">
@@ -88,14 +148,22 @@ export function ClaimReviewPanel({
           <div className="flex flex-wrap gap-2">
             <Btn
               size="sm"
-              onClick={() => svc.catalog.reviewCorrection(droneId, spec.key, claim, true)}
+              onClick={() =>
+                void save(() =>
+                  svc.catalog.reviewCorrection(droneId, spec.key, claim, true, sourcePlacement),
+                )
+              }
             >
               {fix.kind === "unit" ? "Accept correction" : "Reject figure"}
             </Btn>
             <Btn
               variant="ghost"
               size="sm"
-              onClick={() => svc.catalog.reviewCorrection(droneId, spec.key, claim, false)}
+              onClick={() =>
+                void save(() =>
+                  svc.catalog.reviewCorrection(droneId, spec.key, claim, false, sourcePlacement),
+                )
+              }
             >
               Figure is right
             </Btn>
@@ -167,11 +235,7 @@ export function ClaimReviewPanel({
                 className="mt-1 w-full"
               >
                 <option value="">Choose an attribute…</option>
-                {targetSpecs.map((s) => (
-                  <option key={s.key} value={s.key}>
-                    {s.label}
-                  </option>
-                ))}
+                {options(targetSpecs)}
               </Select>
             </label>
           )}
@@ -185,7 +249,12 @@ export function ClaimReviewPanel({
             />
           </label>
           <div className="flex flex-wrap gap-2">
-            <Btn type="submit" variant="danger" size="sm" disabled={!targetDroneId || !target}>
+            <Btn
+              type="submit"
+              variant="danger"
+              size="sm"
+              disabled={saving || !targetDroneId || !target}
+            >
               Move claim
             </Btn>
             <Btn type="button" variant="ghost" size="sm" onClick={reset}>
@@ -210,20 +279,12 @@ export function ClaimReviewPanel({
               className="mt-1 w-full"
             >
               <option value="">Choose an attribute…</option>
-              {specs
-                .filter((s) => s.key !== spec.key)
-                .map((s) => (
-                  <option key={s.key} value={s.key}>
-                    {s.label}
-                  </option>
-                ))}
+              {options(specs.filter((s) => s.key !== spec.key))}
             </Select>
           </label>
           <label className="block text-xs text-muted-foreground">
             Figure as it reads there (optional
-            {specs.find((s) => s.key === target)?.unit
-              ? `, e.g. "600 ${specs.find((s) => s.key === target)!.unit}"`
-              : ""}
+            {attributeTarget?.unit ? `, e.g. "600 ${attributeTarget.unit}"` : ""}
             )
             <Input
               value={correct}
@@ -232,7 +293,7 @@ export function ClaimReviewPanel({
             />
           </label>
           <div className="flex flex-wrap gap-2">
-            <Btn type="submit" variant="danger" size="sm" disabled={!target}>
+            <Btn type="submit" variant="danger" size="sm" disabled={saving || !target}>
               Move claim
             </Btn>
             <Btn type="button" variant="ghost" size="sm" onClick={reset}>

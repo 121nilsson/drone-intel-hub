@@ -17,19 +17,34 @@ export function DuplicatesPanel({ groups }: { groups: readonly DuplicateGroup[] 
   const svc = useServices();
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [merging, setMerging] = useState(false);
   return (
     <Panel title={`Possible duplicates (${groups.length})`} contentClassName="p-0">
       <ul className="divide-y divide-border">
         {groups.map((dup) => {
           const target = targets[dup.key] || dup.ids[0] || "";
-          const merge = () => {
+          const merge = async (start = 0) => {
             const toMerge = dup.ids.filter((x) => x !== target);
-            for (const m of toMerge) svc.catalog.merge(target, m);
-            setConfirming(null);
-            setTargets(({ [dup.key]: _, ...rest }) => rest);
-            toast("Duplicate systems merged", {
-              description: `${toMerge.length} folded into ${target}`,
-            });
+            let i = start;
+            setMerging(true);
+            try {
+              for (; i < toMerge.length; i++) {
+                if (!(await svc.catalog.merge(target, toMerge[i]!)))
+                  throw new Error("A selected system is no longer available.");
+              }
+              setConfirming(null);
+              setTargets(({ [dup.key]: _, ...rest }) => rest);
+              toast("Duplicate systems merged");
+            } catch (error) {
+              toast.error(
+                error instanceof Error ? error.message : "The merge could not be confirmed.",
+                {
+                  action: { label: "Retry", onClick: () => void merge(i) },
+                },
+              );
+            } finally {
+              setMerging(false);
+            }
           };
           return (
             <li key={dup.key} className="grid min-w-0 gap-3 p-4 md:grid-cols-[minmax(0,1fr)_18rem]">
@@ -68,7 +83,7 @@ export function DuplicatesPanel({ groups }: { groups: readonly DuplicateGroup[] 
                     <span className="text-muted-foreground">
                       Merge {dup.ids.length - 1} into {target}?
                     </span>
-                    <Btn size="sm" onClick={merge}>
+                    <Btn size="sm" disabled={merging} onClick={() => void merge()}>
                       Confirm
                     </Btn>
                     <Btn size="sm" variant="ghost" onClick={() => setConfirming(null)}>

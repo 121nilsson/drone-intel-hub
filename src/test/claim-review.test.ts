@@ -66,6 +66,19 @@ function repo(initial: Drone[]) {
     remove: () => {},
     search: () => ds,
   } as DroneRepository;
+  drones.confirmed = {
+    read: async (id) => {
+      const doc = drones.get(id);
+      return doc && { doc, rev: 0 };
+    },
+    edit: async (id, apply) => {
+      const fresh = drones.get(id)!;
+      const next = apply(fresh);
+      if (next !== fresh) drones.upsert(next);
+      return next;
+    },
+    create: async (doc) => doc,
+  };
   return { drones, all: () => ds, writes: () => writes };
 }
 
@@ -105,10 +118,10 @@ describe("an analyst's verdict on a claim", () => {
 });
 
 describe("reviewSpecClaim", () => {
-  it("records the verdict and adds the corrected value as a confirmed analyst claim", () => {
+  it("records the verdict and adds the corrected value as a confirmed analyst claim", async () => {
     const wrong = claim(4, "Rybar", { sourceId: "rybar|1" });
     const { drones, all } = repo([drone([range([claim(40, "Militarnyi"), wrong])])]);
-    const out = reviewSpecClaim(
+    const out = await reviewSpecClaim(
       "lancet-3",
       "range",
       wrong,
@@ -134,20 +147,20 @@ describe("reviewSpecClaim", () => {
     expect(consensus(all()[0]!.specs[0]!)).toMatchObject({ display: "40 km", disputed: false });
   });
 
-  it("clears an earlier verdict on undo", () => {
+  it("clears an earlier verdict on undo", async () => {
     const wrong = claim(4, "Rybar", { review: { ...rejected, issue: "value" } });
     const { drones, all } = repo([drone([range([wrong])])]);
-    reviewSpecClaim("lancet-3", "range", wrong, null, { drones }, AT);
+    await reviewSpecClaim("lancet-3", "range", wrong, null, { drones }, AT);
     expect(all()[0]!.specs[0]!.claims[0]!.review).toBeUndefined();
   });
 
-  it("finds the claim by identity, not by the page's possibly stale copy of the entry", () => {
+  it("finds the claim by identity, not by the page's possibly stale copy of the entry", async () => {
     const target = claim(4, "Rybar");
     // The stored entry gained a claim ahead of the one the page shows, shifting every index.
     const { drones, all } = repo([
       drone([range([claim(41, "TWZ"), claim(40, "Militarnyi"), target])]),
     ]);
-    reviewSpecClaim(
+    await reviewSpecClaim(
       "lancet-3",
       "range",
       { ...target },
@@ -162,15 +175,15 @@ describe("reviewSpecClaim", () => {
     ]);
   });
 
-  it("writes nothing when the claim is no longer on the entry", () => {
+  it("writes nothing when the claim is no longer on the entry", async () => {
     const { drones, writes } = repo([drone([range([claim(40, "Militarnyi")])])]);
     const gone = claim(4, "Rybar");
-    expect(
+    await expect(
       reviewSpecClaim("lancet-3", "range", gone, { verdict: "confirmed" }, { drones }, AT),
-    ).toBeUndefined();
-    expect(
+    ).rejects.toThrow(/claim or attribute/i);
+    await expect(
       reviewSpecClaim("nope", "range", gone, { verdict: "confirmed" }, { drones }, AT),
-    ).toBeUndefined();
+    ).rejects.toThrow(/claim or attribute/i);
     expect(writes()).toBe(0);
   });
 });
@@ -193,13 +206,21 @@ describe("moving a claim to the attribute it describes", () => {
     claims,
   });
 
-  it("keeps the claim where the post put it and files the figure under the other attribute", () => {
+  it("keeps the claim where the post put it and files the figure under the other attribute", async () => {
     const wrong = claim(600, "sUAS News", {
       raw: "altitude and 600 kilometers",
       sourceId: "suas|1",
     });
     const { drones, all } = repo([drone([altitude([wrong]), speed([claim(500, "Defense News")])])]);
-    const out = moveSpecClaim("lancet-3", "altitude", wrong, "speed", "600 km/h", { drones }, AT);
+    const out = await moveSpecClaim(
+      "lancet-3",
+      "altitude",
+      wrong,
+      "speed",
+      "600 km/h",
+      { drones },
+      AT,
+    );
     expect(out).toBeDefined();
     const [alt, spd] = all()[0]!.specs;
     // The claim stays on the record where the post put it, but stops counting there.
@@ -226,13 +247,21 @@ describe("moving a claim to the attribute it describes", () => {
     expect(consensus(spd!)).toMatchObject({ sources: 2 });
   });
 
-  it("undoes an attribute move after a re-analysis recreates the source claim", () => {
+  it("undoes an attribute move after a re-analysis recreates the source claim", async () => {
     const wrong = claim(600, "sUAS News", {
       id: "claim-1",
       raw: "altitude and 600 kilometers",
     });
     const first = repo([drone([altitude([wrong]), speed([])])]);
-    moveSpecClaim("lancet-3", "altitude", wrong, "speed", "600 km/h", { drones: first.drones }, AT);
+    await moveSpecClaim(
+      "lancet-3",
+      "altitude",
+      wrong,
+      "speed",
+      "600 km/h",
+      { drones: first.drones },
+      AT,
+    );
     const after = first.all()[0]!;
     const review = after.specs[0]!.claims[0]!.review!;
     const moved = after.specs[1]!.claims[0]!;
@@ -243,15 +272,22 @@ describe("moving a claim to the attribute it describes", () => {
       review,
     });
     const later = repo([drone([altitude([reanalysedClaim]), speed([moved])])]);
-    reviewSpecClaim("lancet-3", "altitude", reanalysedClaim, null, { drones: later.drones }, AT);
+    await reviewSpecClaim(
+      "lancet-3",
+      "altitude",
+      reanalysedClaim,
+      null,
+      { drones: later.drones },
+      AT,
+    );
     expect(later.all()[0]!.specs[0]!.claims[0]!.review).toBeUndefined();
     expect(later.all()[0]!.specs[1]!.claims).toHaveLength(0);
   });
 
-  it("keeps the claim's own number when the analyst gives no reading", () => {
+  it("keeps the claim's own number when the analyst gives no reading", async () => {
     const wrong = claim(600, "sUAS News", { raw: "altitude and 600 kilometers" });
     const { drones, all } = repo([drone([altitude([wrong]), speed([])])]);
-    moveSpecClaim("lancet-3", "altitude", wrong, "speed", "", { drones }, AT);
+    await moveSpecClaim("lancet-3", "altitude", wrong, "speed", "", { drones }, AT);
     const spd = all()[0]!.specs[1]!;
     expect(spd.claims[0]).toMatchObject({ value: 600, source: "sUAS News" });
     // No reading of its own: the target attribute's unit applies.
@@ -259,25 +295,32 @@ describe("moving a claim to the attribute it describes", () => {
     expect(consensus(spd)).toMatchObject({ display: "600 km/h", sources: 1 });
   });
 
-  it("writes nothing when the claim is not on the entry or the target is the same attribute", () => {
+  it("writes nothing when the claim is not on the entry or the target is the same attribute", async () => {
     const wrong = claim(600, "sUAS News");
     const { drones, writes } = repo([drone([altitude([wrong]), speed([])])]);
-    expect(
+    await expect(
       moveSpecClaim("lancet-3", "altitude", claim(1, "Other"), "speed", "", { drones }, AT),
-    ).toBeUndefined();
-    expect(
+    ).rejects.toThrow(/claim or attribute/i);
+    await expect(
       moveSpecClaim("lancet-3", "altitude", wrong, "altitude", "", { drones }, AT),
-    ).toBeUndefined();
+    ).rejects.toThrow(/claim or attribute/i);
     expect(writes()).toBe(0);
   });
 
-  it("undoing the verdict undoes the move with it", () => {
+  it("undoing the verdict undoes the move with it", async () => {
     const wrong = claim(600, "sUAS News", { raw: "altitude and 600 kilometers" });
     const { drones, all } = repo([drone([altitude([wrong]), speed([])])]);
-    moveSpecClaim("lancet-3", "altitude", wrong, "speed", "600 km/h", { drones }, AT);
+    await moveSpecClaim("lancet-3", "altitude", wrong, "speed", "600 km/h", { drones }, AT);
     expect(all()[0]!.specs[1]!.claims).toHaveLength(1);
 
-    reviewSpecClaim("lancet-3", "altitude", wrong, null, { drones }, AT);
+    await reviewSpecClaim(
+      "lancet-3",
+      "altitude",
+      all()[0]!.specs[0]!.claims[0]!,
+      null,
+      { drones },
+      AT,
+    );
     const [alt, spd] = all()[0]!.specs;
     // The claim counts again where the post put it...
     expect(alt!.claims[0]!.review).toBeUndefined();

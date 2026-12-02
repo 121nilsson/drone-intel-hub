@@ -3,6 +3,7 @@ import type {
   Drone,
   FlightProfile,
   RelationKind,
+  SpecAttribute,
   SpecClaim,
   SystemClass,
 } from "@/entities/drone/types";
@@ -37,7 +38,7 @@ export interface CatalogMutations {
    * entry. Returns the merged entry, or undefined when either id is unknown or they are
    * the same entry.
    */
-  merge(keepId: string, mergeId: string, reason?: string): Drone | undefined;
+  merge(keepId: string, mergeId: string, reason?: string): Promise<Drone | undefined>;
   /** What removing an entry would touch, without changing anything. */
   removalImpact(id: string): RemoveDroneReport;
   /**
@@ -46,6 +47,7 @@ export interface CatalogMutations {
    * become "discarded by the analyst".
    */
   remove(id: string): RemoveDroneReport | undefined;
+  addSpecClaim(droneId: string, spec: SpecAttribute, existing: boolean): Promise<Drone>;
   /**
    * Record an analyst's verdict on one spec claim: "confirmed", rejected for an `issue`, or
    * null to clear an earlier verdict. A rejected claim stays on the record but stops feeding
@@ -58,7 +60,8 @@ export interface CatalogMutations {
     specKey: string,
     claim: SpecClaim,
     verdict: ClaimVerdict | null,
-  ): Drone | undefined;
+    sourcePlacement?: string,
+  ): Promise<Drone>;
   /**
    * The analyst's answer to the corrector's finding on a claim. Accepting a unit correction rejects
    * the figure as misread and adds the corrected value as the analyst's; accepting an implausible
@@ -70,7 +73,8 @@ export interface CatalogMutations {
     specKey: string,
     claim: SpecClaim,
     accept: boolean,
-  ): Drone | undefined;
+    sourcePlacement?: string,
+  ): Promise<Drone | undefined>;
   /**
    * Move a claim to another attribute of the same system: the claim stays on the record where
    * the post put it but stops counting there, and the figure is filed under the attribute the
@@ -83,7 +87,8 @@ export interface CatalogMutations {
     claim: SpecClaim,
     targetSpecKey: string,
     figure?: string,
-  ): Drone | undefined;
+    placement?: { source: string; target: string },
+  ): Promise<Drone>;
   /**
    * Move a claim to an attribute of another system. The source claim stays on its entry as
    * rejected evidence, and a confirmed analyst claim is filed under `targetSpecKey` on the target
@@ -96,12 +101,18 @@ export interface CatalogMutations {
     targetDroneId: string,
     targetSpecKey: string,
     figure?: string,
-  ): Drone | undefined;
+    placement?: { source: string; target: string },
+  ): Promise<Drone>;
   /**
    * Undo a cross-system move: remove the filed copy from the target and clear the source verdict.
    * Returns the updated source entry, or undefined when the source entry is gone.
    */
-  undoMoveClaimToSystem(droneId: string, specKey: string, claim: SpecClaim): Drone | undefined;
+  undoMoveClaimToSystem(
+    droneId: string,
+    specKey: string,
+    claim: SpecClaim,
+    sourcePlacement?: string,
+  ): Promise<Drone>;
   /**
    * Record an analyst verdict on an alias claim: approve it into the entry's identity, reject
    * the suggestion, or null to take an earlier verdict back off. Returns the updated entry, or
@@ -172,7 +183,7 @@ export interface CatalogMutations {
     droneId: string,
     aliasClaimIds: readonly string[],
     claims: readonly SplitClaim[],
-  ): Drone | undefined;
+  ): Promise<Drone | undefined>;
 }
 
 export type ClaimVerdict =
