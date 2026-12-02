@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { heldReviews, restoreReviews, specIdentity } from "@/entities/drone/claim-review";
+import { summarizeCorrectionDecisions } from "@/entities/drone/correction-decisions";
+import { normalizeQuantity } from "@/entities/normalization/units";
 import {
   PermanentStoreError,
   type Collection,
@@ -14,7 +17,8 @@ import {
   reviewSpecClaim,
   undoSpecClaimToSystem,
 } from "@/shared/infra/catalog-operations";
-import { addManualSpecClaim } from "@/shared/infra/catalog/claims";
+import { addManualSpecClaim, reviewCorrection } from "@/shared/infra/catalog/claims";
+import type { CorrectionResponse } from "@/shared/contracts/catalog";
 import { stageReanalysis } from "@/shared/infra/ingest/retraction";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import {
@@ -143,6 +147,263 @@ async function setup(...seed: Drone[]) {
 }
 
 beforeEach(() => localStorage.clear());
+
+describe("confirmed correction decisions", () => {
+  const proposal = {
+    kind: "unit",
+    basis: "bounds",
+    value: 20,
+    unit: "km",
+    factor: 0.001,
+    applied: false,
+    at: AT,
+  } as const;
+  const flagged = (id: string) => claim(id, { autoCorrection: proposal });
+  const accept = { outcome: "accept_proposal", sourceChecked: true } as const;
+  const decide = (
+    deps: Parameters<typeof reviewCorrection>[4],
+    original: SpecClaim,
+    response: CorrectionResponse = accept,
+    droneId = "system",
+  ) => reviewCorrection(droneId, "range", original, response, deps, specIdentity(range()), LATER);
+
+  it("persists four distinct outcomes and counts exact replacement agreement separately", async () => {
+    const keep = flagged("keep");
+    const reject = claim("reject", {
+      autoCorrection: { kind: "implausible", basis: "bounds", applied: false, at: AT },
+    });
+    const exact = flagged("exact");
+    const other = flagged("other");
+    const uncomparable = flagged("uncomparable");
+    const legacy = claim("legacy", {
+      autoCorrection: proposal,
+      review: { by: "analyst", at: AT, verdict: "confirmed" },
+    });
+    const deps = await setup(
+      drone("system", [range(keep, reject, exact, other, uncomparable, legacy)]),
+    );
+    await decide(deps, keep, { outcome: "confirm_original" });
+    await decide(deps, reject, { outcome: "reject_without_replacement" });
+    await decide(deps, exact);
+    await decide(deps, other, { outcome: "enter_replacement", value: "30 km" });
+    await decide(deps, uncomparable, { outcome: "enter_replacement", value: "15 to 25 km" });
+    const saved = (await deps.stored("system"))!;
+    const [confirmed, rejected, corrected, alternate, , , replacement] = saved.specs[0]!.claims;
+    expect(confirmed!.review).toMatchObject({
+      verdict: "confirmed",
+      correctionDecision: { outcome: "confirm_original" },
+    });
+    expect(rejected!.review?.correctionDecision).toEqual({
+      version: 1,
+      outcome: "reject_without_replacement",
+      original: { droneId: "system", claimId: "reject", placement: specIdentity(range()) },
+      proposal: reject.autoCorrection,
+    });
+    expect(corrected!.review).toMatchObject({
+      at: LATER,
+      verdict: "rejected",
+      correctionDecision: {
+        proposal,
+        outcome: "accept_proposal",
+        replacement: { id: replacement!.id, value: 20, unit: "km" },
+        sourceChecked: true,
+      },
+    });
+    expect(alternate!.review?.correctionDecision).not.toHaveProperty("sourceChecked");
+    expect(summarizeCorrectionDecisions([saved])).toMatchObject({
+      decisions: 5,
+      flagAgreed: 4,
+      proposalsJudged: 4,
+      accepted: 1,
+      rejectedWithoutReplacement: 1,
+      alternatives: 2,
+      comparable: 2,
+      exactMatches: 1,
+      unknownComparison: 1,
+      sourceChecked: 1,
+      legacy: 1,
+    });
+  });
+
+  it.each([
+    ["15 to 25 km", "35 to 45 km", { qualifier: "range", min: 15, max: 25 }],
+    ["less than 25 km", "up to 25 km", { qualifier: "less_than", max: 25 }],
+  ])(
+    "excludes a source-checked replacement when %s changes to %s",
+    async (value, changed, span) => {
+      const original = flagged("original");
+      const deps = await setup(drone("system", [range(original)]));
+      await decide(deps, original, { outcome: "enter_replacement", value, sourceChecked: true });
+      const saved = (await deps.stored("system"))!;
+      const [reviewed, replacement] = saved.specs[0]!.claims;
+      expect(summarizeCorrectionDecisions([saved])).toMatchObject({
+        decisions: 1,
+        sourceChecked: 1,
+        comparable: 0,
+        unknownComparison: 1,
+      });
+
+      await deps.store.concurrentEdit("system", (doc) => ({
+        ...doc,
+        specs: [
+          range(reviewed!, {
+            ...replacement!,
+            value: changed,
+            raw: changed,
+            normalized: normalizeQuantity(changed)!,
+          }),
+        ],
+      }));
+      expect(summarizeCorrectionDecisions([(await deps.stored("system"))!])).toMatchObject({
+        stale: 1,
+        decisions: 0,
+        sourceChecked: 0,
+      });
+      expect(reviewed!.review?.correctionDecision?.replacement).toEqual({
+        id: replacement!.id,
+        unit: "km",
+        range: span,
+      });
+    },
+  );
+
+  it("refuses a stale or ambiguous original, an implausibility-only acceptance and invalid input", async () => {
+    const original = flagged("original");
+    const implausible = claim("flag", {
+      autoCorrection: { kind: "implausible", basis: "bounds", applied: false, at: AT },
+    });
+    const deps = await setup(
+      drone("system", [range(original, implausible)]),
+      drone("duplicate", [range(original), speed(original)]),
+      drone("placement", [range(original), range()]),
+    );
+    const write = vi.spyOn(deps.store, "put");
+    await expect(
+      decide(deps, { ...original, autoCorrection: { ...proposal, value: 25 } }),
+    ).rejects.toThrow(/changed/);
+    await expect(decide(deps, flagged("absent"))).rejects.toThrow(/changed/);
+    await expect(decide(deps, original, accept, "duplicate")).rejects.toThrow(/more than one/);
+    await expect(decide(deps, original, accept, "placement")).rejects.toThrow(/more than one/);
+    await expect(decide(deps, implausible)).rejects.toThrow(/replacement figure/);
+    for (const value of ["", "not a number", "20 seconds"])
+      await expect(decide(deps, original, { outcome: "enter_replacement", value })).rejects.toThrow(
+        /replacement figure/,
+      );
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the proposal on a write conflict", async () => {
+    const original = flagged("original");
+    const changed = { ...original, autoCorrection: { ...proposal, value: 30 } };
+    const deps = await setup(drone("system", [range(original)]));
+    deps.store.onPut = async () => {
+      deps.store.onPut = undefined;
+      await deps.store.concurrentEdit("system", (doc) => ({ ...doc, specs: [range(changed)] }));
+    };
+    await expect(decide(deps, original)).rejects.toThrow(/changed/);
+    expect((await deps.stored("system"))?.specs[0]?.claims).toEqual([changed]);
+  });
+
+  it("persists the verdict, decision and replacement together through failures and repeated submission", async () => {
+    const original = flagged("original");
+    const deps = await setup(drone("system", [range(original)]));
+    deps.store.onPut = () => {
+      throw refusal;
+    };
+    await expect(decide(deps, original)).rejects.toThrow(/Injected/);
+    expect((await deps.stored("system"))?.specs[0]?.claims).toEqual([original]);
+    expect(deps.drones.get("system")?.specs[0]?.claims).toEqual([original]);
+    deps.store.onPut = undefined;
+    deps.store.afterPut = () => {
+      throw refusal;
+    };
+    const saved = await decide(deps, original);
+    const write = vi.spyOn(deps.store, "put");
+    await expect(decide(deps, original)).resolves.toEqual(saved);
+    await expect(decide(deps, original, { outcome: "confirm_original" })).rejects.toThrow(
+      /changed/,
+    );
+    expect(write).not.toHaveBeenCalled();
+    expect((await deps.stored("system"))?.specs[0]?.claims).toHaveLength(2);
+  });
+
+  it("excludes edited, cleared, missing and ambiguous links without deleting the analyst reading", async () => {
+    const original = flagged("original");
+    const deps = await setup(drone("system", [range(original)]));
+    const saved = await decide(deps, original);
+    const spec = saved.specs[0]!;
+    const [reviewed, replacement] = spec.claims;
+    expect(summarizeCorrectionDecisions([{ ...saved, specs: [range(reviewed!)] }]).missing).toBe(1);
+    expect(
+      summarizeCorrectionDecisions([
+        { ...saved, specs: [range(reviewed!, replacement!, replacement!)] },
+      ]).ambiguous,
+    ).toBe(1);
+    await reviewSpecClaim("system", "range", replacement!, null, deps, LATER);
+    expect(summarizeCorrectionDecisions(deps.drones.list()).stale).toBe(1);
+    const edited = await reviewSpecClaim(
+      "system",
+      "range",
+      reviewed!,
+      { verdict: "confirmed" },
+      deps,
+      LATER,
+    );
+    expect(edited.specs[0]?.claims[0]?.review?.correctionDecision).toBeUndefined();
+    const cleared = await reviewSpecClaim(
+      "system",
+      "range",
+      edited.specs[0]!.claims[0]!,
+      null,
+      deps,
+      LATER,
+    );
+    expect(cleared.specs[0]?.claims.map((c) => c.id)).toEqual([original.id, replacement!.id]);
+    expect(summarizeCorrectionDecisions(deps.drones.list()).decisions).toBe(0);
+    await expect(decide(deps, original)).rejects.toThrow(/changed/);
+    const fresh = await decide(deps, cleared.specs[0]!.claims[0]!, { outcome: "confirm_original" });
+    expect(fresh.specs[0]?.claims.map((c) => c.id)).toEqual([original.id, replacement!.id]);
+    expect(summarizeCorrectionDecisions([fresh])).toMatchObject({ decisions: 1, flagAgreed: 0 });
+  });
+
+  it("does not count the decision after a move, merge to another entry, or re-extraction", async () => {
+    const moved = flagged("moved");
+    const donor = flagged("donor");
+    const deps = await setup(
+      drone("system", [range(moved), speed()]),
+      drone("donor", [range(donor)]),
+      drone("retained", [range()]),
+    );
+    const saved = await decide(deps, moved);
+    const held = heldReviews(saved, (c) => c.id === moved.id);
+    const reextracted = restoreReviews(
+      drone("system", [range({ ...moved, id: "new" })]),
+      held,
+      () => true,
+    );
+    expect(reextracted.specs[0]?.claims[0]?.review).toEqual({
+      verdict: "rejected",
+      issue: "unit",
+      by: "analyst",
+      at: LATER,
+    });
+    const movedDoc = await moveSpecClaim(
+      "system",
+      "range",
+      saved.specs[0]!.claims[0]!,
+      "speed",
+      "",
+      deps,
+      LATER,
+    );
+    expect(summarizeCorrectionDecisions([movedDoc]).decisions).toBe(0);
+    expect(movedDoc.specs[1]?.claims[0]?.review?.correctionDecision).toBeUndefined();
+    const donorDoc = await decide(deps, donor, accept, "donor");
+    const merged = (await mergeDrones("retained", "donor", deps))!;
+    expect(merged.specs[0]?.claims).toEqual(donorDoc.specs[0]?.claims);
+    expect(summarizeCorrectionDecisions([merged])).toMatchObject({ decisions: 0, stale: 1 });
+  });
+});
 
 describe("catalog claim preservation with committed writes", () => {
   it("refuses a cross-document operation before copying when the storage cannot guard both entries", async () => {

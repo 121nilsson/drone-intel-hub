@@ -5,6 +5,7 @@ import { useDrones, useServices } from "@/shared/infra/use-services";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn, Tag } from "@/shared/ui/primitives";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
+import { CorrectionActions } from "@/shared/ui/correction-actions";
 import { ISSUE_BUTTON, ISSUE_LABEL } from "./provenance-labels";
 import type { ClaimSelection } from "./provenance-types";
 
@@ -37,6 +38,7 @@ export function ClaimReviewPanel({
   const { spec, claim } = selection;
   const sourcePlacement = specIdentity(spec);
   const review = claim.review;
+  const fix = claim.autoCorrection;
   const reset = () => {
     setIssue(null);
     setTarget("");
@@ -58,8 +60,30 @@ export function ClaimReviewPanel({
       setSaving(false);
     }
   };
-  const apply = (verdict: Parameters<typeof svc.catalog.reviewClaim>[3]) =>
-    void save(() => svc.catalog.reviewClaim(droneId, spec.key, claim, verdict, sourcePlacement));
+  const apply = (verdict: Parameters<typeof svc.catalog.reviewClaim>[3]) => {
+    if (
+      fix &&
+      !review &&
+      verdict?.verdict === "rejected" &&
+      (verdict.issue === "unit" || verdict.issue === "value")
+    ) {
+      const { issue, correctValue } = verdict;
+      return void save(() =>
+        svc.catalog.reviewCorrection(
+          droneId,
+          spec.key,
+          claim,
+          correctValue?.trim()
+            ? { outcome: "enter_replacement", issue, value: correctValue }
+            : { outcome: "reject_without_replacement", issue },
+          sourcePlacement,
+        ),
+      );
+    }
+    return void save(() =>
+      svc.catalog.reviewClaim(droneId, spec.key, claim, verdict, sourcePlacement),
+    );
+  };
   const move = () => {
     if (!attributeTarget) {
       setError("The destination changed. Choose an attribute again.");
@@ -99,7 +123,6 @@ export function ClaimReviewPanel({
     }
     apply(null);
   };
-  const fix = claim.autoCorrection;
   // A filed copy is the destination side of a move, not an independent verdict: undoing it here
   // would clear its review while leaving the original claim rejected.
   const filedCopy = Boolean(claim.movedFrom);
@@ -145,29 +168,15 @@ export function ClaimReviewPanel({
             <span className="font-mono text-primary">{correctionMark(fix)}</span> —{" "}
             {describeCorrection(fix)}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <Btn
-              size="sm"
-              onClick={() =>
-                void save(() =>
-                  svc.catalog.reviewCorrection(droneId, spec.key, claim, true, sourcePlacement),
-                )
-              }
-            >
-              {fix.kind === "unit" ? "Accept correction" : "Reject figure"}
-            </Btn>
-            <Btn
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                void save(() =>
-                  svc.catalog.reviewCorrection(droneId, spec.key, claim, false, sourcePlacement),
-                )
-              }
-            >
-              Figure is right
-            </Btn>
-          </div>
+          <CorrectionActions
+            droneId={droneId}
+            placement={sourcePlacement}
+            claim={claim}
+            disabled={saving}
+            onDecide={(response) =>
+              svc.catalog.reviewCorrection(droneId, spec.key, claim, response, sourcePlacement)
+            }
+          />
         </div>
       )}
       {review ? (
@@ -333,9 +342,11 @@ export function ClaimReviewPanel({
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Btn variant="ghost" size="sm" onClick={() => apply({ verdict: "confirmed" })}>
-            ✓ Correct
-          </Btn>
+          {!fix && (
+            <Btn variant="ghost" size="sm" onClick={() => apply({ verdict: "confirmed" })}>
+              ✓ Correct
+            </Btn>
+          )}
           {(Object.keys(ISSUE_BUTTON) as ClaimIssue[]).map((k) => (
             <Btn
               key={k}

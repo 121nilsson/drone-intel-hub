@@ -12,9 +12,9 @@ export { markDistinct, setFlightProfile, setSystemClass } from "./catalog/classi
 export {
   moveSpecClaim,
   moveSpecClaimToSystem,
+  reviewCorrection,
   reviewSpecClaim,
   undoSpecClaimToSystem,
-  verdictForCorrection,
 } from "./catalog/claims";
 export {
   addAnalystAlias,

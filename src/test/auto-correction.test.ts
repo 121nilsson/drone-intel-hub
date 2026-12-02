@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectCorrection } from "@/entities/drone/auto-correction";
+import { specIdentity } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
 import { autoCorrect, correctionTrust } from "@/shared/infra/ingest/auto-correct";
 import { needsCheck } from "@/shared/infra/ingest/contradictions";
@@ -246,7 +247,7 @@ describe("reviewCorrection", () => {
   const setup = () => {
     const s = slipped();
     const fix: AutoCorrection = detectCorrection(s, 2, AT)!;
-    s.claims[2] = { ...s.claims[2]!, autoCorrection: fix };
+    s.claims[2] = { ...s.claims[2]!, id: "original", autoCorrection: fix };
     const { drones, all } = repo([drone("lancet-3", [s])]);
     drones.confirmed = {
       read: async (id) => {
@@ -262,12 +263,23 @@ describe("reviewCorrection", () => {
       create: async (doc) => doc,
     };
     const candidates = { list: () => [] as Candidate[] } as unknown as CandidateRepository;
-    return { catalog: createCatalogMutations({ drones, candidates }), all, claim: s.claims[2]! };
+    return {
+      catalog: createCatalogMutations({ drones, candidates }),
+      all,
+      claim: s.claims[2]!,
+      placement: specIdentity(s),
+    };
   };
 
   it("accepting a unit correction rejects the misread figure and adds the corrected one", async () => {
-    const { catalog, all, claim } = setup();
-    await catalog.reviewCorrection("lancet-3", "range_max", claim, true);
+    const { catalog, all, claim, placement } = setup();
+    await catalog.reviewCorrection(
+      "lancet-3",
+      "range_max",
+      claim,
+      { outcome: "accept_proposal" },
+      placement,
+    );
     const claims = all()[0]!.specs[0]!.claims;
     expect(claims[2]!.review).toMatchObject({ verdict: "rejected", issue: "unit" });
     // The finding stays: it is what the corrector's trust is measured on.
@@ -277,8 +289,14 @@ describe("reviewCorrection", () => {
   });
 
   it("keeping the figure confirms it and counts against the corrector", async () => {
-    const { catalog, all, claim } = setup();
-    await catalog.reviewCorrection("lancet-3", "range_max", claim, false);
+    const { catalog, all, claim, placement } = setup();
+    await catalog.reviewCorrection(
+      "lancet-3",
+      "range_max",
+      claim,
+      { outcome: "confirm_original" },
+      placement,
+    );
     expect(all()[0]!.specs[0]!.claims[2]!.review?.verdict).toBe("confirmed");
     expect(correctionTrust(all()).get("unit:consensus")).toMatchObject({ agreed: 0, disagreed: 1 });
   });

@@ -63,18 +63,15 @@ export interface CatalogMutations {
     sourcePlacement?: string,
   ): Promise<Drone>;
   /**
-   * The analyst's answer to the corrector's finding on a claim. Accepting a unit correction rejects
-   * the figure as misread and adds the corrected value as the analyst's; accepting an implausible
-   * finding rejects the figure; keeping confirms the figure as written. Either way the finding
-   * stays on the claim, since it is what the corrector's trust is measured on.
+   * Record an explicit answer to the finding displayed on the selected claim.
    */
   reviewCorrection(
     droneId: string,
     specKey: string,
     claim: SpecClaim,
-    accept: boolean,
-    sourcePlacement?: string,
-  ): Promise<Drone | undefined>;
+    response: CorrectionResponse,
+    sourcePlacement: string,
+  ): Promise<Drone>;
   /**
    * Move a claim to another attribute of the same system: the claim stays on the record where
    * the post put it but stops counting there, and the figure is filed under the attribute the
@@ -188,3 +185,14 @@ export interface CatalogMutations {
 
 export type ClaimVerdict =
   { verdict: "confirmed" } | { verdict: "rejected"; issue: ClaimIssue; correctValue?: string };
+
+export type CorrectionResponse =
+  | { outcome: "confirm_original" }
+  | { outcome: "reject_without_replacement"; issue?: "value" | "unit" }
+  | { outcome: "accept_proposal"; sourceChecked?: boolean }
+  | {
+      outcome: "enter_replacement";
+      value: string;
+      issue?: "value" | "unit";
+      sourceChecked?: boolean;
+    };

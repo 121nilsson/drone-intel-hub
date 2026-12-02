@@ -161,6 +161,7 @@ export function reviewClaim(
     if (c !== current) return c;
     const next = { ...c };
     delete next.review;
+    if (review?.correctionDecision) next.correctionRevision = (c.correctionRevision ?? 0) + 1;
     return review ? { ...next, review } : next;
   });
   return {
@@ -188,6 +189,15 @@ export function addAnalystClaim(
   input: string,
   at: string,
 ): Drone | undefined {
+  return addAnalystClaimWithIdentity(drone, selection, input, at)?.drone;
+}
+
+export function addAnalystClaimWithIdentity(
+  drone: Drone,
+  selection: string | SpecAttribute,
+  input: string,
+  at: string,
+): { drone: Drone; claim: SpecClaim } | undefined {
   const raw = input.trim();
   const rows =
     typeof selection === "string"
@@ -216,9 +226,12 @@ export function addAnalystClaim(
     review: { verdict: "confirmed", at, by: "analyst" },
   };
   return {
-    ...drone,
-    specs: drone.specs.map((s) => (s === spec ? { ...s, claims: [...s.claims, claim] } : s)),
-    updatedAt: at,
+    drone: {
+      ...drone,
+      specs: drone.specs.map((s) => (s === spec ? { ...s, claims: [...s.claims, claim] } : s)),
+      updatedAt: at,
+    },
+    claim,
   };
 }
 
@@ -567,7 +580,9 @@ export function restoreReviews(
         );
       if (!h) return c;
       changed = true;
-      return { ...c, review: h.review };
+      // Re-extraction transfers the verdict by content, not the decision about an exact proposal.
+      const { correctionDecision, ...verdict } = h.review;
+      return { ...c, review: correctionDecision ? verdict : h.review };
     });
     return { ...s, claims };
   });
