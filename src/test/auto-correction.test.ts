@@ -248,13 +248,27 @@ describe("reviewCorrection", () => {
     const fix: AutoCorrection = detectCorrection(s, 2, AT)!;
     s.claims[2] = { ...s.claims[2]!, autoCorrection: fix };
     const { drones, all } = repo([drone("lancet-3", [s])]);
+    drones.confirmed = {
+      read: async (id) => {
+        const doc = drones.get(id);
+        return doc && { doc, rev: 0 };
+      },
+      edit: async (id, apply) => {
+        const fresh = drones.get(id)!;
+        const next = apply(fresh);
+        if (next !== fresh) drones.upsert(next);
+        return next;
+      },
+      create: async (doc) => doc,
+      remove: async () => {},
+    };
     const candidates = { list: () => [] as Candidate[] } as unknown as CandidateRepository;
     return { catalog: createCatalogMutations({ drones, candidates }), all, claim: s.claims[2]! };
   };
 
-  it("accepting a unit correction rejects the misread figure and adds the corrected one", () => {
+  it("accepting a unit correction rejects the misread figure and adds the corrected one", async () => {
     const { catalog, all, claim } = setup();
-    catalog.reviewCorrection("lancet-3", "range_max", claim, true);
+    await catalog.reviewCorrection("lancet-3", "range_max", claim, true);
     const claims = all()[0]!.specs[0]!.claims;
     expect(claims[2]!.review).toMatchObject({ verdict: "rejected", issue: "unit" });
     // The finding stays: it is what the corrector's trust is measured on.
@@ -263,17 +277,17 @@ describe("reviewCorrection", () => {
     expect(correctionTrust(all()).get("unit:consensus")).toMatchObject({ agreed: 1, disagreed: 0 });
   });
 
-  it("keeping the figure confirms it and counts against the corrector", () => {
+  it("keeping the figure confirms it and counts against the corrector", async () => {
     const { catalog, all, claim } = setup();
-    catalog.reviewCorrection("lancet-3", "range_max", claim, false);
+    await catalog.reviewCorrection("lancet-3", "range_max", claim, false);
     expect(all()[0]!.specs[0]!.claims[2]!.review?.verdict).toBe("confirmed");
     expect(correctionTrust(all()).get("unit:consensus")).toMatchObject({ agreed: 0, disagreed: 1 });
   });
 
-  it("a figure the analyst says belongs to another attribute is not agreement with a unit fix", () => {
+  it("a figure the analyst says belongs to another attribute is not agreement with a unit fix", async () => {
     const { catalog, all, claim } = setup();
     // A unit fix would have applied a value to a figure that is not this attribute's at all.
-    catalog.reviewClaim("lancet-3", "range_max", claim, {
+    await catalog.reviewClaim("lancet-3", "range_max", claim, {
       verdict: "rejected",
       issue: "attribute",
     });

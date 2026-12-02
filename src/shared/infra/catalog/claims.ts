@@ -1,28 +1,62 @@
-import type { Drone, SpecClaim } from "@/entities/drone/types";
+import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import {
   addAnalystClaim,
   claimKey,
   fileMovedClaim,
+  locateClaim,
   markClaimMovedToSystem,
   moveClaim,
+  movedCopy,
+  originalMoveReview,
   removeMovedClaim,
   reviewClaim,
+  specIdentity,
+  systemMoveId,
+  uniqueSpec,
 } from "@/entities/drone/claim-review";
 import type { ClaimVerdict } from "@/shared/contracts/catalog";
-import type { CatalogDeps } from "./shared";
+import { confirmedDrones, type CatalogDeps } from "./shared";
 
-/** See CatalogMutations.reviewClaim. */
-export function reviewSpecClaim(
+type MovePlacement = { source: string; target: string };
+
+const conflict = () =>
+  new Error(
+    "The claim or attribute changed, or matches more than one row. Refresh and check the selection.",
+  );
+const same = (a: unknown, b: unknown) => canonicalJsonStringify(a) === canonicalJsonStringify(b);
+
+function selectedClaim(base: Drone | undefined, specKey: string, claim: SpecClaim) {
+  const found = base && locateClaim(base, specKey, claim);
+  if (!found || !same(found.claim, claim)) throw conflict();
+  return found.spec;
+}
+
+function requireSpec(base: Drone | undefined, key: string, expected?: SpecAttribute) {
+  const spec = base && uniqueSpec(base, key);
+  if (!spec || (expected && specIdentity(spec) !== specIdentity(expected))) throw conflict();
+  return spec;
+}
+
+function checkPlacement(spec: SpecAttribute, expected?: string) {
+  if (expected !== undefined && specIdentity(spec) !== expected) throw conflict();
+}
+
+export async function reviewSpecClaim(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
   verdict: ClaimVerdict | null,
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
-): Drone | undefined {
-  const drone = d.drones.get(droneId);
-  if (!drone) return undefined;
-  const apply = (base: Drone): Drone | undefined => {
+  placement?: string,
+): Promise<Drone> {
+  const original = selectedClaim(d.drones.get(droneId), specKey, claim);
+  checkPlacement(original, placement);
+  return confirmedDrones(d.drones).edit(droneId, (base) => {
+    const spec = selectedClaim(base, specKey, claim);
+    if (specIdentity(spec) !== specIdentity(original)) throw conflict();
+    if (claim.review?.movedToDroneId || (claim.review?.movedTo && verdict)) throw conflict();
     let next = reviewClaim(
       base,
       specKey,
@@ -35,18 +69,51 @@ export function reviewSpecClaim(
             by: "analyst",
           }
         : null,
+      at,
     );
     if (next && verdict?.verdict === "rejected" && verdict.correctValue?.trim()) {
-      next = addAnalystClaim(next, specKey, verdict.correctValue, at) ?? next;
+      next = addAnalystClaim(next, spec, verdict.correctValue, at);
     }
+    if (!next) throw conflict();
     return next;
-  };
-  const next = apply(drone);
-  if (next) d.drones.upsert(next, (fresh) => apply(fresh) ?? fresh);
-  return next;
+  });
 }
 
-/** See CatalogMutations.reviewCorrection. */
+export async function addManualSpecClaim(
+  droneId: string,
+  spec: SpecAttribute,
+  existing: boolean,
+  d: Pick<CatalogDeps, "drones">,
+): Promise<Drone> {
+  const claim = spec.claims[0];
+  if (!claim?.id || spec.claims.length !== 1) throw conflict();
+  return confirmedDrones(d.drones).edit(droneId, (base) => {
+    const known = base.specs.flatMap((s) => s.claims.filter((c) => c.id === claim.id));
+    const rows = base.specs.filter((s) => specIdentity(s) === specIdentity(spec));
+    if (
+      known.length === 1 &&
+      rows.length === 1 &&
+      rows[0]!.claims.includes(known[0]!) &&
+      same(known[0], claim)
+    )
+      return base;
+    if (
+      known.length ||
+      (existing ? rows.length !== 1 : base.specs.some((s) => s.key === spec.key))
+    ) {
+      throw conflict();
+    }
+    return {
+      ...base,
+      specs: existing
+        ? base.specs.map((s) => (s === rows[0] ? { ...s, claims: [...s.claims, claim] } : s))
+        : [...base.specs, spec],
+      updatedAt: claim.date,
+    };
+  });
+}
+
+/** Map the analyst's decision about a correction onto the ordinary claim review. */
 export function verdictForCorrection(claim: SpecClaim, accept: boolean): ClaimVerdict | null {
   const fix = claim.autoCorrection;
   if (!fix) return null;
@@ -56,12 +123,11 @@ export function verdictForCorrection(claim: SpecClaim, accept: boolean): ClaimVe
   return {
     verdict: "rejected",
     issue: "unit",
-    correctValue: fix.unit ? `${fix.value} ${fix.unit}` : String(fix.value),
+    correctValue: fix.unit ? String(fix.value) + " " + fix.unit : String(fix.value),
   };
 }
 
-/** See CatalogMutations.moveClaim. */
-export function moveSpecClaim(
+export async function moveSpecClaim(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
@@ -69,24 +135,30 @@ export function moveSpecClaim(
   figure: string,
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
-): Drone | undefined {
-  const drone = d.drones.get(droneId);
-  if (!drone) return undefined;
-  const key = claimKey(claim);
-  // A retry must not file the same moved claim twice if the target already received it.
-  const hasCopy = (base: Drone) =>
-    base.specs.find((s) => s.key === targetSpecKey)?.claims.some((c) => c.movedFrom === key) ??
-    false;
-  if (hasCopy(drone)) return drone;
-  const apply = (base: Drone) =>
-    hasCopy(base) ? base : (moveClaim(base, specKey, claim, targetSpecKey, figure, at) ?? base);
-  const next = moveClaim(drone, specKey, claim, targetSpecKey, figure, at);
-  if (next) d.drones.upsert(next, apply);
-  return next;
+  placement?: MovePlacement,
+): Promise<Drone> {
+  const original = d.drones.get(droneId);
+  const sourceSpec = original && locateClaim(original, specKey, claim)?.spec;
+  const targetSpec = requireSpec(original, targetSpecKey);
+  if (!sourceSpec) throw conflict();
+  checkPlacement(sourceSpec, placement?.source);
+  checkPlacement(targetSpec, placement?.target);
+  return confirmedDrones(d.drones).edit(droneId, (base) => {
+    const found = locateClaim(base, specKey, claim);
+    if (!found || specIdentity(found.spec) !== specIdentity(sourceSpec)) throw conflict();
+    requireSpec(base, targetSpecKey, targetSpec);
+    const next = moveClaim(base, specKey, claim, targetSpecKey, figure, at);
+    if (
+      !next ||
+      (!same(found.claim, claim) &&
+        (next !== base || !same({ ...found.claim, review: claim.review }, claim)))
+    )
+      throw conflict();
+    return next;
+  });
 }
 
-/** See CatalogMutations.moveClaimToSystem. */
-export function moveSpecClaimToSystem(
+export async function moveSpecClaimToSystem(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
@@ -95,71 +167,118 @@ export function moveSpecClaimToSystem(
   figure: string,
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
-): Drone | undefined {
+  placement?: MovePlacement,
+): Promise<Drone> {
   const source = d.drones.get(droneId);
   const target = d.drones.get(targetDroneId);
-  if (!source || !target || source.id === target.id) return undefined;
+  const sourceSpec = source && locateClaim(source, specKey, claim)?.spec;
+  const targetSpec = requireSpec(target, targetSpecKey);
+  if (droneId === targetDroneId || !sourceSpec) throw conflict();
+  checkPlacement(sourceSpec, placement?.source);
+  checkPlacement(targetSpec, placement?.target);
   const key = claimKey(claim);
-  const sourceNext = markClaimMovedToSystem(
-    source,
-    specKey,
-    claim,
-    targetDroneId,
-    targetSpecKey,
-    at,
-  );
-  const targetNext = fileMovedClaim(target, targetSpecKey, claim, droneId, key, figure, at);
-  if (!sourceNext || !targetNext) return undefined;
-  if (sourceNext === source && targetNext === target) return source;
-
-  // Two documents cannot be written atomically. File the target first: if the source write then
-  // fails, the figure is briefly counted twice, which a retry/undo repairs - the other order
-  // would reject the source claim and lose the figure entirely.
-  if (targetNext !== target) {
-    d.drones.upsert(targetNext, (fresh) => {
-      const filed = fileMovedClaim(fresh, targetSpecKey, claim, droneId, key, figure, at);
-      return filed ?? fresh;
-    });
-  }
-  d.drones.upsert(sourceNext, (fresh) => {
-    const moved = markClaimMovedToSystem(fresh, specKey, claim, targetDroneId, targetSpecKey, at);
-    return moved ?? fresh;
+  const edit = confirmedDrones(d.drones);
+  const prepareSource = (fresh: Drone, movedAt = at) => {
+    const next = markClaimMovedToSystem(
+      fresh,
+      specKey,
+      claim,
+      targetDroneId,
+      targetSpecKey,
+      movedAt,
+    );
+    const found = locateClaim(fresh, specKey, claim);
+    if (
+      !next ||
+      !found ||
+      specIdentity(found.spec) !== specIdentity(sourceSpec) ||
+      (!same(found.claim, claim) &&
+        (next !== fresh || !same({ ...found.claim, review: claim.review }, claim)))
+    ) {
+      throw conflict();
+    }
+    return next;
+  };
+  const currentSource = (await edit.read(droneId))?.doc;
+  if (!currentSource) throw conflict();
+  prepareSource(currentSource);
+  const destination = await edit.edit(targetDroneId, (fresh) => {
+    requireSpec(fresh, targetSpecKey, targetSpec);
+    const filed = fileMovedClaim(fresh, targetSpecKey, claim, droneId, key, figure, at);
+    if (!filed) throw conflict();
+    return filed;
   });
-  return sourceNext;
+  try {
+    const copy = movedCopy(
+      destination,
+      targetSpecKey,
+      key,
+      systemMoveId(key, targetDroneId, targetSpecKey),
+      droneId,
+    );
+    if (
+      copy.state !== "found" ||
+      !copy.claim.review ||
+      !originalMoveReview(copy.claim, copy.claim.review.at)
+    )
+      throw conflict();
+    return await edit.edit(droneId, (fresh) => prepareSource(fresh, copy.claim.review!.at));
+  } catch (error) {
+    throw new Error(
+      "The destination copy was saved. The source verdict could not be confirmed. Retry with the same selection.",
+      { cause: error },
+    );
+  }
 }
 
-/** See CatalogMutations.undoMoveClaimToSystem. */
-export function undoSpecClaimToSystem(
+export async function undoSpecClaimToSystem(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
-): Drone | undefined {
+  placement?: string,
+): Promise<Drone> {
   const source = d.drones.get(droneId);
-  if (!source) return undefined;
-  const spec = source.specs.find((s) => s.key === specKey);
+  const sourceSpec = source && locateClaim(source, specKey, claim)?.spec;
   const key = claimKey(claim);
-  const current = spec?.claims.find((c) => claimKey(c) === key);
-  const review = current?.review;
-  if (!spec || !current || !review?.movedToDroneId) return undefined;
-
+  const review = claim.review;
+  if (!sourceSpec || !review?.movedToDroneId || !review.movedTo) throw conflict();
+  checkPlacement(sourceSpec, placement);
   const targetDroneId = review.movedToDroneId;
   const targetSpecKey = review.movedTo;
   const moveId = review.moveId;
-  const next = reviewClaim(source, specKey, claim, null, at);
-  if (!next) return undefined;
-  // Clear the source verdict first: a failed target write leaves a visible duplicate, never a
-  // silently discarded figure.
-  d.drones.upsert(next, (fresh) => reviewClaim(fresh, specKey, claim, null, at) ?? fresh);
-  const target = d.drones.get(targetDroneId);
-  if (target) {
-    const removed = removeMovedClaim(target, droneId, key, targetSpecKey, at, moveId);
-    if (removed !== target) {
-      d.drones.upsert(removed, (fresh) =>
-        removeMovedClaim(fresh, droneId, key, targetSpecKey, at, moveId),
-      );
-    }
+  const edit = confirmedDrones(d.drones);
+  const target = (await edit.read(targetDroneId))?.doc;
+  const copy = target && movedCopy(target, targetSpecKey, key, moveId, droneId);
+  if (!copy || copy.state === "ambiguous") throw conflict();
+  if (copy.state === "absent" && !moveId) throw conflict();
+  if (copy.state === "found" && !originalMoveReview(copy.claim, review.at)) throw conflict();
+  const sourceRestored = await edit.edit(droneId, (fresh) => {
+    const found = locateClaim(fresh, specKey, claim);
+    if (!found || specIdentity(found.spec) !== specIdentity(sourceSpec)) throw conflict();
+    if (!found.claim.review && same(found.claim, { ...claim, review: undefined })) return fresh;
+    if (!same(found.claim, claim)) throw conflict();
+    const next = reviewClaim(fresh, specKey, claim, null, at);
+    if (!next) throw conflict();
+    return next;
+  });
+  if (copy.state === "absent") return sourceRestored;
+  try {
+    await edit.edit(targetDroneId, (fresh) => {
+      requireSpec(fresh, targetSpecKey, copy.spec);
+      const current = movedCopy(fresh, targetSpecKey, key, moveId, droneId);
+      if (current.state === "absent") return fresh;
+      if (current.state !== "found" || !same(current.claim, copy.claim)) throw conflict();
+      const next = removeMovedClaim(fresh, droneId, key, targetSpecKey, at, moveId);
+      if (!next) throw conflict();
+      return next;
+    });
+  } catch (error) {
+    throw new Error(
+      "The source verdict was cleared. Removal of the filed copy could not be confirmed. Retry undo.",
+      { cause: error },
+    );
   }
-  return next;
+  return sourceRestored;
 }

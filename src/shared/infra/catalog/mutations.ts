@@ -7,6 +7,7 @@ import { setOrigin } from "./origin";
 import { splitVariant } from "./split";
 import { markDistinct, setFlightProfile, setSystemClass } from "./classification";
 import {
+  addManualSpecClaim,
   moveSpecClaim,
   moveSpecClaimToSystem,
   reviewSpecClaim,
@@ -29,18 +30,31 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     merge: (keepId, mergeId, reason) => mergeDrones(keepId, mergeId, d, reason),
     removalImpact: (id) => removalImpact(id, d),
     remove: (id) => removeDrone(id, d),
-    reviewClaim: (droneId, specKey, claim, verdict) =>
-      reviewSpecClaim(droneId, specKey, claim, verdict, d),
-    reviewCorrection: (droneId, specKey, claim, accept) => {
+    addSpecClaim: (droneId, spec, existing) => addManualSpecClaim(droneId, spec, existing, d),
+    reviewClaim: (droneId, specKey, claim, verdict, placement) =>
+      reviewSpecClaim(droneId, specKey, claim, verdict, d, undefined, placement),
+    reviewCorrection: async (droneId, specKey, claim, accept, placement) => {
       const verdict = verdictForCorrection(claim, accept);
-      return verdict ? reviewSpecClaim(droneId, specKey, claim, verdict, d) : undefined;
+      return verdict
+        ? reviewSpecClaim(droneId, specKey, claim, verdict, d, undefined, placement)
+        : undefined;
     },
-    moveClaim: (droneId, specKey, claim, targetSpecKey, figure) =>
-      moveSpecClaim(droneId, specKey, claim, targetSpecKey, figure ?? "", d),
-    moveClaimToSystem: (droneId, specKey, claim, targetDroneId, targetSpecKey, figure) =>
-      moveSpecClaimToSystem(droneId, specKey, claim, targetDroneId, targetSpecKey, figure ?? "", d),
-    undoMoveClaimToSystem: (droneId, specKey, claim) =>
-      undoSpecClaimToSystem(droneId, specKey, claim, d),
+    moveClaim: (droneId, specKey, claim, targetSpecKey, figure, placement) =>
+      moveSpecClaim(droneId, specKey, claim, targetSpecKey, figure ?? "", d, undefined, placement),
+    moveClaimToSystem: (droneId, specKey, claim, targetDroneId, targetSpecKey, figure, placement) =>
+      moveSpecClaimToSystem(
+        droneId,
+        specKey,
+        claim,
+        targetDroneId,
+        targetSpecKey,
+        figure ?? "",
+        d,
+        undefined,
+        placement,
+      ),
+    undoMoveClaimToSystem: (droneId, specKey, claim, placement) =>
+      undoSpecClaimToSystem(droneId, specKey, claim, d, undefined, placement),
     reviewAlias: (droneId, claimId, verdict) => reviewAliasClaim(droneId, claimId, verdict, d),
     addAlias: (droneId, alias) => addAnalystAlias(droneId, alias, d),
     moveAlias: (sourceDroneId, claimId, targetDroneId) =>

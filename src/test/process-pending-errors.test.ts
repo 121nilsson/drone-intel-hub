@@ -5,7 +5,9 @@ import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { ProviderOutageError, type IntelExtractor } from "@/shared/contracts/ai";
 import { PROVIDER_OUTAGE_KINDS, providerErrorKind } from "@/shared/infra/ingest/auto-ingest";
-import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
+import type { Candidate, Drone, Extraction, SpecClaim } from "@/entities/drone/types";
+import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 
 const row = (id: string, text: string): RawDispatch => ({
   id,
@@ -73,6 +75,98 @@ const deps = (tier1: IntelExtractor): PipelineDeps =>
   }) as PipelineDeps;
 
 describe("processPending error handling", () => {
+  it("keeps the original placements and concurrent reviews stored through a failed reanalysis and retry", async () => {
+    localStorage.clear();
+    const dispatch = { ...row("rerun", "A drone report about fixture system"), reanalyze: true };
+    const verdict = { verdict: "confirmed", by: "analyst", at: "2026-10-01" } as const;
+    const original: SpecClaim = {
+      id: "original",
+      value: 30,
+      source: "Fixture",
+      sourceId: dispatch.id,
+      date: "2026-10-01",
+      evidence: "First passage",
+      sourceUnit: "km/h",
+      review: verdict,
+      lineage: { promptVersion: "fixture" },
+    };
+    const another: SpecClaim = {
+      id: "independent",
+      value: original.value,
+      source: original.source,
+      sourceId: "another",
+      date: original.date,
+      evidence: "Second passage",
+    };
+    const system: Drone = {
+      id: "fixture",
+      name: "Fixture",
+      aliases: [],
+      domain: "Air",
+      origin: "SE",
+      operators: [],
+      propulsion: "Unknown",
+      summary: "",
+      rf: [],
+      components: [],
+      evolution: [],
+      counterpartIds: [],
+      createdAt: dispatch.createdAt,
+      updatedAt: dispatch.createdAt,
+      specs: [
+        {
+          key: "speed",
+          label: "Maximum speed",
+          semantic: "speed.max",
+          claims: [original],
+          discoveredBy: "ai",
+        },
+        {
+          key: "speed",
+          label: "Cruise speed",
+          semantic: "speed.cruise",
+          claims: [another],
+          discoveredBy: "ai",
+        },
+      ],
+    };
+    const store = new LocalStorageStore();
+    await store.seed("drones", [system]);
+    const drones = new LocalDroneRepository();
+    const analyst = new LocalDroneRepository();
+    await drones.attach(store);
+    await analyst.attach(store);
+    const tier1: IntelExtractor = {
+      tier: 1,
+      label: "failure fixture",
+      extract: async (_text, catalog) => {
+        expect(catalog[0]?.specs.map((s) => s.claims)).toEqual([
+          [expect.objectContaining({ id: "independent" })],
+        ]);
+        expect((await store.load("drones"))?.[0]?.doc.specs[0]?.claims).toEqual([original]);
+        await analyst.confirmed.edit(system.id, (fresh) => ({
+          ...fresh,
+          specs: [
+            fresh.specs[0]!,
+            { ...fresh.specs[1]!, claims: [{ ...another, review: verdict }] },
+          ],
+        }));
+        throw new Error("Injected extraction failure after the analyst edit");
+      },
+    };
+    const dispatches = makeDispatches([dispatch]);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const report = await processPending(dispatches, { ...deps(tier1), drones }, 1);
+      expect(report.failed).toBe(1);
+      expect(dispatch.error).toMatch(/Injected extraction failure/);
+      const saved = (await store.load("drones"))?.[0]?.doc;
+      expect(saved?.specs.map(({ semantic, claims }) => [semantic, claims])).toEqual([
+        ["speed.max", [original]],
+        ["speed.cruise", [{ ...another, review: verdict }]],
+      ]);
+    }
+  });
+
   it("continues the batch after a document-specific failure", async () => {
     // A parse bug or unexpected extraction shape says nothing about the next document:
     // only that post is retried, the rest of the queue is not starved.

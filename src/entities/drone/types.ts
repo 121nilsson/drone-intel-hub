@@ -395,6 +395,8 @@ export interface SensorObservation {
 
 export type EvolutionKind = "frequency" | "motor" | "payload" | "airframe" | "mention" | "other";
 export interface EvolutionEvent {
+  /** Donor of a catalog merge, used to resume reference updates after a partial save. */
+  mergedFromId?: string;
   date: string;
   kind: EvolutionKind;
   description: string;

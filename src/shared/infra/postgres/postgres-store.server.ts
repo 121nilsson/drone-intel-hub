@@ -168,7 +168,15 @@ export class PostgresStore implements DocumentStore {
     return rev;
   }
 
-  async remove(c: Collection, id: string) {
+  async remove<C extends Collection>(c: C, id: string, expected?: VersionedDoc<CollectionMap[C]>) {
+    if (expected) {
+      const deleted = await this.connection().unsafe(
+        `delete from ${c} where id = $1 and rev = $2 and data = $3::jsonb returning id`,
+        [id, expected.rev, JSON.stringify(expected.doc)],
+      );
+      if (!deleted.length) throw new DocumentConflictError(c, id);
+      return;
+    }
     await this.connection().unsafe(`delete from ${c} where id = $1`, [id]);
   }
 

@@ -114,6 +114,10 @@ export interface DocumentReader {
    * Optional: a store without it leaves the caller with the window it loaded.
    */
   loadByIds?<C extends Collection>(c: C, ids: string[]): Promise<VersionedDoc<CollectionMap[C]>[]>;
+  loadById?<C extends Collection>(
+    c: C,
+    id: string,
+  ): Promise<VersionedDoc<CollectionMap[C]> | undefined>;
 }
 
 /**
@@ -142,8 +146,14 @@ export interface DocumentWriter {
     c: C,
     doc: CollectionMap[C],
     expectedRev: number | null,
+    expectedDoc?: CollectionMap[C] | null,
   ): Promise<number>;
-  remove(c: Collection, id: string): Promise<void>;
+  /** With a snapshot, remove only the version that was copied to the retained document. */
+  remove<C extends Collection>(
+    c: C,
+    id: string,
+    expected?: VersionedDoc<CollectionMap[C]>,
+  ): Promise<void>;
 }
 
 /** Exclusive leasing of pending documents, for the work queue. */

@@ -17,6 +17,11 @@ export interface CatalogDeps {
   dispatches?: DispatchRepository;
 }
 
+export function confirmedDrones(drones: DroneRepository) {
+  if (!drones.confirmed) throw new Error("This catalog cannot confirm storage writes.");
+  return drones.confirmed;
+}
+
 /**
  * Whether another entry links to `id` through any legacy list or typed relation. Shared by the
  * merge (which re-points such links) and the removal (which drops them).

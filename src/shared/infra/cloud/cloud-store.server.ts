@@ -8,6 +8,7 @@ import type {
   VersionedDoc,
 } from "@/shared/contracts/store";
 import { storageEnv } from "@/shared/infra/config.server";
+import { DocumentConflictError } from "@/shared/contracts/store";
 
 /** True when the server has Lovable Cloud credentials. */
 export function cloudConfigured() {
@@ -214,15 +215,44 @@ export class CloudStore implements DocumentStore {
     c: C,
     doc: CollectionMap[C],
     _expectedRev: number | null,
+    expectedDoc?: CollectionMap[C] | null,
   ): Promise<number> {
     const db = await client();
+    if (expectedDoc === null) {
+      const inserted = await db.from(c).insert(row(c, doc)).select("id");
+      if (inserted.error?.code === "23505") throw new DocumentConflictError(c, doc.id);
+      check(inserted);
+      await db.from("collection_meta").upsert({ name: c }, { ignoreDuplicates: true });
+      return 0;
+    }
+    if (expectedDoc) {
+      // Cloud documents have no revision counter. Compare the stored JSON in the same request.
+      const updated = check<unknown[]>(
+        await db
+          .from(c)
+          .update(row(c, doc))
+          .eq("id", doc.id)
+          .eq("data", JSON.stringify(expectedDoc))
+          .select("id"),
+      );
+      if (!updated.length) throw new DocumentConflictError(c, doc.id);
+      return 0;
+    }
     check(await db.from(c).upsert(row(c, doc)));
     await db.from("collection_meta").upsert({ name: c }, { ignoreDuplicates: true });
     return 0;
   }
 
-  async remove(c: Collection, id: string) {
-    check(await (await client()).from(c).delete().eq("id", id));
+  async remove<C extends Collection>(c: C, id: string, expected?: VersionedDoc<CollectionMap[C]>) {
+    const query = (await client()).from(c).delete().eq("id", id);
+    if (expected) {
+      const deleted = check<unknown[]>(
+        await query.eq("data", JSON.stringify(expected.doc)).select("id"),
+      );
+      if (!deleted.length) throw new DocumentConflictError(c, id);
+      return;
+    }
+    check(await query);
   }
 
   /** A service-role head count on the mirrored status column: the count rides on the response. */

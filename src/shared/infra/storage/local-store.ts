@@ -6,6 +6,7 @@ import {
   type DocumentStore,
   type VersionedDoc,
 } from "@/shared/contracts/store";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 
 const KEYS: Record<Collection, string> = {
   drones: "dti.drones.v1",
@@ -156,12 +157,22 @@ export class LocalStorageStore implements DocumentStore {
     return expectedRev + 1;
   }
 
-  async remove(c: Collection, id: string) {
+  async remove<C extends Collection>(c: C, id: string, expected?: VersionedDoc<CollectionMap[C]>) {
+    const items = (this.read(c) ?? []) as { id: string }[];
+    const revs = this.readRevs(c);
+    if (expected) {
+      const target = items.find((doc) => doc.id === id);
+      if (
+        !target ||
+        (revs[id] ?? 0) !== expected.rev ||
+        canonicalJsonStringify(target) !== canonicalJsonStringify(expected.doc)
+      )
+        throw new DocumentConflictError(c, id);
+    }
     this.write(
       c,
-      ((this.read(c) ?? []) as { id: string }[]).filter((x) => x.id !== id),
+      items.filter((x) => x.id !== id),
     );
-    const revs = this.readRevs(c);
     if (id in revs) {
       delete revs[id];
       this.writeRevs(c, revs);

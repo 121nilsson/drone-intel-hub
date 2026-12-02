@@ -1,6 +1,7 @@
 import { pct } from "@/shared/ui/format";
 import { useMemo } from "react";
-import { claimKey } from "@/entities/drone/claim-review";
+import { toast } from "sonner";
+import { claimKey, specIdentity } from "@/entities/drone/claim-review";
 import type { Drone } from "@/entities/drone/types";
 import { correctionTrust } from "@/shared/infra/ingest/auto-correct";
 import { TRUST_AGREEMENT, TRUST_MIN_REVIEWS } from "@/shared/infra/ingest/earned-trust";
@@ -115,14 +116,34 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
                 <div className="flex flex-wrap gap-2">
                   <Btn
                     className="px-2 py-1 text-xs"
-                    onClick={() => svc.catalog.reviewCorrection(drone.id, spec.key, claim, true)}
+                    onClick={() =>
+                      void svc.catalog
+                        .reviewCorrection(drone.id, spec.key, claim, true, specIdentity(spec))
+                        .catch((error: unknown) =>
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : "The correction could not be saved.",
+                          ),
+                        )
+                    }
                   >
                     {fix.kind === "unit" ? "Accept correction" : "Reject figure"}
                   </Btn>
                   <Btn
                     variant="ghost"
                     className="px-2 py-1 text-xs"
-                    onClick={() => svc.catalog.reviewCorrection(drone.id, spec.key, claim, false)}
+                    onClick={() =>
+                      void svc.catalog
+                        .reviewCorrection(drone.id, spec.key, claim, false, specIdentity(spec))
+                        .catch((error: unknown) =>
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : "The correction could not be saved.",
+                          ),
+                        )
+                    }
                   >
                     Figure is right
                   </Btn>

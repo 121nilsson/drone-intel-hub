@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import {
   Sheet,
   SheetContent,
@@ -12,8 +12,8 @@ import {
 import { Field, Input, Select, Textarea } from "@/shared/ui/fields";
 import { Btn, Segmented } from "@/shared/ui/primitives";
 import { useServices } from "@/shared/infra/use-services";
-import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
-import { ANALYST_SOURCE } from "@/entities/drone/claim-review";
+import type { SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { ANALYST_SOURCE, specIdentity } from "@/entities/drone/claim-review";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
 import { normalizeQuantity } from "@/entities/normalization/units";
@@ -44,10 +44,11 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
   const [source, setSource] = useState(ANALYST_SOURCE);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  // Until the analyst picks, the select shows (and the form uses) the first attribute.
-  const activeKey = specs.some((s) => s.key === selectedKey) ? selectedKey : (specs[0]?.key ?? "");
+  const pendingClaim = useRef<{ input: string; claim: SpecClaim } | null>(null);
+  const activeKey = selectedKey || (specs[0] ? specIdentity(specs[0]) : "");
 
   const resetForm = useCallback(() => {
+    pendingClaim.current = null;
     setMode("existing");
     setSelectedKey("");
     setNewKey("");
@@ -66,8 +67,11 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
       setSubmitting(true);
       try {
         const at = new Date().toISOString();
-        const key = mode === "new" ? newKey.trim() : activeKey;
-        const existing = specs.find((s) => s.key === key);
+        const selected = specs.filter((s) => specIdentity(s) === activeKey);
+        if (mode === "existing" && selected.length !== 1)
+          throw new Error("The selected attribute changed or is ambiguous. Choose it again.");
+        const existing = mode === "existing" ? selected[0] : undefined;
+        const key = existing?.key ?? newKey.trim();
         const label = mode === "new" ? newLabel.trim() : existing?.label || key;
 
         if (!key || !label) throw new Error("Key and label are required");
@@ -89,67 +93,47 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
         const claimValue =
           normalized?.canonicalValue ?? (Number.isFinite(numeric) ? numeric : typed);
 
-        const claim: SpecClaim = {
-          id: crypto.randomUUID(),
-          value: claimValue,
-          ...(normalized
-            ? {
-                raw: text,
-                normalized,
-                normalizationConfidence: normalized.confidence,
-              }
-            : Number.isFinite(numeric)
-              ? {}
-              : { raw: typed }),
-          ...(evidence.trim() ? { evidence: evidence.trim() } : {}),
-          source: source.trim() || ANALYST_SOURCE,
-          date: at,
-          extractionEngine: "analyst",
-          review: { verdict: "confirmed", at, by: "analyst" },
-        };
+        const input = JSON.stringify([mode, key, label, activeKey, text, evidence, source]);
+        const claim: SpecClaim =
+          pendingClaim.current?.input === input
+            ? pendingClaim.current.claim
+            : {
+                id: crypto.randomUUID(),
+                value: claimValue,
+                ...(normalized
+                  ? {
+                      raw: text,
+                      normalized,
+                      normalizationConfidence: normalized.confidence,
+                    }
+                  : Number.isFinite(numeric)
+                    ? {}
+                    : { raw: typed }),
+                ...(evidence.trim() ? { evidence: evidence.trim() } : {}),
+                source: source.trim() || ANALYST_SOURCE,
+                date: at,
+                extractionEngine: "analyst",
+                review: { verdict: "confirmed", at, by: "analyst" },
+              };
+        pendingClaim.current = { input, claim };
 
         // The semantic above is the one normalisation used; a new attribute keeps the derived one
         // and a known one keeps its stored unit, so the claim and the spec never disagree.
         const canonicalUnit = existing?.canonicalUnit ?? canonicalUnitForSemantic(semantic);
 
-        const spec: SpecAttribute = {
-          key,
-          label,
-          ...(unit.trim() ? { unit: unit.trim() } : {}),
-          ...(semantic ? { semantic } : {}),
-          ...(canonicalUnit ? { canonicalUnit } : {}),
-          claims: [claim],
-          discoveredBy: "analyst",
-        };
-
-        const drone = svc.drones.get(droneId);
-        if (!drone) throw new Error("Drone not found");
-
-        const existingIdx = drone.specs.findIndex((s) => s.key === key);
-        const next: Drone = {
-          ...drone,
-          specs:
-            existingIdx >= 0
-              ? drone.specs.map((s, i) =>
-                  i === existingIdx ? { ...s, claims: [...s.claims, claim] } : s,
-                )
-              : [...drone.specs, spec],
-          updatedAt: at,
-        };
-
-        svc.drones.upsert(next, (fresh) => {
-          // Re-apply against the freshest stored copy on conflict.
-          const freshIdx = fresh.specs.findIndex((s) => s.key === key);
-          if (freshIdx >= 0) {
-            return {
-              ...fresh,
-              specs: fresh.specs.map((s, i) =>
-                i === freshIdx ? { ...s, claims: [...s.claims, claim] } : s,
-              ),
+        const spec: SpecAttribute = existing
+          ? { ...existing, claims: [claim] }
+          : {
+              key,
+              label,
+              ...(unit.trim() ? { unit: unit.trim() } : {}),
+              ...(semantic ? { semantic } : {}),
+              ...(canonicalUnit ? { canonicalUnit } : {}),
+              claims: [claim],
+              discoveredBy: "analyst",
             };
-          }
-          return { ...fresh, specs: [...fresh.specs, spec] };
-        });
+
+        await svc.catalog.addSpecClaim(droneId, spec, Boolean(existing));
 
         setOpen(false);
         resetForm();
@@ -161,7 +145,7 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
     },
     [
       droneId,
-      svc.drones,
+      svc.catalog,
       mode,
       activeKey,
       specs,
@@ -219,11 +203,15 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
                   onChange={(e) => setSelectedKey(e.target.value)}
                   className="w-full"
                 >
-                  {specs.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
+                  {[...new Set(specs.map(specIdentity))].map((identity) => {
+                    const rows = specs.filter((s) => specIdentity(s) === identity);
+                    return (
+                      <option key={identity} value={identity} disabled={rows.length !== 1}>
+                        {rows[0]!.label}
+                        {rows.length !== 1 ? " (ambiguous)" : ""}
+                      </option>
+                    );
+                  })}
                 </Select>
               )}
             </Field>

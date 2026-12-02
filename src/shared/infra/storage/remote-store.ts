@@ -7,6 +7,7 @@ import {
 } from "@/shared/contracts/store";
 import {
   storeClaim,
+  storeLoadDocument,
   storeLoadPage,
   storePut,
   storeRelease,
@@ -51,17 +52,30 @@ export class RemoteStore implements DocumentStore {
   async seed<C extends Collection>(c: C, items: CollectionMap[C][]) {
     await storeSeed({ data: { c, items } });
   }
+  async loadById<C extends Collection>(
+    c: C,
+    id: string,
+  ): Promise<VersionedDoc<CollectionMap[C]> | undefined> {
+    const row = JSON.parse(await storeLoadDocument({ data: { c, id } })) as VersionedDoc<
+      CollectionMap[C]
+    > | null;
+    return row ?? undefined;
+  }
   async put<C extends Collection>(
     c: C,
     doc: CollectionMap[C],
     expectedRev: number | null,
+    expectedDoc?: CollectionMap[C] | null,
   ): Promise<number> {
-    const result = await storePut({ data: { c, doc, expectedRev } });
+    const result = await storePut({
+      data: { c, doc, expectedRev, ...(expectedDoc !== undefined ? { expectedDoc } : {}) },
+    });
     if (!result.ok) throw new DocumentConflictError(c, doc.id);
     return result.rev;
   }
-  async remove(c: Collection, id: string) {
-    await storeRemove({ data: { c, id } });
+  async remove<C extends Collection>(c: C, id: string, expected?: VersionedDoc<CollectionMap[C]>) {
+    const result = await storeRemove({ data: { c, id, ...(expected ? { expected } : {}) } });
+    if (result?.ok === false) throw new DocumentConflictError(c, id);
   }
 
   /** null means the backing store cannot lease (no claim support), so the caller should

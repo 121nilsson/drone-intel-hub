@@ -1,6 +1,7 @@
 import { normalizeQuantity } from "@/entities/normalization/units";
 import { attributeSemantic } from "./spec-engine";
-import type { ClaimReview, Drone, SpecClaim } from "./types";
+import { canonicalJsonStringify } from "./claim-fingerprint";
+import type { ClaimReview, Drone, SpecAttribute, SpecClaim } from "./types";
 
 /**
  * Analyst verdicts on individual spec claims. A verdict never deletes or rewrites the claim -
@@ -30,6 +31,62 @@ export function claimFingerprint(c: SpecClaim): string {
 export function claimKey(c: SpecClaim): string {
   if (c.id) return c.id;
   return claimFingerprint(c);
+}
+
+export function specIdentity(spec: SpecAttribute): string {
+  return canonicalJsonStringify([
+    spec.key,
+    attributeSemantic(spec),
+    spec.label,
+    spec.unit ?? null,
+    spec.canonicalUnit ?? null,
+  ]);
+}
+
+export function uniqueSpec(drone: Drone, key: string): SpecAttribute | undefined {
+  const rows = drone.specs.filter((s) => s.key === key);
+  return rows.length === 1 ? rows[0] : undefined;
+}
+
+export function locateClaim(drone: Drone, specKey: string, selected: SpecClaim) {
+  const key = claimKey(selected);
+  const matches = drone.specs.flatMap((spec) =>
+    spec.claims.filter((claim) => claimKey(claim) === key).map((claim) => ({ spec, claim })),
+  );
+  const found = matches[0];
+  return matches.length === 1 && found?.spec.key === specKey ? found : undefined;
+}
+
+/** Match both modern move links and legacy links, but never choose between copies. */
+export function movedCopy(
+  drone: Drone,
+  targetKey: string,
+  sourceKey: string,
+  moveId?: string,
+  sourceDroneId?: string,
+) {
+  const target = uniqueSpec(drone, targetKey);
+  if (!target) return { state: "ambiguous" } as const;
+  const found = drone.specs.flatMap((spec) =>
+    spec.claims
+      .filter(
+        (claim) =>
+          (moveId !== undefined && claim.movedFromMoveId === moveId) ||
+          (claim.movedFrom === sourceKey && claim.movedFromDroneId === sourceDroneId),
+      )
+      .map((claim) => ({ spec, claim })),
+  );
+  if (!found.length) return { state: "absent", target } as const;
+  const copy = found[0]!;
+  if (
+    found.length !== 1 ||
+    copy.spec !== target ||
+    copy.claim.movedFromDroneId !== sourceDroneId ||
+    (copy.claim.movedFromMoveId && copy.claim.movedFromMoveId !== moveId)
+  ) {
+    return { state: "ambiguous" } as const;
+  }
+  return { state: "found", ...copy } as const;
 }
 
 /**
@@ -89,29 +146,31 @@ export function reviewClaim(
   review: ClaimReview | null,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  const spec = drone.specs.find((s) => s.key === specKey);
-  const key = claimKey(claim);
-  const current = spec?.claims.find((c) => claimKey(c) === key);
-  if (!spec || !current) return undefined;
+  const found = locateClaim(drone, specKey, claim);
+  if (!found) return undefined;
+  const { spec, claim: current } = found;
+  const undo =
+    !review && current.review?.issue === "attribute" && current.review.movedTo
+      ? movedCopy(drone, current.review.movedTo, claimKey(current), current.review.moveId)
+      : undefined;
+  if (undo?.state === "ambiguous") return undefined;
+  if (undo?.state === "absent" && !current.review?.moveId) return undefined;
+  if (undo?.state === "found" && !originalMoveReview(undo.claim, current.review!.at))
+    return undefined;
   const claims = spec.claims.map((c) => {
-    if (claimKey(c) !== key) return c;
+    if (c !== current) return c;
     const next = { ...c };
     delete next.review;
     return review ? { ...next, review } : next;
   });
-  const undo =
-    !review && current.review?.issue === "attribute" ? current.review.movedTo : undefined;
-  const undoMoveId = !review ? current.review?.moveId : undefined;
   return {
     ...drone,
     specs: drone.specs.map((s) => {
       if (s === spec) return { ...s, claims };
-      if (undo && s.key === undo)
+      if (undo?.state === "found" && s === undo.spec)
         return {
           ...s,
-          claims: s.claims.filter(
-            (c) => c.movedFrom !== key && (!undoMoveId || c.movedFromMoveId !== undoMoveId),
-          ),
+          claims: s.claims.filter((c) => c !== undo.claim),
         };
       return s;
     }),
@@ -125,12 +184,21 @@ export function reviewClaim(
  */
 export function addAnalystClaim(
   drone: Drone,
-  specKey: string,
+  selection: string | SpecAttribute,
   input: string,
   at: string,
 ): Drone | undefined {
   const raw = input.trim();
-  const spec = drone.specs.find((s) => s.key === specKey);
+  const rows =
+    typeof selection === "string"
+      ? []
+      : drone.specs.filter((s) => specIdentity(s) === specIdentity(selection));
+  const spec =
+    typeof selection === "string"
+      ? uniqueSpec(drone, selection)
+      : rows.length === 1
+        ? rows[0]
+        : undefined;
   if (!raw || !spec) return undefined;
   const normalized = normalizeQuantity(raw, { semantic: attributeSemantic(spec) });
   const numeric = Number(raw);
@@ -157,7 +225,7 @@ export function addAnalystClaim(
 const attributeMoveId = (sourceKey: string, targetKey: string) =>
   `attribute:${sourceKey}|${targetKey}`;
 
-const systemMoveId = (sourceKey: string, targetDroneId: string, targetSpecKey: string) =>
+export const systemMoveId = (sourceKey: string, targetDroneId: string, targetSpecKey: string) =>
   `system:${sourceKey}|${targetDroneId}|${targetSpecKey}`;
 
 function filedClaim(
@@ -189,6 +257,27 @@ function filedClaim(
   };
 }
 
+export function originalMoveReview(claim: SpecClaim, at: string): boolean {
+  return (
+    canonicalJsonStringify(claim.review) ===
+    canonicalJsonStringify({ verdict: "confirmed", by: "analyst", at })
+  );
+}
+
+function sameMovedReading(a: SpecClaim, b: SpecClaim): boolean {
+  const reading = (c: SpecClaim) =>
+    canonicalJsonStringify([
+      c.value,
+      c.raw,
+      c.normalized,
+      c.source,
+      c.sourceId,
+      c.evidence,
+      c.review?.verdict,
+    ]);
+  return reading(a) === reading(b);
+}
+
 /**
  * Move a claim to another attribute of the same system.
  *
@@ -209,16 +298,29 @@ export function moveClaim(
   figure: string,
   at: string,
 ): Drone | undefined {
-  const spec = drone.specs.find((s) => s.key === specKey);
-  const target = drone.specs.find((s) => s.key === targetKey);
-  if (!spec || !target || spec === target) return undefined;
-  const key = claimKey(claim);
-  if (!spec.claims.some((c) => claimKey(c) === key)) return undefined;
-
+  const found = locateClaim(drone, specKey, claim);
+  if (!found || found.spec.key === targetKey) return undefined;
+  const { spec, claim: current } = found;
+  const key = claimKey(current);
   const moveId = attributeMoveId(key, targetKey);
-  const moved = filedClaim(claim, key, figure, at, moveId, attributeSemantic(target));
+  const copy = movedCopy(drone, targetKey, key, moveId);
+  if (
+    copy.state === "found" &&
+    current.review?.moveId === moveId &&
+    current.review.verdict === "rejected" &&
+    originalMoveReview(copy.claim, current.review.at) &&
+    sameMovedReading(
+      copy.claim,
+      filedClaim(current, key, figure, at, moveId, attributeSemantic(copy.spec)),
+    )
+  )
+    return drone;
+  if (copy.state !== "absent") return undefined;
+  if (current.review?.movedTo) return undefined;
+  const target = copy.target;
+  const moved = filedClaim(current, key, figure, at, moveId, attributeSemantic(target));
   const claims = spec.claims.map((c) =>
-    claimKey(c) === key
+    c === current
       ? {
           ...c,
           review: {
@@ -255,18 +357,20 @@ export function markClaimMovedToSystem(
   targetSpecKey: string,
   at: string,
 ): Drone | undefined {
-  const spec = source.specs.find((s) => s.key === specKey);
-  const key = claimKey(claim);
-  const current = spec?.claims.find((c) => claimKey(c) === key);
-  if (!spec || !current || source.id === targetDroneId) return undefined;
+  const found = locateClaim(source, specKey, claim);
+  if (!found || source.id === targetDroneId) return undefined;
+  const { spec, claim: current } = found;
+  const key = claimKey(current);
   const moveId = systemMoveId(key, targetDroneId, targetSpecKey);
   if (
     current.review?.issue === "system" &&
+    current.review.verdict === "rejected" &&
     current.review.movedToDroneId === targetDroneId &&
     current.review.movedTo === targetSpecKey &&
     current.review.moveId === moveId
   )
     return source;
+  if (current.review?.movedTo) return undefined;
   return {
     ...source,
     specs: source.specs.map((s) =>
@@ -274,7 +378,7 @@ export function markClaimMovedToSystem(
         ? {
             ...s,
             claims: s.claims.map((c) =>
-              claimKey(c) === key
+              c === current
                 ? {
                     ...c,
                     review: {
@@ -309,35 +413,38 @@ export function fileMovedClaim(
   figure: string,
   at: string,
 ): Drone | undefined {
-  const spec = target.specs.find((s) => s.key === targetSpecKey);
-  if (!spec || target.id === sourceDroneId) return undefined;
+  if (target.id === sourceDroneId) return undefined;
   const moveId = systemMoveId(sourceKey, target.id, targetSpecKey);
-  const existing = spec.claims.find(
-    (c) =>
-      c.movedFromMoveId === moveId ||
-      (c.movedFrom === sourceKey && c.movedFromDroneId === sourceDroneId),
-  );
-  if (existing) {
-    if (existing.movedFromMoveId === moveId) return target;
-    // A copy filed before move ids existed, or by a retry with the same source claim, takes the
-    // move id its source review now carries so a later re-analysis cannot orphan it.
+  const copy = movedCopy(target, targetSpecKey, sourceKey, moveId, sourceDroneId);
+  if (copy.state === "ambiguous") return undefined;
+  const spec = copy.state === "found" ? copy.spec : copy.target;
+  const moved = {
+    ...filedClaim(claim, sourceKey, figure, at, moveId, attributeSemantic(spec)),
+    movedFromDroneId: sourceDroneId,
+  };
+  if (copy.state === "found") {
+    if (
+      !sameMovedReading(copy.claim, moved) ||
+      !copy.claim.review ||
+      !originalMoveReview(copy.claim, copy.claim.review.at)
+    )
+      return undefined;
+    if (copy.claim.movedFromMoveId) return target;
     return {
       ...target,
       specs: target.specs.map((s) =>
-        s === spec
+        s === copy.spec
           ? {
               ...s,
-              claims: s.claims.map((c) => (c === existing ? { ...c, movedFromMoveId: moveId } : c)),
+              claims: s.claims.map((c) =>
+                c === copy.claim ? { ...c, movedFromMoveId: moveId } : c,
+              ),
             }
           : s,
       ),
       updatedAt: at,
     };
   }
-  const moved = {
-    ...filedClaim(claim, sourceKey, figure, at, moveId, attributeSemantic(spec)),
-    movedFromDroneId: sourceDroneId,
-  };
   return {
     ...target,
     specs: target.specs.map((s) => (s === spec ? { ...s, claims: [...s.claims, moved] } : s)),
@@ -381,19 +488,18 @@ export function removeMovedClaim(
   targetSpecKey?: string,
   at = new Date().toISOString(),
   moveId?: string,
-): Drone {
-  const matches = (c: SpecClaim) =>
-    (Boolean(moveId) && c.movedFromMoveId === moveId) ||
-    (c.movedFrom === sourceKey && c.movedFromDroneId === sourceDroneId);
-  let changed = false;
-  const specs = target.specs.map((s) => {
-    if (targetSpecKey && s.key !== targetSpecKey) return s;
-    const claims = s.claims.filter((c) => !matches(c));
-    if (claims.length === s.claims.length) return s;
-    changed = true;
-    return { ...s, claims };
-  });
-  return changed ? { ...target, specs, updatedAt: at } : target;
+): Drone | undefined {
+  if (!targetSpecKey) return undefined;
+  const copy = movedCopy(target, targetSpecKey, sourceKey, moveId, sourceDroneId);
+  if (copy.state === "ambiguous") return undefined;
+  if (copy.state === "absent") return target;
+  return {
+    ...target,
+    specs: target.specs.map((s) =>
+      s === copy.spec ? { ...s, claims: s.claims.filter((c) => c !== copy.claim) } : s,
+    ),
+    updatedAt: at,
+  };
 }
 
 /** A verdict given on a post's claim, kept so a re-analysis of the post can restore it. */

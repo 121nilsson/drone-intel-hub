@@ -614,7 +614,15 @@ describe("analyst move occurrences", () => {
 
   it("rejects two filed UUIDs claiming the same source, destination and move time", async () => {
     const first = moveClaim(drone, spec.key, claim, specTwo.key, "7 m", at)!;
-    const twice = moveClaim(first, spec.key, claim, specTwo.key, "8 m", at)!;
+    const filed = first.specs[1]!.claims[0]!;
+    // Model an already-corrupted document without relying on the catalog to create it.
+    const twice = {
+      ...first,
+      specs: [
+        first.specs[0]!,
+        { ...first.specs[1]!, claims: [filed, { ...filed, id: fixtureId(710), value: 8 }] },
+      ],
+    };
     const receipts = await Promise.all(
       twice.specs[1]!.claims.map((filed) =>
         observe(

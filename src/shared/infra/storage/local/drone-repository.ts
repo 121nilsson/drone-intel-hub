@@ -8,7 +8,11 @@ import {
   effectiveNatoBands,
   linkIsFiber,
 } from "@/entities/normalization/rf";
-import type { CatalogFacets, DroneRepository } from "@/shared/contracts/repository";
+import type {
+  CatalogFacets,
+  ConfirmedDroneEdits,
+  DroneRepository,
+} from "@/shared/contracts/repository";
 import type { DocumentStore } from "@/shared/contracts/store";
 import { CachedRepository } from "./cached-repository";
 
@@ -27,6 +31,13 @@ export function droneHaystack(d: Drone) {
 }
 
 export class LocalDroneRepository extends CachedRepository<"drones"> implements DroneRepository {
+  readonly confirmed: ConfirmedDroneEdits = {
+    read: (id) => this.readConfirmed(id),
+    edit: (id, apply) => this.editConfirmed(id, apply),
+    create: (drone) => this.createConfirmed(drone),
+    remove: (snapshot) => this.removeConfirmed(snapshot),
+  };
+
   constructor() {
     super("drones", SEED_DRONES);
   }

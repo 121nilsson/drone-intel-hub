@@ -1,3 +1,5 @@
+import { LocalDroneRepository } from "@/shared/infra/storage/local/drone-repository";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 import { describe, expect, it } from "vitest";
 import { mergeDrones } from "@/shared/infra/catalog-operations";
 import type { Candidate, Drone, SpecAttribute } from "@/entities/drone/types";
@@ -21,24 +23,18 @@ const makeDrone = (id: string, over: Partial<Drone> = {}): Drone => ({
   ...over,
 });
 
-function createMockRepo(seed: Drone[]) {
-  let items = [...seed];
-  return {
-    list: () => items,
-    get: (id: string) => items.find((d) => d.id === id),
-    upsert: (d: Drone) => {
-      const i = items.findIndex((x) => x.id === d.id);
-      items = i >= 0 ? items.map((x) => (x.id === d.id ? d : x)) : [...items, d];
-    },
-    remove: (id: string) => {
-      items = items.filter((x) => x.id !== id);
-    },
-    search: () => items,
-  };
+async function storedDrones(seed: Drone[]) {
+  localStorage.clear();
+  const store = new LocalStorageStore();
+  await store.seed("drones", seed);
+  const drones = new LocalDroneRepository();
+  await drones.attach(store);
+  await drones.flush();
+  return drones;
 }
 
 describe("mergeDrones", () => {
-  it("merges two duplicate drones, preserving distinct specs, RF links, and components", () => {
+  it("merges two duplicate drones, preserving distinct specs, RF links, and components", async () => {
     const spec1: SpecAttribute = {
       key: "speed",
       label: "Speed",
@@ -91,7 +87,7 @@ describe("mergeDrones", () => {
       counterpartIds: ["geran-2-dup"],
     });
 
-    const dronesRepo = createMockRepo([droneA, droneB, thirdDrone]);
+    const dronesRepo = await storedDrones([droneA, droneB, thirdDrone]);
     const candidates: Candidate[] = [
       {
         id: "cand-1",
@@ -119,9 +115,15 @@ describe("mergeDrones", () => {
         if (item) Object.assign(item, patch);
       },
       remove: () => {},
+      editConfirmed: async (id: string, apply: (candidate: Candidate) => Candidate) => {
+        const index = candidates.findIndex((c) => c.id === id);
+        const next = apply(candidates[index]!);
+        candidates[index] = next;
+        return next;
+      },
     };
 
-    const merged = mergeDrones("geran-2", "geran-2-dup", {
+    const merged = await mergeDrones("geran-2", "geran-2-dup", {
       drones: dronesRepo,
       candidates: candidateRepo,
     });
@@ -160,16 +162,16 @@ describe("mergeDrones", () => {
     expect(dronesRepo.list().map((d) => d.id)).toEqual(["geran-2", "third-drone"]);
   });
 
-  it("returns undefined if keepId and mergeId are identical or not found", () => {
+  it("returns undefined if keepId and mergeId are identical or not found", async () => {
     const drone = makeDrone("drone-1");
-    const repo = createMockRepo([drone]);
+    const repo = await storedDrones([drone]);
     const candRepo = { list: () => [], add: () => {}, update: () => {}, remove: () => {} };
 
     expect(
-      mergeDrones("drone-1", "drone-1", { drones: repo, candidates: candRepo }),
+      await mergeDrones("drone-1", "drone-1", { drones: repo, candidates: candRepo }),
     ).toBeUndefined();
     expect(
-      mergeDrones("drone-1", "nonexistent", { drones: repo, candidates: candRepo }),
+      await mergeDrones("drone-1", "nonexistent", { drones: repo, candidates: candRepo }),
     ).toBeUndefined();
   });
 });
