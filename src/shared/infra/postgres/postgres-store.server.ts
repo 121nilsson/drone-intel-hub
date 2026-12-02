@@ -170,15 +170,16 @@ export class PostgresStore implements DocumentStore {
   }
 
   async remove<C extends Collection>(c: C, id: string, expected?: VersionedDoc<CollectionMap[C]>) {
+    const conn = this.connection();
     if (expected) {
-      const deleted = await this.connection().unsafe(
+      const deleted = await conn.unsafe(
         `delete from ${c} where id = $1 and rev = $2 and data = $3::jsonb returning id`,
-        [id, expected.rev, JSON.stringify(expected.doc)],
+        [id, expected.rev, conn.json(expected.doc as never)],
       );
       if (!deleted.length) throw new DocumentConflictError(c, id);
       return;
     }
-    await this.connection().unsafe(`delete from ${c} where id = $1`, [id]);
+    await conn.unsafe(`delete from ${c} where id = $1`, [id]);
   }
 
   async guardedDroneChange({ current, prerequisite, replacement }: GuardedDroneChange) {
@@ -189,8 +190,8 @@ export class PostgresStore implements DocumentStore {
       // Take locks in the same order for moves, undo, and deletion, even when their roles reverse.
       const rows = await tx<{ id: string; matches: boolean }[]>`
         select id, case when id = ${id}
-          then rev = ${current.rev} and data = ${JSON.stringify(current.doc)}::jsonb
-          else rev = ${prerequisite.rev} and data = ${JSON.stringify(prerequisite.doc)}::jsonb
+          then rev = ${current.rev} and data = ${tx.json(current.doc as never)}::jsonb
+          else rev = ${prerequisite.rev} and data = ${tx.json(prerequisite.doc as never)}::jsonb
         end as matches
         from drones where id in (${id}, ${prerequisite.doc.id}) order by id for update
       `;
