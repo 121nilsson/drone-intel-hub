@@ -4,6 +4,7 @@ import {
   PermanentStoreError,
   type Collection,
   type CollectionMap,
+  type GuardedDroneChange,
   type VersionedDoc,
 } from "@/shared/contracts/store";
 import {
@@ -21,6 +22,7 @@ import {
   LocalDroneRepository,
 } from "@/shared/infra/storage/local-repository";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+import { browserDroneLock } from "./fixtures/browser-drone-lock";
 
 const AT = "2026-10-21T00:00:00.000Z";
 const LATER = "2026-10-22T00:00:00.000Z";
@@ -75,10 +77,31 @@ function drone(id: string, specs: SpecAttribute[]): Drone {
 }
 
 class FaultStore extends LocalStorageStore {
+  constructor() {
+    super(browserDroneLock());
+  }
+
   onPut: ((doc: Drone) => Promise<void> | void) | undefined;
   afterPut?: (doc: Drone) => void;
   onRemove: ((id: string) => Promise<void> | void) | undefined;
   afterRemove?: (id: string) => void;
+
+  override get guardedDroneChange() {
+    const apply = super.guardedDroneChange!;
+    return async (change: GuardedDroneChange) => {
+      if (change.replacement) {
+        await this.onPut?.(change.replacement);
+        const rev = await apply(change);
+        this.afterPut?.(change.replacement);
+        return rev;
+      }
+      const id = change.current.doc.id;
+      await this.onRemove?.(id);
+      const rev = await apply(change);
+      this.afterRemove?.(id);
+      return rev;
+    };
+  }
 
   override async put<C extends Collection>(c: C, doc: CollectionMap[C], rev: number | null) {
     if (c === "drones") await this.onPut?.(doc as Drone);
@@ -122,6 +145,27 @@ async function setup(...seed: Drone[]) {
 beforeEach(() => localStorage.clear());
 
 describe("catalog claim preservation with committed writes", () => {
+  it("refuses a cross-document operation before copying when the storage cannot guard both entries", async () => {
+    const reading = claim("m");
+    const source = drone("source", [range(reading)]);
+    const target = drone("target", [speed()]);
+    const store = new LocalStorageStore(browserDroneLock());
+    vi.spyOn(store, "guardedDroneChange", "get").mockReturnValue(undefined);
+    await store.seed("drones", [source, target]);
+    const drones = new LocalDroneRepository();
+    const candidates = new LocalCandidateRepository();
+    await drones.attach(store);
+    const write = vi.spyOn(store, "put");
+    await expect(mergeDrones("source", "target", { drones, candidates })).rejects.toThrow(
+      /cannot safely change/,
+    );
+    await expect(
+      moveSpecClaimToSystem("source", "range", reading, "target", "speed", "", { drones }, AT),
+    ).rejects.toThrow(/cannot safely change/);
+    expect(write).not.toHaveBeenCalled();
+    expect((await store.load("drones"))?.map(({ doc }) => doc)).toEqual([source, target]);
+  });
+
   it("keeps all occurrences and metadata, including equal values and different meanings under one key", async () => {
     const a = claim("a", { review: { verdict: "confirmed", by: "analyst", at: AT } });
     const b = claim("b", {
@@ -214,6 +258,25 @@ describe("catalog claim preservation with committed writes", () => {
     expect((await stored("keep"))?.specs[0]?.claims).toEqual([claim("a"), claim("b"), claim("c")]);
   });
 
+  it("keeps the donor and its external links if the retained copy disappears just before deletion", async () => {
+    const donor = drone("donor", [range(claim("b"))]);
+    const linked = { ...drone("linked", []), counterpartIds: ["donor"] };
+    const { store, stored, ...deps } = await setup(
+      drone("keep", [range(claim("a"))]),
+      donor,
+      linked,
+    );
+    store.onRemove = async (id) => {
+      if (id !== "donor") return;
+      expect((await stored("keep"))?.specs[0]?.claims.map((c) => c.id)).toEqual(["a", "b"]);
+      await store.remove("drones", "keep");
+    };
+    await expect(mergeDrones("keep", "donor", deps)).rejects.toThrow(/Donor removal/);
+    expect(await stored("keep")).toBeUndefined();
+    expect(await stored("donor")).toEqual(donor);
+    expect((await stored("linked"))?.counterpartIds).toEqual(["donor"]);
+  });
+
   it("preserves an analyst verdict added in a retained-write revision conflict", async () => {
     const savedReview = { verdict: "confirmed", by: "analyst", at: LATER } as const;
     const { store, stored, ...deps } = await setup(
@@ -263,6 +326,36 @@ describe("catalog claim preservation with committed writes", () => {
       [{ ...replacement, review: original.review }],
       [unrelated],
     ]);
+  });
+
+  it("defers a two-document rerun before a first write can retire an unreproduced reviewed claim", async () => {
+    const old = claim("old", {
+      sourceId: "post",
+      review: { verdict: "confirmed", by: "analyst", at: AT },
+    });
+    const a = drone("first", [range(old)]);
+    const b = drone("second", [speed(claim("other"))]);
+    const { store, stored, drones } = await setup(a, b);
+    const dispatch = {
+      id: "post",
+      sourceName: "Fixture",
+      url: "https://example.com/post",
+    } as RawDispatch;
+    const staged = stageReanalysis(dispatch, drones);
+    const replace = (fresh: Drone) => ({ ...fresh, specs: [...fresh.specs, speed(claim("new"))] });
+    staged.drones.upsert(replace(staged.drones.get(a.id)!), replace);
+    staged.drones.upsert(replace(staged.drones.get(b.id)!), replace);
+    // At the reviewed HEAD the first document would have committed before this fault.
+    const writes = vi.fn((doc: Drone) => {
+      if (doc.id === b.id) throw refusal;
+    });
+    store.onPut = writes;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(staged.commit()).rejects.toThrow(/multiple catalog entries/i);
+      expect(await stored(a.id)).toEqual(a);
+      expect(await stored(b.id)).toEqual(b);
+    }
+    expect(writes).not.toHaveBeenCalled();
   });
 
   it("recognizes committed writes and deletes when their acknowledgements are lost", async () => {
@@ -390,6 +483,62 @@ describe("catalog claim preservation with committed writes", () => {
     store.onPut = undefined;
     await undo();
     expect((await stored("target"))?.specs[0]?.claims).toEqual([]);
+  });
+
+  it("does not reject the source if another writer removes the filed copy at the guarded move", async () => {
+    const original = claim("source-claim");
+    const { store, stored, ...deps } = await setup(
+      drone("source", [range(original)]),
+      drone("target", [speed()]),
+    );
+    store.onPut = async (doc) => {
+      if (doc.id !== "source") return;
+      expect((await stored("target"))?.specs[0]?.claims).toHaveLength(1);
+      await store.concurrentEdit("target", (doc) => ({ ...doc, specs: [speed()] }));
+    };
+    const move = () =>
+      moveSpecClaimToSystem("source", "range", original, "target", "speed", "", deps, AT);
+    await expect(move()).rejects.toThrow(/source verdict could not be confirmed/i);
+    expect((await stored("source"))?.specs[0]?.claims).toEqual([original]);
+    expect((await stored("target"))?.specs[0]?.claims).toEqual([]);
+    store.onPut = undefined;
+    await move();
+    expect((await stored("source"))?.specs[0]?.claims[0]?.review?.verdict).toBe("rejected");
+    expect((await stored("target"))?.specs[0]?.claims).toHaveLength(1);
+  });
+
+  it("does not remove the filed copy if a concurrent verdict rejects the restored source at the guarded undo", async () => {
+    const original = claim("source-claim");
+    const { store, stored, ...deps } = await setup(
+      drone("source", [range(original)]),
+      drone("target", [speed()]),
+    );
+    const source = await moveSpecClaimToSystem(
+      "source",
+      "range",
+      original,
+      "target",
+      "speed",
+      "",
+      deps,
+      AT,
+    );
+    const moved = source.specs[0]!.claims[0]!;
+    const savedCopy = (await stored("target"))!.specs[0]!.claims[0]!;
+    const laterVerdict = { verdict: "rejected", issue: "value", by: "analyst", at: LATER } as const;
+    store.onPut = async (doc) => {
+      if (doc.id !== "target") return;
+      expect((await stored("source"))?.specs[0]?.claims).toEqual([original]);
+      await store.concurrentEdit("source", (doc) => ({
+        ...doc,
+        specs: [range({ ...original, review: laterVerdict })],
+      }));
+    };
+    await expect(undoSpecClaimToSystem("source", "range", moved, deps, LATER)).rejects.toThrow(
+      /Removal of the filed copy could not be confirmed/i,
+    );
+    expect((await stored("source"))?.specs[0]?.claims[0]?.review).toEqual(laterVerdict);
+    expect((await stored("target"))?.specs[0]?.claims).toEqual([savedCopy]);
   });
 
   it("keeps a later analyst verdict if an earlier undo is retried", async () => {

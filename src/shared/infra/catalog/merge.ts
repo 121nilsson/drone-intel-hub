@@ -16,7 +16,13 @@ import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import { mergeLinks } from "@/entities/normalization/apply";
 import { aliasClaimsFromList, claimsToAliases } from "@/entities/drone/alias-claims";
 import { aliasFold } from "@/entities/drone/alias-policy";
-import { confirmedDrones, linksTo, type CatalogDeps } from "./shared";
+import {
+  confirmedDrones,
+  confirmedVersion,
+  guardCatalogChange,
+  linksTo,
+  type CatalogDeps,
+} from "./shared";
 
 function mergeSpecs(kept: SpecAttribute[], donor: SpecAttribute[]) {
   const specs = kept.map((s) => ({ ...s, claims: [...s.claims] }));
@@ -325,12 +331,11 @@ export async function mergeDrones(
   if (!keep || (!donor && !mergeRecorded(keep.doc, mergeId))) return undefined;
   let result = keep.doc;
   if (donor) {
+    const guarded = guardCatalogChange(storage);
     result = await storage.edit(keepId, (fresh) => mergeDronePair(fresh, donor.doc, reason));
     try {
-      const current = await storage.read(keepId);
-      if (!current || canonicalJsonStringify(current.doc) !== canonicalJsonStringify(result))
-        throw new Error("The retained entry changed after the copy was saved.");
-      await storage.remove(donor);
+      const prerequisite = await confirmedVersion(storage, result);
+      await guarded({ current: donor, prerequisite, replacement: null });
     } catch (error) {
       throw new Error(
         "The retained entry was saved. Donor removal could not be confirmed. External references were left in place. Review both entries before retrying.",

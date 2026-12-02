@@ -1,12 +1,15 @@
 import {
   DocumentConflictError,
+  PermanentStoreError,
   type Collection,
   type CollectionMap,
   type DocumentStore,
+  type GuardedDroneChange,
   type VersionedDoc,
 } from "@/shared/contracts/store";
 import {
   storeClaim,
+  storeGuardedDroneChange,
   storeLoadDocument,
   storeLoadPage,
   storePut,
@@ -23,6 +26,20 @@ interface LoadedPage<T> {
 
 /** Browser-side bridge to the server's DocumentStore (PostgreSQL) via server functions. */
 export class RemoteStore implements DocumentStore {
+  constructor(private readonly revisions = false) {}
+
+  get guardedDroneChange() {
+    return this.revisions ? this.changeDrone.bind(this) : undefined;
+  }
+
+  private async changeDrone(change: GuardedDroneChange) {
+    const result = await storeGuardedDroneChange({ data: change });
+    if (result.ok) return result.rev;
+    if (result.unsupported)
+      throw new PermanentStoreError("Storage cannot guard both catalog entries.");
+    throw new DocumentConflictError("drones", change.current.doc.id);
+  }
+
   /**
    * The server returns bounded pages, never the whole collection: a large catalog used to
    * exceed the server function's serialized-output ceiling and surfaced as "catalog unavailable".

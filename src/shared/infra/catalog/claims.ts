@@ -16,7 +16,7 @@ import {
   uniqueSpec,
 } from "@/entities/drone/claim-review";
 import type { ClaimVerdict } from "@/shared/contracts/catalog";
-import { confirmedDrones, type CatalogDeps } from "./shared";
+import { confirmedDrones, confirmedVersion, guardCatalogChange, type CatalogDeps } from "./shared";
 
 type MovePlacement = { source: string; target: string };
 
@@ -178,6 +178,7 @@ export async function moveSpecClaimToSystem(
   checkPlacement(targetSpec, placement?.target);
   const key = claimKey(claim);
   const edit = confirmedDrones(d.drones);
+  const guarded = guardCatalogChange(edit);
   const prepareSource = (fresh: Drone, movedAt = at) => {
     const next = markClaimMovedToSystem(
       fresh,
@@ -222,7 +223,12 @@ export async function moveSpecClaimToSystem(
       !originalMoveReview(copy.claim, copy.claim.review.at)
     )
       throw conflict();
-    return await edit.edit(droneId, (fresh) => prepareSource(fresh, copy.claim.review!.at));
+    const prerequisite = await confirmedVersion(edit, destination);
+    const current = await edit.read(droneId);
+    if (!current) throw conflict();
+    const replacement = prepareSource(current.doc, copy.claim.review.at);
+    if (replacement !== current.doc) await guarded({ current, prerequisite, replacement });
+    return replacement;
   } catch (error) {
     throw new Error(
       "The destination copy was saved. The source verdict could not be confirmed. Retry with the same selection.",
@@ -249,9 +255,11 @@ export async function undoSpecClaimToSystem(
   const targetSpecKey = review.movedTo;
   const moveId = review.moveId;
   const edit = confirmedDrones(d.drones);
-  const target = (await edit.read(targetDroneId))?.doc;
-  const copy = target && movedCopy(target, targetSpecKey, key, moveId, droneId);
-  if (!copy || copy.state === "ambiguous") throw conflict();
+  const guarded = guardCatalogChange(edit);
+  const target = await edit.read(targetDroneId);
+  if (!target) throw conflict();
+  const copy = movedCopy(target.doc, targetSpecKey, key, moveId, droneId);
+  if (copy.state === "ambiguous") throw conflict();
   if (copy.state === "absent" && !moveId) throw conflict();
   if (copy.state === "found" && !originalMoveReview(copy.claim, review.at)) throw conflict();
   const sourceRestored = await edit.edit(droneId, (fresh) => {
@@ -265,15 +273,10 @@ export async function undoSpecClaimToSystem(
   });
   if (copy.state === "absent") return sourceRestored;
   try {
-    await edit.edit(targetDroneId, (fresh) => {
-      requireSpec(fresh, targetSpecKey, copy.spec);
-      const current = movedCopy(fresh, targetSpecKey, key, moveId, droneId);
-      if (current.state === "absent") return fresh;
-      if (current.state !== "found" || !same(current.claim, copy.claim)) throw conflict();
-      const next = removeMovedClaim(fresh, droneId, key, targetSpecKey, at, moveId);
-      if (!next) throw conflict();
-      return next;
-    });
+    const prerequisite = await confirmedVersion(edit, sourceRestored);
+    const replacement = removeMovedClaim(target.doc, droneId, key, targetSpecKey, at, moveId);
+    if (!replacement) throw conflict();
+    await guarded({ current: target, prerequisite, replacement });
   } catch (error) {
     throw new Error(
       "The source verdict was cleared. Removal of the filed copy could not be confirmed. Retry undo.",

@@ -200,7 +200,18 @@ export interface ArchiveCounter {
  * counting are optional capabilities, tested with `canLease` and `canCountArchive`.
  */
 export interface DocumentStore
-  extends DocumentReader, DocumentWriter, Partial<QueueLeasing>, Partial<ArchiveCounter> {}
+  extends DocumentReader, DocumentWriter, Partial<QueueLeasing>, Partial<ArchiveCounter> {
+  /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
+  readonly guardedDroneChange?:
+    ((change: GuardedDroneChange) => Promise<number | null>) | undefined;
+}
+
+export interface GuardedDroneChange {
+  current: VersionedDoc<Drone>;
+  prerequisite: VersionedDoc<Drone>;
+  /** Null retires the current document. */
+  replacement: Drone | null;
+}
 
 export const canLease = (s: DocumentStore): s is DocumentStore & QueueLeasing =>
   typeof s.claim === "function" && typeof s.release === "function";

@@ -4,6 +4,7 @@ import {
   type CollectionMap,
   type DispatchCounts,
   type DocumentStore,
+  type GuardedDroneChange,
   type StorePage,
   type StorePageOptions,
   type VersionedDoc,
@@ -178,6 +179,31 @@ export class PostgresStore implements DocumentStore {
       return;
     }
     await this.connection().unsafe(`delete from ${c} where id = $1`, [id]);
+  }
+
+  async guardedDroneChange({ current, prerequisite, replacement }: GuardedDroneChange) {
+    const id = current.doc.id;
+    if (id === prerequisite.doc.id || (replacement && replacement.id !== id))
+      throw new DocumentConflictError("drones", id);
+    return this.connection().begin(async (tx) => {
+      // Take locks in the same order for moves, undo, and deletion, even when their roles reverse.
+      const rows = await tx<{ id: string; matches: boolean }[]>`
+        select id, case when id = ${id}
+          then rev = ${current.rev} and data = ${JSON.stringify(current.doc)}::jsonb
+          else rev = ${prerequisite.rev} and data = ${JSON.stringify(prerequisite.doc)}::jsonb
+        end as matches
+        from drones where id in (${id}, ${prerequisite.doc.id}) order by id for update
+      `;
+      if (rows.length !== 2 || rows.some((row) => !row.matches))
+        throw new DocumentConflictError("drones", id);
+      if (!replacement) {
+        await tx`delete from drones where id = ${id}`;
+        return null;
+      }
+      const [saved] = await this.upsert(tx as unknown as Sql, "drones", replacement, current.rev);
+      if (!saved) throw new DocumentConflictError("drones", id);
+      return Number(saved.rev);
+    });
   }
 
   /** Counts the whole archive through the hot status column (indexed, migration 003). */

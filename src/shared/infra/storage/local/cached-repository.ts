@@ -5,6 +5,7 @@ import {
   type Collection,
   type CollectionMap,
   type DocumentStore,
+  type GuardedDroneChange,
   type VersionedDoc,
 } from "@/shared/contracts/store";
 import { StorageProblems } from "./storage-problems";
@@ -253,27 +254,36 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     });
   }
 
-  protected removeConfirmed(expected: VersionedDoc<CollectionMap[C]>) {
-    const { id } = expected.doc;
+  protected changeGuarded(this: CachedRepository<"drones">, change: GuardedDroneChange) {
+    const { current, prerequisite, replacement } = change;
+    const { id } = current.doc;
     return this.confirmedTask(id, async () => {
+      const store = this.store;
+      if (!store?.guardedDroneChange)
+        throw new PermanentStoreError("Storage cannot guard both catalog entries.");
       const previous = this.items.find((item) => item.id === id);
-      const current = await this.stored(id);
-      if (
-        current &&
-        (current.rev !== expected.rev ||
-          canonicalJsonStringify(current.doc) !== canonicalJsonStringify(expected.doc))
-      ) {
-        throw new DocumentConflictError(this.collection, id);
-      }
-      if (current && this.store) {
-        try {
-          await this.withRetry(() => this.store!.remove(this.collection, id, expected));
-        } catch (error) {
-          // A lost response can turn a committed delete into a conflict on retry.
-          if (await this.stored(id)) throw error;
+      try {
+        const rev = await this.withRetry(() => store.guardedDroneChange!(change));
+        this.publishConfirmed(
+          id,
+          previous,
+          replacement && rev !== null ? { doc: replacement, rev } : undefined,
+        );
+      } catch (error) {
+        // A lost acknowledgement can turn a committed write into a conflict on retry.
+        // These reads only reconcile an outcome. They never authorize a follow-up write.
+        const committed = await this.stored(id);
+        const stillRequired = await this.stored(prerequisite.doc.id);
+        if (
+          !stillRequired ||
+          stillRequired.rev !== prerequisite.rev ||
+          canonicalJsonStringify(stillRequired.doc) !== canonicalJsonStringify(prerequisite.doc) ||
+          canonicalJsonStringify(committed?.doc ?? null) !== canonicalJsonStringify(replacement)
+        ) {
+          throw error;
         }
+        this.publishConfirmed(id, previous, committed);
       }
-      this.publishConfirmed(id, previous);
     });
   }
 

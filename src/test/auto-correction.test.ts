@@ -260,7 +260,6 @@ describe("reviewCorrection", () => {
         return next;
       },
       create: async (doc) => doc,
-      remove: async () => {},
     };
     const candidates = { list: () => [] as Candidate[] } as unknown as CandidateRepository;
     return { catalog: createCatalogMutations({ drones, candidates }), all, claim: s.claims[2]! };

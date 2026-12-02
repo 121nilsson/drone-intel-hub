@@ -3,9 +3,12 @@ import type { ProviderEnvConfig } from "@/shared/contracts/ai";
 import {
   COLLECTIONS,
   DocumentConflictError,
+  PermanentStoreError,
   canLease,
   type Collection,
+  type GuardedDroneChange,
 } from "@/shared/contracts/store";
+import type { Drone } from "@/entities/drone/types";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
 
 const checkCollection = (c: unknown): Collection => {
@@ -155,6 +158,37 @@ export const storeLoadDocument = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const [item] = await (await store()).loadByIds(data.c, [data.id]);
     return JSON.stringify(item ?? null);
+  });
+
+export const storeGuardedDroneChange = createServerFn({ method: "POST" })
+  .validator((change: GuardedDroneChange): GuardedDroneChange => {
+    const snapshot = (row: GuardedDroneChange["current"]) => {
+      const doc = checkDoc(row?.doc) as Drone;
+      const rev = checkRev(row?.rev);
+      if (rev === null) throw new Error("Invalid revision");
+      return { doc, rev };
+    };
+    const current = snapshot(change.current);
+    const prerequisite = snapshot(change.prerequisite);
+    const replacement =
+      change.replacement === null ? null : (checkDoc(change.replacement) as Drone);
+    if (
+      current.doc.id === prerequisite.doc.id ||
+      (replacement && replacement.id !== current.doc.id)
+    )
+      throw new Error("Invalid guarded catalog change");
+    return { current, prerequisite, replacement };
+  })
+  .handler(async ({ data }) => {
+    const backend = await store();
+    if (!backend.guardedDroneChange) return { ok: false, unsupported: true } as const;
+    try {
+      return { ok: true, rev: await backend.guardedDroneChange(data) } as const;
+    } catch (error) {
+      if (error instanceof DocumentConflictError) return { ok: false, unsupported: false } as const;
+      if (error instanceof PermanentStoreError) return { ok: false, unsupported: true } as const;
+      throw error;
+    }
   });
 
 /**

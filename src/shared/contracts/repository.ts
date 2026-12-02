@@ -2,7 +2,7 @@ import type { MonitoredSource } from "@/entities/source/types";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Candidate, Domain, Drone } from "@/entities/drone/types";
 import type { Procurement } from "@/entities/procurement/types";
-import type { VersionedDoc } from "./store";
+import type { GuardedDroneChange, VersionedDoc } from "./store";
 
 /** Contract, grant and production-deal records, kept apart from drone specs. */
 export interface ProcurementRepository {
@@ -48,7 +48,7 @@ export interface ConfirmedDroneEdits {
   read(id: string): Promise<VersionedDoc<Drone> | undefined>;
   edit(id: string, apply: (fresh: Drone) => Drone): Promise<Drone>;
   create(drone: Drone): Promise<Drone>;
-  remove(snapshot: VersionedDoc<Drone>): Promise<void>;
+  readonly guarded?: ((change: GuardedDroneChange) => Promise<void>) | undefined;
 }
 
 export interface CandidateRepository {

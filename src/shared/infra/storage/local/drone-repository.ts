@@ -31,12 +31,14 @@ export function droneHaystack(d: Drone) {
 }
 
 export class LocalDroneRepository extends CachedRepository<"drones"> implements DroneRepository {
-  readonly confirmed: ConfirmedDroneEdits = {
-    read: (id) => this.readConfirmed(id),
-    edit: (id, apply) => this.editConfirmed(id, apply),
-    create: (drone) => this.createConfirmed(drone),
-    remove: (snapshot) => this.removeConfirmed(snapshot),
-  };
+  get confirmed(): ConfirmedDroneEdits {
+    return {
+      read: (id) => this.readConfirmed(id),
+      edit: (id, apply) => this.editConfirmed(id, apply),
+      create: (drone) => this.createConfirmed(drone),
+      guarded: this.store?.guardedDroneChange ? (change) => this.changeGuarded(change) : undefined,
+    };
+  }
 
   constructor() {
     super("drones", SEED_DRONES);

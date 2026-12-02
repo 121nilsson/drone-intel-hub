@@ -1,5 +1,6 @@
 import { LocalDroneRepository } from "@/shared/infra/storage/local/drone-repository";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+import { browserDroneLock } from "./fixtures/browser-drone-lock";
 import { describe, expect, it } from "vitest";
 import { consensus } from "@/entities/drone/consensus";
 import { distinctiveWords, splitSuggestion } from "@/entities/drone/variant-split";
@@ -57,7 +58,7 @@ const pac3 = (): Drone => ({
 
 async function storedDrones(seed: Drone[]) {
   localStorage.clear();
-  const store = new LocalStorageStore();
+  const store = new LocalStorageStore(browserDroneLock());
   await store.seed("drones", seed);
   const drones = new LocalDroneRepository();
   await drones.attach(store);

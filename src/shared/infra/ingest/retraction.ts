@@ -1,9 +1,18 @@
-import type { ActivityRecord, Drone, SpecClaim } from "@/entities/drone/types";
+import type { ActivityRecord, Candidate, Drone, SpecClaim } from "@/entities/drone/types";
 import { keepsItsPlace } from "@/entities/drone/candidate-repeats";
 import { heldReviews, restoreReviews } from "@/entities/drone/claim-review";
 import type { RawDispatch } from "@/entities/dispatch/types";
-import type { DroneRepository } from "@/shared/contracts/repository";
+import type { CandidateRepository, DroneRepository } from "@/shared/contracts/repository";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
+
+export class ReanalysisPublicationDeferred extends Error {
+  constructor() {
+    super(
+      "Reanalysis needs to change multiple catalog entries. The original contributions were kept.",
+    );
+    this.name = "ReanalysisPublicationDeferred";
+  }
+}
 
 /**
  * Let extraction see the catalog without this post's prior contribution. Publish each
@@ -66,42 +75,71 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
     search: original.search.bind(original),
   };
 
+  function assertPublishable() {
+    // Each entry can be saved conditionally, but the adapter cannot publish this whole rerun.
+    // Stop before the first write can retire an original occurrence on one of several entries.
+    if (staged.size > 1) throw new ReanalysisPublicationDeferred();
+  }
+
   return {
     drones,
+    assertPublishable,
     async commit() {
-      for (const entry of staged.values()) {
-        if (!entry.isNew) continue;
+      assertPublishable();
+      const first = staged.entries().next();
+      if (first.done) return;
+      const [id, entry] = first.value;
+      if (entry.isNew) {
         if (original.confirmed) await original.confirmed.create(entry.doc);
         else {
           if (original.get(entry.doc.id))
             throw new Error("The new system ID was taken during reanalysis.");
           original.upsert(entry.doc);
         }
+        return;
       }
-      // Copy the replacement before retiring contributions on entries that received none.
-      const existing = [...staged]
-        .filter(([, entry]) => !entry.isNew)
-        .sort(
-          ([, a], [, b]) => Number(Boolean(b.writes.length)) - Number(Boolean(a.writes.length)),
-        );
-      for (const [id, entry] of existing) {
-        const apply = (fresh: Drone) => {
-          const reviews = heldReviews(fresh, mine);
-          const updated =
-            fresh === baseline.get(id)
-              ? entry.doc
-              : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
-          return restoreReviews(updated, reviews, mine);
-        };
-        if (original.confirmed) {
-          await original.confirmed.edit(id, apply);
-          continue;
-        }
-        const fresh = original.get(id);
-        if (!fresh) continue; // An explicit catalog deletion during extraction still stands.
+      const apply = (fresh: Drone) => {
+        const reviews = heldReviews(fresh, mine);
+        const updated =
+          fresh === baseline.get(id)
+            ? entry.doc
+            : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
+        return restoreReviews(updated, reviews, mine);
+      };
+      if (original.confirmed) {
+        await original.confirmed.edit(id, apply);
+        return;
+      }
+      const fresh = original.get(id);
+      if (fresh) {
         const next = apply(fresh);
         if (next !== fresh) original.upsert(next, apply);
       }
+    },
+  };
+}
+
+/** Reanalysis only stages new outputs. The previous candidates stay visible until commit. */
+export function stageReanalysisCandidates(original: CandidateRepository) {
+  const outputs = new Map<string, Candidate>();
+  const candidates: CandidateRepository = {
+    list: () => [...[...outputs.values()].reverse(), ...original.list()],
+    add(candidate) {
+      outputs.set(candidate.id, candidate);
+    },
+    update(id, patch) {
+      const candidate = outputs.get(id);
+      if (!candidate) throw new Error("Reanalysis cannot edit a previous output.");
+      outputs.set(id, { ...candidate, ...patch });
+    },
+    remove(id) {
+      outputs.delete(id);
+    },
+  };
+  return {
+    candidates,
+    commit() {
+      for (const candidate of outputs.values()) original.add(candidate);
     },
   };
 }

@@ -5,7 +5,7 @@ import { variantEntry, type SplitClaim } from "@/entities/drone/variant-split";
 import { moveAliasToSystem } from "./aliases";
 import { moveSpecClaimToSystem } from "./claims";
 import { linkSystems } from "./relations";
-import { confirmedDrones, type CatalogDeps } from "./shared";
+import { confirmedDrones, guardCatalogChange, type CatalogDeps } from "./shared";
 
 /** A new id in the promote form, `<slug>-<4 hex>`, free in the catalogue. */
 function freshId(name: string, taken: ReadonlySet<string>): string {
@@ -35,7 +35,9 @@ export async function splitVariant(
   }
   const id = freshId(named.alias, new Set(d.drones.list().map((x) => x.id)));
   const specKeys = [...new Set(claims.map((c) => c.specKey))];
-  await confirmedDrones(d.drones).create(variantEntry(parent, named.alias, id, specKeys, at));
+  const storage = confirmedDrones(d.drones);
+  if (claims.length) guardCatalogChange(storage);
+  await storage.create(variantEntry(parent, named.alias, id, specKeys, at));
 
   // Each step is the ordinary analyst move, so each is undone the ordinary way ("Return").
   for (const aliasId of aliasClaimIds) moveAliasToSystem(droneId, aliasId, id, d, at);

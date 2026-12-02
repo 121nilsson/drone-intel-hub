@@ -5,7 +5,12 @@ import { ProviderOutageError } from "@/shared/contracts/ai";
 import { traceFailure, traceItem } from "@/shared/infra/pipeline-trace";
 import { DRONE_HINT, buildCatalogPattern } from "@/shared/infra/ingest/ingest-relevance";
 import { stampEvents } from "@/shared/infra/ingest/event-stamp";
-import { stageReanalysis, supersedeCandidates } from "@/shared/infra/ingest/retraction";
+import {
+  ReanalysisPublicationDeferred,
+  stageReanalysis,
+  stageReanalysisCandidates,
+  supersedeCandidates,
+} from "@/shared/infra/ingest/retraction";
 import { describeIrrelevant, describeItem } from "@/shared/infra/ingest/trace-lines";
 import { postExcerpt, type WorkItemEvent } from "@/shared/infra/ingest/ingest-progress";
 import { leaseFor } from "@/shared/infra/ingest/ingest-lease";
@@ -104,6 +109,7 @@ export async function processPending(
       const reanalysis = d.reanalyze ? stageReanalysis(d, deps.drones) : undefined;
       const isRelevant = DRONE_HINT.test(d.text) || (catalogPattern?.test(d.text) ?? false);
       try {
+        reanalysis?.assertPublishable();
         if (!isRelevant) {
           await reanalysis?.commit();
           dispatches.update(d.id, {
@@ -125,10 +131,13 @@ export async function processPending(
           );
           continue;
         }
+        const outputs = reanalysis && stageReanalysisCandidates(deps.candidates);
         const r = await runTwoTier(
           d.text,
           `${d.sourceName} · ${d.url}`,
-          reanalysis ? { ...deps, drones: reanalysis.drones } : deps,
+          reanalysis && outputs
+            ? { ...deps, drones: reanalysis.drones, candidates: outputs.candidates }
+            : deps,
           {
             dispatchId: d.id,
             ...(processingAttempt ? { processingAttempt } : {}),
@@ -148,6 +157,7 @@ export async function processPending(
           },
         );
         await reanalysis?.commit();
+        outputs?.commit();
         if (d.reanalyze)
           supersedeCandidates(
             d,
@@ -220,6 +230,13 @@ export async function processPending(
           "engine=failed",
           `FAILED: ${error}`,
         ]);
+        if (e instanceof ReanalysisPublicationDeferred) {
+          // Keep the previous dispatch links and attempt evidence. A normal retry would hit
+          // the same publication limit and can spend another extraction on an unusable result.
+          dispatches.update(d.id, { status: "failed", error });
+          rep.failed++;
+          continue;
+        }
         if (e instanceof ProviderOutageError) {
           // Every provider is refusing or cooling down: the post is not at fault, so it keeps its
           // attempt budget and stays pending, and the batch stops. The reason is phrased so the

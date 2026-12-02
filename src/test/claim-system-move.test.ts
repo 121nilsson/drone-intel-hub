@@ -68,7 +68,16 @@ function repo(initial: Drone[]) {
       return next;
     },
     create: async (doc) => doc,
-    remove: async () => {},
+    guarded: async ({ current, prerequisite, replacement }) => {
+      if (
+        drones.get(current.doc.id) !== current.doc ||
+        drones.get(prerequisite.doc.id) !== prerequisite.doc ||
+        !replacement
+      ) {
+        throw new Error("Stale catalog records");
+      }
+      drones.upsert(replacement);
+    },
   };
   return { drones, all: () => ds, writes: () => writes };
 }

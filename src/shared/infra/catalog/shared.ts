@@ -1,6 +1,8 @@
 import type { Drone } from "@/entities/drone/types";
+import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import type {
   CandidateRepository,
+  ConfirmedDroneEdits,
   DispatchRepository,
   DroneRepository,
 } from "@/shared/contracts/repository";
@@ -20,6 +22,18 @@ export interface CatalogDeps {
 export function confirmedDrones(drones: DroneRepository) {
   if (!drones.confirmed) throw new Error("This catalog cannot confirm storage writes.");
   return drones.confirmed;
+}
+
+export function guardCatalogChange(storage: ConfirmedDroneEdits) {
+  if (!storage.guarded) throw new Error("This storage cannot safely change two catalog entries.");
+  return storage.guarded;
+}
+
+export async function confirmedVersion(storage: ConfirmedDroneEdits, doc: Drone) {
+  const row = await storage.read(doc.id);
+  if (!row || canonicalJsonStringify(row.doc) !== canonicalJsonStringify(doc))
+    throw new Error("The confirmed catalog entry changed. Refresh and retry.");
+  return row;
 }
 
 /**

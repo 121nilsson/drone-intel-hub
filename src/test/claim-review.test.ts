@@ -78,7 +78,6 @@ function repo(initial: Drone[]) {
       return next;
     },
     create: async (doc) => doc,
-    remove: async () => {},
   };
   return { drones, all: () => ds, writes: () => writes };
 }
