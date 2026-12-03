@@ -89,6 +89,40 @@ Who outranks whom: the analyst's verdict, then the deterministic verdict, then t
 - Consensus compares claims as intervals on the attribute's canonical unit (entities/drone/consensus.ts): points and range midpoints give the median, one-sided bounds are compared but never feed it, and sources are clusters of one outlet or near-identical text, so a repost with another figure is still one observation. Whether two figures disagree is the registry's tolerance for the attribute (entities/normalization/core-registry.ts). A range a source stated is kept with its claim and source (`explicitRanges`); the spread between point sources (`observedSpread`) is never shown as a source range.
 - A sentence can assert several things about different parties; `AssertionFrame` (entities/drone/assertion-frame.ts) separates who acts from who owns a figure, and its validator (entities/drone/assertion-validation.ts) is checked against frozen fixtures. There is no producer in the ingest flow yet: the checks run on fixtures only, and a check is written to `autonomy_events` as `assertion_frame_check`, one event per post, not pruned.
 
+### Audit-only status reporting
+
+The maintainer owns the operator record. Evidence collectors may record dated observations in
+the issue or release record. Use this convention for read-only human oversight.
+
+For each assertion, record the evidence source, inspected instance and revision, components
+checked, observation time or window with time zone, and exclusions. For a snapshot, identify the
+snapshot and scope. Record report generation time separately. An observation only applies to its
+recorded time and scope.
+
+| Label           | Meaning                                                                              | Synthetic example                                                                             |
+| --------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| **Verified**    | Evidence establishes the assertion for the stated time and scope.                    | Automatic filing was disabled on the demo service, instance A, revision demo-1, at 09:00 UTC. |
+| **Last-known**  | Preserve the earlier verified value and scope when current status is unestablished.  | The 09:00 UTC observation is the last verified status for instance A.                         |
+| **Unavailable** | An observation could not be obtained. Record the attempt time and reason when known. | The status endpoint for instance A timed out at 10:00 UTC.                                    |
+| **Unknown**     | The available evidence leaves the assertion unresolved.                              | The displayed state of an offline demo client is unknown.                                     |
+
+A failed refresh can be **Unavailable** while the prior observation remains **Last-known**.
+Preserve both. After a restart, deployment, configuration change or rollback, retain the previous
+observation with its original scope and withhold the current value until separately established.
+If the evidence cannot establish a current result, disclose the gap and leave the value withheld.
+This report does not recompute results.
+
+Absent historical markers do not prove absence of historical effects. Missing evidence leaves the
+assertion unestablished. Descriptive agreement establishes neither authorization nor accuracy.
+Disclose unresolved coverage of shared readers, aggregate consumers, the evidence digest,
+protected automation inputs and their derivatives, and stale or offline clients. Older readers
+can still honor retained markers after a rollback with `AUTOCORRECT=off`.
+
+The Evaluation shutdown banner and source-sync description describe release behavior without a
+runtime observation timestamp or instance identity. The Automation status panel can display
+“all running” when jobs have no recorded runs, and a failed refresh can leave earlier rows visible
+without a staleness warning. These remain unresolved UI disclosures.
+
 ## Module structure, switches and proposals
 
 The conventions that keep the next change small.
