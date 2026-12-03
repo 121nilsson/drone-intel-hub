@@ -552,7 +552,7 @@ Synkjobbet (`shared/infra/ingest/auto-correct.ts`, i `fetch-posts.server.ts`) up
 
 Analytikern svarar i provenance-panelen eller i kön **Auto-corrections** på `/evaluation` (25 åt gången). Historisk kategoriöverensstämmelse och aktuella uttryckliga beslut visas som separata mått. "Accept correction" registrerar ett analytikerbeslut.
 
-**Automatic application disabled.** `AUTOCORRECT` styr inte längre om synken tillämpar rättningar. Se [arkitekturen](architecture.md) för begränsningarna i hur äldre markörer kan påverka läsare.
+**New automatic application disabled.** Tidigare registrerade tillämpningar kan fortfarande påverka vissa resultat. `AUTOCORRECT` styr inte längre om synken tillämpar rättningar. Se [arkitekturen](architecture.md) för begränsningarna vid utrullning och återställning.
 
 ## 7. Sammanfattning av säkerhetsgarantier
 

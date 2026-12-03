@@ -275,6 +275,9 @@ describe("correction result presentation", () => {
       const claim = point(10, "km", "synthetic source", { autoCorrection: finding });
       expect(dossierConsensus(range(claim))).toBeUndefined();
       expect(describeCorrection(finding)).toContain("Application recorded previously");
+      expect(describeCorrection(finding)).toContain(
+        "Its current validity has not been established",
+      );
       expect(describeCorrection(finding)).not.toContain("Applied automatically");
       const reviewed = range({ ...claim, review: review("confirmed") });
       expect(dossierConsensus(reviewed)).toEqual(consensus(reviewed));

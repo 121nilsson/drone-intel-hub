@@ -25,7 +25,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "*/15 * * * *",
     label: "Source sync",
     every: "every 15 min",
-    does: "Polls monitored sources and ingests new reports. Automatic application disabled. A run stops starting AI work after 8 min, so ticks never overlap.",
+    does: "Polls monitored sources and ingests new reports. New automatic application disabled. Previously recorded applications may still affect some results. A run stops starting AI work after 8 min, so ticks never overlap.",
   },
   {
     name: "evaluation:shadow",

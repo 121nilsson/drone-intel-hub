@@ -25,17 +25,19 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
   const dispatches = useDispatches();
   const trust = useMemo(() => correctionTrust(drones), [drones]);
   const summary = useMemo(() => summarizeCorrectionDecisions(drones), [drones]);
-  const pending = useMemo(
+  const findings = useMemo(
     () =>
       drones.flatMap((d) =>
         d.specs.flatMap((s) =>
           s.claims.flatMap((c) =>
-            c.autoCorrection && !c.review ? [{ drone: d, spec: s, claim: c }] : [],
+            c.autoCorrection ? [{ drone: d, spec: s, claim: c, fix: c.autoCorrection }] : [],
           ),
         ),
       ),
     [drones],
   );
+  const pending = findings.filter(({ claim, fix }) => !claim.review && !fix.applied);
+  const historical = findings.filter(({ fix }) => fix.applied);
   const kinds = Object.keys(KIND_LABEL);
   /** The post a claim was read from, so a reviewer can judge the figure in its own sentence. */
   const posts = useMemo(() => {
@@ -46,10 +48,43 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
     }
     return byId;
   }, [dispatches]);
+  function renderFinding({ drone, spec, claim, fix }: (typeof findings)[number]) {
+    const post = claim.sourceId ? posts.get(claim.sourceId) : undefined;
+    const placement = specIdentity(spec);
+    return (
+      <Card key={`${drone.id}|${spec.key}|${claimKey(claim)}`} className="p-3 space-y-2 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <SystemChip id={drone.id} name={drone.name} />
+          <span className="font-mono">
+            {spec.label}: {claim.raw ?? String(claim.value)}
+          </span>
+          <span className="font-mono text-primary">{correctionMark(fix)}</span>
+        </div>
+        <ReviewSource
+          source={claim.source}
+          href={post?.url}
+          text={post?.text || claim.evidence || claim.raw}
+          textClassName="italic"
+        />
+        <p className="break-words text-muted-foreground">{describeCorrection(fix)}</p>
+        {!fix.applied && (
+          <CorrectionActions
+            droneId={drone.id}
+            placement={placement}
+            claim={claim}
+            onDecide={(response) =>
+              svc.catalog.reviewCorrection(drone.id, spec.key, claim, response, placement)
+            }
+          />
+        )}
+      </Card>
+    );
+  }
   return (
     <Panel title={`Auto-corrections · ${pending.length} awaiting review`}>
       <p className="text-xs text-muted-foreground">
-        Automatic application disabled. Findings remain available for analyst review.
+        New automatic application disabled. Previously recorded applications may still affect some
+        results.
       </p>
       <p className="mt-3 text-xs text-muted-foreground">
         <strong>Historical category agreement</strong>
@@ -90,42 +125,15 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
         </p>
       </div>
       {pending.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {pending.slice(0, QUEUE_SIZE).map(({ drone, spec, claim }) => {
-            const fix = claim.autoCorrection!;
-            const placement = specIdentity(spec);
-            const post = claim.sourceId ? posts.get(claim.sourceId) : undefined;
-            return (
-              <Card
-                key={`${drone.id}|${spec.key}|${claimKey(claim)}`}
-                className="p-3 space-y-2 text-xs"
-              >
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <SystemChip id={drone.id} name={drone.name} />
-                  <span className="font-mono">
-                    {spec.label}: {claim.raw ?? String(claim.value)}
-                  </span>
-                  <span className="font-mono text-primary">{correctionMark(fix)}</span>
-                </div>
-                <ReviewSource
-                  source={claim.source}
-                  href={post?.url}
-                  text={post?.text || claim.evidence || claim.raw}
-                  textClassName="italic"
-                />
-                <p className="break-words text-muted-foreground">{describeCorrection(fix)}</p>
-                <CorrectionActions
-                  droneId={drone.id}
-                  placement={placement}
-                  claim={claim}
-                  onDecide={(response) =>
-                    svc.catalog.reviewCorrection(drone.id, spec.key, claim, response, placement)
-                  }
-                />
-              </Card>
-            );
-          })}
-        </div>
+        <div className="mt-3 space-y-2">{pending.slice(0, QUEUE_SIZE).map(renderFinding)}</div>
+      )}
+      {historical.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-xs font-medium">
+            Previously recorded applications · {historical.length}
+          </summary>
+          <div className="mt-2 space-y-2">{historical.map(renderFinding)}</div>
+        </details>
       )}
     </Panel>
   );
