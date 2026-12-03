@@ -114,7 +114,10 @@ export function ProvenanceSheet({
                   </Tag>
                 )}
               </div>
-              <VerificationPanel verification={claim.verification} />
+              <VerificationPanel
+                verification={claim.verification}
+                historical={claim.autoCorrection?.applied === true}
+              />
               <ClaimReviewPanel
                 key={`${selection.spec.key}|${claimKey(claim)}`}
                 droneId={droneId}

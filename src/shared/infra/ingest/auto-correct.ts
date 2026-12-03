@@ -3,17 +3,6 @@ import type { AutoCorrection, ClaimReview, Drone, SpecClaim } from "@/entities/d
 import type { DroneRepository } from "@/shared/contracts/repository";
 import { tallyBy, trustState, type TrustState, type TrustTally } from "./earned-trust";
 
-/**
- * Runs the deterministic corrector (entities/drone/auto-correction.ts) over the catalog after
- * each sync. Free - no model is asked - so it covers every claim on every run, and it runs before
- * the contradiction check: a unit slip it settles is no longer a dispute to spend a call on.
- *
- * A finding is applied only for a kind of correction analysts have earned it for
- * (earned-trust.ts), and that is recomputed here every run: a kind whose agreement drops is
- * un-applied everywhere on the next run, which is the rollback. A claim an analyst has ruled on
- * is left exactly as it is, because the finding on it is what that agreement is measured on.
- */
-
 export interface CorrectionTrust extends TrustTally {
   state: TrustState;
 }
@@ -30,7 +19,7 @@ function agrees(fix: AutoCorrection, review: ClaimReview): boolean {
   return review.issue !== "system" && review.issue !== "attribute";
 }
 
-/** Analyst agreement per kind of correction (correctionKey), from claims both have judged. */
+/** Historical analyst agreement per kind of correction, for descriptive reporting. */
 export function correctionTrust(drones: readonly Drone[]): Map<string, CorrectionTrust> {
   const claims = drones.flatMap((d) => d.specs.flatMap((s) => s.claims));
   const tally = tallyBy(claims, (c) =>
@@ -44,9 +33,7 @@ export function correctionTrust(drones: readonly Drone[]): Map<string, Correctio
 export interface AutoCorrectReport {
   /** New findings. */
   proposed: number;
-  /** Findings consensus now uses that it did not before. */
-  applied: number;
-  /** Findings gone, or no longer applied. */
+  /** Pending findings that no longer match. */
   withdrawn: number;
 }
 
@@ -56,21 +43,22 @@ function without(c: SpecClaim): SpecClaim {
   return next;
 }
 
+/** Refresh pending proposals while automatic application is disabled. */
 export function autoCorrect(
   drones: DroneRepository,
-  opts: { now?: number; apply?: boolean } = {},
+  opts: { now?: number } = {},
 ): AutoCorrectReport {
-  const rep: AutoCorrectReport = { proposed: 0, applied: 0, withdrawn: 0 };
+  const rep: AutoCorrectReport = { proposed: 0, withdrawn: 0 };
   const at = new Date(opts.now ?? Date.now()).toISOString();
   const all = drones.list();
-  const trust = correctionTrust(all);
   for (const drone of all) {
     let changed = false;
     const specs = drone.specs.map((s) => {
       let specChanged = false;
       const claims = s.claims.map((c, i) => {
-        if (c.review) return c;
         const prev = c.autoCorrection;
+        // The finding is the only surviving application record on some older claims.
+        if (c.review || prev?.applied === true) return c;
         const found = detectCorrection(s, i, at, drone.flightProfile);
         if (!found) {
           if (!prev) return c;
@@ -78,14 +66,14 @@ export function autoCorrect(
           rep.withdrawn++;
           return without(c);
         }
-        const applied = opts.apply !== false && trust.get(correctionKey(found))?.state === "earned";
         const same = sameFinding(prev, found);
-        if (same && prev!.applied === applied) return c;
+        if (same && prev?.applied === false) return c;
         specChanged = true;
         if (!same) rep.proposed++;
-        if (applied && !(same && prev!.applied)) rep.applied++;
-        if (!applied && same && prev!.applied) rep.withdrawn++;
-        return { ...c, autoCorrection: { ...found, applied, at: same ? prev!.at : at } };
+        return {
+          ...c,
+          autoCorrection: { ...found, applied: false, at: same && prev ? prev.at : at },
+        };
       });
       if (!specChanged) return s;
       changed = true;

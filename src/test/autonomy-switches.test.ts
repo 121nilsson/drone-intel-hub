@@ -10,15 +10,15 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("autonomy switch reading", () => {
   it("is on when the variable is unset", () => {
-    delete process.env["AUTOCORRECT"];
-    expect(autonomySwitchEnabled("autocorrect")).toBe(true);
+    vi.stubEnv("RULES_AUTOPROMOTE", undefined);
+    expect(autonomySwitchEnabled("rules_autopromote")).toBe(true);
   });
 
   it("is on when the variable is empty or only spaces", () => {
-    vi.stubEnv("AUTOCORRECT", "");
-    expect(autonomySwitchEnabled("autocorrect")).toBe(true);
-    vi.stubEnv("AUTOCORRECT", "   ");
-    expect(autonomySwitchEnabled("autocorrect")).toBe(true);
+    vi.stubEnv("RULES_AUTOPROMOTE", "");
+    expect(autonomySwitchEnabled("rules_autopromote")).toBe(true);
+    vi.stubEnv("RULES_AUTOPROMOTE", "   ");
+    expect(autonomySwitchEnabled("rules_autopromote")).toBe(true);
   });
 
   it("is off for off in any case", () => {
@@ -37,8 +37,8 @@ describe("autonomy switch reading", () => {
 
   it("is on for on in any case", () => {
     for (const value of ["on", "ON", " on "]) {
-      vi.stubEnv("AUTOCORRECT", value);
-      expect(autonomySwitchEnabled("autocorrect")).toBe(true);
+      vi.stubEnv("RULES_AUTOPROMOTE", value);
+      expect(autonomySwitchEnabled("rules_autopromote")).toBe(true);
     }
   });
 
@@ -56,10 +56,10 @@ describe("autonomy switch reading", () => {
 
   it("reads each switch from its own variable", () => {
     vi.stubEnv("RULES_AUTOPROMOTE", "off");
-    vi.stubEnv("AUTOCORRECT", "on");
+    vi.stubEnv("SOURCE_PROBE", "on");
     vi.stubEnv("AI_VERIFIER", "on");
     expect(autonomySwitchEnabled("rules_autopromote")).toBe(false);
-    expect(autonomySwitchEnabled("autocorrect")).toBe(true);
+    expect(autonomySwitchEnabled("source_probe")).toBe(true);
     expect(autonomySwitchEnabled("ai_verifier")).toBe(true);
   });
 });
@@ -68,7 +68,6 @@ describe("autonomy switch definitions", () => {
   it("defines every switch with its variable, default on and a description", () => {
     expect([...AUTONOMY_SWITCH_NAMES].sort()).toEqual([
       "ai_verifier",
-      "autocorrect",
       "rule_probation",
       "rule_replay",
       "rules_autopromote",
@@ -94,7 +93,6 @@ describe("scheduled jobs and their switches", () => {
     expect(switched.map((t) => t.name).sort()).toEqual([
       "evaluation:rules",
       "evaluation:shadow",
-      "sources:sync",
       "verification:ai",
       "verification:controls",
     ]);
@@ -106,5 +104,6 @@ describe("scheduled jobs and their switches", () => {
     const names = SCHEDULED_TASKS.filter((t) => t.switch === undefined).map((t) => t.name);
     expect(names).toContain("verification:run");
     expect(names).toContain("evaluation:health");
+    expect(names).toContain("sources:sync");
   });
 });

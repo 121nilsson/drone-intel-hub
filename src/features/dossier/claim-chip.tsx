@@ -25,10 +25,8 @@ function verificationMark(v: ClaimVerification | undefined, reviewed: boolean): 
 
 /** Short chip naming a claim's source; tapping opens the provenance sheet. */
 export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => void }) {
-  // An analyst's verdict outranks the others, so the chip shows only that one. An applied
-  // correction outranks the check, which saw the uncorrected figure.
-  const fix = claim.review ? undefined : claim.autoCorrection;
-  const verdict = claim.review || fix?.applied ? undefined : claim.adjudication;
+  const fix = claim.autoCorrection;
+  const verdict = claim.review ? undefined : claim.adjudication;
   const rejected = claim.review?.verdict === "rejected";
   return (
     <ChipButton onClick={onOpen} dim={rejected} title={`Open provenance: ${claim.source}`}>
@@ -48,12 +46,9 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
           {verdict.verdict === "outlier" ? "⚠ outlier" : "✓ supported"}
         </span>
       )}
-      {fix && (
-        <span
-          className={`shrink-0 ${fix.kind === "implausible" ? "text-destructive" : "text-primary"} ${fix.applied ? "" : "opacity-70"}`}
-          title={describeCorrection(fix)}
-        >
-          {correctionMark(fix)}
+      {fix && (!claim.review || fix.applied) && (
+        <span className="shrink-0 opacity-70" title={describeCorrection(fix)}>
+          {fix.applied ? "Application recorded previously" : correctionMark(fix)}
         </span>
       )}
       {claim.review && (
@@ -68,7 +63,7 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
           {rejected ? "✕ rejected" : "✓ confirmed"}
         </span>
       )}
-      {verificationMark(claim.verification, Boolean(claim.review))}
+      {verificationMark(claim.verification, Boolean(claim.review || fix?.applied))}
     </ChipButton>
   );
 }

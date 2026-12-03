@@ -8,8 +8,10 @@ import { CHECK_LABEL, checkMark, checkTone } from "./provenance-labels";
  */
 export function VerificationPanel({
   verification,
+  historical = false,
 }: {
   verification: ClaimVerification | undefined;
+  historical?: boolean;
 }) {
   if (!verification)
     return (
@@ -26,15 +28,17 @@ export function VerificationPanel({
     <div className="border-t border-border pt-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          Deterministic check
+          {historical ? "Recorded deterministic check" : "Deterministic check"}
         </p>
         <Tag
           tone={
-            verification.state === "verified"
-              ? "success"
-              : verification.state === "rejected"
-                ? "danger"
-                : "muted"
+            historical
+              ? "muted"
+              : verification.state === "verified"
+                ? "success"
+                : verification.state === "rejected"
+                  ? "danger"
+                  : "muted"
           }
         >
           {verification.state}
@@ -44,6 +48,9 @@ export function VerificationPanel({
           <Tag>{verification.independentSources} outlets agree</Tag>
         )}
       </div>
+      {historical && (
+        <p className="mt-1 text-xs text-muted-foreground">Current result unavailable</p>
+      )}
       <ul className="mt-2 space-y-1">
         {verification.checks.map((c) => (
           <li key={c.id} className="flex gap-2 text-xs">
