@@ -1,0 +1,126 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchTaskStatus } from "@/shared/infra/evaluation/evaluation.functions";
+import type { TaskStatus } from "@/shared/infra/task-runs.server";
+import { JobStatusPanel } from "@/shared/ui/job-status-panel";
+
+vi.mock("@/shared/infra/evaluation/evaluation.functions", () => ({
+  fetchTaskStatus: vi.fn(),
+}));
+
+const readJobs = vi.mocked(fetchTaskStatus);
+const job: TaskStatus = {
+  name: "demo-filing",
+  label: "Demo filing",
+  every: "Every hour",
+  does: "Files demo documents.",
+  recentMs: [],
+  recentFailures: 0,
+};
+const recordedJob = {
+  ...job,
+  last: { status: "ok", trigger: "schedule", startedAt: "2026-01-01T09:00:00.000Z" },
+} satisfies TaskStatus;
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  readJobs.mockReset();
+});
+
+describe("Automation status disclosures", () => {
+  it("reports missing run records and leaves current operation unknown", async () => {
+    readJobs.mockResolvedValue([job]);
+    render(<JobStatusPanel />);
+
+    expect(await screen.findByText("No run records returned")).toBeInTheDocument();
+    expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
+    expect(screen.queryByText(/all running/i)).not.toBeInTheDocument();
+  });
+
+  it("reports a skip and preserves the earlier run that did work", async () => {
+    const skippedAt = "2026-01-01T10:00:00.000Z";
+    readJobs.mockResolvedValue([
+      {
+        ...recordedJob,
+        last: { status: "skipped", trigger: "schedule", startedAt: skippedAt },
+        lastWorked: recordedJob.last,
+      },
+    ]);
+    const { container } = render(<JobStatusPanel />);
+
+    expect(await screen.findByText("Recorded outcome: skipped")).toBeInTheDocument();
+    expect(screen.getByText("Last recorded run that did work started")).toBeInTheDocument();
+    expect(Array.from(container.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
+      skippedAt,
+      recordedJob.last.startedAt,
+    ]);
+    expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
+    expect(screen.queryByText(/all running/i)).not.toBeInTheDocument();
+  });
+
+  it("makes an unavailable initial read visible without inventing run records", async () => {
+    readJobs.mockRejectedValue(new Error("demo read failed"));
+    render(<JobStatusPanel />);
+
+    expect(await screen.findByText("Job status read unavailable.")).toBeInTheDocument();
+    expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/last-known|no run records returned|all running/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the original run time as last-known after a failed refresh and recovers on success", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T10:00:00.000Z"));
+    readJobs
+      .mockResolvedValueOnce([recordedJob])
+      .mockRejectedValueOnce(new Error("demo refresh failed"))
+      .mockResolvedValueOnce([job]);
+    const { container } = render(<JobStatusPanel />);
+    await act(async () => {});
+
+    const originalTime = container.querySelector("time")?.dateTime;
+    expect(originalTime).toBe(recordedJob.last.startedAt);
+    expect(screen.getByText("Recorded outcome: ok")).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(29_999));
+    expect(readJobs).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Job status read unavailable. Showing last-known job records.",
+    );
+    expect(screen.getByText("Recorded outcome: ok")).toBeInTheDocument();
+    expect(container.querySelector("time")?.dateTime).toBe(originalTime);
+    expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(screen.getByText("No run records returned")).toBeInTheDocument();
+    expect(screen.queryByText(/unavailable|last-known|all running/i)).not.toBeInTheDocument();
+    expect(container.querySelector("time")).toBeNull();
+    expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
+  });
+
+  it("ignores a late response from before a more recent failed read", async () => {
+    vi.useFakeTimers();
+    let finishOlder = (_jobs: TaskStatus[]) => {};
+    readJobs
+      .mockResolvedValueOnce([recordedJob])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishOlder = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error("newer demo refresh failed"));
+    render(<JobStatusPanel />);
+    await act(async () => {});
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await act(async () => finishOlder([job]));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Showing last-known job records.");
+    expect(screen.getByText("Recorded outcome: ok")).toBeInTheDocument();
+    expect(screen.queryByText("No run records returned")).not.toBeInTheDocument();
+  });
+});
