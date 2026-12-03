@@ -554,6 +554,8 @@ Analytikern svarar i provenance-panelen eller i kön **Auto-corrections** på `/
 
 **New automatic application disabled.** Tidigare registrerade tillämpningar kan fortfarande påverka vissa resultat. `AUTOCORRECT` styr inte längre om synken tillämpar rättningar. Se [arkitekturen](architecture.md) för begränsningarna vid utrullning och återställning.
 
+Se [statusrapportering för granskning](architecture.md#audit-only-status-reporting) för hur operatörer dokumenterar tidpunkt, omfattning och begränsningar för observationer.
+
 ## 7. Sammanfattning av säkerhetsgarantier
 
 1. **Den incheckade Git-korpusen (`eval-corpus.json`):** Systemets grundlag. Automatiken får aldrig skriva över eller ta bort dessa fixtures.
