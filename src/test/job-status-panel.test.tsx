@@ -17,10 +17,10 @@ const job: TaskStatus = {
   recentMs: [],
   recentFailures: 0,
 };
-const recordedJob: TaskStatus = {
+const recordedJob = {
   ...job,
   last: { status: "ok", trigger: "schedule", startedAt: "2026-01-01T09:00:00.000Z" },
-};
+} satisfies TaskStatus;
 
 afterEach(() => {
   cleanup();
@@ -53,7 +53,7 @@ describe("Automation status disclosures", () => {
     expect(screen.getByText("Last recorded run that did work started")).toBeInTheDocument();
     expect(Array.from(container.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
       skippedAt,
-      recordedJob.last?.startedAt,
+      recordedJob.last.startedAt,
     ]);
     expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
     expect(screen.queryByText(/all running/i)).not.toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("Automation status disclosures", () => {
     await act(async () => {});
 
     const originalTime = container.querySelector("time")?.dateTime;
-    expect(originalTime).toBe(recordedJob.last?.startedAt);
+    expect(originalTime).toBe(recordedJob.last.startedAt);
     expect(screen.getByText("Recorded outcome: ok")).toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(29_999));
