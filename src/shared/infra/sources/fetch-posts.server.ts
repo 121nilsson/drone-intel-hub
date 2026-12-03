@@ -459,15 +459,10 @@ export async function fetchAllSources(
         );
     }
   }
-  // Unit slips and impossible figures, found without a model. First, so a slip it settles is no
-  // longer a dispute to spend a contradiction check on. AUTOCORRECT=off keeps every finding a
-  // proposal, the way RULES_AUTOPROMOTE=off keeps rules in shadow.
-  const corrected = autoCorrect(drones, {
-    apply: autonomySwitchEnabled("autocorrect"),
-  });
-  if (corrected.proposed || corrected.applied || corrected.withdrawn)
+  const corrected = autoCorrect(drones);
+  if (corrected.proposed || corrected.withdrawn)
     console.log(
-      `[sources:sync] auto-correct: ${corrected.proposed} proposed, ${corrected.applied} applied, ${corrected.withdrawn} withdrawn`,
+      `[sources:sync] auto-correct: ${corrected.proposed} proposed, ${corrected.withdrawn} pending findings withdrawn`,
     );
   // Contested figures: the deep model says, once per disputed spec, which report behind the
   // disagreement is best supported. Provenance stays whole; the claims carry the verdict.

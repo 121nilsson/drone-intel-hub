@@ -544,16 +544,15 @@ Motsägelsekontrollen frågar dessutom aldrig om ett anspråk en analytiker reda
 
 En avvikelse som ingen faktor förklarar lämnas till motsägelsekontrollen. Analytikerns egna värden, text och intervall flaggas aldrig.
 
-Synkjobbet (`shared/infra/ingest/auto-correct.ts`, i `fetch-posts.server.ts`) körs efter varje synk och **före** motsägelsekontrollen, så att en rättad enhetsglidning inte längre är en tvist som kostar ett AI-anrop. Fyndet sparas som `SpecClaim.autoCorrection`:
+Synkjobbet (`shared/infra/ingest/auto-correct.ts`, i `fetch-posts.server.ts`) uppdaterar föreslagna rättningar inför analytikerns granskning. Fyndet sparas som `SpecClaim.autoCorrection`.
 
-- **Förslag** (`applied: false`): visas vid anspråket (`↻? 40 km`). Konsensus använder fortfarande värdet som det står.
-- **Tillämpat** (`applied: true`): bara när kategorin är förtjänad. Konsensus använder det rättade värdet (eller utesluter ett orimligt värde). Anspråket skrivs aldrig om.
-- **Tillbakarullning:** sjunker överensstämmelsen tas `applied` bort överallt vid nästa körning.
-- **Frysning:** ett anspråk som en analytiker dömt lämnas orört, eftersom fyndet på det är vad förtroendet mäts på.
+- **Förslag** (`applied: false`): visas vid anspråket (`↻? 40 km`) för granskning.
+- **Tidigare registrerad tillämpning** (`applied: true`): synkjobbet bevarar fyndet och markören. Markören är historisk och säger inget om aktuell behörighet.
+- **Granskade anspråk:** synkjobbet bevarar analytikerns beslut och fyndet.
 
-Analytikern svarar i provenance-panelen eller i kön **Auto-corrections** på `/evaluation` (25 åt gången, med varje kategoris framsteg). "Accept correction" avvisar det feltolkade värdet som "fel enhet" och lägger till det rättade, så att svaret också blir facit enligt A.
+Analytikern svarar i provenance-panelen eller i kön **Auto-corrections** på `/evaluation` (25 åt gången). Historisk kategoriöverensstämmelse och aktuella uttryckliga beslut visas som separata mått. "Accept correction" registrerar ett analytikerbeslut.
 
-Avstängning: `AUTOCORRECT=off` låter alla fynd stanna som förslag.
+**Automatic application disabled.** `AUTOCORRECT` styr inte längre om synken tillämpar rättningar. Se [arkitekturen](architecture.md) för begränsningarna i hur äldre markörer kan påverka läsare.
 
 ## 7. Sammanfattning av säkerhetsgarantier
 

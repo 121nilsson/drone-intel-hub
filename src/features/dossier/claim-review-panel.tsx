@@ -162,21 +162,23 @@ export function ClaimReviewPanel({
           Retry undo
         </Btn>
       )}
-      {fix && !review && (
+      {fix && (!review || fix.applied) && (
         <div className="space-y-2 border border-border bg-secondary/40 p-3">
           <p className="text-xs">
             <span className="font-mono text-primary">{correctionMark(fix)}</span> —{" "}
             {describeCorrection(fix)}
           </p>
-          <CorrectionActions
-            droneId={droneId}
-            placement={sourcePlacement}
-            claim={claim}
-            disabled={saving}
-            onDecide={(response) =>
-              svc.catalog.reviewCorrection(droneId, spec.key, claim, response, sourcePlacement)
-            }
-          />
+          {!review && (
+            <CorrectionActions
+              droneId={droneId}
+              placement={sourcePlacement}
+              claim={claim}
+              disabled={saving}
+              onDecide={(response) =>
+                svc.catalog.reviewCorrection(droneId, spec.key, claim, response, sourcePlacement)
+              }
+            />
+          )}
         </div>
       )}
       {review ? (

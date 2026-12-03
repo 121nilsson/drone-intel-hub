@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { consensus } from "@/entities/drone/consensus";
+import { dossierConsensus } from "./dossier-consensus";
 import { topSpecs } from "@/entities/drone/spec-groups";
 import type { Drone } from "@/entities/drone/types";
 import { useDispatches } from "@/shared/infra/use-services";
@@ -61,14 +61,17 @@ export function KeyFigures({ drone }: { drone: Drone }) {
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" data-testid="key-figures">
       {figures.map((s) => {
-        const c = consensus(s);
+        const c = dossierConsensus(s);
         return (
           <Figure
             key={s.key}
             label={s.label}
-            sub={`${c.sources} source${c.sources === 1 ? "" : "s"}${c.disputed ? " · disputed" : ""}`}
+            sub={
+              c &&
+              `${c.sources} source${c.sources === 1 ? "" : "s"}${c.disputed ? " · disputed" : ""}`
+            }
           >
-            {c.display}
+            {c?.display ?? "Current result unavailable"}
           </Figure>
         );
       })}
@@ -78,7 +81,7 @@ export function KeyFigures({ drone }: { drone: Drone }) {
           tone="accent"
           sub={`${cost.claims.length} source${cost.claims.length === 1 ? "" : "s"}`}
         >
-          {consensus(cost).display}
+          {dossierConsensus(cost)?.display ?? "Current result unavailable"}
         </Figure>
       )}
       <Figure

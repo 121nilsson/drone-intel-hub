@@ -17,12 +17,6 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets a sandboxed rule that meets the promotion bar become active without an analyst. Off keeps every rule in shadow.",
   },
-  autocorrect: {
-    env: "AUTOCORRECT",
-    default: true,
-    description:
-      "Lets unit slips and impossible figures be applied to the catalogue once analysts have earned that trust. Off keeps every finding a proposal.",
-  },
   rule_probation: {
     env: "RULE_PROBATION",
     default: true,

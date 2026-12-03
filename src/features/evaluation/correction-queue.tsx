@@ -4,13 +4,12 @@ import { claimKey, specIdentity } from "@/entities/drone/claim-review";
 import { summarizeCorrectionDecisions } from "@/entities/drone/correction-decisions";
 import type { Drone } from "@/entities/drone/types";
 import { correctionTrust } from "@/shared/infra/ingest/auto-correct";
-import { TRUST_AGREEMENT, TRUST_MIN_REVIEWS } from "@/shared/infra/ingest/earned-trust";
 import { useDispatches, useServices } from "@/shared/infra/use-services";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
 import { CorrectionActions } from "@/shared/ui/correction-actions";
 import { SystemChip } from "@/shared/ui/links";
 import { ReviewSource } from "@/shared/ui/review-source";
-import { Card, ListRow, Panel, Tag } from "@/shared/ui/primitives";
+import { Card, ListRow, Panel } from "@/shared/ui/primitives";
 
 /** Rows shown at once; the rest wait for the next ones to be answered. */
 const QUEUE_SIZE = 25;
@@ -21,11 +20,6 @@ const KIND_LABEL: Record<string, string> = {
   "implausible:bounds": "Implausible figure",
 };
 
-/**
- * The corrector's findings nobody has answered yet, and how far each kind has come towards being
- * applied on its own. Each answer here is one of the analyst decisions that autonomy is earned
- * from, so working down this list is the quickest way to hand a kind of correction to automation.
- */
 export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
   const svc = useServices();
   const dispatches = useDispatches();
@@ -55,11 +49,12 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
   return (
     <Panel title={`Auto-corrections · ${pending.length} awaiting review`}>
       <p className="text-xs text-muted-foreground">
-        The corrector finds unit slips and impossible figures without a model. A kind of correction
-        is applied automatically once {pct(TRUST_AGREEMENT)} of at least {TRUST_MIN_REVIEWS} answers
-        agree with it, and stops being applied as soon as agreement falls.
+        Automatic application disabled. Findings remain available for analyst review.
       </p>
-      <ul className="mt-3 divide-y divide-border border-y border-border">
+      <p className="mt-3 text-xs text-muted-foreground">
+        <strong>Historical category agreement</strong>
+      </p>
+      <ul className="mt-1 divide-y divide-border border-y border-border">
         {kinds.map((k) => {
           const t = trust.get(k);
           const n = (t?.agreed ?? 0) + (t?.disagreed ?? 0);
@@ -68,20 +63,6 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
               key={k}
               title={KIND_LABEL[k]}
               subtitle={`${n} answered · ${n ? pct((t?.agreed ?? 0) / n) : "—"} agreed`}
-              meta={
-                <Tag
-                  tone={
-                    t?.state === "earned"
-                      ? "success"
-                      : t?.state === "distrusted"
-                        ? "danger"
-                        : "muted"
-                  }
-                  mono
-                >
-                  {t?.state === "earned" ? "applied" : (t?.state ?? "default")}
-                </Tag>
-              }
             />
           );
         })}
