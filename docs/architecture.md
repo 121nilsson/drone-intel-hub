@@ -91,13 +91,23 @@ Who outranks whom: the analyst's verdict, then the deterministic verdict, then t
 
 ### Audit-only status reporting
 
-The maintainer owns the operator record. Evidence collectors may record dated observations in
-the issue or release record. Use this convention for read-only human oversight.
+The maintainer owns the operator record. Record dated approvals, release actions, verification
+observations, and unresolved limitations in the existing issue or release record. Keep approval,
+execution, and verification in separate entries. Historical evidence supplies no authority for a
+new action.
 
-For each assertion, record the evidence source, inspected instance and revision, components
-checked, observation time or window with time zone, and exclusions. For a snapshot, identify the
-snapshot and scope. Record report generation time separately. An observation only applies to its
-recorded time and scope.
+For each entry, record the actor, event or observation time or window with time zone, entry time,
+and evidence reference. For observations, include the inspected instance and revision, components
+checked, exclusions, and snapshot identity and scope where applicable. Each observation applies
+only to its recorded time and scope. Record report generation time separately. Record only
+non-secret administrative facts or redacted evidence references. Keep credentials and full
+environment dumps out of the record. Leave missing event times, actors, evidence, and scope
+unknown.
+
+Append a dated entry for each correction or superseding observation. Link the earlier entry and
+preserve its original wording, time, and scope. If evidence was overwritten, unavailable, or never
+captured, record the gap and its reason when known. This is a manual convention for editable
+records. Integrity and continued availability depend on custody of the underlying evidence.
 
 | Label           | Meaning                                                                              | Synthetic example                                                                             |
 | --------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
@@ -112,16 +122,18 @@ observation with its original scope and withhold the current value until separat
 If the evidence cannot establish a current result, disclose the gap and leave the value withheld.
 This report does not recompute results.
 
-Absent historical markers do not prove absence of historical effects. Missing evidence leaves the
-assertion unestablished. Descriptive agreement establishes neither authorization nor accuracy.
-Disclose unresolved coverage of shared readers, aggregate consumers, the evidence digest,
-protected automation inputs and their derivatives, and stale or offline clients. Older readers
-can still honor retained markers after a rollback with `AUTOCORRECT=off`.
+Absent historical markers do not prove absence of historical effects. Missing evidence alone
+cannot establish that an event did not occur. Descriptive agreement establishes neither
+authorization nor accuracy. Disclose unresolved coverage of shared readers, aggregate consumers,
+the evidence digest, protected automation inputs and their derivatives, and stale or offline
+clients. Older readers can still honor retained markers after a rollback with `AUTOCORRECT=off`.
 
-The Evaluation shutdown banner and source-sync description describe release behavior without a
-runtime observation timestamp or instance identity. The Automation status panel can display
-“all running” when jobs have no recorded runs, and a failed refresh can leave earlier rows visible
-without a staleness warning. These remain unresolved UI disclosures.
+[PR #33](https://github.com/121nilsson/drone-intel-hub/pull/33) removed the global “all running”
+badge in merged source and made failed reads visible. The panel labels retained rows as last-known
+after a failed refresh and displays their original run timestamps. The panel reports current job
+status as unknown. Deployment and current runtime status remain unverified in this review. The
+Evaluation shutdown banner and source-sync description still describe release behavior without a
+runtime observation timestamp or instance identity.
 
 ## Module structure, switches and proposals
 
