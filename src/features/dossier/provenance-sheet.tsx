@@ -105,19 +105,8 @@ export function ProvenanceSheet({
                 {claim.extractionConfidence !== undefined && (
                   <Tag>conf {Math.round(claim.extractionConfidence * 100)}%</Tag>
                 )}
-                {claim.adjudication && (
-                  <Tag tone={claim.adjudication.verdict === "outlier" ? "danger" : "primary"}>
-                    {claim.adjudication.verdict === "outlier"
-                      ? "Contradiction check: outlier"
-                      : "Contradiction check: best-supported"}
-                    {claim.adjudication.reason ? ` — ${claim.adjudication.reason}` : ""}
-                  </Tag>
-                )}
               </div>
-              <VerificationPanel
-                verification={claim.verification}
-                historical={claim.autoCorrection?.applied === true}
-              />
+              <VerificationPanel />
               <ClaimReviewPanel
                 key={`${selection.spec.key}|${claimKey(claim)}`}
                 droneId={droneId}
