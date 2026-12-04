@@ -2,8 +2,6 @@ import { Link } from "@tanstack/react-router";
 import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { consensus } from "@/entities/drone/consensus";
-import { groupSpecs, headlineSpec } from "@/entities/drone/spec-groups";
 import { DOMAINS, type Domain, type Drone } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { ieeeLabel } from "@/entities/normalization/bands";
@@ -50,13 +48,10 @@ import {
   type CatalogSort,
 } from "@/features/catalog/catalog-state";
 
+// A loaded catalog snapshot cannot establish the validity of a derived figure.
+const FIGURE_UNAVAILABLE = "Current result unavailable";
+
 function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
-  // The two best-known figures, never a price or a programme number.
-  const top = groupSpecs(d.specs)
-    .filter((g) => g.id !== "cost" && g.id !== "other")
-    .flatMap((g) => g.specs)
-    .slice(0, 2)
-    .map((x) => `${x.label} ${consensus(x).display}`);
   // The catalogue is not paged, and each card's related intel is a scan of the whole catalogue:
   // compute it for the cards that have come into view, not for all of them up front.
   const [ref, seen] = useSeen<HTMLAnchorElement>();
@@ -80,9 +75,7 @@ function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
             {d.domain}
           </Tag>
         </div>
-        {top.length > 0 && (
-          <p className="mt-2 break-words font-mono text-xs text-foreground/80">{top.join(" · ")}</p>
-        )}
+        <p className="mt-2 font-mono text-xs text-muted-foreground">{FIGURE_UNAVAILABLE}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {d.operators.map((o) => (
             <Tag key={o} tone="accent" caps={false} mono={false}>
@@ -116,12 +109,6 @@ function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
       )}
     </Card>
   );
-}
-
-/** The system's defining figure as "Label: consensus" - reach, speed or payload, never a deal. */
-function headline(d: Drone): string {
-  const spec = headlineSpec(d.specs);
-  return spec ? `${spec.label}: ${consensus(spec).display}` : "—";
 }
 
 function SystemName({ d, series }: { d: Drone; series: number[] | undefined }) {
@@ -344,7 +331,7 @@ export function CatalogPage({
         header: "Headline figure",
         width: "36%",
         className: "font-mono text-xs [overflow-wrap:anywhere]",
-        cell: headline,
+        cell: () => FIGURE_UNAVAILABLE,
       },
       {
         id: "updated",
@@ -520,9 +507,7 @@ export function CatalogPage({
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
                   <CountryBadge code={d.origin} />
-                  {headlineSpec(d.specs) && (
-                    <span className="text-foreground/80">{headline(d)}</span>
-                  )}
+                  <span>{FIGURE_UNAVAILABLE}</span>
                 </div>
               </div>
             )}
