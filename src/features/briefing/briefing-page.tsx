@@ -8,7 +8,6 @@ import { useDispatches, useDrones, useServices } from "@/shared/infra/use-servic
 import { buildBriefing } from "@/features/briefing/briefing-data";
 import { NewClaim } from "@/features/briefing/briefing-data";
 import {
-  BRIEFING_SUMMARY_TTL_MS,
   readBriefingSummaryCache,
   writeBriefingSummaryCache,
 } from "@/features/briefing/briefing-summary-cache";
@@ -16,14 +15,9 @@ import {
   fetchBriefingExecutiveSummary,
   storeBriefingExecutiveSummary,
 } from "@/shared/infra/briefing.functions";
-import { Btn, Loading, Num, Panel, Tag, Card, EmptyNote } from "@/shared/ui/primitives";
+import { Loading, Num, Panel, Tag, Card, EmptyNote } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
-import { Collapsible } from "@/shared/ui/collapsible";
-import { SummaryText } from "@/shared/ui/summary-text";
-
-/** Lines of the executive summary shown before "Show more". */
-const BRIEFING_LINES = 12;
 
 export function BriefingPage() {
   const [mounted, setMounted] = useState(false);
@@ -91,7 +85,7 @@ function NewSystemItem({ d }: { d: Drone }) {
 function Briefing() {
   const drones = useDrones();
   const dispatches = useDispatches();
-  const { summarizer, settings, aiConfigured, attached } = useServices();
+  const { summarizer, attached } = useServices();
   const [now] = useState(() => Date.now());
   // Memoised so unrelated re-renders never rebuild the context (and with it, the summary request).
   const brief = useMemo(() => buildBriefing(drones, dispatches, now), [drones, dispatches, now]);
@@ -101,18 +95,6 @@ function Briefing() {
     total: drones.filter((d) => d.domain === dom).length,
     reported: brief.reported.filter((r) => r.drone.domain === dom).length,
   }));
-  const [summary, setSummary] = useState<string | null>(
-    () => readBriefingSummaryCache()?.summary ?? null,
-  );
-  const [summaryAt, setSummaryAt] = useState<number | null>(
-    () => readBriefingSummaryCache()?.generatedAt ?? null,
-  );
-  const [summaryShared, setSummaryShared] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [regenKey, setRegenKey] = useState(0);
-  const [generating, setGenerating] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const forceRegenRef = useRef(false);
   const summarizerRef = useRef(summarizer);
   summarizerRef.current = summarizer;
   // Summaries are slow (seconds to tens of seconds), so the context can change while one is in
@@ -120,64 +102,46 @@ function Briefing() {
   const reqId = useRef(0);
   useEffect(() => {
     const id = ++reqId.current;
-    setErr(null);
-
-    const apply = (s: string, generatedAt: number, shared: boolean) => {
+    const apply = (summary: string, generatedAt: number) => {
       if (id !== reqId.current) return;
-      writeBriefingSummaryCache({ summary: s, generatedAt });
-      setSummary(s);
-      setSummaryAt(generatedAt);
-      setSummaryShared(shared);
+      writeBriefingSummaryCache({ summary, generatedAt });
     };
-
-    setGenerating(true);
-    const force = forceRegenRef.current;
-    forceRegenRef.current = false;
 
     (async () => {
       try {
-        if (!force) {
-          // A failing shared-cache lookup must not block the local cache or a fresh summary.
-          const remote = await fetchBriefingExecutiveSummary({ data: { context } }).catch(
-            () => null,
-          );
-          if (remote?.status === "hit") {
-            apply(remote.summary, remote.generatedAt, true);
-            return;
-          }
+        // A failing shared-cache lookup must not block the local cache or a fresh summary.
+        const remote = await fetchBriefingExecutiveSummary({ data: { context } }).catch(() => null);
+        if (remote?.status === "hit") {
+          apply(remote.summary, remote.generatedAt);
+          return;
+        }
 
-          const cached = readBriefingSummaryCache();
-          if (cached) {
-            apply(cached.summary, cached.generatedAt, false);
-            return;
-          }
+        const cached = readBriefingSummaryCache();
+        if (cached) {
+          apply(cached.summary, cached.generatedAt);
+          return;
         }
 
         if (id !== reqId.current) return;
 
-        // The summary on screen stays until its replacement exists: if the provider is down, the
-        // analyst keeps the last good one next to the error instead of losing it.
         const s = await summarizerRef.current.summarize(context);
         if (id !== reqId.current) return;
         const generatedAt = Date.now();
-        apply(s, generatedAt, false);
+        apply(s, generatedAt);
         void storeBriefingExecutiveSummary({
           data: { context, summary: s, generatedAt },
         }).catch(() => {
-          // Sharing is best effort; the summary is already shown and cached locally.
+          // Sharing is best effort.
         });
-      } catch (e) {
-        if (id === reqId.current) setErr(e instanceof Error ? e.message : String(e));
-      } finally {
-        // Only the newest request owns the flag; a superseded one must not clear it.
-        if (id === reqId.current) setGenerating(false);
+      } catch {
+        // The summary display remains unavailable if generation or caching fails.
       }
     })();
 
     return () => {
       reqId.current = id + 1;
     };
-  }, [context, regenKey]);
+  }, [context]);
 
   // Until the store attaches, the brief reads as an empty week — hold a loading state instead.
   if (!attached) return <Loading label="Loading briefing…" />;
@@ -229,68 +193,8 @@ function Briefing() {
         </Card>
       </div>
 
-      <Panel
-        title="Executive summary"
-        right={
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Tag tone={aiConfigured ? "primary" : "default"}>
-              {aiConfigured ? settings.tier2Model : "local engine"}
-            </Tag>
-            <Btn
-              variant="ghost"
-              disabled={!summary}
-              onClick={async () => {
-                if (!summary) return;
-                try {
-                  await navigator.clipboard.writeText(summary);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-                } catch {
-                  /* clipboard may be unavailable */
-                }
-              }}
-            >
-              {copied ? "Copied" : "Copy"}
-            </Btn>
-            <Btn
-              variant="ghost"
-              disabled={generating}
-              onClick={() => {
-                forceRegenRef.current = true;
-                setRegenKey((k) => k + 1);
-              }}
-            >
-              {generating ? "Regenerating…" : "Regenerate"}
-            </Btn>
-          </div>
-        }
-      >
-        {err && (
-          <p className="mb-3 text-sm text-destructive" role="alert">
-            {summary ? `Could not refresh the summary: ${err}` : err}
-          </p>
-        )}
-        {summary ? (
-          <>
-            <Collapsible lines={BRIEFING_LINES} className="text-sm leading-relaxed">
-              <SummaryText text={summary} />
-            </Collapsible>
-            {summaryAt && (
-              <p className="mt-3 font-mono text-[11px] text-muted-foreground">
-                {summaryShared ? "Shared summary" : "Summary"} generated{" "}
-                {new Date(summaryAt).toLocaleString()} · cached until{" "}
-                {new Date(summaryAt + BRIEFING_SUMMARY_TTL_MS).toLocaleString()} (refreshes about
-                twice per day)
-              </p>
-            )}
-          </>
-        ) : (
-          !err && (
-            <p className="animate-pulse font-mono text-sm text-muted-foreground">
-              Compiling briefing…
-            </p>
-          )
-        )}
+      <Panel title="Executive summary">
+        <EmptyNote>Current result unavailable</EmptyNote>
       </Panel>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
