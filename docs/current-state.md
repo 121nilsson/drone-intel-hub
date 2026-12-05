@@ -174,7 +174,7 @@ verifier read, is unchanged.
 - **Sources:** live sync progress via polling `getSyncState`.
 - **Autonomy (`/autonomy`):** deterministic verification coverage (verified / uncertain /
   rejected / not yet checked), the claims worth a look, the `autonomy_events` decision ledger
-  (migration 018) and rule decisions. Verification is measured only; it does not change consensus.
+  (migration 018) and rule decisions. The deterministic verdict acts in consensus (see below); the second reader only measures.
   Three more panels read through the `AutonomyInsights` contract
   (`src/shared/contracts/autonomy-insights.ts`): the second reader's false supports on injected
   errors, the verified share per prompt version, and the sources whose fetches are failing, quiet
@@ -329,3 +329,13 @@ On-demand Wikipedia/Wikidata catalog import from the Catalog page (`src/shared/i
 
 Authoritative SQL: `migrations/001_init.sql`–`028_audit_not_null.sql` (see README PostgreSQL table). `drizzle/` is not used at
 application runtime.
+
+## Consensus and verification
+
+`claimCounts` and `claimGrade` (`entities/drone/claim-review.ts`) decide which claims feed a spec's
+figure, after the analyst's verdict and an applied unit correction. A claim the deterministic checks
+rejected is not counted. A claim they left uncertain never adds to a confirmed value or to its source
+count: while anything in the spec is confirmed (verified, analyst-confirmed or an applied unit
+correction) the uncertain ones are left out and counted in `Consensus.unconfirmedClaims`. A spec with
+nothing confirmed keeps its figure, labelled `unconfirmed`. A claim nobody has checked yet counts as
+before and is never confirmed. Nothing is rewritten: the claims stay on the record.

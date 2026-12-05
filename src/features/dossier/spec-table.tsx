@@ -94,6 +94,11 @@ export function SpecTable({ drone }: { drone: Drone }) {
                 Disputed
               </Tag>
             )}
+            {c.unconfirmed && (
+              <Tag tone="muted" className="ml-1" title="No check has confirmed this figure">
+                Unconfirmed
+              </Tag>
+            )}
           </>
         );
       },
@@ -169,10 +174,20 @@ export function SpecTable({ drone }: { drone: Drone }) {
                     Disputed
                   </Tag>
                 )}
+                {c.unconfirmed && (
+                  <Tag
+                    tone="muted"
+                    className="ml-2 align-middle"
+                    title="No check has confirmed this figure"
+                  >
+                    Unconfirmed
+                  </Tag>
+                )}
               </p>
               <p className="font-mono text-xs text-muted-foreground">
                 {spread(c) ? `${spread(c)} · ` : ""}
                 {c.sources} source{c.sources === 1 ? "" : "s"}
+                {c.unconfirmedClaims ? ` · ${c.unconfirmedClaims} unconfirmed left out` : ""}
               </p>
               {statedRanges(c).map((line) => (
                 <p key={line} className="font-mono text-[11px] text-muted-foreground">

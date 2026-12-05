@@ -66,7 +66,7 @@ export function KeyFigures({ drone }: { drone: Drone }) {
           <Figure
             key={s.key}
             label={s.label}
-            sub={`${c.sources} source${c.sources === 1 ? "" : "s"}${c.disputed ? " · disputed" : ""}`}
+            sub={`${c.sources} source${c.sources === 1 ? "" : "s"}${c.disputed ? " · disputed" : ""}${c.unconfirmed ? " · unconfirmed" : ""}`}
           >
             {c.display}
           </Figure>

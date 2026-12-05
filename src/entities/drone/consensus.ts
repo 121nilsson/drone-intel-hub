@@ -14,7 +14,7 @@ import {
 import { claimSourceUnit } from "@/entities/normalization/claim-source-unit";
 import { feedsNumbers, unitStanding } from "./unit-policy";
 import { toleranceFor, type AttributeTolerance } from "@/entities/normalization/core-registry";
-import { claimCounts, claimKey, correctedPoint } from "./claim-review";
+import { claimCounts, claimGrade, claimKey, correctedPoint } from "./claim-review";
 import { clusterObservations } from "./verification-sources";
 import type { SpecAttribute, SpecClaim } from "./types";
 
@@ -64,6 +64,13 @@ export interface ExplicitSourceRange {
 export interface Consensus {
   /** Counted claims left out of the figures because no unit is evidenced for them. */
   heldBack?: number;
+  /**
+   * True when every claim behind the figure is one the checks could not settle: the value is
+   * shown, labelled unconfirmed, and kept apart from a confirmed one.
+   */
+  unconfirmed?: boolean;
+  /** Uncertain claims left out because other claims in the spec are confirmed. */
+  unconfirmedClaims?: number;
   /**
    * What a reader sees. Non-disputed: the median (or the range or bound a single source gave).
    * Disputed: the median as well, flagged by `disputed` - never the envelope.
@@ -388,10 +395,36 @@ function supersedes(a: SpecClaim, b: SpecClaim): boolean {
  */
 export function consensus(spec: SpecAttribute): Consensus {
   const c = aggregate(spec);
-  if (c.heldBack !== undefined) return c;
-  const counted = spec.claims.filter((claim) => claimCounts(claim));
+  const { unconfirmed, left } = countedClaims(spec);
+  const flags: Pick<Consensus, "unconfirmed" | "unconfirmedClaims"> = {
+    ...(unconfirmed ? { unconfirmed: true } : {}),
+    ...(left > 0 ? { unconfirmedClaims: left } : {}),
+  };
+  if (c.heldBack !== undefined) return { ...c, ...flags };
+  const counted = countedClaims(spec).counted.map(({ claim }) => claim);
   const heldBack = counted.filter((claim) => !feedsNumbers(unitStanding(spec, claim))).length;
-  return heldBack > 0 ? { ...c, heldBack } : c;
+  return heldBack > 0 ? { ...c, heldBack, ...flags } : { ...c, ...flags };
+}
+
+/**
+ * The claims that feed the figures, with their index in `spec.claims`. A claim the checks left
+ * uncertain never adds to a confirmed value or to its source count: while anything in the spec is
+ * confirmed, the uncertain ones are left out (and counted in `left`). A spec with nothing
+ * confirmed keeps them, and `unconfirmed` says every one of them is uncertain.
+ */
+function countedClaims(spec: SpecAttribute): {
+  counted: { claim: SpecClaim; i: number }[];
+  unconfirmed: boolean;
+  left: number;
+} {
+  const counted = spec.claims.flatMap((claim, i) => (claimCounts(claim) ? [{ claim, i }] : []));
+  const grades = counted.map(({ claim }) => claimGrade(claim));
+  if (grades.includes("confirmed")) {
+    const kept = counted.filter((_, k) => grades[k] !== "unconfirmed");
+    return { counted: kept, unconfirmed: false, left: counted.length - kept.length };
+  }
+  const allUncertain = counted.length > 0 && grades.every((g) => g === "unconfirmed");
+  return { counted, unconfirmed: allUncertain, left: 0 };
 }
 
 function aggregate(spec: SpecAttribute): Consensus {
@@ -404,7 +437,7 @@ function aggregate(spec: SpecAttribute): Consensus {
   // Nor is a figure whose unit nothing evidences ("105" under a kg attribute): it is held back and
   // counted in `heldBack`, so a reader sees "unit unknown" instead of a number that may be off by
   // a factor of 2.2 (unit-policy.ts).
-  const counted = spec.claims.flatMap((claim, i) => (claimCounts(claim) ? [{ claim, i }] : []));
+  const { counted } = countedClaims(spec);
   const kept = counted.filter(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
   const heldBack = counted.length - kept.length;
   if (kept.length === 0 && heldBack > 0)

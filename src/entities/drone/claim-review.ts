@@ -114,12 +114,31 @@ export function ensureClaimIds(drone: Drone): Drone {
  * both directions: a rejected claim is out even if the check backed it, and a confirmed one is
  * in even if the check called it an outlier. An applied correction comes next: an implausible
  * figure is out, and a unit slip counts at its corrected value even if the check, which saw the
- * slipped figure, called it an outlier.
+ * slipped figure, called it an outlier. After those, a claim the deterministic checks rejected
+ * (the quote is not in the post, the unit or bounds fail, the sentence names another system) is
+ * out. A claim they could not settle ("uncertain") is decided per spec by `claimGrade`.
  */
 export function claimCounts(c: SpecClaim): boolean {
   if (c.review) return c.review.verdict === "confirmed";
   if (c.autoCorrection?.applied) return c.autoCorrection.kind === "unit";
+  if (c.verification?.state === "rejected") return false;
   return c.adjudication?.verdict !== "outlier";
+}
+
+/**
+ * How firmly a counted claim stands. "confirmed": an analyst, an applied unit correction or a
+ * passed verification vouches for it. "unconfirmed": the checks could not settle it. "unchecked":
+ * nothing has looked yet, which counts as before and never as confirmed (plan §14). Consensus
+ * lets unconfirmed claims stand only while nothing in the spec is confirmed.
+ */
+export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
+
+export function claimGrade(c: SpecClaim): ClaimGrade {
+  if (c.review?.verdict === "confirmed") return "confirmed";
+  if (c.autoCorrection?.applied && c.autoCorrection.kind === "unit") return "confirmed";
+  if (c.verification?.state === "verified") return "confirmed";
+  if (c.verification?.state === "uncertain") return "unconfirmed";
+  return "unchecked";
 }
 
 /**

@@ -21,9 +21,9 @@ import type { AutonomyStatus } from "@/shared/infra/evaluation/rule-sandbox.serv
  * What the engine decides on its own, and what it checks before it does.
  *
  * Read-only except for one control: running the deterministic verifier. Nothing here approves or
- * rejects a claim. In Phase 1 the verdicts are measured, not acted on: an uncertain or rejected
- * claim is shown and still counted in consensus (claimCounts does not read verification), and none
- * is sent to a human queue. The panel exists so the loop is visible and its coverage is honest: every score is
+ * rejects a claim. The deterministic verdicts act in consensus: a rejected claim is not counted,
+ * an uncertain one never adds to a confirmed value and is shown as unconfirmed (claimCounts,
+ * claimGrade), and none is sent to a human queue. The second reader still only measures. The panel exists so the loop is visible and its coverage is honest: every score is
  * reported next to how many claims it was measured over.
  */
 
