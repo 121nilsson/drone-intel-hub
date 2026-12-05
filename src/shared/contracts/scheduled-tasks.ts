@@ -37,6 +37,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "rules_autopromote",
   },
   {
+    name: "identity:aliases",
+    cron: "20 * * * *",
+    label: "Alias identity",
+    every: "hourly at :20",
+    does: "Approves a candidate alias when two independent sources tie it to the system and none to another, takes an approval back when the archive stops saying so (and re-reads the posts filed through it), at most five approvals a run. An analyst's verdict always outranks it.",
+    switch: "identity_autoapply",
+  },
+  {
     name: "verification:run",
     cron: "50 * * * *",
     label: "Claim verification",

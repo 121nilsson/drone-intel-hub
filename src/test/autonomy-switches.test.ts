@@ -69,6 +69,7 @@ describe("autonomy switch definitions", () => {
     expect([...AUTONOMY_SWITCH_NAMES].sort()).toEqual([
       "ai_verifier",
       "autocorrect",
+      "identity_autoapply",
       "rule_probation",
       "rule_replay",
       "rules_autopromote",
@@ -94,6 +95,7 @@ describe("scheduled jobs and their switches", () => {
     expect(switched.map((t) => t.name).sort()).toEqual([
       "evaluation:rules",
       "evaluation:shadow",
+      "identity:aliases",
       "sources:sync",
       "verification:ai",
       "verification:controls",

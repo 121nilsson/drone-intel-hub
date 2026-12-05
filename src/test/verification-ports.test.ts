@@ -90,6 +90,7 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
   const repo: VerificationRepo = {
     postsForVerification: async () => [],
     postTexts: async (ids) => posts.filter((p) => ids.includes(p.id)),
+    postsMentioning: async () => [],
     askedClaimIds: async (version) => {
       asked.push(version);
       return controls.filter((c) => c.entailmentVersion === version).map((c) => c.claimId);

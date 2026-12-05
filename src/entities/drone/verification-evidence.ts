@@ -57,7 +57,7 @@ export function evidenceCheck(
  * a sentence only when a capital or an opening quote follows, so "1.5 km" and "approx. 2,000 km"
  * stay whole; a split that still lands inside a sentence is covered by the window pass below.
  */
-const sentences = (text: string) =>
+export const sentencesOf = (text: string) =>
   text
     .split(/(?<=[.!?…])\s+(?=[\p{Lu}«"“])|\n+/u)
     .map(fold)
@@ -82,7 +82,7 @@ export interface PassageWithContext {
 export function evidencePassagesWithContext(text: string, quote: string): PassageWithContext[] {
   const needle = fold(quote);
   if (!needle) return [];
-  const parts = sentences(text);
+  const parts = sentencesOf(text);
   for (let size = 1; size <= Math.min(MAX_WINDOW, parts.length); size++) {
     const found: PassageWithContext[] = [];
     for (let i = 0; i + size <= parts.length; i++) {

@@ -25,6 +25,38 @@ export interface ReplayResult {
 
 const EMPTY = (skipped: string): ReplayResult => ({ claims: 0, requeued: [], skipped });
 
+/**
+ * Hands posts back to the pipeline as pending with `reanalyze`, which retracts their machine
+ * claims and re-reads them (analyst reviews are restored). The archive is larger than the cache
+ * window, so the posts are loaded by id first: the revision of each is then the one this write is
+ * based on. Posts with no text (irrelevant, duplicate stubs) or already pending are skipped.
+ */
+export async function requeueForReanalysis(
+  documents: Awaited<ReturnType<ReturnType<typeof serverServices>["backend"]["documents"]>>,
+  ids: readonly string[],
+): Promise<{ requeued: string[]; failures: string[] }> {
+  const dispatches = new LocalDispatchRepository();
+  const failures: string[] = [];
+  await dispatches.attach(documents);
+  const off = dispatches.onStorageError((message) => failures.push(message));
+  let requeued: string[] = [];
+  try {
+    await dispatches.preload([...ids]);
+    const byId = new Map(dispatches.list().map((d) => [d.id, d]));
+    requeued = ids.filter((id) => {
+      const d = byId.get(id);
+      return !!d && d.text.trim() !== "" && d.status !== "pending";
+    });
+    for (const id of requeued)
+      dispatches.update(id, { status: "pending", attempts: 0, error: undefined, reanalyze: true });
+    // The write is queued by the repository; the replay is not done until it has landed.
+    await dispatches.flush();
+  } finally {
+    off();
+  }
+  return { requeued, failures };
+}
+
 /** Reads an add_alias payload the way compileRuleSnapshot does, so the same rules are replayed. */
 function aliasOf(payload: unknown): { droneId: string; aliases: string[] } | null {
   const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
@@ -70,33 +102,7 @@ export async function replayRule(ruleId: string): Promise<ReplayResult> {
     const capped = dispatchIds.slice(0, REPLAY_MAX_POSTS);
     const overflow = dispatchIds.length - capped.length;
 
-    // The archive is larger than the cache window, so the posts are loaded by id first (the
-    // revision of each is then the one this write is based on, see CachedRepository.persist).
-    const dispatches = new LocalDispatchRepository();
-    const failures: string[] = [];
-    await dispatches.attach(documents);
-    const off = dispatches.onStorageError((message) => failures.push(message));
-    let requeued: string[] = [];
-    try {
-      await dispatches.preload(capped);
-      const byId = new Map(dispatches.list().map((d) => [d.id, d]));
-      requeued = capped.filter((id) => {
-        const d = byId.get(id);
-        // Irrelevant and duplicate posts keep no text, so there is nothing to re-read.
-        return !!d && d.text.trim() !== "" && d.status !== "pending";
-      });
-      for (const id of requeued)
-        dispatches.update(id, {
-          status: "pending",
-          attempts: 0,
-          error: undefined,
-          reanalyze: true,
-        });
-      // The write is queued by the repository; the replay is not done until it has landed.
-      await dispatches.flush();
-    } finally {
-      off();
-    }
+    const { requeued, failures } = await requeueForReanalysis(documents, capped);
 
     const notes = [
       `${requeued.length} of ${dispatchIds.length} post(s) queued for re-analysis without the rule`,

@@ -1,0 +1,239 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { aliasView } from "@/entities/drone/alias-claims";
+import type { AliasClaim, Drone } from "@/entities/drone/types";
+import type { StorageBackend } from "@/shared/contracts/backend";
+import type { ServerDocumentStore } from "@/shared/contracts/store";
+import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
+import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
+import { runAliasPromotion } from "@/shared/infra/identity/alias-promotion.server";
+import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
+import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
+import { setServerServices } from "@/shared/infra/server-services.server";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+
+const NOW = new Date("2026-12-06T12:00:00Z");
+
+const drone = (id: string, name: string, over: Partial<Drone> = {}): Drone => ({
+  id,
+  name,
+  aliases: [],
+  domain: "Air",
+  origin: "IR",
+  operators: [],
+  propulsion: "Unknown",
+  summary: "",
+  specs: [],
+  rf: [],
+  components: [],
+  evolution: [],
+  counterpartIds: [],
+  createdAt: "",
+  updatedAt: "",
+  ...over,
+});
+
+const claim = (alias: string, over: Partial<AliasClaim> = {}): AliasClaim => ({
+  id: `alias-${alias.toLowerCase()}`,
+  alias,
+  status: "candidate",
+  firstSeen: "2026-11-01T00:00:00Z",
+  ...over,
+});
+
+const row = (id: string, sourceName: string, text: string): VerificationPostRow => ({
+  id,
+  sourceName,
+  url: `https://example.test/${id}`,
+  text,
+  contentHash: null,
+});
+
+const supportive = [
+  row("p1", "Militarnyi", "Geran-2 (Shahed-136) struck Kyiv overnight."),
+  row("p2", "TWZ", "Iran's Shahed-136, also known as Geran-2, was used again."),
+];
+
+/** One alias, one entry, the archive and the ledger faked; returns what the loop wrote. */
+async function setup(drones: Drone[], posts: VerificationPostRow[]) {
+  const store = new LocalStorageStore();
+  await store.seed("drones", drones);
+  await store.seed("candidates", []);
+  await store.seed("dispatches", []);
+  const events: LedgerRecord[] = [];
+  const backend = {
+    kind: "postgres",
+    capabilities: { revisions: true, sql: true },
+    serverStorage: true,
+    documents: async () => store as unknown as ServerDocumentStore,
+    archiveCounts: async () => null,
+  } satisfies StorageBackend;
+  setServerServices({
+    backend,
+    verification: { ...nullVerificationRepo, postsMentioning: async () => posts },
+    ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) },
+  });
+  return {
+    events,
+    stored: async (id: string) =>
+      ((await store.load("drones")) ?? []).find((d) => d.doc.id === id)!.doc,
+  };
+}
+
+beforeEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  setServerServices(null);
+});
+
+describe("runAliasPromotion", () => {
+  it("approves an alias two independent sources tie to the system, and says so in the ledger", async () => {
+    const env = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [claim("Geran-2")] })],
+      supportive,
+    );
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r.applied).toEqual(["shahed-136/alias-geran-2"]);
+    const saved = await env.stored("shahed-136");
+    expect(saved.aliasClaims?.[0]).toMatchObject({
+      status: "verified",
+      auto: { equivalenceSources: 2, rivalSources: 0 },
+    });
+    expect(saved.aliasClaims?.[0]?.review).toBeUndefined();
+    expect(aliasView(saved)).toContain("Geran-2");
+    expect(env.events).toHaveLength(1);
+    expect(env.events[0]).toMatchObject({
+      action: "alias_auto_applied",
+      actorKind: "system",
+      reversible: true,
+    });
+  });
+
+  it("changes nothing when the switch is off", async () => {
+    vi.stubEnv("IDENTITY_AUTOAPPLY", "off");
+    const env = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [claim("Geran-2")] })],
+      supportive,
+    );
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r).toMatchObject({ ran: false, applied: [] });
+    expect((await env.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("candidate");
+    expect(env.events).toEqual([]);
+  });
+
+  it("leaves a claim with too little support a candidate, and does not look again the same day", async () => {
+    const one = [supportive[0]!];
+    const env = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [claim("Geran-2")] })],
+      one,
+    );
+    const first = await runAliasPromotion({ now: NOW });
+    expect(first).toMatchObject({ checked: 1, applied: [] });
+    const saved = await env.stored("shahed-136");
+    expect(saved.aliasClaims?.[0]).toMatchObject({ status: "candidate" });
+    expect(saved.aliasClaims?.[0]?.autoCheckedAt).toBe(NOW.toISOString());
+    const again = await runAliasPromotion({ now: new Date(NOW.getTime() + 3_600_000) });
+    expect(again.checked).toBe(0);
+    expect(env.events).toEqual([]);
+  });
+
+  it("never touches a claim an analyst has ruled on", async () => {
+    const rejected = claim("Geran-2", {
+      status: "rejected",
+      review: { verdict: "rejected", by: "analyst", at: "2026-11-02T00:00:00Z" },
+    });
+    const env = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [rejected] })],
+      supportive,
+    );
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect((await env.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("rejected");
+  });
+
+  it("takes an approval back when a source ties the alias to another system", async () => {
+    const approved = claim("Geran-2", {
+      status: "verified",
+      auto: {
+        at: "2026-12-01T00:00:00Z",
+        reports: 2,
+        equivalenceSources: 2,
+        rivalSources: 0,
+        quotes: [],
+      },
+    });
+    const env = await setup(
+      [
+        drone("shahed-136", "Shahed-136", { aliasClaims: [approved] }),
+        drone("lancet-3", "Lancet-3"),
+      ],
+      [...supportive, row("p3", "Rybar", "Geran-2 (Lancet-3) was hit by air defence.")],
+    );
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r.revoked).toEqual(["shahed-136/alias-geran-2"]);
+    const saved = await env.stored("shahed-136");
+    expect(saved.aliasClaims?.[0]).toMatchObject({
+      status: "candidate",
+      auto: { revokedAt: NOW.toISOString() },
+    });
+    expect(aliasView(saved)).not.toContain("Geran-2");
+    expect(env.events.map((e) => e.action)).toEqual(["alias_auto_unapplied"]);
+  });
+
+  it("does not take back an approval an analyst confirmed", async () => {
+    const confirmed = claim("Geran-2", {
+      status: "verified",
+      review: { verdict: "confirmed", by: "analyst", at: "2026-12-02T00:00:00Z" },
+      auto: {
+        at: "2026-12-01T00:00:00Z",
+        reports: 2,
+        equivalenceSources: 2,
+        rivalSources: 0,
+        quotes: [],
+      },
+    });
+    const env = await setup([drone("shahed-136", "Shahed-136", { aliasClaims: [confirmed] })], []);
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r.revoked).toEqual([]);
+    expect((await env.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("verified");
+  });
+
+  it("stops approving once analysts have rejected most of what it approved", async () => {
+    const wrong = Array.from({ length: 10 }, (_, i) =>
+      claim(`Wrong-${i}`, {
+        status: "rejected",
+        review: { verdict: "rejected", by: "analyst", at: "2026-12-02T00:00:00Z" },
+        auto: {
+          at: "2026-12-01T00:00:00Z",
+          reports: 2,
+          equivalenceSources: 2,
+          rivalSources: 0,
+          quotes: [],
+        },
+      }),
+    );
+    const env = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [...wrong, claim("Geran-2")] })],
+      supportive,
+    );
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect(r.reason).toMatch(/distrust/);
+    const saved = await env.stored("shahed-136");
+    expect(saved.aliasClaims?.find((c) => c.alias === "Geran-2")?.status).toBe("candidate");
+  });
+
+  it("approves at most the per-run cap", async () => {
+    const names = ["Alpha-1", "Beta-2", "Gamma-3"];
+    const posts = names.flatMap((n, i) => [
+      row(`a${i}`, `Outlet A${i}`, `${n} (Shahed-136) was seen.`),
+      row(`b${i}`, `Outlet B${i}`, `Shahed-136, also known as ${n}, was seen.`),
+    ]);
+    const env = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: names.map((n) => claim(n)) })],
+      posts,
+    );
+    const r = await runAliasPromotion({ now: NOW, maxApply: 2 });
+    expect(r.applied).toHaveLength(2);
+    expect(env.events).toHaveLength(2);
+  });
+});

@@ -1,0 +1,257 @@
+import {
+  aliasView,
+  autoApproveAlias,
+  autoRevokeAlias,
+  markAliasChecked,
+} from "@/entities/drone/alias-claims";
+import {
+  aliasGate,
+  aliasSupport,
+  type AliasSupport,
+  type SupportPost,
+} from "@/entities/drone/alias-support";
+import { catalogNames } from "@/entities/drone/catalog-names";
+import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
+import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
+import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
+
+/**
+ * The identity loop for aliases: a candidate alias becomes verified when the archive ties it to the
+ * entry (entities/drone/alias-support.ts), and is taken back when it stops doing so.
+ *
+ * What makes it safe to run without an analyst:
+ * - the decision is deterministic and reads the reports, not a model's suggestion: two independent
+ *   sources must state the equivalence, none may tie the alias to another system;
+ * - it is reversible: the claim keeps what it rested on (`auto`), taking it back replays the posts
+ *   whose claims arrived through the alias (lineage), and every apply or withdrawal is a ledger
+ *   event;
+ * - it is bounded: a few applies per run, a recheck at most once a day;
+ * - the analyst outranks it: a verdict is never overwritten, and when analysts reject enough of
+ *   what it approved the kind is distrusted and it stops approving (earned-trust.ts).
+ */
+
+/** Aliases the loop may approve in one run, so a backlog is worked through over days, not at once. */
+export const MAX_APPLY_PER_RUN = 5;
+/** Candidates or approvals it looks at in one run. */
+export const MAX_CHECKS_PER_RUN = 30;
+/** How long a check stands before the claim is looked at again. */
+export const RECHECK_MS = 24 * 3_600_000;
+/** Posts read per alias. */
+export const POSTS_PER_ALIAS = 300;
+/** The category analysts' answers on approved aliases are counted under. */
+export const ALIAS_AUTO_CATEGORY = "alias:auto";
+
+export interface AliasPromotionReport {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  revoked: string[];
+  /** Posts handed back for re-analysis after a withdrawal. */
+  requeued: number;
+}
+
+const skipped = (reason: string): AliasPromotionReport => ({
+  ran: false,
+  reason,
+  checked: 0,
+  applied: [],
+  revoked: [],
+  requeued: 0,
+});
+
+const olderThan = (at: string | undefined, now: number) =>
+  !at || now - Date.parse(at) >= RECHECK_MS || Number.isNaN(Date.parse(at));
+
+/** Analyst answers on what the system approved: agree when the analyst confirmed it. */
+export function aliasAutoTrust(drones: readonly Drone[]) {
+  const claims = drones.flatMap((d) => d.aliasClaims ?? []);
+  const tally = tallyBy(claims, (c) =>
+    c.auto && c.review
+      ? { category: ALIAS_AUTO_CATEGORY, agreed: c.review.verdict === "confirmed" }
+      : null,
+  ).get(ALIAS_AUTO_CATEGORY) ?? { agreed: 0, disagreed: 0 };
+  return { ...tally, state: trustState(tally) };
+}
+
+function decision(
+  support: AliasSupport,
+  at: string,
+  previous?: AliasAutoDecision,
+): AliasAutoDecision {
+  return {
+    at: previous?.at ?? at,
+    reports: support.reports,
+    equivalenceSources: support.equivalenceSources,
+    rivalSources: support.rivalSources,
+    quotes: support.quotes,
+    ...(previous ? { checkedAt: at } : {}),
+  };
+}
+
+export async function runAliasPromotion(
+  opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
+): Promise<AliasPromotionReport> {
+  const services = serverServices();
+  if (!autonomySwitchEnabled("identity_autoapply")) return skipped("switched off");
+  if (!services.backend.capabilities.sql) return skipped("no database configured");
+  const now = opts.now ?? new Date();
+  const at = now.toISOString();
+  const maxApply = opts.maxApply ?? MAX_APPLY_PER_RUN;
+  const maxChecks = opts.maxChecks ?? MAX_CHECKS_PER_RUN;
+
+  const documents = await services.backend.documents();
+  const drones = new LocalDroneRepository();
+  await drones.attach(documents);
+  const failures: string[] = [];
+  const off = drones.onStorageError((message) => failures.push(message));
+
+  const report: AliasPromotionReport = {
+    ran: true,
+    reason: "ok",
+    checked: 0,
+    applied: [],
+    revoked: [],
+    requeued: 0,
+  };
+  const events: Parameters<typeof recordAutonomyEvent>[0][] = [];
+  const revokedTargets: { droneId: string; alias: string }[] = [];
+  try {
+    const catalog = drones.list();
+    const trust = aliasAutoTrust(catalog);
+
+    const supportFor = async (drone: Drone, claim: AliasClaim) => {
+      const rows = await services.verification.postsMentioning(claim.alias, POSTS_PER_ALIAS);
+      const posts: SupportPost[] = rows.map((r) => ({
+        id: r.id,
+        outlet: r.sourceName ?? "",
+        text: r.text,
+        ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+      }));
+      const own = [...new Set([...catalogNames(drone), ...aliasView(drone)])].filter(
+        (n) => n.toLowerCase() !== claim.alias.toLowerCase(),
+      );
+      const others = catalog.filter((d) => d.id !== drone.id);
+      const support = aliasSupport(claim.alias, own, others, posts);
+      return { support, gate: aliasGate(claim, drone, support) };
+    };
+
+    // 1. Withdraw what no longer holds. Done first, so a withdrawal is never starved by approvals.
+    for (const drone of catalog) {
+      for (const claim of drone.aliasClaims ?? []) {
+        if (report.checked >= maxChecks) break;
+        if (!claim.auto || claim.auto.revokedAt || claim.review || claim.status !== "verified")
+          continue;
+        if (!olderThan(claim.auto.checkedAt ?? claim.auto.at, now.getTime())) continue;
+        report.checked++;
+        const { support, gate } = await supportFor(drone, claim);
+        const current = drones.get(drone.id) ?? drone;
+        if (gate.pass) {
+          const kept = { ...claim.auto, checkedAt: at };
+          const next = {
+            ...current,
+            aliasClaims: (current.aliasClaims ?? []).map((c) =>
+              c.id === claim.id ? { ...c, auto: kept } : c,
+            ),
+          };
+          drones.upsert(next);
+          continue;
+        }
+        const reason = gate.reasons.join("; ");
+        const next = autoRevokeAlias(current, claim.id, reason, at);
+        if (!next || next === current) continue;
+        drones.upsert(next);
+        report.revoked.push(`${drone.id}/${claim.id}`);
+        revokedTargets.push({ droneId: drone.id, alias: claim.alias });
+        events.push({
+          action: "alias_auto_unapplied",
+          actor: "identity:aliases",
+          actorKind: "system",
+          targetCollection: "drones",
+          targetId: `${drone.id}/${claim.id}`,
+          category: ALIAS_AUTO_CATEGORY,
+          before: { status: "verified", alias: claim.alias, auto: claim.auto },
+          after: { status: "candidate", support },
+          reason: `${drone.name}: "${claim.alias}" no longer holds - ${reason}`,
+          reversible: true,
+        });
+      }
+    }
+
+    // 2. Approve what the archive supports, unless analysts distrust the kind.
+    const mayApprove = trust.state !== "distrusted";
+    if (!mayApprove) report.reason = "analysts distrust automatic aliases: approving paused";
+    const candidates = mayApprove
+      ? catalog.flatMap((drone) =>
+          (drone.aliasClaims ?? [])
+            .filter(
+              (c) =>
+                c.status === "candidate" &&
+                !c.review &&
+                !c.auto &&
+                !c.conflictWithDroneIds?.length &&
+                olderThan(c.autoCheckedAt, now.getTime()),
+            )
+            .map((claim) => ({ drone, claim })),
+        )
+      : [];
+    candidates.sort((a, b) =>
+      (a.claim.autoCheckedAt ?? "").localeCompare(b.claim.autoCheckedAt ?? ""),
+    );
+    for (const { drone, claim } of candidates) {
+      if (report.checked >= maxChecks || report.applied.length >= maxApply) break;
+      report.checked++;
+      const { support, gate } = await supportFor(drone, claim);
+      const current = drones.get(drone.id) ?? drone;
+      if (!gate.pass) {
+        const marked = markAliasChecked(current, claim.id, at);
+        if (marked && marked !== current) drones.upsert(marked);
+        continue;
+      }
+      const next = autoApproveAlias(current, claim.id, decision(support, at), at);
+      if (!next || next === current) continue;
+      drones.upsert(next);
+      report.applied.push(`${drone.id}/${claim.id}`);
+      events.push({
+        action: "alias_auto_applied",
+        actor: "identity:aliases",
+        actorKind: "system",
+        targetCollection: "drones",
+        targetId: `${drone.id}/${claim.id}`,
+        category: ALIAS_AUTO_CATEGORY,
+        before: { status: "candidate", alias: claim.alias },
+        after: { status: "verified", support },
+        reason: `${drone.name}: "${claim.alias}" tied to it by ${support.equivalenceSources} independent sources, to no other system`,
+        confidence: null,
+        reversible: true,
+      });
+    }
+
+    // The writes are queued by the repository; nothing is recorded until they have landed.
+    await drones.flush();
+    if (failures.length) {
+      report.ran = false;
+      report.reason = `${failures.length} write(s) failed: ${failures.slice(0, 3).join("; ")}`;
+      return report;
+    }
+    for (const e of events) await recordAutonomyEvent(e);
+
+    // 3. A withdrawn alias must not leave its claims filed under the entry: read those posts again.
+    if (revokedTargets.length) {
+      const fresh = drones.list();
+      const ids = revokedTargets.flatMap(
+        ({ droneId, alias }) => aliasReplayTargets(fresh, droneId, [alias]).dispatchIds,
+      );
+      const { requeued } = await requeueForReanalysis(documents, [...new Set(ids)].slice(0, 200));
+      report.requeued = requeued.length;
+    }
+    return report;
+  } finally {
+    off();
+  }
+}

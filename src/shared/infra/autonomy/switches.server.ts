@@ -41,6 +41,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Fetches a system-disabled source once a week, and turns it back on when it returns posts. Off leaves every system-disabled source off until an analyst re-enables it.",
   },
+  identity_autoapply: {
+    env: "IDENTITY_AUTOAPPLY",
+    default: true,
+    description:
+      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and take it back when the archive stops saying so. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
+  },
   ai_verifier: {
     env: "AI_VERIFIER",
     default: true,

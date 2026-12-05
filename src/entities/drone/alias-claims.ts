@@ -1,4 +1,4 @@
-import type { AliasClaim, Drone } from "./types";
+import type { AliasAutoDecision, AliasClaim, Drone } from "./types";
 import {
   aliasFold,
   cleanAliasList,
@@ -220,6 +220,69 @@ export function approveAlias(
             // Approval is the analyst answering the collision question; keep the collision on
             // record so the panel can still show what the claim shares identity with.
           },
+    at,
+  );
+}
+
+/**
+ * The system makes a candidate alias verified because the archive ties it to this entry. No
+ * analyst verdict is written: `review` stays the analyst's alone and outranks this. A claim that
+ * already has a verdict, is already verified, or was withdrawn by the system is left as it is.
+ */
+export function autoApproveAlias(
+  drone: Drone,
+  claimId: string,
+  auto: AliasAutoDecision,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => {
+      if (c.review || c.status !== "candidate" || c.auto?.revokedAt) return c;
+      const { autoCheckedAt: _checked, ...rest } = c;
+      void _checked;
+      return { ...rest, status: "verified", auto };
+    },
+    at,
+  );
+}
+
+/**
+ * The system takes back an alias it made verified. Only its own decision is undone: a claim an
+ * analyst has ruled on is untouched, and so is one the system never approved.
+ */
+export function autoRevokeAlias(
+  drone: Drone,
+  claimId: string,
+  reason: string,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => {
+      if (c.review || !c.auto || c.auto.revokedAt) return c;
+      return {
+        ...c,
+        status: "candidate",
+        auto: { ...c.auto, revokedAt: at, revokedReason: reason.slice(0, 300) },
+      };
+    },
+    at,
+  );
+}
+
+/** Note that the system looked and found too little support, so it does not look again at once. */
+export function markAliasChecked(
+  drone: Drone,
+  claimId: string,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => (c.review || c.status !== "candidate" ? c : { ...c, autoCheckedAt: at }),
     at,
   );
 }

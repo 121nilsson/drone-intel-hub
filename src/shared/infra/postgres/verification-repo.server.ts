@@ -25,6 +25,18 @@ export function createPostgresVerificationRepo(): VerificationRepo {
             select id, data->>'text' as text, created_at from dispatches where id = any(${[...ids]})`;
     },
 
+    async postsMentioning(term, limit) {
+      // LIKE metacharacters in the term are literal: an alias may contain "_" or "%".
+      const pattern = `%${term.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+      return await db()<VerificationPostRow[]>`
+    select id, data->>'sourceName' as "sourceName", data->>'url' as url, data->>'text' as text,
+           content_hash as "contentHash"
+      from dispatches
+     where coalesce(data->>'text', '') <> '' and data->>'text' ilike ${pattern}
+     order by created_at desc
+     limit ${limit}`;
+    },
+
     async askedClaimIds(entailmentVersion) {
       const rows = await db()<{ claim_id: string }[]>`select claim_id from verifier_controls
         where entailment_version = ${entailmentVersion}`;

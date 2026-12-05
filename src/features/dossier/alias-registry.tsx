@@ -105,8 +105,12 @@ function AliasRow({
   const verdictTag =
     verified && movedHere ? (
       <Tag tone="info">filed here</Tag>
+    ) : verified && claim.auto && !claim.review ? (
+      <Tag tone="success">verified by archive</Tag>
     ) : verified ? (
       <Tag tone="success">verified</Tag>
+    ) : candidate && claim.auto?.revokedAt ? (
+      <Tag tone="warning">candidate · withdrawn</Tag>
     ) : candidate && !claim.review ? (
       <Tag tone="warning">candidate</Tag>
     ) : claim.review?.verdict === "rejected" ? (

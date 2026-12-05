@@ -41,8 +41,10 @@ still see what the system did and undo it.
 
 The analyst's verdict (`SpecClaim.review`) outranks every automated one. Nothing that learns may read
 the audit seed set (`verification_audit`) or change the verifier or the frozen holdout. A learner
-is never scored on data it was fitted on. Identity changes (aliases, families, origin, merges) are
-proposed and never applied unattended.
+is never scored on data it was fitted on. Identity changes (aliases, families, origin, merges) apply
+unattended only with a switch, a deterministic evidence gate, a marker, a ledger event, a reversal
+that re-files the claims and a per-run cap (aliases do: `shared/infra/identity/alias-promotion.server.ts`);
+without a gate of their own they are proposed.
 
 ## Measured, not acted on
 

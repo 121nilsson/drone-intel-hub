@@ -130,6 +130,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "assertion_frame_check",
   "correction_applied",
   "correction_unapplied",
+  "alias_auto_applied",
+  "alias_auto_unapplied",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 

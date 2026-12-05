@@ -1,0 +1,188 @@
+import { groupVoices, type Voice } from "./verification-sources";
+import { catalogNames } from "./catalog-names";
+import { isFamilyAlias, isGenericAlias } from "./alias-policy";
+import { sentencesOf } from "./verification-evidence";
+import type { AliasClaim, Drone } from "./types";
+
+/**
+ * Whether the archive itself says an alias names a system, so no analyst has to.
+ *
+ * An alias decides which entry a report is filed under, so the test is about what the reports
+ * state, not about what a model suggested. A passage counts only when it ties the alias to the
+ * system in the way reports tie two names together: "Geran-2 (Shahed-136)", "Shahed-136, also
+ * known as Geran-2". Two names in one sentence ("Lancet and Orlan-10 were seen") are a list, not
+ * an equivalence, and never count. Evidence is counted per independent source: an outlet, or a
+ * repost of another outlet's text, is one voice (verification-sources.ts).
+ *
+ * Pure. The archive read is the caller's; this takes the posts that contain the alias.
+ */
+
+/** Distinct sources that must tie the alias to the system. */
+export const MIN_EQUIVALENCE_SOURCES = 2;
+/** Distinct sources that may tie the alias to another system. Any one blocks it. */
+export const MAX_RIVAL_SOURCES = 0;
+
+/** The words reports use to say one name is another. Lists ("A, B", "A and B", "A or B") are not here. */
+const MARKERS = new Set([
+  "aka",
+  "a.k.a.",
+  "also known as",
+  "also called",
+  "known as",
+  "called",
+  "dubbed",
+  "formerly",
+  "він же",
+  "відомий як",
+  "також відомий як",
+  "он же",
+  "известный как",
+  "также известный как",
+  "именуемый",
+]);
+
+/** Longest stretch between the two names that can still be one statement. */
+const MAX_BETWEEN = 40;
+
+/** Whether the text between two names says they are one: "(", "/", or a marker word. */
+export function statesEquivalence(between: string): boolean {
+  if (between.length > MAX_BETWEEN) return false;
+  const b = between.toLowerCase().replace(/\s+/g, " ").trim();
+  if (b === "/" || b === "(" || b === "[") return true;
+  const word = b
+    .replace(/^[,;:–—-]\s*/, "")
+    .replace(/^[([]\s*/, "")
+    .trim();
+  return MARKERS.has(word);
+}
+
+const isLetter = (ch: string | undefined) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+
+/** Every position where `needle` stands as a whole word in `hay` (both already folded). */
+function positions(hay: string, needle: string): number[] {
+  const out: number[] = [];
+  if (!needle) return out;
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
+    if (!isLetter(hay[at - 1]) && !isLetter(hay[at + needle.length])) out.push(at);
+  }
+  return out;
+}
+
+const foldName = (s: string) => s.normalize("NFKC").toLowerCase().trim();
+
+/** Whether `sentence` (folded) ties `alias` to one of `names` in an equivalence statement. */
+export function tiesAliasTo(sentence: string, alias: string, names: readonly string[]): boolean {
+  const a = foldName(alias);
+  for (const raw of names) {
+    const n = foldName(raw);
+    if (!n || n === a) continue;
+    for (const pa of positions(sentence, a))
+      for (const pn of positions(sentence, n)) {
+        const [first, second, firstLen] =
+          pa < pn ? ([pa, pn, a.length] as const) : ([pn, pa, n.length] as const);
+        if (statesEquivalence(sentence.slice(first + firstLen, second))) return true;
+      }
+  }
+  return false;
+}
+
+export interface SupportPost {
+  id: string;
+  /** The outlet's name, for counting independent sources. */
+  outlet: string;
+  text: string;
+  contentHash?: string | undefined;
+}
+
+export interface AliasSupport {
+  /** Posts that contain the alias at all. */
+  reports: number;
+  /** Independent sources behind a passage that ties the alias to this system. */
+  equivalenceSources: number;
+  /** Independent sources behind a passage that ties it to another catalogue system. */
+  rivalSources: number;
+  /** The other systems it was tied to, by id. */
+  rivals: string[];
+  /** Up to three passages that tie it to this system, with the post they are in. */
+  quotes: { postId: string; passage: string }[];
+}
+
+/** How many independent sources stand behind these posts. */
+function sourceCount(posts: readonly SupportPost[]): number {
+  const voices: Voice[] = posts.map((p) => ({
+    outlet: foldName(p.outlet) || p.id,
+    contentHash: p.contentHash,
+  }));
+  return groupVoices(voices).length;
+}
+
+/**
+ * What the posts that carry `alias` say about it. `own` are the names this system already answers
+ * to (never the alias itself); `others` is the rest of the catalogue.
+ */
+export function aliasSupport(
+  alias: string,
+  own: readonly string[],
+  others: readonly Drone[],
+  posts: readonly SupportPost[],
+): AliasSupport {
+  const a = foldName(alias);
+  const ties: SupportPost[] = [];
+  const rivalPosts: SupportPost[] = [];
+  const rivals = new Set<string>();
+  const quotes: AliasSupport["quotes"] = [];
+  let reports = 0;
+  for (const post of posts) {
+    const parts = sentencesOf(post.text).filter((s) => positions(s, a).length > 0);
+    if (!parts.length) continue;
+    reports++;
+    let tied = false;
+    let rival = false;
+    for (const sentence of parts) {
+      if (tiesAliasTo(sentence, alias, own)) {
+        tied = true;
+        if (quotes.length < 3) quotes.push({ postId: post.id, passage: sentence });
+      }
+      for (const other of others) {
+        if (tiesAliasTo(sentence, alias, catalogNames(other))) {
+          rival = true;
+          rivals.add(other.id);
+        }
+      }
+    }
+    if (tied) ties.push(post);
+    if (rival) rivalPosts.push(post);
+  }
+  return {
+    reports,
+    equivalenceSources: sourceCount(ties),
+    rivalSources: sourceCount(rivalPosts),
+    rivals: [...rivals],
+    quotes,
+  };
+}
+
+export interface AliasGate {
+  pass: boolean;
+  reasons: string[];
+}
+
+/** The decision: enough independent sources tie it to this system, and none to another. */
+export function aliasGate(
+  claim: Pick<AliasClaim, "alias" | "conflictWithDroneIds">,
+  drone: Pick<Drone, "name" | "cyrillic">,
+  support: AliasSupport,
+): AliasGate {
+  const reasons: string[] = [];
+  if (isGenericAlias(claim.alias)) reasons.push("a class phrase, not one system's name");
+  if (isFamilyAlias(claim.alias, [drone.name, drone.cyrillic]))
+    reasons.push("a family name, not this system's");
+  if (claim.conflictWithDroneIds?.length) reasons.push("it is another entry's own name");
+  if (support.equivalenceSources < MIN_EQUIVALENCE_SOURCES)
+    reasons.push(
+      `${support.equivalenceSources}/${MIN_EQUIVALENCE_SOURCES} independent sources tie it to this system`,
+    );
+  if (support.rivalSources > MAX_RIVAL_SOURCES)
+    reasons.push(`${support.rivalSources} source(s) tie it to another system`);
+  return { pass: reasons.length === 0, reasons };
+}

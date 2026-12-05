@@ -333,6 +333,28 @@ export interface AliasClaim {
   /** Other catalog entries this alias collides with (it is their canonical identity). */
   conflictWithDroneIds?: string[];
   review?: AliasReview;
+  /**
+   * Set when the system, not an analyst, made the alias verified because the archive ties it to
+   * this entry (alias-support.ts). It is not a review: an analyst's verdict outranks it, and
+   * `revokedAt` records that the system took it back. The numbers are what it rested on.
+   */
+  auto?: AliasAutoDecision;
+  /** When the system last looked for support for this candidate and found too little. */
+  autoCheckedAt?: string;
+}
+
+export interface AliasAutoDecision {
+  at: string;
+  reports: number;
+  equivalenceSources: number;
+  rivalSources: number;
+  /** Passages that tie the alias to the entry, with the post they are in. */
+  quotes: { postId: string; passage: string }[];
+  /** The last time the support was found to still hold. */
+  checkedAt?: string;
+  /** Set when the system withdrew the alias; it is not applied again without an analyst. */
+  revokedAt?: string;
+  revokedReason?: string;
 }
 
 export interface ClaimReview {

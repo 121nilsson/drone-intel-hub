@@ -73,6 +73,20 @@ export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => 
   summary: r.reason,
 });
 
+export const aliasesOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  revoked: string[];
+  requeued: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})`
+    : r.reason,
+});
+
 /** A health check that found a regression ran fine, and still needs a person. */
 export const healthOutcome = (r: {
   ran: boolean;

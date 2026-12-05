@@ -36,6 +36,8 @@ export interface VerificationPosts {
   ): Promise<VerificationPostRow[]>;
   /** The text and storage time of the posts with these ids. */
   postTexts(ids: readonly string[]): Promise<PostTextRow[]>;
+  /** The newest posts whose text contains `term`, ignoring case, at most `limit`. */
+  postsMentioning(term: string, limit: number): Promise<VerificationPostRow[]>;
 }
 
 /** One control the second reader answered (migrations/025). */

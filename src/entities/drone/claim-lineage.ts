@@ -43,6 +43,43 @@ export function claimsByRuleAlias(
   );
 }
 
+/**
+ * The claims on one drone that the catalogue's own alias put there: matched through a stored alias
+ * (not a name and not a rule alias), with the alias string. This is what taking an alias back has
+ * to re-read: each of these claims was filed under the drone because of that alias.
+ */
+export function claimsByAlias(
+  drones: readonly Drone[],
+  droneId: string,
+  aliases: readonly string[],
+): LineageClaim[] {
+  const wanted = new Set(aliases.map(norm).filter(Boolean));
+  const drone = drones.find((d) => d.id === droneId);
+  if (!drone || !wanted.size) return [];
+  return drone.specs.flatMap((spec) =>
+    spec.claims
+      .filter(
+        (claim) =>
+          claim.lineage?.matchedVia === "alias" &&
+          wanted.has(norm(claim.lineage.matchedName ?? "")),
+      )
+      .map((claim) => ({ droneId: drone.id, specKey: spec.key, claim })),
+  );
+}
+
+/** The posts to re-read when an alias is taken back: one per claim that arrived through it. */
+export function aliasReplayTargets(
+  drones: readonly Drone[],
+  droneId: string,
+  aliases: readonly string[],
+): ReplayTargets {
+  const found = claimsByAlias(drones, droneId, aliases).filter(({ claim }) => !!claim.sourceId);
+  return {
+    claimIds: found.flatMap(({ claim }) => (claim.id ? [claim.id] : [])),
+    dispatchIds: [...new Set(found.map(({ claim }) => claim.sourceId as string))],
+  };
+}
+
 /** What a generated rule shaped. An alias rule is passed its drone and alias terms, read by the server. */
 export interface ReplayRule {
   ruleId: string;

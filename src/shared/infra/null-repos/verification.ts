@@ -13,6 +13,7 @@ const noDatabase = async (): Promise<never> => {
 export const nullVerificationRepo: VerificationRepo = {
   postsForVerification: noDatabase,
   postTexts: noDatabase,
+  postsMentioning: noDatabase,
   askedClaimIds: noDatabase,
   recordControl: noDatabase,
   // verifierControlsStatus: no database means an empty record.
