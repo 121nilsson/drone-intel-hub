@@ -43,6 +43,7 @@ import {
   DEFAULT_SORT,
   emptyFacets,
   fromSearchParams,
+  parseCatalogSearchParams,
   toCatalogSearch,
   type CatalogState,
   type CatalogSort,
@@ -192,7 +193,7 @@ export function CatalogPage({
   // Search, sort and facets are URL state: the URL is the single truth, changes navigate with a
   // replace so a shared or refreshed link always restores the exact view. Session-only bits
   // (the duplicate panel, import notes, the view switch) stay local.
-  useRememberedSearch("catalog", url, setUrl);
+  useRememberedSearch("catalog", url, setUrl, parseCatalogSearchParams);
   const state = useMemo(() => fromSearchParams(url), [url]);
   const f = state.facets;
   const { q, sort } = state;

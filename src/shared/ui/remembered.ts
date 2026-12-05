@@ -53,6 +53,7 @@ export function useRememberedSearch(
   key: string,
   url: Record<string, string>,
   setUrl: (next: Record<string, string>) => void,
+  validateSearch?: (search: Record<string, unknown>) => Record<string, string>,
 ) {
   const restored = useRef(false);
   const skipWrite = useRef(false);
@@ -62,11 +63,18 @@ export function useRememberedSearch(
     restored.current = true;
     if (!empty) return;
     try {
-      const saved = JSON.parse(read(key) ?? "null") as Record<string, string> | null;
-      if (saved && typeof saved === "object" && Object.keys(saved).length) {
+      const raw = read(key);
+      const saved = JSON.parse(raw ?? "null") as Record<string, string> | null;
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        const next = validateSearch ? validateSearch(saved) : saved;
+        if (!Object.keys(next).length) return;
+        if (validateSearch) {
+          const cleaned = JSON.stringify(next);
+          if (cleaned !== raw) write(key, cleaned);
+        }
         // The bare URL is about to be replaced; saving it would erase what is being restored.
         skipWrite.current = true;
-        setUrl(saved);
+        setUrl(next);
       }
     } catch {
       // A damaged entry is ignored; the next change overwrites it.
