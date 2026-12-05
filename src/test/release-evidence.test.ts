@@ -13,7 +13,7 @@ import {
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { test, expect, vi } from "vitest";
 // @ts-expect-error The release CLI is native Node ESM outside the app's TypeScript project.
 import { buildWithEvidence, readBuildObservation } from "../../scripts/lib/release-evidence.mjs";
@@ -21,6 +21,19 @@ import { buildWithEvidence, readBuildObservation } from "../../scripts/lib/relea
 // These tests spawn Git on Windows in addition to running the fake Docker commands.
 vi.setConfig({ testTimeout: 30_000 });
 
+function fixtureGitExecutable() {
+  if (process.platform !== "win32") return "git";
+
+  // The Git for Windows launcher adds a process startup cost to every call.
+  // Resolve its native executable once so real Git operations fit the fixture's timeout.
+  const execPath = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim();
+  const libexec = dirname(execPath);
+  if (basename(execPath) !== "git-core" || basename(libexec) !== "libexec") return "git";
+  const nativeGit = resolve(libexec, "..", "bin", "git.exe");
+  return existsSync(nativeGit) ? nativeGit : "git";
+}
+
+const fixtureGit = fixtureGitExecutable();
 const sha256 = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const iid = `sha256:${"a".repeat(64)}`;
 const otherId = `sha256:${"b".repeat(64)}`;
@@ -34,7 +47,7 @@ const fixture = test.extend<{
   repo: async ({ task: _task }, provide) => {
     const repo = mkdtempSync(join(tmpdir(), "release-source-test-"));
     const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "core.autocrlf=false", ...args], { cwd: repo });
+      execFileSync(fixtureGit, ["-c", "core.autocrlf=false", ...args], { cwd: repo });
     function commit() {
       git("add", "--all");
       git(
@@ -80,7 +93,7 @@ const fixture = test.extend<{
   },
   git: async ({ repo }, provide) => {
     await provide((...args) =>
-      execFileSync("git", ["-c", "core.autocrlf=false", ...args], { cwd: repo }),
+      execFileSync(fixtureGit, ["-c", "core.autocrlf=false", ...args], { cwd: repo }),
     );
   },
 });
@@ -107,7 +120,7 @@ function fakeDocker(behavior: BuildBehavior = {}) {
     args: string[],
     options: { cwd: string; env: NodeJS.ProcessEnv; input?: Buffer },
   ) {
-    if (name === "git") return execFileSync(name, args, options);
+    if (name === "git") return execFileSync(fixtureGit, args, options);
     const actual = args[0] === "--context" ? args.slice(2) : args;
     const [group, action] = actual;
     let output: string;
