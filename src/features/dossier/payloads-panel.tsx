@@ -1,5 +1,5 @@
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
-import { dossierConsensus } from "./dossier-consensus";
+import { consensus } from "@/entities/drone/consensus";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 
 export function PayloadsPanel({
@@ -39,14 +39,12 @@ export function PayloadsPanel({
           <p className="mt-3 text-xs font-medium text-muted-foreground">Figures</p>
           <ul className="mt-1 space-y-2 text-sm">
             {payloadFacts.map((s) => {
-              const c = dossierConsensus(s);
+              const c = consensus(s);
               return (
                 <li key={s.key}>
                   <p>{s.label}</p>
                   <p className="font-mono text-xs text-muted-foreground">
-                    {c
-                      ? `${c.display} · ${c.sources} source${c.sources === 1 ? "" : "s"}`
-                      : "Current result unavailable"}
+                    {c.display} · {c.sources} source{c.sources === 1 ? "" : "s"}
                   </p>
                 </li>
               );

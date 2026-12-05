@@ -49,16 +49,10 @@ const TONE_MAP: Record<GraphEdgeType, "primary" | "accent" | "danger" | "default
   "reference-shared": "default",
 };
 
-export function RelatedToast({
-  edges: allEdges,
-  sourceLabel,
-  maxItems = 5,
-  onDismiss,
-}: RelatedToastProps) {
+export function RelatedToast({ edges, sourceLabel, maxItems = 5, onDismiss }: RelatedToastProps) {
   const [expanded, setExpanded] = useState(false);
   const navigate = useNavigate();
 
-  const edges = allEdges.filter((edge) => edge.type !== "spec-dispute");
   if (!edges.length) return null;
 
   const displayEdges = expanded ? edges : edges.slice(0, maxItems);
@@ -172,7 +166,7 @@ function RelatedToastItem({
 
 /** Inline variant for feed items - renders as a single expandable row */
 export function RelatedInlineToast({
-  edges: allEdges,
+  edges,
   sourceLabel,
   maxVisible = 2,
 }: {
@@ -183,7 +177,6 @@ export function RelatedInlineToast({
   const [expanded, setExpanded] = useState(false);
   const navigate = useNavigate();
 
-  const edges = allEdges.filter((edge) => edge.type !== "spec-dispute");
   if (!edges.length) return null;
 
   const visibleEdges = expanded ? edges : edges.slice(0, maxVisible);

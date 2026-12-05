@@ -23,8 +23,8 @@ Closes #
 ## Tests actually run
 
 | Command | Result | Notes |
-| --- | --- | --- |
-| | | |
+| ------- | ------ | ----- |
+|         |        |       |
 
 <!-- Clearly distinguish tests that passed, known expected failures, skipped checks and checks not executed. -->
 

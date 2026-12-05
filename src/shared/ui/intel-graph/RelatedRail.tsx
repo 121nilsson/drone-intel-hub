@@ -51,7 +51,7 @@ const TONE_MAP: Record<GraphEdgeType, "primary" | "accent" | "danger" | "default
 };
 
 export function RelatedRail({
-  edges: allEdges,
+  edges,
   title = "Related Intelligence",
   maxItems = 8,
   compact = false,
@@ -59,11 +59,14 @@ export function RelatedRail({
 }: RelatedRailProps) {
   const navigate = useNavigate();
 
-  const edges = useMemo(() => allEdges.filter((edge) => edge.type !== "spec-dispute"), [allEdges]);
-  const displayEdges = edges.slice(0, maxItems);
+  const displayEdges = useMemo(() => edges.slice(0, maxItems), [edges, maxItems]);
 
   if (!displayEdges.length) {
-    return <div className="text-sm text-muted-foreground">Current result unavailable</div>;
+    return (
+      <div className="text-sm text-muted-foreground">
+        {compact ? "No related intel" : `No ${title.toLowerCase()} found.`}
+      </div>
+    );
   }
 
   const handleDeepLink = (deepLink: DeepLink, edge: GraphEdge) => {
@@ -192,14 +195,7 @@ function RelatedRailItemCompact({
 }
 
 /** Horizontal chip row for very compact spaces (catalog cards, briefing) */
-export function RelatedChips({
-  edges: allEdges,
-  maxChips = 4,
-}: {
-  edges: GraphEdge[];
-  maxChips?: number;
-}) {
-  const edges = allEdges.filter((edge) => edge.type !== "spec-dispute");
+export function RelatedChips({ edges, maxChips = 4 }: { edges: GraphEdge[]; maxChips?: number }) {
   if (!edges.length) return null;
 
   return (

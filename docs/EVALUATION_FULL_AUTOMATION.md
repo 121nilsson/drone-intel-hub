@@ -525,12 +525,12 @@ Domen är facit i hela regelloopen:
 
 `shared/infra/ingest/earned-trust.ts` håller policyn: **förtjänat** vid ≥ 20 analytikersvar och ≥ 95 % överensstämmelse, **misstrott** vid ≥ 10 svar och < 70 %, annars **standard**. Den räknas om vid varje körning, så en kategori vars överensstämmelse sjunker förlorar autonomin direkt.
 
-| Domare                  | Kategori                             | Överensstämmer när analytikern…                                          | Förtjänat                    | Misstrott           |
-| :---------------------- | :----------------------------------- | :----------------------------------------------------------------------- | :--------------------------- | :------------------ |
-| Motsägelsekontrollen    | spec-familj (`range`, …)             | avvisar en `outlier` eller bekräftar en `supported`                      | konfidensgräns 0.6 (av 0.7)  | konfidensgräns 0.9  |
-| Autokorrigeraren        | `kind:basis` (se C)                  | avvisar det flaggade värdet (en enhetsrättning: inte som "annat system") | rättningen tillämpas         | stannar vid förslag |
-| Regler (fas 3)          | `kind:targetKey`                     | aktiverar en genererad regel (oförändrat, §6.1 punkt 4)                  | auto-aktivering              | —                   |
-| AI-adjudikeringens fall | positiva fall från `runAdjudication` | godkänner fallet på `/evaluation` (Pending test cases)                   | sparas direkt som `approved` | —                   |
+| Domare                  | Kategori                             | Överensstämmer när analytikern…                                          | Förtjänat                                                        | Misstrott           |
+| :---------------------- | :----------------------------------- | :----------------------------------------------------------------------- | :--------------------------------------------------------------- | :------------------ |
+| Motsägelsekontrollen    | spec-familj (`range`, …)             | avvisar en `outlier` eller bekräftar en `supported`                      | konfidensgräns 0.6 (av 0.7)                                      | konfidensgräns 0.9  |
+| Autokorrigeraren        | `kind:basis` (se C)                  | avvisar det flaggade värdet (en enhetsrättning: inte som "annat system") | rättningen tillämpas (`unit:consensus` tillämpas redan på bevis) | stannar vid förslag |
+| Regler (fas 3)          | `kind:targetKey`                     | aktiverar en genererad regel (oförändrat, §6.1 punkt 4)                  | auto-aktivering                                                  | —                   |
+| AI-adjudikeringens fall | positiva fall från `runAdjudication` | godkänner fallet på `/evaluation` (Pending test cases)                   | sparas direkt som `approved`                                     | —                   |
 
 Motsägelsekontrollen frågar dessutom aldrig om ett anspråk en analytiker redan avvisat.
 
@@ -544,15 +544,16 @@ Motsägelsekontrollen frågar dessutom aldrig om ett anspråk en analytiker reda
 
 En avvikelse som ingen faktor förklarar lämnas till motsägelsekontrollen. Analytikerns egna värden, text och intervall flaggas aldrig.
 
-Synkjobbet (`shared/infra/ingest/auto-correct.ts`, i `fetch-posts.server.ts`) uppdaterar föreslagna rättningar inför analytikerns granskning. Fyndet sparas som `SpecClaim.autoCorrection`.
+Synkjobbet (`shared/infra/ingest/auto-correct.ts`, i `fetch-posts.server.ts`) körs efter varje synk och **före** motsägelsekontrollen, så att en rättad enhetsglidning inte längre är en tvist som kostar ett AI-anrop. Fyndet sparas som `SpecClaim.autoCorrection`:
 
-- **Förslag** (`applied: false`): visas vid anspråket (`↻? 40 km`) för granskning.
-- **Tidigare registrerad tillämpning** (`applied: true`): synkjobbet bevarar fyndet och markören. Markören är historisk och säger inget om aktuell behörighet.
-- **Granskade anspråk:** synkjobbet bevarar analytikerns beslut och fyndet.
+- **Förslag** (`applied: false`): visas vid anspråket (`↻? 40 km`). Konsensus använder fortfarande värdet som det står.
+- **Tillämpat** (`applied: true`) på ett av två skäl, omräknat vid varje körning. **Bevis:** en enhetsglidning som minst två oberoende källor avslöjar (`unit:consensus`) tillämpas utan analytiker. **Förtjänat förtroende:** övriga fynd tillämpas när analytikerns svar når gränsen i B. En kategori som analytikerna misstror (`distrusted`) tillämpas aldrig. Konsensus använder det rättade värdet (eller utesluter ett orimligt värde). Anspråket skrivs aldrig om.
+- **Tillbakarullning:** sjunker överensstämmelsen, eller slutar fyndet stämma, tas `applied` bort vid nästa körning. Varje tillämpning och tillbakadragning skrivs till `autonomy_events` (`correction_applied`, `correction_unapplied`) med värdet som det stod och det som konsensus nu läser.
+- **Frysning:** ett anspråk som en analytiker dömt lämnas orört, eftersom fyndet på det är vad förtroendet mäts på.
 
-Analytikern svarar i provenance-panelen eller i kön **Auto-corrections** på `/evaluation` (25 åt gången). Historisk kategoriöverensstämmelse och aktuella uttryckliga beslut visas som separata mått. "Accept correction" registrerar ett analytikerbeslut.
+Analytikern svarar i provenance-panelen eller i kön **Auto-corrections** på `/evaluation` (25 åt gången, med varje kategoris framsteg). "Accept correction" avvisar det feltolkade värdet som "fel enhet" och lägger till det rättade, så att svaret också blir facit enligt A.
 
-**New automatic application disabled.** Tidigare registrerade tillämpningar kan fortfarande påverka vissa resultat. `AUTOCORRECT` styr inte längre om synken tillämpar rättningar. Se [arkitekturen](architecture.md) för begränsningarna vid utrullning och återställning.
+Avstängning: `AUTOCORRECT=off` låter alla fynd stanna som förslag.
 
 Se [statusrapportering för granskning](architecture.md#audit-only-status-reporting) för hur operatörer dokumenterar tidpunkt, omfattning och begränsningar för observationer.
 

@@ -459,11 +459,39 @@ export async function fetchAllSources(
         );
     }
   }
-  const corrected = autoCorrect(drones);
-  if (corrected.proposed || corrected.withdrawn)
+  // Unit slips and impossible figures, found without a model. First, so a slip it settles is no
+  // longer a dispute to spend a contradiction check on. AUTOCORRECT=off keeps every finding a
+  // proposal, the way RULES_AUTOPROMOTE=off keeps rules in shadow.
+  const corrected = autoCorrect(drones, {
+    apply: autonomySwitchEnabled("autocorrect"),
+  });
+  if (corrected.proposed || corrected.applied || corrected.withdrawn)
     console.log(
-      `[sources:sync] auto-correct: ${corrected.proposed} proposed, ${corrected.withdrawn} pending findings withdrawn`,
+      `[sources:sync] auto-correct: ${corrected.proposed} proposed, ${corrected.applied} applied, ${corrected.withdrawn} withdrawn`,
     );
+  // Every apply and withdrawal is a decision the system took alone: written down with the figure
+  // as recorded and the figure consensus now reads, so it can be found and undone. Best effort.
+  for (const change of corrected.changes)
+    await recordAutonomyEvent({
+      action: change.action === "applied" ? "correction_applied" : "correction_unapplied",
+      actor: "auto-correct",
+      actorKind: "verifier",
+      targetCollection: "drones",
+      targetId: `${change.droneId}/${change.specKey}/${change.claimKey}`,
+      category: `${change.finding.kind}:${change.finding.basis}`,
+      before: { value: change.recorded, source: change.source },
+      after: {
+        value: change.finding.value ?? null,
+        unit: change.finding.unit ?? null,
+        factor: change.finding.factor ?? null,
+        applied: change.action === "applied",
+      },
+      reason:
+        change.action === "applied"
+          ? `${change.droneName}: ${change.finding.kind} correction (${change.finding.basis}) now read by consensus`
+          : `${change.droneName}: correction no longer read by consensus (finding gone, changed, or its kind lost trust)`,
+      reversible: true,
+    });
   // Contested figures: the deep model says, once per disputed spec, which report behind the
   // disagreement is best supported. Provenance stays whole; the claims carry the verdict.
   const contradictions = await adjudicateContradictions(

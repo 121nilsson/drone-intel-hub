@@ -3,8 +3,7 @@ import { detectCorrection } from "@/entities/drone/auto-correction";
 import { specIdentity } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
 import { autoCorrect, correctionTrust } from "@/shared/infra/ingest/auto-correct";
-import { dossierConsensus } from "@/features/dossier/dossier-consensus";
-import { describeCorrection } from "@/shared/ui/correction";
+import { needsCheck } from "@/shared/infra/ingest/contradictions";
 import { TRUST_MIN_REVIEWS } from "@/shared/infra/ingest/earned-trust";
 import { createCatalogMutations } from "@/shared/infra/catalog-operations";
 import type {
@@ -198,48 +197,93 @@ const history = (agreeing: number, disagreeing = 0) => [
 ];
 
 describe("autoCorrect", () => {
-  it("records new findings as proposals", () => {
+  it("applies a unit slip the other sources expose, with no analyst history", () => {
     const { drones, all } = repo([drone("lancet-3", [slipped()])]);
+    expect(correctionTrust(all()).size).toBe(0);
     const rep = autoCorrect(drones, { now: NOW });
-    expect(rep).toEqual({ proposed: 1, withdrawn: 0 });
+    expect(rep).toMatchObject({ proposed: 1, applied: 1, withdrawn: 0 });
     const s = all()[0]!.specs[0]!;
-    expect(s.claims[2]!.autoCorrection).toMatchObject({ kind: "unit", applied: false });
-    // Consensus still reads the figure as written, so the dispute stands.
-    expect(consensus(s).disputed).toBe(true);
-  });
-
-  it("keeps automatic application disabled even when historical agreement is earned", () => {
-    const { drones, all } = repo([drone("fixture", [slipped()]), ...history(TRUST_MIN_REVIEWS)]);
-    expect(correctionTrust(all()).get("unit:consensus")!.state).toBe("earned");
-    autoCorrect(drones, { now: NOW });
-    const s = drones.get("fixture")!.specs[0]!;
-    expect(s.claims[2]!.autoCorrection?.applied).toBe(false);
-    expect(consensus(s).disputed).toBe(true);
+    expect(s.claims[2]!.autoCorrection).toMatchObject({ kind: "unit", basis: "consensus" });
+    expect(s.claims[2]!.autoCorrection!.applied).toBe(true);
+    // The dispute is settled without a model, and the claim itself is untouched.
+    expect(consensus(s)).toMatchObject({ display: "40 km", disputed: false, sources: 3 });
+    expect(needsCheck(s)).toBe(false);
     expect(s.claims[2]!.value).toBe(40_000);
   });
 
-  it("preserves historical findings while refreshing and withdrawing ordinary proposals", () => {
-    const finding = detectCorrection(slipped(), 2, AT)!;
-    const historical = { ...finding, applied: true };
-    const obsolete = range(
-      point(10, "km", "source A", { autoCorrection: historical }),
-      point(10, "km", "source B", { autoCorrection: finding }),
-    );
-    const changed = slipped();
-    changed.claims[2]!.autoCorrection = { ...historical, value: 41 };
-    const { drones } = repo([drone("fixture", [obsolete, changed, slipped()])]);
-    expect(autoCorrect(drones, { now: NOW + 1 })).toEqual({ proposed: 1, withdrawn: 1 });
-    const [old, stillDetectable, fresh] = drones.get("fixture")!.specs;
-    expect(old!.claims[0]).toEqual(obsolete.claims[0]);
-    expect(old!.claims[1]!.autoCorrection).toBeUndefined();
-    expect(stillDetectable!.claims[2]).toEqual(changed.claims[2]);
-    expect(fresh!.claims[2]!.autoCorrection?.applied).toBe(false);
-    const restarted = repo([drones.get("fixture")!]);
-    expect(autoCorrect(restarted.drones, { now: NOW + 2 })).toEqual({
-      proposed: 0,
-      withdrawn: 0,
+  it("reports each apply so the caller can write it to the ledger", () => {
+    const { drones } = repo([drone("lancet-3", [slipped()])]);
+    const rep = autoCorrect(drones, { now: NOW });
+    expect(rep.changes).toHaveLength(1);
+    expect(rep.changes[0]).toMatchObject({
+      action: "applied",
+      droneId: "lancet-3",
+      specKey: "range_max",
+      source: "Rybar",
+      recorded: 40_000,
+      finding: { kind: "unit", basis: "consensus", value: 40 },
     });
-    expect(restarted.drones.get("fixture")).toEqual(drones.get("fixture"));
+    // A second run changes nothing, so nothing is written twice.
+    expect(autoCorrect(drones, { now: NOW + 1 }).changes).toEqual([]);
+  });
+
+  it("still needs earned trust for a finding no second source backs", () => {
+    const lone = () => range(point(40_000, "km", "Rybar"));
+    const found = detectCorrection(lone(), 0, AT)!;
+    expect(found.basis).toBe("bounds");
+    const { drones, all } = repo([drone("lancet-3", [lone()])]);
+    const rep = autoCorrect(drones, { now: NOW });
+    expect(rep).toMatchObject({ proposed: 1, applied: 0 });
+    expect(rep.changes).toEqual([]);
+    expect(all()[0]!.specs[0]!.claims[0]!.autoCorrection!.applied).toBe(false);
+  });
+
+  it("keeps every finding a proposal when applying is switched off", () => {
+    const { drones, all } = repo([drone("lancet-3", [slipped()])]);
+    const rep = autoCorrect(drones, { now: NOW, apply: false });
+    expect(rep).toMatchObject({ proposed: 1, applied: 0, changes: [] });
+    expect(all()[0]!.specs[0]!.claims[2]!.autoCorrection!.applied).toBe(false);
+  });
+
+  it("never applies a kind analysts distrust, however well the sources agree", () => {
+    const { drones, all } = repo([drone("lancet-3", [slipped()]), ...history(0, 10)]);
+    expect(correctionTrust(all()).get("unit:consensus")!.state).toBe("distrusted");
+    const rep = autoCorrect(drones, { now: NOW });
+    expect(rep).toMatchObject({ proposed: 1, applied: 0 });
+    const s = all().find((d) => d.id === "lancet-3")!.specs[0]!;
+    expect(s.claims[2]!.autoCorrection!.applied).toBe(false);
+  });
+
+  it("un-applies it as soon as analysts distrust the kind, and says so", () => {
+    const { drones, all } = repo([drone("lancet-3", [slipped()])]);
+    autoCorrect(drones, { now: NOW });
+    for (const d of history(0, 10)) drones.upsert(d);
+    const rep = autoCorrect(drones, { now: NOW + 1 });
+    expect(rep.withdrawn).toBe(1);
+    expect(rep.changes).toMatchObject([{ action: "unapplied", droneId: "lancet-3" }]);
+    const fix = all().find((d) => d.id === "lancet-3")!.specs[0]!.claims[2]!.autoCorrection;
+    expect(fix?.applied).toBe(false);
+  });
+
+  it("un-applies a finding that stops matching, and says so", () => {
+    const { drones, all } = repo([drone("lancet-3", [slipped()])]);
+    autoCorrect(drones, { now: NOW });
+    // A later report states the figure the claim recorded: the slip is no longer one.
+    const d = all()[0]!;
+    d.specs[0]!.claims.push(point(40_000, "km", "Another"), point(40_100, "km", "Third"));
+    const rep = autoCorrect(drones, { now: NOW + 1 });
+    expect(rep.changes.map((c) => c.action)).toEqual(["unapplied"]);
+    // What remains is a lone-claim finding with no second witness: a proposal, not applied.
+    expect(all()[0]!.specs[0]!.claims[2]!.autoCorrection).toMatchObject({
+      basis: "bounds",
+      applied: false,
+    });
+  });
+
+  it("applies it once analysts agree as well", () => {
+    const { drones, all } = repo([drone("lancet-3", [slipped()]), ...history(TRUST_MIN_REVIEWS)]);
+    expect(correctionTrust(all()).get("unit:consensus")!.state).toBe("earned");
+    expect(autoCorrect(drones, { now: NOW }).applied).toBe(1);
   });
 
   it("leaves a claim an analyst has ruled on exactly as it is", () => {
@@ -248,42 +292,6 @@ describe("autoCorrect", () => {
     expect(autoCorrect(drones, { now: NOW + 5 })).toMatchObject({ proposed: 0, withdrawn: 0 });
     expect(all()[0]).toEqual(before);
   });
-
-  it("keeps historical figures unavailable for display if proposal persistence fails", () => {
-    const marked = slipped();
-    marked.claims[2]!.autoCorrection = { ...detectCorrection(marked, 2, AT)!, applied: true };
-    const { drones } = repo([drone("fixture", [marked, slipped()])]);
-    drones.upsert = () => {
-      throw new Error("Synthetic write failure");
-    };
-    expect(() => autoCorrect(drones)).toThrow("Synthetic write failure");
-    const [unchanged] = drones.get("fixture")!.specs;
-    expect(unchanged).toEqual(marked);
-    expect(dossierConsensus(unchanged!)).toBeUndefined();
-  });
-});
-
-describe("correction result presentation", () => {
-  it.each(["unit", "implausible"] as const)(
-    "withholds a result with an unreviewed historical %s marker without waiting for sync",
-    (kind) => {
-      const finding: AutoCorrection = {
-        ...detectCorrection(slipped(), 2, AT)!,
-        kind,
-        applied: true,
-      };
-      const claim = point(10, "km", "synthetic source", { autoCorrection: finding });
-      expect(dossierConsensus(range(claim))).toBeUndefined();
-      expect(describeCorrection(finding)).toContain("Application recorded previously");
-      expect(describeCorrection(finding)).toContain(
-        "Its current validity has not been established",
-      );
-      expect(describeCorrection(finding)).not.toContain("Applied automatically");
-      const reviewed = range({ ...claim, review: review("confirmed") });
-      expect(dossierConsensus(reviewed)).toEqual(consensus(reviewed));
-      expect(claim.autoCorrection).toEqual(finding);
-    },
-  );
 });
 
 describe("reviewCorrection", () => {

@@ -9,6 +9,8 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   verifier_control_run: "Verifier controls asked",
   source_reenabled: "Source re-enabled by probe",
   assertion_frame_check: "Assertion frame check",
+  correction_applied: "Unit correction applied",
+  correction_unapplied: "Unit correction withdrawn",
 };
 
 export function eventLabel(kind: string): string {

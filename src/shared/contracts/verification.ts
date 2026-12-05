@@ -128,6 +128,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "verifier_control_run",
   "source_reenabled",
   "assertion_frame_check",
+  "correction_applied",
+  "correction_unapplied",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 

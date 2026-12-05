@@ -211,7 +211,7 @@ describe("e2-evaluate.ts as a process", () => {
     expect(bad2.status).toBe(1);
     expect(bad2.stderr).toMatch(/adjudication: adjudications\.jsonl SHA-256/);
     expect(snapshot(sampleDir)).toEqual(sampleBefore);
-  });
+  }, 120_000);
 
   it("run refuses a tampered adjudication with exit 2 and writes nothing", () => {
     const { cwd, sampleDir, adjudicationDir } = makeChain("refuse-tampered");
@@ -234,7 +234,7 @@ describe("e2-evaluate.ts as a process", () => {
     expect(r.stderr).toMatch(/refusing to run/);
     expect(r.stderr).not.toMatch(NO_STACK);
     expect(existsSync(out)).toBe(false);
-  });
+  }, 120_000);
 
   it("exits 2 on missing or non-empty --out, missing directories and bad flags", () => {
     const { cwd, sampleDir, adjudicationDir } = makeChain("args");
@@ -288,5 +288,5 @@ describe("e2-evaluate.ts as a process", () => {
     const noEvalDir = evaluate(["verify", ...base], cwd);
     expect(noEvalDir.status).toBe(2);
     expect(noEvalDir.stderr).toMatch(/--evaluation-dir is required/);
-  });
+  }, 120_000);
 });

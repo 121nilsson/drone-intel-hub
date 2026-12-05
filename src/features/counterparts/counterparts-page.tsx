@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { resolveRelations } from "@/entities/drone/system-hierarchy";
+import { consensus } from "@/entities/drone/consensus";
 import { intersectBands, linkIsFiber } from "@/entities/normalization/rf";
 import {
   ewMatrix,
@@ -10,6 +11,7 @@ import {
 import { type Drone } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
+import { DataTable } from "@/shared/ui/data-table";
 import { Select } from "@/shared/ui/fields";
 import { Loading, Panel, Tag, EmptyNote } from "@/shared/ui/primitives";
 
@@ -177,6 +179,7 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
     resolveRelations(A, drones).find((e) => e.kind === "counterpart_to")?.target ??
     drones.find((d) => d.id !== A.id);
   if (!B) return null;
+  const keys = [...new Set([...A.specs, ...B.specs].map((s) => s.key))];
   const shared = overlap(A, B);
   const fiberLinked = [A, B].filter((d) => d.rf.some((r) => linkIsFiber(r)));
   const set = (k: "a" | "b", v: string) =>
@@ -229,7 +232,41 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
         )}
       </Panel>
       <Panel title="Specification delta">
-        <EmptyNote>Current result unavailable</EmptyNote>
+        {/* On a phone each attribute is a card (attribute, then one line per system), not three squeezed columns. */}
+        <DataTable
+          bare
+          label="Specification delta"
+          rows={keys}
+          rowKey={(k) => k}
+          columns={[
+            {
+              id: "attribute",
+              header: "Attribute",
+              cell: (k) =>
+                (A.specs.find((s) => s.key === k) ?? B.specs.find((s) => s.key === k))!.label,
+            },
+            ...[A, B].map((d) => ({
+              id: d.id,
+              header: d.name,
+              align: "right" as const,
+              className: "font-mono",
+              cell: (k: string) => {
+                const s = d.specs.find((x) => x.key === k);
+                const c = s ? consensus(s) : null;
+                return (
+                  <>
+                    {c ? c.display : "—"}
+                    {c?.disputed && (
+                      <Tag tone="danger" className="ml-1">
+                        Disputed
+                      </Tag>
+                    )}
+                  </>
+                );
+              },
+            })),
+          ]}
+        />
       </Panel>
     </div>
   );

@@ -17,6 +17,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets a sandboxed rule that meets the promotion bar become active without an analyst. Off keeps every rule in shadow.",
   },
+  autocorrect: {
+    env: "AUTOCORRECT",
+    default: true,
+    description:
+      "Lets the corrector apply a unit slip that two or more independent outlets expose, and any other kind of finding once analysts have earned that trust. Every apply and withdrawal is written to the ledger. Off keeps every finding a proposal.",
+  },
   rule_probation: {
     env: "RULE_PROBATION",
     default: true,

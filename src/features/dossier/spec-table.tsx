@@ -5,7 +5,6 @@ import { locateClaim, specIdentity } from "@/entities/drone/claim-review";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 import { ConfidenceTag, Tag } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
-import { dossierConsensus } from "./dossier-consensus";
 import { displayUnit } from "@/entities/normalization/units";
 import { ClaimChip } from "./claim-chip";
 import { ProvenanceSheet } from "./provenance-sheet";
@@ -45,7 +44,7 @@ export function SpecTable({ drone }: { drone: Drone }) {
   const live = sel ? liveSelection(drone, sel) : null;
   // Each row reads its consensus in several columns; compute it once per attribute.
   const consensusBySpec = useMemo(
-    () => new Map(drone.specs.map((s) => [s, dossierConsensus(s)])),
+    () => new Map(drone.specs.map((s) => [s, consensus(s)])),
     [drone.specs],
   );
   // This index is just a React key for the displayed row, never a claim placement.
@@ -53,7 +52,7 @@ export function SpecTable({ drone }: { drone: Drone }) {
     () => new Map(drone.specs.map((s, i) => [s, `${specIdentity(s)}|${i}`])),
     [drone.specs],
   );
-  const cons = (s: SpecAttribute) => consensusBySpec.get(s);
+  const cons = (s: SpecAttribute) => consensusBySpec.get(s) ?? consensus(s);
   const chips = (s: SpecAttribute) => (
     <div className="mt-1.5 flex flex-wrap gap-1">
       {s.claims.map((claim, i) => (
@@ -87,7 +86,6 @@ export function SpecTable({ drone }: { drone: Drone }) {
       className: "font-mono text-primary",
       cell: (s) => {
         const c = cons(s);
-        if (!c) return "Current result unavailable";
         return (
           <>
             {c.display}{" "}
@@ -107,7 +105,6 @@ export function SpecTable({ drone }: { drone: Drone }) {
       className: "font-mono text-xs text-muted-foreground",
       cell: (s) => {
         const c = cons(s);
-        if (!c) return "—";
         const ranges = statedRanges(c);
         return (
           <>
@@ -127,16 +124,13 @@ export function SpecTable({ drone }: { drone: Drone }) {
       header: "Sources",
       width: "9%",
       className: "font-mono text-xs",
-      cell: (s) => cons(s)?.sources ?? "—",
+      cell: (s) => cons(s).sources,
     },
     {
       id: "confidence",
       header: "Conf.",
       width: "9%",
-      cell: (s) => {
-        const c = cons(s);
-        return c ? <ConfidenceTag level={c.confidence} /> : "—";
-      },
+      cell: (s) => <ConfidenceTag level={cons(s).confidence} />,
     },
   ];
   return (
@@ -166,28 +160,25 @@ export function SpecTable({ drone }: { drone: Drone }) {
                     </Tag>
                   )}
                 </p>
-                {c && <ConfidenceTag level={c.confidence} />}
+                <ConfidenceTag level={c.confidence} />
               </div>
               <p className="mt-1 font-mono text-lg text-primary">
-                {c?.display ?? "Current result unavailable"}
-                {c?.disputed && (
+                {c.display}
+                {c.disputed && (
                   <Tag tone="danger" className="ml-2 align-middle">
                     Disputed
                   </Tag>
                 )}
               </p>
-              {c && (
-                <p className="font-mono text-xs text-muted-foreground">
-                  {spread(c) ? `${spread(c)} · ` : ""}
-                  {c.sources} source{c.sources === 1 ? "" : "s"}
+              <p className="font-mono text-xs text-muted-foreground">
+                {spread(c) ? `${spread(c)} · ` : ""}
+                {c.sources} source{c.sources === 1 ? "" : "s"}
+              </p>
+              {statedRanges(c).map((line) => (
+                <p key={line} className="font-mono text-[11px] text-muted-foreground">
+                  {line}
                 </p>
-              )}
-              {c &&
-                statedRanges(c).map((line) => (
-                  <p key={line} className="font-mono text-[11px] text-muted-foreground">
-                    {line}
-                  </p>
-                ))}
+              ))}
               {chips(s)}
             </div>
           );
