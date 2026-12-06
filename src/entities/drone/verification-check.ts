@@ -25,8 +25,11 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * 17: a figure that is a program or order fact, a plan or target, wording instead of a figure, or the
  * wider platform's is uncertain, not verified (statement-check.ts); nine of 38 audited verified
  * claims were of these kinds.
+ * 18: a class word stored as a system's name ("Droni", from a Hindi headline) no longer counts as
+ * naming a system, so Ukrainian "дрони" stopped making 223 claims' evidence "name both" systems
+ * (catalog-names.ts); 27 of the 49 audited correct claims that had left verified were held by it.
  */
-export const VERIFIER_VERSION = "deterministic-17";
+export const VERIFIER_VERSION = "deterministic-18";
 
 interface CheckInput {
   kind: VerificationKind;

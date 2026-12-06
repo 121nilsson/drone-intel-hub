@@ -1,4 +1,4 @@
-import { cleanAliasList, isFamilyAlias } from "./alias-policy";
+import { cleanAliasList, isFamilyAlias, isGenericAlias } from "./alias-policy";
 import type { Drone } from "./types";
 
 /**
@@ -53,7 +53,9 @@ export function catalogNames(d: Drone): string[] {
     // A family alias stored before the guard ("F-35" on F-35A) stays on the record for the
     // analyst to clean up, but no longer files a sibling's report under this entry.
     ...cleanAliasList(d.aliases).filter((a) => !isFamilyAlias(a, [d.name, d.cyrillic])),
-  ].filter((n) => n.length > 2 && !NAME_STOPWORDS.has(n.toLowerCase()));
+    // A class word stored as a system's name ("Droni", promoted from a Hindi headline) matches
+    // every report in that language; it names no system.
+  ].filter((n) => n.length > 2 && !NAME_STOPWORDS.has(n.toLowerCase()) && !isGenericAlias(n));
   memo.set(d, { name: d.name, cyrillic: d.cyrillic, aliases: d.aliases, names });
   return names;
 }

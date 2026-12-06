@@ -18,7 +18,9 @@ import { phoneticKey } from "./name-key";
 /** Category head nouns a class phrase ends with ("… drones", "loitering munitions"). */
 const CATEGORY_HEADS = new Set(
   (
-    "drone drones uav uavs uas usv usvs ugv ugvs cuav " +
+    "drone drones droni dron drony uav uavs uas usv usvs ugv ugvs cuav " +
+    // Ukrainian and Russian class words: "дрони" folds to "droni" and would name a system "Droni".
+    "дрон дрони дрона дронів дронов дроном дроні бпла безпілотник безпілотники беспилотник беспилотники " +
     "missile missiles rocket rockets munition munitions " +
     "aircraft airframe vehicle vehicles system systems platform platforms " +
     "target targets swarm swarms"
