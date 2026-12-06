@@ -57,6 +57,7 @@ export function AutonomyPage() {
   const [events, setEvents] = useState<AutonomyEvent[]>([]);
   const [rules, setRules] = useState<AutonomyStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState<string | null>(null);
 
   // The stored coverage, computed without a run, so the page is honest the moment it opens.
   const stored = useMemo(
@@ -72,6 +73,14 @@ export function AutonomyPage() {
   const view = report ?? stored;
   const { coverage } = view;
   const machineClaims = coverage.checked + coverage.unverified;
+
+  // What the engine did, by kind: a decision is kept, and a heartbeat only says a loop ran.
+  const byKind = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of events) counts.set(e.action, (counts.get(e.action) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [events]);
+  const shown = kind ? events.filter((e) => e.action === kind) : events;
 
   const loadLedger = useCallback(() => {
     fetchAutonomyEvents()
@@ -236,7 +245,28 @@ export function AutonomyPage() {
         )}
       </Panel>
 
-      <Panel title="Decision ledger" right={<Tag mono>{events.length}</Tag>}>
+      <Panel title="Decision ledger" right={<Tag mono>{shown.length}</Tag>}>
+        {byKind.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            <Btn
+              size="sm"
+              variant={kind === null ? "primary" : "ghost"}
+              onClick={() => setKind(null)}
+            >
+              All {events.length}
+            </Btn>
+            {byKind.map(([action, n]) => (
+              <Btn
+                key={action}
+                size="sm"
+                variant={kind === action ? "primary" : "ghost"}
+                onClick={() => setKind(kind === action ? null : action)}
+              >
+                {eventLabel(action)} {n}
+              </Btn>
+            ))}
+          </div>
+        )}
         {events.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No decisions recorded yet. Each verification run appends one line; the catalogue is the
@@ -244,14 +274,25 @@ export function AutonomyPage() {
           </p>
         ) : (
           <ul className="divide-y divide-border border-t border-border">
-            {events.map((e) => (
+            {shown.map((e) => (
               <ListRow
                 key={e.id}
                 title={
                   <span className="text-xs">
                     {eventLabel(e.action)}{" "}
                     <span className="text-muted-foreground">
-                      · {e.targetCollection}/{e.targetId}
+                      ·{" "}
+                      {e.targetCollection === "drones" ? (
+                        <Link
+                          to="/systems/$id"
+                          params={{ id: e.targetId.split("/")[0]! }}
+                          className="text-primary hover:underline"
+                        >
+                          {e.targetCollection}/{e.targetId}
+                        </Link>
+                      ) : (
+                        `${e.targetCollection}/${e.targetId}`
+                      )}
                     </span>
                   </span>
                 }

@@ -44,7 +44,7 @@ const checkRun = (d: unknown): VerificationRunRecord => {
 };
 
 export const fetchAutonomyEvents = createServerFn({ method: "GET" }).handler(
-  async (): Promise<AutonomyEvent[]> => await listAutonomyEvents(),
+  async (): Promise<AutonomyEvent[]> => await listAutonomyEvents(300),
 );
 
 export const recordVerificationRun = createServerFn({ method: "POST" })

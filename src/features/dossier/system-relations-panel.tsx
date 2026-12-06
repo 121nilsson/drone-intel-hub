@@ -166,6 +166,14 @@ export function SystemRelationsPanel({
                     {e.claim?.role && (
                       <span className="text-xs text-muted-foreground">{e.claim.role}</span>
                     )}
+                    {e.claim?.auto && !e.claim.review && e.direction === "outgoing" && (
+                      <Tag
+                        tone="success"
+                        title={e.claim.auto.quotes[0]?.passage ?? "Stated by the archive"}
+                      >
+                        verified by archive · {e.claim.auto.sources} sources
+                      </Tag>
+                    )}
                     <Btn
                       size="sm"
                       variant="ghost"
@@ -198,6 +206,7 @@ export function SystemRelationsPanel({
                     <p className="flex flex-wrap items-center gap-2">
                       <span className="text-muted-foreground">{RELATION_LABEL[r.kind].one}</span>
                       {t ? <SystemChip id={t.id} name={t.name} /> : <span>{r.targetSystemId}</span>}
+                      {r.auto?.revokedAt && <Tag tone="warning">withdrawn by the system</Tag>}
                       <Btn
                         size="sm"
                         disabled={busy}
