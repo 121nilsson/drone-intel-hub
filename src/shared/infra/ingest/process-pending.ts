@@ -57,6 +57,7 @@ export async function processPending(
     tier1Calls: 0,
     tier2Calls: 0,
     parseFailures: 0,
+    decisions: [],
   };
 
   // Lease first, then process. Reading `pending()` directly is a read-then-write race: the
@@ -216,6 +217,19 @@ export async function processPending(
             dispatches.pending(Number.MAX_SAFE_INTEGER).length,
           ),
         );
+        if (r.kind === "auto-merged" || r.kind === "auto-promoted") {
+          rep.decisions!.push({
+            kind: r.kind === "auto-merged" ? "merged" : "promoted",
+            by: "pipeline",
+            droneId: r.droneId,
+            droneName: deps.drones.get(r.droneId)?.name ?? r.droneId,
+            candidateId: r.candidate.id,
+            dispatchId: d.id,
+            ...(r.droneIds?.length ? { droneIds: r.droneIds } : {}),
+            confidence: r.candidate.extraction.confidence,
+            source: r.candidate.source,
+          });
+        }
         if (r.kind === "auto-merged") rep.merged++;
         else if (r.kind === "auto-promoted") rep.promoted++;
         else if (r.kind === "auto-discarded") rep.discarded++;

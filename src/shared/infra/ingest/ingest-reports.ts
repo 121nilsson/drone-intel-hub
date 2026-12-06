@@ -8,6 +8,25 @@ export interface CollectReport {
   durationMs: number;
   error?: string;
 }
+/**
+ * A catalogue change the pipeline made without an analyst: a report merged into a system, or a
+ * new system added. Data only; the server writes it to the ledger (autonomy/catalog-decisions).
+ */
+export interface CatalogDecision {
+  kind: "merged" | "promoted";
+  by: "pipeline" | "triage:corroboration" | "triage:adjudication";
+  droneId: string;
+  droneName: string;
+  candidateId: string;
+  /** Every candidate behind the decision, when more than one was resolved at once. */
+  candidateIds?: string[];
+  dispatchId?: string;
+  /** Every system the report touched, when it named several. */
+  droneIds?: string[];
+  confidence: number;
+  source: string;
+}
+
 export interface ProcessReport {
   processed: number;
   irrelevant: number;
@@ -26,6 +45,8 @@ export interface ProcessReport {
   tier1Calls?: number;
   tier2Calls?: number;
   parseFailures?: number;
+  /** The merges and promotions this run made, for the ledger. */
+  decisions?: CatalogDecision[];
 }
 
 /** Combined report kept for the server job's stored result. */

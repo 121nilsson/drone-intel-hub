@@ -1,3 +1,4 @@
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { newShadowMetrics } from "@/shared/infra/evaluation/autonomy";
 import {
   bumpRuleVersion,
@@ -33,6 +34,17 @@ export async function quarantine(ids: string[], note: string) {
   for (const id of ids) {
     if (await rulesRepo().quarantineActive(id)) {
       await recordDecision(id, "quarantined", "circuit_breaker", note);
+      await recordAutonomyEvent({
+        action: "rule_quarantined",
+        actor: "rule-sandbox:circuit-breaker",
+        actorKind: "system",
+        targetCollection: "dynamic_rules",
+        targetId: id,
+        before: { status: "active" },
+        after: { status: "quarantined" },
+        reason: note,
+        reversible: true,
+      });
       moved.push(id);
     }
   }

@@ -13,6 +13,10 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   correction_unapplied: "Unit correction withdrawn",
   alias_auto_applied: "Alias approved by the archive",
   alias_auto_unapplied: "Alias approval withdrawn",
+  candidate_auto_merged: "Report merged into a system",
+  candidate_auto_promoted: "New system added to the catalogue",
+  rule_auto_activated: "Rule activated without an analyst",
+  rule_quarantined: "Rule quarantined by the circuit breaker",
 };
 
 export function eventLabel(kind: string): string {

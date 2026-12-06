@@ -1,5 +1,6 @@
 import type { Candidate, Drone } from "@/entities/drone/types";
 import { phoneticKey } from "@/entities/drone/name-key";
+import type { CatalogDecision } from "@/shared/infra/ingest/ingest-reports";
 import { ProviderOutageError, type Adjudicator } from "@/shared/contracts/ai";
 import {
   learnedNegativeKeys,
@@ -50,6 +51,8 @@ export interface TriageReport {
   adjudicatedMerged: number;
   adjudicatedReleased: number;
   agedOut: number;
+  /** The merges and promotions triage made, for the ledger. */
+  decisions?: CatalogDecision[];
   /** Why adjudication stopped early, when it did. */
   stopReason?: string;
 }
@@ -76,6 +79,7 @@ export async function autoTriage(
     adjudicatedMerged: 0,
     adjudicatedReleased: 0,
     agedOut: 0,
+    decisions: [],
   };
   const pending = () => d.candidates.list().filter((c) => c.status === "pending");
   const resolveAuto = (c: Candidate) => d.candidates.update(c.id, { resolvedBy: "auto" });
@@ -111,6 +115,15 @@ export async function autoTriage(
       if (verdict.confidence >= ADJUDICATION_CONFIDENCE && verdict.same) {
         mergeInto(c, target.id, d);
         d.candidates.update(c.id, { resolvedBy: "auto", adjudicatedAt: at });
+        report.decisions!.push({
+          kind: "merged",
+          by: "triage:adjudication",
+          droneId: target.id,
+          droneName: target.name,
+          candidateId: c.id,
+          confidence: verdict.confidence,
+          source: c.source,
+        });
         report.adjudicatedMerged++;
       } else if (verdict.confidence >= ADJUDICATION_CONFIDENCE && !verdict.same) {
         const { matchId: _dropped, ...extraction } = c.extraction;
@@ -163,6 +176,17 @@ export async function autoTriage(
       resolveAuto(c);
     }
     report.corroborated++;
+    const target = d.drones.get(targetId);
+    report.decisions!.push({
+      kind: existing ? "merged" : "promoted",
+      by: "triage:corroboration",
+      droneId: targetId,
+      droneName: target?.name ?? best.extraction.name ?? targetId,
+      candidateId: best.id,
+      candidateIds: group.map((c) => c.id),
+      confidence: best.extraction.confidence,
+      source: [...outlets].join(", "),
+    });
   }
 
   // 3. Age-out.

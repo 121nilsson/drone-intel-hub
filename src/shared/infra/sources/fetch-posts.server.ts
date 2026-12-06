@@ -63,6 +63,7 @@ import {
   recordAutonomyEvent,
   type AutonomyEventInput,
 } from "@/shared/infra/autonomy/ledger.server";
+import { recordCatalogDecisions } from "@/shared/infra/autonomy/catalog-decisions.server";
 
 /** AI time per run. Under the 10-minute cron period so a run never overlaps the next tick. */
 const AI_WINDOW_MS = 8 * 60_000;
@@ -413,6 +414,7 @@ export async function fetchAllSources(
     const requeued = requeueStale(dispatches, REANALYSIS_BATCH);
     if (requeued) console.log(`[sources:sync] queued ${requeued} older post(s) for re-analysis`);
   }
+  await recordCatalogDecisions(p.decisions ?? []);
   // Work the Queue: corroborated names promoted, borderline matches adjudicated, stale
   // low-confidence candidates discarded. No model calls while the providers are out.
   const triage = await autoTriage(
@@ -435,6 +437,7 @@ export async function fetchAllSources(
     console.log(
       `[sources:sync] triage: ${triage.corroborated} corroborated, ${triage.adjudicatedMerged} merged and ${triage.adjudicatedReleased} released by adjudication, ${triage.agedOut} aged out${triage.stopReason ? ` (adjudication stopped: ${triage.stopReason})` : ""}`,
     );
+  await recordCatalogDecisions(triage.decisions ?? []);
   // Stored records brought up to today's reading rules (narrowed semantics, deal figures out of
   // the specs, country spellings, deal links), so a rule fixed at ingest heals old data too.
   // CATALOG_REPAIR=on writes it; anything else only logs what it would change, so a new rule's

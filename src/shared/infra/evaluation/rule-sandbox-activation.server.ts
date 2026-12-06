@@ -1,3 +1,4 @@
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { sandboxRule } from "@/shared/infra/evaluation/rule-sandbox-sandbox.server";
 import { withActivationLock } from "@/shared/infra/evaluation/rule-sandbox-lock.server";
 import {
@@ -29,5 +30,18 @@ export async function activateLocked(id: string, actor: "analyst" | "autonomous"
   await rulesRepo().activate(id, actor === "analyst" ? "analyst" : "autonomous_sandbox");
   await recordDecision(id, actor === "analyst" ? "activated" : "auto_activated", actor);
   await bumpRuleVersion(`${actor === "analyst" ? "activate" : "auto-activate"} ${id}`);
+  // An analyst's activation is the analyst's own decision; only the system's goes to the ledger.
+  if (actor === "autonomous")
+    await recordAutonomyEvent({
+      action: "rule_auto_activated",
+      actor: "rule-sandbox:autopromote",
+      actorKind: "system",
+      targetCollection: "dynamic_rules",
+      targetId: id,
+      before: { status: "shadow" },
+      after: { status: "active", sandbox: res.result.reasons },
+      reason: "met the promotion bar in shadow and passed the sandbox again just before activation",
+      reversible: true,
+    });
   return { ok: true, result: res.result };
 }

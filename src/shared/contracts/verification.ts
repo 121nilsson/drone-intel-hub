@@ -132,6 +132,10 @@ export const AUTONOMY_EVENT_KINDS = [
   "correction_unapplied",
   "alias_auto_applied",
   "alias_auto_unapplied",
+  "candidate_auto_merged",
+  "candidate_auto_promoted",
+  "rule_auto_activated",
+  "rule_quarantined",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
