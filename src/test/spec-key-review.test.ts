@@ -145,6 +145,10 @@ async function setup(drones: Drone[], recent: unknown[] = []) {
       ...nullLedgerRepo,
       append: async (e) => void events.push(e),
       recent: async () => [...[...events].reverse(), ...recent] as never,
+      byActions: async (actions: readonly string[]) =>
+        ([...[...events].reverse(), ...recent] as { action: string }[]).filter((e) =>
+          actions.includes(e.action),
+        ) as never,
     },
   });
   return {

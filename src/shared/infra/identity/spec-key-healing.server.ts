@@ -82,7 +82,11 @@ export async function runSpecKeyHealing(
 
     // 2. Map what the gate passes, unless the system's own re-check keeps taking its mappings
     // back: earned from the ledger, with no analyst involved.
-    const trust = trustState(keyMappingTally(await services.ledger.recent(500)));
+    const trust = trustState(
+      keyMappingTally(
+        await services.ledger.byActions(["spec_key_mapped", "spec_key_unmapped"], 2000),
+      ),
+    );
     if (trust === "distrusted") report.reason = "own mappings keep being withdrawn: mapping paused";
     for (const c of trust === "distrusted" ? [] : keyMappingCandidates(drones.list())) {
       if (!c.pass) continue;

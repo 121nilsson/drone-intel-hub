@@ -23,12 +23,19 @@ import {
   preferredKeys,
   unmappedKeyRows,
 } from "@/entities/drone/spec-key-healing";
-import { KEYS_PER_REVIEW, choosableMeasurements, nextReviewKeys } from "@/entities/drone/spec-key-review";
+import {
+  KEYS_PER_REVIEW,
+  choosableMeasurements,
+  nextReviewKeys,
+} from "@/entities/drone/spec-key-review";
 
 async function load(): Promise<Drone[]> {
   const at = process.argv.indexOf("--file");
   if (at >= 0) {
-    const rows = JSON.parse(readFileSync(process.argv[at + 1]!, "utf8")) as Record<string, unknown>[];
+    const rows = JSON.parse(readFileSync(process.argv[at + 1]!, "utf8")) as Record<
+      string,
+      unknown
+    >[];
     return rows.map((r) => (r["doc"] ?? r["data"] ?? r) as Drone);
   }
   // Imported here, not at the top: a *.server.ts module may only be loaded by a server entry.
@@ -47,7 +54,9 @@ async function main() {
   const claimsOf = (k: string) => byKey.get(k)!.flatMap((r) => r.claims);
   const withClaims = [...byKey.keys()].filter((k) => claimsOf(k).length >= 2);
   console.log(`entries: ${drones.length}`);
-  console.log(`keys no rule or mapping places: ${byKey.size} (${withClaims.length} with 2+ claims)`);
+  console.log(
+    `keys no rule or mapping places: ${byKey.size} (${withClaims.length} with 2+ claims)`,
+  );
 
   const spelling = keyMappingCandidates(drones);
   const passing = spelling.filter((c) => c.pass);
@@ -56,10 +65,17 @@ async function main() {
     `\nspelling loop: ${spelling.length} candidate(s), ${passing.length} pass (${scoped.length} with a scope)`,
   );
   for (const c of passing.slice(0, 15))
-    console.log(`  ${c.key} -> ${c.semantic}${c.scope ? ` [${c.scope}]` : ""}  (${c.support.claims} claims)`);
+    console.log(
+      `  ${c.key} -> ${c.semantic}${c.scope ? ` [${c.scope}]` : ""}  (${c.support.claims} claims)`,
+    );
   const failing = spelling.filter((c) => !c.pass);
   if (failing.length)
-    console.log(`  failing: ${sample(failing.map((c) => `${c.key} (${c.reasons.join("; ")})`), 5)}`);
+    console.log(
+      `  failing: ${sample(
+        failing.map((c) => `${c.key} (${c.reasons.join("; ")})`),
+        5,
+      )}`,
+    );
 
   const askable = nextReviewKeys(drones, new Map(), Number.MAX_SAFE_INTEGER);
   const vocabulary = measurementVocabulary(drones);
@@ -70,8 +86,8 @@ async function main() {
   const easy: string[] = [];
   const ambiguous: string[] = [];
   for (const k of askable) {
-    const fits = measurements.filter((m) =>
-      modelMappingFit(k.key, m.semantic, claimsOf(k.key), vocabulary).fits,
+    const fits = measurements.filter(
+      (m) => modelMappingFit(k.key, m.semantic, claimsOf(k.key), vocabulary).fits,
     );
     if (!fits.length) none++;
     else if (fits.length === 1) {
@@ -85,7 +101,9 @@ async function main() {
   console.log(
     `\nmodel review: ${askable.length} key(s) would be asked about, in ${Math.ceil(askable.length / KEYS_PER_REVIEW)} call(s) of ${KEYS_PER_REVIEW}`,
   );
-  console.log(`  upper bound on what the data gate lets through: ${one + several} of ${askable.length}`);
+  console.log(
+    `  upper bound on what the data gate lets through: ${one + several} of ${askable.length}`,
+  );
   console.log(`    no measurement passes (cannot map): ${none}`);
   console.log(`    exactly one measurement passes:      ${one}  e.g. ${sample(easy, 6)}`);
   console.log(`    several pass (the model's choice):   ${several}  e.g. ${sample(ambiguous, 4)}`);

@@ -32,4 +32,9 @@ export interface LedgerRepo {
   pruneHeartbeats(kinds: readonly string[], keep: number): Promise<void>;
   /** The newest events, newest first. `limit` is already clamped by the caller. */
   recent(limit: number): Promise<AutonomyEvent[]>;
+  /**
+   * The newest events of the given kinds, newest first. A loop that remembers what it did reads
+   * its own kinds here, so a busy ledger of other kinds never pushes its memory out of the window.
+   */
+  byActions(actions: readonly string[], limit: number): Promise<AutonomyEvent[]>;
 }

@@ -62,6 +62,7 @@ describe("ledger over its port", () => {
         pruned.push({ kinds, keep });
       }),
       recent: vi.fn(async () => []),
+      byActions: vi.fn(async () => []),
     };
     return { repo, appended, pruned };
   };
@@ -125,6 +126,7 @@ describe("ledger over its port", () => {
       }),
     ).resolves.toBeUndefined();
     expect(await listAutonomyEvents()).toEqual([]);
+    expect(await nullLedgerRepo.byActions(["spec_key_mapped"], 10)).toEqual([]);
   });
 });
 

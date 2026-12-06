@@ -78,9 +78,13 @@ interface Ledgered {
   events: { action: string; targetId: string }[];
 }
 
-/** What earlier runs recorded: keys asked (with claim count), first readers' synonym votes, keys a second reader ruled on. */
+/** What earlier runs recorded: keys asked (with claim count), first readers' synonym votes, keys a second reader ruled on. Read by kind, newest first. */
 async function readLedger(): Promise<Ledgered> {
-  const events = await serverServices().ledger.recent(500);
+  // By kind, not the newest of everything: the memory must outlast a busy ledger.
+  const events = await serverServices().ledger.byActions(
+    ["spec_keys_reviewed", "spec_key_mapped", "spec_key_unmapped"],
+    2000,
+  );
   const out: Ledgered = { asked: new Map(), votes: [], answered: new Set(), events };
   for (const e of events) {
     if (e.action !== "spec_keys_reviewed") continue;
