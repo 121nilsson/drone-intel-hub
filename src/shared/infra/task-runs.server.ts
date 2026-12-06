@@ -94,12 +94,27 @@ export const aliasesOutcome = (r: {
   applied: string[];
   revoked: string[];
   requeued: number;
-}): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
-  summary: r.ran
-    ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})`
-    : r.reason,
-});
+  relations?: {
+    ran: boolean;
+    reason: string;
+    checked: number;
+    applied: string[];
+    revoked: string[];
+  };
+}): TaskOutcome => {
+  const rel = r.relations;
+  const relations = rel?.ran
+    ? `; relations: ${rel.checked} checked, ${rel.applied.length} approved, ${rel.revoked.length} withdrawn`
+    : rel
+      ? `; relations skipped: ${rel.reason}`
+      : "";
+  return {
+    status: r.ran || rel?.ran ? "ok" : "skipped",
+    summary: r.ran
+      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})${relations}`
+      : `${r.reason}${relations}`,
+  };
+};
 
 /** A health check that found a regression ran fine, and still needs a person. */
 export const healthOutcome = (r: {

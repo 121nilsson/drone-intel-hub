@@ -82,6 +82,42 @@ describe("statementVerdict", () => {
       expect(statementVerdict(attribute, value, passage), value).toEqual({ applicable: false });
   });
 
+  it("doubts what the second audit found wrong: use costs, procurement, fragments, bare counts", () => {
+    const doubted: [SpecAttribute, string, string][] = [
+      [
+        spec("unit_cost"),
+        "$1.50",
+        "The company puts the firing cost at approximately $1.50 per shot.",
+      ],
+      [spec("unit_cost"), "less than $10", "AV has said each LOCUST shot costs less than $10."],
+      [
+        spec("procurement_time", "d"),
+        "8 days",
+        "The Army bought 13,000 interceptors within eight days.",
+      ],
+      [spec("deployment_duration"), "over 30 months", "Deployed for over 30 consecutive months."],
+      [spec("required_fleet_size"), "eight", "compared with a stated requirement of eight"],
+      [spec("length", "m"), "long, has a 2.9 metres", "long, has a 2.9 metres"],
+      [spec("warhead", "kg"), "15 kg, of which warhead", "15 kg, of which warhead"],
+      [spec("weight", "kg"), "500-pound class", "It should be a 500-pound class weapon"],
+      [spec("unit_weight"), "3", "fielded three Corsair drone boats"],
+    ];
+    for (const [attribute, value, passage] of doubted)
+      expect(statementVerdict(attribute, value, passage), value).toMatchObject({
+        applicable: true,
+        verdict: "uncertain",
+      });
+  });
+
+  it("does not doubt a cost per shot filed as one, or a measured figure", () => {
+    expect(statementVerdict(spec("cost_per_shot"), "$10", "Each shot costs $10.")).toEqual({
+      applicable: false,
+    });
+    expect(statementVerdict(spec("length", "m"), "3 m", "It is 3 m long.")).toEqual({
+      applicable: false,
+    });
+  });
+
   it("never fails a claim, only doubts it", () => {
     for (const [, attribute, value, passage] of audited)
       expect(statementVerdict(attribute, value, passage)).not.toHaveProperty("verdict", "fail");

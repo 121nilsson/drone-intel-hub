@@ -59,7 +59,7 @@ export function statesEquivalence(between: string): boolean {
 const isLetter = (ch: string | undefined) => !!ch && /[\p{L}\p{N}]/u.test(ch);
 
 /** Every position where `needle` stands as a whole word in `hay` (both already folded). */
-function positions(hay: string, needle: string): number[] {
+export function positions(hay: string, needle: string): number[] {
   const out: number[] = [];
   if (!needle) return out;
   for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
@@ -68,7 +68,7 @@ function positions(hay: string, needle: string): number[] {
   return out;
 }
 
-const foldName = (s: string) => s.normalize("NFKC").toLowerCase().trim();
+export const foldName = (s: string) => s.normalize("NFKC").toLowerCase().trim();
 
 /** Whether `sentence` (folded) ties `alias` to one of `names` in an equivalence statement. */
 export function tiesAliasTo(sentence: string, alias: string, names: readonly string[]): boolean {
@@ -85,6 +85,25 @@ export function tiesAliasTo(sentence: string, alias: string, names: readonly str
   }
   return false;
 }
+
+const tokensOf = (s: string) =>
+  foldName(s)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/** Whether `inner` is a run of consecutive words of `outer`, and shorter. */
+function isRunOf(inner: string[], outer: string[]): boolean {
+  if (!inner.length || inner.length >= outer.length) return false;
+  for (let i = 0; i + inner.length <= outer.length; i++)
+    if (inner.every((t, j) => outer[i + j] === t)) return true;
+  return false;
+}
+
+/** Whether a name carries the alias's words as a run, equal or longer ("Hammer" in "AASM Hammer"). */
+const carriesAlias = (alias: string[], name: string) => {
+  const t = tokensOf(name);
+  return alias.length > 0 && (isRunOf(alias, t) || alias.join(" ") === t.join(" "));
+};
 
 export interface SupportPost {
   id: string;
@@ -105,10 +124,16 @@ export interface AliasSupport {
   rivals: string[];
   /** Up to three passages that tie it to this system, with the post they are in. */
   quotes: { postId: string; passage: string }[];
+  /**
+   * Set when the alias is a shorter form of one of this system's own names ("Hammer" for "AASM
+   * Hammer"), so that no report needs to say "Hammer (AASM Hammer)": it is then supported by
+   * reports that use both forms, and `equivalenceSources` counts those.
+   */
+  shortFormOf?: string;
 }
 
 /** How many independent sources stand behind these posts. */
-function sourceCount(posts: readonly SupportPost[]): number {
+export function sourceCount(posts: readonly SupportPost[]): number {
   const voices: Voice[] = posts.map((p) => ({
     outlet: foldName(p.outlet) || p.id,
     contentHash: p.contentHash,
@@ -153,12 +178,39 @@ export function aliasSupport(
     if (tied) ties.push(post);
     if (rival) rivalPosts.push(post);
   }
-  return {
+  const base = {
     reports,
     equivalenceSources: sourceCount(ties),
     rivalSources: sourceCount(rivalPosts),
     rivals: [...rivals],
     quotes,
+  };
+
+  // A short form of the system's own name. The archive rarely states it, but it shows it: the same
+  // reports use the short and the full name together. It must also be unambiguous: no other entry
+  // answers to a name that carries those words, since then the short form is not this system's.
+  const at = tokensOf(alias);
+  const full = own.find((n) => isRunOf(at, tokensOf(n)));
+  if (!full || (at.join("").length < 4 && !/\d/.test(alias))) return base;
+  const rivalsByName = others.filter((o) => catalogNames(o).some((n) => carriesAlias(at, n)));
+  for (const o of rivalsByName) rivals.add(o.id);
+  const together: SupportPost[] = [];
+  const fullName = foldName(full);
+  for (const post of posts) {
+    const text = foldName(post.text);
+    const inFull = positions(text, fullName);
+    if (!inFull.length) continue;
+    const outside = positions(text, a).filter(
+      (pos) => !inFull.some((f) => pos >= f && pos < f + fullName.length),
+    );
+    if (outside.length) together.push(post);
+  }
+  return {
+    ...base,
+    equivalenceSources: Math.max(base.equivalenceSources, sourceCount(together)),
+    rivalSources: Math.max(base.rivalSources, rivalsByName.length ? 1 : 0),
+    rivals: [...rivals],
+    shortFormOf: full,
   };
 }
 

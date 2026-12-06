@@ -26,6 +26,9 @@ const MIN_KEY = 3;
  *   the same rule the reference import follows;
  * - the same word appears as bare singular and plural names ("Patriot" / "Patriots"), or an
  *   alias matches a name once its trailing category tail is set aside ("Patriot systems");
+ * - one name is the other with one descriptive word added ("AIM-120" / "AIM-120 AMRAAM"): the word
+ *   is a plain word of five letters or more, never a designation ("Hammer" / "Hammer XLR" are a
+ *   system and its variant, and "Switchblade 300" is a model);
  * - they point at the same Wikidata item.
  *
  * Groups are transitive (A~B and B~C puts all three together) and are only suggestions: merging
@@ -60,6 +63,29 @@ export function duplicateGroups(drones: readonly Drone[]): DuplicateGroup[] {
       else if (other !== i) union(other, i, `same Wikidata item (${id})`);
     }
   });
+
+  // A name and the same name with one plain descriptive word beside it.
+  const tokens = (n: string) =>
+    n
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  const names = drones.map((d) => tokens(d.name));
+  for (let i = 0; i < drones.length; i++)
+    for (let j = 0; j < drones.length; j++) {
+      const short = names[i]!;
+      const long = names[j]!;
+      if (i === j || long.length !== short.length + 1) continue;
+      if (short.join("").length < 4 && !short.some((t) => /\d/.test(t))) continue;
+      const extra =
+        long.slice(0, -1).join(" ") === short.join(" ")
+          ? long[long.length - 1]!
+          : long.slice(1).join(" ") === short.join(" ")
+            ? long[0]!
+            : undefined;
+      if (extra && /^\p{L}{5,}$/u.test(extra))
+        union(i, j, `"${drones[j]!.name}" is "${drones[i]!.name}" with the word "${extra}" added`);
+    }
 
   // The same name in bare singular and plural grew its own card once ("Patriots" sat next to
   // "Patriot" and collected its own procurements). Bridged only after the map is complete, so

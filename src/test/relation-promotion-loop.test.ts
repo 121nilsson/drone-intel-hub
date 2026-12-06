@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Drone } from "@/entities/drone/types";
+import type { StorageBackend } from "@/shared/contracts/backend";
+import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
+import type { ServerDocumentStore } from "@/shared/contracts/store";
+import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
+import { runRelationPromotion } from "@/shared/infra/identity/relation-promotion.server";
+import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
+import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
+import { setServerServices } from "@/shared/infra/server-services.server";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+
+const NOW = new Date("2026-12-06T12:00:00Z");
+
+const drone = (id: string, name: string, over: Partial<Drone> = {}): Drone =>
+  ({
+    id,
+    name,
+    aliases: [],
+    domain: "Air",
+    origin: "IR",
+    operators: [],
+    propulsion: "Unknown",
+    summary: "",
+    specs: [],
+    rf: [],
+    components: [],
+    evolution: [],
+    counterpartIds: [],
+    createdAt: "",
+    updatedAt: "",
+    ...over,
+  }) as Drone;
+
+const row = (id: string, outlet: string, text: string): VerificationPostRow => ({
+  id,
+  sourceName: outlet,
+  url: `https://example.test/${id}`,
+  text,
+  contentHash: null,
+});
+
+const stating = [
+  row("p1", "Militarnyi", "The Geran-3 is a jet-powered variant of the Geran-2."),
+  row("p2", "TWZ", "Geran-3, an upgraded version of Geran-2, flew again."),
+];
+const reviewed = {
+  at: "2026-12-05T00:00:00Z",
+  claims: 1,
+  posts: 2,
+  aliases: 0,
+  relations: [
+    {
+      kind: "variant_of" as const,
+      other: "Geran-2",
+      otherId: "geran-2",
+      quote: "The Geran-3 is a jet-powered variant of the Geran-2.",
+      postId: "p1",
+    },
+  ],
+};
+
+async function setup(drones: Drone[], posts: VerificationPostRow[]) {
+  const store = new LocalStorageStore();
+  await store.seed("drones", drones);
+  await store.seed("candidates", []);
+  await store.seed("dispatches", []);
+  const events: LedgerRecord[] = [];
+  const backend = {
+    kind: "postgres",
+    capabilities: { revisions: true, sql: true },
+    serverStorage: true,
+    documents: async () => store as unknown as ServerDocumentStore,
+    archiveCounts: async () => null,
+  } satisfies StorageBackend;
+  setServerServices({
+    backend,
+    verification: { ...nullVerificationRepo, postsMentioning: async () => posts },
+    ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) },
+  });
+  return {
+    events,
+    stored: async (id: string) =>
+      ((await store.load("drones")) ?? []).find((d) => d.doc.id === id)!.doc,
+  };
+}
+
+beforeEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  setServerServices(null);
+});
+
+const catalog = () => [
+  drone("geran-3", "Geran-3", { identityReview: reviewed }),
+  drone("geran-2", "Geran-2"),
+];
+
+describe("runRelationPromotion", () => {
+  it("makes a variant of what two independent sources state, and writes the ledger", async () => {
+    const env = await setup(catalog(), stating);
+    const r = await runRelationPromotion({ now: NOW });
+    expect(r.applied).toEqual(["geran-3/rel-geran-2-variant_of"]);
+    const saved = await env.stored("geran-3");
+    expect(saved.variantOfId).toBe("geran-2");
+    expect(saved.relations?.[0]).toMatchObject({
+      status: "verified",
+      auto: { sources: 2, conflictSources: 0 },
+      wroteLegacy: true,
+    });
+    expect(env.events.map((e) => [e.action, e.reversible])).toEqual([
+      ["relation_auto_applied", true],
+    ]);
+  });
+
+  it("does nothing when the switch is off", async () => {
+    vi.stubEnv("IDENTITY_AUTOAPPLY", "off");
+    const env = await setup(catalog(), stating);
+    expect(await runRelationPromotion({ now: NOW })).toMatchObject({ ran: false, applied: [] });
+    expect((await env.stored("geran-3")).variantOfId).toBeUndefined();
+    expect(env.events).toEqual([]);
+  });
+
+  it("keeps too little support as a candidate with the review's quote, and waits a day", async () => {
+    const env = await setup(catalog(), stating.slice(0, 1));
+    expect(await runRelationPromotion({ now: NOW })).toMatchObject({ checked: 1, applied: [] });
+    const saved = await env.stored("geran-3");
+    expect(saved.variantOfId).toBeUndefined();
+    expect(saved.relations?.[0]).toMatchObject({
+      status: "candidate",
+      evidence: "The Geran-3 is a jet-powered variant of the Geran-2.",
+      autoCheckedAt: NOW.toISOString(),
+    });
+    expect((await runRelationPromotion({ now: new Date(NOW.getTime() + 3_600_000) })).checked).toBe(
+      0,
+    );
+  });
+
+  it("takes the relation back, and its legacy link, when a source states a conflict", async () => {
+    const env = await setup(catalog(), stating);
+    await runRelationPromotion({ now: NOW });
+    setServerServices(null);
+    const env2 = await setup(
+      [
+        ((): Drone => {
+          const d = catalog()[0]!;
+          return { ...d, variantOfId: "geran-2" };
+        })(),
+        drone("geran-2", "Geran-2"),
+      ].map((d) =>
+        d.id === "geran-3"
+          ? {
+              ...d,
+              relations: [
+                {
+                  id: "rel-geran-2-variant_of",
+                  targetSystemId: "geran-2",
+                  kind: "variant_of" as const,
+                  status: "verified" as const,
+                  date: "2026-12-01T00:00:00Z",
+                  wroteLegacy: true,
+                  auto: {
+                    at: "2026-12-01T00:00:00Z",
+                    reports: 2,
+                    sources: 2,
+                    conflictSources: 0,
+                    quotes: [],
+                  },
+                },
+              ],
+            }
+          : d,
+      ),
+      [...stating, row("p3", "Rybar", "The Geran-2 is a variant of the Geran-3.")],
+    );
+    const r = await runRelationPromotion({ now: NOW });
+    expect(r.revoked).toEqual(["geran-3/rel-geran-2-variant_of"]);
+    const saved = await env2.stored("geran-3");
+    expect(saved.variantOfId).toBeUndefined();
+    expect(saved.relations?.[0]).toMatchObject({
+      status: "candidate",
+      auto: { revokedAt: NOW.toISOString() },
+    });
+    expect(env2.events.map((e) => e.action)).toEqual(["relation_auto_unapplied"]);
+    expect(env.events).toHaveLength(1);
+  });
+
+  it("never touches a pair an analyst has ruled on", async () => {
+    const d = catalog();
+    d[0] = {
+      ...d[0]!,
+      relations: [
+        {
+          id: "rel-geran-2-variant_of",
+          targetSystemId: "geran-2",
+          kind: "variant_of",
+          status: "rejected",
+          date: "2026-11-01T00:00:00Z",
+          review: { verdict: "rejected", by: "analyst", at: "2026-11-02T00:00:00Z" },
+        },
+      ],
+    };
+    const env = await setup(d, stating);
+    expect((await runRelationPromotion({ now: NOW })).applied).toEqual([]);
+    expect((await env.stored("geran-3")).variantOfId).toBeUndefined();
+  });
+});

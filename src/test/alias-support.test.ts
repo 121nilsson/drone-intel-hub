@@ -124,3 +124,42 @@ describe("aliasSupport and aliasGate", () => {
     expect(aliasGate({ alias: "F-35" }, f35a, strong).pass).toBe(false);
   });
 });
+
+describe("a short form of the system's own name", () => {
+  const hammer = drone("aasm-hammer", "AASM Hammer");
+  const own = ["AASM Hammer"];
+  const reports = [
+    post("1", "Militarnyi", "France sent more AASM Hammer kits. The Hammer has a range of 70 km."),
+    post("2", "TWZ", "The AASM Hammer is guided. Pilots say the Hammer is hard to jam."),
+    post("3", "Defense News", "The Hammer was used again."),
+  ];
+
+  it("is supported by independent reports that use both forms, with no statement of equivalence", () => {
+    const support = aliasSupport("Hammer", own, [lancet], reports);
+    expect(support.shortFormOf).toBe("AASM Hammer");
+    expect(support.equivalenceSources).toBe(2);
+    expect(aliasGate({ alias: "Hammer" }, hammer, support).pass).toBe(true);
+  });
+
+  it("does not count a report that only names the full name", () => {
+    const support = aliasSupport(
+      "Hammer",
+      own,
+      [],
+      [post("1", "A", "The AASM Hammer is guided."), post("2", "B", "The AASM Hammer is cheap.")],
+    );
+    expect(support.equivalenceSources).toBe(0);
+  });
+
+  it("is blocked when another entry answers to a name that carries it", () => {
+    const rival = drone("hammer-ugv", "Hammer UGV");
+    const support = aliasSupport("Hammer", own, [rival], reports);
+    expect(support.rivalSources).toBe(1);
+    expect(aliasGate({ alias: "Hammer" }, hammer, support).pass).toBe(false);
+  });
+
+  it("needs a name long enough to stand for the system", () => {
+    const small = aliasSupport("AA", ["AA Hammer"], [], reports);
+    expect(small.shortFormOf).toBeUndefined();
+  });
+});

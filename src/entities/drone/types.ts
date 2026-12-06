@@ -866,4 +866,24 @@ export interface SystemRelationClaim {
   clearedLegacy?: boolean;
   /** The analyst's verdict, which outranks `status` (as on an alias claim). */
   review?: { verdict: "confirmed" | "rejected"; by: "analyst"; at: string; notes?: string };
+  /**
+   * Set when the system, not an analyst, made this relation verified, with what it rested on.
+   * `revokedAt` records that the system took it back.
+   */
+  auto?: RelationAutoDecision;
+  /** When the system last looked for support for this candidate and found too little. */
+  autoCheckedAt?: string;
+}
+
+export interface RelationAutoDecision {
+  at: string;
+  reports: number;
+  /** Independent sources that state the relation. */
+  sources: number;
+  /** Independent sources that state a conflicting one. */
+  conflictSources: number;
+  quotes: { postId: string; passage: string }[];
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
 }

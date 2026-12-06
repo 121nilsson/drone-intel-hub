@@ -45,7 +45,7 @@ export const AUTONOMY_SWITCHES = {
     env: "IDENTITY_AUTOAPPLY",
     default: true,
     description:
-      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and take it back when the archive stops saying so. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
+      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
   },
   identity_review: {
     env: "IDENTITY_REVIEW",

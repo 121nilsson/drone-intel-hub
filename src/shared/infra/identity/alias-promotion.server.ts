@@ -226,7 +226,9 @@ export async function runAliasPromotion(
         category: ALIAS_AUTO_CATEGORY,
         before: { status: "candidate", alias: claim.alias },
         after: { status: "verified", support },
-        reason: `${drone.name}: "${claim.alias}" tied to it by ${support.equivalenceSources} independent sources, to no other system`,
+        reason: support.shortFormOf
+          ? `${drone.name}: "${claim.alias}" is a short form of "${support.shortFormOf}", used beside it by ${support.equivalenceSources} independent sources, and no other system carries the name`
+          : `${drone.name}: "${claim.alias}" tied to it by ${support.equivalenceSources} independent sources, to no other system`,
         confidence: null,
         reversible: true,
       });

@@ -28,8 +28,11 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * 18: a class word stored as a system's name ("Droni", from a Hindi headline) no longer counts as
  * naming a system, so Ukrainian "дрони" stopped making 223 claims' evidence "name both" systems
  * (catalog-names.ts); 27 of the 49 audited correct claims that had left verified were held by it.
+ * 19: also uncertain: a cost of use ("per shot") filed as a price, procurement, fleet-size and
+ * deployment-duration figures, a value that is the tail of a sentence, a bare number for an
+ * attribute with no unit, "should be" as a plan. 11 of the 23 audited wrong verified claims.
  */
-export const VERIFIER_VERSION = "deterministic-18";
+export const VERIFIER_VERSION = "deterministic-19";
 
 interface CheckInput {
   kind: VerificationKind;

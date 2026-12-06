@@ -1,0 +1,275 @@
+import type { SupportPost } from "@/entities/drone/alias-support";
+import { catalogNames } from "@/entities/drone/catalog-names";
+import {
+  autoApproveRelation,
+  autoRevokeRelation,
+  markRelationChecked,
+  mayAutoRelate,
+  variantClaim,
+} from "@/entities/drone/relation-auto";
+import {
+  relationGate,
+  relationSupport,
+  type RelationSupport,
+} from "@/entities/drone/relation-support";
+import type { Drone, RelationAutoDecision } from "@/entities/drone/types";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
+
+/**
+ * The identity loop for variant relations: "X is a variant of Y" becomes a verified relation when
+ * the archive states it (entities/drone/relation-support.ts), and is taken back when it stops
+ * doing so. The same four things as for aliases (alias-promotion.server.ts): a switch
+ * (`identity_autoapply`), a deterministic gate that reads the reports, a marker with what it rested
+ * on plus a ledger event and a way back, and a per-run cap with earned trust.
+ *
+ * Where candidates come from: the pairs a system review proposed (`identityReview.relations`) and
+ * relation claims already waiting as candidates. A pair the gate turns down is stored as a
+ * candidate with the time it was looked at, so it shows to an analyst and is not re-read at once.
+ *
+ * Only `variant_of` is applied. Origin and merges are not: a merge cannot be undone, and an origin
+ * has no gate of its own yet.
+ */
+
+export const MAX_RELATIONS_PER_RUN = 3;
+export const MAX_RELATION_CHECKS_PER_RUN = 20;
+export const RELATION_RECHECK_MS = 24 * 3_600_000;
+export const POSTS_PER_RELATION = 300;
+export const RELATION_AUTO_CATEGORY = "relation:auto";
+
+export interface RelationPromotionReport {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  revoked: string[];
+}
+
+const skipped = (reason: string): RelationPromotionReport => ({
+  ran: false,
+  reason,
+  checked: 0,
+  applied: [],
+  revoked: [],
+});
+
+const olderThan = (at: string | undefined, now: number) =>
+  !at || Number.isNaN(Date.parse(at)) || now - Date.parse(at) >= RELATION_RECHECK_MS;
+
+/** Analyst answers on what the system approved: agree when the analyst confirmed it. */
+export function relationAutoTrust(drones: readonly Drone[]) {
+  const claims = drones.flatMap((d) => d.relations ?? []);
+  const tally = tallyBy(claims, (c) =>
+    c.auto && c.review
+      ? { category: RELATION_AUTO_CATEGORY, agreed: c.review.verdict === "confirmed" }
+      : null,
+  ).get(RELATION_AUTO_CATEGORY) ?? { agreed: 0, disagreed: 0 };
+  return { ...tally, state: trustState(tally) };
+}
+
+interface Pair {
+  child: Drone;
+  parent: Drone;
+  quote?: string;
+  postId?: string;
+}
+
+/** The pairs worth reading the archive for, each once, child first. */
+export function relationCandidates(catalog: readonly Drone[]): Pair[] {
+  const byId = new Map(catalog.map((d) => [d.id, d]));
+  const seen = new Set<string>();
+  const out: Pair[] = [];
+  const add = (
+    child: Drone | undefined,
+    parent: Drone | undefined,
+    quote?: string,
+    postId?: string,
+  ) => {
+    if (!child || !parent || child.id === parent.id) return;
+    const key = `${child.id}>${parent.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ child, parent, ...(quote ? { quote } : {}), ...(postId ? { postId } : {}) });
+  };
+  for (const d of catalog) {
+    for (const r of d.identityReview?.relations ?? []) {
+      const other = r.otherId ? byId.get(r.otherId) : undefined;
+      if (r.kind === "variant_of") add(d, other, r.quote, r.postId);
+      else if (r.kind === "family_of") add(other, d, r.quote, r.postId);
+    }
+    for (const c of d.relations ?? [])
+      if (c.kind === "variant_of" && c.status === "candidate" && !c.review && !c.auto)
+        add(d, byId.get(c.targetSystemId));
+  }
+  return out;
+}
+
+function decision(support: RelationSupport, at: string): RelationAutoDecision {
+  return {
+    at,
+    reports: support.reports,
+    sources: support.sources,
+    conflictSources: support.conflictSources,
+    quotes: support.quotes,
+  };
+}
+
+export async function runRelationPromotion(
+  opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
+): Promise<RelationPromotionReport> {
+  const services = serverServices();
+  if (!autonomySwitchEnabled("identity_autoapply")) return skipped("switched off");
+  if (!services.backend.capabilities.sql) return skipped("no database configured");
+  const now = opts.now ?? new Date();
+  const at = now.toISOString();
+  const maxApply = opts.maxApply ?? MAX_RELATIONS_PER_RUN;
+  const maxChecks = opts.maxChecks ?? MAX_RELATION_CHECKS_PER_RUN;
+
+  const drones = new LocalDroneRepository();
+  await drones.attach(await services.backend.documents());
+  const failures: string[] = [];
+  const off = drones.onStorageError((m) => failures.push(m));
+  const report: RelationPromotionReport = {
+    ran: true,
+    reason: "ok",
+    checked: 0,
+    applied: [],
+    revoked: [],
+  };
+  const events: Parameters<typeof recordAutonomyEvent>[0][] = [];
+  try {
+    const catalog = drones.list();
+    const trust = relationAutoTrust(catalog);
+
+    const supportFor = async (child: Drone, parent: Drone) => {
+      const seen = new Map<string, SupportPost>();
+      for (const name of catalogNames(child).slice(0, 3))
+        for (const r of await services.verification.postsMentioning(name, POSTS_PER_RELATION))
+          seen.set(r.id, {
+            id: r.id,
+            outlet: r.sourceName ?? "",
+            text: r.text,
+            ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+          });
+      const others = catalog.filter((d) => d.id !== child.id && d.id !== parent.id);
+      const support = relationSupport(child, parent, others, [...seen.values()]);
+      return { support, gate: relationGate(support) };
+    };
+
+    // 1. Withdraw what no longer holds, first, so a withdrawal is never starved by approvals.
+    for (const child of catalog) {
+      for (const claim of child.relations ?? []) {
+        if (report.checked >= maxChecks) break;
+        if (
+          claim.kind !== "variant_of" ||
+          !claim.auto ||
+          claim.auto.revokedAt ||
+          claim.review ||
+          claim.status !== "verified" ||
+          !olderThan(claim.auto.checkedAt ?? claim.auto.at, now.getTime())
+        )
+          continue;
+        const parent = catalog.find((d) => d.id === claim.targetSystemId);
+        if (!parent) continue;
+        report.checked++;
+        const { support, gate } = await supportFor(child, parent);
+        const current = drones.get(child.id) ?? child;
+        if (gate.pass) {
+          const kept = markRelationChecked(current, claim.id, at);
+          if (kept) drones.upsert(kept);
+          continue;
+        }
+        const reason = gate.reasons.join("; ");
+        const next = autoRevokeRelation(current, claim.id, reason, at);
+        if (!next) continue;
+        drones.upsert(next);
+        report.revoked.push(`${child.id}/${claim.id}`);
+        events.push({
+          action: "relation_auto_unapplied",
+          actor: "identity:aliases",
+          actorKind: "system",
+          targetCollection: "drones",
+          targetId: `${child.id}/${claim.id}`,
+          category: RELATION_AUTO_CATEGORY,
+          before: { status: "verified", parent: parent.id, auto: claim.auto },
+          after: { status: "candidate", support },
+          reason: `${child.name} as a variant of ${parent.name} no longer holds - ${reason}`,
+          reversible: true,
+        });
+      }
+    }
+
+    // 2. Approve what the archive states, unless analysts distrust the kind.
+    if (trust.state === "distrusted")
+      report.reason = "analysts distrust automatic relations: approving paused";
+    else {
+      const pairs = relationCandidates(catalog).filter(({ child, parent }) => {
+        if (!mayAutoRelate(child, parent, catalog)) return false;
+        return olderThan(variantClaim(child, parent.id)?.autoCheckedAt, now.getTime());
+      });
+      for (const { child, parent, quote, postId } of pairs) {
+        if (report.checked >= maxChecks || report.applied.length >= maxApply) break;
+        report.checked++;
+        const { support, gate } = await supportFor(child, parent);
+        const current = drones.get(child.id) ?? child;
+        if (!gate.pass) {
+          // Kept as a candidate with the review's own quote, so an analyst can see it and the loop
+          // does not read the same pair again for a day.
+          const existing = variantClaim(current, parent.id);
+          if (existing?.review || existing?.status === "rejected") continue;
+          const note = {
+            ...(existing ?? {
+              id: `rel-${parent.id}-variant_of`,
+              targetSystemId: parent.id,
+              kind: "variant_of" as const,
+              status: "candidate" as const,
+              date: at,
+              source: "AI review",
+              ...(postId ? { sourceId: postId } : {}),
+              ...(quote ? { evidence: quote } : {}),
+            }),
+            autoCheckedAt: at,
+          };
+          drones.upsert({
+            ...current,
+            relations: [...(current.relations ?? []).filter((r) => r !== existing), note],
+            updatedAt: current.updatedAt,
+          });
+          continue;
+        }
+        const next = autoApproveRelation(current, parent, catalog, decision(support, at), at);
+        if (!next) continue;
+        drones.upsert(next);
+        const id = `${child.id}/rel-${parent.id}-variant_of`;
+        report.applied.push(id);
+        events.push({
+          action: "relation_auto_applied",
+          actor: "identity:aliases",
+          actorKind: "system",
+          targetCollection: "drones",
+          targetId: id,
+          category: RELATION_AUTO_CATEGORY,
+          before: { status: "candidate", parent: parent.id },
+          after: { status: "verified", support },
+          reason: `${child.name} is a variant of ${parent.name}: stated by ${support.sources} independent sources, contradicted by none`,
+          confidence: null,
+          reversible: true,
+        });
+      }
+    }
+
+    await drones.flush();
+    if (failures.length) {
+      report.ran = false;
+      report.reason = `${failures.length} write(s) failed: ${failures.slice(0, 3).join("; ")}`;
+      return report;
+    }
+    for (const e of events) await recordAutonomyEvent(e);
+    return report;
+  } finally {
+    off();
+  }
+}

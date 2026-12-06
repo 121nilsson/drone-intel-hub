@@ -41,7 +41,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "20 * * * *",
     label: "Alias identity",
     every: "hourly at :20",
-    does: "Approves a candidate alias when two independent sources tie it to the system and none to another, takes an approval back when the archive stops saying so (and re-reads the posts filed through it), at most five approvals a run. An analyst's verdict always outranks it.",
+    does: "Approves a candidate alias when two independent sources tie it to the system and none to another, takes an approval back when the archive stops saying so (and re-reads the posts filed through it), at most five approvals a run. The same for variant relations (two independent sources say one system is a variant of another, none against), at most three a run. An analyst's verdict always outranks it.",
     switch: "identity_autoapply",
   },
   {

@@ -1,5 +1,6 @@
 import { defineTask } from "nitro/task";
 import { runAliasPromotion } from "../../src/shared/infra/identity/alias-promotion.server";
+import { runRelationPromotion } from "../../src/shared/infra/identity/relation-promotion.server";
 import { ensureMigrated } from "../../src/shared/infra/postgres/migrate.server";
 import { serverServices } from "../../src/shared/infra/server-services.server";
 import { aliasesOutcome, recordTaskRun } from "../../src/shared/infra/task-runs.server";
@@ -19,7 +20,7 @@ export default defineTask({
     const r = await recordTaskRun(
       "identity:aliases",
       "schedule",
-      runAliasPromotion,
+      async () => ({ ...(await runAliasPromotion()), relations: await runRelationPromotion() }),
       aliasesOutcome,
     );
     console.log(`[identity:aliases] ${r.ran ? "ran" : "skipped"} - ${aliasesOutcome(r).summary}`);

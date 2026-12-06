@@ -26,11 +26,21 @@ export type StatementVerdict =
 
 /** Attributes that describe an order, a program or its schedule, not the system's own properties. */
 const PROGRAM_KEY =
-  /^(?:quantity(?:_.*)?|(?:additional|prototype|planned|total)_quantity|units?_(?:ordered|delivered|planned|built)|order(?:s|_.*)?|backlog|order_backlog|deployments?|development_(?:time|status|cost|stage)|program_(?:cost|status))$/;
+  /^(?:quantity(?:_.*)?|(?:additional|prototype|planned|total)_quantity|units?_(?:ordered|delivered|planned|built)|order(?:s|_.*)?|backlog|order_backlog|deployments?|development_(?:time|status|cost|stage)|program_(?:cost|status)|procurement(?:_.*)?|(?:required_)?fleet_size|deployment_duration|(?:delivery|lead)_time)$/;
 
 /** What someone intends or is discussing, in the sentence that carries the figure. */
 const PLAN =
-  /(?<!\p{L})(?:will (?:build|buy|order|procure|produce|deliver|field|develop|extend|increase|have|be)|would (?:build|buy|order|deliver|extend|increase|be)|plans? to|planned|intends? to|intended to (?:extend|increase|reach|achieve|build)|aims? to|aimed at|seeks? to|competes? to|to extend|being discussed|under discussion|is expected to|are expected to|expected to reach|could be)(?!\p{L})/iu;
+  /(?<!\p{L})(?:will (?:build|buy|order|procure|produce|deliver|field|develop|extend|increase|have|be)|would (?:build|buy|order|deliver|extend|increase|be)|plans? to|planned|intends? to|intended to (?:extend|increase|reach|achieve|build)|aims? to|aimed at|seeks? to|competes? to|to extend|being discussed|under discussion|is expected to|are expected to|expected to reach|could be|should (?:be|have|reach))(?!\p{L})/iu;
+
+/** A cost of using the system once, not its price: "firing cost $1.50 per shot". */
+const PER_USE =
+  /(?<!\p{L})(?:per|each|every)\s+(?:shot|engagement|round|firing|launch|intercept(?:ion)?|kill)(?!\p{L})|(?<!\p{L})(?:shot|engagement|firing)\s+costs?(?!\p{L})|costs?\s+(?:per|of each)\s+(?:shot|engagement)/iu;
+
+/** The attributes whose figure carries a unit; a bare number there is a count of something else. */
+const MEASURE_KEY =
+  /(?:^|_)(?:weight|length|width|height|range|speed|altitude|endurance|payload)(?:_|$)/;
+const BARE_COUNT =
+  /^\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*$/iu;
 
 /** The wider platform or family, not the entry: "the broader Valkyrie platform can travel". */
 const WIDER =
@@ -66,8 +76,23 @@ export function statementVerdict(
   const wider = WIDER.exec(passage);
   if (wider) return uncertain("the sentence is about the wider platform or family, not this entry");
 
+  if (/cost|price/.test(key) && !/per|shot|engagement|operating|hour|flight/.test(key)) {
+    const use = PER_USE.exec(passage);
+    if (use)
+      return uncertain(`the figure is a cost of use ("${use[0].trim()}"), not the unit's price`);
+  }
+
+  // An attribute with no unit anywhere that holds a bare number is a count of whatever the quote
+  // counts ("fielded three Corsair drone boats" as a unit weight), not a measurement.
+  if (!spec.unit && !expectedUnit(spec) && MEASURE_KEY.test(key) && BARE_COUNT.test(value))
+    return uncertain("a bare count with no unit, not a measurement");
+
   const numeric = Boolean(expectedUnit(spec)) || /price|cost|budget/.test(key);
   if (numeric && latinOnly(value)) {
+    if (/^\s*(?:long|wide|high|tall|heavy)(?!\p{L})/iu.test(value))
+      return uncertain("the value is the tail of a sentence, not a figure");
+    if (/(?<!\p{L})(?:of which|including)(?!\p{L})/iu.test(value))
+      return uncertain("the figure covers a whole, and the value names a part of it");
     if (!/\d/.test(value) && !NUMBER_WORD.test(value))
       return uncertain("the value has no figure in it");
   }
