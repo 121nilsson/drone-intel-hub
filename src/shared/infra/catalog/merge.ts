@@ -1,6 +1,8 @@
 import type {
   AliasClaim,
   Drone,
+  DroneReference,
+  OrganizationLink,
   SpecAttribute,
   SpecClaim,
   SystemRelationClaim,
@@ -11,6 +13,7 @@ import {
   retargetRelations,
 } from "@/entities/drone/system-hierarchy";
 import { withActivity } from "@/entities/drone/activity";
+import { withOriginClaim } from "@/entities/drone/origin-audit";
 import { sameAttribute } from "@/entities/drone/spec-engine";
 import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 import { mergeLinks } from "@/entities/normalization/apply";
@@ -234,12 +237,70 @@ function mergeDronePair(keep: Drone, merge: Drone, reason?: string): Drone {
           ].filter((id) => id !== keepId && id !== mergeId),
         }
       : {}),
-    ...(keep.reference || merge.reference ? { reference: keep.reference ?? merge.reference } : {}),
+    ...pairReference(keep.reference, merge.reference),
+    ...pairIdentityFields(keep, merge, summary),
+    // The AI brief describes the entry that remains; its fingerprint triggers a refresh.
+    ...(keep.llmBrief ? { llmBrief: keep.llmBrief } : {}),
+    ...(keep.llmSummary ? { llmSummary: keep.llmSummary } : {}),
+    ...(keep.llmSummaryGeneratedAt ? { llmSummaryGeneratedAt: keep.llmSummaryGeneratedAt } : {}),
+    ...(keep.llmSummaryFingerprint ? { llmSummaryFingerprint: keep.llmSummaryFingerprint } : {}),
     createdAt,
     updatedAt: new Date().toISOString(),
   };
 
   return result;
+}
+
+/**
+ * The reference of the entry that remains. A different Wikidata id on the donor is the same
+ * system under a second id, so it is kept in `alsoIds` and not lost.
+ */
+function pairReference(
+  keep: DroneReference | undefined,
+  merge: DroneReference | undefined,
+): { reference?: DroneReference } {
+  if (!keep) return merge ? { reference: merge } : {};
+  if (!merge || merge.wikidataId === keep.wikidataId) return { reference: keep };
+  const ids = [...keep.alsoIds, merge.wikidataId, ...merge.alsoIds];
+  const alsoIds = [...new Set(ids)].filter((id) => id !== keep.wikidataId);
+  return { reference: { ...keep, alsoIds } };
+}
+
+function newerReview<T extends { at: string }>(a: T | undefined, b: T | undefined) {
+  if (!a || !b) return a ?? b;
+  return new Date(b.at).getTime() > new Date(a.at).getTime() ? b : a;
+}
+
+/**
+ * What a pair merge used to drop: origin reports, the analyst's origin verdict, the identity
+ * review, organisation links and the English rendering of the summary that was kept. A claim
+ * the kept entry already holds (same candidate, or identical) is not added twice, so reapplying
+ * a merge to a fresher copy changes nothing.
+ */
+function pairIdentityFields(keep: Drone, merge: Drone, summary: string): Partial<Drone> {
+  let withClaims: Drone = keep;
+  for (const claim of merge.originClaims ?? []) {
+    const identical = (withClaims.originClaims ?? []).some(
+      (c) => canonicalJsonStringify(c) === canonicalJsonStringify(claim),
+    );
+    if (!identical) withClaims = withOriginClaim(withClaims, claim);
+  }
+  const originClaims = withClaims.originClaims;
+  const originReview = keep.originReview ?? merge.originReview;
+  const identityReview = newerReview(keep.identityReview, merge.identityReview);
+  const links = new Map<string, OrganizationLink>();
+  for (const link of [...(keep.organizationLinks ?? []), ...(merge.organizationLinks ?? [])]) {
+    const key = `${link.organizationId}|${link.role}`;
+    if (!links.has(key)) links.set(key, link);
+  }
+  const english = summary === keep.summary ? keep.summaryEnglish : merge.summaryEnglish;
+  return {
+    ...(originClaims?.length ? { originClaims } : {}),
+    ...(originReview ? { originReview } : {}),
+    ...(identityReview ? { identityReview } : {}),
+    ...(links.size ? { organizationLinks: [...links.values()] } : {}),
+    ...(english ? { summaryEnglish: english } : {}),
+  };
 }
 
 /**
@@ -329,6 +390,14 @@ export async function mergeDrones(
   const storage = confirmedDrones(d.drones);
   const [keep, donor] = await Promise.all([storage.read(keepId), storage.read(mergeId)]);
   if (!keep || (!donor && !mergeRecorded(keep.doc, mergeId))) return undefined;
+  // "Different systems" is an analyst's verdict, from either side; a merge never overrides it.
+  if (
+    donor &&
+    (keep.doc.distinctFrom?.includes(mergeId) || donor.doc.distinctFrom?.includes(keepId))
+  )
+    throw new Error(
+      `${keep.doc.name} and ${donor.doc.name} are marked as different systems, so they were not merged.`,
+    );
   let result = keep.doc;
   if (donor) {
     const guarded = guardCatalogChange(storage);
