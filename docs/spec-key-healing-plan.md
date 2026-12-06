@@ -1,6 +1,6 @@
 # Healing the spec keys
 
-Status, 2026-12-06: steps 1, 2 and 4 are built (4 as a scope on the row), 3 and 5 are not. Measured on a read-only dump of the catalogue.
+Status, 2026-12-06: steps 1, 2, 4 and 5 are built (4 as a scope on the row, 5 as a key hint in the extraction prompt), 3 is not. Measured on a read-only dump of the catalogue.
 
 ## What was built, and what it found
 
@@ -16,8 +16,13 @@ Status, 2026-12-06: steps 1, 2 and 4 are built (4 as a scope on the row), 3 and 
   spelled differently. `quantity`, `engine`, `role`, `rate_of_fire`, `propulsion_type` are
   different attributes. The loop is correct and cheap, and it will not shrink the key count by
   itself. What would is steps 3 to 5, below, and they need a decision about qualifiers first.
-- Not built: no analyst verdict exists for a key mapping, so there is no earned-trust stop yet;
-  the gate's narrowness and the unit check on every run stand in for it.
+- Trust is the system's own, not an analyst's: `keyMappingTally` reads the ledger, a key whose latest
+  event is `spec_key_unmapped` counts against the loop, and `trustState` (the same bar as the other
+  loops) pauses new mappings when it distrusts itself; withdrawing continues. An analyst's undo is a
+  complement that can be added to the tally later; nothing waits for one.
+- Step 5: the extraction prompt's user part lists the catalogue's most used key per measurement
+  (`preferredKeys`, up to 40, on at least three entries) so the extractor files a figure under one
+  instead of minting a spelling of it. The versioned system prompt is untouched.
 
 - Step 4, built as a **scope on the spec row**, not on each claim: the key already says what its
   claims share, so `scope` sits beside `semantic` / `semanticAuto` on `SpecAttribute` and the

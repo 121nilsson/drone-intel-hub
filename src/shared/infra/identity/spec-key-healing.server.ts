@@ -2,10 +2,12 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
+  keyMappingTally,
   revokeKeyMapping,
 } from "@/entities/drone/spec-key-healing";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { trustState } from "@/shared/infra/ingest/earned-trust";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
@@ -16,9 +18,9 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * (`spec_key_healing`), a deterministic gate that reads the data, a marker on every row it
  * changed with a ledger event and a way back (the key is restored exactly), and a cap per run.
  *
- * No analyst verdict exists for a key mapping yet, so there is no earned-trust stop; the gate is
- * narrow on purpose (a variant of a key the rules already map, at least two claims, units agree),
- * and a mapping that fails it is withdrawn on the next run.
+ * Earned trust is the system's own: the share of its mappings that its re-check has not had to
+ * withdraw (keyMappingTally, read from the ledger). Below the bar it stops mapping, and keeps
+ * withdrawing. No analyst verdict is involved.
  */
 
 export const MAX_KEYS_PER_RUN = 10;
@@ -78,8 +80,11 @@ export async function runSpecKeyHealing(
       });
     }
 
-    // 2. Map what the gate passes.
-    for (const c of keyMappingCandidates(drones.list())) {
+    // 2. Map what the gate passes, unless the system's own re-check keeps taking its mappings
+    // back: earned from the ledger, with no analyst involved.
+    const trust = trustState(keyMappingTally(await services.ledger.recent(500)));
+    if (trust === "distrusted") report.reason = "own mappings keep being withdrawn: mapping paused";
+    for (const c of trust === "distrusted" ? [] : keyMappingCandidates(drones.list())) {
       if (!c.pass) continue;
       if (report.mapped.length >= cap) break;
       let touched = 0;

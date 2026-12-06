@@ -3,8 +3,10 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
+  keyMappingTally,
   keySignature,
   keyWords,
+  preferredKeys,
   revokeKeyMapping,
   semanticGroups,
 } from "@/entities/drone/spec-key-healing";
@@ -170,7 +172,26 @@ describe("scoped keys", () => {
   });
 });
 
-async function setup(drones: Drone[]) {
+describe("self-measured trust and key hints", () => {
+  it("counts a key whose latest event is a withdrawal against the system", () => {
+    const events = [
+      { action: "spec_key_unmapped", targetId: "a" },
+      { action: "spec_key_mapped", targetId: "a" },
+      { action: "spec_key_mapped", targetId: "b" },
+      { action: "other", targetId: "c" },
+    ];
+    expect(keyMappingTally(events)).toEqual({ agreed: 1, disagreed: 1 });
+  });
+
+  it("offers one key per measurement, for measurements on at least three entries", () => {
+    const mk = (id: string, key: string) => drone(id, [spec(key, [claim("kg")])]);
+    const many = [mk("1", "weight_gross"), mk("2", "weight_gross"), mk("3", "weight")];
+    expect(preferredKeys([...many, mk("4", "odd_key")])).toEqual(["weight_gross"]);
+    expect(preferredKeys(many.slice(0, 2))).toEqual([]);
+  });
+});
+
+async function setup(drones: Drone[], recent: LedgerRecord[] = []) {
   const store = new LocalStorageStore();
   await store.seed("drones", drones);
   await store.seed("candidates", []);
@@ -185,7 +206,11 @@ async function setup(drones: Drone[]) {
   } satisfies StorageBackend;
   setServerServices({
     backend,
-    ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) },
+    ledger: {
+      ...nullLedgerRepo,
+      append: async (e) => void events.push(e),
+      recent: async () => recent as never,
+    },
   });
   return {
     events,
@@ -209,6 +234,18 @@ describe("runSpecKeyHealing", () => {
     expect(env.events.map((e) => [e.action, e.reversible])).toEqual([["spec_key_mapped", true]]);
     expect((await runSpecKeyHealing()).mapped).toEqual([]);
     expect(env.events).toHaveLength(1);
+  });
+
+  it("pauses mapping when its own mappings keep being withdrawn, and says so", async () => {
+    const bad = Array.from({ length: 10 }, (_, i) => ({
+      action: "spec_key_unmapped",
+      targetId: `k${i}`,
+    })) as unknown as LedgerRecord[];
+    const env = await setup([known, variant], bad);
+    const r = await runSpecKeyHealing();
+    expect(r.mapped).toEqual([]);
+    expect(r.reason).toContain("paused");
+    expect(env.events).toEqual([]);
   });
 
   it("does nothing when the switch is off", async () => {

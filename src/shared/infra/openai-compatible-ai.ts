@@ -29,9 +29,25 @@ import {
   EXTRACTION_SCHEMA_VERSION,
 } from "@/shared/contracts/extraction.schema";
 import { mentionsName } from "./heuristic-ai";
+import { preferredKeys } from "@/entities/drone/spec-key-healing";
 import extractionPrompt from "@/shared/contracts/extraction-prompt.json";
 
 const EXTRACT_SYS = extractionPrompt.system;
+
+/**
+ * The spec keys the catalogue already uses most, offered to the extractor so a figure is filed
+ * under one of them instead of a new spelling of it. In the user part of the prompt, so the
+ * versioned system prompt is untouched.
+ */
+function keyHint(catalog: readonly Drone[]): string {
+  const keys = preferredKeys(catalog);
+  return keys.length
+    ? `Spec keys already in use (use one of these when the figure is that measurement; do not invent a spelling variant of one):
+${keys.join(", ")}
+
+`
+    : "";
+}
 /**
  * How much of a stored report the AI extractor reads. Storage keeps more (see
  * `article.server.ts`), so the heuristic and later jobs see the whole post; this is the prompt

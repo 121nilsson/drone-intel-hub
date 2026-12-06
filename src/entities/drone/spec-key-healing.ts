@@ -2,6 +2,65 @@ import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalizati
 import { attributeSemantic } from "./spec-engine";
 import type { Drone, SpecAttribute, SpecKeyAuto } from "./types";
 
+/** Counts of what the system itself later did with its own key mappings. */
+export interface KeyMappingTally {
+  agreed: number;
+  disagreed: number;
+}
+
+/**
+ * How well the system's key mappings have held up, read from its own ledger and no one else's: a
+ * key whose latest event is a mapping still stands (agreed); one whose latest event is a
+ * withdrawal was taken back by the re-check once it knew more (disagreed). `events` are the
+ * ledger's rows, newest first.
+ */
+export function keyMappingTally(
+  events: readonly { action: string; targetId: string }[],
+): KeyMappingTally {
+  const latest = new Map<string, string>();
+  for (const e of events)
+    if (
+      (e.action === "spec_key_mapped" || e.action === "spec_key_unmapped") &&
+      !latest.has(e.targetId)
+    )
+      latest.set(e.targetId, e.action);
+  let agreed = 0;
+  let disagreed = 0;
+  for (const a of latest.values())
+    if (a === "spec_key_mapped") agreed++;
+    else disagreed++;
+  return { agreed, disagreed };
+}
+
+/**
+ * Spec keys worth offering the extractor so it files a figure under an existing one instead of
+ * minting a spelling variant: one key per measurement (its most used spelling), for the
+ * measurements on the most entries. A measurement on fewer than three entries is not offered;
+ * nothing is learned from a single use. Scoped rows are left out, they are narrower figures.
+ */
+export function preferredKeys(drones: readonly Drone[], limit = 40): string[] {
+  const by = new Map<string, { ids: Set<string>; keys: Map<string, Set<string>> }>();
+  for (const d of drones)
+    for (const s of d.specs) {
+      if (s.scope) continue;
+      const semantic = attributeSemantic(s);
+      const have = by.get(semantic) ?? { ids: new Set<string>(), keys: new Map() };
+      have.ids.add(d.id);
+      have.keys.set(s.key, (have.keys.get(s.key) ?? new Set<string>()).add(d.id));
+      by.set(semantic, have);
+    }
+  return [...by.values()]
+    .filter((v) => v.ids.size >= 3)
+    .sort((x, y) => y.ids.size - x.ids.size)
+    .slice(0, limit)
+    .map(
+      (v) =>
+        [...v.keys.entries()].sort(
+          (x, y) => y[1].size - x[1].size || x[0].localeCompare(y[0]),
+        )[0]![0],
+    );
+}
+
 /**
  * Healing the long tail of spec keys. The rules in normalization/semantic.ts fold the common keys
  * onto one measurement ("range", "max_range", "range_max" are all range.max). A key no rule knows
@@ -10,9 +69,9 @@ import type { Drone, SpecAttribute, SpecKeyAuto } from "./types";
  * A key is mapped onto an existing measurement when it is a spelling variant of a key the rules
  * already understand: the same words in another order or form ("range_max" for "max_range",
  * "calibre" for "caliber", "maxSpeed" for "speed_max"), and its claims agree with that
- * measurement's unit. A key that adds a qualifier ("engagement_range_low_altitude") is not a
- * variant: folding it in would put different figures into one disputed value, which is how
- * "(current)", "(planned)" and "(2027)" once merged. Those wait for a qualifier on the claim.
+ * measurement's unit. A key that adds words ("engagement_range_low_altitude") maps with those
+ * words as the row's `scope`: it stays a separate figure, so "(current)", "(planned)" and "(2027)"
+ * never fold into one disputed value again.
  *
  * Pure. The mapping is written on the spec row (`semantic`, with the `semanticAuto` marker that
  * says what it rested on), never on the claim, so taking it back restores the key exactly.
