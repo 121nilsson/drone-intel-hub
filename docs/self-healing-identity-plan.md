@@ -208,7 +208,9 @@ Iranian design built in Russia) ends up wrong.
 
 - **Fill.** An unknown origin is filled when the reports agree and none disagree, as today, but now
   with an `originAuto` marker (previous value and sources). `repairDrone` is pure, so it sets the
-  marker; `repairCatalog` writes the `origin_auto_applied` event.
+  marker; `repairCatalog` returns each fill it wrote (`originFills`, none in preview) and its server
+  caller, `fetch-posts.server.ts`, writes the `origin_auto_applied` event, because the repair module
+  is not server-only.
 - **Change.** The loop changes a stored origin only when no report supports the stored country. A
   report that explicitly names a different role (designer, manufacturer or operator) is recorded
   as that role and does not count as a vote.
@@ -301,6 +303,8 @@ thresholds: a learner that can move the gate that measures it would game the mea
   `declined` or `relationProblem`.
 - `CATALOG_REPAIR` is read from `process.env` in `src/shared/infra/sources/fetch-posts.server.ts`.
   It moves to `switches.server.ts`.
+- Built in step 1: every item above except the next one. `reversed_by` is set by
+  `recordAutonomyEvent` through `LedgerRepo.markReversed` (pairs in `WITHDRAWAL_OF`).
 - `candidate_auto_merged` is written as `reversible: false`
   (`src/shared/infra/autonomy/catalog-decisions.server.ts`). Record the claim ids it added so it can
   be undone.
