@@ -136,6 +136,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "candidate_auto_promoted",
   "rule_auto_activated",
   "rule_quarantined",
+  "system_reviewed",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 

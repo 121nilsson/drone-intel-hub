@@ -45,6 +45,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_autoapply",
   },
   {
+    name: "identity:review",
+    cron: "7,22,37,52 * * * *",
+    label: "System review",
+    every: "every 15 min",
+    does: "A model reads one system through every report that mentions it and proposes its aliases and relations, each with a verbatim quote that is checked against the post. Proposals only: an alias still needs the evidence gate. Counts against the daily token ceiling.",
+    switch: "identity_review",
+  },
+  {
     name: "verification:run",
     cron: "50 * * * *",
     label: "Claim verification",

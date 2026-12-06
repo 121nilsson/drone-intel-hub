@@ -58,10 +58,11 @@ export const CEILING = {
   output: positiveFromEnv("VERIFIER_DAILY_OUTPUT_TOKENS", 500_000),
 };
 /**
- * The purposes the ceiling covers: the reader now, the challenger when it exists, and the verifier
- * controls, which spend the same reader's tokens and must not get a ceiling of their own.
+ * The purposes the ceiling covers: the reader now, the challenger when it exists, the verifier
+ * controls, which spend the same reader's tokens and must not get a ceiling of their own, and the
+ * system review (identity:review), which reads with the same providers.
  */
-const BUDGETED = ["verifier", "challenger", "controls"];
+const BUDGETED = ["verifier", "challenger", "controls", "identity"];
 /** Posts read per run: the backlog spreads over a few hourly runs instead of one long one. */
 const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
 /** A reasoning model's thinking counts as output, so a call is budgeted at this before it runs. */

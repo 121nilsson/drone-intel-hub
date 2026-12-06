@@ -17,6 +17,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   candidate_auto_promoted: "New system added to the catalogue",
   rule_auto_activated: "Rule activated without an analyst",
   rule_quarantined: "Rule quarantined by the circuit breaker",
+  system_reviewed: "System read through its reports",
 };
 
 export function eventLabel(kind: string): string {

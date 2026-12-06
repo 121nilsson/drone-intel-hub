@@ -47,6 +47,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and take it back when the archive stops saying so. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
   },
+  identity_review: {
+    env: "IDENTITY_REVIEW",
+    default: true,
+    description:
+      "Lets a model read one system through its reports every few minutes and propose aliases and relations, each with a verbatim quote. It decides nothing: an alias still needs the evidence gate. Off stops the reading and its token spend.",
+  },
   ai_verifier: {
     env: "AI_VERIFIER",
     default: true,

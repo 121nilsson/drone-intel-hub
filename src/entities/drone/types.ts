@@ -313,6 +313,25 @@ export interface OriginReview {
   by: "analyst";
 }
 
+/** What a system review of one entry found, kept so the next review and the relation loop can read it. */
+export interface IdentityReview {
+  at: string;
+  /** The claims the entry held when it was read, so a later read waits for it to gain some. */
+  claims: number;
+  /** Reports read. */
+  posts: number;
+  /** Alias proposals that survived the quote check. */
+  aliases: number;
+  /** Relation proposals that survived it, each with the quote that states it. */
+  relations: {
+    kind: "variant_of" | "family_of" | "same_as";
+    other: string;
+    otherId?: string;
+    quote: string;
+    postId: string;
+  }[];
+}
+
 export interface AliasClaim {
   /**
    * Stable identity: `alias-${fold}`, the phonetic key of the declension-stripped alias. One
@@ -534,6 +553,8 @@ export interface Drone {
    * before the claim system; those behave exactly as the flat list always did.
    */
   aliasClaims?: AliasClaim[];
+  /** The last time a model read this system through its reports (system-review.ts). */
+  identityReview?: IdentityReview;
   domain: Domain;
   origin: string; // country of origin code
   /**

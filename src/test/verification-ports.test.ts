@@ -202,7 +202,7 @@ describe("verifier controls over the VerificationRepo port", () => {
     });
 
     expect(await tokenUsageToday()).toEqual({ input: 7, output: 3, ceiling: CEILING });
-    expect(usedToday).toHaveBeenCalledWith(["verifier", "challenger", "controls"]);
+    expect(usedToday).toHaveBeenCalledWith(["verifier", "challenger", "controls", "identity"]);
   });
 
   it("hands the deterministic run the posts the port returns", async () => {

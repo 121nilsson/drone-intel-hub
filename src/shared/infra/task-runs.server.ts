@@ -73,6 +73,20 @@ export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => 
   summary: r.reason,
 });
 
+export const reviewOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  posts: number;
+  aliases: number;
+  relations: number;
+  tokens: { input: number; output: number };
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.reason}: ${r.posts} report(s), ${r.aliases} alias candidate(s), ${r.relations} relation(s); ${r.tokens.input} in / ${r.tokens.output} out tokens`
+    : r.reason,
+});
+
 export const aliasesOutcome = (r: {
   ran: boolean;
   reason: string;
