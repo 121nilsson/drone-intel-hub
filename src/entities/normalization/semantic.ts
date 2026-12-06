@@ -38,7 +38,10 @@ export function semanticKeyFor(key: string, label = ""): string {
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase()
     .replace(/[\s-]+/g, "_")
-    .replace(/_(km|m|kmh|kg|min|w|l)$/, "");
+    .replace(/_(km|m|kmh|kg|w|l)$/, "")
+    // "_min" is minutes only after a time word ("endurance_min"); in "altitude_min" or
+    // "speed_min" it is the minimum, and stripping it read a minimum as the maximum.
+    .replace(/^(.*(?:endurance|time|duration|loiter|flight|runtime|battery).*)_min$/, "$1");
   const lab = label.trim();
 
   // A load factor is a ratio of acceleration to gravity, not a mass. Its labels are narrow on
