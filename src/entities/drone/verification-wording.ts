@@ -1,5 +1,6 @@
 import { altitudeVerdict } from "./altitude-check";
 import { speedVerdict } from "./speed-check";
+import { statementVerdict } from "./statement-check";
 import { targetVerdict } from "./target-check";
 import { attributeSemantic } from "./spec-engine";
 import type { SpecAttribute, SpecClaim, VerificationCheck } from "./types";
@@ -36,7 +37,8 @@ export function targetCheck(
 
 /**
  * The words beside the figure fit the attribute it is filed under: a height is not a distance
- * (altitude-check.ts), a cruise speed is not a top speed and the reverse (speed-check.ts). Read in
+ * (altitude-check.ts), a cruise speed is not a top speed and the reverse (speed-check.ts), and a
+ * plan, an order figure or a wider platform's figure is not a property of the entry (statement-check.ts). Read in
  * the sentence that carries the quote, like the target check; silent when the words say neither.
  */
 export function wordsCheck(
@@ -50,7 +52,9 @@ export function wordsCheck(
   const semantic = attributeSemantic(spec);
   const value = String(claim.raw ?? claim.value);
   const altitude = altitudeVerdict(semantic, value, passage);
-  const v = altitude.applicable ? altitude : speedVerdict(semantic, value, passage);
+  const measured = altitude.applicable ? altitude : speedVerdict(semantic, value, passage);
+  // Last, because it only ever doubts: a figure the words above judged keeps that judgement.
+  const v = measured.applicable ? measured : statementVerdict(spec, value, passage);
   if (!v.applicable)
     return check({ kind: "attribute_words", verdict: "uncertain", applicable: false, at });
   return check({

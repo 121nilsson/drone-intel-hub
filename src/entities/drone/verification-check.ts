@@ -22,8 +22,11 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * stamps each claim's contentHash from its post first, so that count can see it.
  * 16: a figure whose unit is not evidenced in its value or quote is uncertain, not measured in the
  * attribute's unit (unit-policy.ts); an extractor unit the text contradicts fails.
+ * 17: a figure that is a program or order fact, a plan or target, wording instead of a figure, or the
+ * wider platform's is uncertain, not verified (statement-check.ts); nine of 38 audited verified
+ * claims were of these kinds.
  */
-export const VERIFIER_VERSION = "deterministic-16";
+export const VERIFIER_VERSION = "deterministic-17";
 
 interface CheckInput {
   kind: VerificationKind;
