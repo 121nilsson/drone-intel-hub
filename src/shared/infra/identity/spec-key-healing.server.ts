@@ -73,7 +73,7 @@ export async function runSpecKeyHealing(
         category: SPEC_KEY_CATEGORY,
         before: { semantic: bad.semantic },
         after: { semantic: null },
-        reason: `"${bad.key}" no longer maps to ${bad.semantic}: ${bad.unitMisfits} claim(s) are in another unit; ${touched} entr${touched === 1 ? "y" : "ies"} restored`,
+        reason: `"${bad.key}" no longer maps to ${bad.semantic}: ${bad.reason}; ${touched} entr${touched === 1 ? "y" : "ies"} restored`,
         reversible: true,
       });
     }
@@ -87,6 +87,7 @@ export async function runSpecKeyHealing(
         const next = applyKeyMapping(d, c.key, c.semantic, {
           at,
           variantOf: c.support.variantOf,
+          ...(c.scope ? { scope: c.scope } : {}),
           claims: c.support.claims,
           entries: c.support.entries,
         });
@@ -104,8 +105,10 @@ export async function runSpecKeyHealing(
         targetId: c.key,
         category: SPEC_KEY_CATEGORY,
         before: { semantic: null },
-        after: { semantic: c.semantic, support: c.support },
-        reason: `"${c.key}" is a spelling variant of "${c.support.variantOf}" (${c.semantic}): ${c.support.claims} claims on ${c.support.entries} entr${c.support.entries === 1 ? "y" : "ies"}, units agree`,
+        after: { semantic: c.semantic, ...(c.scope ? { scope: c.scope } : {}), support: c.support },
+        reason: c.scope
+          ? `"${c.key}" is "${c.support.variantOf}" (${c.semantic}) scoped to "${c.scope}": ${c.support.claims} claims on ${c.support.entries} entr${c.support.entries === 1 ? "y" : "ies"}, units agree`
+          : `"${c.key}" is a spelling variant of "${c.support.variantOf}" (${c.semantic}): ${c.support.claims} claims on ${c.support.entries} entr${c.support.entries === 1 ? "y" : "ies"}, units agree`,
         confidence: null,
         reversible: true,
       });

@@ -8,7 +8,7 @@ import {
   revokeKeyMapping,
   semanticGroups,
 } from "@/entities/drone/spec-key-healing";
-import { attributeSemantic } from "@/entities/drone/spec-engine";
+import { attributeSemantic, regroup, sameAttribute } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
@@ -59,13 +59,11 @@ describe("key mapping gate", () => {
     expect(c!.support).toMatchObject({ claims: 2, variantOf: "weight_gross", unitMisfits: 0 });
   });
 
-  it("does not map one claim, a wrong unit, a one-word key or a key with a qualifier", () => {
+  it("does not map one claim, a wrong unit or a count noun", () => {
     const one = drone("b", [spec("gross_weight", [claim("kg")])]);
     expect(keyMappingCandidates([known, one])[0]!.reasons[0]).toContain("1/2 claims");
     const wrong = drone("b", [spec("gross_weight", [claim("km"), claim("km")])]);
     expect(keyMappingCandidates([known, wrong])[0]).toMatchObject({ pass: false });
-    const qualified = drone("b", [spec("gross_weight_empty", [claim("kg"), claim("kg")])]);
-    expect(keyMappingCandidates([known, qualified])).toEqual([]);
     const countNoun = drone("c", [spec("engine", [claim(), claim()])]);
     expect(keyMappingCandidates([drone("d", [spec("engines", [claim()])]), countNoun])).toEqual([]);
   });
@@ -101,6 +99,74 @@ describe("key mapping gate", () => {
       semantic: "weight.total",
       keys: [expect.objectContaining({ key: "gross_weight", auto: true }), expect.anything()],
     });
+  });
+});
+
+describe("scoped keys", () => {
+  const scoped = (claims: SpecClaim[], key = "gross_weight_loaded") =>
+    drone("b", [spec(key, claims)]);
+  const auto = { at: "t", variantOf: "weight_gross", claims: 2, entries: 1, scope: "loaded" };
+
+  it("maps a key that adds words to a known one, with the added words as scope", () => {
+    const [c] = keyMappingCandidates([known, scoped([claim("kg"), claim("kg")])]);
+    expect(c).toMatchObject({
+      key: "gross_weight_loaded",
+      semantic: "weight.total",
+      scope: "loaded",
+      pass: true,
+    });
+  });
+
+  it("needs claims whose parsed unit agrees, not just the words", () => {
+    const [c] = keyMappingCandidates([known, scoped([claim(), claim()])]);
+    expect(c).toMatchObject({ pass: false });
+    expect(c!.reasons.join()).toContain("parsed unit");
+    const [wrong] = keyMappingCandidates([known, scoped([claim("km"), claim("km")])]);
+    expect(wrong).toMatchObject({ pass: false });
+  });
+
+  it("takes no match when two measurements fit equally close", () => {
+    const other = drone("c", [spec("weight_empty", [claim("kg")])]);
+    const both = drone("d", [spec("gross_weight_empty", [claim("kg"), claim("kg")])]);
+    expect(keyMappingCandidates([known, other, both])).toEqual([]);
+  });
+
+  it("keeps scoped and plain rows of one measurement apart, and restores exactly", () => {
+    const original = scoped([claim("kg"), claim("kg")]);
+    const mapped = applyKeyMapping(original, "gross_weight_loaded", "weight.total", auto)!;
+    expect(mapped.specs[0]).toMatchObject({ semantic: "weight.total", scope: "loaded" });
+    const plain = spec("weight_gross", [claim("kg")]);
+    expect(sameAttribute(plain, mapped.specs[0]!)).toBe(false);
+    expect(regroup([plain, mapped.specs[0]!])).toHaveLength(2);
+    const back = revokeKeyMapping(mapped, "gross_weight_loaded")!;
+    expect(back.specs[0]).toEqual(original.specs[0]);
+    expect(back.specs[0]!.scope).toBeUndefined();
+    expect(back.specs[0]!.semanticAuto).toBeUndefined();
+  });
+
+  it("withdraws a mapping once what its words stand for has changed", () => {
+    const mapped = applyKeyMapping(
+      scoped([claim("kg"), claim("kg")]),
+      "gross_weight_loaded",
+      "weight.total",
+      auto,
+    )!;
+    expect(failingKeyMappings([known, mapped])).toEqual([]);
+    // Rows that held the base may be gone; the rules still say what it stands for.
+    expect(failingKeyMappings([mapped])).toEqual([]);
+    // A mapping that rested on a key its words do not contain no longer stands.
+    const stale = applyKeyMapping(
+      scoped([claim("kg"), claim("kg")]),
+      "gross_weight_loaded",
+      "weight.total",
+      {
+        ...auto,
+        variantOf: "weight_mtow",
+      },
+    )!;
+    const reason = failingKeyMappings([stale]);
+    expect(reason[0]).toMatchObject({ key: "gross_weight_loaded" });
+    expect(reason[0]!.reason).toContain("no known key");
   });
 });
 

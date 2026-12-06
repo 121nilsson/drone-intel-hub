@@ -269,9 +269,10 @@ export function SpecsPage() {
                   <Tag
                     key={k.key}
                     tone={k.auto ? "success" : "default"}
-                    title={`${k.claims} claims on ${k.rows} entries${k.auto ? " · mapped by the system" : ""}`}
+                    title={`${k.claims} claims on ${k.rows} entries${k.auto ? " · mapped by the system" : ""}${k.scope ? ` · scope: ${k.scope}` : ""}`}
                   >
-                    {k.key} · {k.claims}
+                    {k.key}
+                    {k.scope ? ` [${k.scope}]` : ""} · {k.claims}
                   </Tag>
                 ))}
               </li>

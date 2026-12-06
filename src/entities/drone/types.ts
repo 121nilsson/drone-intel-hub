@@ -400,6 +400,8 @@ export interface SpecKeyAuto {
   variantOf: string;
   claims: number;
   entries: number;
+  /** The words the key adds to the measurement, when it was mapped as a scoped variant. */
+  scope?: string;
   checkedAt?: string;
 }
 
@@ -415,6 +417,12 @@ export interface SpecAttribute {
    * rested on. `semantic` and this marker go together; removing both restores the key.
    */
   semanticAuto?: SpecKeyAuto;
+  /**
+   * What the key narrows the measurement to ("low altitude" for `engagement_range_low_altitude`).
+   * Written with `semanticAuto` and removed with it. Rows of one measurement with different
+   * scopes are different figures and never fold into one value.
+   */
+  scope?: string;
   canonicalUnit?: string;
   claims: SpecClaim[];
   discoveredBy: "seed" | "ai" | "analyst";

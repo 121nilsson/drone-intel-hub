@@ -59,24 +59,45 @@ const mappedByRules = (spec: SpecAttribute) => ruleSemantic(spec.key) !== spec.k
 /** A count is read from wording ("number of engines"); a key that merely names the noun is not one. */
 const isCount = (semantic: string) => semantic.endsWith(".count");
 
+/** A key the rules already map: its words, and the measurement they stand for. */
+interface KnownBase {
+  semantic: string;
+  key: string;
+  words: string[];
+}
+
+/**
+ * The measurements the rules already name, by the sorted words of the key that names them. A
+ * signature two measurements claim is dropped. A one-word key ("range", "power") is kept only
+ * when its measurement has a unit to check claims against, and only as a base for a scope.
+ */
+function knownBases(drones: readonly Drone[]): Map<string, KnownBase> {
+  const out = new Map<string, KnownBase>();
+  const clash = new Set<string>();
+  for (const d of drones)
+    for (const s of d.specs) {
+      if (s.semanticAuto || !mappedByRules(s)) continue;
+      const semantic = ruleSemantic(s.key);
+      if (isCount(semantic)) continue;
+      const words = keyWords(s.key);
+      if (words.length < 2 && !canonicalUnitForSemantic(semantic)) continue;
+      const sig = keySignature(s.key);
+      const have = out.get(sig);
+      if (have && have.semantic !== semantic) clash.add(sig);
+      else if (!have) out.set(sig, { semantic, key: s.key, words });
+    }
+  for (const sig of clash) out.delete(sig);
+  return out;
+}
+
 /** The measurement each signature stands for, from the keys the rules already map. */
 export function knownSignatures(
   drones: readonly Drone[],
 ): Map<string, { semantic: string; key: string }> {
   const out = new Map<string, { semantic: string; key: string }>();
-  const clash = new Set<string>();
-  for (const d of drones)
-    for (const s of d.specs) {
-      if (s.semanticAuto || !mappedByRules(s)) continue;
-      const sig = keySignature(s.key);
-      const semantic = ruleSemantic(s.key);
-      // One word names too many things ("power", "engine"): a variant needs at least two.
-      if (isCount(semantic) || keyWords(s.key).length < 2) continue;
-      const have = out.get(sig);
-      if (have && have.semantic !== semantic) clash.add(sig);
-      else if (!have) out.set(sig, { semantic, key: s.key });
-    }
-  for (const sig of clash) out.delete(sig);
+  for (const [sig, b] of knownBases(drones))
+    // One word names too many things ("power", "engine"): a plain variant needs at least two.
+    if (b.words.length >= 2) out.set(sig, { semantic: b.semantic, key: b.key });
   return out;
 }
 
@@ -87,19 +108,58 @@ export interface KeyMappingSupport {
   variantOf: string;
   /** Claims whose parsed unit is not the measurement's. */
   unitMisfits: number;
+  /** What the key adds to the measurement ("low altitude"); absent for a plain variant. */
+  scope?: string;
 }
 
 export interface KeyMappingCandidate {
   key: string;
   semantic: string;
+  scope?: string;
   support: KeyMappingSupport;
   pass: boolean;
   reasons: string[];
 }
 
+interface KeyMatch {
+  semantic: string;
+  variantOf: string;
+  scope?: string;
+}
+
+/**
+ * What a key stands for, from its words alone: the same words as a known key (a variant), or a
+ * known key's words plus others (a scoped variant). The longest base wins; two measurements
+ * equally close mean no match.
+ */
+function matchKey(key: string, bases: ReadonlyMap<string, KnownBase>): KeyMatch | undefined {
+  const words = keyWords(key);
+  const exact = bases.get(keySignature(key));
+  if (exact && exact.words.length >= 2) return { semantic: exact.semantic, variantOf: exact.key };
+  let best: KnownBase[] = [];
+  for (const b of bases.values()) {
+    if (!b.words.every((w) => words.includes(w))) continue;
+    if (!best.length || b.words.length > best[0]!.words.length) best = [b];
+    else if (b.words.length === best[0]!.words.length) best.push(b);
+  }
+  if (best.length !== 1) return undefined;
+  const base = best[0]!;
+  const rest = words.filter((w) => !base.words.includes(w));
+  if (!rest.length) return undefined;
+  return { semantic: base.semantic, variantOf: base.key, scope: rest.join(" ") };
+}
+
+const unitMisfitCount = (semantic: string, claims: readonly SpecAttribute["claims"][number][]) => {
+  const unit = canonicalUnitForSemantic(semantic);
+  return claims.filter((c) => {
+    const u = c.normalized?.canonicalUnit;
+    return unit ? u !== undefined && u !== unit : u !== undefined;
+  }).length;
+};
+
 /** Every unmapped key that is a variant of a known one, with the gate's verdict on it. */
 export function keyMappingCandidates(drones: readonly Drone[]): KeyMappingCandidate[] {
-  const known = knownSignatures(drones);
+  const bases = knownBases(drones);
   const byKey = new Map<string, SpecAttribute[]>();
   const entries = new Map<string, Set<string>>();
   for (const d of drones)
@@ -111,25 +171,37 @@ export function keyMappingCandidates(drones: readonly Drone[]): KeyMappingCandid
     }
   const out: KeyMappingCandidate[] = [];
   for (const [key, rows] of byKey) {
-    const hit = known.get(keySignature(key));
+    const hit = matchKey(key, bases);
     if (!hit) continue;
     const claims = rows.flatMap((r) => r.claims);
-    const unit = canonicalUnitForSemantic(hit.semantic);
-    const unitMisfits = claims.filter((c) => {
-      const u = c.normalized?.canonicalUnit;
-      return unit ? u !== undefined && u !== unit : u !== undefined;
-    }).length;
-    const support = {
+    const unitMisfits = unitMisfitCount(hit.semantic, claims);
+    const support: KeyMappingSupport = {
       claims: claims.length,
       entries: entries.get(key)?.size ?? 0,
-      variantOf: hit.key,
+      variantOf: hit.variantOf,
       unitMisfits,
+      ...(hit.scope ? { scope: hit.scope } : {}),
     };
     const reasons: string[] = [];
     if (support.claims < MIN_KEY_CLAIMS) reasons.push(`${support.claims}/${MIN_KEY_CLAIMS} claims`);
     if (unitMisfits > 0)
       reasons.push(`${unitMisfits} claim(s) in another unit than ${hit.semantic}`);
-    out.push({ key, semantic: hit.semantic, support, pass: reasons.length === 0, reasons });
+    // A scope narrows a figure on the strength of the key's words alone, so the units must
+    // positively agree: at least the minimum number of claims carry the measurement's unit.
+    if (hit.scope) {
+      const unit = canonicalUnitForSemantic(hit.semantic);
+      const agreeing = claims.filter((c) => c.normalized?.canonicalUnit === unit).length;
+      if (!unit || agreeing < MIN_KEY_CLAIMS)
+        reasons.push(`${agreeing}/${MIN_KEY_CLAIMS} claims with a parsed unit that agrees`);
+    }
+    out.push({
+      key,
+      semantic: hit.semantic,
+      ...(hit.scope ? { scope: hit.scope } : {}),
+      support,
+      pass: reasons.length === 0,
+      reasons,
+    });
   }
   return out;
 }
@@ -150,7 +222,9 @@ export function applyKeyMapping(
   );
   if (!rows.length) return undefined;
   const specs = drone.specs.map((s) =>
-    rows.includes(s) ? { ...s, semantic, semanticAuto: auto } : s,
+    rows.includes(s)
+      ? { ...s, semantic, semanticAuto: auto, ...(auto.scope ? { scope: auto.scope } : {}) }
+      : s,
   );
   return { ...drone, specs, updatedAt: drone.updatedAt };
 }
@@ -160,9 +234,10 @@ export function revokeKeyMapping(drone: Drone, key: string): Drone | undefined {
   if (!drone.specs.some((s) => s.key === key && s.semanticAuto)) return undefined;
   const specs = drone.specs.map((s) => {
     if (s.key !== key || !s.semanticAuto) return s;
-    const { semantic: _s, semanticAuto: _a, ...rest } = s;
+    const { semantic: _s, semanticAuto: _a, scope: _c, ...rest } = s;
     void _s;
     void _a;
+    void _c;
     return rest;
   });
   return { ...drone, specs, updatedAt: drone.updatedAt };
@@ -171,12 +246,15 @@ export function revokeKeyMapping(drone: Drone, key: string): Drone | undefined {
 /** Distinct measurements and the keys folded into each, for the Specs page. */
 export interface SemanticGroup {
   semantic: string;
-  keys: { key: string; rows: number; claims: number; auto: boolean }[];
+  keys: { key: string; rows: number; claims: number; auto: boolean; scope?: string }[];
   claims: number;
 }
 
 export function semanticGroups(drones: readonly Drone[]): SemanticGroup[] {
-  const by = new Map<string, Map<string, { rows: number; claims: number; auto: boolean }>>();
+  const by = new Map<
+    string,
+    Map<string, { rows: number; claims: number; auto: boolean; scope?: string }>
+  >();
   for (const d of drones)
     for (const s of d.specs) {
       const semantic = attributeSemantic(s);
@@ -185,6 +263,7 @@ export function semanticGroups(drones: readonly Drone[]): SemanticGroup[] {
       k.rows++;
       k.claims += s.claims.length;
       k.auto ||= Boolean(s.semanticAuto);
+      if (s.scope) k.scope = s.scope;
       keys.set(s.key, k);
       by.set(semantic, keys);
     }
@@ -200,26 +279,48 @@ export function semanticGroups(drones: readonly Drone[]): SemanticGroup[] {
     .sort((a, b) => b.claims - a.claims);
 }
 
-/** Keys the system mapped whose claims no longer fit the measurement's unit, to be taken back. */
+/**
+ * Keys the system mapped whose basis no longer holds, to be taken back: the claims no longer fit
+ * the measurement's unit, or what the key's words stand for has changed (the known key it rested
+ * on is gone or now ambiguous, or a closer one exists). The same reading that mapped it, run again
+ * on today's data, so an earlier decision is corrected once the system knows more.
+ */
 export function failingKeyMappings(
   drones: readonly Drone[],
-): { key: string; semantic: string; unitMisfits: number }[] {
-  const by = new Map<string, { semantic: string; claims: SpecAttribute["claims"] }>();
+): { key: string; semantic: string; unitMisfits: number; reason: string }[] {
+  const bases = knownBases(drones);
+  const by = new Map<
+    string,
+    { semantic: string; scope?: string; claims: SpecAttribute["claims"] }
+  >();
   for (const d of drones)
     for (const s of d.specs) {
       if (!s.semanticAuto || !s.semantic) continue;
-      const have = by.get(s.key) ?? { semantic: s.semantic, claims: [] };
+      // The key it rested on counts even when no entry holds it now: the basis is what the
+      // rules say, not which rows happen to be present.
+      const vo = s.semanticAuto.variantOf;
+      const sem = ruleSemantic(vo);
+      if (sem !== vo && !isCount(sem) && !bases.has(keySignature(vo)))
+        bases.set(keySignature(vo), { semantic: sem, key: vo, words: keyWords(vo) });
+      const have = by.get(s.key) ?? {
+        semantic: s.semantic,
+        ...(s.scope ? { scope: s.scope } : {}),
+        claims: [],
+      };
       have.claims.push(...s.claims);
       by.set(s.key, have);
     }
-  const out: { key: string; semantic: string; unitMisfits: number }[] = [];
-  for (const [key, { semantic, claims }] of by) {
-    const unit = canonicalUnitForSemantic(semantic);
-    const unitMisfits = claims.filter((c) => {
-      const u = c.normalized?.canonicalUnit;
-      return unit ? u !== undefined && u !== unit : u !== undefined;
-    }).length;
-    if (unitMisfits > 0) out.push({ key, semantic, unitMisfits });
+  const out: { key: string; semantic: string; unitMisfits: number; reason: string }[] = [];
+  for (const [key, { semantic, scope, claims }] of by) {
+    const unitMisfits = unitMisfitCount(semantic, claims);
+    const now = matchKey(key, bases);
+    let reason = "";
+    if (unitMisfits > 0) reason = `${unitMisfits} claim(s) are in another unit`;
+    else if (!now || now.semantic !== semantic || (now.scope ?? "") !== (scope ?? ""))
+      reason = now
+        ? `its words now stand for ${now.semantic}${now.scope ? ` (${now.scope})` : ""}`
+        : "no known key it is a variant of is left";
+    if (reason) out.push({ key, semantic, unitMisfits, reason });
   }
   return out;
 }

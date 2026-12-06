@@ -1,6 +1,6 @@
 # Healing the spec keys
 
-Status, 2026-12-06: steps 1 and 2 are built, 3 to 5 are not. Measured on a read-only dump of the catalogue.
+Status, 2026-12-06: steps 1, 2 and 4 are built (4 as a scope on the row), 3 and 5 are not. Measured on a read-only dump of the catalogue.
 
 ## What was built, and what it found
 
@@ -18,6 +18,17 @@ Status, 2026-12-06: steps 1 and 2 are built, 3 to 5 are not. Measured on a read-
   itself. What would is steps 3 to 5, below, and they need a decision about qualifiers first.
 - Not built: no analyst verdict exists for a key mapping, so there is no earned-trust stop yet;
   the gate's narrowness and the unit check on every run stand in for it.
+
+- Step 4, built as a **scope on the spec row**, not on each claim: the key already says what its
+  claims share, so `scope` sits beside `semantic` / `semanticAuto` on `SpecAttribute` and the
+  claim model is unchanged. A key that holds every word of a known key plus others
+  (`gross_weight_loaded` = `weight_gross` + "loaded") maps to that measurement with the extra words
+  as scope; two or more claims must carry a parsed unit that agrees, and two equally close
+  measurements mean no match. `sameAttribute`/`regroup` never fold rows of different scope, so
+  consensus compares like with like. Withdrawing removes `semantic`, `semanticAuto` and `scope`.
+  Every run re-reads each system mapping with the same matcher and withdraws one whose basis no
+  longer holds (unit drift, or its words now stand for something else), ledgered as
+  `spec_key_unmapped`: an earlier decision is corrected when the system knows more.
 
 ## What is there
 
@@ -58,10 +69,7 @@ So "far too many" is two different things:
    reports. A sibling reads a batch of unmapped keys with three sample claims each and proposes a
    semantic or "qualifier of semantic X". The proposal goes through the same gate in step 2; a
    model's answer alone changes nothing.
-4. **Qualifiers.** `engagement_range_low_altitude` is `range.engagement` with the qualifier
-   "low altitude". Store the qualifier on the claim instead of minting a key, so consensus compares
-   like with like and the key count stops growing. This is the one step that changes the data
-   model; do it after 1 to 3 have shown how many keys remain.
+4. **Qualifiers.** Done as a scope on the row (see above).
 5. **Stop minting keys.** The extractor should prefer an existing semantic over a new key
    (`extraction-gates.ts`): offer it the list of semantics in the prompt and drop a new key whose
    words match an existing one.
