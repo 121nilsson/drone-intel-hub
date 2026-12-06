@@ -15,16 +15,16 @@ first action.
 
 ## Where it stands
 
-| Operation | Today | Why it cannot act alone |
-| --- | --- | --- |
-| Alias | Applied automatically, rechecked, withdrawn, and posts re-filed (`src/shared/infra/identity/alias-promotion.server.ts`) | A revoked alias is never applied again; trust needs analyst reviews |
-| Variant relation | Applied automatically (`src/shared/infra/identity/relation-promotion.server.ts`) | Same |
-| Spec key | Applied automatically; trust comes from the loop's own ledger (`src/entities/drone/spec-key-healing.ts`) | Nothing: this is the pattern to copy |
-| Merge | UI button; donor hard-deleted (`src/shared/infra/catalog/merge.ts`) | No undo. The pair merge drops `originClaims`, `originReview`, `identityReview`, `organizationLinks` and the donor's Wikidata id |
-| Split | UI button (`src/shared/infra/catalog/split.ts`) | Undo is per moved claim only; the new entry stays |
-| Origin | Unknown origin filled silently by `src/entities/drone/repair.ts`; changes are proposals | Fill leaves no marker and no ledger event |
-| Family class | Analyst only; `src/entities/drone/family-audit.ts` proposes | No marker, no undo |
-| Candidates | One AI read per run (`src/shared/infra/identity/system-review.server.ts`); `same_as` proposals stored, never read | Coverage is limited by the model budget |
+| Operation        | Today                                                                                                                   | Why it cannot act alone                                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Alias            | Applied automatically, rechecked, withdrawn, and posts re-filed (`src/shared/infra/identity/alias-promotion.server.ts`) | A revoked alias is never applied again; trust needs analyst reviews                                                             |
+| Variant relation | Applied automatically (`src/shared/infra/identity/relation-promotion.server.ts`)                                        | Same                                                                                                                            |
+| Spec key         | Applied automatically; trust comes from the loop's own ledger (`src/entities/drone/spec-key-healing.ts`)                | Nothing: this is the pattern to copy                                                                                            |
+| Merge            | UI button; donor hard-deleted (`src/shared/infra/catalog/merge.ts`)                                                     | No undo. The pair merge drops `originClaims`, `originReview`, `identityReview`, `organizationLinks` and the donor's Wikidata id |
+| Split            | UI button (`src/shared/infra/catalog/split.ts`)                                                                         | Undo is per moved claim only; the new entry stays                                                                               |
+| Origin           | Unknown origin filled silently by `src/entities/drone/repair.ts`; changes are proposals                                 | Fill leaves no marker and no ledger event                                                                                       |
+| Family class     | Analyst only; `src/entities/drone/family-audit.ts` proposes                                                             | No marker, no undo                                                                                                              |
+| Candidates       | One AI read per run (`src/shared/infra/identity/system-review.server.ts`); `same_as` proposals stored, never read       | Coverage is limited by the model budget                                                                                         |
 
 ## The lean contract
 
@@ -64,6 +64,7 @@ defaults to on. It gives visibility and an off switch; it is not a permission st
 
   Each action is written as intent, apply (with the existing revision check), applied, ledger. A
   crash leaves an intent, and the next run of the same task either finishes it or runs the inverse.
+
 - **`reversed_by` is written.** The column and its readers already exist
   (`migrations/018_autonomy_events.sql`, the `/autonomy` page), but no code sets it. A withdrawal
   event links back to the event it undoes, so the loop's survival count can be read from the
@@ -275,12 +276,12 @@ reverse dependency order.
 
 ## 10. Where heuristics, AI and GitHub Actions fit
 
-| Part | Does | Never does |
-| --- | --- | --- |
-| Heuristics (pure `entities` code) | Candidates, gates, invariants, designation parsing, consensus | Call a model |
-| AI (through the existing proxy and ceiling) | Read posts to propose names and relations; brake applied actions (§4) | Decide that a loop may act; read the seed set |
-| Scheduled tasks in the app | Every data change, with journal and ledger | Depend on GitHub being up |
-| GitHub Actions | CI runs a regression suite of tricky identity fixtures (Shahed-136/238, Geran-2/3, Lancet-3/3M, Orlan-10/30, transliteration pairs) on every gate change. When the breaker pauses a category, the app may open an issue | Touch the production database; merge a PR; hand an agent free text taken from posts |
+| Part                                        | Does                                                                                                                                                                                                                    | Never does                                                                          |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Heuristics (pure `entities` code)           | Candidates, gates, invariants, designation parsing, consensus                                                                                                                                                           | Call a model                                                                        |
+| AI (through the existing proxy and ceiling) | Read posts to propose names and relations; brake applied actions (§4)                                                                                                                                                   | Decide that a loop may act; read the seed set                                       |
+| Scheduled tasks in the app                  | Every data change, with journal and ledger                                                                                                                                                                              | Depend on GitHub being up                                                           |
+| GitHub Actions                              | CI runs a regression suite of tricky identity fixtures (Shahed-136/238, Geran-2/3, Lancet-3/3M, Orlan-10/30, transliteration pairs) on every gate change. When the breaker pauses a category, the app may open an issue | Touch the production database; merge a PR; hand an agent free text taken from posts |
 
 An issue opened by the breaker carries structured data only: category, action ids, invariant names
 and counts. Post-derived text in the ledger is data, not instructions, and never reaches an agent
@@ -306,17 +307,17 @@ thresholds: a learner that can move the gate that measures it would game the mea
 
 ## 12. Order of work, and what proves each step
 
-| # | Step | Size | Proof |
-| --- | --- | --- | --- |
-| 1 | Bugs (§11); `reversed_by`; origin-fill marker | S | A test per bug; a pair merge keeps every field |
-| 2 | Journal, `revertAction`, survival cap read from the ledger | S | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals |
-| 3 | Redirect merge, one reader, read path; analyst merge becomes a redirect | L | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
-| 4 | Merge loop at cap 1 | M | Every hard block has a test; cautions keep the cap at 1 |
-| 5 | Invariants and breaker | M | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting |
-| 6 | Tension queue; re-apply and flap damping | S | The queue head is the most inconsistent entry; a revoked alias returns after a third source |
-| 7 | Split detector and journaled split | M | Split then undo leaves the parent byte-equal and removes the relation |
-| 8 | Origin rules, family class, designation parser | M | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family |
-| 9 | AI brake with hard controls; CI fixture suite; breaker issue | S | Control error per reader is reported; gate fixtures pass in CI |
+| #   | Step                                                                    | Size | Proof                                                                                                                                                               |
+| --- | ----------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Bugs (§11); `reversed_by`; origin-fill marker                           | S    | A test per bug; a pair merge keeps every field                                                                                                                      |
+| 2   | Journal, `revertAction`, survival cap read from the ledger              | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
+| 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
+| 4   | Merge loop at cap 1                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
+| 5   | Invariants and breaker                                                  | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
+| 6   | Tension queue; re-apply and flap damping                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
+| 7   | Split detector and journaled split                                      | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
+| 8   | Origin rules, family class, designation parser                          | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
+| 9   | AI brake with hard controls; CI fixture suite; breaker issue            | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
 
 **Judged by** (all read from the ledger and the catalogue, never from a person):
 
