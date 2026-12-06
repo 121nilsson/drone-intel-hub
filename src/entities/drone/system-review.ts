@@ -12,8 +12,11 @@ import type { Drone, IdentityReview } from "./types";
  * Pure. Reading the archive, calling the model and writing are the loop's.
  */
 
-/** Characters of report text one review reads, about 12,000 tokens. */
-export const REVIEW_BUDGET_CHARS = 36_000;
+/**
+ * Characters of report text one review reads, about 4,000 tokens. 36,000 characters timed out at
+ * the provider's 90 s limit on the first real run; the controls, at about 3,000 tokens, finish.
+ */
+export const REVIEW_BUDGET_CHARS = 14_000;
 /** How long a review stands before the system is read again, unless it gained reports. */
 export const REVIEW_AGAIN_MS = 14 * 86_400_000;
 
