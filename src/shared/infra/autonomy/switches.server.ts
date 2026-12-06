@@ -87,6 +87,18 @@ export function dispatchClaimLineageEnabled(): boolean {
   return process.env["DISPATCH_CLAIM_LINEAGE"] === "on";
 }
 
+/**
+ * What the catalogue repair does after a sync: `on` writes, `off` skips it, anything else
+ * (unset included) previews: the same report, nothing written. Three states, so it is not one of
+ * the on/off switches above; it is still defined here and read nowhere else.
+ */
+export type CatalogRepairMode = "preview" | "on" | "off";
+
+export function catalogRepairMode(): CatalogRepairMode {
+  const mode = process.env["CATALOG_REPAIR"]?.toLowerCase();
+  return mode === "on" || mode === "off" ? mode : "preview";
+}
+
 /** Whether the named loop switch is on, read from its environment variable at call time. */
 export function autonomySwitchEnabled(name: AutonomySwitchName): boolean {
   const definition = AUTONOMY_SWITCHES[name];

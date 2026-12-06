@@ -21,6 +21,7 @@ import { adjudicateContradictions } from "@/shared/infra/ingest/contradictions";
 import { autoCorrect } from "@/shared/infra/ingest/auto-correct";
 import {
   autonomySwitchEnabled,
+  catalogRepairMode,
   dispatchClaimLineageEnabled,
 } from "@/shared/infra/autonomy/switches.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
@@ -443,7 +444,7 @@ export async function fetchAllSources(
   // CATALOG_REPAIR=on writes it; anything else only logs what it would change, so a new rule's
   // effect on the stored catalog is read before it is applied.
   {
-    const mode = process.env["CATALOG_REPAIR"]?.toLowerCase();
+    const mode = catalogRepairMode();
     if (mode !== "off") {
       const repaired = repairCatalog(drones, procurements, {
         apply: mode === "on",
