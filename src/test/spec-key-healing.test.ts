@@ -5,6 +5,7 @@ import {
   keyMappingCandidates,
   keyMappingTally,
   keySignature,
+  modelMappingFit,
   keyWords,
   preferredKeys,
   revokeKeyMapping,
@@ -13,6 +14,7 @@ import {
   vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
 import { withdrawSpecKey } from "@/shared/infra/catalog/spec-keys";
+import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
 import { attributeSemantic, regroup, sameAttribute } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
@@ -104,6 +106,55 @@ describe("key mapping gate", () => {
       semantic: "weight.total",
       keys: [expect.objectContaining({ key: "gross_weight", auto: true }), expect.anything()],
     });
+  });
+});
+
+describe("mistakes found on the real catalogue", () => {
+  const withEvidence = (unit: string | undefined, evidence: string): SpecClaim =>
+    ({
+      ...claim(unit),
+      evidence,
+    }) as SpecClaim;
+
+  it("reads a trailing min as minimum, except after a time word", () => {
+    expect(keyWords("target_altitude_min")).toEqual(["target", "altitude", "min"]);
+    expect(keyWords("endurance_min")).toEqual(["endurance"]);
+    expect(keyWords("flight_time_min")).toEqual(["flight", "time"]);
+  });
+
+  it("reads maximum takeoff as the measurement the rules call mtow", () => {
+    const mtow = drone("a", [spec("weight_mtow", [claim("kg")])]);
+    const key = drone("b", [spec("maximum_takeoff_weight", [claim("kg"), claim("kg")])]);
+    const [c] = keyMappingCandidates([mtow, key]);
+    expect(c).toMatchObject({ semantic: "weight.mtow", pass: true });
+    expect(c!.scope).toBeUndefined();
+  });
+
+  it("does not scope a key from a one-word base: a charge is not the system's weight", () => {
+    const base = drone("a", [spec("weight", [claim("kg")])]);
+    const part = drone("b", [spec("charge_weight", [claim("kg"), claim("kg")])]);
+    expect(keyMappingCandidates([base, part])).toEqual([]);
+  });
+
+  it("will not read a min key as the maximum of a measurement", () => {
+    const unit = canonicalUnitForSemantic("speed.max");
+    const vocab = new Map([["speed.max", new Set(["speed", "max"])]]);
+    const claims = [withEvidence(unit, "top speed"), withEvidence(unit, "speed of")];
+    expect(modelMappingFit("min_speed", "speed.max", claims, vocab).reasons.join()).toContain(
+      "opposite direction",
+    );
+  });
+
+  it("needs a word that tells siblings apart, not the word they all share", () => {
+    const unit = canonicalUnitForSemantic("range.max");
+    const vocab = new Map([
+      ["range.max", new Set(["range", "max"])],
+      ["range.detection", new Set(["range", "detection"])],
+    ]);
+    const claims = [withEvidence(unit, "a range of 50"), withEvidence(unit, "range 60")];
+    expect(modelMappingFit("mission_range", "range.max", claims, vocab).fits).toBe(false);
+    const said = [withEvidence(unit, "maximum range 50"), withEvidence(unit, "max range 60")];
+    expect(modelMappingFit("mission_range", "range.max", said, vocab).fits).toBe(true);
   });
 });
 

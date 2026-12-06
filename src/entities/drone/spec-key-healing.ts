@@ -94,6 +94,15 @@ const SYNONYM: Record<string, string> = {
 };
 
 /** Unit words a key sometimes ends in; the key names the quantity, not how it was written. */
+const TIME_WORDS = new Set([
+  "endurance",
+  "time",
+  "duration",
+  "loiter",
+  "flight",
+  "runtime",
+  "battery",
+]);
 const UNIT_TAIL = new Set(["km", "m", "kmh", "kg", "min", "w", "l", "h"]);
 
 const canonWord = (w: string): string =>
@@ -119,7 +128,16 @@ export function keyWords(key: string): string[] {
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
     .map(canonWord);
-  while (words.length > 1 && UNIT_TAIL.has(words[words.length - 1]!)) words.pop();
+  // "max takeoff" is one word, the one the rules use for the measurement.
+  for (let i = 0; i + 1 < words.length; i++)
+    if (words[i] === "max" && words[i + 1] === "takeoff") words.splice(i, 2, "mtow");
+  // A trailing "min" is minutes only after a time word; in "target_altitude_min" it is "minimum".
+  const timeWord = words.slice(0, -1).some((w) => TIME_WORDS.has(w));
+  while (words.length > 1) {
+    const last = words[words.length - 1]!;
+    if (!UNIT_TAIL.has(last) || (last === "min" && !timeWord)) break;
+    words.pop();
+  }
   return words;
 }
 
@@ -211,6 +229,8 @@ function matchKey(key: string, bases: ReadonlyMap<string, KnownBase>): KeyMatch 
   if (exact && exact.words.length >= 2) return { semantic: exact.semantic, variantOf: exact.key };
   let best: KnownBase[] = [];
   for (const b of bases.values()) {
+    // One word ("weight", "altitude") names too many things: "charge_mass" is not a system's weight.
+    if (b.words.length < 2) continue;
     if (!b.words.every((w) => words.includes(w))) continue;
     if (!best.length || b.words.length > best[0]!.words.length) best = [b];
     else if (b.words.length === best[0]!.words.length) best.push(b);
@@ -219,7 +239,16 @@ function matchKey(key: string, bases: ReadonlyMap<string, KnownBase>): KeyMatch 
   const base = best[0]!;
   const rest = words.filter((w) => !base.words.includes(w));
   if (!rest.length) return undefined;
+  if (opposesDirection(base.semantic, rest)) return undefined;
   return { semantic: base.semantic, variantOf: base.key, scope: rest.join(" ") };
+}
+
+/** A key that says "min" is not the maximum of a measurement, and the other way round. */
+function opposesDirection(semantic: string, words: readonly string[]): boolean {
+  return (
+    (semantic.endsWith(".max") && words.includes("min")) ||
+    (semantic.endsWith(".min") && words.includes("max"))
+  );
 }
 
 const unitMisfitCount = (semantic: string, claims: readonly SpecAttribute["claims"][number][]) => {
@@ -307,10 +336,21 @@ export function modelMappingFit(
   if (misfits > 0) reasons.push(`${misfits} claim(s) in another unit than ${semantic}`);
   const agreeing = claims.filter((c) => c.normalized?.canonicalUnit === unit).length;
   if (agreeing < MIN_KEY_CLAIMS) reasons.push(`${agreeing}/${MIN_KEY_CLAIMS} claims with the unit`);
-  const inKey = keyWords(key).some((w) => words.has(w));
+  // Words every sibling measurement shares ("range" in range.max and range.detection) do not say
+  // which one it is: the key or the quotes must carry a word that tells it from its siblings.
+  const family = semantic.split(".")[0]!;
+  const siblings = [...vocabulary].filter(([k]) => k !== semantic && k.split(".")[0] === family);
+  const telling = new Set(
+    [...words].filter((w) => !siblings.length || !siblings.every(([, v]) => v.has(w))),
+  );
+  const distinct = telling.size ? telling : words;
+  const keyW = keyWords(key);
+  if (opposesDirection(semantic, keyW))
+    reasons.push(`the key says the opposite direction of ${semantic}`);
+  const inKey = keyW.some((w) => distinct.has(w));
   const named = inKey
     ? claims.length
-    : claims.filter((c) => [...textWords(c.evidence ?? "")].some((w) => words.has(w))).length;
+    : claims.filter((c) => [...textWords(c.evidence ?? "")].some((w) => distinct.has(w))).length;
   if (named < MIN_KEY_CLAIMS)
     reasons.push(`the measurement is named in ${named}/${MIN_KEY_CLAIMS} claims`);
   // Whatever the key adds beyond the measurement's own words stays a scope, never folded in.
