@@ -53,6 +53,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets a model read one system through its reports every few minutes and propose aliases and relations, each with a verbatim quote. It decides nothing: an alias still needs the evidence gate. Off stops the reading and its token spend.",
   },
+  spec_key_healing: {
+    env: "SPEC_KEY_HEALING",
+    default: true,
+    description:
+      "Lets the identity loop map a spec key the rules do not know onto the measurement it is a spelling variant of, when its claims agree with that measurement's unit, and take the mapping back when they stop. Every mapping and withdrawal is written to the ledger. Off leaves every such key on its own.",
+  },
   ai_verifier: {
     env: "AI_VERIFIER",
     default: true,

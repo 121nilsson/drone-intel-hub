@@ -5,6 +5,7 @@ import { DataTable, type Column } from "@/shared/ui/data-table";
 import { Input, SearchInput } from "@/shared/ui/fields";
 import { Btn, EmptyState, Loading, Panel, PageTitle, Tag } from "@/shared/ui/primitives";
 import { allSpecKeys, type SpecKeySummary } from "@/entities/drone/spec-engine";
+import { semanticGroups } from "@/entities/drone/spec-key-healing";
 
 type SortKey = "label" | "key" | "value" | "count" | "source" | "discoveredBy";
 type SortDir = "asc" | "desc";
@@ -31,6 +32,7 @@ export function SpecsPage() {
   const attached = useAttached();
   const { drones: repo } = svc;
   const keys = useMemo(() => allSpecKeys(drones), [drones]);
+  const groups = useMemo(() => semanticGroups(drones), [drones]);
   const [editing, setEditing] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   // Drop rewrites every system carrying the key, so it is a two-step action per key.
@@ -252,6 +254,31 @@ export function SpecsPage() {
       <PageTitle subtitle="Schema-less attributes across the catalog. New keys discovered by AI appear here instantly. Sort any column to spot correlations or near-duplicate names.">
         Dynamic spec engine
       </PageTitle>
+      {groups.length > 0 && (
+        <Panel title={`${groups.length} measurements with more than one key`}>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Keys that mean the same measurement are read as one when values are compared. A key the
+            system mapped itself carries a tag; each mapping is in the decision ledger and can be
+            taken back.
+          </p>
+          <ul className="space-y-1.5">
+            {groups.map((g) => (
+              <li key={g.semantic} className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="w-44 shrink-0 font-mono font-medium">{g.semantic}</span>
+                {g.keys.map((k) => (
+                  <Tag
+                    key={k.key}
+                    tone={k.auto ? "success" : "default"}
+                    title={`${k.claims} claims on ${k.rows} entries${k.auto ? " · mapped by the system" : ""}`}
+                  >
+                    {k.key} · {k.claims}
+                  </Tag>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
       <Panel
         title={`${keys.length} attributes${filtered.length !== keys.length ? ` · ${filtered.length} shown` : ""}`}
       >

@@ -1,0 +1,125 @@
+import {
+  applyKeyMapping,
+  failingKeyMappings,
+  keyMappingCandidates,
+  revokeKeyMapping,
+} from "@/entities/drone/spec-key-healing";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
+
+/**
+ * The loop that maps a spec key the rules do not know onto the measurement it is a spelling
+ * variant of (entities/drone/spec-key-healing.ts), and takes the mapping back when the claims
+ * stop fitting the measurement's unit. The same four things as for aliases: a switch
+ * (`spec_key_healing`), a deterministic gate that reads the data, a marker on every row it
+ * changed with a ledger event and a way back (the key is restored exactly), and a cap per run.
+ *
+ * No analyst verdict exists for a key mapping yet, so there is no earned-trust stop; the gate is
+ * narrow on purpose (a variant of a key the rules already map, at least two claims, units agree),
+ * and a mapping that fails it is withdrawn on the next run.
+ */
+
+export const MAX_KEYS_PER_RUN = 10;
+export const SPEC_KEY_CATEGORY = "spec_key:auto";
+
+export interface SpecKeyHealingReport {
+  ran: boolean;
+  reason: string;
+  mapped: string[];
+  revoked: string[];
+}
+
+const skipped = (reason: string): SpecKeyHealingReport => ({
+  ran: false,
+  reason,
+  mapped: [],
+  revoked: [],
+});
+
+export async function runSpecKeyHealing(
+  opts: { now?: Date; maxKeys?: number } = {},
+): Promise<SpecKeyHealingReport> {
+  const services = serverServices();
+  if (!autonomySwitchEnabled("spec_key_healing")) return skipped("switched off");
+  if (!services.backend.capabilities.sql) return skipped("no database configured");
+  const at = (opts.now ?? new Date()).toISOString();
+  const cap = opts.maxKeys ?? MAX_KEYS_PER_RUN;
+
+  const drones = new LocalDroneRepository();
+  await drones.attach(await services.backend.documents());
+  const failures: string[] = [];
+  const off = drones.onStorageError((m) => failures.push(m));
+  const report: SpecKeyHealingReport = { ran: true, reason: "ok", mapped: [], revoked: [] };
+  const events: Parameters<typeof recordAutonomyEvent>[0][] = [];
+  try {
+    // 1. Take back what no longer fits, first.
+    for (const bad of failingKeyMappings(drones.list())) {
+      let touched = 0;
+      for (const d of drones.list()) {
+        const next = revokeKeyMapping(d, bad.key);
+        if (!next) continue;
+        drones.upsert(next);
+        touched++;
+      }
+      report.revoked.push(bad.key);
+      events.push({
+        action: "spec_key_unmapped",
+        actor: "identity:aliases",
+        actorKind: "system",
+        targetCollection: "spec_keys",
+        targetId: bad.key,
+        category: SPEC_KEY_CATEGORY,
+        before: { semantic: bad.semantic },
+        after: { semantic: null },
+        reason: `"${bad.key}" no longer maps to ${bad.semantic}: ${bad.unitMisfits} claim(s) are in another unit; ${touched} entr${touched === 1 ? "y" : "ies"} restored`,
+        reversible: true,
+      });
+    }
+
+    // 2. Map what the gate passes.
+    for (const c of keyMappingCandidates(drones.list())) {
+      if (!c.pass) continue;
+      if (report.mapped.length >= cap) break;
+      let touched = 0;
+      for (const d of drones.list()) {
+        const next = applyKeyMapping(d, c.key, c.semantic, {
+          at,
+          variantOf: c.support.variantOf,
+          claims: c.support.claims,
+          entries: c.support.entries,
+        });
+        if (!next) continue;
+        drones.upsert(next);
+        touched++;
+      }
+      if (!touched) continue;
+      report.mapped.push(c.key);
+      events.push({
+        action: "spec_key_mapped",
+        actor: "identity:aliases",
+        actorKind: "system",
+        targetCollection: "spec_keys",
+        targetId: c.key,
+        category: SPEC_KEY_CATEGORY,
+        before: { semantic: null },
+        after: { semantic: c.semantic, support: c.support },
+        reason: `"${c.key}" is a spelling variant of "${c.support.variantOf}" (${c.semantic}): ${c.support.claims} claims on ${c.support.entries} entr${c.support.entries === 1 ? "y" : "ies"}, units agree`,
+        confidence: null,
+        reversible: true,
+      });
+    }
+
+    await drones.flush();
+    if (failures.length) {
+      report.ran = false;
+      report.reason = `${failures.length} write(s) failed: ${failures.slice(0, 3).join("; ")}`;
+      return report;
+    }
+    for (const e of events) await recordAutonomyEvent(e);
+    return report;
+  } finally {
+    off();
+  }
+}

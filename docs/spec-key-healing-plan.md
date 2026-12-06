@@ -1,6 +1,23 @@
 # Healing the spec keys
 
-Status: plan, 2026-12-06. Nothing here is built. Measured on a read-only dump of the catalogue.
+Status, 2026-12-06: steps 1 and 2 are built, 3 to 5 are not. Measured on a read-only dump of the catalogue.
+
+## What was built, and what it found
+
+- Step 1: the Specs page lists the measurements that have more than one key (29 of them), with the
+  keys folded into each and a tag on the ones the system mapped.
+- Step 2: `runSpecKeyHealing` (shared/infra/identity/spec-key-healing.server.ts, switch
+  `SPEC_KEY_HEALING`, run by the `identity:aliases` task) maps a key that is a spelling variant of
+  a key the rules already map: the same words in another order or form, at least two claims, units
+  agree, never a count and never a one-word key. The mapping sits on the spec row (`semantic` plus
+  `semanticAuto`), so withdrawing it restores the row exactly; ledger events `spec_key_mapped` and
+  `spec_key_unmapped`. Capped at ten keys a run.
+- **Yield: 3 candidates among the 593 unmapped keys, 1 passing.** The tail is mostly not duplicates
+  spelled differently. `quantity`, `engine`, `role`, `rate_of_fire`, `propulsion_type` are
+  different attributes. The loop is correct and cheap, and it will not shrink the key count by
+  itself. What would is steps 3 to 5, below, and they need a decision about qualifiers first.
+- Not built: no analyst verdict exists for a key mapping, so there is no earned-trust stop yet;
+  the gate's narrowness and the unit check on every run stand in for it.
 
 ## What is there
 

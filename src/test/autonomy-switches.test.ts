@@ -75,6 +75,7 @@ describe("autonomy switch definitions", () => {
       "rule_replay",
       "rules_autopromote",
       "source_probe",
+      "spec_key_healing",
     ]);
     for (const name of AUTONOMY_SWITCH_NAMES) {
       const s = AUTONOMY_SWITCHES[name];

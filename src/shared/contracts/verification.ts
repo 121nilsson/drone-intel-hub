@@ -134,6 +134,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "alias_auto_unapplied",
   "relation_auto_applied",
   "relation_auto_unapplied",
+  "spec_key_mapped",
+  "spec_key_unmapped",
   "candidate_auto_merged",
   "candidate_auto_promoted",
   "rule_auto_activated",

@@ -101,8 +101,12 @@ export const aliasesOutcome = (r: {
     applied: string[];
     revoked: string[];
   };
+  specKeys?: { ran: boolean; reason: string; mapped: string[]; revoked: string[] };
 }): TaskOutcome => {
   const rel = r.relations;
+  const keys = r.specKeys?.ran
+    ? `; spec keys: ${r.specKeys.mapped.length} mapped, ${r.specKeys.revoked.length} withdrawn`
+    : "";
   const relations = rel?.ran
     ? `; relations: ${rel.checked} checked, ${rel.applied.length} approved, ${rel.revoked.length} withdrawn`
     : rel
@@ -111,8 +115,8 @@ export const aliasesOutcome = (r: {
   return {
     status: r.ran || rel?.ran ? "ok" : "skipped",
     summary: r.ran
-      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})${relations}`
-      : `${r.reason}${relations}`,
+      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})${relations}${keys}`
+      : `${r.reason}${relations}${keys}`,
   };
 };
 

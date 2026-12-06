@@ -394,6 +394,15 @@ export interface ClaimReview {
   by: "analyst";
 }
 
+export interface SpecKeyAuto {
+  at: string;
+  /** The key the rules already map that this one is a variant of. */
+  variantOf: string;
+  claims: number;
+  entries: number;
+  checkedAt?: string;
+}
+
 /** Schema-less attribute: any key may be discovered by AI or analysts. */
 export interface SpecAttribute {
   key: string;
@@ -401,6 +410,11 @@ export interface SpecAttribute {
   unit?: string;
   /** Canonical measurement, e.g. "range.max". Unmapped keys keep their original key. */
   semantic?: string;
+  /**
+   * Set when the system, not a rule or an analyst, mapped this key onto `semantic`, with what it
+   * rested on. `semantic` and this marker go together; removing both restores the key.
+   */
+  semanticAuto?: SpecKeyAuto;
   canonicalUnit?: string;
   claims: SpecClaim[];
   discoveredBy: "seed" | "ai" | "analyst";
