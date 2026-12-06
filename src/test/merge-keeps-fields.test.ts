@@ -36,6 +36,14 @@ const ref = (wikidataId: string, alsoIds: string[] = []): DroneReference => ({
   importedAt: "2026-01-01T00:00:00.000Z",
 });
 
+// The candidate repository is only read when a candidate was resolved into the donor.
+const noCandidates = {
+  list: () => [],
+  add: () => {},
+  update: () => {},
+  remove: () => {},
+};
+
 async function repoWith(seed: Drone[]) {
   localStorage.clear();
   const store = new LocalStorageStore(browserDroneLock());
@@ -81,7 +89,7 @@ describe("a pair merge keeps every field of both entries", () => {
     });
     const repo = await repoWith([keep, donor]);
 
-    const merged = await mergeDrones("keep", "donor", { drones: repo });
+    const merged = await mergeDrones("keep", "donor", { drones: repo, candidates: noCandidates });
 
     expect(merged?.originClaims?.map((c) => c.candidateId ?? c.country)).toEqual([
       "c1",
@@ -102,7 +110,7 @@ describe("a pair merge keeps every field of both entries", () => {
       reference: ref("Q2"),
     });
     const repo = await repoWith([makeDrone("keep"), donor]);
-    const merged = await mergeDrones("keep", "donor", { drones: repo });
+    const merged = await mergeDrones("keep", "donor", { drones: repo, candidates: noCandidates });
     expect(merged?.originReview?.origin).toBe("RU");
     expect(merged?.reference?.wikidataId).toBe("Q2");
   });
@@ -116,8 +124,12 @@ describe("distinctFrom", () => {
       makeDrone("c"),
       makeDrone("d", { distinctFrom: ["c"] }),
     ]);
-    await expect(mergeDrones("a", "b", { drones: repo })).rejects.toThrow(/different systems/);
-    await expect(mergeDrones("c", "d", { drones: repo })).rejects.toThrow(/different systems/);
+    await expect(mergeDrones("a", "b", { drones: repo, candidates: noCandidates })).rejects.toThrow(
+      /different systems/,
+    );
+    await expect(mergeDrones("c", "d", { drones: repo, candidates: noCandidates })).rejects.toThrow(
+      /different systems/,
+    );
     expect(
       repo
         .list()
