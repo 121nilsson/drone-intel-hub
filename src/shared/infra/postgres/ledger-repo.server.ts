@@ -74,6 +74,19 @@ export function createPostgresLedgerRepo(): LedgerRepo {
           and not exists (select 1 from autonomy_events r where r.reversed_by = e.id)`;
     },
 
+    async markReversed(withdrawalAction, appliedAction, targetCollection, targetId) {
+      await db()`
+      update autonomy_events a set reversed_by = w.id
+        from (select id, at from autonomy_events
+               where action = ${withdrawalAction} and target_collection = ${targetCollection}
+                 and target_id = ${targetId}
+               order by at desc limit 1) w
+       where a.id = (select id from autonomy_events
+                      where action = ${appliedAction} and target_collection = ${targetCollection}
+                        and target_id = ${targetId} and reversed_by is null and at <= w.at
+                      order by at desc limit 1)`;
+    },
+
     async recent(limit) {
       const rows = await db()<Row[]>`
       select id, at, action, actor, actor_kind, target_collection, target_id, category, verdict,

@@ -61,6 +61,7 @@ describe("ledger over its port", () => {
       pruneHeartbeats: vi.fn(async (kinds, keep) => {
         pruned.push({ kinds, keep });
       }),
+      markReversed: vi.fn(async () => {}),
       recent: vi.fn(async () => []),
       byActions: vi.fn(async () => []),
     };

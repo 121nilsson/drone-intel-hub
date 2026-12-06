@@ -1,0 +1,81 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const hoisted = vi.hoisted(() => ({
+  ledger: {
+    append: vi.fn(async (_r: unknown) => {}),
+    pruneHeartbeats: vi.fn(async () => {}),
+    markReversed: vi.fn(async (..._a: string[]) => {}),
+    recent: vi.fn(async () => []),
+    byActions: vi.fn(async () => []),
+  },
+}));
+
+vi.mock("@/shared/infra/server-services.server", () => ({
+  serverServices: () => ({ ledger: hoisted.ledger }),
+}));
+
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import {
+  AUTONOMY_EVENT_KINDS,
+  WITHDRAWAL_OF,
+  type AutonomyEventKind,
+} from "@/shared/contracts/verification";
+
+const base = {
+  actor: "test",
+  actorKind: "system" as const,
+  targetCollection: "drones",
+  targetId: "d1/c1",
+};
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("a withdrawal event links back to the event it undoes", () => {
+  it("names each withdrawal's applied kind, and both are real event kinds", () => {
+    expect(WITHDRAWAL_OF).toEqual({
+      alias_auto_unapplied: "alias_auto_applied",
+      relation_auto_unapplied: "relation_auto_applied",
+      correction_unapplied: "correction_applied",
+      spec_key_unmapped: "spec_key_mapped",
+    });
+    for (const [withdrawal, applied] of Object.entries(WITHDRAWAL_OF)) {
+      expect(AUTONOMY_EVENT_KINDS).toContain(withdrawal);
+      expect(AUTONOMY_EVENT_KINDS).toContain(applied);
+    }
+  });
+
+  it.each(Object.entries(WITHDRAWAL_OF))(
+    "%s marks the matching %s",
+    async (withdrawal, applied) => {
+      await recordAutonomyEvent({ ...base, action: withdrawal as AutonomyEventKind });
+      expect(hoisted.ledger.append).toHaveBeenCalledOnce();
+      expect(hoisted.ledger.markReversed).toHaveBeenCalledWith(
+        withdrawal,
+        applied,
+        "drones",
+        "d1/c1",
+      );
+    },
+  );
+
+  it("does nothing extra for an applied event", async () => {
+    await recordAutonomyEvent({ ...base, action: "alias_auto_applied" });
+    expect(hoisted.ledger.markReversed).not.toHaveBeenCalled();
+  });
+
+  it("does not link when the withdrawal itself was not recorded", async () => {
+    hoisted.ledger.append.mockRejectedValueOnce(new Error("down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await recordAutonomyEvent({ ...base, action: "alias_auto_unapplied" });
+    expect(hoisted.ledger.markReversed).not.toHaveBeenCalled();
+  });
+
+  it("logs and carries on when the link cannot be written", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    hoisted.ledger.markReversed.mockRejectedValueOnce(new Error("down"));
+    await expect(
+      recordAutonomyEvent({ ...base, action: "correction_unapplied" }),
+    ).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
+  });
+});

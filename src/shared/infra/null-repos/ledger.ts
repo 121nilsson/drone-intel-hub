@@ -4,6 +4,7 @@ import type { LedgerRepo } from "@/shared/contracts/ledger-repo";
 export const nullLedgerRepo: LedgerRepo = {
   async append() {},
   async pruneHeartbeats() {},
+  async markReversed() {},
   async recent() {
     return [];
   },
