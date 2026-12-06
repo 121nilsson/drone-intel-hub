@@ -15,6 +15,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   alias_auto_unapplied: "Alias approval withdrawn",
   relation_auto_applied: "Variant relation approved by the archive",
   relation_auto_unapplied: "Variant relation withdrawn",
+  origin_auto_applied: "Unknown origin filled from the reports",
   spec_key_mapped: "Spec key mapped onto a measurement",
   spec_key_unmapped: "Spec key mapping withdrawn",
   spec_keys_reviewed: "Spec keys read by a model",

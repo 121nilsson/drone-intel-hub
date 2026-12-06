@@ -1,6 +1,12 @@
 import { repairDrone, type RepairKind } from "@/entities/drone/repair";
 import { legacyRelationsToMigrate } from "@/entities/drone/system-hierarchy";
-import type { Candidate, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import type {
+  Candidate,
+  Drone,
+  OriginAuto,
+  SpecAttribute,
+  SpecClaim,
+} from "@/entities/drone/types";
 import { originFor, withOriginClaim } from "@/entities/drone/origin-audit";
 import { narrowLinks } from "@/entities/procurement/linking";
 import { procurementsFromStoredSpec } from "@/entities/procurement/routing";
@@ -35,6 +41,11 @@ export interface CatalogRepairReport {
   /** Procurement records whose system links were narrowed to the ones their text names. */
   linksNarrowed: number;
   entries: RepairEntry[];
+  /**
+   * Origins filled from the reports and actually written (never in preview). The server caller
+   * writes one `origin_auto_applied` ledger event for each: this module is not server-only.
+   */
+  originFills: Array<{ droneId: string; name: string; auto: OriginAuto }>;
 }
 
 const amountKey = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -61,6 +72,7 @@ export function repairCatalog(
     procurementsAdded: 0,
     linksNarrowed: 0,
     entries: [],
+    originFills: [],
   };
 
   // A deal the pipeline already filed from the same post: same post, same figure.
@@ -111,7 +123,7 @@ export function repairCatalog(
   const repairOne = (drone: Drone) => {
     const seeded = withReportedOrigins(drone);
     const added = (seeded.originClaims?.length ?? 0) - (drone.originClaims?.length ?? 0);
-    const r = repairDrone(seeded, publishedFor);
+    const r = repairDrone(seeded, publishedFor, at);
     const changes = added
       ? [{ kind: "origin" as const, detail: `${added} report origin(s) recorded` }, ...r.changes]
       : r.changes;
@@ -132,6 +144,10 @@ export function repairCatalog(
       for (const s of again.financial) file(fresh, s);
       return again.changes.length ? { ...again.drone, updatedAt: at } : fresh;
     });
+    // Only a fill that is in the stored record counts: a writer that won the race may have
+    // filled it, or the reports may no longer agree.
+    const auto = drones.get(drone.id)?.originAuto;
+    if (auto && auto.at === at) rep.originFills.push({ droneId: drone.id, name: drone.name, auto });
   }
 
   // The legacy links, copied into typed relations; the legacy fields stay for the readers that

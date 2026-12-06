@@ -451,6 +451,25 @@ export async function fetchAllSources(
         dispatches,
         candidates,
       });
+      // Each origin the repair filled and wrote is a decision taken alone: one ledger event, the
+      // marker on the entry says what it rested on and what was there before.
+      for (const fill of repaired.originFills)
+        await recordAutonomyEvent({
+          action: "origin_auto_applied",
+          actor: "catalog-repair",
+          actorKind: "system",
+          targetCollection: "drones",
+          targetId: fill.droneId,
+          category: "origin_fill",
+          before: { origin: fill.auto.previous },
+          after: {
+            origin: fill.auto.origin,
+            reports: fill.auto.reports,
+            sources: fill.auto.sources,
+          },
+          reason: `${fill.name}: unknown origin filled with ${fill.auto.origin}; ${fill.auto.reports} report(s) agree, none disagree`,
+          reversible: true,
+        });
       if (repaired.entries.length)
         console.log(
           `[sources:sync] catalog repair${mode === "on" ? "" : " (preview, CATALOG_REPAIR=on applies)"}: ${repaired.drones} entr${repaired.drones === 1 ? "y" : "ies"}, ${repaired.procurementsAdded} procurement(s) filed, ${repaired.linksNarrowed} deal link set(s) narrowed`,

@@ -303,6 +303,21 @@ export interface OriginClaim {
 }
 
 /**
+ * Set when the system filled an unknown origin from the reports: what was there, what it became,
+ * and what it rested on. The record is the way back: restoring `previous` undoes the fill.
+ */
+export interface OriginAuto {
+  at: string;
+  /** The origin before the fill (an unknown marker, usually "??"). */
+  previous: string;
+  origin: string;
+  /** How many reports gave this country, none giving another. */
+  reports: number;
+  /** The outlets of those reports. */
+  sources: string[];
+}
+
+/**
  * The analyst's decision on an origin. `turnedDown` are the countries the reports proposed that
  * the analyst ruled out; they are not proposed again, however many more reports say so.
  */
@@ -600,6 +615,8 @@ export interface Drone {
   originClaims?: OriginClaim[];
   /** The analyst's last decision on the origin; it outranks every report (origin-audit.ts). */
   originReview?: OriginReview;
+  /** Present when the system, not an analyst, filled the origin (see `OriginAuto`). */
+  originAuto?: OriginAuto;
   manufacturer?: string; // company that designed/produces the system
   organizationLinks?: OrganizationLink[]; // roles, evidence, and first/last-seen provenance
   operators: string[]; // battlefield operator codes
