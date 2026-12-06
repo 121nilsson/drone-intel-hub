@@ -119,7 +119,11 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
     const reader = independentReader(options, extractors);
     if (!reader) return none(false, "every reader extracted this system's claims");
     const res = await ask(reader, system, prompt);
-    if (!res.ok) return none(false, res.outage ? "provider outage" : "the reader gave no answer");
+    if (!res.ok)
+      return none(
+        false,
+        `${res.outage ? "provider outage" : "the reader gave no answer"}${res.error ? `: ${res.error.slice(0, 160)}` : ""}`,
+      );
     const spent = res.usage ?? {
       input: estimate,
       output: Math.ceil(res.content.length / CHARS_PER_TOKEN),

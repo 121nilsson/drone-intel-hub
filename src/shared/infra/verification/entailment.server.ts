@@ -125,7 +125,7 @@ export async function tokenUsageToday(): Promise<TokenUsageToday> {
 /** What one call to one reader came to: an answer, or a reason it gave none. */
 type Attempt =
   | { ok: true; content: string; usage?: { input: number; output: number } }
-  | { ok: false; outage: boolean };
+  | { ok: false; outage: boolean; error?: string };
 
 /**
  * One call, never throwing. A pinned provider is called directly, and that path throws on a bad
@@ -144,10 +144,10 @@ export async function ask(reader: ReaderOption, system: string, prompt: string):
     });
     return res.ok
       ? { ok: true, content: res.content, ...(res.usage ? { usage: res.usage } : {}) }
-      : { ok: false, outage: res.outage === true };
+      : { ok: false, outage: res.outage === true, error: res.error };
   } catch (e) {
     console.warn(`[verification:ai] ${reader.provider} threw`, e);
-    return { ok: false, outage: false };
+    return { ok: false, outage: false, error: String((e as Error)?.message ?? e) };
   }
 }
 
