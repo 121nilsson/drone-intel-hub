@@ -92,12 +92,13 @@ export const specKeyReviewOutcome = (r: {
   reason: string;
   asked: number;
   mapped: string[];
+  folded: string[];
   rejected: number;
   tokens: { input: number; output: number };
 }): TaskOutcome => ({
   status: r.ran ? "ok" : "skipped",
   summary: r.ran
-    ? `${r.reason}: asked ${r.asked} key(s), ${r.mapped.length} mapped, ${r.rejected} failed the data gate; ${r.tokens.input} in / ${r.tokens.output} out tokens`
+    ? `${r.reason}: asked ${r.asked} key(s), ${r.mapped.length} mapped, ${r.folded.length} folded in, ${r.rejected} failed the data gate; ${r.tokens.input} in / ${r.tokens.output} out tokens`
     : r.reason,
 });
 

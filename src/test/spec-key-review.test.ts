@@ -16,6 +16,7 @@ import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 
 const model = vi.hoisted(() => ({
   reply: "{}",
+  replies: {} as Record<string, string>,
   calls: 0,
   readers: [{ provider: "test", model: "reader-model" }],
 }));
@@ -24,22 +25,35 @@ vi.mock("@/shared/infra/verification/entailment.server", () => ({
   CHARS_PER_TOKEN: 3,
   OUTPUT_RESERVE: 2500,
   readerOptions: () => model.readers,
-  ask: async () => {
+  ask: async (reader: { provider: string }) => {
     model.calls++;
-    return { ok: true, content: model.reply, usage: { input: 100, output: 20 } };
+    return {
+      ok: true,
+      content: model.replies[reader.provider] ?? model.reply,
+      usage: { input: 100, output: 20 },
+    };
   },
   usedToday: async () => ({ input: 0, output: 0 }),
   recordUsage: async () => {},
 }));
 const { runSpecKeyReview } = await import("@/shared/infra/identity/spec-key-review.server");
 
-const claim = (unit: string | undefined, evidence: string): SpecClaim =>
+const claim = (unit: string | undefined, evidence: string, canonical?: number): SpecClaim =>
   ({
     id: Math.random().toString(36),
     value: "60",
     source: "x",
     evidence,
-    ...(unit ? { normalized: { raw: "60", confidence: 1, canonicalUnit: unit } } : {}),
+    ...(unit
+      ? {
+          normalized: {
+            raw: "60",
+            confidence: 1,
+            canonicalUnit: unit,
+            ...(canonical !== undefined ? { canonicalValue: canonical } : {}),
+          },
+        }
+      : {}),
   }) as unknown as SpecClaim;
 const spec = (key: string, claims: SpecClaim[]): SpecAttribute => ({
   key,
@@ -75,7 +89,7 @@ describe("key review: prompt, reply and data gate", () => {
   it("reads a reply leniently", () => {
     expect(
       readKeyReply({ keys: [{ key: "a", semantic: "x" }, { key: "b", semantic: null }, 3] }),
-    ).toEqual([{ key: "a", semantic: "x" }]);
+    ).toEqual([{ key: "a", semantic: "x", narrower: true }]);
     expect(readKeyReply("nonsense")).toEqual([]);
   });
 
@@ -83,7 +97,7 @@ describe("key review: prompt, reply and data gate", () => {
     const world = [known, odd()];
     const asked = nextReviewKeys(world, new Map());
     const { accepted } = checkKeyProposals(
-      [{ key: "service_mass", semantic: "weight.total" }],
+      [{ key: "service_mass", semantic: "weight.total", narrower: true }],
       asked,
       world,
     );
@@ -99,7 +113,11 @@ describe("key review: prompt, reply and data gate", () => {
   it("rejects a wrong unit, a measurement nothing names, an unknown semantic and an unasked key", () => {
     const check = (d: Drone, semantic = "weight.total", key = "service_mass") => {
       const world = [known, d];
-      return checkKeyProposals([{ key, semantic }], nextReviewKeys(world, new Map()), world);
+      return checkKeyProposals(
+        [{ key, semantic, narrower: true }],
+        nextReviewKeys(world, new Map()),
+        world,
+      );
     };
     expect(check(odd("km")).rejected[0]!.reason).toContain("another unit");
     expect(check(odd("kg", "it is heavy")).rejected[0]!.reason).toContain("named in 0/2");
@@ -126,7 +144,7 @@ async function setup(drones: Drone[], recent: unknown[] = []) {
     ledger: {
       ...nullLedgerRepo,
       append: async (e) => void events.push(e),
-      recent: async () => recent as never,
+      recent: async () => [...[...events].reverse(), ...recent] as never,
     },
   });
   return {
@@ -198,5 +216,89 @@ describe("runSpecKeyReview", () => {
     expect(await runSpecKeyReview()).toMatchObject({ ran: false });
     expect(model.calls).toBe(0);
     expect(env.events).toEqual([]);
+  });
+
+  describe("a key two readers call the measurement itself", () => {
+    const readers = [
+      { provider: "a", model: "ma" },
+      { provider: "b", model: "mb" },
+    ];
+    const synonym = JSON.stringify({
+      keys: [{ key: "service_mass", semantic: "weight.total", narrower: false }],
+    });
+    const yes = JSON.stringify({ keys: [{ key: "service_mass", same: true }] });
+    const no = JSON.stringify({ keys: [{ key: "service_mass", same: false }] });
+    beforeEach(() => {
+      model.readers = readers;
+      model.replies = { a: synonym };
+    });
+    afterEach(() => {
+      model.readers = [{ provider: "test", model: "reader-model" }];
+      model.replies = {};
+    });
+
+    it("maps scoped first, then folds in when a different reader agrees", async () => {
+      const env = await setup([known, odd()]);
+      await runSpecKeyReview();
+      expect((await env.stored("b")).specs[0]).toMatchObject({ scope: "service mass" });
+      model.replies = { b: yes };
+      const r = await runSpecKeyReview();
+      expect(r.folded).toEqual(["service_mass"]);
+      const row = (await env.stored("b")).specs[0]!;
+      expect(row.scope).toBeUndefined();
+      expect(row.semanticAuto).toMatchObject({ plain: true, by: "a/ma+b/mb" });
+      expect(failingKeyMappings([known, await env.stored("b")])).toEqual([]);
+      expect(env.events.map((e) => e.action)).toEqual([
+        "spec_key_mapped",
+        "spec_keys_reviewed",
+        "spec_key_mapped",
+        "spec_keys_reviewed",
+      ]);
+    });
+
+    it("keeps the scope when the second reader says it is narrower, and does not ask again", async () => {
+      const env = await setup([known, odd()]);
+      await runSpecKeyReview();
+      model.replies = { b: no };
+      expect((await runSpecKeyReview()).folded).toEqual([]);
+      expect((await env.stored("b")).specs[0]).toMatchObject({ scope: "service mass" });
+      const calls = model.calls;
+      await runSpecKeyReview();
+      expect(model.calls).toBe(calls);
+    });
+
+    it("refuses to fold when an entry holds both with different figures", async () => {
+      const both = drone("b", [
+        spec("service_mass", [
+          claim("kg", "the gross weight is 60 kg", 60),
+          claim("kg", "the gross weight is 60 kg", 60),
+        ]),
+        spec("weight_gross", [claim("kg", "gross weight 5 kg", 5)]),
+      ]);
+      const env = await setup([known, both]);
+      await runSpecKeyReview();
+      model.replies = { b: yes };
+      expect((await runSpecKeyReview()).folded).toEqual([]);
+      expect((await env.stored("b")).specs[0]).toMatchObject({ scope: "service mass" });
+    });
+
+    it("withdraws a folded mapping when the figures turn out to differ", async () => {
+      const env = await setup([known, odd()]);
+      await runSpecKeyReview();
+      model.replies = { b: yes };
+      await runSpecKeyReview();
+      const folded = await env.stored("b");
+      const clash = drone("c", [
+        {
+          ...folded.specs[0]!,
+          claims: [
+            claim("kg", "the gross weight is 60 kg", 60),
+            claim("kg", "the gross weight is 60 kg", 60),
+          ],
+        },
+        spec("weight_gross", [claim("kg", "gross weight 5 kg", 5)]),
+      ]);
+      expect(failingKeyMappings([clash])[0]).toMatchObject({ key: "service_mass" });
+    });
   });
 });

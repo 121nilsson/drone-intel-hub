@@ -293,6 +293,56 @@ export function modelMappingFit(
   };
 }
 
+const FOLD_TOLERANCE = 0.05;
+
+/**
+ * Entries that hold both this key and a plain row of the same measurement under another key, with
+ * figures that do not agree (no pair within 5 %). Folding the key in would put two different
+ * figures into one disputed value, so one such entry is enough to refuse. An entry with only one
+ * of the two says nothing either way.
+ */
+export function foldConflicts(drones: readonly Drone[], key: string, semantic: string): number {
+  const values = (rows: readonly SpecAttribute[]) =>
+    rows.flatMap((r) =>
+      r.claims.flatMap((c) =>
+        c.normalized?.canonicalValue !== undefined ? [c.normalized.canonicalValue] : [],
+      ),
+    );
+  let conflicts = 0;
+  for (const d of drones) {
+    const own = d.specs.filter((s) => s.key === key);
+    const plain = d.specs.filter(
+      (s) => s.key !== key && !s.scope && attributeSemantic(s) === semantic,
+    );
+    const a = values(own);
+    const b = values(plain);
+    if (!a.length || !b.length) continue;
+    const agree = a.some((x) =>
+      b.some((y) => Math.abs(x - y) <= FOLD_TOLERANCE * Math.max(Math.abs(x), Math.abs(y))),
+    );
+    if (!agree) conflicts++;
+  }
+  return conflicts;
+}
+
+/**
+ * Fold a model-mapped key into the plain measurement on one entry: the scope goes, and the marker
+ * says two readers agreed. Withdrawing the mapping afterwards still removes the whole mapping.
+ */
+export function foldKeyMapping(drone: Drone, key: string, by: string): Drone | undefined {
+  if (!drone.specs.some((s) => s.key === key && s.semanticAuto?.by && !s.semanticAuto.plain))
+    return undefined;
+  const specs = drone.specs.map((s) => {
+    if (s.key !== key || !s.semanticAuto?.by || s.semanticAuto.plain) return s;
+    const { scope: _c, ...rest } = s;
+    void _c;
+    const { scope: _a, ...auto } = s.semanticAuto;
+    void _a;
+    return { ...rest, semanticAuto: { ...auto, by, plain: true as const } };
+  });
+  return { ...drone, specs, updatedAt: drone.updatedAt };
+}
+
 /** Whether the spelling matcher already places this key, so a model need not be asked. */
 export function matchesKnownKey(key: string, drones: readonly Drone[]): boolean {
   return matchKey(key, knownBases(drones)) !== undefined;
@@ -424,7 +474,13 @@ export function failingKeyMappings(
   const bases = knownBases(drones);
   const by = new Map<
     string,
-    { semantic: string; scope?: string; by?: string; claims: SpecAttribute["claims"] }
+    {
+      semantic: string;
+      scope?: string;
+      by?: string;
+      plain?: boolean;
+      claims: SpecAttribute["claims"];
+    }
   >();
   const vocabulary = measurementVocabulary(drones);
   for (const d of drones)
@@ -439,6 +495,7 @@ export function failingKeyMappings(
       const have = by.get(s.key) ?? {
         semantic: s.semantic,
         ...(s.semanticAuto.by ? { by: s.semanticAuto.by } : {}),
+        ...(s.semanticAuto.plain ? { plain: true } : {}),
         ...(s.scope ? { scope: s.scope } : {}),
         claims: [],
       };
@@ -446,7 +503,7 @@ export function failingKeyMappings(
       by.set(s.key, have);
     }
   const out: { key: string; semantic: string; unitMisfits: number; reason: string }[] = [];
-  for (const [key, { semantic, scope, by: reader, claims }] of by) {
+  for (const [key, { semantic, scope, by: reader, plain, claims }] of by) {
     const unitMisfits = unitMisfitCount(semantic, claims);
     const now = reader ? undefined : matchKey(key, bases);
     let reason = "";
@@ -454,8 +511,13 @@ export function failingKeyMappings(
     else if (reader) {
       // A model read this key: it stands while the data still says what the gate asked for.
       const fit = modelMappingFit(key, semantic, claims, vocabulary);
-      if (!fit.fits || (fit.scope ?? "") !== (scope ?? ""))
-        reason = fit.reasons.join("; ") || "its scope changed";
+      if (!fit.fits) reason = fit.reasons.join("; ");
+      else if (plain) {
+        // Folded in on two readers' word: it stands only while no entry shows two figures.
+        const n = foldConflicts(drones, key, semantic);
+        if (n > 0)
+          reason = `${n} entr${n === 1 ? "y holds" : "ies hold"} it and the plain measurement with different figures`;
+      } else if ((fit.scope ?? "") !== (scope ?? "")) reason = "its scope changed";
     } else if (!now || now.semantic !== semantic || (now.scope ?? "") !== (scope ?? ""))
       reason = now
         ? `its words now stand for ${now.semantic}${now.scope ? ` (${now.scope})` : ""}`

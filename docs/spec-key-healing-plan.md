@@ -29,6 +29,10 @@ Status, 2026-12-06: all five steps are built (4 as a scope on the row, 5 as a ke
   ledger `spec_key_mapped` per key and one `spec_keys_reviewed` per run (which keys were asked, so a
   key is asked again only when it gains claims). The identity job's re-check runs the same gate and
   withdraws a mapping the data stops supporting. Same own-ledger trust stop.
+  A key the reader calls the measurement itself ("narrower": false) is put to a _different_ reader on a
+  later run; when both agree and no entry holds the key and the plain measurement with figures more
+  than 5 % apart (`foldConflicts`), the scope is dropped (`semanticAuto.plain`) and the key folds into
+  the plain figure. The re-check withdraws a folded mapping as soon as one entry shows two figures.
 - Step 5: the extraction prompt's user part lists the catalogue's most used key per measurement
   (`preferredKeys`, up to 40, on at least three entries) so the extractor files a figure under one
   instead of minting a spelling of it. The versioned system prompt is untouched.

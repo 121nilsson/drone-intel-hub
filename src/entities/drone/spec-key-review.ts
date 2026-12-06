@@ -2,6 +2,7 @@ import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
 import {
   MIN_KEY_CLAIMS,
   matchesKnownKey,
+  foldConflicts,
   measurementVocabulary,
   modelMappingFit,
   unmappedKeyRows,
@@ -77,7 +78,7 @@ export function keyReviewPrompt(
   measurements: readonly { semantic: string; unit: string; words: string[] }[],
 ): { system: string; prompt: string } {
   const system =
-    'You tidy the attribute names of a catalogue of drone and counter-drone systems. Each attribute name (key) was invented by an extractor and has a few sample figures with the sentence each came from. For each key, say which measurement from the list it is, or null when none of them is that quantity. A key that only narrows a measurement ("engagement_range_low_altitude" narrows range) still belongs to that measurement. Pick a measurement only when the samples are that quantity in that unit; when unsure answer null. Reply in json: {"keys":[{"key":string,"semantic":string|null}]}. Use only the keys and measurements given.';
+    'You tidy the attribute names of a catalogue of drone and counter-drone systems. Each attribute name (key) was invented by an extractor and has a few sample figures with the sentence each came from. For each key, say which measurement from the list it is, or null when none of them is that quantity. A key that only narrows a measurement ("engagement_range_low_altitude" narrows range) still belongs to that measurement. Pick a measurement only when the samples are that quantity in that unit; when unsure answer null. Also say whether the key narrows the measurement to a condition (an altitude band, a target type, a variant, a year, a configuration): narrower is true then, false when the key is just another name for the measurement itself. Reply in json: {"keys":[{"key":string,"semantic":string|null,"narrower":boolean}]}. Use only the keys and measurements given.';
   const list = measurements
     .map((m) => `${m.semantic} (${m.unit}): ${m.words.join(" ")}`)
     .join("\n");
@@ -95,6 +96,8 @@ export function keyReviewPrompt(
 export interface KeyReply {
   key: string;
   semantic: string;
+  /** False only when the reader said the key is the measurement itself; absent counts as narrower. */
+  narrower: boolean;
 }
 
 /** The reply's proposals; nulls and malformed rows are dropped. Never throws. */
@@ -105,12 +108,14 @@ export function readKeyReply(raw: unknown): KeyReply[] {
     const o = (r ?? {}) as Record<string, unknown>;
     const key = typeof o["key"] === "string" ? o["key"].trim() : "";
     const semantic = typeof o["semantic"] === "string" ? o["semantic"].trim() : "";
-    return key && semantic ? [{ key, semantic }] : [];
+    return key && semantic ? [{ key, semantic, narrower: o["narrower"] !== false }] : [];
   });
 }
 
 export interface CheckedKey {
   key: string;
+  /** The reader said the key is the measurement itself, which a second reader is asked to confirm. */
+  synonym: boolean;
   semantic: string;
   scope?: string;
   claims: number;
@@ -144,6 +149,7 @@ export function checkKeyProposals(
     }
     accepted.push({
       key: r.key,
+      synonym: !r.narrower,
       semantic: r.semantic,
       ...(fit.scope ? { scope: fit.scope } : {}),
       claims: claims.length,
@@ -151,4 +157,84 @@ export function checkKeyProposals(
     });
   }
   return { accepted, rejected };
+}
+
+export interface SynonymVote {
+  key: string;
+  semantic: string;
+  /** provider/model that said it. */
+  by: string;
+}
+
+/**
+ * Model-mapped keys one reader called the measurement itself, that no second reader has answered
+ * about, and that still stand as scoped mappings. `votes` are the first readers' answers,
+ * `answered` the keys a second reader already ruled on (either way).
+ */
+export function pendingSynonyms(
+  drones: readonly Drone[],
+  votes: readonly SynonymVote[],
+  answered: ReadonlySet<string>,
+): SynonymVote[] {
+  const standing = new Map<string, string>();
+  for (const d of drones)
+    for (const s of d.specs)
+      if (s.semanticAuto?.by && !s.semanticAuto.plain && s.semantic)
+        standing.set(s.key, s.semantic);
+  return votes.filter((v) => !answered.has(v.key) && standing.get(v.key) === v.semantic);
+}
+
+export function confirmPrompt(
+  pending: readonly SynonymVote[],
+  drones: readonly Drone[],
+): { system: string; prompt: string } {
+  const system =
+    'You tidy the attribute names of a catalogue of drone and counter-drone systems. A key was read as a measurement. Say whether the key is the measurement itself, only another name for it, or whether it limits it to a condition (an altitude band, a target type, a variant, a year, a configuration), in which case it is a different figure. Reply in json: {"keys":[{"key":string,"same":boolean}]}, same true only when nothing narrower is meant. When unsure answer false.';
+  const claimsOf = new Map<string, Drone["specs"][number]["claims"]>();
+  for (const d of drones)
+    for (const s of d.specs) claimsOf.set(s.key, [...(claimsOf.get(s.key) ?? []), ...s.claims]);
+  const body = pending
+    .map((p) => {
+      const samples = (claimsOf.get(p.key) ?? [])
+        .slice(0, SAMPLES_PER_KEY)
+        .map(
+          (c) =>
+            `  - ${String(c.raw ?? c.value).slice(0, 60)}: "${(c.evidence ?? "").slice(0, 160)}"`,
+        );
+      return `${p.key} -> ${p.semantic}\n${samples.join("\n")}`;
+    })
+    .join("\n");
+  return { system, prompt: `Keys:\n${body}` };
+}
+
+/** Each key a second reader answered about, true when it said the key is the measurement itself. */
+export function readConfirmReply(raw: unknown): Map<string, boolean> {
+  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const list = Array.isArray(obj["keys"]) ? (obj["keys"] as unknown[]) : [];
+  const out = new Map<string, boolean>();
+  for (const r of list) {
+    const o = (r ?? {}) as Record<string, unknown>;
+    if (typeof o["key"] === "string" && typeof o["same"] === "boolean")
+      out.set(o["key"].trim(), o["same"]);
+  }
+  return out;
+}
+
+/** Of the keys two readers agreed on, those no entry contradicts, ready to fold. */
+export function foldable(
+  agreed: readonly SynonymVote[],
+  drones: readonly Drone[],
+): { fold: SynonymVote[]; refused: { key: string; reason: string }[] } {
+  const fold: SynonymVote[] = [];
+  const refused: { key: string; reason: string }[] = [];
+  for (const v of agreed) {
+    const n = foldConflicts(drones, v.key, v.semantic);
+    if (n > 0)
+      refused.push({
+        key: v.key,
+        reason: `${n} entr${n === 1 ? "y holds" : "ies hold"} it and the plain measurement with different figures`,
+      });
+    else fold.push(v);
+  }
+  return { fold, refused };
 }

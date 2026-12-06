@@ -404,6 +404,12 @@ export interface SpecKeyAuto {
   scope?: string;
   /** The model (provider/model) whose reading of the key was mapped, when it was no spelling variant. */
   by?: string;
+  /**
+   * Set when two different readers both said the key is the measurement itself with nothing
+   * narrower, and no entry holds both with different figures: the row then carries no scope and
+   * folds into the plain measurement.
+   */
+  plain?: true;
   checkedAt?: string;
 }
 
