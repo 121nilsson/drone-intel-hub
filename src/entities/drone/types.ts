@@ -400,6 +400,16 @@ export interface SpecKeyAuto {
   variantOf: string;
   claims: number;
   entries: number;
+  /** The words the key adds to the measurement, when it was mapped as a scoped variant. */
+  scope?: string;
+  /** The model (provider/model) whose reading of the key was mapped, when it was no spelling variant. */
+  by?: string;
+  /**
+   * Set when two different readers both said the key is the measurement itself with nothing
+   * narrower, and no entry holds both with different figures: the row then carries no scope and
+   * folds into the plain measurement.
+   */
+  plain?: true;
   checkedAt?: string;
 }
 
@@ -415,6 +425,17 @@ export interface SpecAttribute {
    * rested on. `semantic` and this marker go together; removing both restores the key.
    */
   semanticAuto?: SpecKeyAuto;
+  /**
+   * What the key narrows the measurement to ("low altitude" for `engagement_range_low_altitude`).
+   * Written with `semanticAuto` and removed with it. Rows of one measurement with different
+   * scopes are different figures and never fold into one value.
+   */
+  scope?: string;
+  /**
+   * An analyst took the system's mapping of this key back. The key stays on its own and no loop
+   * maps it again; the system's own trust counts the veto against it.
+   */
+  keyVeto?: { at: string; semantic: string };
   canonicalUnit?: string;
   claims: SpecClaim[];
   discoveredBy: "seed" | "ai" | "analyst";

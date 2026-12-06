@@ -1,6 +1,6 @@
 # Healing the spec keys
 
-Status, 2026-12-06: steps 1 and 2 are built, 3 to 5 are not. Measured on a read-only dump of the catalogue.
+Status, 2026-12-06: all five steps are built (4 as a scope on the row, 5 as a key hint in the extraction prompt). Measured on a read-only dump of the catalogue.
 
 ## What was built, and what it found
 
@@ -16,8 +16,46 @@ Status, 2026-12-06: steps 1 and 2 are built, 3 to 5 are not. Measured on a read-
   spelled differently. `quantity`, `engine`, `role`, `rate_of_fire`, `propulsion_type` are
   different attributes. The loop is correct and cheap, and it will not shrink the key count by
   itself. What would is steps 3 to 5, below, and they need a decision about qualifiers first.
-- Not built: no analyst verdict exists for a key mapping, so there is no earned-trust stop yet;
-  the gate's narrowness and the unit check on every run stand in for it.
+- Trust is the system's own, not an analyst's: `keyMappingTally` reads the ledger, a key whose latest
+  event is `spec_key_unmapped` counts against the loop, and `trustState` (the same bar as the other
+  loops) pauses new mappings when it distrusts itself; withdrawing continues. An analyst's undo is a
+  complement that can be added to the tally later; nothing waits for one.
+- Step 3: `runSpecKeyReview` (shared/infra/identity/spec-key-review.server.ts, switch
+  `spec_key_review`, task `spec-keys:review`, every 30 min) asks a model which measurement each of
+  twenty unmapped keys is. A reading is applied only when `modelMappingFit` passes on the data: the
+  claims carry the measurement's unit (none in another, at least two in it) and the key or the claims'
+  quotes name the measurement. Words the key adds beyond the measurement's own stay a `scope`, so a
+  model-mapped key never folds into the plain figure. At most five a run, marker `semanticAuto.by`,
+  ledger `spec_key_mapped` per key and one `spec_keys_reviewed` per run (which keys were asked, so a
+  key is asked again only when it gains claims). The identity job's re-check runs the same gate and
+  withdraws a mapping the data stops supporting. Same own-ledger trust stop.
+  A key the reader calls the measurement itself ("narrower": false) is put to a _different_ reader on a
+  later run; when both agree and no entry holds the key and the plain measurement with figures more
+  than 5 % apart (`foldConflicts`), the scope is dropped (`semanticAuto.plain`) and the key folds into
+  the plain figure. The re-check withdraws a folded mapping as soon as one entry shows two figures.
+- Analyst override, a complement: on the Specs page each mapping the system made has an undo
+  (`svc.catalog.withdrawSpecKey`). It restores the key exactly and leaves `keyVeto` on the row, so
+  neither the spelling loop nor the model review maps that key again, and the veto counts against the
+  loops' own trust. Nothing waits for it.
+- Loop memory (which keys were asked, pending synonym votes, trust) is read from the ledger by event
+  kind (`LedgerRepo.byActions`), so a busy ledger of other kinds cannot push it out of the window.
+- `scripts/report-spec-key-yield.ts` is the read-only dry run: against a database or a JSON dump it
+  prints what the spelling loop would map, how many keys a model would be asked about, and an upper
+  bound on what the data gate lets through, with no model call and no write.
+- Step 5: the extraction prompt's user part lists the catalogue's most used key per measurement
+  (`preferredKeys`, up to 40, on at least three entries) so the extractor files a figure under one
+  instead of minting a spelling of it. The versioned system prompt is untouched.
+
+- Step 4, built as a **scope on the spec row**, not on each claim: the key already says what its
+  claims share, so `scope` sits beside `semantic` / `semanticAuto` on `SpecAttribute` and the
+  claim model is unchanged. A key that holds every word of a known key plus others
+  (`gross_weight_loaded` = `weight_gross` + "loaded") maps to that measurement with the extra words
+  as scope; two or more claims must carry a parsed unit that agrees, and two equally close
+  measurements mean no match. `sameAttribute`/`regroup` never fold rows of different scope, so
+  consensus compares like with like. Withdrawing removes `semantic`, `semanticAuto` and `scope`.
+  Every run re-reads each system mapping with the same matcher and withdraws one whose basis no
+  longer holds (unit drift, or its words now stand for something else), ledgered as
+  `spec_key_unmapped`: an earlier decision is corrected when the system knows more.
 
 ## What is there
 
@@ -58,10 +96,7 @@ So "far too many" is two different things:
    reports. A sibling reads a batch of unmapped keys with three sample claims each and proposes a
    semantic or "qualifier of semantic X". The proposal goes through the same gate in step 2; a
    model's answer alone changes nothing.
-4. **Qualifiers.** `engagement_range_low_altitude` is `range.engagement` with the qualifier
-   "low altitude". Store the qualifier on the claim instead of minting a key, so consensus compares
-   like with like and the key count stops growing. This is the one step that changes the data
-   model; do it after 1 to 3 have shown how many keys remain.
+4. **Qualifiers.** Done as a scope on the row (see above).
 5. **Stop minting keys.** The extractor should prefer an existing semantic over a new key
    (`extraction-gates.ts`): offer it the list of semantics in the prompt and drop a new key whose
    words match an existing one.

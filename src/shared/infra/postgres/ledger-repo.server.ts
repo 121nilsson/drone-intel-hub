@@ -31,6 +31,25 @@ interface Row {
   correlation_id: string | null;
 }
 
+const toEvent = (r: Row): AutonomyEvent => ({
+  id: r.id,
+  at: r.at.toISOString(),
+  action: r.action as AutonomyEventKind,
+  actor: r.actor,
+  actorKind: r.actor_kind as AutonomyActorKind,
+  targetCollection: r.target_collection,
+  targetId: r.target_id,
+  ...(r.category ? { category: r.category } : {}),
+  ...(r.verdict ? { verdict: r.verdict } : {}),
+  ...(r.before != null ? { before: r.before } : {}),
+  ...(r.after != null ? { after: r.after } : {}),
+  ...(r.reason ? { reason: r.reason } : {}),
+  ...(r.confidence != null ? { confidence: Number(r.confidence) } : {}),
+  reversible: r.reversible,
+  ...(r.reversed_by ? { reversedBy: r.reversed_by } : {}),
+  ...(r.correlation_id ? { correlationId: r.correlation_id } : {}),
+});
+
 /** PostgreSQL adapter for LedgerRepo. */
 export function createPostgresLedgerRepo(): LedgerRepo {
   return {
@@ -60,24 +79,16 @@ export function createPostgresLedgerRepo(): LedgerRepo {
       select id, at, action, actor, actor_kind, target_collection, target_id, category, verdict,
              before, after, reason, confidence, reversible, reversed_by, correlation_id
         from autonomy_events order by at desc limit ${limit}`;
-      return rows.map((r): AutonomyEvent => ({
-        id: r.id,
-        at: r.at.toISOString(),
-        action: r.action as AutonomyEventKind,
-        actor: r.actor,
-        actorKind: r.actor_kind as AutonomyActorKind,
-        targetCollection: r.target_collection,
-        targetId: r.target_id,
-        ...(r.category ? { category: r.category } : {}),
-        ...(r.verdict ? { verdict: r.verdict } : {}),
-        ...(r.before != null ? { before: r.before } : {}),
-        ...(r.after != null ? { after: r.after } : {}),
-        ...(r.reason ? { reason: r.reason } : {}),
-        ...(r.confidence != null ? { confidence: Number(r.confidence) } : {}),
-        reversible: r.reversible,
-        ...(r.reversed_by ? { reversedBy: r.reversed_by } : {}),
-        ...(r.correlation_id ? { correlationId: r.correlation_id } : {}),
-      }));
+      return rows.map(toEvent);
+    },
+
+    async byActions(actions, limit) {
+      if (!actions.length) return [];
+      const rows = await db()<Row[]>`
+      select id, at, action, actor, actor_kind, target_collection, target_id, category, verdict,
+             before, after, reason, confidence, reversible, reversed_by, correlation_id
+        from autonomy_events where action = any(${[...actions]}) order by at desc limit ${limit}`;
+      return rows.map(toEvent);
     },
   };
 }

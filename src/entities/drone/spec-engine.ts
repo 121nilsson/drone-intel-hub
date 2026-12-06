@@ -41,9 +41,11 @@ export function attributeSemantic(spec: { key: string; label: string; semantic?:
  * no label at all), so a row the label explains ("speed", "Maximum speed") still joins it.
  */
 export function sameAttribute(
-  a: { key: string; label: string; semantic?: string },
-  b: { key: string; label: string; semantic?: string },
+  a: { key: string; label: string; semantic?: string; scope?: string },
+  b: { key: string; label: string; semantic?: string; scope?: string },
 ): boolean {
+  // A scoped row ("low altitude") is a narrower figure than the plain measurement.
+  if ((a.scope ?? "") !== (b.scope ?? "")) return false;
   const semantic = attributeSemantic(a);
   if (semantic !== attributeSemantic(b)) return false;
   return (

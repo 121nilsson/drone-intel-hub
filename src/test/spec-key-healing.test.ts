@@ -3,12 +3,19 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
+  keyMappingTally,
   keySignature,
+  modelMappingFit,
   keyWords,
+  preferredKeys,
   revokeKeyMapping,
   semanticGroups,
+  vetoKeyMapping,
+  vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
-import { attributeSemantic } from "@/entities/drone/spec-engine";
+import { withdrawSpecKey } from "@/shared/infra/catalog/spec-keys";
+import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
+import { attributeSemantic, regroup, sameAttribute } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
@@ -59,13 +66,11 @@ describe("key mapping gate", () => {
     expect(c!.support).toMatchObject({ claims: 2, variantOf: "weight_gross", unitMisfits: 0 });
   });
 
-  it("does not map one claim, a wrong unit, a one-word key or a key with a qualifier", () => {
+  it("does not map one claim, a wrong unit or a count noun", () => {
     const one = drone("b", [spec("gross_weight", [claim("kg")])]);
     expect(keyMappingCandidates([known, one])[0]!.reasons[0]).toContain("1/2 claims");
     const wrong = drone("b", [spec("gross_weight", [claim("km"), claim("km")])]);
     expect(keyMappingCandidates([known, wrong])[0]).toMatchObject({ pass: false });
-    const qualified = drone("b", [spec("gross_weight_empty", [claim("kg"), claim("kg")])]);
-    expect(keyMappingCandidates([known, qualified])).toEqual([]);
     const countNoun = drone("c", [spec("engine", [claim(), claim()])]);
     expect(keyMappingCandidates([drone("d", [spec("engines", [claim()])]), countNoun])).toEqual([]);
   });
@@ -104,7 +109,192 @@ describe("key mapping gate", () => {
   });
 });
 
-async function setup(drones: Drone[]) {
+describe("mistakes found on the real catalogue", () => {
+  const withEvidence = (unit: string | undefined, evidence: string): SpecClaim =>
+    ({
+      ...claim(unit),
+      evidence,
+    }) as SpecClaim;
+
+  it("reads a trailing min as minimum, except after a time word", () => {
+    expect(keyWords("target_altitude_min")).toEqual(["target", "altitude", "min"]);
+    expect(keyWords("endurance_min")).toEqual(["endurance"]);
+    expect(keyWords("flight_time_min")).toEqual(["flight", "time"]);
+  });
+
+  it("reads maximum takeoff as the measurement the rules call mtow", () => {
+    const mtow = drone("a", [spec("weight_mtow", [claim("kg")])]);
+    const key = drone("b", [spec("maximum_takeoff_weight", [claim("kg"), claim("kg")])]);
+    const [c] = keyMappingCandidates([mtow, key]);
+    expect(c).toMatchObject({ semantic: "weight.mtow", pass: true });
+    expect(c!.scope).toBeUndefined();
+  });
+
+  it("does not scope a key from a one-word base: a charge is not the system's weight", () => {
+    const base = drone("a", [spec("weight", [claim("kg")])]);
+    const part = drone("b", [spec("charge_weight", [claim("kg"), claim("kg")])]);
+    expect(keyMappingCandidates([base, part])).toEqual([]);
+  });
+
+  it("will not read a min key as the maximum of a measurement", () => {
+    const unit = canonicalUnitForSemantic("speed.max");
+    const vocab = new Map([["speed.max", new Set(["speed", "max"])]]);
+    const claims = [withEvidence(unit, "top speed"), withEvidence(unit, "speed of")];
+    expect(modelMappingFit("min_speed", "speed.max", claims, vocab).reasons.join()).toContain(
+      "opposite direction",
+    );
+  });
+
+  it("needs a word that tells siblings apart, not the word they all share", () => {
+    const unit = canonicalUnitForSemantic("range.max");
+    const vocab = new Map([
+      ["range.max", new Set(["range", "max"])],
+      ["range.detection", new Set(["range", "detection"])],
+    ]);
+    const claims = [withEvidence(unit, "a range of 50"), withEvidence(unit, "range 60")];
+    expect(modelMappingFit("mission_range", "range.max", claims, vocab).fits).toBe(false);
+    const said = [withEvidence(unit, "maximum range 50"), withEvidence(unit, "max range 60")];
+    expect(modelMappingFit("mission_range", "range.max", said, vocab).fits).toBe(true);
+  });
+});
+
+describe("scoped keys", () => {
+  const scoped = (claims: SpecClaim[], key = "gross_weight_loaded") =>
+    drone("b", [spec(key, claims)]);
+  const auto = { at: "t", variantOf: "weight_gross", claims: 2, entries: 1, scope: "loaded" };
+
+  it("maps a key that adds words to a known one, with the added words as scope", () => {
+    const [c] = keyMappingCandidates([known, scoped([claim("kg"), claim("kg")])]);
+    expect(c).toMatchObject({
+      key: "gross_weight_loaded",
+      semantic: "weight.total",
+      scope: "loaded",
+      pass: true,
+    });
+  });
+
+  it("needs claims whose parsed unit agrees, not just the words", () => {
+    const [c] = keyMappingCandidates([known, scoped([claim(), claim()])]);
+    expect(c).toMatchObject({ pass: false });
+    expect(c!.reasons.join()).toContain("parsed unit");
+    const [wrong] = keyMappingCandidates([known, scoped([claim("km"), claim("km")])]);
+    expect(wrong).toMatchObject({ pass: false });
+  });
+
+  it("takes no match when two measurements fit equally close", () => {
+    const other = drone("c", [spec("weight_empty", [claim("kg")])]);
+    const both = drone("d", [spec("gross_weight_empty", [claim("kg"), claim("kg")])]);
+    expect(keyMappingCandidates([known, other, both])).toEqual([]);
+  });
+
+  it("keeps scoped and plain rows of one measurement apart, and restores exactly", () => {
+    const original = scoped([claim("kg"), claim("kg")]);
+    const mapped = applyKeyMapping(original, "gross_weight_loaded", "weight.total", auto)!;
+    expect(mapped.specs[0]).toMatchObject({ semantic: "weight.total", scope: "loaded" });
+    const plain = spec("weight_gross", [claim("kg")]);
+    expect(sameAttribute(plain, mapped.specs[0]!)).toBe(false);
+    expect(regroup([plain, mapped.specs[0]!])).toHaveLength(2);
+    const back = revokeKeyMapping(mapped, "gross_weight_loaded")!;
+    expect(back.specs[0]).toEqual(original.specs[0]);
+    expect(back.specs[0]!.scope).toBeUndefined();
+    expect(back.specs[0]!.semanticAuto).toBeUndefined();
+  });
+
+  it("withdraws a mapping once what its words stand for has changed", () => {
+    const mapped = applyKeyMapping(
+      scoped([claim("kg"), claim("kg")]),
+      "gross_weight_loaded",
+      "weight.total",
+      auto,
+    )!;
+    expect(failingKeyMappings([known, mapped])).toEqual([]);
+    // Rows that held the base may be gone; the rules still say what it stands for.
+    expect(failingKeyMappings([mapped])).toEqual([]);
+    // A mapping that rested on a key its words do not contain no longer stands.
+    const stale = applyKeyMapping(
+      scoped([claim("kg"), claim("kg")]),
+      "gross_weight_loaded",
+      "weight.total",
+      {
+        ...auto,
+        variantOf: "weight_mtow",
+      },
+    )!;
+    const reason = failingKeyMappings([stale]);
+    expect(reason[0]).toMatchObject({ key: "gross_weight_loaded" });
+    expect(reason[0]!.reason).toContain("no known key");
+  });
+});
+
+describe("an analyst's undo", () => {
+  const auto = { at: "t", variantOf: "weight_gross", claims: 2, entries: 1 };
+  const mapped = () => applyKeyMapping(variant, "gross_weight", "weight.total", auto)!;
+
+  it("restores the key, marks the veto, and no loop maps the key again", () => {
+    const back = vetoKeyMapping(mapped(), "gross_weight", "now")!;
+    expect(back.specs[0]).toMatchObject({
+      key: "gross_weight",
+      keyVeto: { at: "now", semantic: "weight.total" },
+    });
+    expect(back.specs[0]!.semantic).toBeUndefined();
+    expect(back.specs[0]!.semanticAuto).toBeUndefined();
+    expect([...vetoedKeys([back])]).toEqual(["gross_weight"]);
+    expect(keyMappingCandidates([known, back])).toEqual([]);
+    expect(applyKeyMapping(back, "gross_weight", "weight.total", auto)).toBeUndefined();
+    expect(vetoKeyMapping(variant, "gross_weight", "now")).toBeUndefined();
+  });
+
+  it("counts against the system's own trust, with or without a ledger event", () => {
+    const vetoed = new Set(["a", "b"]);
+    expect(keyMappingTally([{ action: "spec_key_mapped", targetId: "a" }], vetoed)).toEqual({
+      agreed: 0,
+      disagreed: 2,
+    });
+  });
+
+  it("is a catalog operation over every entry holding the key", () => {
+    const store = [
+      mapped(),
+      applyKeyMapping(
+        drone("c", [spec("gross_weight", [claim("kg")])]),
+        "gross_weight",
+        "weight.total",
+        auto,
+      )!,
+    ];
+    const upserts: Drone[] = [];
+    const repo = {
+      list: () => store,
+      upsert: (d: Drone) => void upserts.push(d),
+    };
+    expect(withdrawSpecKey("gross_weight", { drones: repo as never }, "now")).toEqual({
+      restored: 2,
+    });
+    expect(upserts.every((d) => d.specs[0]!.keyVeto)).toBe(true);
+    expect(withdrawSpecKey("other", { drones: repo as never })).toEqual({ restored: 0 });
+  });
+});
+
+describe("self-measured trust and key hints", () => {
+  it("counts a key whose latest event is a withdrawal against the system", () => {
+    const events = [
+      { action: "spec_key_unmapped", targetId: "a" },
+      { action: "spec_key_mapped", targetId: "a" },
+      { action: "spec_key_mapped", targetId: "b" },
+      { action: "other", targetId: "c" },
+    ];
+    expect(keyMappingTally(events)).toEqual({ agreed: 1, disagreed: 1 });
+  });
+
+  it("offers one key per measurement, for measurements on at least three entries", () => {
+    const mk = (id: string, key: string) => drone(id, [spec(key, [claim("kg")])]);
+    const many = [mk("1", "weight_gross"), mk("2", "weight_gross"), mk("3", "weight")];
+    expect(preferredKeys([...many, mk("4", "odd_key")])).toEqual(["weight_gross"]);
+    expect(preferredKeys(many.slice(0, 2))).toEqual([]);
+  });
+});
+
+async function setup(drones: Drone[], recent: LedgerRecord[] = []) {
   const store = new LocalStorageStore();
   await store.seed("drones", drones);
   await store.seed("candidates", []);
@@ -119,7 +309,13 @@ async function setup(drones: Drone[]) {
   } satisfies StorageBackend;
   setServerServices({
     backend,
-    ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) },
+    ledger: {
+      ...nullLedgerRepo,
+      append: async (e) => void events.push(e),
+      recent: async () => recent as never,
+      byActions: async (actions: readonly string[]) =>
+        (recent as { action: string }[]).filter((e) => actions.includes(e.action)) as never,
+    },
   });
   return {
     events,
@@ -143,6 +339,34 @@ describe("runSpecKeyHealing", () => {
     expect(env.events.map((e) => [e.action, e.reversible])).toEqual([["spec_key_mapped", true]]);
     expect((await runSpecKeyHealing()).mapped).toEqual([]);
     expect(env.events).toHaveLength(1);
+  });
+
+  it("pauses mapping when its own mappings keep being withdrawn, and says so", async () => {
+    const bad = Array.from({ length: 10 }, (_, i) => ({
+      action: "spec_key_unmapped",
+      targetId: `k${i}`,
+    })) as unknown as LedgerRecord[];
+    const env = await setup([known, variant], bad);
+    const r = await runSpecKeyHealing();
+    expect(r.mapped).toEqual([]);
+    expect(r.reason).toContain("paused");
+    expect(env.events).toEqual([]);
+  });
+
+  it("does not map a key an analyst took back", async () => {
+    const vetoed = vetoKeyMapping(
+      applyKeyMapping(variant, "gross_weight", "weight.total", {
+        at: "t",
+        variantOf: "weight_gross",
+        claims: 2,
+        entries: 1,
+      })!,
+      "gross_weight",
+      "t",
+    )!;
+    const env = await setup([known, vetoed]);
+    expect((await runSpecKeyHealing()).mapped).toEqual([]);
+    expect(env.events).toEqual([]);
   });
 
   it("does nothing when the switch is off", async () => {

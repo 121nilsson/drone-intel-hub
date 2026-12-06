@@ -2,10 +2,13 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
+  keyMappingTally,
   revokeKeyMapping,
+  vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { trustState } from "@/shared/infra/ingest/earned-trust";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
@@ -16,9 +19,9 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * (`spec_key_healing`), a deterministic gate that reads the data, a marker on every row it
  * changed with a ledger event and a way back (the key is restored exactly), and a cap per run.
  *
- * No analyst verdict exists for a key mapping yet, so there is no earned-trust stop; the gate is
- * narrow on purpose (a variant of a key the rules already map, at least two claims, units agree),
- * and a mapping that fails it is withdrawn on the next run.
+ * Earned trust is the system's own: the share of its mappings that its re-check has not had to
+ * withdraw (keyMappingTally, read from the ledger). Below the bar it stops mapping, and keeps
+ * withdrawing. No analyst verdict is involved.
  */
 
 export const MAX_KEYS_PER_RUN = 10;
@@ -73,13 +76,21 @@ export async function runSpecKeyHealing(
         category: SPEC_KEY_CATEGORY,
         before: { semantic: bad.semantic },
         after: { semantic: null },
-        reason: `"${bad.key}" no longer maps to ${bad.semantic}: ${bad.unitMisfits} claim(s) are in another unit; ${touched} entr${touched === 1 ? "y" : "ies"} restored`,
+        reason: `"${bad.key}" no longer maps to ${bad.semantic}: ${bad.reason}; ${touched} entr${touched === 1 ? "y" : "ies"} restored`,
         reversible: true,
       });
     }
 
-    // 2. Map what the gate passes.
-    for (const c of keyMappingCandidates(drones.list())) {
+    // 2. Map what the gate passes, unless the system's own re-check keeps taking its mappings
+    // back: earned from the ledger, with no analyst involved.
+    const trust = trustState(
+      keyMappingTally(
+        await services.ledger.byActions(["spec_key_mapped", "spec_key_unmapped"], 2000),
+        vetoedKeys(drones.list()),
+      ),
+    );
+    if (trust === "distrusted") report.reason = "own mappings keep being withdrawn: mapping paused";
+    for (const c of trust === "distrusted" ? [] : keyMappingCandidates(drones.list())) {
       if (!c.pass) continue;
       if (report.mapped.length >= cap) break;
       let touched = 0;
@@ -87,6 +98,7 @@ export async function runSpecKeyHealing(
         const next = applyKeyMapping(d, c.key, c.semantic, {
           at,
           variantOf: c.support.variantOf,
+          ...(c.scope ? { scope: c.scope } : {}),
           claims: c.support.claims,
           entries: c.support.entries,
         });
@@ -104,8 +116,10 @@ export async function runSpecKeyHealing(
         targetId: c.key,
         category: SPEC_KEY_CATEGORY,
         before: { semantic: null },
-        after: { semantic: c.semantic, support: c.support },
-        reason: `"${c.key}" is a spelling variant of "${c.support.variantOf}" (${c.semantic}): ${c.support.claims} claims on ${c.support.entries} entr${c.support.entries === 1 ? "y" : "ies"}, units agree`,
+        after: { semantic: c.semantic, ...(c.scope ? { scope: c.scope } : {}), support: c.support },
+        reason: c.scope
+          ? `"${c.key}" is "${c.support.variantOf}" (${c.semantic}) scoped to "${c.scope}": ${c.support.claims} claims on ${c.support.entries} entr${c.support.entries === 1 ? "y" : "ies"}, units agree`
+          : `"${c.key}" is a spelling variant of "${c.support.variantOf}" (${c.semantic}): ${c.support.claims} claims on ${c.support.entries} entr${c.support.entries === 1 ? "y" : "ies"}, units agree`,
         confidence: null,
         reversible: true,
       });

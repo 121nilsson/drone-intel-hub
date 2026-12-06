@@ -7,4 +7,7 @@ export const nullLedgerRepo: LedgerRepo = {
   async recent() {
     return [];
   },
+  async byActions() {
+    return [];
+  },
 };

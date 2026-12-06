@@ -59,6 +59,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop map a spec key the rules do not know onto the measurement it is a spelling variant of, when its claims agree with that measurement's unit, and take the mapping back when they stop. Every mapping and withdrawal is written to the ledger. Off leaves every such key on its own.",
   },
+  spec_key_review: {
+    env: "SPEC_KEY_REVIEW",
+    default: true,
+    description:
+      "Lets a model read a batch of spec keys nothing maps yet and say which measurement each is. The answer is applied only when the data bears it out (the claims carry the measurement's unit and the key or the quotes name it), at most five a run, and is taken back when the data stops saying so. Every mapping is written to the ledger. Off stops the reading and its token spend.",
+  },
   ai_verifier: {
     env: "AI_VERIFIER",
     default: true,
