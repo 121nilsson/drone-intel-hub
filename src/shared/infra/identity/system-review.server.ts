@@ -1,7 +1,6 @@
 import { aliasView, intakeAliasClaims } from "@/entities/drone/alias-claims";
 import { buildConflictMap } from "@/entities/drone/alias-claims";
 import { catalogNames } from "@/entities/drone/catalog-names";
-import { independentReader } from "@/entities/drone/entailment";
 import {
   checkedProposals,
   claimCount,
@@ -116,13 +115,25 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
     const extractors = new Set(
       target.specs.flatMap((s) => s.claims.flatMap((c) => (c.model ? [c.model] : []))),
     );
-    const reader = independentReader(options, extractors);
-    if (!reader) return none(false, "every reader extracted this system's claims");
-    const res = await ask(reader, system, prompt);
+    // The reader's independence does not matter here: nothing it says is believed until the quote
+    // is found in the post (checkedProposals) and the alias passes the evidence gate. So any reader
+    // will do, one that did not extract the system's claims first, and the next when one fails.
+    const ordered = [
+      ...options.filter((o) => !extractors.has(o.model)),
+      ...options.filter((o) => extractors.has(o.model)),
+    ];
+    let reader: (typeof ordered)[number] | undefined;
+    let res: Awaited<ReturnType<typeof ask>> = { ok: false, outage: false };
+    for (const option of ordered) {
+      reader = option;
+      res = await ask(option, system, prompt);
+      if (res.ok) break;
+    }
+    if (!reader) return none(false, "no reader configured");
     if (!res.ok)
       return none(
         false,
-        `${res.outage ? "provider outage" : "the reader gave no answer"}${res.error ? `: ${res.error.slice(0, 160)}` : ""}`,
+        `${res.outage ? "provider outage" : "no reader answered"}${res.error ? `: ${res.error.slice(0, 160)}` : ""}`,
       );
     const spent = res.usage ?? {
       input: estimate,

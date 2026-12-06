@@ -15,14 +15,24 @@ import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 
-const model = vi.hoisted(() => ({ reply: "{}", calls: 0, used: { input: 0, output: 0 } }));
+const model = vi.hoisted(() => ({
+  reply: "{}",
+  calls: 0,
+  used: { input: 0, output: 0 },
+  readers: [{ provider: "test", model: "reader-model" }],
+  failing: new Set<string>(),
+  asked: [] as string[],
+}));
 vi.mock("@/shared/infra/verification/entailment.server", () => ({
   CEILING: { input: 1_000_000, output: 100_000 },
   CHARS_PER_TOKEN: 3,
   OUTPUT_RESERVE: 2500,
-  readerOptions: () => [{ provider: "test", model: "reader-model" }],
-  ask: async () => {
+  readerOptions: () => model.readers,
+  ask: async (reader: { provider: string }) => {
     model.calls++;
+    model.asked.push(reader.provider);
+    if (model.failing.has(reader.provider))
+      return { ok: false, outage: false, error: "The operation was aborted due to timeout" };
     return { ok: true, content: model.reply, usage: { input: 100, output: 20 } };
   },
   usedToday: async () => model.used,
@@ -161,8 +171,35 @@ describe("runSystemReview", () => {
     vi.unstubAllEnvs();
     model.calls = 0;
     model.used = { input: 0, output: 0 };
+    model.readers = [{ provider: "test", model: "reader-model" }];
+    model.failing = new Set();
+    model.asked = [];
   });
   afterEach(() => setServerServices(null));
+
+  it("asks the next reader when one fails, and says why when none answers", async () => {
+    model.readers = [
+      { provider: "slow", model: "m1" },
+      { provider: "fast", model: "m2" },
+    ];
+    model.failing = new Set(["slow"]);
+    model.reply = JSON.stringify({
+      aliases: [
+        { alias: "Geran-2", quote: "Geran-2 (Shahed-136) struck Kyiv overnight.", postId: "p1" },
+      ],
+      relations: [],
+    });
+    await setup(posts);
+    expect(await runSystemReview({ now: NOW })).toMatchObject({ ran: true, aliases: 1 });
+    expect(model.asked).toEqual(["slow", "fast"]);
+
+    model.failing = new Set(["slow", "fast"]);
+    model.asked = [];
+    await setup(posts);
+    const r = await runSystemReview({ now: NOW });
+    expect(r.ran).toBe(false);
+    expect(r.reason).toContain("no reader answered: The operation was aborted");
+  });
 
   it("turns a quoted alias into a candidate and drops an invented one", async () => {
     model.reply = JSON.stringify({
