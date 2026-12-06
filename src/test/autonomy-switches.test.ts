@@ -76,6 +76,7 @@ describe("autonomy switch definitions", () => {
       "rules_autopromote",
       "source_probe",
       "spec_key_healing",
+      "spec_key_review",
     ]);
     for (const name of AUTONOMY_SWITCH_NAMES) {
       const s = AUTONOMY_SWITCHES[name];
@@ -100,6 +101,7 @@ describe("scheduled jobs and their switches", () => {
       "identity:aliases",
       "identity:review",
       "sources:sync",
+      "spec-keys:review",
       "verification:ai",
       "verification:controls",
     ]);

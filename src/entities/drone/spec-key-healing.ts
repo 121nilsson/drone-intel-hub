@@ -93,6 +93,20 @@ const SYNONYM: Record<string, string> = {
 /** Unit words a key sometimes ends in; the key names the quantity, not how it was written. */
 const UNIT_TAIL = new Set(["km", "m", "kmh", "kg", "min", "w", "l", "h"]);
 
+const canonWord = (w: string): string =>
+  SYNONYM[w] ?? (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+
+/** The canonical words of a piece of prose, for matching a quote against a measurement's words. */
+export function textWords(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map(canonWord),
+  );
+}
+
 /** The words of a key, camelCase and snake_case alike, in their canonical form. */
 export function keyWords(key: string): string[] {
   const words = key
@@ -101,10 +115,7 @@ export function keyWords(key: string): string[] {
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean)
-    .map(
-      (w) =>
-        SYNONYM[w] ?? (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w),
-    );
+    .map(canonWord);
   while (words.length > 1 && UNIT_TAIL.has(words[words.length - 1]!)) words.pop();
   return words;
 }
@@ -216,9 +227,11 @@ const unitMisfitCount = (semantic: string, claims: readonly SpecAttribute["claim
   }).length;
 };
 
-/** Every unmapped key that is a variant of a known one, with the gate's verdict on it. */
-export function keyMappingCandidates(drones: readonly Drone[]): KeyMappingCandidate[] {
-  const bases = knownBases(drones);
+/** The rows of every key nothing maps yet (no rule, no system mapping), and the entries using it. */
+export function unmappedKeyRows(drones: readonly Drone[]): {
+  byKey: Map<string, SpecAttribute[]>;
+  entries: Map<string, Set<string>>;
+} {
   const byKey = new Map<string, SpecAttribute[]>();
   const entries = new Map<string, Set<string>>();
   for (const d of drones)
@@ -228,6 +241,67 @@ export function keyMappingCandidates(drones: readonly Drone[]): KeyMappingCandid
       byKey.set(s.key, [...(byKey.get(s.key) ?? []), s]);
       entries.set(s.key, (entries.get(s.key) ?? new Set()).add(d.id));
     }
+  return { byKey, entries };
+}
+
+/** The measurements the rules name, each with the words of the keys that name it. */
+export function measurementVocabulary(drones: readonly Drone[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const b of knownBases(drones).values()) {
+    const set = out.get(b.semantic) ?? new Set<string>();
+    for (const w of b.words) set.add(w);
+    out.set(b.semantic, set);
+  }
+  return out;
+}
+
+/**
+ * Whether a model's reading of a key holds, from the data alone: the claims carry the
+ * measurement's unit (none in another unit, at least the minimum in it), and the measurement is
+ * named in the key or in the quotes of at least the minimum number of claims. Run again on every
+ * pass, so a mapping the model proposed is taken back when the data stops saying so.
+ */
+export function modelMappingFit(
+  key: string,
+  semantic: string,
+  claims: readonly SpecAttribute["claims"][number][],
+  vocabulary: ReadonlyMap<string, ReadonlySet<string>>,
+): { fits: boolean; reasons: string[]; scope?: string } {
+  const reasons: string[] = [];
+  const words = vocabulary.get(semantic);
+  const unit = canonicalUnitForSemantic(semantic);
+  if (!words) return { fits: false, reasons: [`${semantic} is not a measurement the rules name`] };
+  if (isCount(semantic))
+    return { fits: false, reasons: ["a count is read from wording, not mapped"] };
+  if (!unit) reasons.push(`${semantic} has no unit to check the claims against`);
+  const misfits = unitMisfitCount(semantic, claims);
+  if (misfits > 0) reasons.push(`${misfits} claim(s) in another unit than ${semantic}`);
+  const agreeing = claims.filter((c) => c.normalized?.canonicalUnit === unit).length;
+  if (agreeing < MIN_KEY_CLAIMS) reasons.push(`${agreeing}/${MIN_KEY_CLAIMS} claims with the unit`);
+  const inKey = keyWords(key).some((w) => words.has(w));
+  const named = inKey
+    ? claims.length
+    : claims.filter((c) => [...textWords(c.evidence ?? "")].some((w) => words.has(w))).length;
+  if (named < MIN_KEY_CLAIMS)
+    reasons.push(`the measurement is named in ${named}/${MIN_KEY_CLAIMS} claims`);
+  // Whatever the key adds beyond the measurement's own words stays a scope, never folded in.
+  const rest = keyWords(key).filter((w) => !words.has(w));
+  return {
+    fits: reasons.length === 0,
+    reasons,
+    ...(rest.length ? { scope: rest.join(" ") } : {}),
+  };
+}
+
+/** Whether the spelling matcher already places this key, so a model need not be asked. */
+export function matchesKnownKey(key: string, drones: readonly Drone[]): boolean {
+  return matchKey(key, knownBases(drones)) !== undefined;
+}
+
+/** Every unmapped key that is a variant of a known one, with the gate's verdict on it. */
+export function keyMappingCandidates(drones: readonly Drone[]): KeyMappingCandidate[] {
+  const bases = knownBases(drones);
+  const { byKey, entries } = unmappedKeyRows(drones);
   const out: KeyMappingCandidate[] = [];
   for (const [key, rows] of byKey) {
     const hit = matchKey(key, bases);
@@ -350,8 +424,9 @@ export function failingKeyMappings(
   const bases = knownBases(drones);
   const by = new Map<
     string,
-    { semantic: string; scope?: string; claims: SpecAttribute["claims"] }
+    { semantic: string; scope?: string; by?: string; claims: SpecAttribute["claims"] }
   >();
+  const vocabulary = measurementVocabulary(drones);
   for (const d of drones)
     for (const s of d.specs) {
       if (!s.semanticAuto || !s.semantic) continue;
@@ -359,10 +434,11 @@ export function failingKeyMappings(
       // rules say, not which rows happen to be present.
       const vo = s.semanticAuto.variantOf;
       const sem = ruleSemantic(vo);
-      if (sem !== vo && !isCount(sem) && !bases.has(keySignature(vo)))
+      if (!s.semanticAuto.by && sem !== vo && !isCount(sem) && !bases.has(keySignature(vo)))
         bases.set(keySignature(vo), { semantic: sem, key: vo, words: keyWords(vo) });
       const have = by.get(s.key) ?? {
         semantic: s.semantic,
+        ...(s.semanticAuto.by ? { by: s.semanticAuto.by } : {}),
         ...(s.scope ? { scope: s.scope } : {}),
         claims: [],
       };
@@ -370,12 +446,17 @@ export function failingKeyMappings(
       by.set(s.key, have);
     }
   const out: { key: string; semantic: string; unitMisfits: number; reason: string }[] = [];
-  for (const [key, { semantic, scope, claims }] of by) {
+  for (const [key, { semantic, scope, by: reader, claims }] of by) {
     const unitMisfits = unitMisfitCount(semantic, claims);
-    const now = matchKey(key, bases);
+    const now = reader ? undefined : matchKey(key, bases);
     let reason = "";
     if (unitMisfits > 0) reason = `${unitMisfits} claim(s) are in another unit`;
-    else if (!now || now.semantic !== semantic || (now.scope ?? "") !== (scope ?? ""))
+    else if (reader) {
+      // A model read this key: it stands while the data still says what the gate asked for.
+      const fit = modelMappingFit(key, semantic, claims, vocabulary);
+      if (!fit.fits || (fit.scope ?? "") !== (scope ?? ""))
+        reason = fit.reasons.join("; ") || "its scope changed";
+    } else if (!now || now.semantic !== semantic || (now.scope ?? "") !== (scope ?? ""))
       reason = now
         ? `its words now stand for ${now.semantic}${now.scope ? ` (${now.scope})` : ""}`
         : "no known key it is a variant of is left";

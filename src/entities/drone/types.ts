@@ -402,6 +402,8 @@ export interface SpecKeyAuto {
   entries: number;
   /** The words the key adds to the measurement, when it was mapped as a scoped variant. */
   scope?: string;
+  /** The model (provider/model) whose reading of the key was mapped, when it was no spelling variant. */
+  by?: string;
   checkedAt?: string;
 }
 
