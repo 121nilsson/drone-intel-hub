@@ -7,6 +7,7 @@ import {
   type OrganizationLink,
   organizationKey,
 } from "./types";
+import { declined, relationProblem, storedEdges } from "./system-hierarchy";
 import { intakeAliasClaims, type AliasIntakeContext } from "./alias-claims";
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -153,8 +154,21 @@ export function mergeDroneIntelligence(
   };
 }
 
-export function linkVariant(parent: Drone, child: Drone): [Drone, Drone] {
+/**
+ * File `child` under `parent`. Nothing is written when the relation was turned down, would make
+ * a loop, or the child already belongs to a different parent: the pair comes back unchanged. The
+ * catalogue is only needed to see a loop beyond the pair itself.
+ */
+export function linkVariant(
+  parent: Drone,
+  child: Drone,
+  catalog: readonly Drone[] = [parent, child],
+): [Drone, Drone] {
   if (parent.id === child.id) return [parent, child];
+  if (declined(child, parent.id, "variant_of")) return [parent, child];
+  if (child.variantOfId && child.variantOfId !== parent.id) return [parent, child];
+  const linked = storedEdges(child).some((e) => e.to === parent.id && e.kind === "variant_of");
+  if (!linked && relationProblem(child, parent, "variant_of", catalog)) return [parent, child];
   const now = new Date().toISOString();
   return [
     {

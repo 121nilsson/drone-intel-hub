@@ -200,7 +200,7 @@ export function applyRelatedSystems(
         if (slice.variantOf) {
           const parent = d.drones.get(slice.variantOf);
           if (parent)
-            for (const linked of linkVariant(parent, merged))
+            for (const linked of linkVariant(parent, merged, d.drones.list()))
               d.drones.upsert(linked, (fresh) =>
                 linkVariantReplay(fresh, parent.id, merged.id, d.drones),
               );

@@ -153,7 +153,7 @@ export function promote(
     const parent = d.drones.get(variantOf);
     const child = d.drones.get(drone.id);
     if (parent && child) {
-      for (const linked of linkVariant(parent, child))
+      for (const linked of linkVariant(parent, child, d.drones.list()))
         d.drones.upsert(linked, (fresh) => linkVariantReplay(fresh, parent.id, child.id, d.drones));
     }
   }
