@@ -101,6 +101,9 @@ export function originProposal(drone: Drone): OriginProposal | undefined {
  * is turned down, so the proposal does not come back with the next report.
  */
 export function decideOrigin(drone: Drone, origin: string, at: string): Drone {
+  // The analyst owns the value now: the system's fill marker goes, so a later withdrawal of the
+  // fill can never restore `previous` over the analyst's decision.
+  const { originAuto: _auto, ...rest } = drone;
   const code = countryCode(origin) || UNKNOWN_ORIGIN;
   const proposed = originTally(drone)
     .map((t) => t.country)
@@ -113,5 +116,5 @@ export function decideOrigin(drone: Drone, origin: string, at: string): Drone {
     at,
     by: "analyst",
   };
-  return { ...drone, origin: code, originReview: review, updatedAt: at };
+  return { ...rest, origin: code, originReview: review, updatedAt: at };
 }
