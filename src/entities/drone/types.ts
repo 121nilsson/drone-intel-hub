@@ -431,6 +431,11 @@ export interface SpecAttribute {
    * scopes are different figures and never fold into one value.
    */
   scope?: string;
+  /**
+   * An analyst took the system's mapping of this key back. The key stays on its own and no loop
+   * maps it again; the system's own trust counts the veto against it.
+   */
+  keyVeto?: { at: string; semantic: string };
   canonicalUnit?: string;
   claims: SpecClaim[];
   discoveredBy: "seed" | "ai" | "analyst";

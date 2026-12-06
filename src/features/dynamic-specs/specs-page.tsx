@@ -52,6 +52,12 @@ export function SpecsPage() {
     setEditing(null);
     toast("Attribute renamed", { description: `${key} → ${label}` });
   };
+  const withdrawMapping = (key: string) => {
+    const { restored } = svc.catalog.withdrawSpecKey(key);
+    toast("Mapping taken back", {
+      description: `${key} stands on its own again in ${restored} entr${restored === 1 ? "y" : "ies"}`,
+    });
+  };
   const remove = (key: string) => {
     const apply = (d: Parameters<typeof repo.upsert>[0]) => ({
       ...d,
@@ -258,22 +264,33 @@ export function SpecsPage() {
         <Panel title={`${groups.length} measurements with more than one key`}>
           <p className="mb-2 text-xs text-muted-foreground">
             Keys that mean the same measurement are read as one when values are compared. A key the
-            system mapped itself carries a tag; each mapping is in the decision ledger and can be
-            taken back.
+            system mapped itself carries a tag; each mapping is in the decision ledger. Undo takes a
+            mapping back and keeps the system from mapping that key again.
           </p>
           <ul className="space-y-1.5">
             {groups.map((g) => (
               <li key={g.semantic} className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="w-44 shrink-0 font-mono font-medium">{g.semantic}</span>
                 {g.keys.map((k) => (
-                  <Tag
-                    key={k.key}
-                    tone={k.auto ? "success" : "default"}
-                    title={`${k.claims} claims on ${k.rows} entries${k.auto ? " · mapped by the system" : ""}${k.scope ? ` · scope: ${k.scope}` : ""}`}
-                  >
-                    {k.key}
-                    {k.scope ? ` [${k.scope}]` : ""} · {k.claims}
-                  </Tag>
+                  <span key={k.key} className="inline-flex items-center gap-0.5">
+                    <Tag
+                      tone={k.auto ? "success" : "default"}
+                      title={`${k.claims} claims on ${k.rows} entries${k.auto ? " · mapped by the system" : ""}${k.scope ? ` · scope: ${k.scope}` : ""}`}
+                    >
+                      {k.key}
+                      {k.scope ? ` [${k.scope}]` : ""} · {k.claims}
+                    </Tag>
+                    {k.auto && (
+                      <Btn
+                        size="sm"
+                        variant="quiet"
+                        title="Take the system's mapping back; the key will not be mapped again"
+                        onClick={() => withdrawMapping(k.key)}
+                      >
+                        undo
+                      </Btn>
+                    )}
+                  </span>
                 ))}
               </li>
             ))}

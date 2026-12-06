@@ -128,6 +128,12 @@ export interface CatalogMutations {
    * updated source entry, or undefined when either entry or the claim is gone.
    */
   moveAlias(sourceDroneId: string, claimId: string, targetDroneId: string): Drone | undefined;
+  /**
+   * Take a mapping the system made for a spec key back: every entry holding the key gets it on its
+   * own again and the key is marked vetoed, so no loop maps it again. The analyst's word outranks
+   * the system's. Returns how many entries were restored.
+   */
+  withdrawSpecKey(key: string): { restored: number };
   /** Take an alias move back out: the filed copy leaves the target, the source verdict clears. */
   undoMoveAlias(sourceDroneId: string, claimId: string): Drone | undefined;
   /**

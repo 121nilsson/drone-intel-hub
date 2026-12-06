@@ -4,6 +4,7 @@ import {
   keyMappingCandidates,
   keyMappingTally,
   revokeKeyMapping,
+  vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -85,6 +86,7 @@ export async function runSpecKeyHealing(
     const trust = trustState(
       keyMappingTally(
         await services.ledger.byActions(["spec_key_mapped", "spec_key_unmapped"], 2000),
+        vetoedKeys(drones.list()),
       ),
     );
     if (trust === "distrusted") report.reason = "own mappings keep being withdrawn: mapping paused";

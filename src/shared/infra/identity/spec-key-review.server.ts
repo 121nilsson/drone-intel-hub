@@ -2,6 +2,7 @@ import {
   applyKeyMapping,
   foldKeyMapping,
   keyMappingTally,
+  vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
 import {
   MAX_MAPPED_PER_REVIEW,
@@ -147,8 +148,6 @@ export async function runSpecKeyReview(opts: { now?: Date } = {}): Promise<SpecK
   const at = (opts.now ?? new Date()).toISOString();
 
   const ledger = await readLedger();
-  if (trustState(keyMappingTally(ledger.events)) === "distrusted")
-    return none(false, "own mappings keep being withdrawn: asking paused");
 
   const drones = new LocalDroneRepository();
   await drones.attach(await services.backend.documents());
@@ -168,6 +167,9 @@ export async function runSpecKeyReview(opts: { now?: Date } = {}): Promise<SpecK
   };
   try {
     const catalog = drones.list();
+    // The system's own record, and an analyst's undo, decide whether it keeps asking.
+    if (trustState(keyMappingTally(ledger.events, vetoedKeys(catalog))) === "distrusted")
+      return none(false, "own mappings keep being withdrawn: asking paused");
 
     // 1. A second reader rules on keys the first called the measurement itself.
     const pending = pendingSynonyms(catalog, ledger.votes, ledger.answered).slice(0, 10);

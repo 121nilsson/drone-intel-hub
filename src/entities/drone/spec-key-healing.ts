@@ -16,6 +16,7 @@ export interface KeyMappingTally {
  */
 export function keyMappingTally(
   events: readonly { action: string; targetId: string }[],
+  vetoed: ReadonlySet<string> = new Set(),
 ): KeyMappingTally {
   const latest = new Map<string, string>();
   for (const e of events)
@@ -26,9 +27,11 @@ export function keyMappingTally(
       latest.set(e.targetId, e.action);
   let agreed = 0;
   let disagreed = 0;
-  for (const a of latest.values())
-    if (a === "spec_key_mapped") agreed++;
+  for (const [key, a] of latest)
+    if (a === "spec_key_mapped" && !vetoed.has(key)) agreed++;
     else disagreed++;
+  // An analyst's undo counts against the system even when no later event says so.
+  for (const key of vetoed) if (!latest.has(key)) disagreed++;
   return { agreed, disagreed };
 }
 
@@ -234,14 +237,40 @@ export function unmappedKeyRows(drones: readonly Drone[]): {
 } {
   const byKey = new Map<string, SpecAttribute[]>();
   const entries = new Map<string, Set<string>>();
+  const vetoed = vetoedKeys(drones);
   for (const d of drones)
     for (const s of d.specs) {
+      if (vetoed.has(s.key)) continue;
       if (s.semanticAuto || (s.semantic !== undefined && s.semantic !== s.key)) continue;
       if (mappedByRules(s)) continue;
       byKey.set(s.key, [...(byKey.get(s.key) ?? []), s]);
       entries.set(s.key, (entries.get(s.key) ?? new Set()).add(d.id));
     }
   return { byKey, entries };
+}
+
+/** Keys an analyst took a mapping back from: no loop maps them again. */
+export function vetoedKeys(drones: readonly Drone[]): Set<string> {
+  const out = new Set<string>();
+  for (const d of drones) for (const s of d.specs) if (s.keyVeto) out.add(s.key);
+  return out;
+}
+
+/**
+ * An analyst's undo of a mapping the system made: the key stands on its own again, as before the
+ * mapping, and carries the veto so it is not mapped again. Undefined when the entry holds no
+ * system mapping of the key.
+ */
+export function vetoKeyMapping(drone: Drone, key: string, at: string): Drone | undefined {
+  if (!drone.specs.some((s) => s.key === key && s.semanticAuto)) return undefined;
+  const specs = drone.specs.map((s) => {
+    if (s.key !== key || !s.semanticAuto) return s;
+    const { semantic, semanticAuto: _a, scope: _c, ...rest } = s;
+    void _a;
+    void _c;
+    return { ...rest, keyVeto: { at, semantic: semantic ?? "" } };
+  });
+  return { ...drone, specs, updatedAt: drone.updatedAt };
 }
 
 /** The measurements the rules name, each with the words of the keys that name it. */
@@ -401,7 +430,11 @@ export function applyKeyMapping(
   auto: SpecKeyAuto,
 ): Drone | undefined {
   const rows = drone.specs.filter(
-    (s) => s.key === key && !s.semanticAuto && (s.semantic === undefined || s.semantic === s.key),
+    (s) =>
+      s.key === key &&
+      !s.semanticAuto &&
+      !s.keyVeto &&
+      (s.semantic === undefined || s.semantic === s.key),
   );
   if (!rows.length) return undefined;
   const specs = drone.specs.map((s) =>

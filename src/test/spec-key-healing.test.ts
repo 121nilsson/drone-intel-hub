@@ -9,7 +9,10 @@ import {
   preferredKeys,
   revokeKeyMapping,
   semanticGroups,
+  vetoKeyMapping,
+  vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
+import { withdrawSpecKey } from "@/shared/infra/catalog/spec-keys";
 import { attributeSemantic, regroup, sameAttribute } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
@@ -172,6 +175,55 @@ describe("scoped keys", () => {
   });
 });
 
+describe("an analyst's undo", () => {
+  const auto = { at: "t", variantOf: "weight_gross", claims: 2, entries: 1 };
+  const mapped = () => applyKeyMapping(variant, "gross_weight", "weight.total", auto)!;
+
+  it("restores the key, marks the veto, and no loop maps the key again", () => {
+    const back = vetoKeyMapping(mapped(), "gross_weight", "now")!;
+    expect(back.specs[0]).toMatchObject({
+      key: "gross_weight",
+      keyVeto: { at: "now", semantic: "weight.total" },
+    });
+    expect(back.specs[0]!.semantic).toBeUndefined();
+    expect(back.specs[0]!.semanticAuto).toBeUndefined();
+    expect([...vetoedKeys([back])]).toEqual(["gross_weight"]);
+    expect(keyMappingCandidates([known, back])).toEqual([]);
+    expect(applyKeyMapping(back, "gross_weight", "weight.total", auto)).toBeUndefined();
+    expect(vetoKeyMapping(variant, "gross_weight", "now")).toBeUndefined();
+  });
+
+  it("counts against the system's own trust, with or without a ledger event", () => {
+    const vetoed = new Set(["a", "b"]);
+    expect(keyMappingTally([{ action: "spec_key_mapped", targetId: "a" }], vetoed)).toEqual({
+      agreed: 0,
+      disagreed: 2,
+    });
+  });
+
+  it("is a catalog operation over every entry holding the key", () => {
+    const store = [
+      mapped(),
+      applyKeyMapping(
+        drone("c", [spec("gross_weight", [claim("kg")])]),
+        "gross_weight",
+        "weight.total",
+        auto,
+      )!,
+    ];
+    const upserts: Drone[] = [];
+    const repo = {
+      list: () => store,
+      upsert: (d: Drone) => void upserts.push(d),
+    };
+    expect(withdrawSpecKey("gross_weight", { drones: repo as never }, "now")).toEqual({
+      restored: 2,
+    });
+    expect(upserts.every((d) => d.specs[0]!.keyVeto)).toBe(true);
+    expect(withdrawSpecKey("other", { drones: repo as never })).toEqual({ restored: 0 });
+  });
+});
+
 describe("self-measured trust and key hints", () => {
   it("counts a key whose latest event is a withdrawal against the system", () => {
     const events = [
@@ -247,6 +299,22 @@ describe("runSpecKeyHealing", () => {
     const r = await runSpecKeyHealing();
     expect(r.mapped).toEqual([]);
     expect(r.reason).toContain("paused");
+    expect(env.events).toEqual([]);
+  });
+
+  it("does not map a key an analyst took back", async () => {
+    const vetoed = vetoKeyMapping(
+      applyKeyMapping(variant, "gross_weight", "weight.total", {
+        at: "t",
+        variantOf: "weight_gross",
+        claims: 2,
+        entries: 1,
+      })!,
+      "gross_weight",
+      "t",
+    )!;
+    const env = await setup([known, vetoed]);
+    expect((await runSpecKeyHealing()).mapped).toEqual([]);
     expect(env.events).toEqual([]);
   });
 
