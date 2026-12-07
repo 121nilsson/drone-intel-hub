@@ -38,6 +38,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       relation_auto_unapplied: "relation_auto_applied",
       correction_unapplied: "correction_applied",
       spec_key_unmapped: "spec_key_mapped",
+      origin_auto_unapplied: "origin_auto_applied",
     });
     for (const [withdrawal, applied] of Object.entries(WITHDRAWAL_OF)) {
       expect(AUTONOMY_EVENT_KINDS).toContain(withdrawal);

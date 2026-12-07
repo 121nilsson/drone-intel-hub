@@ -12,7 +12,7 @@ import {
   relationSupport,
   type RelationSupport,
 } from "@/entities/drone/relation-support";
-import type { Drone, RelationAutoDecision } from "@/entities/drone/types";
+import type { Drone, RelationAutoDecision, SystemRelationClaim } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -109,6 +109,31 @@ export function relationCandidates(catalog: readonly Drone[]): Pair[] {
   return out;
 }
 
+type EventInput = Parameters<typeof recordAutonomyEvent>[0];
+
+/** The ledger event for a relation taken back: the loop's own recheck and the invariants' share it. */
+export function relationUnappliedEvent(args: {
+  child: Drone;
+  claim: SystemRelationClaim;
+  actor: string;
+  reason: string;
+  support?: RelationSupport;
+}): EventInput {
+  const { child, claim, actor, reason, support } = args;
+  return {
+    action: "relation_auto_unapplied",
+    actor,
+    actorKind: "system",
+    targetCollection: "drones",
+    targetId: `${child.id}/${claim.id}`,
+    category: RELATION_AUTO_CATEGORY,
+    before: { status: "verified", parent: claim.targetSystemId, auto: claim.auto },
+    after: { status: "candidate", ...(support ? { support } : {}) },
+    reason,
+    reversible: true,
+  };
+}
+
 function decision(support: RelationSupport, at: string): RelationAutoDecision {
   return {
     at,
@@ -196,18 +221,15 @@ export async function runRelationPromotion(
         if (!next) continue;
         drones.upsert(next);
         report.revoked.push(`${child.id}/${claim.id}`);
-        events.push({
-          action: "relation_auto_unapplied",
-          actor: "identity:aliases",
-          actorKind: "system",
-          targetCollection: "drones",
-          targetId: `${child.id}/${claim.id}`,
-          category: RELATION_AUTO_CATEGORY,
-          before: { status: "verified", parent: parent.id, auto: claim.auto },
-          after: { status: "candidate", support },
-          reason: `${child.name} as a variant of ${parent.name} no longer holds - ${reason}`,
-          reversible: true,
-        });
+        events.push(
+          relationUnappliedEvent({
+            child,
+            claim,
+            actor: "identity:aliases",
+            reason: `${child.name} as a variant of ${parent.name} no longer holds - ${reason}`,
+            support,
+          }),
+        );
       }
     }
 

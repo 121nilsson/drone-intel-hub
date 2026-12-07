@@ -118,3 +118,31 @@ export function decideOrigin(drone: Drone, origin: string, at: string): Drone {
   };
   return { ...rest, origin: code, originReview: review, updatedAt: at };
 }
+
+/**
+ * Take back an origin the system filled: `previous` is restored and the marker keeps what the
+ * fill rested on, with `revokedAt`, so the repair does not fill it again on the same evidence
+ * (`originFillAllowed`). Undefined when there is nothing of the system's to take back: no marker,
+ * already withdrawn, an analyst's decision stands, or the origin has been changed since.
+ */
+export function withdrawOriginFill(drone: Drone, reason: string, at: string): Drone | undefined {
+  const auto = drone.originAuto;
+  if (!auto || auto.revokedAt || drone.originReview?.origin) return undefined;
+  if (countryCode(drone.origin) !== countryCode(auto.origin)) return undefined;
+  return {
+    ...drone,
+    origin: auto.previous,
+    originAuto: { ...auto, revokedAt: at, revokedReason: reason.slice(0, 300) },
+    updatedAt: at,
+  };
+}
+
+/**
+ * Whether the repair may fill `proposal` again. After a withdrawal the same country comes back only
+ * when more reports give it than when it was withdrawn: the same evidence does not flap.
+ */
+export function originFillAllowed(drone: Drone, proposal: OriginProposal): boolean {
+  const auto = drone.originAuto;
+  if (!auto?.revokedAt) return true;
+  return countryCode(auto.origin) !== proposal.country || proposal.support > auto.reports;
+}

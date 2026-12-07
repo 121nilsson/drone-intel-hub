@@ -12,7 +12,7 @@ import {
 } from "@/entities/drone/merge-gate";
 import { mergeRefileTargets } from "@/entities/drone/merge-refile";
 import type { Drone, MergeAutoDecision } from "@/entities/drone/types";
-import { DocumentConflictError } from "@/shared/contracts/store";
+import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
 import { runCatalogAction } from "@/shared/infra/autonomy/catalog-actions.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
@@ -83,6 +83,100 @@ const stripRedirect = (d: Drone): Drone => {
   void [mergedInto, mergedAt, mergedBy, mergeReason];
   return rest;
 };
+
+type EventInput = Parameters<typeof recordAutonomyEvent>[0];
+
+/**
+ * The donor's document with the redirect cleared: `mergeAuto` stays, with `revokedAt` and the
+ * reason, because the gate's "withdrawn" block needs its evidence count, and `mergeUndone` tells
+ * `settleUndoneMerges` to hand the posts filed since back for reading. Shared by the loop's recheck
+ * and the invariants' withdrawal.
+ */
+export function withdrawnMergeDoc(fresh: Drone, why: string, at: string): Drone | undefined {
+  const marker = fresh.mergeAuto;
+  const into = fresh.mergedInto;
+  if (!marker || !into || fresh.mergedBy !== "auto" || marker.revokedAt || fresh.mergeReview)
+    return undefined;
+  return {
+    ...stripRedirect(fresh),
+    mergeAuto: { ...marker, revokedAt: at, revokedReason: why },
+    mergeUndone: {
+      at,
+      by: "auto",
+      from: into,
+      ...(fresh.mergedAt ? { mergedAt: fresh.mergedAt } : {}),
+      mergedBy: "auto",
+    },
+    updatedAt: at,
+  };
+}
+
+/** The ledger event for an automatic merge taken back. */
+export function mergeUnappliedEvent(args: {
+  donor: Drone;
+  actor: string;
+  reason: string;
+  after?: Record<string, unknown>;
+}): EventInput {
+  return {
+    action: "merge_auto_unapplied",
+    actor: args.actor,
+    actorKind: "system",
+    targetCollection: "drones",
+    targetId: args.donor.id,
+    category: MERGE_AUTO_CATEGORY,
+    before: { mergedInto: args.donor.mergedInto, mergeAuto: args.donor.mergeAuto },
+    after: args.after ?? {},
+    reason: args.reason,
+    reversible: true,
+  };
+}
+
+/**
+ * Settle undone merges: re-file what reached the keeper because of the merge, write the ledger
+ * event for an analyst's undo of an automatic one, and drop the marker. Returns the posts handed
+ * back for reading. Reads and writes the stored documents at the revision it read.
+ */
+export async function settleUndoneMerges(documents: ServerDocumentStore): Promise<number> {
+  const rows = new Map<string, { doc: Drone; rev: number }>();
+  for (const r of (await documents.load("drones")) ?? []) rows.set(r.doc.id, r);
+  const stored = () => [...rows.values()].map((r) => r.doc);
+  let requeuedTotal = 0;
+  for (const row of [...rows.values()]) {
+    const undone = row.doc.mergeUndone;
+    if (!undone) continue;
+    const targets = mergeRefileTargets(stored(), row.doc.id, undone.from, undone.mergedAt);
+    const ids = targets.dispatchIds.slice(0, MAX_REFILE_POSTS);
+    const { requeued, failures } = ids.length
+      ? await requeueForReanalysis(documents, ids)
+      : { requeued: [], failures: [] };
+    if (failures.length) continue;
+    const { mergeUndone, ...cleared } = row.doc;
+    void mergeUndone;
+    try {
+      const rev = await documents.put("drones", cleared as Drone, row.rev);
+      rows.set(row.doc.id, { doc: cleared as Drone, rev });
+    } catch (e) {
+      if (e instanceof DocumentConflictError) continue;
+      throw e;
+    }
+    requeuedTotal += requeued.length;
+    if (undone.unrecorded)
+      await recordAutonomyEvent({
+        action: "merge_auto_unapplied",
+        actor: "analyst",
+        actorKind: "analyst",
+        targetCollection: "drones",
+        targetId: row.doc.id,
+        category: MERGE_AUTO_CATEGORY,
+        before: { mergedInto: undone.from, mergedAt: undone.mergedAt, mergedBy: undone.mergedBy },
+        after: { mergeReview: row.doc.mergeReview, requeued: requeued.length },
+        reason: `an analyst undid the automatic merge of ${row.doc.name} into ${undone.from}; the pair is not merged again`,
+        reversible: true,
+      });
+  }
+  return requeuedTotal;
+}
 
 export async function runMergePromotion(
   opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
@@ -156,38 +250,9 @@ export async function runMergePromotion(
     return mergeGate(keep, donor, { ...ctx, support: await supportFor(keep, donor, view) });
   };
 
-  /**
-   * Settle undone merges: re-file what reached the keeper because of the merge, write the ledger
-   * event for an analyst's undo of an automatic one, and drop the marker.
-   */
   const settle = async () => {
-    for (const row of [...rows.values()]) {
-      const undone = row.doc.mergeUndone;
-      if (!undone) continue;
-      const targets = mergeRefileTargets(stored(), row.doc.id, undone.from, undone.mergedAt);
-      const ids = targets.dispatchIds.slice(0, MAX_REFILE_POSTS);
-      const { requeued, failures } = ids.length
-        ? await requeueForReanalysis(documents, ids)
-        : { requeued: [], failures: [] };
-      if (failures.length) continue;
-      const { mergeUndone, ...cleared } = row.doc;
-      void mergeUndone;
-      if (!(await save(cleared as Drone))) continue;
-      report.requeued += requeued.length;
-      if (undone.unrecorded)
-        await recordAutonomyEvent({
-          action: "merge_auto_unapplied",
-          actor: "analyst",
-          actorKind: "analyst",
-          targetCollection: "drones",
-          targetId: row.doc.id,
-          category: MERGE_AUTO_CATEGORY,
-          before: { mergedInto: undone.from, mergedAt: undone.mergedAt, mergedBy: undone.mergedBy },
-          after: { mergeReview: row.doc.mergeReview, requeued: requeued.length },
-          reason: `an analyst undid the automatic merge of ${row.doc.name} into ${undone.from}; the pair is not merged again`,
-          reversible: true,
-        });
-    }
+    report.requeued += await settleUndoneMerges(documents);
+    await reload();
   };
   await settle();
 
@@ -230,33 +295,18 @@ export async function runMergePromotion(
       : decision.blocks.length
         ? decision.blocks.join("; ")
         : "no reason holds any more";
-    const withdrawn: Drone = {
-      ...stripRedirect(fresh),
-      mergeAuto: { ...marker, revokedAt: at, revokedReason: why },
-      mergeUndone: {
-        at,
-        by: "auto",
-        from: into,
-        ...(fresh.mergedAt ? { mergedAt: fresh.mergedAt } : {}),
-        mergedBy: "auto",
-      },
-      updatedAt: at,
-    };
-    if (!(await save(withdrawn))) continue;
+    const withdrawn = withdrawnMergeDoc(fresh, why, at);
+    if (!withdrawn || !(await save(withdrawn))) continue;
     touched.add(donorDoc.id);
     report.withdrawn.push(donorDoc.id);
-    await recordAutonomyEvent({
-      action: "merge_auto_unapplied",
-      actor: "identity:merges",
-      actorKind: "system",
-      targetCollection: "drones",
-      targetId: donorDoc.id,
-      category: MERGE_AUTO_CATEGORY,
-      before: { mergedInto: into, mergeAuto: marker },
-      after: { reasons: decision?.reasons ?? [], blocks: decision?.blocks ?? [] },
-      reason: `${donorDoc.name} is no longer merged into ${into}: ${why}`,
-      reversible: true,
-    });
+    await recordAutonomyEvent(
+      mergeUnappliedEvent({
+        donor: fresh,
+        actor: "identity:merges",
+        reason: `${donorDoc.name} is no longer merged into ${into}: ${why}`,
+        after: { reasons: decision?.reasons ?? [], blocks: decision?.blocks ?? [] },
+      }),
+    );
   }
 
   // 2. Merge what the catalogue or the archive supports, up to the cap.
@@ -339,7 +389,6 @@ export async function runMergePromotion(
     if (cautioned) report.cautioned++;
   }
 
-  if (report.applied.length || report.withdrawn.length) await reload();
   await settle();
   return report;
 }
