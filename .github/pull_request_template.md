@@ -36,8 +36,6 @@ Closes #
 
 ## Production boundary
 
-- [ ] Production database, volumes and containers were not touched by this work.
-- [ ] No production deployment, ingest, historical backfill or unauthorized migration.
 - [ ] Optional instrumentation stays disabled unless separately approved.
 - [ ] No credentials, source body text or private evidence included.
 
