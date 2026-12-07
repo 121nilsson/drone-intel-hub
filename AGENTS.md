@@ -55,6 +55,5 @@ Reasons, file names and history for every rule below are in [docs/architecture.m
 ## Agent handoff and review
 
 - Handoff notes are in English. GitHub Issues, PR descriptions and `docs/provenance/phase2-status.md` are the durable record, not a chat session.
-- Work on a branch and open a PR; the owner merges. For a large or risky change follow `docs/agent-review-workflow.md`. For a small one, `npm run green` and a clear PR description are enough. AI review is optional, must never block CI by its absence, and must not require a paid subscription or API secret.
-- Limits that stay: no agent deploys, reads or changes the production database or volumes, or takes PR approval as deployment authorization. D5/E2 historical material stays frozen unless the owner authorizes otherwise.
+- For a large or risky change follow `docs/agent-review-workflow.md`. For a small one, `npm run green` and a clear PR description are enough. AI review is optional, must never block CI by its absence, and must not require a paid subscription or API secret.
 - "Phase N" names three unrelated tracks: the autonomy plan (`get_human_out_of_the_loop_plan.md`), forward provenance 2A–2E (`docs/provenance/`) and the semantic registry (`docs/phase-3-hybrid-semantic-registry.md`). Say which one you mean.
