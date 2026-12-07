@@ -1,6 +1,6 @@
 import type { CatalogMutations } from "@/shared/contracts/catalog";
 import type { CatalogDeps } from "./shared";
-import { mergeDrones } from "./merge";
+import { mergeDrones, unmergeDrone } from "./merge";
 import { removalImpact, removeDrone } from "./removal";
 import { declineRelation, linkSystems, reviewRelation, unlinkSystems } from "./relations";
 import { setOrigin } from "./origin";
@@ -29,6 +29,7 @@ import {
 export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
   return {
     merge: (keepId, mergeId, reason) => mergeDrones(keepId, mergeId, d, reason),
+    unmerge: (donorId) => unmergeDrone(donorId, d),
     removalImpact: (id) => removalImpact(id, d),
     remove: (id) => removeDrone(id, d),
     addSpecClaim: (droneId, spec, existing) => addManualSpecClaim(droneId, spec, existing, d),

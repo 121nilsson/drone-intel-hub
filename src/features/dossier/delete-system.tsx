@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { Btn } from "@/shared/ui/primitives";
 import { useServices } from "@/shared/infra/use-services";
 import type { Drone } from "@/entities/drone/types";
@@ -37,7 +38,13 @@ export function DeleteSystem({ drone }: { drone: Drone }) {
       <Btn
         variant="danger"
         onClick={() => {
-          svc.catalog.remove(drone.id);
+          try {
+            svc.catalog.remove(drone.id);
+          } catch (error) {
+            // An entry that others are merged into cannot be deleted until they are unmerged.
+            toast.error(error instanceof Error ? error.message : "The entry could not be deleted.");
+            return;
+          }
           void navigate({ to: "/catalog" });
         }}
       >

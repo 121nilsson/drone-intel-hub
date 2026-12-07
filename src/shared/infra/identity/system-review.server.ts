@@ -15,6 +15,7 @@ import type { IdentityReview } from "@/entities/drone/types";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { catalogueOf } from "@/shared/infra/catalog-view";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import {
@@ -79,7 +80,7 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
   const failures: string[] = [];
   const off = drones.onStorageError((m) => failures.push(m));
   try {
-    const catalog = drones.list();
+    const catalog = catalogueOf(drones);
     const target = nextReviewTarget(catalog, now.getTime());
     if (!target) return none(true, "nothing due");
 

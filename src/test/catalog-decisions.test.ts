@@ -20,7 +20,7 @@ const base: CatalogDecision = {
 
 it("writes one ledger event per merge and promotion, and says which can be undone as one step", async () => {
   const events: LedgerRecord[] = [];
-  setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) } });
+  setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) } });
   await recordCatalogDecisions([
     base,
     { ...base, kind: "promoted", by: "triage:corroboration", droneId: "new-1", candidateId: "c2" },
@@ -34,7 +34,7 @@ it("writes one ledger event per merge and promotion, and says which can be undon
 
 it("writes nothing for no decisions", async () => {
   const events: LedgerRecord[] = [];
-  setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) } });
+  setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) } });
   await recordCatalogDecisions([]);
   expect(events).toEqual([]);
 });

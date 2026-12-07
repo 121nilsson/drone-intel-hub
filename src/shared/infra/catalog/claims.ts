@@ -24,6 +24,7 @@ import {
   uniqueSpec,
 } from "@/entities/drone/claim-review";
 import type { ClaimVerdict, CorrectionResponse } from "@/shared/contracts/catalog";
+import { canonicalIdOf, storedGroup } from "@/shared/infra/catalog-view";
 import { confirmedDrones, confirmedVersion, guardCatalogChange, type CatalogDeps } from "./shared";
 
 type MovePlacement = { source: string; target: string };
@@ -33,6 +34,50 @@ const conflict = () =>
     "The claim or attribute changed, or matches more than one row. Refresh and check the selection.",
   );
 const same = (a: unknown, b: unknown) => canonicalJsonStringify(a) === canonicalJsonStringify(b);
+
+/**
+ * A page shows a merge group as one system, so the id it sends is the kept entry's and the row it
+ * names is the group's. The claim itself lives on whichever stored document holds it: this finds
+ * that document and the row there, and restates the placement as that row's. Without a merge it
+ * returns what it was given.
+ */
+function routeClaim(
+  d: Pick<CatalogDeps, "drones">,
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  placement?: string,
+) {
+  const members = storedGroup(d.drones, droneId);
+  if (members.length > 1) {
+    const key = claimKey(claim);
+    for (const member of members)
+      for (const spec of member.specs)
+        if (spec.claims.some((c) => claimKey(c) === key))
+          return {
+            droneId: member.id,
+            specKey: spec.key,
+            placement: placement === undefined ? undefined : specIdentity(spec),
+          };
+  }
+  return { droneId, specKey, placement };
+}
+
+/** The same as routeClaim for a move's two placements: the source row is routed, the target is the kept entry's. */
+const routeMove = (
+  d: Pick<CatalogDeps, "drones">,
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  placement?: MovePlacement,
+) => {
+  const routed = routeClaim(d, droneId, specKey, claim, placement?.source);
+  return {
+    droneId: routed.droneId,
+    specKey: routed.specKey,
+    placement: placement && { ...placement, source: routed.placement ?? placement.source },
+  };
+};
 
 function selectedClaim(base: Drone | undefined, specKey: string, claim: SpecClaim) {
   const found = base && locateClaim(base, specKey, claim);
@@ -50,7 +95,20 @@ function checkPlacement(spec: SpecAttribute, expected?: string) {
   if (expected !== undefined && specIdentity(spec) !== expected) throw conflict();
 }
 
-export async function reviewSpecClaim(
+export function reviewSpecClaim(
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  verdict: ClaimVerdict | null,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+  placement?: string,
+): Promise<Drone> {
+  const r = routeClaim(d, droneId, specKey, claim, placement);
+  return reviewSpecClaimStored(r.droneId, r.specKey, claim, verdict, d, at, r.placement);
+}
+
+async function reviewSpecClaimStored(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
@@ -121,7 +179,20 @@ export async function addManualSpecClaim(
   });
 }
 
-export async function reviewCorrection(
+export function reviewCorrection(
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  response: CorrectionResponse,
+  d: Pick<CatalogDeps, "drones">,
+  placement: string,
+  at = new Date().toISOString(),
+): Promise<Drone> {
+  const r = routeClaim(d, droneId, specKey, claim, placement);
+  return reviewCorrectionStored(r.droneId, r.specKey, claim, response, d, r.placement!, at);
+}
+
+async function reviewCorrectionStored(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
@@ -244,7 +315,30 @@ export async function reviewCorrection(
   });
 }
 
-export async function moveSpecClaim(
+export function moveSpecClaim(
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  targetSpecKey: string,
+  figure: string,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+  placement?: MovePlacement,
+): Promise<Drone> {
+  const r = routeMove(d, droneId, specKey, claim, placement);
+  return moveSpecClaimStored(
+    r.droneId,
+    r.specKey,
+    claim,
+    targetSpecKey,
+    figure,
+    d,
+    at,
+    r.placement,
+  );
+}
+
+async function moveSpecClaimStored(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
@@ -275,7 +369,32 @@ export async function moveSpecClaim(
   });
 }
 
-export async function moveSpecClaimToSystem(
+export function moveSpecClaimToSystem(
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  targetDroneId: string,
+  targetSpecKey: string,
+  figure: string,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+  placement?: MovePlacement,
+): Promise<Drone> {
+  const r = routeMove(d, droneId, specKey, claim, placement);
+  return moveSpecClaimToSystemStored(
+    r.droneId,
+    r.specKey,
+    claim,
+    canonicalIdOf(d.drones, targetDroneId),
+    targetSpecKey,
+    figure,
+    d,
+    at,
+    r.placement,
+  );
+}
+
+async function moveSpecClaimToSystemStored(
   droneId: string,
   specKey: string,
   claim: SpecClaim,
@@ -354,7 +473,19 @@ export async function moveSpecClaimToSystem(
   }
 }
 
-export async function undoSpecClaimToSystem(
+export function undoSpecClaimToSystem(
+  droneId: string,
+  specKey: string,
+  claim: SpecClaim,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+  placement?: string,
+): Promise<Drone> {
+  const r = routeClaim(d, droneId, specKey, claim, placement);
+  return undoSpecClaimToSystemStored(r.droneId, r.specKey, claim, d, at, r.placement);
+}
+
+async function undoSpecClaimToSystemStored(
   droneId: string,
   specKey: string,
   claim: SpecClaim,

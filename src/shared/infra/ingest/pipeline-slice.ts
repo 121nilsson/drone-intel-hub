@@ -22,6 +22,7 @@ import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-inte
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { toRFLink } from "@/entities/normalization/apply";
 import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
+import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 
 /**
  * One system's slice of a multi-system extraction, as a standalone extraction.
@@ -127,7 +128,7 @@ export function applyRelatedSystems(
             ...(extraction.systems?.length && extraction.systems.length > 1
               ? ["multi-system-attribution"]
               : []),
-            ...(collidesWithCatalog(extraction, d.drones.list())
+            ...(collidesWithCatalog(extraction, catalogueOf(d.drones))
               ? ["name collides with an existing catalog system"]
               : []),
             ...(extraction.name && notASystemName(extraction.name, source)
@@ -148,7 +149,7 @@ export function applyRelatedSystems(
       },
       status: "pending",
     };
-    const target = extraction.matchId ? d.drones.get(extraction.matchId) : undefined;
+    const target = extraction.matchId ? storedEntry(d.drones, extraction.matchId) : undefined;
     const targetName = target?.name.trim().toLowerCase() ?? "";
     const extractedName = (extraction.name ?? "").trim().toLowerCase();
     const isDistinctVariant =
@@ -193,14 +194,14 @@ export function applyRelatedSystems(
             ),
             claimIdsOf(base),
             candidate.raw,
-            d.drones.list(),
+            catalogueOf(d.drones),
           );
         const merged = applyMerge(target);
         d.drones.upsert(merged, applyMerge);
         if (slice.variantOf) {
-          const parent = d.drones.get(slice.variantOf);
+          const parent = storedEntry(d.drones, slice.variantOf);
           if (parent)
-            for (const linked of linkVariant(parent, merged))
+            for (const linked of linkVariant(parent, merged, catalogueOf(d.drones)))
               d.drones.upsert(linked, (fresh) =>
                 linkVariantReplay(fresh, parent.id, merged.id, d.drones),
               );
@@ -215,7 +216,7 @@ export function applyRelatedSystems(
       d.autoPromoteThreshold !== undefined &&
       extraction.name &&
       extraction.confidence >= d.autoPromoteThreshold &&
-      !collidesWithCatalog(extraction, d.drones.list()) &&
+      !collidesWithCatalog(extraction, catalogueOf(d.drones)) &&
       !notASystemName(extraction.name, source) &&
       !suppressed.has(collisionKey(extraction.name))
     ) {

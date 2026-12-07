@@ -15,6 +15,7 @@
 | [semantic-resolver-v1.3.0-plan.md](./semantic-resolver-v1.3.0-plan.md)                                         | Semantic resolver v1.3.0 plan: deliveries D0–D5, approval criteria and decisions                          |
 | [semantic-resolver-v1.3.0-e2-sampling-design.md](./semantic-resolver-v1.3.0-e2-sampling-design.md)             | Proposed E2 sampling design: strata, allocation, size, reproducibility, result levels                     |
 | [semantic-resolver-v1.3.0-e2-adjudication-protocol.md](./semantic-resolver-v1.3.0-e2-adjudication-protocol.md) | E2 blind language adjudication protocol `e2-lang-1`: values, second reviewer, disagreements, file formats |
+| [self-healing-identity-plan.md](./self-healing-identity-plan.md)                                               | Plan for merge, split, origin and family changes the system makes and undoes itself, step by step         |
 | [../README.md](../README.md)                                                                                   | Operator quick start, pipeline narrative, env vars, Postgres                                              |
 | [architecture.md](./architecture.md)                                                                           | The reasons, file names and history behind the rules in AGENTS.md, by area                                |
 | [../AGENTS.md](../AGENTS.md)                                                                                   | The short rules for contributors and agents; skills in `.claude/skills/` cover the working procedures     |

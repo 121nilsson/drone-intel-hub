@@ -34,7 +34,16 @@ export function DuplicatesPanel({ groups }: { groups: readonly DuplicateGroup[] 
               }
               setConfirming(null);
               setTargets(({ [dup.key]: _, ...rest }) => rest);
-              toast("Duplicate systems merged");
+              toast("Duplicate systems merged", {
+                action: {
+                  label: "Undo",
+                  onClick: () =>
+                    void Promise.all(toMerge.map((id) => svc.catalog.unmerge(id))).catch(
+                      (error: unknown) =>
+                        toast.error(error instanceof Error ? error.message : "Undo failed."),
+                    ),
+                },
+              });
             } catch (error) {
               toast.error(
                 error instanceof Error ? error.message : "The merge could not be confirmed.",

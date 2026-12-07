@@ -7,6 +7,7 @@ import {
   vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { trustState } from "@/shared/infra/ingest/earned-trust";
 import { serverServices } from "@/shared/infra/server-services.server";
@@ -47,8 +48,11 @@ export async function runSpecKeyHealing(
   const services = serverServices();
   if (!autonomySwitchEnabled("spec_key_healing")) return skipped("switched off");
   if (!services.backend.capabilities.sql) return skipped("no database configured");
-  const at = (opts.now ?? new Date()).toISOString();
-  const cap = opts.maxKeys ?? MAX_KEYS_PER_RUN;
+  const now = opts.now ?? new Date();
+  const at = now.toISOString();
+  const cap =
+    opts.maxKeys ??
+    (await readLoopCap("identity:spec-keys", ["spec_key_mapped"], MAX_KEYS_PER_RUN, now)).cap;
 
   const drones = new LocalDroneRepository();
   await drones.attach(await services.backend.documents());

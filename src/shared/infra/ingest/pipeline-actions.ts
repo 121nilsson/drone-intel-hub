@@ -10,6 +10,7 @@ import {
   readBy,
 } from "./pipeline-internal";
 import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations";
+import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { organizationKey } from "@/entities/drone/types";
@@ -120,7 +121,7 @@ export function promote(
     ...(c.source ? { source: c.source } : {}),
     sourceCandidateId: c.id,
     ...(c.dispatchId ? { sourceId: c.dispatchId } : {}),
-    conflicts: buildConflictMap(d.drones.list(), base.id),
+    conflicts: buildConflictMap(catalogueOf(d.drones), base.id),
   });
   // The post id goes on every claim, so a later verifier run can find the post again.
   const drone = verifyNewClaims(
@@ -131,14 +132,14 @@ export function promote(
     }),
     NO_CLAIMS,
     c.raw,
-    d.drones.list(),
+    catalogueOf(d.drones),
   );
   d.drones.upsert(drone);
   // A promoted system often arrives alongside ones already catalogued ("Shahed-136 seen
   // with Geran-2"), so seed its relations from the same systems[] the auto-merge path uses.
-  const catalog = d.drones.list();
-  const counterpartIds = counterpartIdsFor(e, catalog, drone.id);
-  const changed = linkCounterparts(drone, counterpartIds, catalog);
+  const counterpartIds = counterpartIdsFor(e, catalogueOf(d.drones), drone.id);
+  // The stored documents, not the view: each changed entry is written back as it is.
+  const changed = linkCounterparts(drone, counterpartIds, d.drones.list());
   for (const c2 of changed) {
     const gained = c2.id === drone.id ? counterpartIds : [drone.id];
     d.drones.upsert(c2, (fresh) =>
@@ -150,10 +151,10 @@ export function promote(
   }
   const variantOf = e.systems?.find((s) => s.name.toLowerCase() === name.toLowerCase())?.variantOf;
   if (variantOf) {
-    const parent = d.drones.get(variantOf);
+    const parent = storedEntry(d.drones, variantOf);
     const child = d.drones.get(drone.id);
     if (parent && child) {
-      for (const linked of linkVariant(parent, child))
+      for (const linked of linkVariant(parent, child, catalogueOf(d.drones)))
         d.drones.upsert(linked, (fresh) => linkVariantReplay(fresh, parent.id, child.id, d.drones));
     }
   }
@@ -167,7 +168,7 @@ export function mergeInto(
   droneId: string,
   d: Pick<PipelineDeps, "drones" | "candidates">,
 ) {
-  const target = d.drones.get(droneId);
+  const target = storedEntry(d.drones, droneId);
   if (!target) return;
   const extracted = applyNormalization(c.extraction).extraction;
   const applyMerge = (base: Drone): Drone => {
@@ -201,18 +202,18 @@ export function mergeInto(
       recordOrigin(merged, extracted, c),
       knownClaimIds,
       c.raw,
-      d.drones.list(),
+      catalogueOf(d.drones),
     );
   };
   d.drones.upsert(applyMerge(target), applyMerge);
-  d.candidates.update(c.id, { status: "merged", resolvedInto: droneId });
+  d.candidates.update(c.id, { status: "merged", resolvedInto: target.id });
 }
 export function recordMention(
   c: Candidate,
   droneId: string,
   d: Pick<PipelineDeps, "drones" | "candidates">,
 ): Drone | undefined {
-  const target = d.drones.get(droneId);
+  const target = storedEntry(d.drones, droneId);
   if (!target) return undefined;
   const now = new Date().toISOString();
   const apply = (fresh: Drone): Drone => {
@@ -236,6 +237,6 @@ export function recordMention(
   };
   const recorded = apply(target);
   d.drones.upsert(recorded, apply);
-  d.candidates.update(c.id, { status: "merged", resolvedInto: droneId, resolvedBy: "analyst" });
+  d.candidates.update(c.id, { status: "merged", resolvedInto: target.id, resolvedBy: "analyst" });
   return recorded;
 }

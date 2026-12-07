@@ -4,7 +4,7 @@ import { isDealFigure, isFinancialSpec } from "@/entities/procurement/routing";
 import { attributeSemantic, regroup, sameAttribute } from "./spec-engine";
 import { canonicalUnitFor } from "@/entities/normalization/units";
 import { activityFromStoredSpec, isActivitySpec, withActivity } from "./activity";
-import type { Drone, SpecAttribute, SpecClaim } from "./types";
+import type { Drone, OriginAuto, SpecAttribute, SpecClaim } from "./types";
 import { cue } from "@/shared/lexicons";
 import { originProposal } from "./origin-audit";
 
@@ -119,6 +119,8 @@ const hasDuplicates = (specs: readonly SpecAttribute[]) =>
 export function repairDrone(
   drone: Drone,
   publishedFor?: (claim: SpecClaim) => string | undefined,
+  /** When the repair runs: stamped on the origin-fill marker, so the function stays pure. */
+  at: string = new Date().toISOString(),
 ): DroneRepair {
   const changes: RepairChange[] = [];
   const financial: SpecAttribute[] = [];
@@ -127,6 +129,22 @@ export function repairDrone(
   const fill = originProposal(drone);
   const origin =
     fill?.kind === "fill" ? fill.country : drone.origin ? countryCode(drone.origin) : drone.origin;
+  const originAuto: OriginAuto | undefined =
+    fill?.kind === "fill"
+      ? {
+          at,
+          previous: drone.origin,
+          origin: fill.country,
+          reports: fill.support,
+          sources: [
+            ...new Set(
+              (drone.originClaims ?? [])
+                .filter((c) => countryCode(c.country) === fill.country)
+                .map((c) => c.source),
+            ),
+          ],
+        }
+      : undefined;
   const stated = drone.operators ?? [];
   const operators = countryCodes(stated);
   const operatorsChanged =
@@ -211,7 +229,14 @@ export function repairDrone(
 
   if (!changes.length) return { drone, financial, changes };
   return {
-    drone: { ...drone, origin, operators, specs, ...(activity ? { activity } : {}) },
+    drone: {
+      ...drone,
+      origin,
+      ...(originAuto ? { originAuto } : {}),
+      operators,
+      specs,
+      ...(activity ? { activity } : {}),
+    },
     financial,
     changes,
   };

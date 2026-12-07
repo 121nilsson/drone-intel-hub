@@ -9,6 +9,7 @@ import {
 import { mergeLinks, normalizeExtraction, toRFLink } from "@/entities/normalization/apply";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations";
+import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { combineExtractions, needsDeepAI, needsFastAI } from "@/entities/drone/extraction-gates";
 import { outletKey } from "@/entities/source/outlet-record";
 import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
@@ -37,7 +38,8 @@ export async function runTwoTier(
   d: PipelineDeps,
   context: AnalysisContext = {},
 ): Promise<PipelineResult> {
-  const catalog = d.drones.list();
+  // Extractors match against the catalogue as readers see it: a merge group is one entry.
+  const catalog = catalogueOf(d.drones);
   let tier: 1 | 2 = 1;
   let extraction: Extraction | undefined;
   /** Why a tier fell back, re-applied to every per-system candidate (see extractionForSystem). */
@@ -183,10 +185,13 @@ export async function runTwoTier(
   // snapshot; the target can since have been merged away by a concurrent analyst run (or the
   // id was hallucinated). Clear the stale match and let the promote/queue/discard gates decide
   // below — throwing here would burn the dispatch's retry budget for a transient state.
-  if (extraction.matchId && !d.drones.get(extraction.matchId)) {
+  if (extraction.matchId && !storedEntry(d.drones, extraction.matchId)) {
     const { matchId: stale, ...rest } = extraction;
     void stale;
     extraction = rest;
+  } else if (extraction.matchId) {
+    // A match on an entry merged away since the snapshot is filed under the entry it answers to.
+    extraction = { ...extraction, matchId: storedEntry(d.drones, extraction.matchId)!.id };
   }
   const candidate: Candidate = {
     id: crypto.randomUUID(),
@@ -216,7 +221,7 @@ export async function runTwoTier(
           ...(extraction.systems?.length && extraction.systems.length > 1
             ? ["multi-system-attribution"]
             : []),
-          ...(collidesWithCatalog(extraction, d.drones.list())
+          ...(collidesWithCatalog(extraction, catalogueOf(d.drones))
             ? ["name collides with an existing catalog system"]
             : []),
           ...(extraction.name && notASystemName(extraction.name, source)
@@ -256,7 +261,7 @@ export async function runTwoTier(
   if (extraction.matchId && extraction.confidence >= d.autoMergeThreshold) {
     describeCandidateOutput(candidate, context.processingAttempt, "merged");
     // The guard above (re-checked synchronously, no awaits since) guarantees this exists.
-    const target = d.drones.get(extraction.matchId)!;
+    const target = storedEntry(d.drones, extraction.matchId)!;
     const specsBefore = target.specs.length;
     // Only this post's new claims are verified, against this post's text: an older claim checked
     // against a newer article would be judged on the wrong evidence. The set is read from `base`
@@ -289,7 +294,7 @@ export async function runTwoTier(
         ),
         claimIdsOf(base),
         raw,
-        d.drones.list(),
+        catalogueOf(d.drones),
       );
     const merged = applyMerge(target);
     d.drones.upsert(merged, applyMerge);
@@ -297,9 +302,9 @@ export async function runTwoTier(
       (s) => s.matchId === target.id || s.name.toLowerCase() === target.name.toLowerCase(),
     )?.variantOf;
     if (variantOf) {
-      const parent = d.drones.get(variantOf);
+      const parent = storedEntry(d.drones, variantOf);
       if (parent)
-        for (const linked of linkVariant(parent, merged))
+        for (const linked of linkVariant(parent, merged, catalogueOf(d.drones)))
           d.drones.upsert(linked, (fresh) =>
             linkVariantReplay(fresh, parent.id, merged.id, d.drones),
           );
@@ -307,7 +312,8 @@ export async function runTwoTier(
     // The extraction already reports systems[] and variantOf; persist those as catalog
     // relations so counterpart links come from ingest instead of being hand-maintained.
     const counterpartIds = counterpartIdsFor(extraction, catalog, target.id);
-    for (const changed of linkCounterparts(merged, counterpartIds, catalog)) {
+    // The stored documents, not the view: each changed entry is written back as it is.
+    for (const changed of linkCounterparts(merged, counterpartIds, d.drones.list())) {
       const gained = changed.id === merged.id ? counterpartIds : [merged.id];
       d.drones.upsert(changed, (fresh) =>
         withCounterparts(

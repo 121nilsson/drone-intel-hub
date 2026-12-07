@@ -99,3 +99,20 @@ describe("the analyst's decision", () => {
     expect(originProposal(kept)).toBeUndefined();
   });
 });
+
+describe("an analyst's decision outranks the system's fill", () => {
+  const auto = { at: AT, previous: "??", origin: "IR", reports: 2, sources: ["a", "b"] };
+
+  it("removes the originAuto marker when the analyst decides the origin", () => {
+    const filled = { ...drone("IR", ["IR", "IR"]), originAuto: auto };
+    const decided = decideOrigin(filled, "RU", AT);
+    expect(decided.originAuto).toBeUndefined();
+    expect("originAuto" in decided).toBe(false);
+    expect(decided.origin).toBe("RU");
+  });
+
+  it("repairDrone sets no originAuto on an entry the analyst decided", () => {
+    const decided = decideOrigin(drone("??", ["IR", "IR"]), "RU", AT);
+    expect(repairDrone(decided, undefined, AT).drone.originAuto).toBeUndefined();
+  });
+});

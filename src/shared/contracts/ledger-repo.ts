@@ -23,13 +23,24 @@ export interface LedgerRecord {
  * best-effort policy (log and drop) lives in the caller, not here.
  */
 export interface LedgerRepo {
-  /** Append one event. */
-  append(record: LedgerRecord): Promise<void>;
+  /** Append one event and return its id (null when the adapter keeps no rows). */
+  append(record: LedgerRecord): Promise<string | null>;
   /**
    * Keep the newest `keep` rows among the given heartbeat kinds. A row another event points back
    * at (`reversed_by`) is never removed, and rows of other kinds are never touched.
    */
   pruneHeartbeats(kinds: readonly string[], keep: number): Promise<void>;
+  /**
+   * Link a withdrawal to the event it undoes: set `reversed_by` on the newest `appliedAction`
+   * event for the same target that has none and is not newer than the newest `withdrawalAction`
+   * event for that target. Nothing matches, nothing changes.
+   */
+  markReversed(
+    withdrawalAction: string,
+    appliedAction: string,
+    targetCollection: string,
+    targetId: string,
+  ): Promise<void>;
   /** The newest events, newest first. `limit` is already clamped by the caller. */
   recent(limit: number): Promise<AutonomyEvent[]>;
   /**

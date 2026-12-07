@@ -143,7 +143,7 @@ async function setup(drones: Drone[], recent: unknown[] = []) {
     backend,
     ledger: {
       ...nullLedgerRepo,
-      append: async (e) => void events.push(e),
+      append: async (e) => (events.push(e), null),
       recent: async () => [...[...events].reverse(), ...recent] as never,
       byActions: async (actions: readonly string[]) =>
         ([...[...events].reverse(), ...recent] as { action: string }[]).filter((e) =>

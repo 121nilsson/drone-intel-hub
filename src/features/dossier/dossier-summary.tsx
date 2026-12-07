@@ -157,10 +157,13 @@ export function DossierSummary({
         if (res.ok) {
           setTranslated(res.translated);
           try {
-            drones.upsert({ ...drone, summaryEnglish: res.translated }, (fresh) => ({
-              ...fresh,
-              summaryEnglish: res.translated,
-            }));
+            // The page shows a merge group as one entry; the write goes to the stored document.
+            const stored = drones.get(drone.id);
+            if (stored)
+              drones.upsert({ ...stored, summaryEnglish: res.translated }, (fresh) => ({
+                ...fresh,
+                summaryEnglish: res.translated,
+              }));
           } catch (err) {
             console.warn("[dossier] could not persist translated summary", err);
           }
@@ -209,7 +212,8 @@ export function DossierSummary({
           llmSummaryGeneratedAt: generatedAt,
           llmSummaryFingerprint: briefFingerprint,
         };
-        svc.drones.upsert({ ...drone, ...brief }, (fresh) => ({ ...fresh, ...brief }));
+        const stored = svc.drones.get(drone.id);
+        if (stored) svc.drones.upsert({ ...stored, ...brief }, (fresh) => ({ ...fresh, ...brief }));
       } catch (err) {
         setBriefError(err instanceof Error ? err.message : "AI brief failed");
       } finally {

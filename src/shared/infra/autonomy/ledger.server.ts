@@ -5,6 +5,7 @@ import {
   type AutonomyEvent,
   type AutonomyEventKind,
   type VerificationRunRecord,
+  WITHDRAWAL_OF,
 } from "@/shared/contracts/verification";
 
 /**
@@ -33,10 +34,12 @@ export interface AutonomyEventInput {
   correlationId?: string | null;
 }
 
-export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<void> {
+/** Records the event and returns its id, or null when it could not be recorded (best effort). */
+export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<string | null> {
+  let id: string | null = null;
   try {
     const ledger = serverServices().ledger;
-    await ledger.append({
+    id = await ledger.append({
       action: input.action,
       actor: input.actor.slice(0, 200),
       actorKind: input.actorKind,
@@ -58,6 +61,25 @@ export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<vo
     }
   } catch (e) {
     console.error("[autonomy] could not record event", e);
+    return null;
+  }
+  await linkWithdrawal(input);
+  return id;
+}
+
+/** A withdrawal points the event it undoes back at it. Best effort, like the record itself. */
+async function linkWithdrawal(input: AutonomyEventInput): Promise<void> {
+  const applied = WITHDRAWAL_OF[input.action];
+  if (!applied) return;
+  try {
+    await serverServices().ledger.markReversed(
+      input.action,
+      applied,
+      input.targetCollection.slice(0, 100),
+      input.targetId.slice(0, 200),
+    );
+  } catch (e) {
+    console.error("[autonomy] could not link a withdrawal to the event it undoes", e);
   }
 }
 

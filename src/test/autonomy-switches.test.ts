@@ -3,6 +3,7 @@ import {
   AUTONOMY_SWITCHES,
   AUTONOMY_SWITCH_NAMES,
   autonomySwitchEnabled,
+  catalogRepairMode,
 } from "@/shared/infra/autonomy/switches.server";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 
@@ -113,5 +114,24 @@ describe("scheduled jobs and their switches", () => {
     const names = SCHEDULED_TASKS.filter((t) => t.switch === undefined).map((t) => t.name);
     expect(names).toContain("verification:run");
     expect(names).toContain("evaluation:health");
+  });
+});
+
+describe("catalog repair mode", () => {
+  it("previews when unset or unrecognised, writes on `on`, skips on `off`", () => {
+    delete process.env["CATALOG_REPAIR"];
+    expect(catalogRepairMode()).toBe("preview");
+    vi.stubEnv("CATALOG_REPAIR", "");
+    expect(catalogRepairMode()).toBe("preview");
+    vi.stubEnv("CATALOG_REPAIR", "maybe");
+    expect(catalogRepairMode()).toBe("preview");
+    for (const value of ["on", "ON", "On"]) {
+      vi.stubEnv("CATALOG_REPAIR", value);
+      expect(catalogRepairMode()).toBe("on");
+    }
+    for (const value of ["off", "OFF"]) {
+      vi.stubEnv("CATALOG_REPAIR", value);
+      expect(catalogRepairMode()).toBe("off");
+    }
   });
 });

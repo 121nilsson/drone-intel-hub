@@ -48,12 +48,16 @@ export function FamiliesPage() {
     return d ? <SystemChip id={d.id} name={d.name} /> : <span>{id}</span>;
   };
 
-  const act = (what: () => unknown, done: string) => {
+  // A catalogue operation returns a Promise: it is awaited, so a refused or failed one shows
+  // its reason and never reads as done.
+  const act = async (what: () => unknown, done: string) => {
     setBusy(true);
     try {
-      const r = what();
+      const r = await what();
       if (r === undefined) toast.error("Nothing changed: the entry may have changed meanwhile.");
       else toast.success(done);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }

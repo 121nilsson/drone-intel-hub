@@ -1,0 +1,375 @@
+# Self-healing identity: merge, split, origin and family without a person
+
+Status, 2026-12-07: plan, revised after review. Steps 1 and 2 of §12 are built (steps 3 to 9 are not). It extends the alias,
+relation and spec-key loops to the operations that change the shape of the catalogue. The owner's
+instruction: no person is part of any loop, and the system should be lean and act. An analyst may
+override a decision, and that override always wins, but nothing waits for one.
+
+## Why this plan is short on gates
+
+Earlier work built evidence and approval in front of every action, so little healed. This plan
+turns that around. A loop acts at a small cap on its strongest deterministic reason. The action
+stores its exact inverse before it writes. Checks run after the act, and an action that fails them
+is reverted. Exact undo is what earns a loop the right to act. Nothing has to be proven before the
+first action.
+
+## Where it stands
+
+| Operation        | Today                                                                                                                   | Why it cannot act alone                                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Alias            | Applied automatically, rechecked, withdrawn, and posts re-filed (`src/shared/infra/identity/alias-promotion.server.ts`) | A revoked alias is never applied again; trust needs analyst reviews                                                             |
+| Variant relation | Applied automatically (`src/shared/infra/identity/relation-promotion.server.ts`)                                        | Same                                                                                                                            |
+| Spec key         | Applied automatically; trust comes from the loop's own ledger (`src/entities/drone/spec-key-healing.ts`)                | Nothing: this is the pattern to copy                                                                                            |
+| Merge            | UI button; donor hard-deleted (`src/shared/infra/catalog/merge.ts`)                                                     | No undo. The pair merge drops `originClaims`, `originReview`, `identityReview`, `organizationLinks` and the donor's Wikidata id |
+| Split            | UI button (`src/shared/infra/catalog/split.ts`)                                                                         | Undo is per moved claim only; the new entry stays                                                                               |
+| Origin           | Unknown origin filled silently by `src/entities/drone/repair.ts`; changes are proposals                                 | Fill leaves no marker and no ledger event                                                                                       |
+| Family class     | Analyst only; `src/entities/drone/family-audit.ts` proposes                                                             | No marker, no undo                                                                                                              |
+| Candidates       | One AI read per run (`src/shared/infra/identity/system-review.server.ts`); `same_as` proposals stored, never read       | Coverage is limited by the model budget                                                                                         |
+
+## The lean contract
+
+Every self-healing loop follows these steps, in order:
+
+1. **Act** at cap 1 when there is a strong deterministic reason and no hard block.
+2. **Store the exact inverse before the write.** This is a journal row, or a redirect field that
+   undoes by clearing it.
+3. **Check after.** The loop's daily recheck re-runs its own gate. Catalogue invariants run
+   nightly. Each failure is blamed on the action whose recorded postconditions it breaks, not on
+   the most recent action.
+4. **Brake.** A failed check withdraws the action. When a category's reversal rate is too high, the
+   breaker first stops that category from applying, then reverts its suspect actions, newest first.
+5. **Grow the cap from survival.** The cap is computed from `autonomy_events` when it is read; there
+   is no trust table. Only actions that survived at least one recheck count.
+   - `cap = clamp(1 + floor(surviving / 10), 1, 10)`.
+   - The cap drops to 1 when more than 30 % of the last 20 decisions were reversed. No rate is
+     read from fewer than 5 applied events, so one early reversal cannot pause a new loop.
+   - Built in `src/shared/infra/autonomy/loop-cap.ts` (`loopCap`, pure) and
+     `loop-cap.server.ts` (`readLoopCap`, which reads the loop's applied and withdrawal kinds from
+     the ledger and logs the cap each run). The alias, relation, spec-key healer and spec-key
+     review loops use it; the older distrust stop stays beside it.
+   - The loop pauses, withdrawing only, when more than 50 % were reversed.
+   - A paused loop restarts at cap 1 after 7 days, like rule probation. A loop that never restarts
+     is a dead loop.
+6. **Analyst verdicts override, and can pin a target.** No step needs one. When verdicts exist,
+   they count in the reversal rate.
+
+The switch for each loop is defined once in `src/shared/infra/autonomy/switches.server.ts` and
+defaults to on. It gives visibility and an off switch; it is not a permission step.
+
+## 1. Undo substrate (S)
+
+- **Journal (built in step 2).** The `catalog_actions` table (`migrations/030_catalog_actions.sql`,
+  port `src/shared/contracts/catalog-action-repo.ts`, adapter
+  `src/shared/infra/postgres/catalog-action-repo.server.ts`):
+  - `id`, `kind`, `at`, `actor`;
+  - `status`: `intent`, `applied`, `reverted` or `failed`;
+  - `targets`;
+  - `postconditions`: what must stay true, used for blame;
+  - `forward` and `inverse`: each a list of whole-document ops
+    `{collection, id, expectedRevision, doc}` (`doc` null deletes). `forward` holds the new
+    documents and, once applied, `left`: the revision each target was left at. `inverse` holds the
+    documents as they were. There is no patch format: a whole document is exact;
+  - `evidence`, `ledger_event_id`, `reverted_at`, `reverted_by`.
+
+  Each action is written as intent, apply (with the existing revision check), applied, ledger
+  (`runCatalogAction` in `src/shared/infra/autonomy/catalog-actions.server.ts`). A crash leaves an
+  intent, and `recoverIntents` either marks it applied (the whole forward state is stored) or
+  restores the part that was written and marks it failed. The decisions are the pure functions in
+  `src/shared/infra/autonomy/catalog-action-plan.ts`. Nothing calls the journal yet except tests;
+  steps 3 and 4 will.
+
+- **`reversed_by` is written.** The column and its readers already exist
+  (`migrations/018_autonomy_events.sql`, the `/autonomy` page), but no code sets it. A withdrawal
+  event links back to the event it undoes, so the loop's survival count can be read from the
+  ledger.
+- **One `revertAction(id)`.** It runs the stored inverse only while every target is still at the
+  revision the action left. If a document changed since, it returns a `conflict` and writes
+  nothing; the caller (a loop's recheck) re-runs its gate on the current data. Reverting twice does
+  nothing.
+- **Layering.** Contract and domain types go in `shared/contracts`. SQL goes only in a postgres
+  adapter, reached through a port from `serverServices()`.
+
+## 2. Merge as a redirect (L)
+
+**Model.** Add to `Drone`: `mergedInto`, `mergedAt`, `mergeAuto` (evidence, `checkedAt`,
+`revokedAt`) and `mergeReview` (the analyst verdict). A merge sets `donor.mergedInto = keep.id` and
+moves nothing. Claims, aliases, relations and activity stay on the donor's document.
+
+**One reader.** A new pure module in `entities/drone` (identity group) provides:
+
+- `canonicalId(id, catalog)`, which follows `mergedInto` with cycle detection;
+- `groupMembers(id)`;
+- `virtualEntry(group)`: a tolerant read union that dedupes claims by id and never throws.
+
+Do not reuse `mergeDronePair` for this. It chooses fields by heuristics, and its `mergeSpecs` throws
+on duplicate or ambiguous claims, so reusing it would break a dossier at read time.
+
+**Read path.** The catalogue adapter returns canonical entries with the group's union, so features
+do not change. Consensus runs on the union. Merged members are hidden from the list and search, or
+shown with "merged into X".
+
+Code that must canonicalise:
+
+- pipeline matching: the pipeline files a new claim under `canonicalId(matchId)`;
+- `catalogNames`;
+- alias rival detection in `src/entities/drone/alias-support.ts`, which skips other members of the
+  group;
+- `duplicateGroups`;
+- relation targets in `src/entities/drone/system-hierarchy.ts`;
+- `src/entities/drone/origin-audit.ts` and `src/entities/drone/family-audit.ts`;
+- the new-id collision check in `src/shared/infra/catalog/split.ts`;
+- the claim operations in `src/shared/infra/catalog/claims.ts`, which find the document that holds
+  a claim id (`ownerOf(claimId)`).
+
+**Undo.** Clear `mergedInto` and write `merge_auto_unapplied`. Claims filed after the merge stay on
+the canonical entry, except those whose quote names only the donor's names. Those posts are
+re-queued, as `aliasReplayTargets` in `src/entities/drone/claim-lineage.ts` does for aliases.
+
+**Built in step 3.** `mergedInto`, `mergedAt`, `mergedBy` and `mergeReason` are on `Drone`
+(`mergeAuto` and `mergeReview` wait for the loop in step 4). `catalogueView` in
+`src/entities/drone/identity-group.ts` is the one reader, memoised per stored list; `useDrones`,
+its server snapshot, search, ingest matching and verification read it, and every write path refuses
+an entry carrying `viewOf`. The analyst's merge sets the redirect, `svc.catalog.unmerge` clears it
+(dossier and duplicates panel), and the old hard-merge code is gone. Deferred to step 4: undoing a
+merge does not re-queue posts whose quote names only the donor, and the server loops (alias,
+relation, spec-key, system review) still read the stored list until step 2's changes land.
+
+**Scope.** The analyst button becomes a redirect too. The redirect applies to new merges only:
+earlier merges deleted their donors and cannot be restored (`mergedFromId` on the evolution event
+only identifies them). `removeDrone` stays destructive for now. A tombstone (`removedAt`, hidden
+from lists, with a separate purge) is a later step.
+
+## 3. The merge loop (M)
+
+**Candidates:** `duplicateGroups`, a shared Wikidata id, `same_as` proposals from the system
+review, the `merge` proposals from `familyProposals`, and the tension queue (§7).
+
+**Strong reasons.** At least one must hold. A model's opinion is never one of them.
+
+- the same Wikidata id;
+- two independent sources state that the names are equivalent (reuse `aliasSupport` on the pair's
+  names);
+- one entry's name is a verified alias of the other entry, and the first entry is a stub (at most
+  one claim) or its name appears among the other entry's verified aliases.
+
+An equal `phoneticKey` alone is not a reason, because phonetic keys collide on different real
+systems.
+
+**Hard blocks.** The list is small and semantic:
+
+- an active relation between the two entries;
+- `distinctFrom` on either side;
+- `mergeReview` rejected;
+- different Wikidata ids;
+- designations that differ by number (Shahed-136 and Shahed-238) with no equivalence statement
+  naming both;
+- different `systemClass` (a family umbrella against a platform);
+- an analyst-confirmed origin on one side that contradicts the other.
+
+**Cautions.** A caution keeps the merge at cap 1 and puts it first in the jury's sample (§4); it does
+not refuse the merge:
+
+- consensus figures that differ beyond the per-attribute tolerance (`toleranceFor`) on any
+  semantic where both entries have at least two confirmed sources;
+- different `domain` or `flightProfile`;
+- a merge that would join more than 200 claims, or a group above four members.
+
+**Mechanics.**
+
+- Switch `identity_merge`; job `identity:merges` in `src/shared/contracts/scheduled-tasks.ts`.
+- Ledger kinds `merge_auto_applied` and `merge_auto_unapplied`, added to `AUTONOMY_EVENT_KINDS` in
+  the same change as the code that writes them.
+- Each run withdraws first, then applies; every action is rechecked every 24 h; the cap comes from
+  the contract.
+
+## 4. AI as a brake, not a gate (S)
+
+A daily task, `identity:jury`, samples applied identity actions. Cautioned actions come first, then
+a random sample. It never decides whether a loop may act. When both readers independently say
+`different` (or, for a split, `same`), each quoting a sentence that appears in the post, the action
+is withdrawn and counts as a reversal. Any other answer changes nothing.
+
+- **Independent readers.** Record the exact model id. Reject a reader from the same model family
+  as the one that made the decision or as the other reader, not only one from the same provider.
+- **Blind readers.** Neither reader is told which decision is being checked, or what the other
+  reader said. Each gets the two entries' names, quotes and figures, and answers `same`, `variant`,
+  `different` or `unclear`.
+- **Hard controls.** Mix in hard negatives: same-family variants (Geran-2 and Geran-3), the same
+  designation from different countries, and alias collisions. Report each reader's error on them,
+  computed like `src/entities/drone/verifier-controls.ts`. A reader whose control error is above
+  budget gets no vote.
+- **Budget.** It spends from the existing daily token ceiling under the purpose `jury`. It never
+  reads the audit seed set.
+
+## 5. Splits (M)
+
+**Detector (conflation).** For each entry with two or more name forms, partition its claims by the
+name form their quote uses (`distinctiveWords` in `src/entities/drone/variant-split.ts`). Split off
+a name form N when both of these hold:
+
+- N is used by at least two independent sources;
+- either at least two sources say N is a variant, upgrade or version of the entry (reuse
+  `relationSupport` with N as the child), or claims quoting N disagree with the rest beyond
+  `toleranceFor`, with at least two sources on each side.
+
+**Action.** It is one journaled action:
+
+1. Create the child entry.
+2. Move the alias and claims with the existing moves, which keep the source as rejected evidence.
+3. Add an automatic `variant_of` relation.
+
+**Undo.** The inverse covers all three steps: remove the relation, return the moves, then set
+`child.mergedInto = parent`. Split and merge are inverses through the redirect, so nothing is
+deleted.
+
+**Mechanics.** Switch `identity_split`; ledger kinds `split_auto_applied` and
+`split_auto_unapplied`.
+
+## 6. Origin, family and versions (S–M)
+
+**Origin.** This is the one place that stays strict. A majority of reports is how Geran-2 (an
+Iranian design built in Russia) ends up wrong.
+
+- **Fill.** An unknown origin is filled when the reports agree and none disagree, as today, but now
+  with an `originAuto` marker (previous value and sources). `repairDrone` is pure, so it sets the
+  marker; `repairCatalog` returns each fill it wrote (`originFills`, none in preview) and its server
+  caller, `fetch-posts.server.ts`, writes the `origin_auto_applied` event, because the repair module
+  is not server-only.
+- **Change.** The loop changes a stored origin only when no report supports the stored country. A
+  report that explicitly names a different role (designer, manufacturer or operator) is recorded
+  as that role and does not count as a vote.
+- **Disputed.** When two countries each have support, both are shown as disputed and the stored
+  value is never flipped.
+- **Blocked.** A loop never touches an origin the analyst confirmed in `originReview`.
+
+**Family class.** Set `systemClass = "family"` with a `classAuto` marker and a ledger event only
+when all three hold:
+
+- the base name is used generically in reports;
+- the base has few or no specs of its own;
+- at least two entries are verified `variant_of` children of it.
+
+The condition is recomputed nightly, and the class is withdrawn when it stops holding. Mavic 3, a
+platform with variants, must not pass.
+
+**Designation parser.** A pure parser in `entities/drone` reads base, number, suffix, block and
+modification (Lancet-3M, Orlan-10, Block II). It produces candidates for the relation and split
+gates. It is never evidence and never a source. X-3 and X-3M can be different systems.
+
+## 7. Candidate generation: the tension queue (S)
+
+Removing gates only helps when the loops have candidates. A deterministic queue ranks entries by
+tension:
+
+- duplicate-group membership;
+- alias conflicts (`conflictWithDroneIds`);
+- disputed consensus;
+- origin disputes;
+- unread `same_as` proposals;
+- name-form partitions (§5);
+- designation-parser candidates.
+
+The merge, split and relation loops read the queue head first. `nextReviewTarget` takes the AI read
+from the same queue, so the model budget goes where the catalogue is most inconsistent, not to the
+oldest entries.
+
+## 8. Re-apply and flap damping (S)
+
+- **Re-apply.** A withdrawn decision may return when it has more independent sources than it had
+  when it was withdrawn. Today a revoked automatic alias is final unless a person approves it.
+- **Cool-down.** A target that is applied and then withdrawn waits 1, 2, 4, then 8 days before it
+  may return. After the third flap it is shown as `disputed` and waits for a new kind of evidence (a
+  Wikidata id, a third source).
+
+## 9. Invariants and breaker (M)
+
+A nightly deterministic check of the catalogue:
+
+- a verified alias belongs to one identity group only;
+- `relationProblem` finds nothing;
+- no `distinctFrom` pair sits inside one merge group;
+- no active `variant_of` joins two members of one group;
+- no stored origin lacks every supporting report unless the analyst set it;
+- two canonical names never share a `phoneticKey` unless they are marked distinct.
+
+A violation is matched against the `postconditions` of applied actions; the matching action is
+withdrawn and counts as a reversal. A violation that no action owns is reported, not fixed.
+
+The breaker, task `identity:breaker`, runs like
+`src/shared/infra/evaluation/rule-sandbox-supervise.server.ts`. When the contract says a category
+pauses, the breaker stops it from applying, then reverts its suspect actions newest first, which is
+reverse dependency order.
+
+## 10. Where heuristics, AI and GitHub Actions fit
+
+| Part                                        | Does                                                                                                                                                                                                                    | Never does                                                                          |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Heuristics (pure `entities` code)           | Candidates, gates, invariants, designation parsing, consensus                                                                                                                                                           | Call a model                                                                        |
+| AI (through the existing proxy and ceiling) | Read posts to propose names and relations; brake applied actions (§4)                                                                                                                                                   | Decide that a loop may act; read the seed set                                       |
+| Scheduled tasks in the app                  | Every data change, with journal and ledger                                                                                                                                                                              | Depend on GitHub being up                                                           |
+| GitHub Actions                              | CI runs a regression suite of tricky identity fixtures (Shahed-136/238, Geran-2/3, Lancet-3/3M, Orlan-10/30, transliteration pairs) on every gate change. When the breaker pauses a category, the app may open an issue | Touch the production database; merge a PR; hand an agent free text taken from posts |
+
+An issue opened by the breaker carries structured data only: category, action ids, invariant names
+and counts. Post-derived text in the ledger is data, not instructions, and never reaches an agent
+that writes code.
+
+Caps come from the contract. Gate thresholds live in code with hard bounds. No loop tunes its own
+thresholds: a learner that can move the gate that measures it would game the measure.
+
+## 11. Bugs to fix first
+
+- `mergeDronePair` drops `originClaims`, `originReview`, `identityReview` and `organizationLinks`,
+  and keeps only the kept entry's `reference`. The donor's Wikidata id should go to `alsoIds`.
+- `mergeDrones` and `duplicateGroups` ignore `distinctFrom`.
+- `act()` in `src/features/families/families-page.tsx` does not await the Promise, so a failed merge
+  shows "Merged".
+- `linkVariant` in `src/entities/drone/merge-intelligence.ts` writes `variantOfId` without checking
+  `declined` or `relationProblem`.
+- `CATALOG_REPAIR` is read from `process.env` in `src/shared/infra/sources/fetch-posts.server.ts`.
+  It moves to `switches.server.ts`.
+- Built in step 1: every item above except the next one. `reversed_by` is set by
+  `recordAutonomyEvent` through `LedgerRepo.markReversed` (pairs in `WITHDRAWAL_OF`).
+- `candidate_auto_merged` is written as `reversible: false`
+  (`src/shared/infra/autonomy/catalog-decisions.server.ts`). Record the claim ids it added so it can
+  be undone.
+
+## 12. Order of work, and what proves each step
+
+| #   | Step                                                                    | Size | Proof                                                                                                                                                               |
+| --- | ----------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Bugs (§11); `reversed_by`; origin-fill marker                           | S    | A test per bug; a pair merge keeps every field                                                                                                                      |
+| 2   | Journal, `revertAction`, survival cap read from the ledger (built)      | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
+| 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
+| 4   | Merge loop at cap 1                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
+| 5   | Invariants and breaker                                                  | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
+| 6   | Tension queue; re-apply and flap damping                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
+| 7   | Split detector and journaled split                                      | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
+| 8   | Origin rules, family class, designation parser                          | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
+| 9   | AI brake with hard controls; CI fixture suite; breaker issue            | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
+
+**Judged by** (all read from the ledger and the catalogue, never from a person):
+
+- duplicate groups remaining;
+- identity actions applied per day;
+- reversal rate per category;
+- flaps;
+- invariant violations.
+
+The aim is that applied actions go up while the reversal rate stays low.
+
+## 13. Rules this plan changes (the owner accepts them by merging)
+
+- **AGENTS.md "Autonomy and identity".** Merges and splits may apply on their own, as redirects
+  with a journal and the contract above. A loop's cap may come from the survival of its own
+  actions in the ledger, with no analyst reviews. Origin follows §6.
+- **Unchanged.** Risk tiers and `AUTO_APPLY_TIERS` in `src/shared/contracts/proposals.ts` stay as
+  they are. Identity loops act through their own switches, as aliases do today.
+
+## What not to do
+
+- Do not add a review step, a shadow period or a person's queue in front of a loop.
+- Do not make a model the reason a loop may act. A model proposes and brakes; it never permits.
+- Do not delete a document in any loop. Retire it with `mergedInto` instead.
+- Do not let a loop tune its own thresholds.
+- Do not extend forward provenance or the semantic registry.
+- Do not let the jury or any learner read the audit seed set.

@@ -297,3 +297,71 @@ describe("catalog repair", () => {
     expect(again.entries).toEqual([]);
   });
 });
+
+describe("origin fill marker", () => {
+  const claim = (country: string, source: string, id: string) => ({
+    country,
+    source,
+    candidateId: id,
+    at: "2026-01-01T00:00:00.000Z",
+  });
+  const unknown = (over: Partial<Drone> = {}) =>
+    drone("geran", {
+      origin: "??",
+      originClaims: [claim("IR", "outlet-a", "c1"), claim("IR", "outlet-b", "c2")],
+      ...over,
+    });
+  const AT = "2026-06-01T00:00:00.000Z";
+
+  it("repairDrone fills an unknown origin and records what it rested on", () => {
+    const r = repairDrone(unknown(), undefined, AT);
+    expect(r.drone.origin).toBe("IR");
+    expect(r.drone.originAuto).toEqual({
+      at: AT,
+      previous: "??",
+      origin: "IR",
+      reports: 2,
+      sources: ["outlet-a", "outlet-b"],
+    });
+  });
+
+  it("sets no marker when the reports split, disagree with the analyst, or origin is known", () => {
+    const split = unknown({
+      originClaims: [claim("IR", "a", "c1"), claim("IR", "b", "c2"), claim("RU", "c", "c3")],
+    });
+    expect(repairDrone(split, undefined, AT).drone.originAuto).toBeUndefined();
+    const known = unknown({ origin: "RU" });
+    expect(repairDrone(known, undefined, AT).drone.originAuto).toBeUndefined();
+  });
+
+  const repoFor = (start: Drone) => {
+    let stored = [start];
+    return {
+      repo: {
+        list: () => stored,
+        get: (id: string) => stored.find((d) => d.id === id),
+        upsert: (d: Drone) => {
+          stored = stored.map((x) => (x.id === d.id ? d : x));
+        },
+      } as unknown as DroneRepository,
+      stored: () => stored,
+    };
+  };
+  const procs: ProcurementRepository = { list: () => [], add: () => {}, update: () => {} };
+
+  it("repairCatalog reports the fill for the ledger only when it writes", () => {
+    const preview = repoFor(unknown());
+    const p = repairCatalog(preview.repo, procs, { apply: false, now: Date.parse(AT) });
+    expect(p.originFills).toEqual([]);
+    expect(preview.stored()[0]!.origin).toBe("??");
+
+    const live = repoFor(unknown());
+    const w = repairCatalog(live.repo, procs, { now: Date.parse(AT) });
+    expect(w.originFills).toHaveLength(1);
+    expect(w.originFills[0]!.droneId).toBe("geran");
+    expect(w.originFills[0]!.auto.origin).toBe("IR");
+    expect(live.stored()[0]!.originAuto?.previous).toBe("??");
+    // Run again: nothing left to fill, so no second event.
+    expect(repairCatalog(live.repo, procs, { now: Date.parse(AT) + 1000 }).originFills).toEqual([]);
+  });
+});

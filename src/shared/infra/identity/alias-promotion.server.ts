@@ -14,6 +14,8 @@ import { catalogNames } from "@/entities/drone/catalog-names";
 import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
 import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
+import { catalogueOf } from "@/shared/infra/catalog-view";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
 import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
@@ -35,8 +37,12 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  *   what it approved the kind is distrusted and it stops approving (earned-trust.ts).
  */
 
-/** Aliases the loop may approve in one run, so a backlog is worked through over days, not at once. */
-export const MAX_APPLY_PER_RUN = 5;
+/**
+ * The most aliases the loop may approve in one run. The cap it actually gets starts at 1 and grows
+ * with the approvals that survived a daily recheck (autonomy/loop-cap.ts), so a backlog is worked
+ * through over days, not at once.
+ */
+export const MAX_APPLY_PER_RUN = 10;
 /** Candidates or approvals it looks at in one run. */
 export const MAX_CHECKS_PER_RUN = 30;
 /** How long a check stands before the claim is looked at again. */
@@ -102,7 +108,9 @@ export async function runAliasPromotion(
   if (!services.backend.capabilities.sql) return skipped("no database configured");
   const now = opts.now ?? new Date();
   const at = now.toISOString();
-  const maxApply = opts.maxApply ?? MAX_APPLY_PER_RUN;
+  const maxApply =
+    opts.maxApply ??
+    (await readLoopCap("identity:aliases", ["alias_auto_applied"], MAX_APPLY_PER_RUN, now)).cap;
   const maxChecks = opts.maxChecks ?? MAX_CHECKS_PER_RUN;
 
   const documents = await services.backend.documents();
@@ -124,6 +132,9 @@ export async function runAliasPromotion(
   try {
     const catalog = drones.list();
     const trust = aliasAutoTrust(catalog);
+    // Rivals and own names are read from the merge groups: a merged entry is not its keeper's rival.
+    const view = catalogueOf(drones);
+    const groupOf = (id: string) => view.find((d) => d.id === id || d.viewOf?.includes(id));
 
     const supportFor = async (drone: Drone, claim: AliasClaim) => {
       const rows = await services.verification.postsMentioning(claim.alias, POSTS_PER_ALIAS);
@@ -133,10 +144,11 @@ export async function runAliasPromotion(
         text: r.text,
         ...(r.contentHash ? { contentHash: r.contentHash } : {}),
       }));
-      const own = [...new Set([...catalogNames(drone), ...aliasView(drone)])].filter(
+      const self = groupOf(drone.id) ?? drone;
+      const own = [...new Set([...catalogNames(self), ...aliasView(self)])].filter(
         (n) => n.toLowerCase() !== claim.alias.toLowerCase(),
       );
-      const others = catalog.filter((d) => d.id !== drone.id);
+      const others = view.filter((d) => d !== self && d.id !== drone.id);
       const support = aliasSupport(claim.alias, own, others, posts);
       return { support, gate: aliasGate(claim, drone, support) };
     };

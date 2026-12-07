@@ -57,10 +57,12 @@ describe("ledger over its port", () => {
     const repo: LedgerRepo = {
       append: vi.fn(async (r) => {
         appended.push(r);
+        return null;
       }),
       pruneHeartbeats: vi.fn(async (kinds, keep) => {
         pruned.push({ kinds, keep });
       }),
+      markReversed: vi.fn(async () => {}),
       recent: vi.fn(async () => []),
       byActions: vi.fn(async () => []),
     };
@@ -109,7 +111,7 @@ describe("ledger over its port", () => {
         targetCollection: "drones",
         targetId: "x",
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(await listAutonomyEvents(5000)).toEqual([]);
     expect(repo.recent).toHaveBeenCalledWith(500);
   });
@@ -124,7 +126,7 @@ describe("ledger over its port", () => {
         targetCollection: "drones",
         targetId: "x",
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(await listAutonomyEvents()).toEqual([]);
     expect(await nullLedgerRepo.byActions(["spec_key_mapped"], 10)).toEqual([]);
   });

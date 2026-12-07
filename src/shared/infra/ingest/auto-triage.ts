@@ -10,6 +10,7 @@ import {
   type PipelineDeps,
 } from "./pipeline";
 import { evidenceFrom, outletKey } from "@/entities/source/outlet-record";
+import { canonicalIdOf, catalogueOf } from "@/shared/infra/catalog-view";
 
 /**
  * Works the Queue so it does not need a person on it every day. Three rules, run after each
@@ -97,7 +98,9 @@ export async function autoTriage(
       )
       .slice(0, max);
     for (const c of borderline) {
-      const target = d.drones.get(c.extraction.matchId!);
+      const target = catalogueOf(d.drones).find(
+        (x) => x.id === canonicalIdOf(d.drones, c.extraction.matchId!),
+      );
       if (!target) continue;
       let verdict: Awaited<ReturnType<Adjudicator>>;
       try {
@@ -162,9 +165,9 @@ export async function autoTriage(
     if (evidenceFrom(outlets, opts.outletWeights) < CORROBORATION_EVIDENCE) continue;
     if (suppressed.has(key)) continue;
     // The catalog may have gained the system since these were queued: merge rather than duplicate.
-    const existing = d.drones
-      .list()
-      .find((x) => [x.name, x.cyrillic ?? "", ...x.aliases].some((n) => phoneticKey(n) === key));
+    const existing = catalogueOf(d.drones).find((x) =>
+      [x.name, x.cyrillic ?? "", ...x.aliases].some((n) => phoneticKey(n) === key),
+    );
     const best = [...group].sort((a, b) => b.extraction.confidence - a.extraction.confidence)[0]!;
     const targetId = existing?.id ?? promote(best, d).id;
     for (const c of group) {

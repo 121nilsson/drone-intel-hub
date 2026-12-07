@@ -137,6 +137,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "spec_key_mapped",
   "spec_key_unmapped",
   "spec_keys_reviewed",
+  "origin_auto_applied",
   "candidate_auto_merged",
   "candidate_auto_promoted",
   "rule_auto_activated",
@@ -144,6 +145,18 @@ export const AUTONOMY_EVENT_KINDS = [
   "system_reviewed",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
+
+/**
+ * Withdrawal kind -> the applied kind it takes back. Defined once: the ledger writer reads it to
+ * set `reversed_by` on the applied event the withdrawal undoes (same target), so a loop's
+ * survival and reversal rate can be read from the ledger.
+ */
+export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyEventKind>>> = {
+  alias_auto_unapplied: "alias_auto_applied",
+  relation_auto_unapplied: "relation_auto_applied",
+  correction_unapplied: "correction_applied",
+  spec_key_unmapped: "spec_key_mapped",
+};
 
 /**
  * Kinds that only say a loop ran. They are pruned; every other kind is a decision and kept

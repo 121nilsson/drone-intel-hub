@@ -1,4 +1,5 @@
 import { useContext, useSyncExternalStore } from "react";
+import { catalogueView } from "@/entities/drone/identity-group";
 import { Ctx } from "./services-context";
 
 export type { Services } from "./services-context";
@@ -38,8 +39,8 @@ export function useDrones() {
   const { drones, seed } = useServices();
   return useSyncExternalStore(
     (f) => drones.subscribe(f),
-    () => drones.list(),
-    () => seed.drones,
+    () => catalogueView(drones.list()),
+    () => catalogueView(seed.drones),
   );
 }
 export function useCandidates() {

@@ -1,5 +1,6 @@
 import type { Drone } from "@/entities/drone/types";
 import { ensureClaimIds } from "@/entities/drone/claim-review";
+import { catalogueView, isVirtual } from "@/entities/drone/identity-group";
 import { ACTIVE_SEED_DRONES, SEED_DRONES } from "@/entities/drone/seed";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
 import {
@@ -58,7 +59,28 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
   get(id: string) {
     return this.items.find((d) => d.id === id);
   }
+  /**
+   * The catalogue as a reader sees it (merge groups as one entry, donors hidden), computed once
+   * per stored list. Read-only: `list`, `get` and every write stay on the stored documents.
+   */
+  catalogue(): Drone[] {
+    return catalogueView(this.items);
+  }
+  catalogueGet(id: string): Drone | undefined {
+    return this.catalogue().find((d) => d.id === id);
+  }
+  /**
+   * A merge group's union is a reader's view of several documents. Saving it over one would be a
+   * silent hard merge that duplicates every claim, so no write path accepts it.
+   */
+  protected override assertWritable(drone: Drone) {
+    if (isVirtual(drone))
+      throw new Error(
+        `Entry ${drone.id} is a read-only view of a merge group. Write to the stored entry instead.`,
+      );
+  }
   upsert(drone: Drone, replay?: (fresh: Drone) => Drone) {
+    this.assertWritable(drone);
     const i = this.items.findIndex((d) => d.id === drone.id);
     this.items =
       i >= 0 ? this.items.map((d) => (d.id === drone.id ? drone : d)) : [...this.items, drone];
@@ -87,7 +109,7 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
   }
   search(query: string, f: CatalogFacets = {}) {
     const q = norm(query.trim());
-    return this.items.filter((d) => {
+    return this.catalogue().filter((d) => {
       if (q && !droneHaystack(d).includes(q)) return false;
       if (f.domains?.length && !f.domains.includes(d.domain)) return false;
       if (f.origin?.length && !f.origin.includes(d.origin)) return false;

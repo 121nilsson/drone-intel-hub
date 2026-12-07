@@ -32,15 +32,38 @@ const MIN_KEY = 3;
  * - they point at the same Wikidata item.
  *
  * Groups are transitive (A~B and B~C puts all three together) and are only suggestions: merging
- * stays an analyst action.
+ * stays an analyst action. A pair listed in `distinctFrom` is never put in one group, directly or
+ * through a third entry: the link that would do it is skipped.
  */
 export function duplicateGroups(drones: readonly Drone[]): DuplicateGroup[] {
   const parent = drones.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
   const reasons = new Map<number, Set<string>>();
+  // Pairs an analyst marked "different systems". Groups are transitive, so the check is on the
+  // whole of both groups: a link that would bring a distinct pair into one group is not made.
+  const indexById = new Map(drones.map((d, i) => [d.id, i]));
+  const distinct = new Map<number, Set<number>>();
+  drones.forEach((d, i) => {
+    for (const id of d.distinctFrom ?? []) {
+      const j = indexById.get(id);
+      if (j === undefined || j === i) continue;
+      distinct.set(i, (distinct.get(i) ?? new Set()).add(j));
+      distinct.set(j, (distinct.get(j) ?? new Set()).add(i));
+    }
+  });
+  const members = new Map<number, number[]>();
+  const membersOf = (root: number) => members.get(root) ?? [root];
   const union = (a: number, b: number, why: string) => {
     const ra = find(a);
     const rb = find(b);
+    if (ra !== rb && distinct.size) {
+      const right = new Set(membersOf(rb));
+      if (membersOf(ra).some((m) => [...(distinct.get(m) ?? [])].some((o) => right.has(o)))) return;
+    }
+    if (ra !== rb) {
+      members.set(ra, [...membersOf(ra), ...membersOf(rb)]);
+      members.delete(rb);
+    }
     const merged = new Set([...(reasons.get(ra) ?? []), ...(reasons.get(rb) ?? []), why]);
     if (ra !== rb) parent[rb] = ra;
     reasons.set(find(a), merged);

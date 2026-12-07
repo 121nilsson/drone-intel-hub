@@ -3,7 +3,7 @@
  * This file stays as the public entry point so existing importers do not change.
  */
 export type { CatalogDeps } from "./catalog/shared";
-export { mergeDrones } from "./catalog/merge";
+export { mergeDrones, unmergeDrone } from "./catalog/merge";
 export { removalImpact, removeDrone } from "./catalog/removal";
 export { declineRelation, linkSystems, reviewRelation, unlinkSystems } from "./catalog/relations";
 export { setOrigin } from "./catalog/origin";
