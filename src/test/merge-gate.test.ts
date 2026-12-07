@@ -187,7 +187,15 @@ describe("hard blocks", () => {
       drone("b", "Shahed-238", { reference: wiki }),
     ];
     expect(gate(wa, wb, [wa, wb]).blocks.join()).toMatch(/differ by number/);
+    // Lifted only on the equivalence reason's bar: two sources and no rival.
     expect(gate(a, b, [a, b], twoSources).blocks.join()).toBe("");
+    expect(gate(a, b, [a, b], twoSources).pass).toBe(true);
+    const one = gate(a, b, [a, b], { ...twoSources, equivalenceSources: 1 });
+    expect(one.pass).toBe(false);
+    expect(one.blocks.join()).toMatch(/differ by number/);
+    const rival = gate(a, b, [a, b], { ...twoSources, rivalSources: 1 });
+    expect(rival.pass).toBe(false);
+    expect(rival.blocks.join()).toMatch(/differ by number/);
     expect(numbersConflict(["Shahed-136"], ["Shahed-238"])).toBe(true);
     expect(numbersConflict(["Shahed-136"], ["Geran-2"])).toBe(false);
     expect(numbersConflict(["Shahed-136"], ["Шахед-136"])).toBe(false);

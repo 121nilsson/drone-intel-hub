@@ -273,10 +273,9 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   const [ka, kb] = [wikidataIds(keep), wikidataIds(donor)];
   if (ka.length && kb.length && !shared)
     blocks.push(`different Wikidata items (${ka[0]}, ${kb[0]})`);
-  if (
-    numbersConflict(catalogNames(keep), catalogNames(donor)) &&
-    !(support && support.equivalenceSources > 0)
-  )
+  // Numbered siblings are the commonest trap, so the block lifts only on the equivalence reason's
+  // own bar (two independent sources, no rival), never on one report or a shared Wikidata item.
+  if (numbersConflict(catalogNames(keep), catalogNames(donor)) && equivalence < MIN_NAME_SOURCES)
     blocks.push("the designations differ by number and no report equates them");
   const origin = originConflict(keep, donor);
   if (origin) blocks.push(origin);
