@@ -35,7 +35,12 @@ function unlinkAfterRemove(doc: Drone, id: string, at: string): Drone {
  * into the catalog. The candidates keep `resolvedInto` as history; the Queue shows it as deleted.
  */
 export function removeDrone(id: string, d: CatalogDeps): RemoveDroneReport | undefined {
-  if (!d.drones.get(id)) return undefined;
+  const doomed = d.drones.get(id);
+  if (!doomed) return undefined;
+  // Removing is destructive and a merge is not: a kept entry takes its merged entries' claims
+  // with it, so they must be separated first.
+  if (d.drones.list().some((x) => x.mergedInto === id))
+    throw new Error(`${doomed.name} has merged entries. Unmerge its merged entries first.`);
   const report: RemoveDroneReport = { unlinked: 0, discarded: 0, dispatches: 0 };
   const now = new Date().toISOString();
 

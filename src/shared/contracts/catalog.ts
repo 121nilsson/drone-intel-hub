@@ -34,11 +34,16 @@ export interface RemoveDroneReport {
  */
 export interface CatalogMutations {
   /**
-   * Fold `mergeId` into `keepId`, preserving every claim of both, and remove the merged
-   * entry. Returns the merged entry, or undefined when either id is unknown or they are
-   * the same entry.
+   * Merge `mergeId` into `keepId` as a redirect: the merged entry keeps its own document and
+   * every claim, and readers see both as one entry under `keepId`. Returns that entry, or
+   * undefined when either id is unknown or they are the same entry.
    */
   merge(keepId: string, mergeId: string, reason?: string): Promise<Drone | undefined>;
+  /**
+   * Undo a merge: the merged entry becomes its own entry again, claims and all. Returns it, or
+   * undefined when it was not merged.
+   */
+  unmerge(donorId: string): Promise<Drone | undefined>;
   /** What removing an entry would touch, without changing anything. */
   removalImpact(id: string): RemoveDroneReport;
   /**

@@ -43,7 +43,7 @@ function distinctivelyNamed(passage: string, catalog: readonly Drone[]): Drone[]
 function naming(passage: string, drone: Drone, catalog: readonly Drone[]): Naming {
   // A claim stored on a merged-away entry, or on one that took others in, answers to the whole
   // group: the catalogue holds that group as one entry under the kept id.
-  const self = catalog.find((d) => d.id === (drone.mergedInto ?? drone.id)) ?? drone;
+  const self = catalog.find((d) => d.id === drone.id || d.viewOf?.includes(drone.id)) ?? drone;
   const own = catalogNames(self).some((name) => mentionsName(passage, name));
   const other = distinctivelyNamed(passage, catalog).find((d) => d.id !== self.id);
   return other ? { own, other } : { own };

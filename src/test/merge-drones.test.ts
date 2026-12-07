@@ -2,7 +2,7 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local/drone-reposit
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 import { browserDroneLock } from "./fixtures/browser-drone-lock";
 import { describe, expect, it } from "vitest";
-import { mergeDrones } from "@/shared/infra/catalog-operations";
+import { mergeDrones, removeDrone, unmergeDrone } from "@/shared/infra/catalog-operations";
 import type { Candidate, Drone, SpecAttribute } from "@/entities/drone/types";
 
 const makeDrone = (id: string, over: Partial<Drone> = {}): Drone => ({
@@ -124,43 +124,120 @@ describe("mergeDrones", () => {
       },
     };
 
+    const before = structuredClone(dronesRepo.list());
     const merged = await mergeDrones("geran-2", "geran-2-dup", {
       drones: dronesRepo,
       candidates: candidateRepo,
     });
 
+    // The entry readers see: the union of both.
     expect(merged).toBeDefined();
     expect(merged?.id).toBe("geran-2");
     expect(merged?.cyrillic).toBe("Герань-2");
     expect(merged?.aliases).toEqual(expect.arrayContaining(["Shahed-136", "Moped"]));
-
-    // Specs: combined speed claims + range
     const speedSpec = merged?.specs.find((s) => s.key === "speed");
-    expect(speedSpec?.claims).toHaveLength(2);
     expect(speedSpec?.claims.map((c) => c.value)).toEqual([180, 190]);
     expect(merged?.specs.find((s) => s.key === "range")?.claims[0]?.value).toBe(2000);
-
-    // RF links: merged without duplicates
-    expect(merged?.rf).toHaveLength(2);
     expect(merged?.rf.map((r) => r.band)).toEqual(["868 MHz", "CRPA"]);
-
-    // Components
     expect(merged?.components).toHaveLength(2);
-
-    // Counterparts: merged without referencing self or deleted id
     expect(merged?.counterpartIds).toEqual(expect.arrayContaining(["lyutyi", "warmate"]));
     expect(merged?.counterpartIds).not.toContain("geran-2-dup");
     expect(merged?.counterpartIds).not.toContain("geran-2");
 
-    // Third drone's counterpart link updated from geran-2-dup to geran-2
-    expect(dronesRepo.get("third-drone")?.counterpartIds).toEqual(["geran-2"]);
+    // Readers: the donor is hidden and another entry's link to it points at the kept entry.
+    const catalogue = dronesRepo.catalogue();
+    expect(catalogue.map((d) => d.id)).toEqual(["geran-2", "third-drone"]);
+    expect(catalogue.find((d) => d.id === "third-drone")?.counterpartIds).toEqual(["geran-2"]);
 
-    // Candidate re-pointed to geran-2
-    expect(candidates[0]?.resolvedInto).toBe("geran-2");
+    // Storage: nothing moved, nothing deleted; only the donor gained the redirect.
+    expect(dronesRepo.list().map((d) => d.id)).toEqual(["geran-2", "geran-2-dup", "third-drone"]);
+    expect(dronesRepo.get("third-drone")?.counterpartIds).toEqual(["geran-2-dup"]);
+    expect(candidates[0]?.resolvedInto).toBe("geran-2-dup");
+    const donor = dronesRepo.get("geran-2-dup")!;
+    expect(donor).toMatchObject({ mergedInto: "geran-2", mergedBy: "analyst" });
+    const { mergedInto, mergedAt, mergedBy, updatedAt, ...rest } = donor;
+    void [mergedInto, mergedAt, mergedBy, updatedAt];
+    const { updatedAt: _u, ...original } = before[1]!;
+    void _u;
+    expect(rest).toEqual(original);
+    expect(dronesRepo.get("geran-2")).toEqual(before[0]);
+  });
 
-    // Old duplicate removed from repository
-    expect(dronesRepo.get("geran-2-dup")).toBeUndefined();
-    expect(dronesRepo.list().map((d) => d.id)).toEqual(["geran-2", "third-drone"]);
+  it("undoes a merge exactly, and keeps a claim filed on the kept entry afterwards", async () => {
+    const speed = (id: string, value: number): SpecAttribute => ({
+      key: "speed",
+      label: "Speed",
+      unit: "km/h",
+      discoveredBy: "ai",
+      claims: [{ id, value, source: "Outlet", date: "2026-01-01" }],
+    });
+    const keep = makeDrone("keep", { specs: [speed("k1", 100)] });
+    const donor = makeDrone("donor", { aliases: ["Dee"], specs: [speed("d1", 110)] });
+    const repo = await storedDrones([keep, donor]);
+    const deps = { drones: repo };
+    const strip = ({ updatedAt, ...doc }: Drone) => (void updatedAt, doc);
+    const stored = () => repo.list().map(strip);
+    const before = structuredClone(stored());
+
+    await mergeDrones("keep", "donor", deps, "same system");
+    expect(repo.get("donor")?.mergeReason).toBe("same system");
+    // Merging again is a no-op.
+    expect(await mergeDrones("keep", "donor", deps)).toMatchObject({ id: "keep" });
+
+    // A claim filed after the merge goes to the kept entry's document.
+    const filed = speed("k2", 120).claims[0]!;
+    await repo.confirmed.edit("keep", (doc) => ({
+      ...doc,
+      specs: [{ ...doc.specs[0]!, claims: [...doc.specs[0]!.claims, filed] }],
+    }));
+    expect(repo.catalogueGet("keep")?.specs[0]?.claims.map((c) => c.id)).toEqual([
+      "k1",
+      "k2",
+      "d1",
+    ]);
+
+    expect((await unmergeDrone("donor", deps))?.mergedInto).toBeUndefined();
+    expect(await unmergeDrone("donor", deps)).toBeUndefined();
+    expect(repo.catalogue().map((d) => d.id)).toEqual(["keep", "donor"]);
+    expect(repo.get("keep")?.specs[0]?.claims.map((c) => c.id)).toEqual(["k1", "k2"]);
+    // Undo left the donor byte-equal to what it was, and the kept entry with its new claim only.
+    expect(stored()[1]).toEqual(before[1]);
+    expect(stored()[0]!.specs[0]!.claims).toHaveLength(2);
+  });
+
+  it("shows a group with a broken claim without throwing", async () => {
+    const row = (claims: object[]) =>
+      ({
+        key: "speed",
+        label: "Speed",
+        unit: "km/h",
+        discoveredBy: "ai",
+        claims,
+      }) as SpecAttribute;
+    const repo = await storedDrones([
+      makeDrone("keep", { specs: [row([{ id: "x", value: 1, source: "A", date: "2026-01-01" }])] }),
+      makeDrone("donor", {
+        specs: [row([{ id: "x", value: 2, source: "B", date: "2026-01-01" }, { value: "??" }])],
+      }),
+    ]);
+    await mergeDrones("keep", "donor", { drones: repo });
+    expect(() => repo.catalogue()).not.toThrow();
+    expect(repo.catalogueGet("keep")?.specs[0]?.claims).toHaveLength(2);
+  });
+
+  it("refuses to delete an entry that others are merged into, and merges chains", async () => {
+    const repo = await storedDrones([makeDrone("a"), makeDrone("b"), makeDrone("c")]);
+    const deps = { drones: repo, candidates: { list: () => [] } as never };
+    await mergeDrones("b", "c", deps);
+    await mergeDrones("a", "b", deps);
+    expect(repo.catalogue().map((d) => d.id)).toEqual(["a"]);
+    expect(repo.catalogueGet("a")?.viewOf).toEqual(["a", "b", "c"]);
+    expect(() => removeDrone("a", deps)).toThrow(/Unmerge its merged entries first/);
+    expect(repo.get("a")).toBeDefined();
+    // Undo peels the outermost merge: c stays with b.
+    await unmergeDrone("b", deps);
+    expect(repo.catalogue().map((d) => d.id)).toEqual(["a", "b"]);
+    expect(repo.catalogueGet("b")?.viewOf).toEqual(["b", "c"]);
   });
 
   it("returns undefined if keepId and mergeId are identical or not found", async () => {

@@ -19,6 +19,7 @@ import { AddSpecForm } from "./add-spec-form";
 import { AliasRegistry } from "./alias-registry";
 import { DOSSIER_SECTIONS } from "./dossier-sections";
 import { DeleteSystem } from "./delete-system";
+import { MergedEntries } from "./merged-entries";
 import { DossierSummary } from "./dossier-summary";
 import { SpecTable } from "./spec-table";
 import { RfPanel } from "./rf-panel";
@@ -104,6 +105,7 @@ export function DossierPage({ id }: { id: string }) {
         <div className="mt-1">
           <FamilyBreadcrumb drone={d} catalog={drones} />
         </div>
+        <MergedEntries drone={d} />
         <div className="mt-4">
           <KeyFigures drone={d} />
         </div>

@@ -217,6 +217,16 @@ describe("virtualEntry", () => {
     expect(virtualEntry([makeDrone("k", { origin: "UA" }), donor]).origin).toBe("UA");
   });
 
+  it("takes the donor's origin review and reference when the canonical entry has none", () => {
+    const donor = makeDrone("d", {
+      originReview: { origin: "RU", turnedDown: ["IR"], at: "2026-03-01", by: "analyst" },
+      reference: ref("Q2"),
+    });
+    const view = virtualEntry([makeDrone("k"), donor]);
+    expect(view.originReview?.origin).toBe("RU");
+    expect(view.reference?.wikidataId).toBe("Q2");
+  });
+
   it("marks the entry as a view and strips the merge fields of a cycle's lowest id", () => {
     const view = virtualEntry([makeDrone("a", merged("a", "b")), makeDrone("b")]);
     expect(view.viewOf).toEqual(["a", "b"]);
