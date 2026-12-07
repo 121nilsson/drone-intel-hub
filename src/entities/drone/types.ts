@@ -315,6 +315,9 @@ export interface OriginAuto {
   reports: number;
   /** The outlets of those reports. */
   sources: string[];
+  /** Set when the system took the fill back (invariants.server.ts): `previous` is restored. */
+  revokedAt?: string;
+  revokedReason?: string;
 }
 
 /**

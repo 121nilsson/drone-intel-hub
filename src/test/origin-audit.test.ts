@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   decideOrigin,
+  withdrawOriginFill,
   originFor,
   originProposal,
   withOriginClaim,
@@ -114,5 +115,49 @@ describe("an analyst's decision outranks the system's fill", () => {
   it("repairDrone sets no originAuto on an entry the analyst decided", () => {
     const decided = decideOrigin(drone("??", ["IR", "IR"]), "RU", AT);
     expect(repairDrone(decided, undefined, AT).drone.originAuto).toBeUndefined();
+  });
+});
+
+describe("taking back an origin the system filled", () => {
+  const auto = { at: AT, previous: "??", origin: "IR", reports: 2, sources: ["a", "b"] };
+  const filled = (countries: string[]) => ({ ...drone("IR", countries), originAuto: auto });
+  const LATER = "2026-11-06T00:00:00.000Z";
+
+  it("restores the previous origin and keeps the marker with when and why", () => {
+    const back = withdrawOriginFill(filled(["IR", "IR"]), "invariant: no report", LATER)!;
+    expect(back.origin).toBe("??");
+    expect(back.originAuto).toEqual({
+      ...auto,
+      revokedAt: LATER,
+      revokedReason: "invariant: no report",
+    });
+  });
+
+  it("does nothing for an analyst's origin, a changed origin, or a fill already withdrawn", () => {
+    const decided = decideOrigin(filled(["IR", "IR"]), "IR", AT);
+    expect(withdrawOriginFill({ ...decided, originAuto: auto }, "x", LATER)).toBeUndefined();
+    expect(
+      withdrawOriginFill({ ...filled(["IR", "IR"]), origin: "UA" }, "x", LATER),
+    ).toBeUndefined();
+    const back = withdrawOriginFill(filled(["IR", "IR"]), "x", LATER)!;
+    expect(withdrawOriginFill(back, "x", LATER)).toBeUndefined();
+    expect(withdrawOriginFill(drone("IR", ["IR", "IR"]), "x", LATER)).toBeUndefined();
+  });
+
+  it("is not filled again on the same reports, and is once more reports give the country", () => {
+    const back = withdrawOriginFill(filled(["IR", "IR"]), "x", LATER)!;
+    const same = repairDrone(back, undefined, LATER).drone;
+    expect(same.origin).toBe("??");
+    expect(same.originAuto?.revokedAt).toBe(LATER);
+    const more = withOriginClaim(back, {
+      country: "IR",
+      source: "s9",
+      candidateId: "c9",
+      at: LATER,
+    });
+    const again = repairDrone(more, undefined, LATER).drone;
+    expect(again.origin).toBe("IR");
+    expect(again.originAuto).toMatchObject({ at: LATER, reports: 3, previous: "??" });
+    expect(again.originAuto?.revokedAt).toBeUndefined();
   });
 });
