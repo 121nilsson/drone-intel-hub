@@ -16,6 +16,7 @@ import type { Drone, RelationAutoDecision } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
@@ -147,10 +148,14 @@ export async function runRelationPromotion(
   try {
     const catalog = drones.list();
     const trust = relationAutoTrust(catalog);
+    // Names and rivals are read from the merge groups: a merged entry is not a rival of its keeper.
+    const view = catalogueOf(drones);
+    const inGroup = (d: Drone, id: string) => d.id === id || (d.viewOf?.includes(id) ?? false);
+    const groupOf = (id: string) => view.find((d) => inGroup(d, id));
 
     const supportFor = async (child: Drone, parent: Drone) => {
       const seen = new Map<string, SupportPost>();
-      for (const name of catalogNames(child).slice(0, 3))
+      for (const name of catalogNames(groupOf(child.id) ?? child).slice(0, 3))
         for (const r of await services.verification.postsMentioning(name, POSTS_PER_RELATION))
           seen.set(r.id, {
             id: r.id,
@@ -158,7 +163,7 @@ export async function runRelationPromotion(
             text: r.text,
             ...(r.contentHash ? { contentHash: r.contentHash } : {}),
           });
-      const others = catalog.filter((d) => d.id !== child.id && d.id !== parent.id);
+      const others = view.filter((d) => !inGroup(d, child.id) && !inGroup(d, parent.id));
       const support = relationSupport(child, parent, others, [...seen.values()]);
       return { support, gate: relationGate(support) };
     };
@@ -176,7 +181,7 @@ export async function runRelationPromotion(
           !olderThan(claim.auto.checkedAt ?? claim.auto.at, now.getTime())
         )
           continue;
-        const parent = catalog.find((d) => d.id === claim.targetSystemId);
+        const parent = storedEntry(drones, claim.targetSystemId);
         if (!parent) continue;
         report.checked++;
         const { support, gate } = await supportFor(child, parent);

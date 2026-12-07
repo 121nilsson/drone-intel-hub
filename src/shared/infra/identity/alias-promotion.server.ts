@@ -15,6 +15,7 @@ import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
 import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
+import { catalogueOf } from "@/shared/infra/catalog-view";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
 import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
@@ -131,6 +132,9 @@ export async function runAliasPromotion(
   try {
     const catalog = drones.list();
     const trust = aliasAutoTrust(catalog);
+    // Rivals and own names are read from the merge groups: a merged entry is not its keeper's rival.
+    const view = catalogueOf(drones);
+    const groupOf = (id: string) => view.find((d) => d.id === id || d.viewOf?.includes(id));
 
     const supportFor = async (drone: Drone, claim: AliasClaim) => {
       const rows = await services.verification.postsMentioning(claim.alias, POSTS_PER_ALIAS);
@@ -140,10 +144,11 @@ export async function runAliasPromotion(
         text: r.text,
         ...(r.contentHash ? { contentHash: r.contentHash } : {}),
       }));
-      const own = [...new Set([...catalogNames(drone), ...aliasView(drone)])].filter(
+      const self = groupOf(drone.id) ?? drone;
+      const own = [...new Set([...catalogNames(self), ...aliasView(self)])].filter(
         (n) => n.toLowerCase() !== claim.alias.toLowerCase(),
       );
-      const others = catalog.filter((d) => d.id !== drone.id);
+      const others = view.filter((d) => d !== self && d.id !== drone.id);
       const support = aliasSupport(claim.alias, own, others, posts);
       return { support, gate: aliasGate(claim, drone, support) };
     };
