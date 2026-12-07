@@ -34,10 +34,12 @@ export interface AutonomyEventInput {
   correlationId?: string | null;
 }
 
-export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<void> {
+/** Records the event and returns its id, or null when it could not be recorded (best effort). */
+export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<string | null> {
+  let id: string | null = null;
   try {
     const ledger = serverServices().ledger;
-    await ledger.append({
+    id = await ledger.append({
       action: input.action,
       actor: input.actor.slice(0, 200),
       actorKind: input.actorKind,
@@ -59,9 +61,10 @@ export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<vo
     }
   } catch (e) {
     console.error("[autonomy] could not record event", e);
-    return;
+    return null;
   }
   await linkWithdrawal(input);
+  return id;
 }
 
 /** A withdrawal points the event it undoes back at it. Best effort, like the record itself. */

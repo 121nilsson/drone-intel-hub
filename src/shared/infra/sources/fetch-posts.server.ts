@@ -85,7 +85,7 @@ export interface ProbeDeps {
   dispatches: DispatchRepository;
   fetcher: Fetcher;
   record: (entry: SourceFetchEntry) => Promise<void>;
-  recordEvent: (input: AutonomyEventInput) => Promise<void>;
+  recordEvent: (input: AutonomyEventInput) => Promise<unknown>;
 }
 
 /**

@@ -157,7 +157,7 @@ async function setup(rows: VerificationPostRow[]) {
   setServerServices({
     backend,
     verification: { ...nullVerificationRepo, postsMentioning: async () => rows },
-    ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) },
+    ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) },
   });
   return {
     events,

@@ -76,7 +76,7 @@ async function setup(drones: Drone[], posts: VerificationPostRow[]) {
   setServerServices({
     backend,
     verification: { ...nullVerificationRepo, postsMentioning: async () => posts },
-    ledger: { ...nullLedgerRepo, append: async (e) => void events.push(e) },
+    ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) },
   });
   return {
     events,

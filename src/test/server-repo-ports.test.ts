@@ -57,6 +57,7 @@ describe("ledger over its port", () => {
     const repo: LedgerRepo = {
       append: vi.fn(async (r) => {
         appended.push(r);
+        return null;
       }),
       pruneHeartbeats: vi.fn(async (kinds, keep) => {
         pruned.push({ kinds, keep });

@@ -55,13 +55,15 @@ export function createPostgresLedgerRepo(): LedgerRepo {
   return {
     async append(input) {
       const sql = db();
-      await sql`insert into autonomy_events (action, actor, actor_kind, target_collection, target_id,
+      const [row] = await sql<{ id: string }[]>`insert into autonomy_events (action, actor, actor_kind, target_collection, target_id,
         category, verdict, before, after, reason, checks, confidence, reversible, correlation_id)
       values (${input.action}, ${input.actor}, ${input.actorKind},
         ${input.targetCollection}, ${input.targetId},
         ${input.category}, ${input.verdict}, ${json(input.before)},
         ${json(input.after)}, ${input.reason}, ${json(input.checks)},
-        ${input.confidence}, ${input.reversible}, ${input.correlationId})`;
+        ${input.confidence}, ${input.reversible}, ${input.correlationId})
+        returning id`;
+      return row?.id ?? null;
     },
 
     async pruneHeartbeats(kinds, keep) {

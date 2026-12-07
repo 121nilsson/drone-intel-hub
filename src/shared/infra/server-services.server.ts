@@ -33,6 +33,9 @@ import { nullSeedAuditReader } from "@/shared/infra/null-repos/seedAudit";
 import type { AuditRepo } from "@/shared/contracts/audit-repo";
 import { createPostgresAuditRepo } from "@/shared/infra/postgres/audit-repo.server";
 import { nullAuditRepo } from "@/shared/infra/null-repos/audit";
+import type { CatalogActionRepo } from "@/shared/contracts/catalog-action-repo";
+import { createPostgresCatalogActionRepo } from "@/shared/infra/postgres/catalog-action-repo.server";
+import { nullCatalogActionRepo } from "@/shared/infra/null-repos/catalogActions";
 
 /**
  * The server-side composition root, the counterpart of services.tsx for code that runs only on the
@@ -43,6 +46,7 @@ import { nullAuditRepo } from "@/shared/infra/null-repos/audit";
 export interface ServerServices {
   backend: StorageBackend;
   ledger: LedgerRepo;
+  catalogActions: CatalogActionRepo;
   taskRuns: TaskRunRepo;
   syncState: SyncStateRepo;
   sourceLog: SourceLogRepo;
@@ -62,6 +66,7 @@ function build(kind: BackendKind): ServerServices {
     ? {
         backend,
         ledger: createPostgresLedgerRepo(),
+        catalogActions: createPostgresCatalogActionRepo(),
         taskRuns: createPostgresTaskRunRepo(),
         syncState: createPostgresSyncStateRepo(),
         sourceLog: createPostgresSourceLogRepo(),
@@ -76,6 +81,7 @@ function build(kind: BackendKind): ServerServices {
     : {
         backend,
         ledger: nullLedgerRepo,
+        catalogActions: nullCatalogActionRepo,
         taskRuns: nullTaskRunRepo,
         syncState: nullSyncStateRepo,
         sourceLog: nullSourceLogRepo,

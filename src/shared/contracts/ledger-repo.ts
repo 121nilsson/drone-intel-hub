@@ -23,8 +23,8 @@ export interface LedgerRecord {
  * best-effort policy (log and drop) lives in the caller, not here.
  */
 export interface LedgerRepo {
-  /** Append one event. */
-  append(record: LedgerRecord): Promise<void>;
+  /** Append one event and return its id (null when the adapter keeps no rows). */
+  append(record: LedgerRecord): Promise<string | null>;
   /**
    * Keep the newest `keep` rows among the given heartbeat kinds. A row another event points back
    * at (`reversed_by`) is never removed, and rows of other kinds are never touched.
