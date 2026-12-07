@@ -5,9 +5,10 @@ import { consensus } from "./consensus";
 import { duplicateGroups } from "./duplicates";
 import { familyProposals } from "./family-audit";
 import { phoneticKey } from "./name-key";
+import { reapplyCheck } from "./reapply";
 import { sameAttribute } from "./spec-engine";
 import { isRelationActive } from "./system-hierarchy";
-import type { Drone } from "./types";
+import type { Drone, MergeAutoDecision } from "./types";
 import { toleranceFor } from "@/entities/normalization/core-registry";
 import { semanticKeyFor } from "@/entities/normalization/semantic";
 
@@ -62,6 +63,8 @@ export interface MergeContext {
   stored: readonly Drone[];
   /** What the reports say about the two names. Absent counts as nothing found. */
   support?: MergeSupport;
+  /** The time the cool-down after a withdrawal is read against (ms); the clock when absent. */
+  now?: number;
 }
 
 const claimCount = (d: Drone) => d.specs.reduce((n, s) => n + s.claims.length, 0);
@@ -130,6 +133,26 @@ export function mergeCandidates(view: readonly Drone[]): MergePair[] {
 
 const wikidataIds = (d: Drone): string[] =>
   [d.reference?.wikidataId, ...(d.reference?.alsoIds ?? [])].filter((x): x is string => !!x);
+
+/**
+ * The marker of an earlier automatic merge of this pair that the system withdrew, newest first. It
+ * sits on whichever stored document was the donor then, so both sides are searched.
+ */
+export function pastMerge(
+  keep: Drone,
+  donor: Drone,
+  stored: readonly Drone[],
+): MergeAutoDecision | undefined {
+  const [keepMembers, donorMembers] = [membersOf(keep, stored), membersOf(donor, stored)];
+  const keepIds = new Set(keepMembers.map((m) => m.id));
+  const donorIds = new Set(donorMembers.map((m) => m.id));
+  const found = [...keepMembers, ...donorMembers].flatMap((m) => {
+    const past = m.mergeAuto;
+    const other = keepIds.has(m.id) ? donorIds : keepIds;
+    return past?.revokedAt && past.into && other.has(past.into) ? [past] : [];
+  });
+  return found.sort((x, y) => (y.revokedAt ?? "").localeCompare(x.revokedAt ?? ""))[0];
+}
 
 /** The stored documents behind a view entry. */
 function membersOf(d: Drone, stored: readonly Drone[]): Drone[] {
@@ -259,16 +282,17 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
       blocks.push(`${m.name} is linked to the other entry as its variant`);
     if (m.mergeReview?.verdict === "rejected" && other.has(m.mergeReview.with))
       blocks.push("an analyst rejected this merge");
-    const past = m.mergeAuto;
-    if (
-      past?.revokedAt &&
-      past.into &&
-      other.has(past.into) &&
-      evidence.evidenceCount <= past.evidenceCount
-    )
-      blocks.push(
-        `an earlier merge of this pair was withdrawn on ${past.evidenceCount} piece(s) of evidence, and there are ${evidence.evidenceCount} now`,
-      );
+  }
+  // A merge the system withdrew returns by the shared re-apply rule (reapply.ts): more evidence than
+  // it ever rested on, and its cool-down passed. The analyst's rejection is the block above.
+  const past = pastMerge(keep, donor, ctx.stored);
+  if (past) {
+    const again = reapplyCheck(past, {
+      evidence: evidence.evidenceCount,
+      stoodOn: past.evidenceCount,
+      at: ctx.now ?? Date.now(),
+    });
+    if (!again.ok) blocks.push(`an earlier merge of this pair was ${again.reason}`);
   }
   const [ka, kb] = [wikidataIds(keep), wikidataIds(donor)];
   if (ka.length && kb.length && !shared)

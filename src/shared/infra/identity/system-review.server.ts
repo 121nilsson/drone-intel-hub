@@ -11,6 +11,7 @@ import {
   similarlyNamed,
   type ReviewPost,
 } from "@/entities/drone/system-review";
+import { tensionQueue, tensionScores } from "@/entities/drone/tension";
 import type { IdentityReview } from "@/entities/drone/types";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
@@ -81,7 +82,8 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
   const off = drones.onStorageError((m) => failures.push(m));
   try {
     const catalog = catalogueOf(drones);
-    const target = nextReviewTarget(catalog, now.getTime());
+    const tension = tensionScores(tensionQueue(drones.list(), catalog));
+    const target = nextReviewTarget(catalog, now.getTime(), tension);
     if (!target) return none(true, "nothing due");
 
     const names = [...new Set([...catalogNames(target), ...aliasView(target)])].slice(

@@ -1,3 +1,4 @@
+import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
 import type { AliasAutoDecision, AliasClaim, Drone } from "./types";
 import {
   aliasFold,
@@ -227,7 +228,9 @@ export function approveAlias(
 /**
  * The system makes a candidate alias verified because the archive ties it to this entry. No
  * analyst verdict is written: `review` stays the analyst's alone and outranks this. A claim that
- * already has a verdict, is already verified, or was withdrawn by the system is left as it is.
+ * already has a verdict or is already verified is left as it is. One the system withdrew returns
+ * only under the re-apply rule (reapply.ts: more sources than it ever rested on, and the
+ * cool-down passed), and its new marker keeps the flaps.
  */
 export function autoApproveAlias(
   drone: Drone,
@@ -239,13 +242,28 @@ export function autoApproveAlias(
     drone,
     claimId,
     (c) => {
-      if (c.review || c.status !== "candidate" || c.auto?.revokedAt) return c;
+      if (c.review || c.status !== "candidate") return c;
+      if (c.auto?.revokedAt && !aliasReapplyCheck(c, auto.equivalenceSources, at).ok) return c;
       const { autoCheckedAt: _checked, ...rest } = c;
       void _checked;
-      return { ...rest, status: "verified", auto };
+      return {
+        ...rest,
+        status: "verified",
+        auto: { ...auto, ...carriedHistory(c.auto, auto.equivalenceSources) },
+      };
     },
     at,
   );
+}
+
+/** Whether a claim the system withdrew may return on `sources` independent sources at `at`. */
+export function aliasReapplyCheck(claim: AliasClaim, sources: number, at: string) {
+  return reapplyCheck(claim.auto, {
+    evidence: sources,
+    stoodOn: claim.auto?.equivalenceSources ?? 0,
+    at: Date.parse(at),
+    ruled: !!claim.review,
+  });
 }
 
 /**
@@ -257,6 +275,8 @@ export function autoRevokeAlias(
   claimId: string,
   reason: string,
   at = new Date().toISOString(),
+  /** The independent sources counted now, when the caller has read them. */
+  evidenceNow?: number,
 ): Drone | undefined {
   return editClaim(
     drone,
@@ -266,7 +286,11 @@ export function autoRevokeAlias(
       return {
         ...c,
         status: "candidate",
-        auto: { ...c.auto, revokedAt: at, revokedReason: reason.slice(0, 300) },
+        auto: {
+          ...c.auto,
+          ...withdrawal(c.auto, c.auto.equivalenceSources, at, evidenceNow),
+          revokedReason: reason.slice(0, 300),
+        },
       };
     },
     at,

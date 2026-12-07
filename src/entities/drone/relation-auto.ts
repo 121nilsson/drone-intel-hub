@@ -1,3 +1,4 @@
+import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
 import { declined, isRelationActive, relationProblem } from "./system-hierarchy";
 import type { Drone, RelationAutoDecision, SystemRelationClaim } from "./types";
 
@@ -31,7 +32,20 @@ export function mayAutoRelate(child: Drone, parent: Drone, catalog: readonly Dro
   return !relationProblem(without, parent, "variant_of", catalog);
 }
 
-/** Store `child` as a variant of `parent`, resting on `auto`. Undefined when it may not. */
+/** Whether a relation the system withdrew may return on `sources` independent sources at `at`. */
+export function relationReapplyCheck(claim: SystemRelationClaim, sources: number, at: string) {
+  return reapplyCheck(claim.auto, {
+    evidence: sources,
+    stoodOn: claim.auto?.sources ?? 0,
+    at: Date.parse(at),
+    ruled: !!claim.review,
+  });
+}
+
+/**
+ * Store `child` as a variant of `parent`, resting on `auto`. Undefined when it may not, which
+ * includes a withdrawn relation that has not earned its return (reapply.ts); a return keeps the flaps.
+ */
 export function autoApproveRelation(
   child: Drone,
   parent: Drone,
@@ -41,6 +55,8 @@ export function autoApproveRelation(
 ): Drone | undefined {
   if (!mayAutoRelate(child, parent, catalog)) return undefined;
   const existing = variantClaim(child, parent.id);
+  if (existing?.auto?.revokedAt && !relationReapplyCheck(existing, auto.sources, at).ok)
+    return undefined;
   const claim: SystemRelationClaim = {
     ...(existing ?? {}),
     id: existing?.id ?? claimId(parent.id),
@@ -48,7 +64,7 @@ export function autoApproveRelation(
     kind: "variant_of",
     status: "verified",
     date: existing?.date ?? at,
-    auto,
+    auto: { ...auto, ...carriedHistory(existing?.auto, auto.sources) },
     wroteLegacy: child.variantOfId !== parent.id,
   };
   return {
@@ -65,6 +81,8 @@ export function autoRevokeRelation(
   id: string,
   reason: string,
   at: string,
+  /** The independent sources counted now, when the caller has read them. */
+  evidenceNow?: number,
 ): Drone | undefined {
   const claim = (child.relations ?? []).find((r) => r.id === id);
   if (!claim || claim.review || !claim.auto || claim.auto.revokedAt) return undefined;
@@ -72,7 +90,11 @@ export function autoRevokeRelation(
     ...claim,
     status: "candidate",
     wroteLegacy: false,
-    auto: { ...claim.auto, revokedAt: at, revokedReason: reason.slice(0, 300) },
+    auto: {
+      ...claim.auto,
+      ...withdrawal(claim.auto, claim.auto.sources, at, evidenceNow),
+      revokedReason: reason.slice(0, 300),
+    },
   };
   const { variantOfId, ...rest } = child;
   const keepLegacy = !claim.wroteLegacy && variantOfId === claim.targetSystemId;

@@ -1,6 +1,6 @@
 # Self-healing identity: merge, split, origin and family without a person
 
-Status, 2026-12-07: plan, revised after review. Steps 1 to 5 of §12 are built (steps 6 to 9 are not). It extends the alias,
+Status, 2026-12-07: plan, revised after review. Steps 1 to 6 of §12 are built (steps 7 to 9 are not). It extends the alias,
 relation and spec-key loops to the operations that change the shape of the catalogue. The owner's
 instruction: no person is part of any loop, and the system should be lean and act. An analyst may
 override a decision, and that override always wins, but nothing waits for one.
@@ -314,6 +314,32 @@ The merge, split and relation loops read the queue head first. `nextReviewTarget
 from the same queue, so the model budget goes where the catalogue is most inconsistent, not to the
 oldest entries.
 
+**Built in step 6.**
+
+- **Queue.** `src/entities/drone/tension.ts` is pure: `tensionQueue(stored, view)` returns the view
+  entries with a score above 0, highest first (ties by id), each with its `reasons`
+  (signal, weight, detail). Signals today: duplicate-group membership (`duplicateGroups`), alias
+  conflicts (candidate claims with `conflictWithDroneIds`), disputed consensus (`consensus().disputed`
+  per attribute), origin disputes (`originProposal` of kind `change`, and the `origin_unsupported`
+  invariant), `same_as` proposals with no merge applied and no rejection for the pair (the
+  proposer and the other entry both score), and the `phonetic_twin` invariant. Weights are
+  `TENSION_WEIGHTS`; a signal counts at most `TENSION_REPEAT_CAP` times for one entry. A merged donor
+  is not an entry. `tensionScores` indexes the score by view id and by every stored id behind it.
+- **AI read.** `nextReviewTarget(drones, now, scores?)` first decides which entries are due (never
+  read, or gained claims, or older than `REVIEW_AGAIN_MS`), then takes the highest tension among
+  them; with no tension among the due it keeps the old order. An entry that is not due is never
+  picked, so the budget cannot re-read one entry every run.
+- **Merge loop.** Candidates are sorted by the sum of the two entries' tension, highest first; the
+  hourly moving start stays as the tie-break (stable sort). A pair whose reports were read and
+  refused is noted on the lower id's document (`Drone.mergeChecks`, newest 20, `updatedAt` unchanged) and
+  skipped for `REFUSED_PAIR_MS` (24 h), so a tense pair that keeps failing cannot take the 30
+  reads every hour. A pair blocked without reading the reports costs no read and is not noted.
+- **Relation loop.** Pairs are sorted by the child's tension, highest first (stable).
+- **Differences from the text above.** Phonetic twins needed no new candidate source:
+  `duplicateGroups` already groups names with one phonetic key, so `mergeCandidates` produces them
+  (a test pins it); they stay candidates only. Name-form partitions and the designation parser are
+  steps 7 and 8 and are not signals yet. The split loop does not exist yet.
+
 ## 8. Re-apply and flap damping (S)
 
 - **Re-apply.** A withdrawn decision may return when it has more independent sources than it had
@@ -321,6 +347,33 @@ oldest entries.
 - **Cool-down.** A target that is applied and then withdrawn waits 1, 2, 4, then 8 days before it
   may return. After the third flap it is shown as `disputed` and waits for a new kind of evidence (a
   Wikidata id, a third source).
+
+**Built in step 6.**
+
+- **One rule.** `src/entities/drone/reapply.ts` (pure) serves alias, variant relation, merge and
+  origin fill. Every automatic withdrawal goes through `withdrawal()`, called inside
+  `autoRevokeAlias`, `autoRevokeRelation`, `withdrawnMergeDoc` and `withdrawOriginFill`, so the loops'
+  own rechecks, the invariant runner and the breaker all count flaps. The marker gains `flaps` and
+  `peakEvidence` (the most independent evidence it rested on, at an apply or a withdrawal; sources
+  for alias and relation, `evidenceCount` for merge, reports for origin). The revoke functions take
+  an optional count read at the withdrawal; without it the peak is the count it was applied on.
+- **Return.** `reapplyCheck`: no analyst ruling (`review`, `mergeReview`, `originReview` block for
+  good), strictly more evidence than the peak, and the cool-down since `revokedAt` passed (1 day after
+  flap 1, 2 after flap 2). A new marker keeps `flaps` and `peakEvidence` (`carriedHistory`).
+- **Disputed.** From the third flap (`isDisputed`) it needs two more than the peak and the 8-day
+  cool-down. The dossier shows a `disputed` tag beside "withdrawn by the system" for an alias and a
+  relation.
+- **Loops.** The alias and relation loops take withdrawn claims as candidates once the cool-down is
+  over (and still only once a day, by `autoCheckedAt`); `autoApproveAlias` and `autoApproveRelation`
+  enforce the rule. A pair the gate passes but the rule refuses is noted as checked. The merge gate's
+  withdrawn block and `originFillAllowed` use the same rule (`pastMerge` finds the marker on whichever
+  document was the donor). A return writes the normal `*_auto_applied` event with `reapplied: true` and
+  `flaps` in `after` (an origin fill's event is written by `fetch-posts.server.ts`). The survival cap
+  is unchanged.
+- **Differences from the text above.** One `peakEvidence` field instead of a separate count at
+  withdrawal. The cool-down for flap 3 is 8 days, not 4: a decision disputed from the third flap
+  waits the longest wait. The "new kind of evidence" for a disputed decision is two more independent
+  sources; a Wikidata id already is a merge reason and counts in the merge's `evidenceCount`.
 
 ## 9. Invariants and breaker (M)
 
@@ -419,7 +472,7 @@ thresholds: a learner that can move the gate that measures it would game the mea
 | 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect (built) | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
 | 4   | Merge loop at cap 1 (built)                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
 | 5   | Invariants and breaker (built)                                                  | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
-| 6   | Tension queue; re-apply and flap damping                                        | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
+| 6   | Tension queue; re-apply and flap damping (built)                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
 | 7   | Split detector and journaled split                                              | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
 | 8   | Origin rules, family class, designation parser                                  | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
 | 9   | AI brake with hard controls; CI fixture suite; breaker issue                    | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |

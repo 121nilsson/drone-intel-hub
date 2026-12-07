@@ -1,6 +1,7 @@
 import {
   aliasView,
   autoApproveAlias,
+  aliasReapplyCheck,
   autoRevokeAlias,
   markAliasChecked,
 } from "@/entities/drone/alias-claims";
@@ -12,6 +13,7 @@ import {
 } from "@/entities/drone/alias-support";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
+import { cooldownOver } from "@/entities/drone/reapply";
 import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
@@ -219,7 +221,7 @@ export async function runAliasPromotion(
           continue;
         }
         const reason = gate.reasons.join("; ");
-        const next = autoRevokeAlias(current, claim.id, reason, at);
+        const next = autoRevokeAlias(current, claim.id, reason, at, support.equivalenceSources);
         if (!next || next === current) continue;
         drones.upsert(next);
         report.revoked.push(`${drone.id}/${claim.id}`);
@@ -246,7 +248,9 @@ export async function runAliasPromotion(
               (c) =>
                 c.status === "candidate" &&
                 !c.review &&
-                !c.auto &&
+                // A withdrawn claim is a candidate again once its cool-down has passed; the
+                // re-apply rule (reapply.ts) then decides on what the reports say now.
+                (!c.auto || (!!c.auto.revokedAt && cooldownOver(c.auto, now.getTime()))) &&
                 !c.conflictWithDroneIds?.length &&
                 olderThan(c.autoCheckedAt, now.getTime()),
             )
@@ -261,13 +265,17 @@ export async function runAliasPromotion(
       report.checked++;
       const { support, gate } = await supportFor(drone, claim);
       const current = drones.get(drone.id) ?? drone;
-      if (!gate.pass) {
+      const again = claim.auto?.revokedAt
+        ? aliasReapplyCheck(claim, support.equivalenceSources, at)
+        : undefined;
+      if (!gate.pass || (again && !again.ok)) {
         const marked = markAliasChecked(current, claim.id, at);
         if (marked && marked !== current) drones.upsert(marked);
         continue;
       }
       const next = autoApproveAlias(current, claim.id, decision(support, at), at);
       if (!next || next === current) continue;
+      const flaps = next.aliasClaims?.find((c) => c.id === claim.id)?.auto?.flaps;
       drones.upsert(next);
       report.applied.push(`${drone.id}/${claim.id}`);
       events.push({
@@ -278,7 +286,7 @@ export async function runAliasPromotion(
         targetId: `${drone.id}/${claim.id}`,
         category: ALIAS_AUTO_CATEGORY,
         before: { status: "candidate", alias: claim.alias },
-        after: { status: "verified", support },
+        after: { status: "verified", support, ...(again ? { reapplied: true, flaps } : {}) },
         reason: support.shortFormOf
           ? `${drone.name}: "${claim.alias}" is a short form of "${support.shortFormOf}", used beside it by ${support.equivalenceSources} independent sources, and no other system carries the name`
           : `${drone.name}: "${claim.alias}" tied to it by ${support.equivalenceSources} independent sources, to no other system`,

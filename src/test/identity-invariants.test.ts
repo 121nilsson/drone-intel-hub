@@ -162,6 +162,7 @@ describe("the invariants", () => {
     const donor = await env.stored("b");
     expect(donor.mergedInto).toBeUndefined();
     expect(donor.mergeAuto?.revokedAt).toBe(NOW.toISOString());
+    expect(donor.mergeAuto?.flaps).toBe(1);
     // The redirect is cleared on the donor's document only, and the re-filing marker is settled.
     expect(env.writes.filter((w) => w === "a")).toEqual([]);
     expect(donor.mergeUndone).toBeUndefined();
@@ -184,6 +185,8 @@ describe("the invariants", () => {
     const claim = (await env.stored("b")).aliasClaims![0]!;
     expect(claim.status).toBe("candidate");
     expect(claim.auto?.revokedAt).toBe(NOW.toISOString());
+    // The runner's withdrawal counts a flap like the loop's own recheck does.
+    expect(claim.auto?.flaps).toBe(1);
     expect((await env.stored("a")).aliasClaims![0]!.status).toBe("verified");
     expect(env.unapplied()).toHaveLength(1);
     expect(env.unapplied()[0]).toMatchObject({

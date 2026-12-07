@@ -8,6 +8,7 @@ import {
   relationProblem,
   resolveRelations,
 } from "@/entities/drone/system-hierarchy";
+import { isDisputed } from "@/entities/drone/reapply";
 import type { Drone, FlightProfile, RelationKind, SystemClass } from "@/entities/drone/types";
 import { useServices } from "@/shared/infra/use-services";
 import { Btn, EmptyNote, Panel, Tag } from "@/shared/ui/primitives";
@@ -207,6 +208,7 @@ export function SystemRelationsPanel({
                       <span className="text-muted-foreground">{RELATION_LABEL[r.kind].one}</span>
                       {t ? <SystemChip id={t.id} name={t.name} /> : <span>{r.targetSystemId}</span>}
                       {r.auto?.revokedAt && <Tag tone="warning">withdrawn by the system</Tag>}
+                      {r.auto?.revokedAt && isDisputed(r.auto) && <Tag tone="danger">disputed</Tag>}
                       <Btn
                         size="sm"
                         disabled={busy}

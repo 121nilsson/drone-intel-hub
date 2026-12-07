@@ -28,24 +28,39 @@ export interface ReviewPost {
   text: string;
 }
 
-/**
- * The next system to read: one never read first (the best-documented, so the first reads are the
- * most useful), then the one read longest ago that has gained claims since or is due again.
- */
 /** The claims an entry holds, which is what a review is waiting to see grow. */
 export const claimCount = (d: Drone) => d.specs.reduce((n, s) => n + s.claims.length, 0);
 
-export function nextReviewTarget(drones: readonly Drone[], now: number): Drone | undefined {
+/**
+ * The next system to read. Due means never read, or read and since gained claims, or read longer
+ * ago than `REVIEW_AGAIN_MS`; an entry that is not due is never picked, however much tension it has,
+ * so the budget does not go to the same entry each run. Among the due, the one with the most
+ * tension (tension.ts: `scores` by entry id) goes first. When no due entry has any, the old order:
+ * one never read first (the best-documented, so the first reads are the most useful), then the one
+ * read longest ago.
+ */
+export function nextReviewTarget(
+  drones: readonly Drone[],
+  now: number,
+  scores: ReadonlyMap<string, number> = new Map(),
+): Drone | undefined {
   const size = claimCount;
   const eligible = drones.filter((d) => size(d) > 0);
-  const never = eligible.filter((d) => !d.identityReview);
-  if (never.length) return [...never].sort((a, b) => size(b) - size(a))[0];
-  return [...eligible]
+  const never = eligible.filter((d) => !d.identityReview).sort((a, b) => size(b) - size(a));
+  const again = eligible
     .filter((d) => {
-      const at = Date.parse(d.identityReview!.at);
-      return size(d) > d.identityReview!.claims || now - at >= REVIEW_AGAIN_MS;
+      if (!d.identityReview) return false;
+      const at = Date.parse(d.identityReview.at);
+      return size(d) > d.identityReview.claims || now - at >= REVIEW_AGAIN_MS;
     })
-    .sort((a, b) => Date.parse(a.identityReview!.at) - Date.parse(b.identityReview!.at))[0];
+    .sort((a, b) => Date.parse(a.identityReview!.at) - Date.parse(b.identityReview!.at));
+  const due = [...never, ...again];
+  const tension = (d: Drone) => scores.get(d.id) ?? 0;
+  const top = due.reduce<Drone | undefined>(
+    (best, d) => (tension(d) > (best ? tension(best) : 0) ? d : best),
+    undefined,
+  );
+  return top ?? never[0] ?? again[0];
 }
 
 /**
