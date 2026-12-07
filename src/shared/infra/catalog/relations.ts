@@ -6,6 +6,7 @@ import {
   withRelationReview,
   withUnlink,
 } from "@/entities/drone/system-hierarchy";
+import { catalogueOf, storedEntry, storedGroup } from "@/shared/infra/catalog-view";
 import type { CatalogDeps } from "./shared";
 
 /** See CatalogMutations.linkSystems. */
@@ -17,12 +18,13 @@ export function linkSystems(
   role?: string,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  const source = d.drones.get(sourceId);
-  const target = d.drones.get(targetId);
+  // A merge group is one system: a link to or from a merged-away id is the kept entry's link.
+  const source = storedEntry(d.drones, sourceId);
+  const target = storedEntry(d.drones, targetId);
   if (!source || !target) return undefined;
-  const catalog = d.drones.list();
-  if (relationProblem(source, target, kind, catalog)) return undefined;
-  const apply = (fresh: Drone) => withRelation(fresh, target, kind, d.drones.list(), at, role);
+  if (relationProblem(source, target, kind, catalogueOf(d.drones))) return undefined;
+  const apply = (fresh: Drone) =>
+    withRelation(fresh, target, kind, catalogueOf(d.drones), at, role);
   const next = apply(source);
   d.drones.upsert(next, apply);
   return next;
@@ -35,13 +37,13 @@ export function unlinkSystems(
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  const source = d.drones.get(sourceId);
-  const target = d.drones.get(targetId);
+  const source = storedEntry(d.drones, sourceId);
+  const target = storedEntry(d.drones, targetId);
   if (!source || !target) return undefined;
   // Both sides, each recording the unlink: a counterpart is listed on each, a parent may list its
   // variant, and a report naming both would otherwise bring the link back.
-  const unlinkSource = (fresh: Drone) => withUnlink(fresh, d.drones.get(targetId) ?? target, at);
-  const unlinkTarget = (fresh: Drone) => withUnlink(fresh, d.drones.get(sourceId) ?? source, at);
+  const unlinkSource = (fresh: Drone) => withUnlink(fresh, d.drones.get(target.id) ?? target, at);
+  const unlinkTarget = (fresh: Drone) => withUnlink(fresh, d.drones.get(source.id) ?? source, at);
   const next = unlinkSource(source);
   const t = unlinkTarget(target);
   if (next !== source) d.drones.upsert(next, unlinkSource);
@@ -58,16 +60,19 @@ export function reviewRelation(
   notes?: string,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  const drone = d.drones.get(droneId);
+  // The claim stays on the document it was filed on, whichever entry of the merge group shows it.
+  const drone =
+    storedGroup(d.drones, droneId).find((m) => m.relations?.some((r) => r.id === claimId)) ??
+    storedEntry(d.drones, droneId);
   if (!drone) return undefined;
   const next = withRelationReview(drone, claimId, verdict, at, notes);
   if (!next) return undefined;
   d.drones.upsert(next, (fresh) => withRelationReview(fresh, claimId, verdict, at, notes) ?? fresh);
   const claim = drone.relations?.find((r) => r.id === claimId);
   if (verdict === "rejected" && claim?.kind === "variant_of")
-    dropFromVariantList(claim.targetSystemId, droneId, d, at);
+    dropFromVariantList(claim.targetSystemId, drone.id, d, at);
   if (verdict === "rejected" && claim?.kind === "counterpart_to")
-    dropFromCounterparts(claim.targetSystemId, droneId, d, at);
+    dropFromCounterparts(claim.targetSystemId, drone.id, d, at);
   return next;
 }
 
@@ -79,13 +84,13 @@ export function declineRelation(
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  const source = d.drones.get(sourceId);
+  const source = storedEntry(d.drones, sourceId);
   if (!source) return undefined;
   const apply = (fresh: Drone) => withDeclinedRelation(fresh, targetId, kind, at);
   const next = apply(source);
   if (next !== source) d.drones.upsert(next, apply);
-  if (kind === "variant_of") dropFromVariantList(targetId, sourceId, d, at);
-  if (kind === "counterpart_to") dropFromCounterparts(targetId, sourceId, d, at);
+  if (kind === "variant_of") dropFromVariantList(targetId, source.id, d, at);
+  if (kind === "counterpart_to") dropFromCounterparts(targetId, source.id, d, at);
   return next;
 }
 
@@ -96,7 +101,7 @@ function dropFromCounterparts(
   d: Pick<CatalogDeps, "drones">,
   at: string,
 ) {
-  const other = d.drones.get(otherId);
+  const other = storedEntry(d.drones, otherId);
   if (!other?.counterpartIds.includes(droneId)) return;
   const apply = (fresh: Drone): Drone =>
     fresh.counterpartIds.includes(droneId)
@@ -116,7 +121,7 @@ function dropFromVariantList(
   d: Pick<CatalogDeps, "drones">,
   at: string,
 ) {
-  const parent = d.drones.get(parentId);
+  const parent = storedEntry(d.drones, parentId);
   if (!parent?.variantIds?.includes(childId)) return;
   const apply = (fresh: Drone): Drone =>
     fresh.variantIds?.includes(childId)

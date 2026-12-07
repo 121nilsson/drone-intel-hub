@@ -3,6 +3,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import type { ClaimTextResolver } from "@/entities/drone/verification";
 import { VERIFIER_VERSION, verifyDrone } from "@/entities/drone/verification";
 import type { DispatchRepository, DroneRepository } from "@/shared/contracts/repository";
+import { catalogueOf } from "@/shared/infra/catalog-view";
 
 /**
  * Bring stored verification up to the current verifier version.
@@ -184,7 +185,8 @@ export async function backfillCatalogue(deps: {
   const textFor = dispatchTextResolver(posts);
   const postFor = sourcePostLinker(posts);
   const hashFor = dispatchHashResolver(posts);
-  const catalog = deps.drones.list();
+  // Identity is judged against the catalogue as readers see it, so a merge group is one system.
+  const catalog = catalogueOf(deps.drones);
   const replay = (fresh: Drone) =>
     verifyDrone(
       stampContentHashes(linkSourcePosts(fresh, postFor), hashFor),

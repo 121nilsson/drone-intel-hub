@@ -3,6 +3,7 @@ import { type PipelineDeps, type PipelineResult } from "@/shared/infra/ingest/pi
 import { traceLevel } from "@/shared/infra/pipeline-trace";
 import type { ProcessReport } from "@/shared/infra/ingest/ingest-reports";
 import { postExcerpt } from "@/shared/infra/ingest/ingest-progress";
+import { storedEntry } from "@/shared/infra/catalog-view";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -28,7 +29,9 @@ export function describeItem(
   // The catalog name, not the extracted one: on a merge these can differ, and the line is
   // about what the catalog now holds.
   const target =
-    r.kind === "auto-merged" || r.kind === "auto-promoted" ? deps.drones.get(r.droneId) : undefined;
+    r.kind === "auto-merged" || r.kind === "auto-promoted"
+      ? storedEntry(deps.drones, r.droneId)
+      : undefined;
   const name = target?.name ?? e.name ?? "unidentified";
 
   const engines = t?.engines.length ? t.engines.join("+") : (e.metadata?.engine ?? "unknown");
