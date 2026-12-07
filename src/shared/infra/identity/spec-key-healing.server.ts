@@ -42,6 +42,27 @@ const skipped = (reason: string): SpecKeyHealingReport => ({
   revoked: [],
 });
 
+/** The ledger event for a key mapping taken back: the loop's own recheck and the breaker share it. */
+export function specKeyUnmappedEvent(args: {
+  key: string;
+  semantic: string | undefined;
+  actor: string;
+  reason: string;
+}): Parameters<typeof recordAutonomyEvent>[0] {
+  return {
+    action: "spec_key_unmapped",
+    actor: args.actor,
+    actorKind: "system",
+    targetCollection: "spec_keys",
+    targetId: args.key,
+    category: SPEC_KEY_CATEGORY,
+    before: { semantic: args.semantic ?? null },
+    after: { semantic: null },
+    reason: args.reason,
+    reversible: true,
+  };
+}
+
 export async function runSpecKeyHealing(
   opts: { now?: Date; maxKeys?: number } = {},
 ): Promise<SpecKeyHealingReport> {
@@ -71,18 +92,14 @@ export async function runSpecKeyHealing(
         touched++;
       }
       report.revoked.push(bad.key);
-      events.push({
-        action: "spec_key_unmapped",
-        actor: "identity:aliases",
-        actorKind: "system",
-        targetCollection: "spec_keys",
-        targetId: bad.key,
-        category: SPEC_KEY_CATEGORY,
-        before: { semantic: bad.semantic },
-        after: { semantic: null },
-        reason: `"${bad.key}" no longer maps to ${bad.semantic}: ${bad.reason}; ${touched} entr${touched === 1 ? "y" : "ies"} restored`,
-        reversible: true,
-      });
+      events.push(
+        specKeyUnmappedEvent({
+          key: bad.key,
+          semantic: bad.semantic,
+          actor: "identity:aliases",
+          reason: `"${bad.key}" no longer maps to ${bad.semantic}: ${bad.reason}; ${touched} entr${touched === 1 ? "y" : "ies"} restored`,
+        }),
+      );
     }
 
     // 2. Map what the gate passes, unless the system's own re-check keeps taking its mappings

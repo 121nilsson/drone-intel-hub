@@ -18,6 +18,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   relation_auto_applied: "Variant relation approved by the archive",
   relation_auto_unapplied: "Variant relation withdrawn",
   origin_auto_applied: "Unknown origin filled from the reports",
+  origin_auto_unapplied: "Origin fill withdrawn",
   spec_key_mapped: "Spec key mapped onto a measurement",
   spec_key_unmapped: "Spec key mapping withdrawn",
   spec_keys_reviewed: "Spec keys read by a model",
@@ -26,6 +27,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   rule_auto_activated: "Rule activated without an analyst",
   rule_quarantined: "Rule quarantined by the circuit breaker",
   system_reviewed: "System read through its reports",
+  identity_invariants_run: "Catalogue invariants checked",
 };
 
 export function eventLabel(kind: string): string {

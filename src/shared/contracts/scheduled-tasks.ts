@@ -61,6 +61,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_merge",
   },
   {
+    name: "identity:invariants",
+    cron: "30 2 * * *",
+    label: "Catalogue invariants and breaker",
+    every: "daily 02:30",
+    does: "Checks the catalogue for what must stay true (a verified alias in one identity group, no relation cycle or second family, no different-systems pair or variant link inside a merge group, no origin without a supporting report) and takes back the autonomous decision that made a violation possible, through its loop's own withdrawal. When a category's reversal rate has paused it, also takes back what it applied in the last day. At most twenty withdrawals for violations a night. An analyst's decision is never taken back, and a violation nobody's decision explains is only reported.",
+    switch: "identity_invariants",
+  },
+  {
     name: "spec-keys:review",
     cron: "12,42 * * * *",
     label: "Spec key review",

@@ -149,6 +149,19 @@ export const mergesOutcome = (r: {
     : r.reason,
 });
 
+export const invariantsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  withdrawn: string[];
+  reportOnly: number;
+  paused: string[];
+}): TaskOutcome => ({
+  status: r.ran ? (r.paused.length ? "alert" : "ok") : "skipped",
+  summary: r.ran
+    ? `${r.withdrawn.length} withdrawn, ${r.reportOnly} report-only${r.paused.length ? `, paused: ${r.paused.join(", ")}` : ""}`
+    : r.reason,
+});
+
 /** A health check that found a regression ran fine, and still needs a person. */
 export const healthOutcome = (r: {
   ran: boolean;

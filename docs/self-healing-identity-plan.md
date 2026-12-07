@@ -1,6 +1,6 @@
 # Self-healing identity: merge, split, origin and family without a person
 
-Status, 2026-12-07: plan, revised after review. Steps 1 to 4 of §12 are built (steps 5 to 9 are not). It extends the alias,
+Status, 2026-12-07: plan, revised after review. Steps 1 to 5 of §12 are built (steps 6 to 9 are not). It extends the alias,
 relation and spec-key loops to the operations that change the shape of the catalogue. The owner's
 instruction: no person is part of any loop, and the system should be lean and act. An analyst may
 override a decision, and that override always wins, but nothing waits for one.
@@ -341,6 +341,42 @@ The breaker, task `identity:breaker`, runs like
 pauses, the breaker stops it from applying, then reverts its suspect actions newest first, which is
 reverse dependency order.
 
+**Built in step 5.**
+
+- **Invariants.** `src/entities/drone/catalog-invariants.ts` is pure: `catalogInvariants(stored, view)`
+  returns `Violation[]` (`invariant`, `targets`, `detail`, `owner`) for the six checks above. The owner
+  is read from the markers on the data, never from a journal row: the newest autonomous decision
+  that made the violation possible (an auto-verified alias that no analyst reviewed, an auto
+  relation, an auto merge on the way between the two entries, the `originAuto` fill). An analyst's
+  decision is never an owner, so a violation only analysts made is reported. The phonetic twins
+  check never has an owner.
+- **Runner.** `src/shared/infra/identity/invariants.server.ts` (`runInvariantsAndBreaker`, switch
+  `identity_invariants`, job `identity:invariants` at `30 2 * * *`, `tasks/identity/invariants.ts`).
+  Each withdrawal goes through the owning loop's own code: the pure revoke
+  (`autoRevokeAlias`, `autoRevokeRelation`, `withdrawnMergeDoc`, `withdrawOriginFill`,
+  `revokeKeyMapping`), the loop's exported ledger-event builder, and the loop's re-filing (alias
+  replay `requeueAliasPosts`, merge `settleUndoneMerges`). The reason is `invariant <name>: <detail>`
+  or `breaker: <loop cap reason>`, the actor `identity:invariants`. At most 20 withdrawals for
+  violations a run, 50 for the breaker. It writes stored documents at the revision it read, never a view.
+- **Breaker.** For each category (aliases, relations, merges, origin, spec keys) the runner reads
+  `readLoopCap`. A cap of 0 means the loop has already stopped applying (it reads the same cap), so
+  the runner then withdraws the decisions applied in the last 24 hours that still stand (no
+  `reversed_by`, not ruled on since), newest first. The withdrawal links to the applied event, so
+  it counts as a reversal and the pause lasts until the loop's own 7 day restart.
+- **Heartbeat.** `identity_invariants_run` (a heartbeat kind, pruned) carries the counts per invariant,
+  the withdrawals, the report-only count and the paused categories.
+- **Origin withdrawal.** `origin_auto_unapplied` pairs with `origin_auto_applied` in `WITHDRAWAL_OF`.
+  `withdrawOriginFill` restores `originAuto.previous` and sets `revokedAt`; `repairDrone` does not
+  fill the same country again until more reports give it than `originAuto.reports`.
+- **Dry run.** `scripts/report-invariants.ts`, read-only, from a database or `--file`.
+- **Differences from the text above.** The task is one job, `identity:invariants`, not a separate
+  `identity:breaker`. Blame reads markers, not journal `postconditions`, because only merges are
+  journaled and the other loops write no journal row. For a variant link inside a group the newer of
+  the auto merge and the auto relation is blamed. The origin fill is not gated by a cap, so for that
+  category the breaker withdraws after a pause without having stopped the fill first; the no-refill
+  rule above stops the same evidence from flapping. Spec keys are covered by the breaker only: no
+  invariant names them.
+
 ## 10. Where heuristics, AI and GitHub Actions fit
 
 | Part                                        | Does                                                                                                                                                                                                                    | Never does                                                                          |
@@ -382,7 +418,7 @@ thresholds: a learner that can move the gate that measures it would game the mea
 | 2   | Journal, `revertAction`, survival cap read from the ledger (built)              | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
 | 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect (built) | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
 | 4   | Merge loop at cap 1 (built)                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
-| 5   | Invariants and breaker                                                          | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
+| 5   | Invariants and breaker (built)                                                  | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
 | 6   | Tension queue; re-apply and flap damping                                        | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
 | 7   | Split detector and journaled split                                              | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
 | 8   | Origin rules, family class, designation parser                                  | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |

@@ -53,6 +53,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop merge two entries that the reports or the catalogue show to be one system (a shared Wikidata item, two independent sources stating the names equivalent, or a verified alias), as a redirect that an analyst or the loop's own recheck can undo. Hard blocks (a relation, a different-systems mark, a differing number, an analyst's rejection) always refuse. Every merge and withdrawal is written to the ledger. Off leaves every merge to an analyst.",
   },
+  identity_invariants: {
+    env: "IDENTITY_INVARIANTS",
+    default: true,
+    description:
+      "Lets the nightly catalogue check take back an autonomous identity decision (an alias, a variant relation, a merge, an origin fill or a spec-key mapping) that breaks an invariant or belongs to a category whose reversal rate has paused it, through that loop's own withdrawal. It never touches an analyst's decision. Every withdrawal is written to the ledger. Off leaves violations unreported and every decision in place.",
+  },
   identity_review: {
     env: "IDENTITY_REVIEW",
     default: true,

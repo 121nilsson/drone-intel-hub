@@ -13,6 +13,7 @@ import {
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
 import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
+import type { ServerDocumentStore } from "@/shared/contracts/store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { catalogueOf } from "@/shared/infra/catalog-view";
@@ -83,6 +84,49 @@ export function aliasAutoTrust(drones: readonly Drone[]) {
       : null,
   ).get(ALIAS_AUTO_CATEGORY) ?? { agreed: 0, disagreed: 0 };
   return { ...tally, state: trustState(tally) };
+}
+
+type EventInput = Parameters<typeof recordAutonomyEvent>[0];
+
+/** The ledger event for an alias approval taken back: the loop's own recheck and the invariants' share it. */
+export function aliasUnappliedEvent(args: {
+  drone: Drone;
+  claim: AliasClaim;
+  actor: string;
+  /** The ledger reason, in full. */
+  reason: string;
+  support?: AliasSupport;
+}): EventInput {
+  const { drone, claim, actor, reason, support } = args;
+  return {
+    action: "alias_auto_unapplied",
+    actor,
+    actorKind: "system",
+    targetCollection: "drones",
+    targetId: `${drone.id}/${claim.id}`,
+    category: ALIAS_AUTO_CATEGORY,
+    before: { status: "verified", alias: claim.alias, auto: claim.auto },
+    after: { status: "candidate", ...(support ? { support } : {}) },
+    reason,
+    reversible: true,
+  };
+}
+
+/**
+ * A withdrawn alias must not leave its claims filed under the entry: the posts they came from are
+ * handed back for reading again. `drones` are the stored entries after the withdrawals.
+ */
+export async function requeueAliasPosts(
+  documents: ServerDocumentStore,
+  drones: readonly Drone[],
+  withdrawn: readonly { droneId: string; alias: string }[],
+): Promise<number> {
+  if (!withdrawn.length) return 0;
+  const ids = withdrawn.flatMap(
+    ({ droneId, alias }) => aliasReplayTargets(drones, droneId, [alias]).dispatchIds,
+  );
+  const { requeued } = await requeueForReanalysis(documents, [...new Set(ids)].slice(0, 200));
+  return requeued.length;
 }
 
 function decision(
@@ -180,18 +224,15 @@ export async function runAliasPromotion(
         drones.upsert(next);
         report.revoked.push(`${drone.id}/${claim.id}`);
         revokedTargets.push({ droneId: drone.id, alias: claim.alias });
-        events.push({
-          action: "alias_auto_unapplied",
-          actor: "identity:aliases",
-          actorKind: "system",
-          targetCollection: "drones",
-          targetId: `${drone.id}/${claim.id}`,
-          category: ALIAS_AUTO_CATEGORY,
-          before: { status: "verified", alias: claim.alias, auto: claim.auto },
-          after: { status: "candidate", support },
-          reason: `${drone.name}: "${claim.alias}" no longer holds - ${reason}`,
-          reversible: true,
-        });
+        events.push(
+          aliasUnappliedEvent({
+            drone,
+            claim,
+            actor: "identity:aliases",
+            reason: `${drone.name}: "${claim.alias}" no longer holds - ${reason}`,
+            support,
+          }),
+        );
       }
     }
 
@@ -256,14 +297,7 @@ export async function runAliasPromotion(
     for (const e of events) await recordAutonomyEvent(e);
 
     // 3. A withdrawn alias must not leave its claims filed under the entry: read those posts again.
-    if (revokedTargets.length) {
-      const fresh = drones.list();
-      const ids = revokedTargets.flatMap(
-        ({ droneId, alias }) => aliasReplayTargets(fresh, droneId, [alias]).dispatchIds,
-      );
-      const { requeued } = await requeueForReanalysis(documents, [...new Set(ids)].slice(0, 200));
-      report.requeued = requeued.length;
-    }
+    report.requeued = await requeueAliasPosts(documents, drones.list(), revokedTargets);
     return report;
   } finally {
     off();
