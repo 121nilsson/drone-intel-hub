@@ -125,6 +125,15 @@ Code that must canonicalise:
 the canonical entry, except those whose quote names only the donor's names. Those posts are
 re-queued, as `aliasReplayTargets` in `src/entities/drone/claim-lineage.ts` does for aliases.
 
+**Built in step 3.** `mergedInto`, `mergedAt`, `mergedBy` and `mergeReason` are on `Drone`
+(`mergeAuto` and `mergeReview` wait for the loop in step 4). `catalogueView` in
+`src/entities/drone/identity-group.ts` is the one reader, memoised per stored list; `useDrones`,
+its server snapshot, search, ingest matching and verification read it, and every write path refuses
+an entry carrying `viewOf`. The analyst's merge sets the redirect, `svc.catalog.unmerge` clears it
+(dossier and duplicates panel), and the old hard-merge code is gone. Deferred to step 4: undoing a
+merge does not re-queue posts whose quote names only the donor, and the server loops (alias,
+relation, spec-key, system review) still read the stored list until step 2's changes land.
+
 **Scope.** The analyst button becomes a redirect too. The redirect applies to new merges only:
 earlier merges deleted their donors and cannot be restored (`mergedFromId` on the evolution event
 only identifies them). `removeDrone` stays destructive for now. A tombstone (`removedAt`, hidden

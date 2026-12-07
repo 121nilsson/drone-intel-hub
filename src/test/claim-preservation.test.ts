@@ -406,7 +406,7 @@ describe("confirmed correction decisions", () => {
 });
 
 describe("catalog claim preservation with committed writes", () => {
-  it("refuses a cross-document operation before copying when the storage cannot guard both entries", async () => {
+  it("refuses a move between two systems before copying when the storage cannot guard both entries", async () => {
     const reading = claim("m");
     const source = drone("source", [range(reading)]);
     const target = drone("target", [speed()]);
@@ -417,9 +417,6 @@ describe("catalog claim preservation with committed writes", () => {
     const candidates = new LocalCandidateRepository();
     await drones.attach(store);
     const write = vi.spyOn(store, "put");
-    await expect(mergeDrones("source", "target", { drones, candidates })).rejects.toThrow(
-      /cannot safely change/,
-    );
     await expect(
       moveSpecClaimToSystem("source", "range", reading, "target", "speed", "", { drones }, AT),
     ).rejects.toThrow(/cannot safely change/);
@@ -427,32 +424,33 @@ describe("catalog claim preservation with committed writes", () => {
     expect((await store.load("drones"))?.map(({ doc }) => doc)).toEqual([source, target]);
   });
 
-  it("keeps all occurrences and metadata, including equal values and different meanings under one key", async () => {
+  it("shows all occurrences and metadata of a merge group, and leaves both stored documents as they were", async () => {
     const a = claim("a", { review: { verdict: "confirmed", by: "analyst", at: AT } });
     const b = claim("b", {
       review: { verdict: "rejected", issue: "value", by: "analyst", at: AT },
     });
     const c = claim("c");
-    const { stored, ...deps } = await setup(
-      drone("keep", [
-        speed(a),
-        cruise(c),
-        attribute("max_speed", "Maximum speed", "speed.max", [claim("d")]),
-      ]),
-      drone("donor", [range(b), cruise(claim("e"))]),
-    );
+    const keep = drone("keep", [
+      speed(a),
+      cruise(c),
+      attribute("max_speed", "Maximum speed", "speed.max", [claim("d")]),
+    ]);
+    const donor = drone("donor", [range(b), cruise(claim("e"))]);
+    const { stored, ...deps } = await setup(keep, donor);
     await mergeDrones("keep", "donor", deps);
-    const result = await stored("keep");
-    expect(result?.specs.map(({ semantic, claims }) => [semantic, claims])).toEqual([
+    const view = deps.drones.catalogueGet("keep");
+    expect(view?.specs.map(({ semantic, claims }) => [semantic, claims])).toEqual([
       ["speed.max", [a]],
       ["speed.cruise", [c, claim("e")]],
       ["speed.max", [claim("d")]],
       ["range.max", [b]],
     ]);
-    expect(await stored("donor")).toBeUndefined();
+    expect(await stored("keep")).toEqual(keep);
+    expect((await stored("donor"))?.specs).toEqual(donor.specs);
+    expect((await stored("donor"))?.mergedInto).toBe("keep");
   });
 
-  it("keeps distinct UUIDs sharing value and source, and refuses conflicting repeated IDs", async () => {
+  it("keeps distinct UUIDs sharing value and source, and shows a repeated ID once without failing", async () => {
     const yes = claim("yes", { review: { verdict: "confirmed", by: "analyst", at: AT } });
     const no = claim("no", {
       review: { verdict: "rejected", issue: "unit", by: "analyst", at: AT },
@@ -463,27 +461,32 @@ describe("catalog claim preservation with committed writes", () => {
       drone("conflict", [range({ ...yes, review: no.review! })]),
     );
     await mergeDrones("keep", "donor", deps);
-    expect((await stored("keep"))?.specs[0]?.claims).toEqual([yes, no]);
-    const writes = vi.spyOn(store, "put");
-    await expect(mergeDrones("keep", "conflict", deps)).rejects.toThrow(/same claim ID/i);
-    expect(writes).not.toHaveBeenCalled();
+    expect(deps.drones.catalogueGet("keep")?.specs[0]?.claims).toEqual([yes, no]);
+    // A conflicting repeat is not refused: the merge writes nothing but the redirect, and the view
+    // shows the claim of the entry that remains.
+    await mergeDrones("keep", "conflict", deps);
+    expect(deps.drones.catalogueGet("keep")?.specs[0]?.claims).toEqual([yes, no]);
     expect((await stored("conflict"))?.specs[0]?.claims[0]?.review).toEqual(no.review);
+    expect(store).toBeDefined();
   });
 
-  it("refuses a donor placement compatible with multiple retained rows", async () => {
-    const { store, ...deps } = await setup(
+  it("never refuses a donor row that fits several retained rows: it joins the first", async () => {
+    const { stored, ...deps } = await setup(
       drone("keep", [
         speed(claim("a")),
         attribute("max_speed", "Maximum speed", "speed.max", [claim("b")]),
       ]),
       drone("donor", [speed(claim("c"))]),
     );
-    const writes = vi.spyOn(store, "put");
-    await expect(mergeDrones("keep", "donor", deps)).rejects.toThrow(/several retained rows/);
-    expect(writes).not.toHaveBeenCalled();
+    await mergeDrones("keep", "donor", deps);
+    expect(deps.drones.catalogueGet("keep")?.specs.map((s) => s.claims.map((c) => c.id))).toEqual([
+      ["a", "c"],
+      ["b"],
+    ]);
+    expect((await stored("donor"))?.specs[0]?.claims).toEqual([claim("c")]);
   });
 
-  it("does not delete the donor or change a reference when the retained write fails", async () => {
+  it("changes nothing when the redirect cannot be written", async () => {
     const other = { ...drone("other", []), counterpartIds: ["donor"] };
     const { store, stored, ...deps } = await setup(
       drone("keep", [range(claim("a"))]),
@@ -493,52 +496,14 @@ describe("catalog claim preservation with committed writes", () => {
     store.onPut = () => {
       throw refusal;
     };
-    const deletion = vi.spyOn(store, "remove");
     await expect(mergeDrones("keep", "donor", deps)).rejects.toThrow(/Injected/);
     await deps.drones.flush();
-    expect(deletion).not.toHaveBeenCalled();
     expect((await stored("keep"))?.specs[0]?.claims).toEqual([claim("a")]);
-    expect((await stored("donor"))?.specs[0]?.claims).toEqual([claim("b")]);
+    expect((await stored("donor"))?.mergedInto).toBeUndefined();
     expect((await stored("other"))?.counterpartIds).toEqual(["donor"]);
   });
 
-  it("guards donor removal and retries a partial merge without copying claims twice", async () => {
-    const { store, stored, ...deps } = await setup(
-      drone("keep", [range(claim("a"))]),
-      drone("donor", [range(claim("b"))]),
-    );
-    store.onRemove = async (id) => {
-      store.onRemove = undefined;
-      await store.concurrentEdit(id, (doc) => ({ ...doc, specs: [range(claim("b"), claim("c"))] }));
-    };
-    await expect(mergeDrones("keep", "donor", deps)).rejects.toThrow(/Donor removal/);
-    expect((await stored("donor"))?.specs[0]?.claims).toEqual([claim("b"), claim("c")]);
-    expect((await stored("keep"))?.specs[0]?.claims).toEqual([claim("a"), claim("b")]);
-    await mergeDrones("keep", "donor", deps);
-    expect(await stored("donor")).toBeUndefined();
-    expect((await stored("keep"))?.specs[0]?.claims).toEqual([claim("a"), claim("b"), claim("c")]);
-  });
-
-  it("keeps the donor and its external links if the retained copy disappears just before deletion", async () => {
-    const donor = drone("donor", [range(claim("b"))]);
-    const linked = { ...drone("linked", []), counterpartIds: ["donor"] };
-    const { store, stored, ...deps } = await setup(
-      drone("keep", [range(claim("a"))]),
-      donor,
-      linked,
-    );
-    store.onRemove = async (id) => {
-      if (id !== "donor") return;
-      expect((await stored("keep"))?.specs[0]?.claims.map((c) => c.id)).toEqual(["a", "b"]);
-      await store.remove("drones", "keep");
-    };
-    await expect(mergeDrones("keep", "donor", deps)).rejects.toThrow(/Donor removal/);
-    expect(await stored("keep")).toBeUndefined();
-    expect(await stored("donor")).toEqual(donor);
-    expect((await stored("linked"))?.counterpartIds).toEqual(["donor"]);
-  });
-
-  it("preserves an analyst verdict added in a retained-write revision conflict", async () => {
+  it("keeps an analyst verdict added to the donor while the redirect is written", async () => {
     const savedReview = { verdict: "confirmed", by: "analyst", at: LATER } as const;
     const { store, stored, ...deps } = await setup(
       drone("keep", [range(claim("a"))]),
@@ -546,16 +511,15 @@ describe("catalog claim preservation with committed writes", () => {
     );
     store.onPut = async () => {
       store.onPut = undefined;
-      await store.concurrentEdit("keep", (doc) => ({
+      await store.concurrentEdit("donor", (doc) => ({
         ...doc,
-        specs: [range(claim("a", { review: savedReview }))],
+        specs: [range(claim("b", { review: savedReview }))],
       }));
     };
     await mergeDrones("keep", "donor", deps);
-    expect((await stored("keep"))?.specs[0]?.claims).toEqual([
-      claim("a", { review: savedReview }),
-      claim("b"),
-    ]);
+    const donor = await stored("donor");
+    expect(donor?.mergedInto).toBe("keep");
+    expect(donor?.specs[0]?.claims).toEqual([claim("b", { review: savedReview })]);
   });
 
   it("leaves the original reanalysis contribution in storage if publishing the replacement fails", async () => {
@@ -619,7 +583,7 @@ describe("catalog claim preservation with committed writes", () => {
     expect(writes).not.toHaveBeenCalled();
   });
 
-  it("recognizes committed writes and deletes when their acknowledgements are lost", async () => {
+  it("recognizes a committed redirect when its acknowledgement is lost", async () => {
     const { store, stored, ...deps } = await setup(
       drone("keep", [range(claim("a"))]),
       drone("donor", [range(claim("b"))]),
@@ -627,12 +591,9 @@ describe("catalog claim preservation with committed writes", () => {
     store.afterPut = () => {
       throw refusal;
     };
-    store.afterRemove = () => {
-      throw refusal;
-    };
     await expect(mergeDrones("keep", "donor", deps)).resolves.toMatchObject({ id: "keep" });
-    expect(await stored("donor")).toBeUndefined();
-    expect((await stored("keep"))?.specs[0]?.claims).toEqual([claim("a"), claim("b")]);
+    expect((await stored("donor"))?.mergedInto).toBe("keep");
+    expect((await stored("keep"))?.specs[0]?.claims).toEqual([claim("a")]);
   });
 
   it("resolves a source in the second same-key row and refuses duplicate UUIDs or an ambiguous destination", async () => {

@@ -21,6 +21,7 @@ import {
   providerErrorKind,
 } from "@/shared/infra/ingest/provider-outage";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
+import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { beginProcessingLineage, finishProcessingLineage } from "./processing-lineage";
 
 /**
@@ -81,7 +82,7 @@ export async function processPending(
 
     // Build the dynamic catalog pattern once per batch — regex construction is
     // relatively expensive, so we don't want to do it per-post.
-    const catalogPattern = buildCatalogPattern(deps.drones.list());
+    const catalogPattern = buildCatalogPattern(catalogueOf(deps.drones));
 
     for (let i = 0; i < batch.length; i++) {
       const d = batch[i]!;
@@ -222,7 +223,7 @@ export async function processPending(
             kind: r.kind === "auto-merged" ? "merged" : "promoted",
             by: "pipeline",
             droneId: r.droneId,
-            droneName: deps.drones.get(r.droneId)?.name ?? r.droneId,
+            droneName: storedEntry(deps.drones, r.droneId)?.name ?? r.droneId,
             candidateId: r.candidate.id,
             dispatchId: d.id,
             ...(r.droneIds?.length ? { droneIds: r.droneIds } : {}),

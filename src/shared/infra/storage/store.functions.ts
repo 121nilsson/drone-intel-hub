@@ -19,6 +19,8 @@ const checkDoc = (d: unknown) => {
   if (!d || typeof d !== "object" || typeof (d as { id?: unknown }).id !== "string")
     throw new Error("Invalid document");
   if (JSON.stringify(d).length > 500_000) throw new Error("Document too large");
+  // A catalogue entry built by a reader from a merge group (Drone.viewOf) is never a stored document.
+  if ("viewOf" in d) throw new Error("A merge-group view cannot be stored");
   return d as { id: string };
 };
 /** `null` is the insert-only case; a number is the revision the caller read. */

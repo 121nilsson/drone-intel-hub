@@ -7,6 +7,7 @@ import { Panel, Tag, Loading } from "@/shared/ui/primitives";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { useProcurements } from "@/shared/infra/use-procurements";
 import { resolveRelations } from "@/entities/drone/system-hierarchy";
+import { canonicalId } from "@/entities/drone/identity-group";
 import { payloadSpecs, sensorSpecs } from "@/entities/drone/observations";
 import { contractsForDrone } from "@/entities/procurement/match";
 import { ActivityPanel } from "./activity-panel";
@@ -18,6 +19,7 @@ import { AddSpecForm } from "./add-spec-form";
 import { AliasRegistry } from "./alias-registry";
 import { DOSSIER_SECTIONS } from "./dossier-sections";
 import { DeleteSystem } from "./delete-system";
+import { MergedEntries } from "./merged-entries";
 import { DossierSummary } from "./dossier-summary";
 import { SpecTable } from "./spec-table";
 import { RfPanel } from "./rf-panel";
@@ -35,8 +37,11 @@ export function DossierPage({ id }: { id: string }) {
   const procurements = useProcurements();
   const svc = useServices();
   const attached = useAttached();
-  const d = drones.find((x) => x.id === id);
-  const relatedIntel = useRelatedIntel(id);
+  // A link to an entry that was merged into another opens the entry it answers to.
+  const stored = svc.drones.list();
+  const shown = useMemo(() => canonicalId(id, new Map(stored.map((x) => [x.id, x]))), [id, stored]);
+  const d = drones.find((x) => x.id === shown);
+  const relatedIntel = useRelatedIntel(shown);
   // Counterparts read through the one reader of relations, typed and legacy alike.
   const counterparts = useMemo(
     () =>
@@ -100,6 +105,7 @@ export function DossierPage({ id }: { id: string }) {
         <div className="mt-1">
           <FamilyBreadcrumb drone={d} catalog={drones} />
         </div>
+        <MergedEntries drone={d} />
         <div className="mt-4">
           <KeyFigures drone={d} />
         </div>
