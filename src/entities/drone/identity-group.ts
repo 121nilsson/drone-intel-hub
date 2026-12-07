@@ -1,0 +1,408 @@
+import type {
+  AliasClaim,
+  Drone,
+  DroneReference,
+  OrganizationLink,
+  SpecAttribute,
+  SpecClaim,
+} from "./types";
+import { aliasClaimsFromList, claimsToAliases } from "./alias-claims";
+import { aliasFold } from "./alias-policy";
+import { withActivity } from "./activity";
+import { canonicalJsonStringify } from "./claim-fingerprint";
+import { sameAttribute } from "./spec-engine";
+import { cleanRelations } from "./system-hierarchy";
+import { mergeLinks } from "@/entities/normalization/apply";
+
+/**
+ * Merge groups. A merge sets `donor.mergedInto = keeper.id` and moves nothing: the donor keeps its
+ * own claims, aliases and relations. Readers see the group as one entry, built here, and writers
+ * keep working on the stored documents. Pure, and tolerant: a bad record is shown, never thrown on.
+ */
+
+/** The entry `id` answers to: follows `mergedInto`. A cycle resolves to its lowest id, a dangling target stops. */
+export function canonicalId(id: string, byId: ReadonlyMap<string, Drone>): string {
+  const path = [id];
+  let at = id;
+  for (;;) {
+    const next = byId.get(at)?.mergedInto;
+    if (!next || next === at || !byId.has(next)) return at;
+    const loop = path.indexOf(next);
+    if (loop >= 0) return path.slice(loop).sort()[0]!;
+    path.push(next);
+    at = next;
+  }
+}
+
+const byIdOf = (catalog: readonly Drone[]) => new Map(catalog.map((d) => [d.id, d]));
+
+/** Whether any entry is retired into another: the fast path every reader takes first. */
+export const hasMerges = (catalog: readonly Drone[]) => catalog.some((d) => d.mergedInto);
+
+/** The canonical entry first, then the entries retired into it, oldest merge first. */
+export function groupMembers(id: string, catalog: readonly Drone[]): Drone[] {
+  const byId = byIdOf(catalog);
+  const root = canonicalId(id, byId);
+  const head = byId.get(root);
+  if (!head) return [];
+  const donors = catalog
+    .filter((d) => d.id !== root && canonicalId(d.id, byId) === root)
+    .sort((a, b) => (a.mergedAt ?? "").localeCompare(b.mergedAt ?? "") || a.id.localeCompare(b.id));
+  return [head, ...donors];
+}
+
+/** The stored document that holds a spec claim, an alias claim or a relation claim, in a group. */
+export function ownerOf(
+  claimId: string,
+  members: readonly Drone[],
+): { drone: Drone; kind: "spec" | "alias" | "relation" } | undefined {
+  for (const drone of members) {
+    if (drone.specs.some((s) => s.claims.some((c) => c.id === claimId)))
+      return { drone, kind: "spec" };
+    if (drone.aliasClaims?.some((c) => c.id === claimId)) return { drone, kind: "alias" };
+    if (drone.relations?.some((r) => r.id === claimId)) return { drone, kind: "relation" };
+  }
+  return undefined;
+}
+
+export const isVirtual = (d: Drone) => d.viewOf !== undefined;
+
+/** The stored fields only: the same entry without the marker a view puts on it. */
+export function withoutViewMark(d: Drone): Drone {
+  if (d.viewOf === undefined) return d;
+  const { viewOf, ...rest } = d;
+  void viewOf;
+  return rest;
+}
+
+const uniq = <T>(list: readonly T[]) => [...new Set(list)];
+const json = canonicalJsonStringify;
+
+function firstOf<T>(
+  head: T | undefined,
+  donors: readonly (T | undefined)[],
+  bad?: (v: T) => boolean,
+) {
+  const ok = (v: T | undefined): v is T => v !== undefined && v !== null && !(bad && bad(v));
+  return ok(head) ? head : donors.find(ok);
+}
+
+/** Specs of every member as one list: rows that measure the same thing join, claims are kept once. */
+function unionSpecs(members: readonly Drone[]): SpecAttribute[] {
+  const rows: SpecAttribute[] = [];
+  const seen = new Set<string>();
+  members.forEach((m, i) => {
+    for (const source of m.specs ?? []) {
+      const hit =
+        i === 0
+          ? undefined
+          : rows.find(
+              (r) =>
+                sameAttribute(r, source) &&
+                r.unit === source.unit &&
+                r.canonicalUnit === source.canonicalUnit,
+            );
+      const row: SpecAttribute = hit ?? { ...source, claims: [] };
+      if (!hit) rows.push(row);
+      for (const claim of source.claims ?? []) {
+        if (claim.id) {
+          if (seen.has(claim.id)) continue;
+          seen.add(claim.id);
+        }
+        row.claims.push(claim as SpecClaim);
+      }
+    }
+  });
+  return rows;
+}
+
+function unionAliasClaims(members: readonly Drone[]): AliasClaim[] {
+  const [head, ...donors] = members as [Drone, ...Drone[]];
+  const claims: AliasClaim[] = [
+    ...(head.aliasClaims ?? aliasClaimsFromList(head.aliases, head.name, head.cyrillic)),
+  ];
+  const held = new Set(claims.map((c) => c.id));
+  const add = (c: AliasClaim) => {
+    if (held.has(c.id)) return;
+    held.add(c.id);
+    claims.push(c);
+  };
+  for (const d of donors) {
+    for (const c of d.aliasClaims ?? aliasClaimsFromList(d.aliases, d.name, d.cyrillic)) add(c);
+    // The donor's own name is a name the keeper now answers to.
+    const fold = aliasFold(d.name);
+    if (fold && d.name.toLowerCase() !== head.name.toLowerCase())
+      add({
+        id: `alias-${fold}`,
+        alias: d.name,
+        status: "verified",
+        kind: "legacy",
+        firstSeen: d.createdAt,
+      });
+  }
+  return claims;
+}
+
+function unionReference(members: readonly Drone[]): DroneReference | undefined {
+  const refs = members.map((m) => m.reference).filter((r): r is DroneReference => !!r);
+  const [first, ...rest] = refs;
+  if (!first) return undefined;
+  const alsoIds = uniq([first.wikidataId, ...refs.flatMap((r) => [r.wikidataId, ...r.alsoIds])])
+    .filter((id) => id !== first.wikidataId)
+    .sort();
+  return rest.length || first.alsoIds.length ? { ...first, alsoIds } : first;
+}
+
+const dedupe = <T>(items: readonly T[], key: (t: T) => string) => {
+  const seen = new Set<string>();
+  return items.filter((t) => {
+    const k = key(t);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+
+const time = (iso: string | undefined) => {
+  const t = Date.parse(iso ?? "");
+  return Number.isNaN(t) ? undefined : t;
+};
+
+/**
+ * One entry from a merge group: the canonical entry (first) with what the donors hold added on.
+ * The canonical entry's own values win; a donor fills what it leaves empty. Claims are unioned and
+ * deduplicated by id and nothing throws, so a conflicting record cannot break a page. Relations
+ * between members are dropped and every id is the canonical one. The result carries `viewOf`.
+ */
+export function virtualEntry(
+  members: readonly Drone[],
+  canon: (id: string) => string = (id) => id,
+): Drone {
+  const [head, ...donors] = members as [Drone, ...Drone[]];
+  const self = head.id;
+  const ids = new Set(members.map((m) => m.id));
+  const target = (id: string) => canon(id);
+  const outside = (id: string) => !ids.has(id) && target(id) !== self;
+  const mapIds = (list: readonly string[]) => uniq(list.map(target)).filter(outside);
+  const all = (pick: (d: Drone) => readonly string[] | undefined) =>
+    members.flatMap((m) => pick(m) ?? []);
+
+  const aliasClaims = unionAliasClaims(members);
+  const summary = members.reduce(
+    (best, m) => ((m.summary?.length ?? 0) > (best?.summary?.length ?? 0) ? m : best),
+    head,
+  );
+  const activity = members.reduce<Drone["activity"]>(
+    (acc, m) => withActivity(acc, m.activity ?? []),
+    undefined,
+  );
+  const originClaims = dedupe(
+    members.flatMap((m) => m.originClaims ?? []),
+    json,
+  );
+  const identityReview = members
+    .map((m) => m.identityReview)
+    .filter((r): r is NonNullable<Drone["identityReview"]> => !!r)
+    .sort((a, b) => (time(b.at) ?? 0) - (time(a.at) ?? 0))[0];
+  const links = dedupe<OrganizationLink>(
+    members.flatMap((m) => m.organizationLinks ?? []),
+    (l) => `${l.organizationId}|${l.role}`,
+  );
+  const relations = members.some((m) => m.relations)
+    ? cleanRelations(
+        self,
+        members
+          .flatMap((m) => m.relations ?? [])
+          .map((r) => ({ ...r, targetSystemId: target(r.targetSystemId) }))
+          .filter((r) => !ids.has(r.targetSystemId)),
+      )
+    : undefined;
+  const variantOfId = firstOf(
+    head.variantOfId ? target(head.variantOfId) : undefined,
+    donors.map((d) => (d.variantOfId ? target(d.variantOfId) : undefined)),
+    (id) => !outside(id),
+  );
+  const created = members.map((m) => time(m.createdAt)).filter((t): t is number => t !== undefined);
+  const updated = members.map((m) => time(m.updatedAt)).filter((t): t is number => t !== undefined);
+  const reference = unionReference(members);
+  const originReview = firstOf(
+    head.originReview,
+    donors.map((d) => d.originReview),
+  );
+  const manufacturer = firstOf(
+    head.manufacturer,
+    donors.map((d) => d.manufacturer),
+    (v) => !v,
+  );
+  const cyrillic = firstOf(
+    head.cyrillic,
+    donors.map((d) => d.cyrillic),
+    (v) => !v,
+  );
+  const systemClass = firstOf(
+    head.systemClass,
+    donors.map((d) => d.systemClass),
+  );
+  const flightProfile = firstOf(
+    head.flightProfile,
+    donors.map((d) => d.flightProfile),
+  );
+  const propulsionId = firstOf(
+    head.propulsionId,
+    donors.map((d) => d.propulsionId),
+  );
+  const installation = firstOf(
+    head.installation,
+    donors.map((d) => d.installation),
+  );
+  const installationId = firstOf(
+    head.installationId,
+    donors.map((d) => d.installationId),
+  );
+  const english = summary.summaryEnglish;
+
+  const {
+    mergedInto: _into,
+    mergedAt: _at,
+    mergedBy: _by,
+    mergeReason: _why,
+    variantOfId: _variantOf,
+    relations: _relations,
+    distinctFrom: _distinct,
+    ...stored
+  } = head;
+  void [_into, _at, _by, _why, _variantOf, _relations, _distinct];
+  return {
+    ...stored,
+    ...(cyrillic ? { cyrillic } : {}),
+    aliasClaims,
+    aliases: claimsToAliases(aliasClaims, head.name, cyrillic),
+    ...(activity?.length ? { activity } : {}),
+    domain:
+      firstOf(
+        head.domain,
+        donors.map((d) => d.domain),
+        (v) => !v || v === "Multi",
+      ) ?? "Multi",
+    origin:
+      firstOf(
+        head.origin,
+        donors.map((d) => d.origin),
+        (v) => !v || v === "??",
+      ) ?? "??",
+    ...(manufacturer ? { manufacturer } : {}),
+    operators: uniq(all((d) => d.operators)),
+    propulsion:
+      firstOf(
+        head.propulsion,
+        donors.map((d) => d.propulsion),
+        (v) => !v || v === "Unknown",
+      ) ?? "Unknown",
+    ...(propulsionId ? { propulsionId } : {}),
+    ...(installation ? { installation } : {}),
+    ...(installationId ? { installationId } : {}),
+    summary: summary.summary,
+    ...(english ? { summaryEnglish: english } : {}),
+    specs: unionSpecs(members),
+    rf: members.reduce((rf, m) => mergeLinks(rf, m.rf ?? []), [] as Drone["rf"]),
+    components: dedupe(
+      members.flatMap((m) => m.components ?? []),
+      (c) => `${c.part.toLowerCase()}|${c.manufacturer.toLowerCase()}`,
+    ),
+    payloads: dedupe(
+      members.flatMap((m) => m.payloads ?? []),
+      (p) => `${p.name}|${p.weightKg}`,
+    ),
+    sensors: dedupe(
+      members.flatMap((m) => m.sensors ?? []),
+      (s) => `${s.name}|${s.model}`,
+    ),
+    evolution: dedupe(
+      members.flatMap((m) => m.evolution ?? []),
+      json,
+    ).sort((a, b) => (time(a.date) ?? 0) - (time(b.date) ?? 0)),
+    counterpartIds: mapIds(all((d) => d.counterpartIds)),
+    ...(variantOfId ? { variantOfId } : {}),
+    variantIds: mapIds(all((d) => d.variantIds)),
+    ...(relations ? { relations } : {}),
+    ...(systemClass ? { systemClass } : {}),
+    ...(flightProfile ? { flightProfile } : {}),
+    ...(members.some((m) => m.distinctFrom)
+      ? { distinctFrom: mapIds(all((d) => d.distinctFrom)) }
+      : {}),
+    ...(reference ? { reference } : {}),
+    ...(originClaims.length ? { originClaims } : {}),
+    ...(originReview ? { originReview } : {}),
+    ...(identityReview ? { identityReview } : {}),
+    ...(links.length ? { organizationLinks: links } : {}),
+    createdAt: created.length ? new Date(Math.min(...created)).toISOString() : head.createdAt,
+    updatedAt: updated.length ? new Date(Math.max(...updated)).toISOString() : head.updatedAt,
+    viewOf: members.map((m) => m.id),
+  };
+}
+
+/** Another entry's links with merged-away ids replaced by the entry they answer to. */
+function canonicalLinks(d: Drone, canon: (id: string) => string): Drone {
+  const ids = [
+    ...(d.relations ?? []).map((r) => r.targetSystemId),
+    ...(d.distinctFrom ?? []),
+    ...d.counterpartIds,
+    ...(d.variantOfId ? [d.variantOfId] : []),
+    ...(d.variantIds ?? []),
+  ];
+  if (!ids.some((id) => canon(id) !== id)) return d;
+  const fix = (list: readonly string[]) => uniq(list.map(canon)).filter((id) => id !== d.id);
+  const { variantOfId, relations, distinctFrom, variantIds, ...rest } = d;
+  const parent = variantOfId ? canon(variantOfId) : undefined;
+  return {
+    ...rest,
+    counterpartIds: fix(d.counterpartIds),
+    ...(parent && parent !== d.id ? { variantOfId: parent } : {}),
+    ...(variantIds ? { variantIds: fix(variantIds) } : {}),
+    ...(distinctFrom ? { distinctFrom: fix(distinctFrom) } : {}),
+    ...(relations
+      ? {
+          relations: cleanRelations(
+            d.id,
+            relations.map((r) => ({ ...r, targetSystemId: canon(r.targetSystemId) })),
+          ),
+        }
+      : {}),
+    viewOf: [d.id],
+  };
+}
+
+/**
+ * The catalogue as a reader sees it: each merge group is one entry, donors are not listed, and
+ * every link points at a canonical id. With no merge it is the stored list itself. The one
+ * implementation every repository and every reader uses.
+ */
+export function catalogueView(raw: readonly Drone[]): Drone[] {
+  if (!hasMerges(raw)) return raw as Drone[];
+  const byId = byIdOf(raw);
+  const canon = (id: string) => canonicalId(id, byId);
+  const groups = new Map<string, Drone[]>();
+  for (const d of raw) {
+    const root = canon(d.id);
+    if (root === d.id) continue;
+    groups.set(root, [...(groups.get(root) ?? []), d]);
+  }
+  const out: Drone[] = [];
+  for (const d of raw) {
+    if (canon(d.id) !== d.id) continue;
+    const donors = (groups.get(d.id) ?? []).sort(
+      (a, b) => (a.mergedAt ?? "").localeCompare(b.mergedAt ?? "") || a.id.localeCompare(b.id),
+    );
+    out.push(donors.length ? virtualEntry([d, ...donors], canon) : canonicalLinks(d, canon));
+  }
+  return out;
+}
+
+/** `catalogueView` computed once per stored list: the list's identity is the cache key. */
+export function memoCatalogueView() {
+  let last: { raw: readonly Drone[]; view: Drone[] } | undefined;
+  return (raw: readonly Drone[]): Drone[] => {
+    if (last?.raw !== raw) last = { raw, view: catalogueView(raw) };
+    return last.view;
+  };
+}

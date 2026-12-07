@@ -683,6 +683,20 @@ export interface Drone {
    */
   distinctFrom?: string[];
   reference?: DroneReference;
+  /**
+   * This entry is retired into another: it holds its own claims, aliases and relations as before
+   * and readers see them under `mergedInto`'s entry (identity-group.ts). Clearing it undoes the
+   * merge; nothing was moved or deleted.
+   */
+  mergedInto?: string;
+  mergedAt?: string;
+  mergedBy?: "analyst" | "auto";
+  mergeReason?: string;
+  /**
+   * Set only on an entry a reader built from a merge group (`catalogueView`); never stored. Every
+   * write path refuses an entry that carries it, so a union cannot be saved over one document.
+   */
+  viewOf?: string[];
   createdAt: string;
   updatedAt: string;
 }
