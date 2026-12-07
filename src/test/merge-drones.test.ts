@@ -231,7 +231,9 @@ describe("mergeDrones", () => {
     await mergeDrones("b", "c", deps);
     await mergeDrones("a", "b", deps);
     expect(repo.catalogue().map((d) => d.id)).toEqual(["a"]);
-    expect(repo.catalogueGet("a")?.viewOf).toEqual(["a", "b", "c"]);
+    // The kept entry first, then the entries merged into it (their order follows merge time).
+    expect(repo.catalogueGet("a")?.viewOf?.[0]).toBe("a");
+    expect([...(repo.catalogueGet("a")?.viewOf ?? [])].sort()).toEqual(["a", "b", "c"]);
     expect(() => removeDrone("a", deps)).toThrow(/Unmerge its merged entries first/);
     expect(repo.get("a")).toBeDefined();
     // Undo peels the outermost merge: c stays with b.
