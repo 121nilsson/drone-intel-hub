@@ -379,6 +379,17 @@ function canonicalLinks(d: Drone, canon: (id: string) => string): Drone {
  */
 export function catalogueView(raw: readonly Drone[]): Drone[] {
   if (!hasMerges(raw)) return raw as Drone[];
+  const known = views.get(raw);
+  if (known) return known;
+  const view = buildView(raw);
+  views.set(raw, view);
+  return view;
+}
+
+/** One computed view per stored list: a repository hands out the same array until it changes. */
+const views = new WeakMap<readonly Drone[], Drone[]>();
+
+function buildView(raw: readonly Drone[]): Drone[] {
   const byId = byIdOf(raw);
   const canon = (id: string) => canonicalId(id, byId);
   const groups = new Map<string, Drone[]>();
@@ -396,13 +407,4 @@ export function catalogueView(raw: readonly Drone[]): Drone[] {
     out.push(donors.length ? virtualEntry([d, ...donors], canon) : canonicalLinks(d, canon));
   }
   return out;
-}
-
-/** `catalogueView` computed once per stored list: the list's identity is the cache key. */
-export function memoCatalogueView() {
-  let last: { raw: readonly Drone[]; view: Drone[] } | undefined;
-  return (raw: readonly Drone[]): Drone[] => {
-    if (last?.raw !== raw) last = { raw, view: catalogueView(raw) };
-    return last.view;
-  };
 }

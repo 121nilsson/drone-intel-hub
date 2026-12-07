@@ -3,7 +3,6 @@ import {
   canonicalId,
   catalogueView,
   groupMembers,
-  memoCatalogueView,
   ownerOf,
   virtualEntry,
 } from "@/entities/drone/identity-group";
@@ -253,11 +252,10 @@ describe("catalogueView", () => {
     expect(list[2]!.variantOfId).toBe("d");
   });
 
-  it("is recomputed once per stored list, not per read", () => {
-    const view = memoCatalogueView();
+  it("is computed once per stored list, not per read", () => {
     const list = [makeDrone("k"), makeDrone("d", merged("d", "k"))];
-    expect(view(list)).toBe(view(list));
-    expect(view([...list])).not.toBe(view(list));
+    expect(catalogueView(list)).toBe(catalogueView(list));
+    expect(catalogueView([...list])).not.toBe(catalogueView(list));
   });
 
   it("merge then undo leaves every stored document byte-equal", () => {

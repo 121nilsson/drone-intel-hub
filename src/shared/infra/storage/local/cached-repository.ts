@@ -39,6 +39,9 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     this.fns.forEach((f) => f());
   }
 
+  /** Refuse a document that must not be stored; the default accepts all. Called on every write path. */
+  protected assertWritable(_doc: CollectionMap[C]): void {}
+
   /**
    * Failures the UI has to know about: a write the store refused, a conflict whose edit could
    * not be saved, or a delete that did not happen. Kept separate from `subscribe` because a
@@ -208,6 +211,7 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
       let current = await this.stored(id);
       for (let attempt = 0; current && attempt < 3; attempt++) {
         const doc = apply(current.doc);
+        this.assertWritable(doc);
         if (doc === current.doc) {
           this.publishConfirmed(id, previous, current);
           return doc;
@@ -233,6 +237,7 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
   }
 
   protected createConfirmed(doc: CollectionMap[C]) {
+    this.assertWritable(doc);
     const { id } = doc;
     return this.confirmedTask(id, async () => {
       const previous = this.items.find((item) => item.id === id);
@@ -257,6 +262,7 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
   protected changeGuarded(this: CachedRepository<"drones">, change: GuardedDroneChange) {
     const { current, prerequisite, replacement } = change;
     const { id } = current.doc;
+    if (replacement) this.assertWritable(replacement);
     return this.confirmedTask(id, async () => {
       const store = this.store;
       if (!store?.guardedDroneChange)
@@ -296,6 +302,7 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
    * the stored truth rather than an edit that was silently thrown away.
    */
   protected save(doc: CollectionMap[C], replay?: Replay<CollectionMap[C]>) {
+    this.assertWritable(doc);
     this.emit();
     const store = this.store;
     if (!store) return;
