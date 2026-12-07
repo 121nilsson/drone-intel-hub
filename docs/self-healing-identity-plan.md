@@ -1,6 +1,6 @@
 # Self-healing identity: merge, split, origin and family without a person
 
-Status, 2026-12-07: plan, revised after review. Nothing in it is built. It extends the alias,
+Status, 2026-12-07: plan, revised after review. Steps 1 and 2 of §12 are built (steps 3 to 9 are not). It extends the alias,
 relation and spec-key loops to the operations that change the shape of the catalogue. The owner's
 instruction: no person is part of any loop, and the system should be lean and act. An analyst may
 override a decision, and that override always wins, but nothing waits for one.
@@ -41,7 +41,12 @@ Every self-healing loop follows these steps, in order:
 5. **Grow the cap from survival.** The cap is computed from `autonomy_events` when it is read; there
    is no trust table. Only actions that survived at least one recheck count.
    - `cap = clamp(1 + floor(surviving / 10), 1, 10)`.
-   - The cap drops to 1 when more than 30 % of the last 20 decisions were reversed.
+   - The cap drops to 1 when more than 30 % of the last 20 decisions were reversed. No rate is
+     read from fewer than 5 applied events, so one early reversal cannot pause a new loop.
+   - Built in `src/shared/infra/autonomy/loop-cap.ts` (`loopCap`, pure) and
+     `loop-cap.server.ts` (`readLoopCap`, which reads the loop's applied and withdrawal kinds from
+     the ledger and logs the cap each run). The alias, relation, spec-key healer and spec-key
+     review loops use it; the older distrust stop stays beside it.
    - The loop pauses, withdrawing only, when more than 50 % were reversed.
    - A paused loop restarts at cap 1 after 7 days, like rule probation. A loop that never restarts
      is a dead loop.
@@ -53,24 +58,34 @@ defaults to on. It gives visibility and an off switch; it is not a permission st
 
 ## 1. Undo substrate (S)
 
-- **Journal.** Add a `catalog_actions` table (migration 030):
+- **Journal (built in step 2).** The `catalog_actions` table (`migrations/030_catalog_actions.sql`,
+  port `src/shared/contracts/catalog-action-repo.ts`, adapter
+  `src/shared/infra/postgres/catalog-action-repo.server.ts`):
   - `id`, `kind`, `at`, `actor`;
   - `status`: `intent`, `applied`, `reverted` or `failed`;
   - `targets`;
   - `postconditions`: what must stay true, used for blame;
-  - `inverse`: a list of `{op, collection, id, expectedRevision, patch}`;
-  - `evidence`;
-  - `ledger_event_id`.
+  - `forward` and `inverse`: each a list of whole-document ops
+    `{collection, id, expectedRevision, doc}` (`doc` null deletes). `forward` holds the new
+    documents and, once applied, `left`: the revision each target was left at. `inverse` holds the
+    documents as they were. There is no patch format: a whole document is exact;
+  - `evidence`, `ledger_event_id`, `reverted_at`, `reverted_by`.
 
-  Each action is written as intent, apply (with the existing revision check), applied, ledger. A
-  crash leaves an intent, and the next run of the same task either finishes it or runs the inverse.
+  Each action is written as intent, apply (with the existing revision check), applied, ledger
+  (`runCatalogAction` in `src/shared/infra/autonomy/catalog-actions.server.ts`). A crash leaves an
+  intent, and `recoverIntents` either marks it applied (the whole forward state is stored) or
+  restores the part that was written and marks it failed. The decisions are the pure functions in
+  `src/shared/infra/autonomy/catalog-action-plan.ts`. Nothing calls the journal yet except tests;
+  steps 3 and 4 will.
 
 - **`reversed_by` is written.** The column and its readers already exist
   (`migrations/018_autonomy_events.sql`, the `/autonomy` page), but no code sets it. A withdrawal
   event links back to the event it undoes, so the loop's survival count can be read from the
   ledger.
-- **One `revertAction(id)`.** It runs the stored inverse. If a document changed since the action,
-  it re-runs the gate on the current data instead of overwriting.
+- **One `revertAction(id)`.** It runs the stored inverse only while every target is still at the
+  revision the action left. If a document changed since, it returns a `conflict` and writes
+  nothing; the caller (a loop's recheck) re-runs its gate on the current data. Reverting twice does
+  nothing.
 - **Layering.** Contract and domain types go in `shared/contracts`. SQL goes only in a postgres
   adapter, reached through a port from `serverServices()`.
 
@@ -314,7 +329,7 @@ thresholds: a learner that can move the gate that measures it would game the mea
 | #   | Step                                                                    | Size | Proof                                                                                                                                                               |
 | --- | ----------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Bugs (§11); `reversed_by`; origin-fill marker                           | S    | A test per bug; a pair merge keeps every field                                                                                                                      |
-| 2   | Journal, `revertAction`, survival cap read from the ledger              | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
+| 2   | Journal, `revertAction`, survival cap read from the ledger (built)      | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
 | 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
 | 4   | Merge loop at cap 1                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
 | 5   | Invariants and breaker                                                  | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
