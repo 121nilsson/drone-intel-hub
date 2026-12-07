@@ -55,7 +55,9 @@ export function createPostgresLedgerRepo(): LedgerRepo {
   return {
     async append(input) {
       const sql = db();
-      const [row] = await sql<{ id: string }[]>`insert into autonomy_events (action, actor, actor_kind, target_collection, target_id,
+      const [row] = await sql<
+        { id: string }[]
+      >`insert into autonomy_events (action, actor, actor_kind, target_collection, target_id,
         category, verdict, before, after, reason, checks, confidence, reversible, correlation_id)
       values (${input.action}, ${input.actor}, ${input.actorKind},
         ${input.targetCollection}, ${input.targetId},

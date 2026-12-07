@@ -18,6 +18,7 @@ import {
   type SynonymVote,
 } from "@/entities/drone/spec-key-review";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { trustState } from "@/shared/infra/ingest/earned-trust";
 import { parseModelJson } from "@/shared/infra/model-json";
@@ -145,7 +146,11 @@ export async function runSpecKeyReview(opts: { now?: Date } = {}): Promise<SpecK
   if (!services.backend.capabilities.sql) return none(false, "no database configured");
   const options = readerOptions();
   if (!options.length) return none(false, "no AI provider configured");
-  const at = (opts.now ?? new Date()).toISOString();
+  const now = opts.now ?? new Date();
+  const at = now.toISOString();
+  const mappedCap = (
+    await readLoopCap("identity:spec-key-review", ["spec_key_mapped"], MAX_MAPPED_PER_REVIEW, now)
+  ).cap;
 
   const ledger = await readLedger();
 
@@ -233,7 +238,7 @@ export async function runSpecKeyReview(opts: { now?: Date } = {}): Promise<SpecK
           runEvent.rejected.push(`${x.key}: ${x.reason}`);
         const held = new Set<string>();
         for (const c of checked.accepted) {
-          if (report.mapped.length >= MAX_MAPPED_PER_REVIEW) {
+          if (report.mapped.length >= mappedCap) {
             held.add(c.key);
             continue;
           }

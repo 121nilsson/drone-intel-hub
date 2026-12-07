@@ -1,7 +1,10 @@
 import type { Drone } from "@/entities/drone/types";
 import type { CatalogActionTarget, CatalogOp } from "@/shared/contracts/catalog-action-repo";
 import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
-import { recordAutonomyEvent, type AutonomyEventInput } from "@/shared/infra/autonomy/ledger.server";
+import {
+  recordAutonomyEvent,
+  type AutonomyEventInput,
+} from "@/shared/infra/autonomy/ledger.server";
 import {
   decideIntent,
   decideRevert,
@@ -210,11 +213,7 @@ export async function recoverIntents(): Promise<RecoveryReport> {
   const store = await services.backend.documents();
   for (const action of await repo.openIntents()) {
     const forward = action.forward.ops;
-    const decision = decideIntent(
-      forward,
-      action.inverse.ops,
-      await readStored(store, forward),
-    );
+    const decision = decideIntent(forward, action.inverse.ops, await readStored(store, forward));
     if (decision.do === "mark_applied") {
       if (await repo.markApplied(action.id, decision.left)) report.applied.push(action.id);
       continue;

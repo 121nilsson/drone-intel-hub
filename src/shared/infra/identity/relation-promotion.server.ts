@@ -14,6 +14,7 @@ import {
 } from "@/entities/drone/relation-support";
 import type { Drone, RelationAutoDecision } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
 import { serverServices } from "@/shared/infra/server-services.server";
@@ -34,7 +35,7 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * has no gate of its own yet.
  */
 
-export const MAX_RELATIONS_PER_RUN = 3;
+export const MAX_RELATIONS_PER_RUN = 10;
 export const MAX_RELATION_CHECKS_PER_RUN = 20;
 export const RELATION_RECHECK_MS = 24 * 3_600_000;
 export const POSTS_PER_RELATION = 300;
@@ -125,7 +126,10 @@ export async function runRelationPromotion(
   if (!services.backend.capabilities.sql) return skipped("no database configured");
   const now = opts.now ?? new Date();
   const at = now.toISOString();
-  const maxApply = opts.maxApply ?? MAX_RELATIONS_PER_RUN;
+  const maxApply =
+    opts.maxApply ??
+    (await readLoopCap("identity:relations", ["relation_auto_applied"], MAX_RELATIONS_PER_RUN, now))
+      .cap;
   const maxChecks = opts.maxChecks ?? MAX_RELATION_CHECKS_PER_RUN;
 
   const drones = new LocalDroneRepository();

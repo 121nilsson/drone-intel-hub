@@ -14,6 +14,7 @@ import { catalogNames } from "@/entities/drone/catalog-names";
 import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
 import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
 import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
@@ -35,8 +36,12 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  *   what it approved the kind is distrusted and it stops approving (earned-trust.ts).
  */
 
-/** Aliases the loop may approve in one run, so a backlog is worked through over days, not at once. */
-export const MAX_APPLY_PER_RUN = 5;
+/**
+ * The most aliases the loop may approve in one run. The cap it actually gets starts at 1 and grows
+ * with the approvals that survived a daily recheck (autonomy/loop-cap.ts), so a backlog is worked
+ * through over days, not at once.
+ */
+export const MAX_APPLY_PER_RUN = 10;
 /** Candidates or approvals it looks at in one run. */
 export const MAX_CHECKS_PER_RUN = 30;
 /** How long a check stands before the claim is looked at again. */
@@ -102,7 +107,9 @@ export async function runAliasPromotion(
   if (!services.backend.capabilities.sql) return skipped("no database configured");
   const now = opts.now ?? new Date();
   const at = now.toISOString();
-  const maxApply = opts.maxApply ?? MAX_APPLY_PER_RUN;
+  const maxApply =
+    opts.maxApply ??
+    (await readLoopCap("identity:aliases", ["alias_auto_applied"], MAX_APPLY_PER_RUN, now)).cap;
   const maxChecks = opts.maxChecks ?? MAX_CHECKS_PER_RUN;
 
   const documents = await services.backend.documents();

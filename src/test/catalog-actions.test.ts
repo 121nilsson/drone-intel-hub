@@ -103,9 +103,9 @@ describe("what to do with a stored state (pure)", () => {
     expect(decideRevert("applied", { "drones/a": null }, inverse, [null])).toMatchObject({
       do: "apply",
     });
-    expect(decideRevert("applied", { "drones/a": null }, inverse, [{ rev: 0, doc: after }])).toEqual(
-      { do: "conflict", targets: ["drones/a"] },
-    );
+    expect(
+      decideRevert("applied", { "drones/a": null }, inverse, [{ rev: 0, doc: after }]),
+    ).toEqual({ do: "conflict", targets: ["drones/a"] });
   });
 });
 
@@ -234,7 +234,10 @@ describe("the catalogue action journal", () => {
 
     expect(await revertAction(result.id, { by: "analyst" })).toMatchObject({ status: "reverted" });
     expect((await read("a"))!.doc).toEqual(start.doc);
-    expect(journal.rows.get(result.id)).toMatchObject({ status: "reverted", revertedBy: "analyst" });
+    expect(journal.rows.get(result.id)).toMatchObject({
+      status: "reverted",
+      revertedBy: "analyst",
+    });
     // A second undo does nothing.
     expect(await revertAction(result.id)).toEqual({ status: "noop" });
     expect((await read("a"))!.doc).toEqual(start.doc);
@@ -273,17 +276,13 @@ describe("the catalogue action journal", () => {
   it("deletes and restores a document, and creates and removes one", async () => {
     const { read, store } = await setup([drone("a")]);
     const a = (await read("a"))!;
-    const gone = await runCatalogAction(
-      input([op("a", a.rev, null)], [op("a", null, a.doc)]),
-    );
+    const gone = await runCatalogAction(input([op("a", a.rev, null)], [op("a", null, a.doc)]));
     if (gone.status !== "applied") throw new Error("expected applied");
     expect(await read("a")).toBeUndefined();
     expect(await revertAction(gone.id)).toMatchObject({ status: "reverted" });
     expect((await read("a"))!.doc).toEqual(a.doc);
 
-    const made = await runCatalogAction(
-      input([op("n", null, drone("n"))], [op("n", null, null)]),
-    );
+    const made = await runCatalogAction(input([op("n", null, drone("n"))], [op("n", null, null)]));
     if (made.status !== "applied") throw new Error("expected applied");
     expect(await read("n")).toBeDefined();
     expect(await revertAction(made.id)).toMatchObject({ status: "reverted" });
