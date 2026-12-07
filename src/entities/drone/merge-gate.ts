@@ -1,0 +1,322 @@
+import type { AliasSupport } from "./alias-support";
+import { aliasFold } from "./alias-policy";
+import { catalogNames } from "./catalog-names";
+import { consensus } from "./consensus";
+import { duplicateGroups } from "./duplicates";
+import { familyProposals } from "./family-audit";
+import { phoneticKey } from "./name-key";
+import { sameAttribute } from "./spec-engine";
+import { isRelationActive } from "./system-hierarchy";
+import type { Drone } from "./types";
+import { toleranceFor } from "@/entities/normalization/core-registry";
+import { semanticKeyFor } from "@/entities/normalization/semantic";
+
+/**
+ * Whether two catalogue entries are one system, decided without an analyst (docs/self-healing-
+ * identity-plan.md, section 3). Pure: the reports are read by the caller, which passes what they
+ * say as `support`. A model's word is never a reason; every reason below reads the catalogue or the
+ * reports. A hard block refuses; a caution lets the merge through but marks it, and the loop
+ * applies at most one cautioned merge a run.
+ *
+ * Entries here are what readers see (`catalogueView`): one per merge group, so a pair is never
+ * two entries of one group. The merge itself is a redirect on the donor's stored document.
+ */
+
+/** Joining more claims than this is a caution. */
+export const CAUTION_CLAIMS = 200;
+/** A group above this many members is a caution. */
+export const CAUTION_MEMBERS = 4;
+/** Sources that must state the two names equivalent (the alias loop's bar). */
+export const MIN_NAME_SOURCES = 2;
+
+export type MergeSupport = Pick<
+  AliasSupport,
+  "reports" | "equivalenceSources" | "rivalSources" | "quotes"
+>;
+
+export interface MergeEvidence {
+  wikidata?: string;
+  /** Independent sources that state the donor's name equivalent to one of the keeper's. */
+  equivalenceSources: number;
+  rivalSources: number;
+  quotes: { postId: string; passage: string }[];
+  /** The donor's name is a stored verified alias of the keeper. */
+  storedAlias?: string;
+  claims: { keep: number; donor: number };
+  /** How much the strong reasons rest on, to compare a later attempt with an earlier one. */
+  evidenceCount: number;
+}
+
+export interface MergeDecision {
+  pass: boolean;
+  keepId: string;
+  donorId: string;
+  reasons: string[];
+  blocks: string[];
+  cautions: string[];
+  evidence: MergeEvidence;
+}
+
+export interface MergeContext {
+  /** The stored documents, which hold the merge history a view hides. */
+  stored: readonly Drone[];
+  /** What the reports say about the two names. Absent counts as nothing found. */
+  support?: MergeSupport;
+}
+
+const claimCount = (d: Drone) => d.specs.reduce((n, s) => n + s.claims.length, 0);
+const idsOf = (d: Drone) => d.viewOf ?? [d.id];
+
+/** Which of the pair keeps its identity: more claims, then the older entry, then the lower id. */
+export function chooseKeeper(a: Drone, b: Drone): { keep: Drone; donor: Drone } {
+  const [ca, cb] = [claimCount(a), claimCount(b)];
+  if (ca !== cb) return ca > cb ? { keep: a, donor: b } : { keep: b, donor: a };
+  const [ta, tb] = [Date.parse(a.createdAt), Date.parse(b.createdAt)];
+  if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb)
+    return ta < tb ? { keep: a, donor: b } : { keep: b, donor: a };
+  return a.id <= b.id ? { keep: a, donor: b } : { keep: b, donor: a };
+}
+
+export interface MergePair {
+  a: Drone;
+  b: Drone;
+  /** Where the pair came from. These are not reasons to merge. */
+  sources: string[];
+}
+
+const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+/**
+ * Pairs worth testing: duplicate suggestions, a shared Wikidata item, `same_as` proposals of the
+ * system review, and the family audit's merge proposals. Never two entries of one group (a view
+ * has one entry per group, so those cannot meet). Sorted by key, so a caller can rotate through
+ * them without remembering where it stopped.
+ */
+export function mergeCandidates(view: readonly Drone[]): MergePair[] {
+  const byAnyId = new Map<string, Drone>();
+  for (const d of view) for (const id of idsOf(d)) byAnyId.set(id, d);
+  const pairs = new Map<string, MergePair>();
+  const add = (x: Drone | undefined, y: Drone | undefined, source: string) => {
+    if (!x || !y || x === y || x.id === y.id) return;
+    const key = pairKey(x.id, y.id);
+    const hit = pairs.get(key);
+    if (hit) {
+      if (!hit.sources.includes(source)) hit.sources.push(source);
+    } else pairs.set(key, { a: x, b: y, sources: [source] });
+  };
+
+  for (const g of duplicateGroups(view))
+    for (let i = 0; i < g.drones.length; i++)
+      for (let j = i + 1; j < g.drones.length; j++)
+        add(g.drones[i], g.drones[j], `duplicate suggestion: ${g.reasons.join("; ")}`);
+
+  const byWikidata = new Map<string, Drone[]>();
+  for (const d of view)
+    for (const id of wikidataIds(d)) byWikidata.set(id, [...(byWikidata.get(id) ?? []), d]);
+  for (const [id, list] of byWikidata)
+    for (let i = 0; i < list.length; i++)
+      for (let j = i + 1; j < list.length; j++) add(list[i], list[j], `Wikidata item ${id}`);
+
+  for (const d of view)
+    for (const r of d.identityReview?.relations ?? [])
+      if (r.kind === "same_as" && r.otherId)
+        add(d, byAnyId.get(r.otherId), "system review: same_as");
+
+  for (const p of familyProposals(view))
+    if (p.kind === "merge") add(byAnyId.get(p.keepId), byAnyId.get(p.mergeId), "family audit");
+
+  return [...pairs.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([, p]) => p);
+}
+
+const wikidataIds = (d: Drone): string[] =>
+  [d.reference?.wikidataId, ...(d.reference?.alsoIds ?? [])].filter((x): x is string => !!x);
+
+/** The stored documents behind a view entry. */
+function membersOf(d: Drone, stored: readonly Drone[]): Drone[] {
+  const ids = new Set(idsOf(d));
+  const found = stored.filter((s) => ids.has(s.id));
+  return found.length ? found : [d];
+}
+
+/** A designation split into its letters and its number groups: "Shahed-136" is shahed + [136]. */
+export function designationOf(name: string): { stem: string; numbers: string[] } {
+  const numbers = name.match(/\d+/g) ?? [];
+  return { stem: phoneticKey(name.replace(/\d+/g, " ")), numbers };
+}
+
+/**
+ * Two names that carry the same letters and different numbers (Shahed-136, Shahed-238): numbered
+ * siblings, not one system. A name with no number never conflicts, and neither does a pair of
+ * different letters (Geran-2 is Shahed-136).
+ */
+export function numbersConflict(namesA: readonly string[], namesB: readonly string[]): boolean {
+  const fold = (s: string) => s.normalize("NFKC").toLowerCase().trim();
+  const sameName = namesA.some((x) => namesB.some((y) => fold(x) === fold(y)));
+  if (sameName) return false;
+  for (const x of namesA)
+    for (const y of namesB) {
+      const [dx, dy] = [designationOf(x), designationOf(y)];
+      if (!dx.stem || dx.stem !== dy.stem || !dx.numbers.length || !dy.numbers.length) continue;
+      if (dx.numbers.join("-") !== dy.numbers.join("-")) return true;
+    }
+  return false;
+}
+
+const originOf = (d: Drone) => (d.origin && d.origin !== "??" ? d.origin.toUpperCase() : undefined);
+
+function originConflict(a: Drone, b: Drone): string | undefined {
+  for (const [x, y] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    const confirmed = x.originReview?.origin?.toUpperCase();
+    const other = originOf(y);
+    if (confirmed && other && confirmed !== other)
+      return `${x.name} has an analyst-confirmed origin (${confirmed}) and ${y.name} is ${other}`;
+  }
+  return undefined;
+}
+
+/** A consensus figure the two sides hold far apart, on a measurement both have two sources for. */
+function figuresDisagree(a: Drone, b: Drone): string | undefined {
+  for (const sa of a.specs) {
+    const sb = b.specs.find(
+      (s) => sameAttribute(s, sa) && s.canonicalUnit === sa.canonicalUnit && s.unit === sa.unit,
+    );
+    if (!sb) continue;
+    const [ca, cb] = [consensus(sa), consensus(sb)];
+    if (ca.sources < 2 || cb.sources < 2 || ca.unconfirmed || cb.unconfirmed) continue;
+    if (ca.median === undefined || cb.median === undefined) continue;
+    const tol = toleranceFor(sa.semantic ?? semanticKeyFor(sa.key, sa.label));
+    const allowed = Math.max(tol.abs, tol.rel * Math.max(Math.abs(ca.median), Math.abs(cb.median)));
+    if (Math.abs(ca.median - cb.median) > allowed)
+      return `${sa.label || sa.key}: ${ca.display} against ${cb.display}`;
+  }
+  return undefined;
+}
+
+/**
+ * The decision for one pair, `keep` keeping its identity. `keep` and `donor` are view entries; for
+ * a merge that is already applied, pass the view as it would be without that redirect.
+ */
+export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDecision {
+  const keepMembers = membersOf(keep, ctx.stored);
+  const donorMembers = membersOf(donor, ctx.stored);
+  const keepIds = new Set(keepMembers.map((m) => m.id));
+  const donorIds = new Set(donorMembers.map((m) => m.id));
+  const support = ctx.support;
+  const reasons: string[] = [];
+  const blocks: string[] = [];
+  const cautions: string[] = [];
+
+  // Strong reasons.
+  const shared = wikidataIds(keep).find((id) => wikidataIds(donor).includes(id));
+  if (shared) reasons.push(`both are Wikidata item ${shared}`);
+  const equivalence = support && support.rivalSources === 0 ? support.equivalenceSources : 0;
+  if (equivalence >= MIN_NAME_SOURCES)
+    reasons.push(
+      `${equivalence} independent sources state "${donor.name}" and the entry's names equivalent`,
+    );
+  // A stored verified alias, not the synthetic claim a view adds for a donor's own name.
+  const donorNames = new Set([donor.name, donor.cyrillic ?? ""].filter(Boolean).map(aliasFold));
+  const storedAlias = keepMembers
+    .flatMap((m) => m.aliasClaims ?? [])
+    .find(
+      (c) =>
+        (c.review ? c.review.verdict === "confirmed" : c.status === "verified") &&
+        donorNames.has(aliasFold(c.alias)),
+    );
+  if (storedAlias)
+    reasons.push(
+      `"${storedAlias.alias}" is a verified alias of ${keep.name}, and the donor's name`,
+    );
+
+  const evidence: MergeEvidence = {
+    ...(shared ? { wikidata: shared } : {}),
+    equivalenceSources: support?.equivalenceSources ?? 0,
+    rivalSources: support?.rivalSources ?? 0,
+    quotes: support?.quotes ?? [],
+    ...(storedAlias ? { storedAlias: storedAlias.alias } : {}),
+    claims: { keep: claimCount(keep), donor: claimCount(donor) },
+    evidenceCount: equivalence + (shared ? 1 : 0) + (storedAlias ? 1 : 0),
+  };
+
+  // Hard blocks.
+  if (keep.systemClass === "family" || donor.systemClass === "family")
+    blocks.push("a family entry is an umbrella over its variants and is never merged");
+  else if (keep.systemClass && donor.systemClass && keep.systemClass !== donor.systemClass)
+    blocks.push(`different kinds of system (${keep.systemClass}, ${donor.systemClass})`);
+  for (const m of [...keepMembers, ...donorMembers]) {
+    const other = keepIds.has(m.id) ? donorIds : keepIds;
+    if ((m.distinctFrom ?? []).some((id) => other.has(id)))
+      blocks.push(`${m.name} is marked as a different system`);
+    for (const r of m.relations ?? [])
+      if (other.has(r.targetSystemId) && isRelationActive(r))
+        blocks.push(`${m.name} has an active "${r.kind}" relation to the other entry`);
+    if (m.variantOfId && other.has(m.variantOfId))
+      blocks.push(`${m.name} is linked as a variant of the other entry`);
+    if ((m.variantIds ?? []).some((id) => other.has(id)))
+      blocks.push(`${m.name} is linked to the other entry as its variant`);
+    if (m.mergeReview?.verdict === "rejected" && other.has(m.mergeReview.with))
+      blocks.push("an analyst rejected this merge");
+    const past = m.mergeAuto;
+    if (
+      past?.revokedAt &&
+      past.into &&
+      other.has(past.into) &&
+      evidence.evidenceCount <= past.evidenceCount
+    )
+      blocks.push(
+        `an earlier merge of this pair was withdrawn on ${past.evidenceCount} piece(s) of evidence, and there are ${evidence.evidenceCount} now`,
+      );
+  }
+  const [ka, kb] = [wikidataIds(keep), wikidataIds(donor)];
+  if (ka.length && kb.length && !shared)
+    blocks.push(`different Wikidata items (${ka[0]}, ${kb[0]})`);
+  if (
+    numbersConflict(catalogNames(keep), catalogNames(donor)) &&
+    !(support && support.equivalenceSources > 0)
+  )
+    blocks.push("the designations differ by number and no report equates them");
+  const origin = originConflict(keep, donor);
+  if (origin) blocks.push(origin);
+
+  // Cautions.
+  const figures = figuresDisagree(keep, donor);
+  if (figures) cautions.push(`consensus figures differ: ${figures}`);
+  if (keep.domain !== donor.domain && keep.domain !== "Multi" && donor.domain !== "Multi")
+    cautions.push(`different domains (${keep.domain}, ${donor.domain})`);
+  if (keep.flightProfile && donor.flightProfile && keep.flightProfile !== donor.flightProfile)
+    cautions.push("different flight profiles");
+  if (evidence.claims.keep + evidence.claims.donor > CAUTION_CLAIMS)
+    cautions.push(`joins ${evidence.claims.keep + evidence.claims.donor} claims`);
+  if (keepMembers.length + donorMembers.length > CAUTION_MEMBERS)
+    cautions.push(`a group of ${keepMembers.length + donorMembers.length} entries`);
+
+  const unique = (xs: string[]) => [...new Set(xs)];
+  return {
+    pass: reasons.length > 0 && blocks.length === 0,
+    keepId: keep.id,
+    donorId: donor.id,
+    reasons,
+    blocks: unique(blocks),
+    cautions,
+    evidence,
+  };
+}
+
+/**
+ * Whether the decision needs the reports read. A pair already blocked needs none; one that has a
+ * reason from the catalogue alone needs them only to rule out a numbered sibling.
+ */
+export function needsSupport(
+  keep: Drone,
+  donor: Drone,
+  ctx: Pick<MergeContext, "stored">,
+): boolean {
+  const without = mergeGate(keep, donor, ctx);
+  const numbered = numbersConflict(catalogNames(keep), catalogNames(donor));
+  const otherBlocks = without.blocks.filter((b) => !b.startsWith("the designations differ"));
+  if (otherBlocks.length) return false;
+  return without.reasons.length === 0 || numbered;
+}

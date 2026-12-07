@@ -1,6 +1,6 @@
 # Self-healing identity: merge, split, origin and family without a person
 
-Status, 2026-12-07: plan, revised after review. Steps 1 and 2 of §12 are built (steps 3 to 9 are not). It extends the alias,
+Status, 2026-12-07: plan, revised after review. Steps 1 to 4 of §12 are built (steps 5 to 9 are not). It extends the alias,
 relation and spec-key loops to the operations that change the shape of the catalogue. The owner's
 instruction: no person is part of any loop, and the system should be lean and act. An analyst may
 override a decision, and that override always wins, but nothing waits for one.
@@ -130,9 +130,9 @@ re-queued, as `aliasReplayTargets` in `src/entities/drone/claim-lineage.ts` does
 `src/entities/drone/identity-group.ts` is the one reader, memoised per stored list; `useDrones`,
 its server snapshot, search, ingest matching and verification read it, and every write path refuses
 an entry carrying `viewOf`. The analyst's merge sets the redirect, `svc.catalog.unmerge` clears it
-(dossier and duplicates panel), and the old hard-merge code is gone. Deferred to step 4: undoing a
-merge does not re-queue posts whose quote names only the donor, and the server loops (alias,
-relation, spec-key, system review) still read the stored list until step 2's changes land.
+(dossier and duplicates panel), and the old hard-merge code is gone. Step 4 added the undo's re-filing
+(below). The server loops (alias, relation) read names and rivals from the merge groups
+(`catalogueOf`).
 
 **Scope.** The analyst button becomes a redirect too. The redirect applies to new merges only:
 earlier merges deleted their donors and cannot be restored (`mergedFromId` on the evolution event
@@ -181,6 +181,47 @@ not refuse the merge:
   the same change as the code that writes them.
 - Each run withdraws first, then applies; every action is rechecked every 24 h; the cap comes from
   the contract.
+
+**Built in step 4.**
+
+- **Gate.** `src/entities/drone/merge-gate.ts` is pure: `mergeCandidates` (duplicate groups, a shared
+  Wikidata item, `same_as` proposals, the family audit's `merge` proposals), `chooseKeeper` (more
+  claims, then the older entry, then the lower id) and `mergeGate`, which returns `{ pass, keepId,
+donorId, reasons, blocks, cautions, evidence }`. The strong reasons, hard blocks and cautions are
+  those above. Differences from the text: the third strong reason is "the donor's name is a _stored_
+  verified alias claim of the keeper" (not the synthetic claim a view adds, and without the stub
+  condition); an active relation includes the legacy `variantOfId` link; two sources that tie the
+  donor's name to a third system turn the equivalence reason off (they do not block by themselves);
+  a withdrawn auto merge of the pair is blocked until its evidence count
+  (`MergeAutoDecision.evidenceCount`) exceeds the count at withdrawal, which is the §8 re-apply rule
+  for merges.
+- **Loop.** `src/shared/infra/identity/merge-promotion.server.ts` (switch `identity_merge`, job
+  `identity:merges` at `:40`, `tasks/identity/merges.ts`). Order: settle undone merges, recheck auto
+  merges older than 24 h (withdraw and write `merge_auto_unapplied` when the gate no longer
+  passes), then merge up to `readLoopCap("identity:merges", ...)`, at most one cautioned merge a
+  run, at most 30 pairs whose reports are read. A pair already blocked, or with a reason from the
+  catalogue alone, costs no read. Candidates are visited from a start that moves each hour, so a
+  run needs no memory of where it stopped.
+- **One write.** The merge is a `runCatalogAction` on the donor's document only: the forward doc
+  carries `mergedInto`, `mergedAt`, `mergedBy: "auto"`, `mergeReason` and `mergeAuto` (reasons,
+  quotes, source counts, cautions, `checkedAt`, `revokedAt`); the inverse is the document as it was.
+  The loop never writes a view. A withdrawal clears the redirect with a revision-checked write and
+  keeps `mergeAuto` with `revokedAt` and `revokedReason`, because the "withdrawn" block needs its
+  evidence count. It does not call `revertAction`, which would restore the document without that
+  history, so the journal row stays `applied`; the ledger events are the record of the withdrawal.
+- **Analyst override.** `unmergeDrone` on an entry with `mergedBy: "auto"` records
+  `mergeReview: { verdict: "rejected", with: keeperId }` and `revokedAt` on `mergeAuto`, and the
+  gate refuses that pair for good. The browser cannot write the ledger, so the undo leaves a
+  `mergeUndone` marker (`unrecorded` for an auto merge) and the loop's next run writes
+  `merge_auto_unapplied` with actor `analyst`. An analyst's own merge is never rechecked.
+- **Re-filing.** `mergeRefileTargets` in `src/entities/drone/merge-refile.ts` picks claims on the
+  keeper's group whose report is dated on or after `mergedAt`, whose quote names a donor-only name
+  and none of the keeper's. Claims record the report's date, not the time they were filed, so a
+  report dated before the merge that was read after it stays where it is. The loop re-queues up to
+  200 posts (`requeueForReanalysis`) for any undo, analyst's or its own, and removes `mergeUndone`.
+  An undo leaves `mergeUndone` until then, so the byte-equality proof of step 3 holds after the
+  loop has settled; `merge-drones.test.ts` ignores the marker.
+- **Dry run.** `scripts/report-merge-candidates.ts`, read-only, from a database or `--file`.
 
 ## 4. AI as a brake, not a gate (S)
 
@@ -335,17 +376,17 @@ thresholds: a learner that can move the gate that measures it would game the mea
 
 ## 12. Order of work, and what proves each step
 
-| #   | Step                                                                    | Size | Proof                                                                                                                                                               |
-| --- | ----------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Bugs (§11); `reversed_by`; origin-fill marker                           | S    | A test per bug; a pair merge keeps every field                                                                                                                      |
-| 2   | Journal, `revertAction`, survival cap read from the ledger (built)      | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
-| 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
-| 4   | Merge loop at cap 1                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
-| 5   | Invariants and breaker                                                  | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
-| 6   | Tension queue; re-apply and flap damping                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
-| 7   | Split detector and journaled split                                      | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
-| 8   | Origin rules, family class, designation parser                          | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
-| 9   | AI brake with hard controls; CI fixture suite; breaker issue            | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
+| #   | Step                                                                            | Size | Proof                                                                                                                                                               |
+| --- | ------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Bugs (§11); `reversed_by`; origin-fill marker                                   | S    | A test per bug; a pair merge keeps every field                                                                                                                      |
+| 2   | Journal, `revertAction`, survival cap read from the ledger (built)              | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
+| 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect (built) | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
+| 4   | Merge loop at cap 1 (built)                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
+| 5   | Invariants and breaker                                                          | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
+| 6   | Tension queue; re-apply and flap damping                                        | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
+| 7   | Split detector and journaled split                                              | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
+| 8   | Origin rules, family class, designation parser                                  | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
+| 9   | AI brake with hard controls; CI fixture suite; breaker issue                    | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
 
 **Judged by** (all read from the ledger and the catalogue, never from a person):
 

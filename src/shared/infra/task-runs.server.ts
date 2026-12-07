@@ -135,6 +135,20 @@ export const aliasesOutcome = (r: {
   };
 };
 
+export const mergesOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  withdrawn: string[];
+  requeued: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} checked, ${r.applied.length} merged, ${r.withdrawn.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})`
+    : r.reason,
+});
+
 /** A health check that found a regression ran fine, and still needs a person. */
 export const healthOutcome = (r: {
   ran: boolean;

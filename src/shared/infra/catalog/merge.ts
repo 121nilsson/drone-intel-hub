@@ -74,8 +74,44 @@ export async function unmergeDrone(
   if (!row?.doc.mergedInto) return undefined;
   return storage.edit(donorId, (fresh) => {
     if (!fresh.mergedInto) return fresh;
-    const { mergedInto, mergedAt, mergedBy, mergeReason, ...rest } = fresh;
-    void [mergedInto, mergedAt, mergedBy, mergeReason];
-    return { ...rest, updatedAt: at };
+    const mergedInto = fresh.mergedInto;
+    const { mergedInto: _into, mergedAt, mergedBy, mergeReason, ...rest } = fresh;
+    void [_into, mergeReason];
+    const auto = mergedBy === "auto";
+    return {
+      ...rest,
+      // An analyst undoing an automatic merge rejects that pair for good: the merge gate reads
+      // `mergeReview`, and the identity loop writes the ledger event from `mergeUndone`.
+      ...(auto
+        ? {
+            mergeReview: {
+              verdict: "rejected" as const,
+              at,
+              by: "analyst" as const,
+              with: mergedInto,
+            },
+            ...(fresh.mergeAuto
+              ? {
+                  mergeAuto: {
+                    ...fresh.mergeAuto,
+                    revokedAt: at,
+                    revokedReason: "an analyst undid it",
+                  },
+                }
+              : {}),
+          }
+        : {}),
+      // The claims that reached the kept entry since the merge may belong here: the loop hands
+      // their posts back for re-reading and then removes this marker (merge-promotion.server.ts).
+      mergeUndone: {
+        at,
+        by: "analyst" as const,
+        from: mergedInto,
+        ...(mergedAt ? { mergedAt } : {}),
+        ...(mergedBy ? { mergedBy } : {}),
+        ...(auto ? { unrecorded: true } : {}),
+      },
+      updatedAt: at,
+    };
   });
 }

@@ -53,6 +53,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_review",
   },
   {
+    name: "identity:merges",
+    cron: "40 * * * *",
+    label: "Merge identity",
+    every: "hourly at :40",
+    does: "Merges two entries as a redirect when a shared Wikidata item, two independent sources stating the names equivalent, or a verified alias shows them to be one system, and no hard block applies (an active relation, a different-systems mark, a numbered sibling, an analyst's rejection). At most one cautioned merge a run, and the cap grows with the merges that survived a daily recheck. A merge is withdrawn when its reason stops holding, its ledger event says why, and the posts filed under it since are re-read. An analyst's undo rejects the pair for good.",
+    switch: "identity_merge",
+  },
+  {
     name: "spec-keys:review",
     cron: "12,42 * * * *",
     label: "Spec key review",

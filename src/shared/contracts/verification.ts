@@ -132,6 +132,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "correction_unapplied",
   "alias_auto_applied",
   "alias_auto_unapplied",
+  "merge_auto_applied",
+  "merge_auto_unapplied",
   "relation_auto_applied",
   "relation_auto_unapplied",
   "spec_key_mapped",
@@ -154,6 +156,7 @@ export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyEventKind>>> = {
   alias_auto_unapplied: "alias_auto_applied",
   relation_auto_unapplied: "relation_auto_applied",
+  merge_auto_unapplied: "merge_auto_applied",
   correction_unapplied: "correction_applied",
   spec_key_unmapped: "spec_key_mapped",
 };

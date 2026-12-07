@@ -47,6 +47,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
   },
+  identity_merge: {
+    env: "IDENTITY_MERGE",
+    default: true,
+    description:
+      "Lets the identity loop merge two entries that the reports or the catalogue show to be one system (a shared Wikidata item, two independent sources stating the names equivalent, or a verified alias), as a redirect that an analyst or the loop's own recheck can undo. Hard blocks (a relation, a different-systems mark, a differing number, an analyst's rejection) always refuse. Every merge and withdrawal is written to the ledger. Off leaves every merge to an analyst.",
+  },
   identity_review: {
     env: "IDENTITY_REVIEW",
     default: true,

@@ -1,0 +1,345 @@
+import { aliasView } from "@/entities/drone/alias-claims";
+import { aliasSupport, type SupportPost } from "@/entities/drone/alias-support";
+import { catalogNames } from "@/entities/drone/catalog-names";
+import { canonicalId, catalogueView } from "@/entities/drone/identity-group";
+import {
+  chooseKeeper,
+  mergeCandidates,
+  mergeGate,
+  needsSupport,
+  type MergeDecision,
+  type MergeSupport,
+} from "@/entities/drone/merge-gate";
+import { mergeRefileTargets } from "@/entities/drone/merge-refile";
+import type { Drone, MergeAutoDecision } from "@/entities/drone/types";
+import { DocumentConflictError } from "@/shared/contracts/store";
+import { runCatalogAction } from "@/shared/infra/autonomy/catalog-actions.server";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
+import { serverServices } from "@/shared/infra/server-services.server";
+
+/**
+ * The identity loop for merges: two entries become one as a redirect on the donor's document when
+ * the catalogue or the reports show them to be one system (entities/drone/merge-gate.ts), and the
+ * merge is taken back when its reason stops holding.
+ *
+ * Why it may run without an analyst:
+ * - the decision is deterministic and reads the reports and the catalogue, never a model;
+ * - it is reversible and says so: the redirect is written through the action journal with the
+ *   donor's document as it was, `mergeAuto` keeps what it rested on, and every apply and
+ *   withdrawal is a ledger event;
+ * - the unmerge re-files: posts filed under the keeper since, whose quote names only the donor,
+ *   are handed back for re-reading;
+ * - it is bounded: the cap starts at 1 and grows with merges that survived a daily recheck, a
+ *   cautioned merge is at most one a run, and a loop whose merges are being reversed pauses
+ *   (autonomy/loop-cap.ts);
+ * - the analyst outranks it: an analyst's merge is never rechecked, and undoing an automatic one
+ *   rejects that pair for good.
+ *
+ * It writes the donor's stored document and nothing else: never a catalogue view.
+ */
+
+export const MAX_APPLY_PER_RUN = 10;
+/** Pairs whose reports are read, or merges rechecked, in one run. */
+export const MAX_CHECKS_PER_RUN = 30;
+export const RECHECK_MS = 24 * 3_600_000;
+export const POSTS_PER_PAIR = 300;
+/** Posts one undo may hand back for re-reading. */
+export const MAX_REFILE_POSTS = 200;
+export const MERGE_AUTO_CATEGORY = "merge:auto";
+/** Cautioned merges applied in one run. */
+export const MAX_CAUTIONED_PER_RUN = 1;
+
+export interface MergePromotionReport {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  cautioned: number;
+  withdrawn: string[];
+  /** Posts handed back for re-reading after an undo. */
+  requeued: number;
+}
+
+const skipped = (reason: string): MergePromotionReport => ({
+  ran: false,
+  reason,
+  checked: 0,
+  applied: [],
+  cautioned: 0,
+  withdrawn: [],
+  requeued: 0,
+});
+
+const olderThan = (at: string | undefined, now: number) => {
+  const t = Date.parse(at ?? "");
+  return Number.isNaN(t) || now - t >= RECHECK_MS;
+};
+
+const stripRedirect = (d: Drone): Drone => {
+  const { mergedInto, mergedAt, mergedBy, mergeReason, ...rest } = d;
+  void [mergedInto, mergedAt, mergedBy, mergeReason];
+  return rest;
+};
+
+export async function runMergePromotion(
+  opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
+): Promise<MergePromotionReport> {
+  const services = serverServices();
+  if (!autonomySwitchEnabled("identity_merge")) return skipped("switched off");
+  if (!services.backend.capabilities.sql) return skipped("no database configured");
+  const now = opts.now ?? new Date();
+  const at = now.toISOString();
+  const maxApply =
+    opts.maxApply ??
+    (await readLoopCap("identity:merges", ["merge_auto_applied"], MAX_APPLY_PER_RUN, now)).cap;
+  const maxChecks = opts.maxChecks ?? MAX_CHECKS_PER_RUN;
+
+  const documents = await services.backend.documents();
+  const rows = new Map<string, { doc: Drone; rev: number }>();
+  const reload = async () => {
+    rows.clear();
+    for (const r of (await documents.load("drones")) ?? []) rows.set(r.doc.id, r);
+  };
+  await reload();
+  const stored = () => [...rows.values()].map((r) => r.doc);
+
+  const report: MergePromotionReport = { ...skipped("ok"), ran: true };
+  const touched = new Set<string>();
+
+  /** Write a donor's document at the revision this run read; false when it moved on. */
+  const save = async (doc: Drone): Promise<boolean> => {
+    const row = rows.get(doc.id);
+    if (!row) return false;
+    try {
+      const rev = await documents.put("drones", doc, row.rev);
+      rows.set(doc.id, { doc, rev });
+      return true;
+    } catch (e) {
+      if (e instanceof DocumentConflictError) return false;
+      throw e;
+    }
+  };
+
+  const supportFor = async (
+    keep: Drone,
+    donor: Drone,
+    view: readonly Drone[],
+  ): Promise<MergeSupport> => {
+    const found = await services.verification.postsMentioning(donor.name, POSTS_PER_PAIR);
+    const posts: SupportPost[] = found.map((r) => ({
+      id: r.id,
+      outlet: r.sourceName ?? "",
+      text: r.text,
+      ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+    }));
+    const own = [...new Set([...catalogNames(keep), ...aliasView(keep)])].filter(
+      (n) => n.toLowerCase() !== donor.name.toLowerCase(),
+    );
+    const others = view.filter((d) => d.id !== keep.id && d.id !== donor.id);
+    const s = aliasSupport(donor.name, own, others, posts);
+    return {
+      reports: s.reports,
+      equivalenceSources: s.equivalenceSources,
+      rivalSources: s.rivalSources,
+      quotes: s.quotes,
+    };
+  };
+
+  /** The decision for a pair, reading the reports only when it can change the answer. */
+  const decide = async (keep: Drone, donor: Drone, view: readonly Drone[]) => {
+    const ctx = { stored: stored() };
+    if (!needsSupport(keep, donor, ctx)) return mergeGate(keep, donor, ctx);
+    report.checked++;
+    return mergeGate(keep, donor, { ...ctx, support: await supportFor(keep, donor, view) });
+  };
+
+  /**
+   * Settle undone merges: re-file what reached the keeper because of the merge, write the ledger
+   * event for an analyst's undo of an automatic one, and drop the marker.
+   */
+  const settle = async () => {
+    for (const row of [...rows.values()]) {
+      const undone = row.doc.mergeUndone;
+      if (!undone) continue;
+      const targets = mergeRefileTargets(stored(), row.doc.id, undone.from, undone.mergedAt);
+      const ids = targets.dispatchIds.slice(0, MAX_REFILE_POSTS);
+      const { requeued, failures } = ids.length
+        ? await requeueForReanalysis(documents, ids)
+        : { requeued: [], failures: [] };
+      if (failures.length) continue;
+      const { mergeUndone, ...cleared } = row.doc;
+      void mergeUndone;
+      if (!(await save(cleared as Drone))) continue;
+      report.requeued += requeued.length;
+      if (undone.unrecorded)
+        await recordAutonomyEvent({
+          action: "merge_auto_unapplied",
+          actor: "analyst",
+          actorKind: "analyst",
+          targetCollection: "drones",
+          targetId: row.doc.id,
+          category: MERGE_AUTO_CATEGORY,
+          before: { mergedInto: undone.from, mergedAt: undone.mergedAt, mergedBy: undone.mergedBy },
+          after: { mergeReview: row.doc.mergeReview, requeued: requeued.length },
+          reason: `an analyst undid the automatic merge of ${row.doc.name} into ${undone.from}; the pair is not merged again`,
+          reversible: true,
+        });
+    }
+  };
+  await settle();
+
+  // 1. Withdraw what no longer holds. Done first, so a withdrawal is never starved by merges.
+  const current = stored();
+  const auto = current.filter(
+    (d) =>
+      d.mergedInto &&
+      d.mergedBy === "auto" &&
+      d.mergeAuto &&
+      !d.mergeAuto.revokedAt &&
+      !d.mergeReview &&
+      olderThan(d.mergeAuto.checkedAt ?? d.mergeAuto.at, now.getTime()),
+  );
+  for (const donorDoc of auto) {
+    if (report.checked >= maxChecks) break;
+    const marker = donorDoc.mergeAuto!;
+    const into = donorDoc.mergedInto!;
+    // The pair as it would stand without this redirect: two groups, judged again from scratch.
+    const separate = stored().map((d) => (d.id === donorDoc.id ? stripRedirect(d) : d));
+    const view = catalogueView(separate);
+    const keep = view.find((v) => (v.viewOf ?? [v.id]).includes(into));
+    const donor = view.find((v) => v.id === donorDoc.id);
+    report.checked++;
+    let decision: MergeDecision | undefined;
+    if (keep && donor) {
+      const ctx = { stored: separate };
+      decision = needsSupport(keep, donor, ctx)
+        ? mergeGate(keep, donor, { ...ctx, support: await supportFor(keep, donor, view) })
+        : mergeGate(keep, donor, ctx);
+    }
+    const fresh = rows.get(donorDoc.id)?.doc;
+    if (!fresh || fresh.mergedInto !== into) continue;
+    if (decision?.pass) {
+      await save({ ...fresh, mergeAuto: { ...marker, checkedAt: at } });
+      continue;
+    }
+    const why = !decision
+      ? "the entry it was merged into is gone"
+      : decision.blocks.length
+        ? decision.blocks.join("; ")
+        : "no reason holds any more";
+    const withdrawn: Drone = {
+      ...stripRedirect(fresh),
+      mergeAuto: { ...marker, revokedAt: at, revokedReason: why },
+      mergeUndone: {
+        at,
+        by: "auto",
+        from: into,
+        ...(fresh.mergedAt ? { mergedAt: fresh.mergedAt } : {}),
+        mergedBy: "auto",
+      },
+      updatedAt: at,
+    };
+    if (!(await save(withdrawn))) continue;
+    touched.add(donorDoc.id);
+    report.withdrawn.push(donorDoc.id);
+    await recordAutonomyEvent({
+      action: "merge_auto_unapplied",
+      actor: "identity:merges",
+      actorKind: "system",
+      targetCollection: "drones",
+      targetId: donorDoc.id,
+      category: MERGE_AUTO_CATEGORY,
+      before: { mergedInto: into, mergeAuto: marker },
+      after: { reasons: decision?.reasons ?? [], blocks: decision?.blocks ?? [] },
+      reason: `${donorDoc.name} is no longer merged into ${into}: ${why}`,
+      reversible: true,
+    });
+  }
+
+  // 2. Merge what the catalogue or the archive supports, up to the cap.
+  const view = catalogueView(stored());
+  const candidates = mergeCandidates(view);
+  // Without remembering where it stopped, a run starts further on each hour.
+  const start = candidates.length
+    ? (Math.floor(now.getTime() / 3_600_000) * maxChecks) % candidates.length
+    : 0;
+  const rotated = [...candidates.slice(start), ...candidates.slice(0, start)];
+  const retired = new Set<string>();
+  for (const pair of rotated) {
+    if (report.applied.length >= maxApply || report.checked >= maxChecks) break;
+    if (retired.has(pair.a.id) || retired.has(pair.b.id)) continue;
+    if (touched.has(pair.a.id) || touched.has(pair.b.id)) continue;
+    const { keep, donor } = chooseKeeper(pair.a, pair.b);
+    const decision = await decide(keep, donor, view);
+    if (!decision.pass) continue;
+    const cautioned = decision.cautions.length > 0;
+    if (cautioned && report.cautioned >= MAX_CAUTIONED_PER_RUN) continue;
+    const row = rows.get(donor.id);
+    if (!row) continue;
+    const marker: MergeAutoDecision = {
+      at,
+      into: keep.id,
+      reasons: decision.reasons,
+      evidence: {
+        ...(decision.evidence.wikidata ? { wikidata: decision.evidence.wikidata } : {}),
+        equivalenceSources: decision.evidence.equivalenceSources,
+        rivalSources: decision.evidence.rivalSources,
+        quotes: decision.evidence.quotes,
+        ...(decision.evidence.storedAlias ? { storedAlias: decision.evidence.storedAlias } : {}),
+      },
+      evidenceCount: decision.evidence.evidenceCount,
+      cautions: decision.cautions,
+    };
+    const { mergeUndone, ...base } = row.doc;
+    void mergeUndone;
+    const reason = `${donor.name} is ${keep.name}: ${decision.reasons.join("; ")}`;
+    const merged: Drone = {
+      ...base,
+      mergedInto: keep.id,
+      mergedAt: at,
+      mergedBy: "auto",
+      mergeReason: reason,
+      mergeAuto: marker,
+      updatedAt: at,
+    };
+    const result = await runCatalogAction({
+      kind: "merge_auto",
+      actor: "identity:merges",
+      targets: [{ collection: "drones", id: donor.id }],
+      postconditions: {
+        donorId: donor.id,
+        mergedInto: keep.id,
+        noActiveRelationBetween: [donor.id, keep.id],
+        notDistinct: [donor.id, keep.id],
+      },
+      forward: [{ collection: "drones", id: donor.id, expectedRevision: row.rev, doc: merged }],
+      inverse: [{ collection: "drones", id: donor.id, expectedRevision: null, doc: row.doc }],
+      evidence: { reasons: decision.reasons, cautions: decision.cautions, ...marker.evidence },
+      ledger: {
+        action: "merge_auto_applied",
+        actor: "identity:merges",
+        actorKind: "system",
+        targetCollection: "drones",
+        targetId: donor.id,
+        category: MERGE_AUTO_CATEGORY,
+        before: { mergedInto: null },
+        after: { mergedInto: keep.id, mergeAuto: marker },
+        reason: `${reason}${cautioned ? ` (cautions: ${decision.cautions.join("; ")})` : ""}`,
+        confidence: null,
+        reversible: true,
+      },
+    });
+    if (result.status !== "applied") continue;
+    retired.add(donor.id);
+    retired.add(keep.id);
+    report.applied.push(`${donor.id}->${keep.id}`);
+    if (cautioned) report.cautioned++;
+  }
+
+  if (report.applied.length || report.withdrawn.length) await reload();
+  await settle();
+  return report;
+}
