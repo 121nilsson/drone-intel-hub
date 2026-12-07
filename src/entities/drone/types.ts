@@ -328,6 +328,48 @@ export interface OriginReview {
   by: "analyst";
 }
 
+/** The marker of an automatic merge (shared/infra/identity/merge-promotion.server.ts). */
+export interface MergeAutoDecision {
+  at: string;
+  /** The entry it was merged into, and the journal action that wrote the redirect. */
+  into: string;
+  actionId?: string;
+  reasons: string[];
+  /** What the reasons rested on: quotes and post ids, source counts. */
+  evidence: {
+    wikidata?: string;
+    equivalenceSources: number;
+    rivalSources: number;
+    quotes: { postId: string; passage: string }[];
+    storedAlias?: string;
+  };
+  /** The strong-reason count at the time, compared when the pair comes back after a withdrawal. */
+  evidenceCount: number;
+  cautions: string[];
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+}
+
+export interface MergeReview {
+  verdict: "rejected";
+  at: string;
+  by: "analyst";
+  /** The entry it was merged into. */
+  with: string;
+}
+
+export interface MergeUndone {
+  at: string;
+  by: "analyst" | "auto";
+  /** The entry it had been merged into, and when. */
+  from: string;
+  mergedAt?: string;
+  mergedBy?: "analyst" | "auto";
+  /** The ledger event for an analyst's undo of an automatic merge is still to be written. */
+  unrecorded?: boolean;
+}
+
 /** What a system review of one entry found, kept so the next review and the relation loop can read it. */
 export interface IdentityReview {
   at: string;
@@ -692,6 +734,16 @@ export interface Drone {
   mergedAt?: string;
   mergedBy?: "analyst" | "auto";
   mergeReason?: string;
+  /** What an automatic merge of this entry rested on; kept after the merge is withdrawn. */
+  mergeAuto?: MergeAutoDecision;
+  /** The analyst's verdict on an automatic merge of this entry: the pair is never merged again. */
+  mergeReview?: MergeReview;
+  /**
+   * Set when this entry was un-merged and the posts filed under the keeper since the merge, whose
+   * quotes name only this entry, have not yet been handed back for re-reading. The identity loop
+   * settles it (ledger event for an analyst's undo, re-filing) and removes it.
+   */
+  mergeUndone?: MergeUndone;
   /**
    * Set only on an entry a reader built from a merge group (`catalogueView`); never stored. Every
    * write path refuses an entry that carries it, so a union cannot be saved over one document.

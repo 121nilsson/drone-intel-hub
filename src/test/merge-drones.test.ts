@@ -175,7 +175,11 @@ describe("mergeDrones", () => {
     const donor = makeDrone("donor", { aliases: ["Dee"], specs: [speed("d1", 110)] });
     const repo = await storedDrones([keep, donor]);
     const deps = { drones: repo };
-    const strip = ({ updatedAt, ...doc }: Drone) => (void updatedAt, doc);
+    // An undo leaves `mergeUndone` until the identity loop has re-filed the posts and removed it.
+    const strip = ({ updatedAt, mergeUndone, ...doc }: Drone) => (
+      void [updatedAt, mergeUndone],
+      doc
+    );
     const stored = () => repo.list().map(strip);
     const before = structuredClone(stored());
 
