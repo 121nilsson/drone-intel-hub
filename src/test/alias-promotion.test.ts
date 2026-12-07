@@ -179,6 +179,53 @@ describe("runAliasPromotion", () => {
     expect(env.events.map((e) => e.action)).toEqual(["alias_auto_unapplied"]);
   });
 
+  it("re-applies a withdrawn alias on a third source once its cool-down has passed", async () => {
+    const withdrawn = (days: number) =>
+      claim("Geran-2", {
+        auto: {
+          at: "2026-11-01T00:00:00Z",
+          reports: 2,
+          equivalenceSources: 2,
+          rivalSources: 0,
+          quotes: [],
+          flaps: 1,
+          peakEvidence: 2,
+          revokedAt: new Date(NOW.getTime() - days * 86_400_000).toISOString(),
+        },
+      });
+    const three = [...supportive, row("p3", "Rybar", "Geran-2 (Shahed-136) hit a depot.")];
+    const early = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [withdrawn(0.5)] })],
+      three,
+    );
+    expect((await runAliasPromotion({ now: NOW })).applied).toEqual([]);
+    expect((await early.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("candidate");
+
+    const env = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [withdrawn(3)] })],
+      three,
+    );
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r.applied).toEqual(["shahed-136/alias-geran-2"]);
+    const saved = await env.stored("shahed-136");
+    expect(saved.aliasClaims?.[0]).toMatchObject({
+      status: "verified",
+      auto: { equivalenceSources: 3, flaps: 1, peakEvidence: 3 },
+    });
+    expect(env.events[0]).toMatchObject({
+      action: "alias_auto_applied",
+      after: { reapplied: true, flaps: 1 },
+    });
+
+    // Two sources are not more than it rested on before, however long it has waited.
+    const same = await setup(
+      [drone("shahed-136", "Shahed-136", { aliasClaims: [withdrawn(30)] })],
+      supportive,
+    );
+    expect((await runAliasPromotion({ now: NOW })).applied).toEqual([]);
+    expect((await same.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("candidate");
+  });
+
   it("does not take back an approval an analyst confirmed", async () => {
     const confirmed = claim("Geran-2", {
       status: "verified",

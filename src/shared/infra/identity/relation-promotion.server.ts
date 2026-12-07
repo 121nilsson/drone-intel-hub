@@ -5,6 +5,7 @@ import {
   autoRevokeRelation,
   markRelationChecked,
   mayAutoRelate,
+  relationReapplyCheck,
   variantClaim,
 } from "@/entities/drone/relation-auto";
 import {
@@ -12,6 +13,7 @@ import {
   relationSupport,
   type RelationSupport,
 } from "@/entities/drone/relation-support";
+import { cooldownOver } from "@/entities/drone/reapply";
 import type { Drone, RelationAutoDecision, SystemRelationClaim } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
@@ -103,7 +105,12 @@ export function relationCandidates(catalog: readonly Drone[]): Pair[] {
       else if (r.kind === "family_of") add(other, d, r.quote, r.postId);
     }
     for (const c of d.relations ?? [])
-      if (c.kind === "variant_of" && c.status === "candidate" && !c.review && !c.auto)
+      if (
+        c.kind === "variant_of" &&
+        c.status === "candidate" &&
+        !c.review &&
+        (!c.auto || c.auto.revokedAt)
+      )
         add(d, byId.get(c.targetSystemId));
   }
   return out;
@@ -217,7 +224,7 @@ export async function runRelationPromotion(
           continue;
         }
         const reason = gate.reasons.join("; ");
-        const next = autoRevokeRelation(current, claim.id, reason, at);
+        const next = autoRevokeRelation(current, claim.id, reason, at, support.sources);
         if (!next) continue;
         drones.upsert(next);
         report.revoked.push(`${child.id}/${claim.id}`);
@@ -239,14 +246,21 @@ export async function runRelationPromotion(
     else {
       const pairs = relationCandidates(catalog).filter(({ child, parent }) => {
         if (!mayAutoRelate(child, parent, catalog)) return false;
-        return olderThan(variantClaim(child, parent.id)?.autoCheckedAt, now.getTime());
+        const past = variantClaim(child, parent.id);
+        // A withdrawn relation waits out its cool-down before the archive is read for it again.
+        if (past?.auto?.revokedAt && !cooldownOver(past.auto, now.getTime())) return false;
+        return olderThan(past?.autoCheckedAt, now.getTime());
       });
       for (const { child, parent, quote, postId } of pairs) {
         if (report.checked >= maxChecks || report.applied.length >= maxApply) break;
         report.checked++;
         const { support, gate } = await supportFor(child, parent);
         const current = drones.get(child.id) ?? child;
-        if (!gate.pass) {
+        const past = variantClaim(current, parent.id);
+        const again = past?.auto?.revokedAt
+          ? relationReapplyCheck(past, support.sources, at)
+          : undefined;
+        if (!gate.pass || (again && !again.ok)) {
           // Kept as a candidate with the review's own quote, so an analyst can see it and the loop
           // does not read the same pair again for a day.
           const existing = variantClaim(current, parent.id);
@@ -273,6 +287,7 @@ export async function runRelationPromotion(
         }
         const next = autoApproveRelation(current, parent, catalog, decision(support, at), at);
         if (!next) continue;
+        const flaps = variantClaim(next, parent.id)?.auto?.flaps;
         drones.upsert(next);
         const id = `${child.id}/rel-${parent.id}-variant_of`;
         report.applied.push(id);
@@ -284,7 +299,7 @@ export async function runRelationPromotion(
           targetId: id,
           category: RELATION_AUTO_CATEGORY,
           before: { status: "candidate", parent: parent.id },
-          after: { status: "verified", support },
+          after: { status: "verified", support, ...(again ? { reapplied: true, flaps } : {}) },
           reason: `${child.name} is a variant of ${parent.name}: stated by ${support.sources} independent sources, contradicted by none`,
           confidence: null,
           reversible: true,

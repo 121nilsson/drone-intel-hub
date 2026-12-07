@@ -5,6 +5,7 @@ import { SourceRef } from "@/shared/ui/links";
 import { useServices } from "@/shared/infra/use-services";
 import { aliasFold, isFamilyAlias, isGenericAlias } from "@/entities/drone/alias-policy";
 import { buildConflictMap, conflictOwners } from "@/entities/drone/alias-claims";
+import { isDisputed } from "@/entities/drone/reapply";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import { VariantSplitPanel } from "./variant-split-panel";
 
@@ -110,7 +111,10 @@ function AliasRow({
     ) : verified ? (
       <Tag tone="success">verified</Tag>
     ) : candidate && claim.auto?.revokedAt ? (
-      <Tag tone="warning">candidate · withdrawn</Tag>
+      <>
+        <Tag tone="warning">candidate · withdrawn</Tag>
+        {isDisputed(claim.auto) && <Tag tone="danger">disputed</Tag>}
+      </>
     ) : candidate && !claim.review ? (
       <Tag tone="warning">candidate</Tag>
     ) : claim.review?.verdict === "rejected" ? (

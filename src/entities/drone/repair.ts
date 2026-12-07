@@ -6,7 +6,7 @@ import { canonicalUnitFor } from "@/entities/normalization/units";
 import { activityFromStoredSpec, isActivitySpec, withActivity } from "./activity";
 import type { Drone, OriginAuto, SpecAttribute, SpecClaim } from "./types";
 import { cue } from "@/shared/lexicons";
-import { originFillAllowed, originProposal } from "./origin-audit";
+import { originFillAllowed, originFillHistory, originProposal } from "./origin-audit";
 
 /**
  * Brings a stored entry up to the rules new reporting is read with. The ingest boundary only
@@ -128,7 +128,7 @@ export function repairDrone(
   // An unknown origin the reports agree on is filled; one they contradict is only proposed.
   const proposed = originProposal(drone);
   const fill =
-    proposed?.kind === "fill" && !originFillAllowed(drone, proposed) ? undefined : proposed;
+    proposed?.kind === "fill" && !originFillAllowed(drone, proposed, at) ? undefined : proposed;
   const origin =
     fill?.kind === "fill" ? fill.country : drone.origin ? countryCode(drone.origin) : drone.origin;
   const originAuto: OriginAuto | undefined =
@@ -145,6 +145,7 @@ export function repairDrone(
                 .map((c) => c.source),
             ),
           ],
+          ...originFillHistory(drone, fill.country, fill.support),
         }
       : undefined;
   const stated = drone.operators ?? [];

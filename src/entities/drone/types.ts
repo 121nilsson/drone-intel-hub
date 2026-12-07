@@ -317,6 +317,10 @@ export interface OriginAuto {
   sources: string[];
   /** Set when the system took the fill back (invariants.server.ts): `previous` is restored. */
   revokedAt?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
   revokedReason?: string;
 }
 
@@ -351,6 +355,10 @@ export interface MergeAutoDecision {
   cautions: string[];
   checkedAt?: string;
   revokedAt?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
   revokedReason?: string;
 }
 
@@ -431,8 +439,12 @@ export interface AliasAutoDecision {
   quotes: { postId: string; passage: string }[];
   /** The last time the support was found to still hold. */
   checkedAt?: string;
-  /** Set when the system withdrew the alias; it is not applied again without an analyst. */
+  /** Set when the system withdrew the alias; it may return under the rule in reapply.ts. */
   revokedAt?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
   revokedReason?: string;
 }
 
@@ -1006,5 +1018,9 @@ export interface RelationAutoDecision {
   quotes: { postId: string; passage: string }[];
   checkedAt?: string;
   revokedAt?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
   revokedReason?: string;
 }

@@ -129,6 +129,8 @@ describe("taking back an origin the system filled", () => {
     expect(back.originAuto).toEqual({
       ...auto,
       revokedAt: LATER,
+      flaps: 1,
+      peakEvidence: 2,
       revokedReason: "invariant: no report",
     });
   });
@@ -155,9 +157,18 @@ describe("taking back an origin the system filled", () => {
       candidateId: "c9",
       at: LATER,
     });
-    const again = repairDrone(more, undefined, LATER).drone;
+    // More reports are not enough inside the cool-down (one day after the first withdrawal).
+    expect(repairDrone(more, undefined, LATER).drone.origin).toBe("??");
+    const AFTER = "2026-11-07T00:00:00.000Z";
+    const again = repairDrone(more, undefined, AFTER).drone;
     expect(again.origin).toBe("IR");
-    expect(again.originAuto).toMatchObject({ at: LATER, reports: 3, previous: "??" });
+    expect(again.originAuto).toMatchObject({
+      at: AFTER,
+      reports: 3,
+      previous: "??",
+      flaps: 1,
+      peakEvidence: 3,
+    });
     expect(again.originAuto?.revokedAt).toBeUndefined();
   });
 });

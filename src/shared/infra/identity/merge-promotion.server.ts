@@ -7,10 +7,12 @@ import {
   mergeCandidates,
   mergeGate,
   needsSupport,
+  pastMerge,
   type MergeDecision,
   type MergeSupport,
 } from "@/entities/drone/merge-gate";
 import { mergeRefileTargets } from "@/entities/drone/merge-refile";
+import { carriedHistory, withdrawal } from "@/entities/drone/reapply";
 import type { Drone, MergeAutoDecision } from "@/entities/drone/types";
 import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
 import { runCatalogAction } from "@/shared/infra/autonomy/catalog-actions.server";
@@ -92,14 +94,24 @@ type EventInput = Parameters<typeof recordAutonomyEvent>[0];
  * `settleUndoneMerges` to hand the posts filed since back for reading. Shared by the loop's recheck
  * and the invariants' withdrawal.
  */
-export function withdrawnMergeDoc(fresh: Drone, why: string, at: string): Drone | undefined {
+export function withdrawnMergeDoc(
+  fresh: Drone,
+  why: string,
+  at: string,
+  /** The strong-reason count read now, when the caller has it. */
+  evidenceNow?: number,
+): Drone | undefined {
   const marker = fresh.mergeAuto;
   const into = fresh.mergedInto;
   if (!marker || !into || fresh.mergedBy !== "auto" || marker.revokedAt || fresh.mergeReview)
     return undefined;
   return {
     ...stripRedirect(fresh),
-    mergeAuto: { ...marker, revokedAt: at, revokedReason: why },
+    mergeAuto: {
+      ...marker,
+      ...withdrawal(marker, marker.evidenceCount, at, evidenceNow),
+      revokedReason: why,
+    },
     mergeUndone: {
       at,
       by: "auto",
@@ -244,7 +256,7 @@ export async function runMergePromotion(
 
   /** The decision for a pair, reading the reports only when it can change the answer. */
   const decide = async (keep: Drone, donor: Drone, view: readonly Drone[]) => {
-    const ctx = { stored: stored() };
+    const ctx = { stored: stored(), now: now.getTime() };
     if (!needsSupport(keep, donor, ctx)) return mergeGate(keep, donor, ctx);
     report.checked++;
     return mergeGate(keep, donor, { ...ctx, support: await supportFor(keep, donor, view) });
@@ -279,7 +291,7 @@ export async function runMergePromotion(
     report.checked++;
     let decision: MergeDecision | undefined;
     if (keep && donor) {
-      const ctx = { stored: separate };
+      const ctx = { stored: separate, now: now.getTime() };
       decision = needsSupport(keep, donor, ctx)
         ? mergeGate(keep, donor, { ...ctx, support: await supportFor(keep, donor, view) })
         : mergeGate(keep, donor, ctx);
@@ -295,7 +307,7 @@ export async function runMergePromotion(
       : decision.blocks.length
         ? decision.blocks.join("; ")
         : "no reason holds any more";
-    const withdrawn = withdrawnMergeDoc(fresh, why, at);
+    const withdrawn = withdrawnMergeDoc(fresh, why, at, decision?.evidence.evidenceCount);
     if (!withdrawn || !(await save(withdrawn))) continue;
     touched.add(donorDoc.id);
     report.withdrawn.push(donorDoc.id);
@@ -342,7 +354,9 @@ export async function runMergePromotion(
       },
       evidenceCount: decision.evidence.evidenceCount,
       cautions: decision.cautions,
+      ...carriedHistory(pastMerge(keep, donor, stored()), decision.evidence.evidenceCount),
     };
+    const reapplied = !!marker.flaps;
     const { mergeUndone, ...base } = row.doc;
     void mergeUndone;
     const reason = `${donor.name} is ${keep.name}: ${decision.reasons.join("; ")}`;
@@ -376,7 +390,11 @@ export async function runMergePromotion(
         targetId: donor.id,
         category: MERGE_AUTO_CATEGORY,
         before: { mergedInto: null },
-        after: { mergedInto: keep.id, mergeAuto: marker },
+        after: {
+          mergedInto: keep.id,
+          mergeAuto: marker,
+          ...(reapplied ? { reapplied: true, flaps: marker.flaps } : {}),
+        },
         reason: `${reason}${cautioned ? ` (cautions: ${decision.cautions.join("; ")})` : ""}`,
         confidence: null,
         reversible: true,

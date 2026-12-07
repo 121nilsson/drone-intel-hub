@@ -1,4 +1,5 @@
 import { countryCode } from "@/entities/normalization/country";
+import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
 import type { Drone, Extraction, OriginClaim, OriginReview } from "./types";
 
 /**
@@ -132,17 +133,45 @@ export function withdrawOriginFill(drone: Drone, reason: string, at: string): Dr
   return {
     ...drone,
     origin: auto.previous,
-    originAuto: { ...auto, revokedAt: at, revokedReason: reason.slice(0, 300) },
+    originAuto: {
+      ...auto,
+      ...withdrawal(
+        auto,
+        auto.reports,
+        at,
+        originTally(drone).find((t) => t.country === countryCode(auto.origin))?.count,
+      ),
+      revokedReason: reason.slice(0, 300),
+    },
     updatedAt: at,
   };
 }
 
 /**
- * Whether the repair may fill `proposal` again. After a withdrawal the same country comes back only
- * when more reports give it than when it was withdrawn: the same evidence does not flap.
+ * Whether the repair may fill `proposal` again. After a withdrawal the same country comes back
+ * under the shared re-apply rule (reapply.ts): more reports than it ever rested on, and the
+ * cool-down passed; an analyst's decision on the origin is final. A different country is a new fill.
  */
-export function originFillAllowed(drone: Drone, proposal: OriginProposal): boolean {
+export function originFillAllowed(
+  drone: Drone,
+  proposal: OriginProposal,
+  at: string = new Date().toISOString(),
+): boolean {
   const auto = drone.originAuto;
   if (!auto?.revokedAt) return true;
-  return countryCode(auto.origin) !== proposal.country || proposal.support > auto.reports;
+  if (drone.originReview) return false;
+  if (countryCode(auto.origin) !== proposal.country) return true;
+  return reapplyCheck(auto, {
+    evidence: proposal.support,
+    stoodOn: auto.reports,
+    at: Date.parse(at),
+  }).ok;
+}
+
+/** What a new fill keeps from the withdrawn one of the same country: flaps and peak reports. */
+export function originFillHistory(drone: Drone, country: string, reports: number) {
+  const past = drone.originAuto;
+  return past?.revokedAt && countryCode(past.origin) === country
+    ? carriedHistory(past, reports)
+    : {};
 }
