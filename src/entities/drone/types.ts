@@ -760,6 +760,12 @@ export interface Drone {
    */
   mergeUndone?: MergeUndone;
   /**
+   * When the merge loop last read the reports for a pair this entry is the lower id of and the
+   * gate refused it, so the loop does not read the same pair every hour (merge-promotion.server.ts).
+   * The newest few only; the key is the sorted pair of entry ids.
+   */
+  mergeChecks?: { pair: string; at: string }[];
+  /**
    * Set only on an entry a reader built from a merge group (`catalogueView`); never stored. Every
    * write path refuses an entry that carries it, so a union cannot be saved over one document.
    */

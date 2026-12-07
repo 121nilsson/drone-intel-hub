@@ -466,6 +466,8 @@ export async function fetchAllSources(
             origin: fill.auto.origin,
             reports: fill.auto.reports,
             sources: fill.auto.sources,
+            // A fill that returns after a withdrawal says so (reapply.ts).
+            ...(fill.auto.flaps ? { reapplied: true, flaps: fill.auto.flaps } : {}),
           },
           reason: `${fill.name}: unknown origin filled with ${fill.auto.origin}; ${fill.auto.reports} report(s) agree, none disagree`,
           reversible: true,

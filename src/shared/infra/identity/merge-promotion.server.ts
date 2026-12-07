@@ -12,6 +12,7 @@ import {
   type MergeSupport,
 } from "@/entities/drone/merge-gate";
 import { mergeRefileTargets } from "@/entities/drone/merge-refile";
+import { tensionQueue, tensionScores } from "@/entities/drone/tension";
 import { carriedHistory, withdrawal } from "@/entities/drone/reapply";
 import type { Drone, MergeAutoDecision } from "@/entities/drone/types";
 import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
@@ -50,6 +51,10 @@ export const RECHECK_MS = 24 * 3_600_000;
 export const POSTS_PER_PAIR = 300;
 /** Posts one undo may hand back for re-reading. */
 export const MAX_REFILE_POSTS = 200;
+/** How long a pair the gate refused after reading the reports is left alone. */
+export const REFUSED_PAIR_MS = 24 * 3_600_000;
+/** Refused pairs remembered per document. */
+export const MAX_PAIR_CHECKS = 20;
 export const MERGE_AUTO_CATEGORY = "merge:auto";
 /** Cautioned merges applied in one run. */
 export const MAX_CAUTIONED_PER_RUN = 1;
@@ -328,15 +333,44 @@ export async function runMergePromotion(
   const start = candidates.length
     ? (Math.floor(now.getTime() / 3_600_000) * maxChecks) % candidates.length
     : 0;
-  const rotated = [...candidates.slice(start), ...candidates.slice(0, start)];
+  const rotation = [...candidates.slice(start), ...candidates.slice(0, start)];
+  // The pairs where the catalogue disagrees with itself most go first (tension.ts); the sort is
+  // stable, so within one score the moving start above is the tie-break and nothing starves.
+  const tension = tensionScores(tensionQueue(stored(), view));
+  const pairScore = (p: { a: Drone; b: Drone }) =>
+    (tension.get(p.a.id) ?? 0) + (tension.get(p.b.id) ?? 0);
+  const rotated = [...rotation].sort((x, y) => pairScore(y) - pairScore(x));
+  // A pair whose reports were read and refused is left alone for a day, so a high-tension pair
+  // that keeps failing cannot take the reads every hour. The note sits on the lower id's document.
+  const pairId = (p: { a: Drone; b: Drone }) =>
+    p.a.id < p.b.id ? `${p.a.id}|${p.b.id}` : `${p.b.id}|${p.a.id}`;
+  const refusedRecently = (p: { a: Drone; b: Drone }) => {
+    const lower = rows.get(p.a.id < p.b.id ? p.a.id : p.b.id)?.doc;
+    const note = lower?.mergeChecks?.find((c) => c.pair === pairId(p));
+    return !!note && now.getTime() - Date.parse(note.at) < REFUSED_PAIR_MS;
+  };
+  const noteRefused = async (p: { a: Drone; b: Drone }) => {
+    const doc = rows.get(p.a.id < p.b.id ? p.a.id : p.b.id)?.doc;
+    if (!doc) return;
+    const key = pairId(p);
+    const kept = (doc.mergeChecks ?? []).filter((c) => c.pair !== key);
+    const mergeChecks = [{ pair: key, at }, ...kept].slice(0, MAX_PAIR_CHECKS);
+    // updatedAt stays: a note about what was read is not a change to the entry.
+    await save({ ...doc, mergeChecks });
+  };
   const retired = new Set<string>();
   for (const pair of rotated) {
     if (report.applied.length >= maxApply || report.checked >= maxChecks) break;
     if (retired.has(pair.a.id) || retired.has(pair.b.id)) continue;
     if (touched.has(pair.a.id) || touched.has(pair.b.id)) continue;
+    if (refusedRecently(pair)) continue;
     const { keep, donor } = chooseKeeper(pair.a, pair.b);
+    const readBefore = report.checked;
     const decision = await decide(keep, donor, view);
-    if (!decision.pass) continue;
+    if (!decision.pass) {
+      if (report.checked > readBefore) await noteRefused(pair);
+      continue;
+    }
     const cautioned = decision.cautions.length > 0;
     if (cautioned && report.cautioned >= MAX_CAUTIONED_PER_RUN) continue;
     const row = rows.get(donor.id);

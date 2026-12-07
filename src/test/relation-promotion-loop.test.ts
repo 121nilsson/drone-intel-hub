@@ -113,6 +113,36 @@ describe("runRelationPromotion", () => {
     ]);
   });
 
+  it("reads the child with the most tension first", async () => {
+    const proposal = (other: string, otherId: string) => ({
+      ...reviewed,
+      relations: [{ ...reviewed.relations[0]!, other, otherId }],
+    });
+    const env = await setup(
+      [
+        drone("a-1", "Alpha-1", { identityReview: proposal("Alpha", "a") }),
+        drone("a", "Alpha"),
+        drone("b-1", "Bravo-1", {
+          identityReview: proposal("Bravo", "b"),
+          aliasClaims: [
+            {
+              id: "alias-x",
+              alias: "Other",
+              status: "candidate",
+              firstSeen: "",
+              conflictWithDroneIds: ["a"],
+            },
+          ],
+        }),
+        drone("b", "Bravo"),
+      ],
+      [],
+    );
+    expect(await runRelationPromotion({ now: NOW, maxChecks: 1 })).toMatchObject({ checked: 1 });
+    expect((await env.stored("b-1")).relations?.[0]?.autoCheckedAt).toBe(NOW.toISOString());
+    expect((await env.stored("a-1")).relations).toBeUndefined();
+  });
+
   it("does nothing when the switch is off", async () => {
     vi.stubEnv("IDENTITY_AUTOAPPLY", "off");
     const env = await setup(catalog(), stating);

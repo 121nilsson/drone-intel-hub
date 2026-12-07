@@ -275,6 +275,45 @@ describe("runMergePromotion", () => {
     expect(env.events.filter((e) => e.action === "merge_auto_applied")).toHaveLength(3);
   });
 
+  it("reads the pair with the most tension first, and does not read a refused pair again for a day", async () => {
+    const env = await setup([
+      drone("x1", "Xray 5", sameAs("Xray-5", "x2")),
+      drone("x2", "Xray-5"),
+      drone("y1", "Yankee 7"),
+      drone("y2", "Yankee-7"),
+    ]);
+    // An hour whose rotation would start at the other pair: tension has to be what moves x first.
+    let now = NOW;
+    while (Math.floor(now.getTime() / 3_600_000) % 2 === 0)
+      now = new Date(now.getTime() + 3_600_000);
+    const first = await runMergePromotion({ now, maxChecks: 1 });
+    expect(first).toMatchObject({ checked: 1, applied: [] });
+    expect((await env.stored("x1")).mergeChecks).toEqual([
+      { pair: "x1|x2", at: now.toISOString() },
+    ]);
+    expect((await env.stored("y1")).mergeChecks).toBeUndefined();
+
+    // The refused pair is left alone, so the next hour reads the other one.
+    const later = new Date(now.getTime() + 3_600_000);
+    await runMergePromotion({ now: later, maxChecks: 1 });
+    expect((await env.stored("y1")).mergeChecks).toEqual([
+      { pair: "y1|y2", at: later.toISOString() },
+    ]);
+    expect((await env.stored("x1")).mergeChecks?.[0]?.at).toBe(now.toISOString());
+
+    // Both were refused within the day: nothing is read. A day on, the tense pair is read again.
+    const third = await runMergePromotion({
+      now: new Date(now.getTime() + 2 * 3_600_000),
+      maxChecks: 1,
+    });
+    expect(third.checked).toBe(0);
+    const nextDay = new Date(now.getTime() + 25 * 3_600_000);
+    const fourth = await runMergePromotion({ now: nextDay, maxChecks: 1 });
+    expect(fourth.checked).toBe(1);
+    expect((await env.stored("x1")).mergeChecks?.[0]?.at).toBe(nextDay.toISOString());
+    expect(env.events).toEqual([]);
+  });
+
   it("applies at most one cautioned merge in a run", async () => {
     const env = await setup([
       drone("a1", "Alpha One", { ...wiki("Q1"), domain: "Air" }),

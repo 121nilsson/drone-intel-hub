@@ -14,6 +14,7 @@ import {
   type RelationSupport,
 } from "@/entities/drone/relation-support";
 import { cooldownOver } from "@/entities/drone/reapply";
+import { tensionQueue, tensionScores } from "@/entities/drone/tension";
 import type { Drone, RelationAutoDecision, SystemRelationClaim } from "@/entities/drone/types";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
@@ -244,13 +245,18 @@ export async function runRelationPromotion(
     if (trust.state === "distrusted")
       report.reason = "analysts distrust automatic relations: approving paused";
     else {
-      const pairs = relationCandidates(catalog).filter(({ child, parent }) => {
-        if (!mayAutoRelate(child, parent, catalog)) return false;
-        const past = variantClaim(child, parent.id);
-        // A withdrawn relation waits out its cool-down before the archive is read for it again.
-        if (past?.auto?.revokedAt && !cooldownOver(past.auto, now.getTime())) return false;
-        return olderThan(past?.autoCheckedAt, now.getTime());
-      });
+      // Children where the catalogue disagrees with itself most are read first (tension.ts); the
+      // sort is stable, so the candidates' own order breaks ties.
+      const tension = tensionScores(tensionQueue(catalog, view));
+      const pairs = relationCandidates(catalog)
+        .sort((x, y) => (tension.get(y.child.id) ?? 0) - (tension.get(x.child.id) ?? 0))
+        .filter(({ child, parent }) => {
+          if (!mayAutoRelate(child, parent, catalog)) return false;
+          const past = variantClaim(child, parent.id);
+          // A withdrawn relation waits out its cool-down before the archive is read for it again.
+          if (past?.auto?.revokedAt && !cooldownOver(past.auto, now.getTime())) return false;
+          return olderThan(past?.autoCheckedAt, now.getTime());
+        });
       for (const { child, parent, quote, postId } of pairs) {
         if (report.checked >= maxChecks || report.applied.length >= maxApply) break;
         report.checked++;
