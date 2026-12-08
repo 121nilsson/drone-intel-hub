@@ -12,6 +12,7 @@ import { useDrones, useServices, useAttached } from "@/shared/infra/use-services
 import { Select } from "@/shared/ui/fields";
 import { Loading, PageTitle, Panel, Card } from "@/shared/ui/primitives";
 import { useRelatedIntel, RelatedRail } from "@/shared/ui/intel-graph";
+import { SpectrumChart } from "./spectrum-chart";
 
 const EXPOSURE: Record<Exposure, { label: string; cls: string }> = {
   jammed: { label: "Jammed", cls: "border-destructive/60 bg-destructive/10 text-destructive" },
@@ -90,17 +91,30 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export function SpectrumPage() {
+interface SpectrumPageProps {
+  /** System id from the URL. When `onFocusChange` is given the page is controlled by it. */
+  focus?: string | undefined;
+  onFocusChange?: (id?: string) => void;
+}
+
+export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPageProps = {}) {
   const drones = useDrones();
   const svc = useServices();
   const attached = useAttached();
   const entries = useMemo(() => spectrumEntries(drones), [drones]);
   const segments = useMemo(() => segmentStatus(entries), [entries]);
   const radars = radarSystems(entries);
-  const linkSystems = drones.filter((d) =>
-    entries.some((e) => e.systemId === d.id && e.kind === "link"),
+  const systems = useMemo(
+    () => [...new Map(entries.map((e) => [e.systemId, e.system])).entries()],
+    [entries],
   );
-  const [focus, setFocus] = useState<string>();
+  // The URL owns the focus when the route passes it; standalone it falls back to local state.
+  const [localFocus, setLocalFocus] = useState<string>();
+  const focus = onFocusChange ? focusProp : localFocus;
+  const setFocus = (id?: string) => {
+    setLocalFocus(id);
+    onFocusChange?.(id);
+  };
   const focused = drones.find((d) => d.id === focus);
   const exposure = focused ? linkExposure(focused, entries) : [];
   const relatedIntel = useRelatedIntel(focus);
@@ -124,9 +138,9 @@ export function SpectrumPage() {
           className="w-full sm:w-80"
         >
           <option value="">-- All systems --</option>
-          {linkSystems.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
+          {systems.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
             </option>
           ))}
         </Select>
@@ -182,9 +196,16 @@ export function SpectrumPage() {
         )}
       </Panel>
 
+      <Panel title="Band occupancy">
+        <SpectrumChart entries={entries} focus={focus} onSelect={setFocus} />
+        <p className="mt-2 text-xs text-muted-foreground">
+          Spans are recorded frequency ranges on a log axis. Select a span to inspect its system.
+        </p>
+      </Panel>
+
       <section>
         <h2 className="mb-3 font-mono text-xs uppercase tracking-widest text-muted-foreground">
-          Spectrum strip · low → high
+          Band cards · low → high
         </h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {segments.map((s) => (

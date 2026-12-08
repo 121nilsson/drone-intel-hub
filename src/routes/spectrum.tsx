@@ -6,6 +6,9 @@ const description =
   "Drone links vs jammer blankets and C-UAS radar bands: evasion gaps, fiber bypasses and detection coverage.";
 
 export const Route = createFileRoute("/spectrum")({
+  validateSearch: (s: Record<string, unknown>): { focus?: string } => ({
+    ...(typeof s["focus"] === "string" && s["focus"] ? { focus: s["focus"] } : {}),
+  }),
   head: () => ({
     meta: [
       { title },
@@ -16,5 +19,20 @@ export const Route = createFileRoute("/spectrum")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: SpectrumPage,
+  component: SpectrumRoute,
 });
+
+// Named (uppercase) so eslint's react-hooks rule recognizes it as a component:
+// Route.useSearch() may only be called from a component or a hook.
+function SpectrumRoute() {
+  const { focus } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <SpectrumPage
+      focus={focus}
+      onFocusChange={(id) =>
+        navigate({ to: "/spectrum", search: id ? { focus: id } : {}, replace: true })
+      }
+    />
+  );
+}

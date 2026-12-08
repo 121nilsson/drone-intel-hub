@@ -20,7 +20,7 @@ export const SPECTRUM_SEGMENTS: SpectrumSegment[] = [
   { id: "ku", label: "12–18 GHz", use: "Ku fire-control radar", range: [12000, 18000] },
 ];
 
-export type SpectrumKind = "link" | "jammer" | "radar" | "detector";
+export type SpectrumKind = "link" | "jammer" | "radar" | "detector" | "antijam";
 
 export interface SpectrumEntry {
   systemId: string;
@@ -46,21 +46,84 @@ export function classifyLink(r: RFLink): SpectrumKind {
 
 export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
   const out: SpectrumEntry[] = [];
+  const seen = new Set<string>();
   for (const d of drones)
     for (const r of d.rf) {
-      if (r.role === "antijam") continue;
       const fiber = linkIsFiber(r);
-      out.push({
+      const entry: SpectrumEntry = {
         systemId: d.id,
         system: d.name,
-        kind: fiber ? "link" : classifyLink(r),
+        // Anti-jam is protection, not a transmitter: it gets its own kind instead of being dropped.
+        kind: fiber ? "link" : r.role === "antijam" ? "antijam" : classifyLink(r),
         label: r.band,
         role: fiber ? "tether" : r.role,
         ...(r.freqMHz ? { freqMHz: r.freqMHz } : {}),
         ...(fiber ? { fiber: true } : {}),
-      });
+      };
+      // One system can repeat the same link; counting it twice would inflate every band it touches.
+      const key = [
+        entry.systemId,
+        entry.kind,
+        entry.role,
+        entry.label,
+        entry.freqMHz ? entry.freqMHz.join("-") : "",
+      ].join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(entry);
     }
   return out;
+}
+
+/** Jammers whose recorded range intersects the link's range. */
+export function coveringJammers(link: SpectrumEntry, jammers: SpectrumEntry[]): SpectrumEntry[] {
+  if (!link.freqMHz) return [];
+  return jammers.filter((j) => j.freqMHz && intersectBands(link.freqMHz!, j.freqMHz));
+}
+
+export interface BandCoverage {
+  /** Length of the segment the entries cover, after merging overlaps. */
+  coveredMHz: number;
+  /** `coveredMHz` as a fraction of the segment, 0-1. */
+  fraction: number;
+  /** Most spans overlapping at one frequency: high means redundant cover, not wide cover. */
+  peak: number;
+}
+
+/** How much of `range` the entries' ranges cover together, and how thick the overlap gets. */
+export function coverage(entries: SpectrumEntry[], range: [number, number]): BandCoverage {
+  const lo = Math.min(range[0], range[1]);
+  const hi = Math.max(range[0], range[1]);
+  const spans = entries
+    .filter((e) => e.freqMHz)
+    .map((e) => {
+      const a = Math.max(lo, Math.min(e.freqMHz![0], e.freqMHz![1]));
+      const b = Math.min(hi, Math.max(e.freqMHz![0], e.freqMHz![1]));
+      return [a, b] as [number, number];
+    })
+    .filter(([a, b]) => a < b);
+  const merged: Array<[number, number]> = [];
+  for (const span of [...spans].sort((p, q) => p[0] - q[0])) {
+    const last = merged[merged.length - 1];
+    if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]);
+    else merged.push([span[0], span[1]]);
+  }
+  const coveredMHz = merged.reduce((n, [a, b]) => n + (b - a), 0);
+  // Sweep for the busiest point. An end is processed before a start at the same frequency,
+  // so touching ranges do not read as an overlap.
+  const events = spans.flatMap(([a, b]) => [
+    { at: a, delta: 1 },
+    { at: b, delta: -1 },
+  ]);
+  events.sort((p, q) => p.at - q.at || p.delta - q.delta);
+  let live = 0;
+  let peak = 0;
+  for (const e of events) {
+    live += e.delta;
+    peak = Math.max(peak, live);
+  }
+  const span = hi - lo;
+  return { coveredMHz, fraction: span > 0 ? coveredMHz / span : 0, peak };
 }
 
 export interface SegmentStatus {
@@ -69,8 +132,13 @@ export interface SegmentStatus {
   jammers: SpectrumEntry[];
   radars: SpectrumEntry[];
   detectors: SpectrumEntry[];
+  /** Anti-jam / CRPA entries that protect this band. */
+  protection: SpectrumEntry[];
   /** Drone links operate here but no recorded jammer covers it. */
   evasionGap: boolean;
+  /** How much of the segment jammers and radars cover, and how thick the overlap is. */
+  jammerCoverage: BandCoverage;
+  radarCoverage: BandCoverage;
 }
 
 const hits = (e: SpectrumEntry, s: SpectrumSegment) =>
@@ -81,13 +149,24 @@ export function segmentStatus(entries: SpectrumEntry[]): SegmentStatus[] {
     const inSeg = entries.filter((e) => hits(e, segment));
     const links = inSeg.filter((e) => e.kind === "link");
     const jammers = inSeg.filter((e) => e.kind === "jammer");
+    const radars = inSeg.filter((e) => e.kind === "radar");
     return {
       segment,
       links,
       jammers,
-      radars: inSeg.filter((e) => e.kind === "radar"),
+      radars,
       detectors: inSeg.filter((e) => e.kind === "detector"),
-      evasionGap: links.length > 0 && jammers.length === 0,
+      protection: inSeg.filter((e) => e.kind === "antijam"),
+      // Per link, not per segment: a jammer elsewhere in the band does not cover this link.
+      evasionGap: links.some(
+        (link) =>
+          coveringJammers(
+            link,
+            jammers.filter((j) => j.systemId !== link.systemId),
+          ).length === 0,
+      ),
+      jammerCoverage: coverage(jammers, segment.range),
+      radarCoverage: coverage(radars, segment.range),
     };
   });
 }
@@ -108,13 +187,7 @@ export function linkExposure(drone: Drone, entries: SpectrumEntry[]): SystemExpo
     .map((link) => {
       if (link.fiber) return { link, exposure: "fiber" as const, by: [] };
       if (!link.freqMHz) return { link, exposure: "unknown" as const, by: [] };
-      const by = [
-        ...new Set(
-          jammers
-            .filter((j) => j.freqMHz && intersectBands(link.freqMHz!, j.freqMHz))
-            .map((j) => j.system),
-        ),
-      ];
+      const by = [...new Set(coveringJammers(link, jammers).map((j) => j.system))];
       return { link, exposure: by.length ? ("jammed" as const) : ("evades" as const), by };
     });
 }
