@@ -4,6 +4,7 @@ import type { StorageBackend } from "@/shared/contracts/backend";
 import type { CatalogAction, CatalogActionRepo } from "@/shared/contracts/catalog-action-repo";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
+import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
@@ -66,7 +67,13 @@ export type ReportsByName = Record<string, VerificationPostRow[]>;
 
 export async function identityLoopSetup(
   drones: Drone[],
-  opts: { reports?: ReportsByName; dispatches?: RawDispatch[]; at: string },
+  opts: {
+    reports?: ReportsByName;
+    dispatches?: RawDispatch[];
+    at: string;
+    /** Earlier ledger events, as byActions returns them. */
+    history?: AutonomyEvent[];
+  },
 ) {
   const store = new LocalStorageStore();
   await store.seed("drones", drones);
@@ -91,6 +98,8 @@ export async function identityLoopSetup(
     backend,
     verification: {
       ...nullVerificationRepo,
+      postTexts: async () => [],
+      recordUsage: async () => {},
       postsMentioning: async (name: string) => {
         read.push(name);
         return reports[name] ?? [];
@@ -99,6 +108,8 @@ export async function identityLoopSetup(
     ledger: {
       ...nullLedgerRepo,
       append: async (e: LedgerRecord) => (events.push(e), `e${events.length}`),
+      byActions: async (actions: readonly string[]) =>
+        (opts.history ?? []).filter((e) => actions.includes(e.action)),
     },
     catalogActions: journal,
   });

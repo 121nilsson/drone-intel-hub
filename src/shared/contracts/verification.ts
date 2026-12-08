@@ -151,6 +151,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "rule_quarantined",
   "system_reviewed",
   "identity_invariants_run",
+  "identity_jury_run",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
@@ -178,6 +179,7 @@ export const HEARTBEAT_EVENT_KINDS: readonly AutonomyEventKind[] = [
   "verification_run",
   "verifier_control_run",
   "identity_invariants_run",
+  "identity_jury_run",
 ];
 
 /** Mirrors the actor_kind check constraint in migrations/018. */

@@ -65,6 +65,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop class an entry a family (an umbrella over its variants) when two or more entries are its verified variants, it has few well-sourced figures of its own, its name carries no numbered designation, and two independent sources use the name generically. Rechecked daily and withdrawn when that stops holding. An analyst who sets or clears the class owns it. Every class and withdrawal is written to the ledger. Off leaves every class to an analyst.",
   },
+  identity_jury: {
+    env: "IDENTITY_JURY",
+    default: true,
+    description:
+      "Lets the daily AI brake read a sample of applied identity decisions (merges, splits, aliases, variant relations) with two readers from different model families, blind, alongside hard controls whose answer is known. A decision is withdrawn through its loop's own withdrawal only when both readers have earned a vote on the controls and both say it was wrong, each quoting the reports. It never lets a loop act. Off reads nothing and withdraws nothing.",
+  },
   identity_invariants: {
     env: "IDENTITY_INVARIANTS",
     default: true,

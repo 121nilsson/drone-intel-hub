@@ -177,6 +177,27 @@ export const familiesOutcome = (r: {
     : r.reason,
 });
 
+export const juryOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  controls: number;
+  withdrawn: string[];
+  standing: Record<string, { decided: number; errors: number; bound: number; votes: boolean }>;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} decision(s) read, ${r.controls} control(s), ${r.withdrawn.length} withdrawn; ` +
+      Object.entries(r.standing)
+        .map(
+          ([k, s]) =>
+            `${k}: ${s.errors}/${s.decided} control errors, bound ${(s.bound * 100).toFixed(0)} %${s.votes ? ", votes" : ""}`,
+        )
+        .join("; ") +
+      ` (${r.reason})`
+    : r.reason,
+});
+
 export const invariantsOutcome = (r: {
   ran: boolean;
   reason: string;

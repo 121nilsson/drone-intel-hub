@@ -32,6 +32,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   rule_quarantined: "Rule quarantined by the circuit breaker",
   system_reviewed: "System read through its reports",
   identity_invariants_run: "Catalogue invariants checked",
+  identity_jury_run: "AI brake read applied identity decisions",
 };
 
 export function eventLabel(kind: string): string {

@@ -1,52 +1,24 @@
-import { autoRevokeAlias } from "@/entities/drone/alias-claims";
 import {
   catalogInvariants,
   INVARIANT_NAMES,
   type InvariantName,
   type Owner,
 } from "@/entities/drone/catalog-invariants";
-import { withdrawFamilyClass } from "@/entities/drone/family-class";
 import { catalogueView } from "@/entities/drone/identity-group";
-import { withdrawOriginFill } from "@/entities/drone/origin-audit";
-import { autoRevokeRelation } from "@/entities/drone/relation-auto";
-import { revokeKeyMapping } from "@/entities/drone/spec-key-healing";
 import type { Drone } from "@/entities/drone/types";
 import type { AutonomyEventKind } from "@/shared/contracts/verification";
-import { DocumentConflictError } from "@/shared/contracts/store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { MAX_ORIGIN_FILLS_PER_RUN } from "@/shared/infra/ingest/repair-catalog";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
-import {
-  aliasUnappliedEvent,
-  MAX_APPLY_PER_RUN as MAX_ALIASES,
-  requeueAliasPosts,
-} from "@/shared/infra/identity/alias-promotion.server";
-import {
-  mergeUnappliedEvent,
-  MAX_APPLY_PER_RUN as MAX_MERGES,
-  settleUndoneMerges,
-  withdrawnMergeDoc,
-} from "@/shared/infra/identity/merge-promotion.server";
-import {
-  MAX_RELATIONS_PER_RUN,
-  relationUnappliedEvent,
-} from "@/shared/infra/identity/relation-promotion.server";
-import {
-  MAX_KEYS_PER_RUN,
-  specKeyUnmappedEvent,
-} from "@/shared/infra/identity/spec-key-healing.server";
-import {
-  MAX_SPLITS_PER_RUN,
-  SPLITS_ACTOR,
-  splitUnappliedEvent,
-  withdrawSplit,
-} from "@/shared/infra/identity/split-promotion.server";
-import {
-  FAMILIES_ACTOR,
-  familyUnappliedEvent,
-  MAX_FAMILY_CLASSES_PER_RUN,
-} from "./family-promotion.server";
+import { MAX_APPLY_PER_RUN as MAX_ALIASES } from "@/shared/infra/identity/alias-promotion.server";
+import { MAX_APPLY_PER_RUN as MAX_MERGES } from "@/shared/infra/identity/merge-promotion.server";
+import { MAX_RELATIONS_PER_RUN } from "@/shared/infra/identity/relation-promotion.server";
+import { MAX_KEYS_PER_RUN } from "@/shared/infra/identity/spec-key-healing.server";
+import { MAX_SPLITS_PER_RUN, SPLITS_ACTOR } from "@/shared/infra/identity/split-promotion.server";
+import { FAMILIES_ACTOR, MAX_FAMILY_CLASSES_PER_RUN } from "./family-promotion.server";
+import { openBreakerIssue } from "./breaker-issue.server";
+import { decisionKey, decisionWithdrawal, type DecisionRef } from "./withdraw-decision.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -69,19 +41,13 @@ export const MAX_BREAKER_WITHDRAWALS = 50;
 export const BREAKER_WINDOW_MS = 24 * 3_600_000;
 export const INVARIANTS_ACTOR = "identity:invariants";
 
-/** What a withdrawal takes back, in the terms of the loop that made it. */
-type Ref =
-  | { kind: "alias" | "relation"; droneId: string; claimId: string }
-  | { kind: "merge" | "origin" | "split" | "family"; droneId: string }
-  | { kind: "spec_key"; key: string };
-
 interface Category {
   name: "aliases" | "relations" | "merges" | "splits" | "families" | "origin" | "spec_keys";
   loop: string;
   applied: AutonomyEventKind;
   max: number;
   /** The decision a ledger event of this category is about, from its target id. */
-  refOf(targetId: string): Ref | undefined;
+  refOf(targetId: string): DecisionRef | undefined;
 }
 
 const split = (targetId: string) => {
@@ -175,11 +141,6 @@ const skipped = (reason: string): InvariantsReport => ({
   skipped: 0,
 });
 
-const refKey = (r: Ref) =>
-  r.kind === "spec_key"
-    ? `spec_key:${r.key}`
-    : `${r.kind}:${r.droneId}${"claimId" in r ? `/${r.claimId}` : ""}`;
-
 export async function runInvariantsAndBreaker(
   opts: { now?: Date; maxWithdrawals?: number; maxBreaker?: number } = {},
 ): Promise<InvariantsReport> {
@@ -195,140 +156,12 @@ export async function runInvariantsAndBreaker(
   const stored = () => [...rows.values()].map((r) => r.doc);
 
   const report: InvariantsReport = { ...skipped("ok"), ran: true };
-  const replay: { droneId: string; alias: string }[] = [];
-  let mergesWithdrawn = 0;
+  const withdrawer = decisionWithdrawal(documents, rows, at, INVARIANTS_ACTOR);
+  const withdraw = withdrawer.withdraw;
 
-  /** Write a stored document at the revision this run read; false when it moved on. */
-  const save = async (doc: Drone): Promise<boolean> => {
-    const row = rows.get(doc.id);
-    if (!row) return false;
-    try {
-      rows.set(doc.id, { doc, rev: await documents.put("drones", doc, row.rev) });
-      return true;
-    } catch (e) {
-      if (e instanceof DocumentConflictError) return false;
-      throw e;
-    }
-  };
-
-  /**
-   * Take one decision back through its loop's own withdrawal. False when it is no longer in force
-   * (already withdrawn, an analyst has ruled on it since) or the document moved on: nothing is
-   * written then.
-   */
-  const withdraw = async (ref: Ref, reason: string): Promise<boolean> => {
-    if (ref.kind === "spec_key") {
-      let semantic: string | undefined;
-      let touched = 0;
-      for (const row of [...rows.values()]) {
-        const mapped = row.doc.specs.find((s) => s.key === ref.key && s.semanticAuto);
-        const next = revokeKeyMapping(row.doc, ref.key);
-        if (!next || !(await save(next))) continue;
-        semantic ??= mapped?.semantic;
-        touched++;
-      }
-      if (!touched) return false;
-      await recordAutonomyEvent(
-        specKeyUnmappedEvent({
-          key: ref.key,
-          semantic,
-          actor: INVARIANTS_ACTOR,
-          reason: `${reason} (${touched} entr${touched === 1 ? "y" : "ies"} restored)`,
-        }),
-      );
-      return true;
-    }
-    const doc = rows.get(ref.droneId)?.doc;
-    if (!doc) return false;
-    if (ref.kind === "alias") {
-      const claim = doc.aliasClaims?.find((c) => c.id === ref.claimId);
-      if (!claim?.auto || claim.auto.revokedAt || claim.review || claim.status !== "verified")
-        return false;
-      const next = autoRevokeAlias(doc, ref.claimId, reason, at);
-      if (!next || next === doc || !(await save(next))) return false;
-      replay.push({ droneId: doc.id, alias: claim.alias });
-      await recordAutonomyEvent(
-        aliasUnappliedEvent({
-          drone: doc,
-          claim,
-          actor: INVARIANTS_ACTOR,
-          reason: `${reason} (${doc.name}: alias "${claim.alias}" withdrawn)`,
-        }),
-      );
-      return true;
-    }
-    if (ref.kind === "relation") {
-      const claim = doc.relations?.find((r) => r.id === ref.claimId);
-      if (!claim || claim.status !== "verified") return false;
-      const next = autoRevokeRelation(doc, ref.claimId, reason, at);
-      if (!next || !(await save(next))) return false;
-      await recordAutonomyEvent(
-        relationUnappliedEvent({
-          child: doc,
-          claim,
-          actor: INVARIANTS_ACTOR,
-          reason: `${reason} (${doc.name}: ${claim.kind} ${claim.targetSystemId} withdrawn)`,
-        }),
-      );
-      return true;
-    }
-    if (ref.kind === "merge") {
-      const next = withdrawnMergeDoc(doc, reason, at);
-      if (!next || !(await save(next))) return false;
-      mergesWithdrawn++;
-      await recordAutonomyEvent(
-        mergeUnappliedEvent({
-          donor: doc,
-          actor: INVARIANTS_ACTOR,
-          reason: `${reason} (${doc.name} is no longer merged into ${doc.mergedInto})`,
-        }),
-      );
-      return true;
-    }
-    if (ref.kind === "split") {
-      if (!(await withdrawSplit(documents, rows, doc, reason, at))) return false;
-      await recordAutonomyEvent(
-        splitUnappliedEvent({
-          child: doc,
-          actor: INVARIANTS_ACTOR,
-          reason: `${reason} (${doc.name} is redirected back into ${doc.splitAuto?.from})`,
-        }),
-      );
-      return true;
-    }
-    if (ref.kind === "family") {
-      const next = withdrawFamilyClass(doc, reason, at);
-      if (!next || !(await save(next))) return false;
-      await recordAutonomyEvent(
-        familyUnappliedEvent({
-          drone: doc,
-          actor: INVARIANTS_ACTOR,
-          reason: `${reason} (${doc.name} is no longer classed a family)`,
-        }),
-      );
-      return true;
-    }
-    const auto = doc.originAuto;
-    const next = withdrawOriginFill(doc, reason, at);
-    if (!auto || !next || !(await save(next))) return false;
-    await recordAutonomyEvent({
-      action: "origin_auto_unapplied",
-      actor: INVARIANTS_ACTOR,
-      actorKind: "system",
-      targetCollection: "drones",
-      targetId: doc.id,
-      category: "origin_fill",
-      before: { origin: auto.origin, reports: auto.reports, sources: auto.sources },
-      after: { origin: auto.previous },
-      reason: `${reason} (${doc.name}: origin ${auto.origin} withdrawn, ${auto.previous} restored)`,
-      reversible: true,
-    });
-    return true;
-  };
-
-  const take = async (ref: Ref, reason: string): Promise<boolean> => {
+  const take = async (ref: DecisionRef, reason: string): Promise<boolean> => {
     const done = await withdraw(ref, reason);
-    if (done) report.withdrawn.push(refKey(ref));
+    if (done) report.withdrawn.push(decisionKey(ref));
     else report.skipped++;
     return done;
   };
@@ -345,8 +178,8 @@ export async function runInvariantsAndBreaker(
       continue;
     }
     const ref = ownerRef(v.owner);
-    if (byInvariants >= maxWithdrawals || tried.has(refKey(ref))) continue;
-    tried.add(refKey(ref));
+    if (byInvariants >= maxWithdrawals || tried.has(decisionKey(ref))) continue;
+    tried.add(decisionKey(ref));
     if (await take(ref, `invariant ${v.invariant}: ${v.detail}`)) byInvariants++;
   }
 
@@ -354,10 +187,13 @@ export async function runInvariantsAndBreaker(
   // last day and that still stands is taken back, newest first.
   let byBreaker = 0;
   const maxBreaker = opts.maxBreaker ?? MAX_BREAKER_WITHDRAWALS;
+  const pausedCaps: { category: string; reason: string; withdrawn: string[] }[] = [];
   for (const category of BREAKER_CATEGORIES) {
     const cap = await readLoopCap(category.loop, [category.applied], category.max, now);
     if (cap.cap > 0) continue;
     report.paused.push(category.name);
+    const paused = { category: category.name, reason: cap.reason, withdrawn: [] as string[] };
+    pausedCaps.push(paused);
     const recent = (await services.ledger.byActions([category.applied], 2000))
       .filter((e) => {
         const age = now.getTime() - Date.parse(e.at);
@@ -367,16 +203,28 @@ export async function runInvariantsAndBreaker(
     for (const e of recent) {
       if (byBreaker >= maxBreaker) break;
       const ref = category.refOf(e.targetId);
-      if (!ref || tried.has(refKey(ref))) continue;
-      tried.add(refKey(ref));
-      if (await take(ref, `breaker: ${cap.reason}`)) byBreaker++;
+      if (!ref || tried.has(decisionKey(ref))) continue;
+      tried.add(decisionKey(ref));
+      if (await take(ref, `breaker: ${cap.reason}`)) {
+        byBreaker++;
+        paused.withdrawn.push(decisionKey(ref));
+      }
     }
   }
 
   // Taking decisions back must also take back what they filed: the posts read through a withdrawn
   // alias, and those filed under a keeper since a merge.
-  if (replay.length) await requeueAliasPosts(documents, stored(), replay);
-  if (mergesWithdrawn) await settleUndoneMerges(documents);
+  await withdrawer.settle();
+
+  // A paused category is reported where the code is worked on (breaker-issue.server.ts), when set up.
+  for (const p of pausedCaps)
+    await openBreakerIssue({
+      category: p.category,
+      capReason: p.reason,
+      withdrawn: p.withdrawn,
+      violations: report.violations,
+      at,
+    });
 
   await recordAutonomyEvent({
     action: "identity_invariants_run",
@@ -401,7 +249,7 @@ export async function runInvariantsAndBreaker(
   return report;
 }
 
-function ownerRef(o: Owner): Ref {
+function ownerRef(o: Owner): DecisionRef {
   return o.kind === "alias" || o.kind === "relation"
     ? { kind: o.kind, droneId: o.droneId, claimId: o.claimId! }
     : { kind: o.kind, droneId: o.droneId };

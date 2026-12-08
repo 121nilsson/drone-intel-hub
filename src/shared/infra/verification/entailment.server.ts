@@ -60,9 +60,10 @@ export const CEILING = {
 /**
  * The purposes the ceiling covers: the reader now, the challenger when it exists, the verifier
  * controls, which spend the same reader's tokens and must not get a ceiling of their own, and the
- * system review (identity:review), which reads with the same providers.
+ * system review (identity:review), which reads with the same providers, and the AI brake on
+ * identity decisions (identity:jury).
  */
-const BUDGETED = ["verifier", "challenger", "controls", "identity"];
+const BUDGETED = ["verifier", "challenger", "controls", "identity", "jury"];
 /** Posts read per run: the backlog spreads over a few hourly runs instead of one long one. */
 const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
 /** A reasoning model's thinking counts as output, so a call is budgeted at this before it runs. */

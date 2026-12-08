@@ -77,6 +77,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_family",
   },
   {
+    name: "identity:jury",
+    cron: "40 5 * * *",
+    label: "AI brake on identity decisions",
+    every: "daily 05:40",
+    does: "Two AI readers from different model families each read, blind, up to ten applied identity decisions (cautioned merges first, then a daily draw) and ten hard controls whose answer is known (numbered siblings, entries an analyst marked different, aliases and merges an analyst confirmed). A reader votes only once its control error is under 10 % at 95 % confidence. When both voting readers say a decision was wrong, each quoting the reports, it is withdrawn through its loop's own withdrawal and counts as a reversal. It never lets a loop act. Spends from the verifier's daily token ceiling.",
+    switch: "identity_jury",
+  },
+  {
     name: "identity:invariants",
     cron: "30 2 * * *",
     label: "Catalogue invariants and breaker",

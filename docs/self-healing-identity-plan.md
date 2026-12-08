@@ -256,6 +256,44 @@ is withdrawn and counts as a reversal. Any other answer changes nothing.
 - **Budget.** It spends from the existing daily token ceiling under the purpose `jury`. It never
   reads the audit seed set.
 
+**Built in step 9.**
+
+- **Readers.** `src/shared/infra/identity/jury.server.ts` (switch `identity_jury`, job
+  `identity:jury` daily at 05:40). The two readers are `JURY_READERS`
+  (`provider:model,provider:model`), else deeprelay's tier-1 and tier-2 models (DeepSeek v4.1
+  Flash and GLM 5.3 Flash). The run refuses two readers of one model family (`modelFamily`). Each
+  call is pinned to its provider and model (`ask` from the second reader), so a failure is a
+  missing answer, never a silent switch of model. Identity decisions are made by deterministic
+  gates, so no reader shares a family with the decision; they only have to differ from each other.
+- **Blind question.** `src/entities/drone/identity-jury.ts` is pure. `juryPrompt` gives both entries'
+  names, other names and figures, and up to two posts, and asks `same`, `variant`, `different` or
+  `unclear` with one quoted sentence. It names no decision, and a control gets the same question.
+  `readJuryReply` accepts a quote only when it is in the posts shown.
+- **Hard controls.** `juryControls` builds them from the catalogue: negatives are numbered siblings,
+  entries an analyst marked different, and merges an analyst rejected; positives are aliases an
+  analyst confirmed under another spelling and merges an analyst made. `same` on a negative and
+  `different` on a positive are errors. Each reader's decided answers and errors are summed from
+  the `identity_jury_run` events of the last 30 days; a reader votes once it has 20 decided answers
+  and its 95 % upper bound (`errorRateUpperBound`, as the audit computes it) is at most 10 %. Until
+  both vote, the run only measures, and says so.
+- **Withdrawal.** Up to ten decisions a run, cautioned merges first, then a draw that changes daily,
+  none checked in the last 30 days. When both voting readers give the answer that says the
+  decision was wrong (`different`, or `same` for a split), each with a quote found in the posts,
+  the decision is withdrawn through `src/shared/infra/identity/withdraw-decision.server.ts`, the
+  withdrawal the invariants and breaker also use (moved there from `invariants.server.ts`). Its
+  ledger event is the loop's own with actor `identity:jury`, so it counts as a reversal and lowers
+  the loop's cap.
+- **Budget.** Tokens are recorded as `jury` under the verifier's daily ceiling. The jury never
+  reads the audit seed set.
+- **CI fixtures.** `src/test/identity-fixtures.test.ts`: numbered siblings, modifications, base
+  and model (with LOCUST), and transliteration pairs, with the designation each must parse to and
+  whether the merge gate passes on the names alone and with two sources equating them. CI runs it
+  with the rest of vitest.
+- **Breaker issue.** `src/shared/infra/identity/breaker-issue.server.ts`: when the breaker pauses a
+  category and `BREAKER_ISSUE_REPO` and `BREAKER_ISSUE_TOKEN` are set, one issue per category
+  (label `identity-breaker`), carrying only the category, the cap's reason, the decision keys taken
+  back and invariant counts. Unset, nothing is sent.
+
 ## 5. Splits (M)
 
 **Detector (conflation).** For each entry with two or more name forms, partition its claims by the
@@ -562,7 +600,7 @@ thresholds: a learner that can move the gate that measures it would game the mea
 | 6   | Tension queue; re-apply and flap damping (built)                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
 | 7   | Split detector and journaled split (built)                                      | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
 | 8   | Origin rules, family class, designation parser (built)                          | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
-| 9   | AI brake with hard controls; CI fixture suite; breaker issue                    | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
+| 9   | AI brake with hard controls; CI fixture suite; breaker issue (built)            | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
 
 **Judged by** (all read from the ledger and the catalogue, never from a person):
 

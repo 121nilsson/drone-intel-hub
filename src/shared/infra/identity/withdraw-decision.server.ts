@@ -1,0 +1,190 @@
+import { autoRevokeAlias } from "@/entities/drone/alias-claims";
+import { withdrawFamilyClass } from "@/entities/drone/family-class";
+import { withdrawOriginFill } from "@/entities/drone/origin-audit";
+import { autoRevokeRelation } from "@/entities/drone/relation-auto";
+import { revokeKeyMapping } from "@/entities/drone/spec-key-healing";
+import type { Drone } from "@/entities/drone/types";
+import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import {
+  aliasUnappliedEvent,
+  requeueAliasPosts,
+} from "@/shared/infra/identity/alias-promotion.server";
+import {
+  mergeUnappliedEvent,
+  settleUndoneMerges,
+  withdrawnMergeDoc,
+} from "@/shared/infra/identity/merge-promotion.server";
+import { relationUnappliedEvent } from "@/shared/infra/identity/relation-promotion.server";
+import { specKeyUnmappedEvent } from "@/shared/infra/identity/spec-key-healing.server";
+import { splitUnappliedEvent, withdrawSplit } from "@/shared/infra/identity/split-promotion.server";
+import { familyUnappliedEvent } from "./family-promotion.server";
+
+/**
+ * Taking back one autonomous decision through the loop that made it: the same withdrawal, the same
+ * ledger event kind, the same re-filing of the claims it touched. Shared by the nightly invariants
+ * and breaker (invariants.server.ts) and the AI brake (jury.server.ts), so a decision is taken back
+ * one way whoever asks. It never touches an analyst's decision: each loop's withdrawal refuses one.
+ */
+
+/** What a withdrawal takes back, in the terms of the loop that made it. */
+export type DecisionRef =
+  | { kind: "alias" | "relation"; droneId: string; claimId: string }
+  | { kind: "merge" | "origin" | "split" | "family"; droneId: string }
+  | { kind: "spec_key"; key: string };
+
+export const decisionKey = (r: DecisionRef) =>
+  r.kind === "spec_key"
+    ? `spec_key:${r.key}`
+    : `${r.kind}:${r.droneId}${"claimId" in r ? `/${r.claimId}` : ""}`;
+
+/**
+ * A withdrawer over the stored documents this run read (`rows`, updated as it writes). Call
+ * `settle` once at the end: it re-files the posts read through withdrawn aliases and those filed
+ * under a keeper since a withdrawn merge.
+ */
+export function decisionWithdrawal(
+  documents: ServerDocumentStore,
+  rows: Map<string, { doc: Drone; rev: number }>,
+  at: string,
+  actor: string,
+) {
+  const replay: { droneId: string; alias: string }[] = [];
+  let mergesWithdrawn = 0;
+
+  /** Write a stored document at the revision this run read; false when it moved on. */
+  const save = async (doc: Drone): Promise<boolean> => {
+    const row = rows.get(doc.id);
+    if (!row) return false;
+    try {
+      rows.set(doc.id, { doc, rev: await documents.put("drones", doc, row.rev) });
+      return true;
+    } catch (e) {
+      if (e instanceof DocumentConflictError) return false;
+      throw e;
+    }
+  };
+
+  /**
+   * Take one decision back through its loop's own withdrawal. False when it is no longer in force
+   * (already withdrawn, an analyst has ruled on it since) or the document moved on: nothing is
+   * written then.
+   */
+  const withdraw = async (ref: DecisionRef, reason: string): Promise<boolean> => {
+    if (ref.kind === "spec_key") {
+      let semantic: string | undefined;
+      let touched = 0;
+      for (const row of [...rows.values()]) {
+        const mapped = row.doc.specs.find((s) => s.key === ref.key && s.semanticAuto);
+        const next = revokeKeyMapping(row.doc, ref.key);
+        if (!next || !(await save(next))) continue;
+        semantic ??= mapped?.semantic;
+        touched++;
+      }
+      if (!touched) return false;
+      await recordAutonomyEvent(
+        specKeyUnmappedEvent({
+          key: ref.key,
+          semantic,
+          actor: actor,
+          reason: `${reason} (${touched} entr${touched === 1 ? "y" : "ies"} restored)`,
+        }),
+      );
+      return true;
+    }
+    const doc = rows.get(ref.droneId)?.doc;
+    if (!doc) return false;
+    if (ref.kind === "alias") {
+      const claim = doc.aliasClaims?.find((c) => c.id === ref.claimId);
+      if (!claim?.auto || claim.auto.revokedAt || claim.review || claim.status !== "verified")
+        return false;
+      const next = autoRevokeAlias(doc, ref.claimId, reason, at);
+      if (!next || next === doc || !(await save(next))) return false;
+      replay.push({ droneId: doc.id, alias: claim.alias });
+      await recordAutonomyEvent(
+        aliasUnappliedEvent({
+          drone: doc,
+          claim,
+          actor: actor,
+          reason: `${reason} (${doc.name}: alias "${claim.alias}" withdrawn)`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "relation") {
+      const claim = doc.relations?.find((r) => r.id === ref.claimId);
+      if (!claim || claim.status !== "verified") return false;
+      const next = autoRevokeRelation(doc, ref.claimId, reason, at);
+      if (!next || !(await save(next))) return false;
+      await recordAutonomyEvent(
+        relationUnappliedEvent({
+          child: doc,
+          claim,
+          actor: actor,
+          reason: `${reason} (${doc.name}: ${claim.kind} ${claim.targetSystemId} withdrawn)`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "merge") {
+      const next = withdrawnMergeDoc(doc, reason, at);
+      if (!next || !(await save(next))) return false;
+      mergesWithdrawn++;
+      await recordAutonomyEvent(
+        mergeUnappliedEvent({
+          donor: doc,
+          actor: actor,
+          reason: `${reason} (${doc.name} is no longer merged into ${doc.mergedInto})`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "split") {
+      if (!(await withdrawSplit(documents, rows, doc, reason, at))) return false;
+      await recordAutonomyEvent(
+        splitUnappliedEvent({
+          child: doc,
+          actor: actor,
+          reason: `${reason} (${doc.name} is redirected back into ${doc.splitAuto?.from})`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "family") {
+      const next = withdrawFamilyClass(doc, reason, at);
+      if (!next || !(await save(next))) return false;
+      await recordAutonomyEvent(
+        familyUnappliedEvent({
+          drone: doc,
+          actor: actor,
+          reason: `${reason} (${doc.name} is no longer classed a family)`,
+        }),
+      );
+      return true;
+    }
+    const auto = doc.originAuto;
+    const next = withdrawOriginFill(doc, reason, at);
+    if (!auto || !next || !(await save(next))) return false;
+    await recordAutonomyEvent({
+      action: "origin_auto_unapplied",
+      actor: actor,
+      actorKind: "system",
+      targetCollection: "drones",
+      targetId: doc.id,
+      category: "origin_fill",
+      before: { origin: auto.origin, reports: auto.reports, sources: auto.sources },
+      after: { origin: auto.previous },
+      reason: `${reason} (${doc.name}: origin ${auto.origin} withdrawn, ${auto.previous} restored)`,
+      reversible: true,
+    });
+    return true;
+  };
+
+  const settle = async () => {
+    const stored = [...rows.values()].map((r) => r.doc);
+    if (replay.length) await requeueAliasPosts(documents, stored, replay);
+    if (mergesWithdrawn) await settleUndoneMerges(documents);
+  };
+
+  return { save, withdraw, settle };
+}
