@@ -35,6 +35,12 @@ import {
   MAX_KEYS_PER_RUN,
   specKeyUnmappedEvent,
 } from "@/shared/infra/identity/spec-key-healing.server";
+import {
+  MAX_SPLITS_PER_RUN,
+  SPLITS_ACTOR,
+  splitUnappliedEvent,
+  withdrawSplit,
+} from "@/shared/infra/identity/split-promotion.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -60,11 +66,11 @@ export const INVARIANTS_ACTOR = "identity:invariants";
 /** What a withdrawal takes back, in the terms of the loop that made it. */
 type Ref =
   | { kind: "alias" | "relation"; droneId: string; claimId: string }
-  | { kind: "merge" | "origin"; droneId: string }
+  | { kind: "merge" | "origin" | "split"; droneId: string }
   | { kind: "spec_key"; key: string };
 
 interface Category {
-  name: "aliases" | "relations" | "merges" | "origin" | "spec_keys";
+  name: "aliases" | "relations" | "merges" | "splits" | "origin" | "spec_keys";
   loop: string;
   applied: AutonomyEventKind;
   max: number;
@@ -104,6 +110,13 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     applied: "merge_auto_applied",
     max: MAX_MERGES,
     refOf: (id) => ({ kind: "merge", droneId: id }),
+  },
+  {
+    name: "splits",
+    loop: SPLITS_ACTOR,
+    applied: "split_auto_applied",
+    max: MAX_SPLITS_PER_RUN,
+    refOf: (id) => ({ kind: "split", droneId: id }),
   },
   {
     name: "origin",
@@ -255,6 +268,17 @@ export async function runInvariantsAndBreaker(
           donor: doc,
           actor: INVARIANTS_ACTOR,
           reason: `${reason} (${doc.name} is no longer merged into ${doc.mergedInto})`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "split") {
+      if (!(await withdrawSplit(documents, rows, doc, reason, at))) return false;
+      await recordAutonomyEvent(
+        splitUnappliedEvent({
+          child: doc,
+          actor: INVARIANTS_ACTOR,
+          reason: `${reason} (${doc.name} is redirected back into ${doc.splitAuto?.from})`,
         }),
       );
       return true;

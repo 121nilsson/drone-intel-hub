@@ -280,6 +280,40 @@ deleted.
 **Mechanics.** Switch `identity_split`; ledger kinds `split_auto_applied` and
 `split_auto_unapplied`.
 
+**Built in step 7.**
+
+- **Gate.** `src/entities/drone/split-gate.ts` is pure. `splitCandidates` offers an entry's
+  verified alias that no analyst ruled on, that the alias loop did not apply, that no other entry
+  answers to, that has words the entry's own name lacks (`distinctiveWords`) and is neither generic
+  nor a family name, and that has figures filed through it (`aliasReplayTargets`). An entry that is
+  a merge group of other systems is left out. `splitGate` passes on `relationGate` over
+  `relationSupport` with the name as the child: two independent sources state it is a variant of
+  the entry, none contradict it.
+- **Loop.** `src/shared/infra/identity/split-promotion.server.ts` (switch `identity_split`, job
+  `identity:splits` at `:47`, `tasks/identity/splits.ts`). Order: record analysts' undos (also with
+  the switch off), recheck splits older than 24 h, then split up to
+  `readLoopCap("identity:splits", ...)` (at most 5), at most 20 archive reads a run, candidates
+  with the most figures filed through the name first, from a start that moves each hour.
+- **One action.** The parent without the name and the new entry are written by one
+  `runCatalogAction` (`split_auto`), inverse the parent as it was and no entry. The new entry
+  (`<slug>-split`) is a `variantEntry` of the parent with an automatic `variant_of` relation
+  (`autoApproveRelation`, resting on the same support) and `splitAuto`: what it rested on and
+  exactly what it took from the parent, with the positions. The posts whose figures were filed
+  through the name are then handed back for reading (`requeueForReanalysis`, at most 200), so the
+  pipeline files them under the new entry.
+- **Undo.** `unsplitDocs` redirects the new entry into the parent (`mergedBy: "auto"`), withdraws
+  its relation and puts the name back where it was; split then undo leaves the parent byte-equal
+  (ignoring `updatedAt`). The recheck withdraws when the relation was withdrawn or the reports no
+  longer state it; the breaker covers the `splits` category through the same `withdrawSplit`. A
+  split returns by the §8 rule into the same entry. An analyst undoes a split by merging it back:
+  the loop records `split_auto_unapplied` with actor `analyst`, sets `splitReview`, and never
+  splits that name off that parent again. An analyst who rules on the relation takes the pair over.
+- **Differences from the text above.** No claim is moved with the analyst's moves: those stamp
+  each moved claim and alias with an analyst review, which an automatic split must never write.
+  The re-reading files the figures instead. A split on figures that disagree, without a report
+  stating the variant, is not built: it would make an entry whose relation to the parent no source
+  states. Merge groups are not split.
+
 ## 6. Origin, family and versions (S–M)
 
 **Origin.** This is the one place that stays strict. A majority of reports is how Geran-2 (an
@@ -489,7 +523,7 @@ thresholds: a learner that can move the gate that measures it would game the mea
 | 4   | Merge loop at cap 1 (built)                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
 | 5   | Invariants and breaker (built)                                                  | M    | A planted violation withdraws the decision whose marker it rests on; a paused category stops before reverting                                                       |
 | 6   | Tension queue; re-apply and flap damping (built)                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
-| 7   | Split detector and journaled split                                              | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
+| 7   | Split detector and journaled split (built)                                      | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
 | 8   | Origin rules, family class, designation parser                                  | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
 | 9   | AI brake with hard controls; CI fixture suite; breaker issue                    | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
 

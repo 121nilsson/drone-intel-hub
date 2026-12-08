@@ -364,6 +364,34 @@ export interface MergeAutoDecision {
   revokedReason?: string;
 }
 
+/** The marker of an automatic split, on the entry split off (entities/drone/split-gate.ts). */
+export interface SplitAutoDecision {
+  at: string;
+  /** The entry it was split off. */
+  from: string;
+  /** The name form it was split under: the parent's alias, now this entry's name. */
+  name: string;
+  /** What the parent held for that name, with where, so a withdrawal restores it byte for byte. */
+  took: {
+    claim?: { index: number; value: AliasClaim };
+    aliases: { index: number; value: string }[];
+  };
+  reasons: string[];
+  /** Independent sources that state it a variant of the parent, and that contradict that. */
+  sources: number;
+  conflictSources: number;
+  quotes: { postId: string; passage: string }[];
+  /** Posts handed back for re-reading so their figures file under this entry. */
+  requeued?: number;
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
+}
+
 export interface MergeReview {
   verdict: "rejected";
   at: string;
@@ -767,6 +795,14 @@ export interface Drone {
    * The newest few only; the key is the sorted pair of entry ids.
    */
   mergeChecks?: { pair: string; at: string }[];
+  /**
+   * Set on an entry the system split off another (shared/infra/identity/split-promotion.server.ts):
+   * what it rested on, and the alias it took from the parent so a withdrawal puts it back. Kept
+   * after a withdrawal, which redirects this entry into the parent instead of deleting it.
+   */
+  splitAuto?: SplitAutoDecision;
+  /** The analyst's undo of an automatic split (merging it back): that name is never split again. */
+  splitReview?: { verdict: "rejected"; at: string; by: "analyst" };
   /**
    * Set only on an entry a reader built from a merge group (`catalogueView`); never stored. Every
    * write path refuses an entry that carries it, so a union cannot be saved over one document.

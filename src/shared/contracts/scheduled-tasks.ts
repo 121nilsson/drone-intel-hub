@@ -61,6 +61,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_merge",
   },
   {
+    name: "identity:splits",
+    cron: "47 * * * *",
+    label: "Split identity",
+    every: "hourly at :47",
+    does: "Splits a name form off an entry when two independent sources state it is a variant of that entry, none contradict it, and figures were filed under the entry through that name. The name becomes its own entry with a variant relation, and the posts filed through it are re-read so their figures move there. Rechecked daily: a split whose evidence is gone is redirected back into its parent and the name returned. An analyst who merges a split back rejects it for good. The cap grows with the splits that survived.",
+    switch: "identity_split",
+  },
+  {
     name: "identity:invariants",
     cron: "30 2 * * *",
     label: "Catalogue invariants and breaker",

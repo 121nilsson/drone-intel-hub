@@ -15,6 +15,8 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   alias_auto_unapplied: "Alias approval withdrawn",
   merge_auto_applied: "Entries merged by the archive",
   merge_auto_unapplied: "Merge withdrawn",
+  split_auto_applied: "Variant split off an entry by the archive",
+  split_auto_unapplied: "Split withdrawn",
   relation_auto_applied: "Variant relation approved by the archive",
   relation_auto_unapplied: "Variant relation withdrawn",
   origin_auto_applied: "Unknown origin filled from the reports",

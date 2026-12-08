@@ -149,6 +149,21 @@ export const mergesOutcome = (r: {
     : r.reason,
 });
 
+export const splitsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  withdrawn: string[];
+  undone: string[];
+  requeued: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} checked, ${r.applied.length} split, ${r.withdrawn.length} withdrawn, ${r.undone.length} merged back by an analyst, ${r.requeued} post(s) re-read (${r.reason})`
+    : `${r.reason}${r.undone.length ? ` (${r.undone.length} merged back by an analyst recorded)` : ""}`,
+});
+
 export const invariantsOutcome = (r: {
   ran: boolean;
   reason: string;

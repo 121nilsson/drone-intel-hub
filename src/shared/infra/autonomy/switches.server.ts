@@ -53,6 +53,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop merge two entries that the reports or the catalogue show to be one system (a shared Wikidata item, two independent sources stating the names equivalent, or a verified alias), as a redirect that an analyst or the loop's own recheck can undo. Hard blocks (a relation, a different-systems mark, a differing number, an analyst's rejection) always refuse. Every merge and withdrawal is written to the ledger. Off leaves every merge to an analyst.",
   },
+  identity_split: {
+    env: "IDENTITY_SPLIT",
+    default: true,
+    description:
+      "Lets the identity loop split a name form off an entry when two independent sources state it is a variant of that entry and none contradict it, and figures were filed under the entry through that name: the name becomes its own entry, a variant of the parent, and its posts are re-read so their figures file there. A withdrawal redirects the new entry back into the parent and returns the name; an analyst merging it back rejects that split for good. Every split and withdrawal is written to the ledger. Off leaves every split to an analyst.",
+  },
   identity_invariants: {
     env: "IDENTITY_INVARIANTS",
     default: true,
