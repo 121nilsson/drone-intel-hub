@@ -424,6 +424,24 @@ describe("catalog claim preservation with committed writes", () => {
     expect((await store.load("drones"))?.map(({ doc }) => doc)).toEqual([source, target]);
   });
 
+  it("serves a fresh merged view after every write: the repository never edits its list in place", async () => {
+    // catalogueView caches per list identity, so a write that mutated the list in place would
+    // serve the view from before it. This pins the repository side of that assumption.
+    const { stored, ...deps } = await setup(
+      drone("keep", [range(claim("a"))]),
+      drone("donor", [range(claim("b"))]),
+    );
+    await mergeDrones("keep", "donor", deps);
+    const before = deps.drones.list();
+    expect(deps.drones.catalogueGet("keep")?.specs[0]?.claims).toHaveLength(2);
+    await reviewSpecClaim("keep", "range", claim("b"), { verdict: "confirmed" }, deps, AT);
+    expect(deps.drones.list()).not.toBe(before);
+    expect(deps.drones.catalogueGet("keep")?.specs[0]?.claims[1]?.review?.verdict).toBe(
+      "confirmed",
+    );
+    expect((await stored("donor"))?.specs[0]?.claims[0]?.review?.verdict).toBe("confirmed");
+  });
+
   it("shows all occurrences and metadata of a merge group, and leaves both stored documents as they were", async () => {
     const a = claim("a", { review: { verdict: "confirmed", by: "analyst", at: AT } });
     const b = claim("b", {

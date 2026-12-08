@@ -4,6 +4,8 @@ import { catalogNames } from "@/entities/drone/catalog-names";
 import { canonicalId, catalogueView } from "@/entities/drone/identity-group";
 import {
   chooseKeeper,
+  donorSearchAliases,
+  MIN_NAME_SOURCES,
   mergeCandidates,
   mergeGate,
   needsSupport,
@@ -49,6 +51,8 @@ export const MAX_APPLY_PER_RUN = 10;
 export const MAX_CHECKS_PER_RUN = 30;
 export const RECHECK_MS = 24 * 3_600_000;
 export const POSTS_PER_PAIR = 300;
+/** The donor's verified aliases whose reports are read for a pair its name does not settle. */
+export const MAX_ALIAS_READS = 3;
 /** Posts one undo may hand back for re-reading. */
 export const MAX_REFILE_POSTS = 200;
 /** How long a pair the gate refused after reading the reports is left alone. */
@@ -239,12 +243,14 @@ export async function runMergePromotion(
     }
   };
 
-  const supportFor = async (
+  /** What the reports carrying `name` say about it and the keeper's names. */
+  const supportUnder = async (
+    name: string,
     keep: Drone,
     donor: Drone,
     view: readonly Drone[],
   ): Promise<MergeSupport> => {
-    const found = await services.verification.postsMentioning(donor.name, POSTS_PER_PAIR);
+    const found = await services.verification.postsMentioning(name, POSTS_PER_PAIR);
     const posts: SupportPost[] = found.map((r) => ({
       id: r.id,
       outlet: r.sourceName ?? "",
@@ -252,16 +258,39 @@ export async function runMergePromotion(
       ...(r.contentHash ? { contentHash: r.contentHash } : {}),
     }));
     const own = [...new Set([...catalogNames(keep), ...aliasView(keep)])].filter(
-      (n) => n.toLowerCase() !== donor.name.toLowerCase(),
+      (n) => n.toLowerCase() !== name.toLowerCase(),
     );
     const others = view.filter((d) => d.id !== keep.id && d.id !== donor.id);
-    const s = aliasSupport(donor.name, own, others, posts);
+    const s = aliasSupport(name, own, others, posts);
     return {
       reports: s.reports,
       equivalenceSources: s.equivalenceSources,
       rivalSources: s.rivalSources,
       quotes: s.quotes,
+      ...(name !== donor.name ? { name } : {}),
     };
+  };
+
+  /**
+   * The reports under the donor's name, then, while they do not settle it, under its verified
+   * aliases: reports often use a nickname or another spelling. Each alias read counts against the
+   * run's reads. A rival on the donor's own name is kept whatever an alias says, so the equivalence
+   * reason stays off when the name itself is tied to a third system.
+   */
+  const supportFor = async (
+    keep: Drone,
+    donor: Drone,
+    view: readonly Drone[],
+  ): Promise<MergeSupport> => {
+    const main = await supportUnder(donor.name, keep, donor, view);
+    if (main.rivalSources > 0 || main.equivalenceSources >= MIN_NAME_SOURCES) return main;
+    for (const alias of donorSearchAliases(keep, donor).slice(0, MAX_ALIAS_READS)) {
+      if (report.checked >= maxChecks) break;
+      report.checked++;
+      const s = await supportUnder(alias, keep, donor, view);
+      if (s.rivalSources === 0 && s.equivalenceSources >= MIN_NAME_SOURCES) return s;
+    }
+    return main;
   };
 
   /** The decision for a pair, reading the reports only when it can change the answer. */
@@ -407,6 +436,7 @@ export async function runMergePromotion(
         rivalSources: decision.evidence.rivalSources,
         quotes: decision.evidence.quotes,
         ...(decision.evidence.storedAlias ? { storedAlias: decision.evidence.storedAlias } : {}),
+        ...(decision.evidence.readUnder ? { readUnder: decision.evidence.readUnder } : {}),
       },
       evidenceCount: decision.evidence.evidenceCount,
       cautions: decision.cautions,

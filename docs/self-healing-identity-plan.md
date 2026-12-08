@@ -206,7 +206,13 @@ donorId, reasons, blocks, cautions, evidence }`. The strong reasons, hard blocks
   passes), then merge up to `readLoopCap("identity:merges", ...)`, at most one cautioned merge a
   run, at most 30 pairs whose reports are read. A pair already blocked, or with a reason from the
   catalogue alone, costs no read. Candidates are visited from a start that moves each hour, so a
-  run needs no memory of where it stopped.
+  run needs no memory of where it stopped. When the donor's own name neither settles the pair nor
+  is tied to a third system, the reports are read again under up to three of its verified aliases
+  (`donorSearchAliases` in `merge-gate.ts`: not generic, not a family name, not a short form of the
+  donor's name, claimed by no other entry; a transliteration counts). Each alias read counts
+  against the 30. The first alias that two sources and no rival tie to the keeper is the evidence,
+  recorded as `mergeAuto.evidence.readUnder`; it lifts a numbered-sibling block only when the
+  alias carries a number itself.
 - **One write.** The merge is a `runCatalogAction` on the donor's document only: the forward doc
   carries `mergedInto`, `mergedAt`, `mergedBy: "auto"`, `mergeReason` and `mergeAuto` (reasons,
   quotes, source counts, cautions, `checkedAt`, `revokedAt`); the inverse is the document as it was.

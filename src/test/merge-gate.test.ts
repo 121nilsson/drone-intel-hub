@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { catalogueView } from "@/entities/drone/identity-group";
 import {
   chooseKeeper,
+  donorSearchAliases,
   designationOf,
   mergeCandidates,
   mergeGate,
@@ -389,5 +390,46 @@ describe("what to re-file when a merge is undone", () => {
     const donor = drone("d", "Geran-2");
     expect(mergeRefileTargets([keeper, donor], "d", "k", "2026-03-01").dispatchIds).toEqual([]);
     expect(mergeRefileTargets([keeper, donor], "d", "k", undefined).dispatchIds).toEqual([]);
+  });
+});
+
+describe("reports read under a donor's alias", () => {
+  const alias = (name: string, over: Partial<AliasClaim> = {}): AliasClaim => ({
+    id: `alias-${name}`,
+    alias: name,
+    status: "verified",
+    firstSeen: "2026-01-01T00:00:00.000Z",
+    ...over,
+  });
+
+  it("searches only verified, distinctive aliases the keeper does not already answer to", () => {
+    const keep = drone("k", "Shahed-136", { aliases: ["Geran-2"] });
+    const donor = drone("d", "Lancet-3", {
+      aliasClaims: [
+        alias("Izdeliye 52"),
+        alias("Geran-2"),
+        alias("Lancet"),
+        alias("Product 51", { status: "candidate" }),
+        alias("Item 53", {
+          status: "verified",
+          review: { verdict: "rejected", at: "", by: "analyst" } as never,
+        }),
+        alias("Kub", { conflictWithDroneIds: ["x"] }),
+        alias("Drone"),
+      ],
+    });
+    expect(donorSearchAliases(keep, donor)).toEqual(["Izdeliye 52"]);
+  });
+
+  it("names the alias in the reason, and lifts a numbered block only for a numbered alias", () => {
+    const keep = drone("k", "Lancet-3");
+    const donor = drone("d", "Lancet-1");
+    const viaNumbered = gate(keep, donor, [keep, donor], { ...twoSources, name: "Izdeliye 51" });
+    expect(viaNumbered.pass).toBe(true);
+    expect(viaNumbered.reasons.join()).toMatch(/"Izdeliye 51" \(a verified alias of Lancet-1\)/);
+    expect(viaNumbered.evidence.readUnder).toBe("Izdeliye 51");
+    const viaNickname = gate(keep, donor, [keep, donor], { ...twoSources, name: "Moped" });
+    expect(viaNickname.pass).toBe(false);
+    expect(viaNickname.blocks.join()).toMatch(/differ by number/);
   });
 });

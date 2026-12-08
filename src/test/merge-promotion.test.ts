@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { catalogueView } from "@/entities/drone/identity-group";
-import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import type { AliasClaim, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { CatalogAction, CatalogActionRepo } from "@/shared/contracts/catalog-action-repo";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
@@ -231,6 +231,41 @@ describe("runMergePromotion", () => {
       equivalenceSources: 2,
       rivalSources: 0,
     });
+  });
+
+  it("reads the reports under the donor's verified alias when its own name settles nothing", async () => {
+    const alias = (name: string, over: Partial<AliasClaim> = {}): AliasClaim => ({
+      id: `alias-${name}`,
+      alias: name,
+      status: "verified",
+      firstSeen: "2026-01-01T00:00:00.000Z",
+      ...over,
+    });
+    const env = await setup([
+      drone("shahed-136", "Shahed-136", sameAs("Герань-2", "x-geran")),
+      drone("x-geran", "Герань-2", {
+        aliasClaims: [alias("Geran-2"), alias("Geran-5", { status: "candidate" }), alias("Drone")],
+      }),
+    ]);
+    const read: string[] = [];
+    const { serverServices } = await import("@/shared/infra/server-services.server");
+    const services = serverServices();
+    setServerServices({
+      ...services,
+      verification: {
+        ...services.verification,
+        postsMentioning: async (name: string) => {
+          read.push(name);
+          return name === "Geran-2" ? supportive : [];
+        },
+      },
+    });
+    const r = await runMergePromotion({ now: NOW });
+    expect(read).toEqual(["Герань-2", "Geran-2"]);
+    expect(r.applied).toEqual(["x-geran->shahed-136"]);
+    const marker = (await env.stored("x-geran")).mergeAuto!;
+    expect(marker.evidence).toMatchObject({ equivalenceSources: 2, readUnder: "Geran-2" });
+    expect(marker.reasons.join()).toMatch(/"Geran-2" \(a verified alias of Герань-2\)/);
   });
 
   it("changes nothing when the switch is off", async () => {

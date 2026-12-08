@@ -1,5 +1,5 @@
 import type { AliasSupport } from "./alias-support";
-import { aliasFold } from "./alias-policy";
+import { aliasFold, isFamilyAlias, isGenericAlias } from "./alias-policy";
 import { catalogNames } from "./catalog-names";
 import { consensus } from "./consensus";
 import { duplicateGroups } from "./duplicates";
@@ -36,7 +36,37 @@ const FIGURES_BLOCK = "consensus figures differ";
 export type MergeSupport = Pick<
   AliasSupport,
   "reports" | "equivalenceSources" | "rivalSources" | "quotes"
->;
+> & {
+  /** Set when the reports were read under a verified alias of the donor, not its own name. */
+  name?: string;
+};
+
+/**
+ * The donor's names worth reading the reports under besides its own: verified aliases (an
+ * analyst's confirmation outranks the status) that are not generic, not a family name, not a short
+ * form of the donor's own name, not already one of the keeper's names, and claimed by no other
+ * entry. Each one is a name the reports may use for the donor where its catalogue name is rare.
+ * A transliteration counts ("Geran-2" for "Герань-2"): the archive search is literal, and the fold
+ * is phonetic across scripts, so only the exact spelling of the donor's name is left out.
+ */
+export function donorSearchAliases(keep: Drone, donor: Drone): string[] {
+  const ownFold = aliasFold(donor.name);
+  const keepFolds = new Set(catalogNames(keep).map(aliasFold));
+  const seen = new Set<string>([donor.name.trim().toLowerCase()]);
+  const out: string[] = [];
+  for (const c of donor.aliasClaims ?? []) {
+    const verified = c.review ? c.review.verdict === "confirmed" : c.status === "verified";
+    const fold = aliasFold(c.alias);
+    const spelling = c.alias.trim().toLowerCase();
+    if (!verified || !fold || seen.has(spelling) || keepFolds.has(fold)) continue;
+    if (c.conflictWithDroneIds?.length) continue;
+    if (isGenericAlias(c.alias) || isFamilyAlias(c.alias, [donor.name, donor.cyrillic])) continue;
+    if (fold !== ownFold && ownFold.includes(fold)) continue;
+    seen.add(spelling);
+    out.push(c.alias);
+  }
+  return out;
+}
 
 export interface MergeEvidence {
   wikidata?: string;
@@ -46,6 +76,8 @@ export interface MergeEvidence {
   quotes: { postId: string; passage: string }[];
   /** The donor's name is a stored verified alias of the keeper. */
   storedAlias?: string;
+  /** The donor's verified alias the equivalence was read under, when not its own name. */
+  readUnder?: string;
   claims: { keep: number; donor: number };
   /** How much the strong reasons rest on, to compare a later attempt with an earlier one. */
   evidenceCount: number;
@@ -239,9 +271,12 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   const shared = wikidataIds(keep).find((id) => wikidataIds(donor).includes(id));
   if (shared) reasons.push(`both are Wikidata item ${shared}`);
   const equivalence = support && support.rivalSources === 0 ? support.equivalenceSources : 0;
+  const statedName = support?.name ?? donor.name;
   if (equivalence >= MIN_NAME_SOURCES)
     reasons.push(
-      `${equivalence} independent sources state "${donor.name}" and the entry's names equivalent`,
+      `${equivalence} independent sources state "${statedName}"${
+        support?.name ? ` (a verified alias of ${donor.name})` : ""
+      } and the entry's names equivalent`,
     );
   // A stored verified alias, not the synthetic claim a view adds for a donor's own name.
   const donorNames = new Set([donor.name, donor.cyrillic ?? ""].filter(Boolean).map(aliasFold));
@@ -263,6 +298,7 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
     rivalSources: support?.rivalSources ?? 0,
     quotes: support?.quotes ?? [],
     ...(storedAlias ? { storedAlias: storedAlias.alias } : {}),
+    ...(support?.name ? { readUnder: support.name } : {}),
     claims: { keep: claimCount(keep), donor: claimCount(donor) },
     evidenceCount: equivalence + (shared ? 1 : 0) + (storedAlias ? 1 : 0),
   };
@@ -302,7 +338,12 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
     blocks.push(`different Wikidata items (${ka[0]}, ${kb[0]})`);
   // Numbered siblings are the commonest trap, so the block lifts only on the equivalence reason's
   // own bar (two independent sources, no rival), never on one report or a shared Wikidata item.
-  if (numbersConflict(catalogNames(keep), catalogNames(donor)) && equivalence < MIN_NAME_SOURCES)
+  // Reports read under an alias lift it only when the alias is itself a numbered designation
+  // ("Geran-2" for "Герань-2"): a nickname without a number can be the name siblings share.
+  if (
+    numbersConflict(catalogNames(keep), catalogNames(donor)) &&
+    (equivalence < MIN_NAME_SOURCES || (support?.name && !/\d/.test(support.name)))
+  )
     blocks.push(`${NUMBERS_BLOCK} and no report equates them`);
   const origin = originConflict(keep, donor);
   if (origin) blocks.push(origin);

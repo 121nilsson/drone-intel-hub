@@ -349,6 +349,8 @@ export interface MergeAutoDecision {
     rivalSources: number;
     quotes: { postId: string; passage: string }[];
     storedAlias?: string;
+    /** The donor's verified alias the equivalence was read under, when not its own name. */
+    readUnder?: string;
   };
   /** The strong-reason count at the time, compared when the pair comes back after a withdrawal. */
   evidenceCount: number;
