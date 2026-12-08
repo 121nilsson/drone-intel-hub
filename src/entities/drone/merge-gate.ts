@@ -29,6 +29,9 @@ export const CAUTION_CLAIMS = 200;
 export const CAUTION_MEMBERS = 4;
 /** Sources that must state the two names equivalent (the alias loop's bar). */
 export const MIN_NAME_SOURCES = 2;
+/** The start of the blocks that two sources equating the names lift (needsSupport reads them). */
+const NUMBERS_BLOCK = "the designations differ by number";
+const FIGURES_BLOCK = "consensus figures differ";
 
 export type MergeSupport = Pick<
   AliasSupport,
@@ -300,13 +303,18 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   // Numbered siblings are the commonest trap, so the block lifts only on the equivalence reason's
   // own bar (two independent sources, no rival), never on one report or a shared Wikidata item.
   if (numbersConflict(catalogNames(keep), catalogNames(donor)) && equivalence < MIN_NAME_SOURCES)
-    blocks.push("the designations differ by number and no report equates them");
+    blocks.push(`${NUMBERS_BLOCK} and no report equates them`);
   const origin = originConflict(keep, donor);
   if (origin) blocks.push(origin);
+  // A shared Wikidata item or a stored alias can name a family or a sibling variant; figures that
+  // well-sourced consensus holds far apart say so. Only reports equating the names outweigh them.
+  const figures = figuresDisagree(keep, donor);
+  if (figures && equivalence < MIN_NAME_SOURCES)
+    blocks.push(`${FIGURES_BLOCK}: ${figures}, and no report equates the names`);
 
   // Cautions.
-  const figures = figuresDisagree(keep, donor);
-  if (figures) cautions.push(`consensus figures differ: ${figures}`);
+  if (figures && equivalence >= MIN_NAME_SOURCES)
+    cautions.push(`consensus figures differ: ${figures}`);
   if (keep.domain !== donor.domain && keep.domain !== "Multi" && donor.domain !== "Multi")
     cautions.push(`different domains (${keep.domain}, ${donor.domain})`);
   if (keep.flightProfile && donor.flightProfile && keep.flightProfile !== donor.flightProfile)
@@ -338,8 +346,8 @@ export function needsSupport(
   ctx: Pick<MergeContext, "stored">,
 ): boolean {
   const without = mergeGate(keep, donor, ctx);
-  const numbered = numbersConflict(catalogNames(keep), catalogNames(donor));
-  const otherBlocks = without.blocks.filter((b) => !b.startsWith("the designations differ"));
-  if (otherBlocks.length) return false;
-  return without.reasons.length === 0 || numbered;
+  // The blocks that two sources equating the names lift: only they make the reports worth reading.
+  const liftable = (b: string) => b.startsWith(NUMBERS_BLOCK) || b.startsWith(FIGURES_BLOCK);
+  if (without.blocks.some((b) => !liftable(b))) return false;
+  return without.reasons.length === 0 || without.blocks.some(liftable);
 }

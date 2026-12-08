@@ -665,6 +665,40 @@ describe("catalog claim preservation with committed writes", () => {
     expect((await stored("target"))?.specs.map((s) => s.claims)).toEqual([[], []]);
   });
 
+  it("moves a figure inside a merged entry when the target row is on another member, and undoes it", async () => {
+    const reading = claim("m");
+    const { stored, ...deps } = await setup(
+      drone("keep", [speed(claim("k"))]),
+      drone("donor", [range(reading)]),
+    );
+    await mergeDrones("keep", "donor", deps);
+    // The page names the merged entry and the target row it shows, which is the keeper's.
+    await moveSpecClaim("keep", "range", reading, "speed", "", deps, AT);
+    const moved = (await stored("donor"))?.specs[0]?.claims[0];
+    expect(moved?.review).toMatchObject({ movedTo: "speed", movedToDroneId: "keep" });
+    expect((await stored("keep"))?.specs[0]?.claims.map((c) => c.value)).toEqual([10, 10]);
+    await undoSpecClaimToSystem("keep", "range", moved!, deps, LATER);
+    expect((await stored("donor"))?.specs[0]?.claims).toEqual([reading]);
+    expect((await stored("keep"))?.specs[0]?.claims).toEqual([claim("k")]);
+  });
+
+  it("files a move to another system on the member of that system that holds the target row", async () => {
+    const reading = claim("m");
+    const { stored, ...deps } = await setup(
+      drone("source", [range(reading)]),
+      drone("target", [range()]),
+      drone("target-donor", [speed()]),
+    );
+    await mergeDrones("target", "target-donor", deps);
+    await moveSpecClaimToSystem("source", "range", reading, "target", "speed", "", deps, AT);
+    expect((await stored("source"))?.specs[0]?.claims[0]?.review).toMatchObject({
+      movedTo: "speed",
+      movedToDroneId: "target-donor",
+    });
+    expect((await stored("target-donor"))?.specs[0]?.claims).toHaveLength(1);
+    expect((await stored("target"))?.specs[0]?.claims).toEqual([]);
+  });
+
   it("checks persistence at each move and undo step, and safely retries partial completion", async () => {
     const original = claim("source-claim");
     const { store, stored, ...deps } = await setup(

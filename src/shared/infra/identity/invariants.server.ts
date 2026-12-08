@@ -14,6 +14,7 @@ import type { AutonomyEventKind } from "@/shared/contracts/verification";
 import { DocumentConflictError } from "@/shared/contracts/store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
+import { MAX_ORIGIN_FILLS_PER_RUN } from "@/shared/infra/ingest/repair-catalog";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import {
   aliasUnappliedEvent,
@@ -108,7 +109,7 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     name: "origin",
     loop: "identity:origin",
     applied: "origin_auto_applied",
-    max: 10,
+    max: MAX_ORIGIN_FILLS_PER_RUN,
     refOf: (id) => ({ kind: "origin", droneId: id }),
   },
   {

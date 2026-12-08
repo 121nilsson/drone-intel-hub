@@ -34,8 +34,8 @@ Every self-healing loop follows these steps, in order:
 2. **Store the exact inverse before the write.** This is a journal row, or a redirect field that
    undoes by clearing it.
 3. **Check after.** The loop's daily recheck re-runs its own gate. Catalogue invariants run
-   nightly. Each failure is blamed on the action whose recorded postconditions it breaks, not on
-   the most recent action.
+   nightly. Each failure is blamed on the autonomous decision whose marker on the data made it
+   possible (§9), not on the most recent action.
 4. **Brake.** A failed check withdraws the action. When a category's reversal rate is too high, the
    breaker first stops that category from applying, then reverts its suspect actions, newest first.
 5. **Grow the cap from survival.** The cap is computed from `autonomy_events` when it is read; there
@@ -64,7 +64,9 @@ defaults to on. It gives visibility and an off switch; it is not a permission st
   - `id`, `kind`, `at`, `actor`;
   - `status`: `intent`, `applied`, `reverted` or `failed`;
   - `targets`;
-  - `postconditions`: what must stay true, used for blame;
+  - `postconditions`: what must stay true, stored with the action for the record. Nothing reads
+    them: blame reads the markers on the data (§9), and the merge loop re-runs its gate on both
+    groups just before it writes;
   - `forward` and `inverse`: each a list of whole-document ops
     `{collection, id, expectedRevision, doc}` (`doc` null deletes). `forward` holds the new
     documents and, once applied, `left`: the revision each target was left at. `inverse` holds the
@@ -164,7 +166,10 @@ systems.
 - designations that differ by number (Shahed-136 and Shahed-238) with no equivalence statement
   naming both;
 - different `systemClass` (a family umbrella against a platform);
-- an analyst-confirmed origin on one side that contradicts the other.
+- an analyst-confirmed origin on one side that contradicts the other;
+- consensus figures far apart (see the caution below) when no two sources state the names
+  equivalent. A shared Wikidata item or a stored alias can name a family or a sibling variant, so
+  only the reports lift this block, and then the difference stays a caution. (Added after step 6.)
 
 **Cautions.** A caution keeps the merge at cap 1 and puts it first in the jury's sample (§4); it does
 not refuse the merge:
@@ -205,7 +210,9 @@ donorId, reasons, blocks, cautions, evidence }`. The strong reasons, hard blocks
 - **One write.** The merge is a `runCatalogAction` on the donor's document only: the forward doc
   carries `mergedInto`, `mergedAt`, `mergedBy: "auto"`, `mergeReason` and `mergeAuto` (reasons,
   quotes, source counts, cautions, `checkedAt`, `revokedAt`); the inverse is the document as it was.
-  The loop never writes a view. A withdrawal clears the redirect with a revision-checked write and
+  The loop never writes a view. Just before the write it reloads the catalogue and runs the gate
+  again on both groups as stored then, with the reports it already read: only the donor's write is
+  revision-checked, so a block the keeper gained meanwhile is caught here. A withdrawal clears the redirect with a revision-checked write and
   keeps `mergeAuto` with `revokedAt` and `revokedReason`, because the "withdrawn" block needs its
   evidence count. It does not call `revertAction`, which would restore the document without that
   history, so the journal row stays `applied`; the ledger events are the record of the withdrawal.
@@ -213,7 +220,8 @@ donorId, reasons, blocks, cautions, evidence }`. The strong reasons, hard blocks
   `mergeReview: { verdict: "rejected", with: keeperId }` and `revokedAt` on `mergeAuto`, and the
   gate refuses that pair for good. The browser cannot write the ledger, so the undo leaves a
   `mergeUndone` marker (`unrecorded` for an auto merge) and the loop's next run writes
-  `merge_auto_unapplied` with actor `analyst`. An analyst's own merge is never rechecked.
+  `merge_auto_unapplied` with actor `analyst`, also with the `identity_merge` switch off: the switch
+  stops merging, not the settling of an analyst's undo. An analyst's own merge is never rechecked.
 - **Re-filing.** `mergeRefileTargets` in `src/entities/drone/merge-refile.ts` picks claims on the
   keeper's group whose report is dated on or after `mergedAt`, whose quote names a donor-only name
   and none of the keeper's. Claims record the report's date, not the time they were filed, so a
@@ -386,8 +394,9 @@ A nightly deterministic check of the catalogue:
 - no stored origin lacks every supporting report unless the analyst set it;
 - two canonical names never share a `phoneticKey` unless they are marked distinct.
 
-A violation is matched against the `postconditions` of applied actions; the matching action is
-withdrawn and counts as a reversal. A violation that no action owns is reported, not fixed.
+A violation is blamed on the autonomous decision whose marker made it possible (built in step 5,
+below); that decision is withdrawn and counts as a reversal. A violation that no decision owns is
+reported, not fixed.
 
 The breaker, task `identity:breaker`, runs like
 `src/shared/infra/evaluation/rule-sandbox-supervise.server.ts`. When the contract says a category
@@ -425,9 +434,10 @@ reverse dependency order.
 - **Differences from the text above.** The task is one job, `identity:invariants`, not a separate
   `identity:breaker`. Blame reads markers, not journal `postconditions`, because only merges are
   journaled and the other loops write no journal row. For a variant link inside a group the newer of
-  the auto merge and the auto relation is blamed. The origin fill is not gated by a cap, so for that
-  category the breaker withdraws after a pause without having stopped the fill first; the no-refill
-  rule above stops the same evidence from flapping. Spec keys are covered by the breaker only: no
+  the auto merge and the auto relation is blamed. The origin fill reads the same cap
+  (`readLoopCap("identity:origin", ...)` in `sources:sync`, up to `MAX_ORIGIN_FILLS_PER_RUN` in
+  `src/shared/infra/ingest/repair-catalog.ts`), so a paused origin category stops filling before
+  the breaker reverts; the no-refill rule above stops the same evidence from flapping. Spec keys are covered by the breaker only: no
   invariant names them.
 
 ## 10. Where heuristics, AI and GitHub Actions fit
@@ -471,7 +481,7 @@ thresholds: a learner that can move the gate that measures it would game the mea
 | 2   | Journal, `revertAction`, survival cap read from the ledger (built)              | S    | A crash between intent and apply recovers; reverting twice does nothing; the cap follows reversals                                                                  |
 | 3   | Redirect merge, one reader, read path; analyst merge becomes a redirect (built) | L    | Merge then undo leaves every document byte-equal (ignoring `updatedAt`); a claim filed after the merge survives the undo; a broken claim does not break the dossier |
 | 4   | Merge loop at cap 1 (built)                                                     | M    | Every hard block has a test; cautions keep the cap at 1                                                                                                             |
-| 5   | Invariants and breaker (built)                                                  | M    | A planted violation withdraws the action whose postcondition it breaks; a paused category stops before reverting                                                    |
+| 5   | Invariants and breaker (built)                                                  | M    | A planted violation withdraws the decision whose marker it rests on; a paused category stops before reverting                                                       |
 | 6   | Tension queue; re-apply and flap damping (built)                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
 | 7   | Split detector and journaled split                                              | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
 | 8   | Origin rules, family class, designation parser                                  | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |

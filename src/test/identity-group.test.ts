@@ -116,6 +116,34 @@ describe("virtualEntry", () => {
     expect(donor.specs[0]!.claims).toHaveLength(3);
   });
 
+  it("shows the reviewed copy of a claim two members hold, and of two verdicts the later one", () => {
+    const rejected = {
+      verdict: "rejected" as const,
+      issue: "value" as const,
+      at: "2026-03-01T00:00:00.000Z",
+      by: "analyst" as const,
+    };
+    const confirmed = {
+      verdict: "confirmed" as const,
+      at: "2026-02-01T00:00:00.000Z",
+      by: "analyst" as const,
+    };
+    const keep = makeDrone("k", {
+      specs: [speed(claim("c1", 100), claim("c2", 110, { review: rejected }))],
+    });
+    const donor = makeDrone("d", {
+      ...merged("d", "k"),
+      specs: [
+        speed(claim("c1", 100, { review: rejected }), claim("c2", 110, { review: confirmed })),
+      ],
+    });
+    const claims = virtualEntry([keep, donor]).specs[0]!.claims;
+    expect(claims.map((c) => [c.id, c.review?.verdict])).toEqual([
+      ["c1", "rejected"],
+      ["c2", "rejected"],
+    ]);
+  });
+
   it("joins rows that measure the same thing, and keeps a different unit on its own row", () => {
     const keep = makeDrone("k", { specs: [speed(claim("c1", 100))] });
     const donor = makeDrone("d", {
@@ -201,7 +229,9 @@ describe("virtualEntry", () => {
     });
     const view = virtualEntry([keep, donor]);
     expect(view.originClaims).toHaveLength(2);
-    expect(view.originReview?.origin).toBe("IR");
+    // The analyst's later origin review, on the donor, outranks the earlier one on the head.
+    expect(view.originReview?.origin).toBe("RU");
+    expect(view.origin).toBe("RU");
     expect(view.identityReview?.claims).toBe(9);
     expect(view.organizationLinks?.map((l) => l.organizationId)).toEqual(["hesa", "alabuga"]);
     expect(view.reference?.wikidataId).toBe("Q1");

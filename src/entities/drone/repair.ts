@@ -121,6 +121,8 @@ export function repairDrone(
   publishedFor?: (claim: SpecClaim) => string | undefined,
   /** When the repair runs: stamped on the origin-fill marker, so the function stays pure. */
   at: string = new Date().toISOString(),
+  /** False when the origin loop's cap for this run is spent: the fill waits for the next run. */
+  fillOrigin = true,
 ): DroneRepair {
   const changes: RepairChange[] = [];
   const financial: SpecAttribute[] = [];
@@ -128,7 +130,9 @@ export function repairDrone(
   // An unknown origin the reports agree on is filled; one they contradict is only proposed.
   const proposed = originProposal(drone);
   const fill =
-    proposed?.kind === "fill" && !originFillAllowed(drone, proposed, at) ? undefined : proposed;
+    proposed?.kind === "fill" && (!fillOrigin || !originFillAllowed(drone, proposed, at))
+      ? undefined
+      : proposed;
   const origin =
     fill?.kind === "fill" ? fill.country : drone.origin ? countryCode(drone.origin) : drone.origin;
   const originAuto: OriginAuto | undefined =

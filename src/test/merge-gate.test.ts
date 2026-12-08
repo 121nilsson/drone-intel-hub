@@ -232,6 +232,27 @@ describe("hard blocks", () => {
   });
 });
 
+describe("blocks a catalogue-only reason cannot carry", () => {
+  const apart = (id: string, name: string, over: Partial<Drone>, base: number) =>
+    drone(id, name, {
+      ...over,
+      specs: [speed(claim(`${id}1`, base, "A"), claim(`${id}2`, base + 10, "B"))],
+    });
+
+  it("refuses a shared Wikidata item when well-sourced figures are far apart, unless reports equate the names", () => {
+    const a = apart("a", "Lancet", { reference: ref("Q9") }, 100);
+    const b = apart("b", "Izdeliye 52", { reference: ref("Q9") }, 900);
+    const alone = gate(a, b, [a, b]);
+    expect(alone.pass).toBe(false);
+    expect(alone.blocks.join()).toMatch(/consensus figures differ.*no report equates/);
+    // Only the reports can lift it, so they are worth reading.
+    expect(needsSupport(a, b, { stored: [a, b] })).toBe(true);
+    const backed = gate(a, b, [a, b], twoSources);
+    expect(backed.pass).toBe(true);
+    expect(backed.cautions.join()).toMatch(/consensus figures differ/);
+  });
+});
+
 describe("cautions", () => {
   const ok = (a: Drone, b: Drone) => gate(a, b, [a, b], twoSources);
 

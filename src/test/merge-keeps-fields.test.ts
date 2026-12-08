@@ -96,7 +96,9 @@ describe("a pair merge keeps every field of both entries", () => {
       "RU",
       "c2",
     ]);
-    expect(merged?.originReview?.origin).toBe("IR");
+    // The analyst's later origin review, on the donor, decides the origin the entry shows.
+    expect(merged?.originReview?.origin).toBe("RU");
+    expect(merged?.origin).toBe("RU");
     expect(merged?.identityReview?.claims).toBe(9);
     expect(merged?.organizationLinks?.map((l) => l.organizationId)).toEqual(["hesa", "alabuga"]);
     expect(merged?.reference?.wikidataId).toBe("Q1");

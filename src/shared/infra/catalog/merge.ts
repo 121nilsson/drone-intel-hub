@@ -28,6 +28,10 @@ export async function mergeDrones(
   if (keepId === mergeId) return undefined;
   const storage = confirmedDrones(d.drones);
   const [keep, donor] = await Promise.all([storage.read(keepId), storage.read(mergeId)]);
+  // A retry of a merge made before merges were redirects: the donor is gone and the kept entry
+  // holds the record, so the merge stands and the answer is the kept entry.
+  if (keep && !donor && mergeRecorded(keep.doc, mergeId))
+    return catalogueOf(d.drones).find((x) => x.id === canonicalIdOf(d.drones, keepId));
   if (!keep || !donor) return undefined;
   const keepRoot = canonicalIdOf(d.drones, keepId);
   const donorRoot = canonicalIdOf(d.drones, mergeId);

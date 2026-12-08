@@ -25,7 +25,8 @@ import {
   dispatchClaimLineageEnabled,
 } from "@/shared/infra/autonomy/switches.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
-import { repairCatalog } from "@/shared/infra/ingest/repair-catalog";
+import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { serverServices } from "../server-services.server";
 import { serverBuildIdentity } from "../build-identity.server";
 import { DEFAULT_SETTINGS } from "../settings-defaults";
@@ -450,6 +451,20 @@ export async function fetchAllSources(
         apply: mode === "on",
         dispatches,
         candidates,
+        // Origin fills are a loop like the others: its cap grows with fills that survived, and a
+        // category the breaker paused (cap 0) fills nothing until it restarts.
+        ...(mode === "on"
+          ? {
+              maxOriginFills: (
+                await readLoopCap(
+                  "identity:origin",
+                  ["origin_auto_applied"],
+                  MAX_ORIGIN_FILLS_PER_RUN,
+                  new Date(),
+                )
+              ).cap,
+            }
+          : {}),
       });
       // Each origin the repair filled and wrote is a decision taken alone: one ledger event, the
       // marker on the entry says what it rested on and what was there before.

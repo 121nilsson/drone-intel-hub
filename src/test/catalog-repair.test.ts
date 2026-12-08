@@ -364,4 +364,24 @@ describe("origin fill marker", () => {
     // Run again: nothing left to fill, so no second event.
     expect(repairCatalog(live.repo, procs, { now: Date.parse(AT) + 1000 }).originFills).toEqual([]);
   });
+
+  it("fills no more origins than the loop's cap, and none when the category is paused", () => {
+    const two = () => {
+      let stored = [unknown(), unknown({ id: "shahed", name: "shahed" })];
+      return {
+        list: () => stored,
+        get: (id: string) => stored.find((d) => d.id === id),
+        upsert: (d: Drone) => {
+          stored = stored.map((x) => (x.id === d.id ? d : x));
+        },
+      } as unknown as DroneRepository;
+    };
+    const now = Date.parse(AT);
+    const paused = two();
+    expect(repairCatalog(paused, procs, { now, maxOriginFills: 0 }).originFills).toEqual([]);
+    expect(paused.list().map((d) => d.origin)).toEqual(["??", "??"]);
+    const one = two();
+    expect(repairCatalog(one, procs, { now, maxOriginFills: 1 }).originFills).toHaveLength(1);
+    expect(one.list().map((d) => d.origin)).toEqual(["IR", "??"]);
+  });
 });

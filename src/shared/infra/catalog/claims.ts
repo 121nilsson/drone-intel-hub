@@ -63,6 +63,25 @@ function routeClaim(
   return { droneId, specKey, placement };
 }
 
+/**
+ * The stored document of a group that holds the target row: `prefer` when it does (a move stays on
+ * one document when it can), else the first member that does, the entry the group answers to first.
+ * A merged entry shows every member's rows as its own, so the row a page names may live on any.
+ */
+function routeTarget(
+  d: Pick<CatalogDeps, "drones">,
+  groupId: string,
+  targetSpecKey: string,
+  prefer: string,
+): string {
+  const members = storedGroup(d.drones, groupId);
+  if (members.length < 2) return prefer;
+  const holds = (m: Drone) => !!uniqueSpec(m, targetSpecKey);
+  const own = members.find((m) => m.id === prefer);
+  if (own && holds(own)) return prefer;
+  return members.find(holds)?.id ?? prefer;
+}
+
 /** The same as routeClaim for a move's two placements: the source row is routed, the target is the kept entry's. */
 const routeMove = (
   d: Pick<CatalogDeps, "drones">,
@@ -326,6 +345,21 @@ export function moveSpecClaim(
   placement?: MovePlacement,
 ): Promise<Drone> {
   const r = routeMove(d, droneId, specKey, claim, placement);
+  // Within one merged entry the target row can sit on another member: the figure then moves
+  // between the two stored documents, the way a move to another system does, and undoes the same way.
+  const holder = routeTarget(d, droneId, targetSpecKey, r.droneId);
+  if (holder !== r.droneId)
+    return moveSpecClaimToSystemStored(
+      r.droneId,
+      r.specKey,
+      claim,
+      holder,
+      targetSpecKey,
+      figure,
+      d,
+      at,
+      r.placement,
+    );
   return moveSpecClaimStored(
     r.droneId,
     r.specKey,
@@ -381,11 +415,12 @@ export function moveSpecClaimToSystem(
   placement?: MovePlacement,
 ): Promise<Drone> {
   const r = routeMove(d, droneId, specKey, claim, placement);
+  const target = canonicalIdOf(d.drones, targetDroneId);
   return moveSpecClaimToSystemStored(
     r.droneId,
     r.specKey,
     claim,
-    canonicalIdOf(d.drones, targetDroneId),
+    routeTarget(d, target, targetSpecKey, target),
     targetSpecKey,
     figure,
     d,

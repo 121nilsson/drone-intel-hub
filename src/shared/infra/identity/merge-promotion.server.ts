@@ -199,8 +199,13 @@ export async function runMergePromotion(
   opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
 ): Promise<MergePromotionReport> {
   const services = serverServices();
-  if (!autonomySwitchEnabled("identity_merge")) return skipped("switched off");
   if (!services.backend.capabilities.sql) return skipped("no database configured");
+  if (!autonomySwitchEnabled("identity_merge")) {
+    // An analyst's unmerge is finished even with the loop off: the switch stops automatic
+    // merging, not the re-filing and the ledger event that an analyst's undo is owed.
+    const requeued = await settleUndoneMerges(await services.backend.documents());
+    return { ...skipped("switched off"), requeued };
+  }
   const now = opts.now ?? new Date();
   const at = now.toISOString();
   const maxApply =
@@ -262,9 +267,25 @@ export async function runMergePromotion(
   /** The decision for a pair, reading the reports only when it can change the answer. */
   const decide = async (keep: Drone, donor: Drone, view: readonly Drone[]) => {
     const ctx = { stored: stored(), now: now.getTime() };
-    if (!needsSupport(keep, donor, ctx)) return mergeGate(keep, donor, ctx);
+    if (!needsSupport(keep, donor, ctx)) return { decision: mergeGate(keep, donor, ctx) };
     report.checked++;
-    return mergeGate(keep, donor, { ...ctx, support: await supportFor(keep, donor, view) });
+    const support = await supportFor(keep, donor, view);
+    return { decision: mergeGate(keep, donor, { ...ctx, support }), support };
+  };
+
+  /**
+   * The gate again on both groups as stored now, with the reports already read. Only the donor's
+   * write is revision-checked, so a relation or a different-systems mark the keeper gained while
+   * the run read the archive would otherwise go unseen until the nightly invariants.
+   */
+  const stillPasses = async (keepId: string, donorId: string, support?: MergeSupport) => {
+    await reload();
+    const fresh = catalogueView(stored());
+    const keep = fresh.find((v) => (v.viewOf ?? [v.id]).includes(keepId));
+    const donor = fresh.find((v) => (v.viewOf ?? [v.id]).includes(donorId));
+    if (!keep || !donor || keep.id === donor.id) return false;
+    const ctx = { stored: stored(), now: now.getTime(), ...(support ? { support } : {}) };
+    return mergeGate(keep, donor, ctx).pass;
   };
 
   const settle = async () => {
@@ -366,13 +387,14 @@ export async function runMergePromotion(
     if (refusedRecently(pair)) continue;
     const { keep, donor } = chooseKeeper(pair.a, pair.b);
     const readBefore = report.checked;
-    const decision = await decide(keep, donor, view);
+    const { decision, support } = await decide(keep, donor, view);
     if (!decision.pass) {
       if (report.checked > readBefore) await noteRefused(pair);
       continue;
     }
     const cautioned = decision.cautions.length > 0;
     if (cautioned && report.cautioned >= MAX_CAUTIONED_PER_RUN) continue;
+    if (!(await stillPasses(keep.id, donor.id, support))) continue;
     const row = rows.get(donor.id);
     if (!row) continue;
     const marker: MergeAutoDecision = {

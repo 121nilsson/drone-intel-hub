@@ -48,6 +48,9 @@ export interface CatalogRepairReport {
   originFills: Array<{ droneId: string; name: string; auto: OriginAuto }>;
 }
 
+/** The most origins one run fills, once the origin loop's cap has grown (autonomy/loop-cap.ts). */
+export const MAX_ORIGIN_FILLS_PER_RUN = 10;
+
 const amountKey = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 
 export function repairCatalog(
@@ -63,9 +66,15 @@ export function repairCatalog(
      * recorded get them once, from the candidates that created or fed them (origin-audit.ts).
      */
     candidates?: Pick<CandidateRepository, "list">;
+    /**
+     * Origins this run may fill: the origin loop's cap from its ledger (`identity:origin`), so a
+     * category the breaker paused stops filling. Unset: no limit, for a preview or a script.
+     */
+    maxOriginFills?: number;
   } = {},
 ): CatalogRepairReport {
   const apply = opts.apply !== false;
+  let fillsLeft = opts.maxOriginFills ?? Infinity;
   const at = new Date(opts.now ?? Date.now()).toISOString();
   const rep: CatalogRepairReport = {
     drones: 0,
@@ -123,7 +132,7 @@ export function repairCatalog(
   const repairOne = (drone: Drone) => {
     const seeded = withReportedOrigins(drone);
     const added = (seeded.originClaims?.length ?? 0) - (drone.originClaims?.length ?? 0);
-    const r = repairDrone(seeded, publishedFor, at);
+    const r = repairDrone(seeded, publishedFor, at, fillsLeft > 0);
     const changes = added
       ? [{ kind: "origin" as const, detail: `${added} report origin(s) recorded` }, ...r.changes]
       : r.changes;
@@ -147,7 +156,10 @@ export function repairCatalog(
     // Only a fill that is in the stored record counts: a writer that won the race may have
     // filled it, or the reports may no longer agree.
     const auto = drones.get(drone.id)?.originAuto;
-    if (auto && auto.at === at) rep.originFills.push({ droneId: drone.id, name: drone.name, auto });
+    if (auto && auto.at === at) {
+      rep.originFills.push({ droneId: drone.id, name: drone.name, auto });
+      fillsLeft--;
+    }
   }
 
   // The legacy links, copied into typed relations; the legacy fields stay for the readers that

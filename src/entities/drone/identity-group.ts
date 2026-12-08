@@ -67,14 +67,6 @@ export function ownerOf(
 
 export const isVirtual = (d: Drone) => d.viewOf !== undefined;
 
-/** The stored fields only: the same entry without the marker a view puts on it. */
-export function withoutViewMark(d: Drone): Drone {
-  if (d.viewOf === undefined) return d;
-  const { viewOf, ...rest } = d;
-  void viewOf;
-  return rest;
-}
-
 const uniq = <T>(list: readonly T[]) => [...new Set(list)];
 const json = canonicalJsonStringify;
 
@@ -87,10 +79,17 @@ function firstOf<T>(
   return ok(head) ? head : donors.find(ok);
 }
 
+/**
+ * Which copy of a claim two members both hold the view shows: an analyst's verdict outranks none,
+ * and of two verdicts the later one stands, so a rejection on a donor is never hidden.
+ */
+const preferCopy = (held: SpecClaim, other: SpecClaim) =>
+  !!other.review && (!held.review || Date.parse(other.review.at) > Date.parse(held.review.at));
+
 /** Specs of every member as one list: rows that measure the same thing join, claims are kept once. */
 function unionSpecs(members: readonly Drone[]): SpecAttribute[] {
   const rows: SpecAttribute[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, { row: SpecAttribute; index: number }>();
   members.forEach((m, i) => {
     for (const source of m.specs ?? []) {
       const hit =
@@ -106,8 +105,14 @@ function unionSpecs(members: readonly Drone[]): SpecAttribute[] {
       if (!hit) rows.push(row);
       for (const claim of source.claims ?? []) {
         if (claim.id) {
-          if (seen.has(claim.id)) continue;
-          seen.add(claim.id);
+          const held = seen.get(claim.id);
+          if (held) {
+            const kept = held.row.claims[held.index]!;
+            if (preferCopy(kept, claim as SpecClaim))
+              held.row.claims[held.index] = claim as SpecClaim;
+            continue;
+          }
+          seen.set(claim.id, { row, index: row.claims.length });
         }
         row.claims.push(claim as SpecClaim);
       }
@@ -225,10 +230,15 @@ export function virtualEntry(
   const created = members.map((m) => time(m.createdAt)).filter((t): t is number => t !== undefined);
   const updated = members.map((m) => time(m.updatedAt)).filter((t): t is number => t !== undefined);
   const reference = unionReference(members);
-  const originReview = firstOf(
-    head.originReview,
-    donors.map((d) => d.originReview),
-  );
+  // The analyst's latest word on origin, on whichever member it was given, decides the origin shown.
+  const reviewedOrigin = members
+    .filter((m) => m.originReview)
+    .reduce<Drone | undefined>(
+      (best, m) =>
+        !best || Date.parse(m.originReview!.at) > Date.parse(best.originReview!.at) ? m : best,
+      undefined,
+    );
+  const originReview = reviewedOrigin?.originReview;
   const manufacturer = firstOf(
     head.manufacturer,
     donors.map((d) => d.manufacturer),
@@ -285,11 +295,13 @@ export function virtualEntry(
         (v) => !v || v === "Multi",
       ) ?? "Multi",
     origin:
+      reviewedOrigin?.originReview?.origin ||
       firstOf(
         head.origin,
         donors.map((d) => d.origin),
         (v) => !v || v === "??",
-      ) ?? "??",
+      ) ||
+      "??",
     ...(manufacturer ? { manufacturer } : {}),
     operators: uniq(all((d) => d.operators)),
     propulsion:

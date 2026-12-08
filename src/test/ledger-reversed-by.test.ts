@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   ledger: {
-    append: vi.fn(async (_r: unknown) => {}),
+    append: vi.fn(async (_r: unknown): Promise<string | null> => "e1"),
     pruneHeartbeats: vi.fn(async () => {}),
     markReversed: vi.fn(async (..._a: string[]) => {}),
     recent: vi.fn(async () => []),
@@ -72,12 +72,20 @@ describe("a withdrawal event links back to the event it undoes", () => {
     expect(hoisted.ledger.markReversed).not.toHaveBeenCalled();
   });
 
+  it("does not link when the store returned no row for the withdrawal", async () => {
+    hoisted.ledger.append.mockResolvedValueOnce(null);
+    await expect(
+      recordAutonomyEvent({ ...base, action: "merge_auto_unapplied" }),
+    ).resolves.toBeNull();
+    expect(hoisted.ledger.markReversed).not.toHaveBeenCalled();
+  });
+
   it("logs and carries on when the link cannot be written", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     hoisted.ledger.markReversed.mockRejectedValueOnce(new Error("down"));
-    await expect(
-      recordAutonomyEvent({ ...base, action: "correction_unapplied" }),
-    ).resolves.toBeUndefined();
+    await expect(recordAutonomyEvent({ ...base, action: "correction_unapplied" })).resolves.toBe(
+      "e1",
+    );
     expect(error).toHaveBeenCalled();
   });
 });

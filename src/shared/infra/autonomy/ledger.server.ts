@@ -9,7 +9,8 @@ import {
 } from "@/shared/contracts/verification";
 
 /**
- * The autonomy ledger (migrations/018). Append-only, best-effort: a decision that cannot be
+ * The autonomy ledger (migrations/018). Rows are appended and never rewritten, except one field:
+ * a withdrawal sets `reversed_by` on the event it undoes. Best-effort: a decision that cannot be
  * recorded is logged and dropped, never allowed to fail the work it describes. The catalogue is
  * the source of truth; this is how the loop's behaviour is audited and rolled back.
  */
@@ -63,6 +64,8 @@ export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<st
     console.error("[autonomy] could not record event", e);
     return null;
   }
+  // A withdrawal that left no row must not mark an older applied event as reversed.
+  if (!id) return null;
   await linkWithdrawal(input);
   return id;
 }

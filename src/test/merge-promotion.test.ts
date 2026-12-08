@@ -255,6 +255,40 @@ describe("runMergePromotion", () => {
     expect(env.writes).toEqual([]);
   });
 
+  it("does not merge when the keeper gains a hard block while the run reads the reports", async () => {
+    const env = await setup(
+      [
+        drone("shahed-136", "Shahed-136", sameAs("Geran-2", "geran-2")),
+        drone("geran-2", "Geran-2"),
+      ],
+      supportive,
+    );
+    const { serverServices } = await import("@/shared/infra/server-services.server");
+    const services = serverServices();
+    setServerServices({
+      ...services,
+      verification: {
+        ...services.verification,
+        postsMentioning: async () => {
+          // An analyst marks the keeper (the lower id) as a different system while the archive is read.
+          const keeper = ((await env.store.load("drones")) ?? []).find(
+            (r) => r.doc.id === "geran-2",
+          )!;
+          await env.store.put(
+            "drones",
+            { ...keeper.doc, distinctFrom: ["shahed-136"] },
+            keeper.rev,
+          );
+          return supportive;
+        },
+      },
+    });
+    const r = await runMergePromotion({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect((await env.stored("shahed-136")).mergedInto).toBeUndefined();
+    expect(env.events.filter((e) => e.action === "merge_auto_applied")).toEqual([]);
+  });
+
   it("applies no more than the cap in one run", async () => {
     const env = await setup([
       drone("a1", "Alpha One", wiki("Q1")),
@@ -435,6 +469,24 @@ describe("runMergePromotion", () => {
     const again = await runMergePromotion({ now: new Date(NOW.getTime() + 10 * DAY) });
     expect(again.applied).toEqual([]);
     expect(env.events.filter((e) => e.action === "merge_auto_unapplied")).toHaveLength(1);
+  });
+
+  it("finishes an analyst's undo with the switch off: the ledger event, and no merge", async () => {
+    const env = await setup([drone("a", "Alpha", wiki("Q1")), drone("b", "Beta", wiki("Q1"))]);
+    const first = await runMergePromotion({ now: NOW });
+    const [donorId] = first.applied[0]!.split("->") as [string, string];
+    const repo = new LocalDroneRepository();
+    await repo.attach(env.store as never);
+    await unmergeDrone(donorId, { drones: repo }, new Date(NOW.getTime() + 1000).toISOString());
+    await repo.flush();
+
+    vi.stubEnv("IDENTITY_MERGE", "off");
+    const next = await runMergePromotion({ now: new Date(NOW.getTime() + 2 * 3_600_000) });
+    expect(next).toMatchObject({ ran: false, reason: "switched off", applied: [] });
+    expect(env.events.filter((e) => e.action === "merge_auto_unapplied")).toMatchObject([
+      { actorKind: "analyst", targetId: donorId },
+    ]);
+    expect((await env.stored(donorId)).mergeUndone).toBeUndefined();
   });
 
   it("hands back the posts filed under the keeper since the merge that name only the donor", async () => {
