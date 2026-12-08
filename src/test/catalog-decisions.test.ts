@@ -21,13 +21,18 @@ const base: CatalogDecision = {
 it("writes one ledger event per merge and promotion, and says which can be undone as one step", async () => {
   const events: LedgerRecord[] = [];
   setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) } });
+  const { dispatchId: _post, ...noPost } = base;
+  void _post;
   await recordCatalogDecisions([
     base,
     { ...base, kind: "promoted", by: "triage:corroboration", droneId: "new-1", candidateId: "c2" },
+    { ...noPost, candidateId: "c3" },
   ]);
+  // A merge is undone by reading its post again, so only one without a known post is final.
   expect(events.map((e) => [e.action, e.actor, e.reversible, e.confidence])).toEqual([
-    ["candidate_auto_merged", "pipeline", false, 0.91],
+    ["candidate_auto_merged", "pipeline", true, 0.91],
     ["candidate_auto_promoted", "triage:corroboration", true, 0.91],
+    ["candidate_auto_merged", "pipeline", false, 0.91],
   ]);
   expect(events[0]).toMatchObject({ targetCollection: "drones", targetId: "shahed-136" });
 });
