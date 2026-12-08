@@ -433,3 +433,53 @@ describe("reports read under a donor's alias", () => {
     expect(viaNickname.blocks.join()).toMatch(/differ by number/);
   });
 });
+
+describe("designations (step 8)", () => {
+  const legacy = (name: string, conflictWith?: string): AliasClaim => ({
+    id: `alias-${name.toLowerCase().replace(/\W+/g, "")}`,
+    alias: name,
+    kind: "legacy",
+    status: "verified",
+    firstSeen: "2026-01-01T00:00:00.000Z",
+    ...(conflictWith ? { conflictWithDroneIds: [conflictWith] } : {}),
+  });
+
+  it("never merges a system into a numbered model of it on a stored alias (LOCUST, LOCUST X3)", () => {
+    // The live case: the seed gave LOCUST X3 the older system's own name as an alias, already
+    // flagged as a conflict with that entry, and the loop merged the two on it.
+    const x3 = drone("locust-x3", "LOCUST X3", {
+      aliases: ["LOCUST® Laser Weapon System"],
+      aliasClaims: [legacy("LOCUST® Laser Weapon System", "locust")],
+    });
+    const locust = drone("locust", "LOCUST® Laser Weapon System", { domain: "Land" });
+    const d = gate(x3, locust, [x3, locust]);
+    expect(d.pass).toBe(false);
+    expect(d.reasons).toEqual([]);
+    expect(d.evidence.storedAlias).toBeUndefined();
+    expect(d.blocks).toContain("one name is the bare base and the other a numbered model of it");
+    expect(needsSupport(x3, locust, { stored: [x3, locust] })).toBe(false);
+  });
+
+  it("does not lift the base-and-model block on reports equating the names", () => {
+    const a = drone("lancet-3", "Lancet-3");
+    const b = drone("lancet", "Lancet");
+    expect(gate(a, b, [a, b], twoSources).blocks).toContain(
+      "one name is the bare base and the other a numbered model of it",
+    );
+  });
+
+  it("still takes a stored alias without a conflict as a reason", () => {
+    const a = drone("a", "Geran-2", { aliasClaims: [legacy("Герань-2")] });
+    const b = drone("b", "Герань-2");
+    expect(gate(a, b, [a, b]).evidence.storedAlias).toBe("Герань-2");
+  });
+
+  it("blocks another modification of the same model unless two sources equate them", () => {
+    const a = drone("lancet-3", "Lancet-3", { aliasClaims: [legacy("Lancet-3M")] });
+    const b = drone("lancet-3m", "Lancet-3M");
+    expect(gate(a, b, [a, b]).blocks.some((x) => x.startsWith("the designations differ"))).toBe(
+      true,
+    );
+    expect(gate(a, b, [a, b], twoSources).blocks).toEqual([]);
+  });
+});

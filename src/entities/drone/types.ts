@@ -392,6 +392,29 @@ export interface SplitAutoDecision {
   peakEvidence?: number;
 }
 
+/**
+ * The marker of a family class the system set (entities/drone/family-class.ts): what it rested
+ * on. A withdrawal clears the class and keeps the marker with `revokedAt`, so the same evidence
+ * does not class it again (reapply.ts).
+ */
+export interface FamilyClassAuto {
+  at: string;
+  /** The verified variants it is the base of, by id. */
+  children: string[];
+  /** Specs with figures of its own when it was classed. */
+  ownSpecs: number;
+  /** Independent sources that use the name generically ("Lancets", "Shahed-type drones"). */
+  sources: number;
+  quotes: { postId: string; passage: string }[];
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
+}
+
 export interface MergeReview {
   verdict: "rejected";
   at: string;
@@ -803,6 +826,13 @@ export interface Drone {
   splitAuto?: SplitAutoDecision;
   /** The analyst's undo of an automatic split (merging it back): that name is never split again. */
   splitReview?: { verdict: "rejected"; at: string; by: "analyst" };
+  /** Set when the system classed this entry a family (entities/drone/family-class.ts). */
+  classAuto?: FamilyClassAuto;
+  /**
+   * The analyst's word on the entry's class, set whenever an analyst sets or clears it: the family
+   * loop never touches an entry that has one.
+   */
+  classReview?: { systemClass: SystemClass | null; at: string; by: "analyst" };
   /**
    * Set only on an entry a reader built from a merge group (`catalogueView`); never stored. Every
    * write path refuses an entry that carries it, so a union cannot be saved over one document.

@@ -59,6 +59,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop split a name form off an entry when two independent sources state it is a variant of that entry and none contradict it, and figures were filed under the entry through that name: the name becomes its own entry, a variant of the parent, and its posts are re-read so their figures file there. A withdrawal redirects the new entry back into the parent and returns the name; an analyst merging it back rejects that split for good. Every split and withdrawal is written to the ledger. Off leaves every split to an analyst.",
   },
+  identity_family: {
+    env: "IDENTITY_FAMILY",
+    default: true,
+    description:
+      "Lets the identity loop class an entry a family (an umbrella over its variants) when two or more entries are its verified variants, it has few well-sourced figures of its own, its name carries no numbered designation, and two independent sources use the name generically. Rechecked daily and withdrawn when that stops holding. An analyst who sets or clears the class owns it. Every class and withdrawal is written to the ledger. Off leaves every class to an analyst.",
+  },
   identity_invariants: {
     env: "IDENTITY_INVARIANTS",
     default: true,

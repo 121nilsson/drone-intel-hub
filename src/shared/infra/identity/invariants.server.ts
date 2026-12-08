@@ -5,6 +5,7 @@ import {
   type InvariantName,
   type Owner,
 } from "@/entities/drone/catalog-invariants";
+import { withdrawFamilyClass } from "@/entities/drone/family-class";
 import { catalogueView } from "@/entities/drone/identity-group";
 import { withdrawOriginFill } from "@/entities/drone/origin-audit";
 import { autoRevokeRelation } from "@/entities/drone/relation-auto";
@@ -41,6 +42,11 @@ import {
   splitUnappliedEvent,
   withdrawSplit,
 } from "@/shared/infra/identity/split-promotion.server";
+import {
+  FAMILIES_ACTOR,
+  familyUnappliedEvent,
+  MAX_FAMILY_CLASSES_PER_RUN,
+} from "./family-promotion.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -66,11 +72,11 @@ export const INVARIANTS_ACTOR = "identity:invariants";
 /** What a withdrawal takes back, in the terms of the loop that made it. */
 type Ref =
   | { kind: "alias" | "relation"; droneId: string; claimId: string }
-  | { kind: "merge" | "origin" | "split"; droneId: string }
+  | { kind: "merge" | "origin" | "split" | "family"; droneId: string }
   | { kind: "spec_key"; key: string };
 
 interface Category {
-  name: "aliases" | "relations" | "merges" | "splits" | "origin" | "spec_keys";
+  name: "aliases" | "relations" | "merges" | "splits" | "families" | "origin" | "spec_keys";
   loop: string;
   applied: AutonomyEventKind;
   max: number;
@@ -117,6 +123,13 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     applied: "split_auto_applied",
     max: MAX_SPLITS_PER_RUN,
     refOf: (id) => ({ kind: "split", droneId: id }),
+  },
+  {
+    name: "families",
+    loop: FAMILIES_ACTOR,
+    applied: "family_class_auto_applied",
+    max: MAX_FAMILY_CLASSES_PER_RUN,
+    refOf: (id) => ({ kind: "family", droneId: id }),
   },
   {
     name: "origin",
@@ -279,6 +292,18 @@ export async function runInvariantsAndBreaker(
           child: doc,
           actor: INVARIANTS_ACTOR,
           reason: `${reason} (${doc.name} is redirected back into ${doc.splitAuto?.from})`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "family") {
+      const next = withdrawFamilyClass(doc, reason, at);
+      if (!next || !(await save(next))) return false;
+      await recordAutonomyEvent(
+        familyUnappliedEvent({
+          drone: doc,
+          actor: INVARIANTS_ACTOR,
+          reason: `${reason} (${doc.name} is no longer classed a family)`,
         }),
       );
       return true;

@@ -127,39 +127,43 @@ export function repairDrone(
   const changes: RepairChange[] = [];
   const financial: SpecAttribute[] = [];
 
-  // An unknown origin the reports agree on is filled; one they contradict is only proposed.
+  // An unknown origin the reports agree on is filled, and a stored one no report gives is changed
+  // when every report gives one other country; one they only partly contradict is proposed.
   const proposed = originProposal(drone);
+  const applies = (p: typeof proposed): p is NonNullable<typeof proposed> =>
+    !!p && (p.kind === "fill" || !!p.auto);
   const fill =
-    proposed?.kind === "fill" && (!fillOrigin || !originFillAllowed(drone, proposed, at))
-      ? undefined
-      : proposed;
-  const origin =
-    fill?.kind === "fill" ? fill.country : drone.origin ? countryCode(drone.origin) : drone.origin;
-  const originAuto: OriginAuto | undefined =
-    fill?.kind === "fill"
-      ? {
-          at,
-          previous: drone.origin,
-          origin: fill.country,
-          reports: fill.support,
-          sources: [
-            ...new Set(
-              (drone.originClaims ?? [])
-                .filter((c) => countryCode(c.country) === fill.country)
-                .map((c) => c.source),
-            ),
-          ],
-          ...originFillHistory(drone, fill.country, fill.support),
-        }
+    applies(proposed) && fillOrigin && originFillAllowed(drone, proposed, at)
+      ? proposed
       : undefined;
+  const origin = fill ? fill.country : drone.origin ? countryCode(drone.origin) : drone.origin;
+  const originAuto: OriginAuto | undefined = fill
+    ? {
+        at,
+        previous: drone.origin,
+        origin: fill.country,
+        reports: fill.support,
+        sources: [
+          ...new Set(
+            (drone.originClaims ?? [])
+              .filter((c) => countryCode(c.country) === fill.country)
+              .map((c) => c.source),
+          ),
+        ],
+        ...originFillHistory(drone, fill.country, fill.support),
+      }
+    : undefined;
   const stated = drone.operators ?? [];
   const operators = countryCodes(stated);
   const operatorsChanged =
     operators.length !== stated.length || operators.some((o, i) => o !== stated[i]);
-  if (fill?.kind === "fill")
+  if (fill)
     changes.push({
       kind: "origin",
-      detail: `origin ${drone.origin} → ${origin}: ${fill.support} report(s) agree, none disagree`,
+      detail:
+        fill.kind === "fill"
+          ? `origin ${drone.origin} → ${origin}: ${fill.support} report(s) agree, none disagree`
+          : `origin ${drone.origin} → ${origin}: ${fill.support} report(s) give it, none give ${drone.origin}`,
     });
   else if (origin !== drone.origin)
     changes.push({ kind: "country", detail: `origin ${drone.origin} → ${origin}` });

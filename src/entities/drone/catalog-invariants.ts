@@ -1,5 +1,6 @@
 import { countryCode } from "@/entities/normalization/country";
 import { aliasFold } from "./alias-policy";
+import { familyAutoInForce, familyClassGate } from "./family-class";
 import { canonicalId } from "./identity-group";
 import { phoneticKey } from "./name-key";
 import { originTally, UNKNOWN_ORIGIN } from "./origin-audit";
@@ -23,16 +24,17 @@ export const INVARIANT_NAMES = [
   "distinct_in_group",
   "variant_in_group",
   "origin_unsupported",
+  "family_unsupported",
   "phonetic_twin",
 ] as const;
 export type InvariantName = (typeof INVARIANT_NAMES)[number];
 
 /** The autonomous decision to take back, in the terms of the loop that made it. */
 export interface Owner {
-  kind: "alias" | "relation" | "merge" | "origin";
+  kind: "alias" | "relation" | "merge" | "origin" | "family";
   /** The stored document that carries the decision (the donor, for a merge). */
   droneId: string;
-  /** The alias or relation claim; absent for a merge and an origin fill. */
+  /** The alias or relation claim; absent for a merge, an origin fill and a family class. */
   claimId?: string;
 }
 
@@ -270,6 +272,24 @@ export function catalogInvariants(stored: readonly Drone[], view: readonly Drone
       targets: [d.id],
       detail: `${d.name} has origin ${code} and none of its ${d.originClaims.length} origin report(s) gives it`,
       ...(owner ? { owner } : {}),
+    });
+  }
+
+  // (g) A family the system classed has the variants it rests on, and no numbered name. The loop
+  // rechecks the reports daily; this catches what the catalogue alone shows sooner (a variant
+  // unlinked, an entry renamed).
+  for (const d of stored) {
+    if (!familyAutoInForce(d)) continue;
+    const entry = view.find((v) => v.id === d.id);
+    if (!entry) continue;
+    const gate = familyClassGate(entry, view, undefined);
+    const broken = gate.blocks.filter((b) => !b.startsWith("already classed"));
+    if (!broken.length) continue;
+    out.push({
+      invariant: "family_unsupported",
+      targets: [d.id],
+      detail: `${d.name} is classed a family by the system and ${broken.join("; ")}`,
+      owner: { kind: "family", droneId: d.id },
     });
   }
 

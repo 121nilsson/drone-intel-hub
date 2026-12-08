@@ -2,6 +2,7 @@ import type { AliasSupport } from "./alias-support";
 import { aliasFold, isFamilyAlias, isGenericAlias } from "./alias-policy";
 import { catalogNames } from "./catalog-names";
 import { consensus } from "./consensus";
+import { designationsApart } from "./designation";
 import { duplicateGroups } from "./duplicates";
 import { familyProposals } from "./family-audit";
 import { phoneticKey } from "./name-key";
@@ -31,6 +32,7 @@ export const CAUTION_MEMBERS = 4;
 export const MIN_NAME_SOURCES = 2;
 /** The start of the blocks that two sources equating the names lift (needsSupport reads them). */
 const NUMBERS_BLOCK = "the designations differ by number";
+const MODEL_BLOCK = "one name is the bare base and the other a numbered model of it";
 const FIGURES_BLOCK = "consensus figures differ";
 
 export type MergeSupport = Pick<
@@ -278,13 +280,17 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
         support?.name ? ` (a verified alias of ${donor.name})` : ""
       } and the entry's names equivalent`,
     );
-  // A stored verified alias, not the synthetic claim a view adds for a donor's own name.
+  // A stored verified alias, not the synthetic claim a view adds for a donor's own name. One already
+  // flagged as another entry's name is the question, not the answer: LOCUST X3 carried "LOCUST®
+  // Laser Weapon System", the older system's own name, from the seed, flagged as a conflict.
   const donorNames = new Set([donor.name, donor.cyrillic ?? ""].filter(Boolean).map(aliasFold));
   const storedAlias = keepMembers
     .flatMap((m) => m.aliasClaims ?? [])
     .find(
       (c) =>
-        (c.review ? c.review.verdict === "confirmed" : c.status === "verified") &&
+        (c.review
+          ? c.review.verdict === "confirmed"
+          : c.status === "verified" && !c.conflictWithDroneIds?.length) &&
         donorNames.has(aliasFold(c.alias)),
     );
   if (storedAlias)
@@ -340,8 +346,18 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   // own bar (two independent sources, no rival), never on one report or a shared Wikidata item.
   // Reports read under an alias lift it only when the alias is itself a numbered designation
   // ("Geran-2" for "Герань-2"): a nickname without a number can be the name siblings share.
+  // The designations of the entries' own names (designation.ts), aliases left out: an alias is
+  // what is being decided. A bare base and a numbered model of it are a family and its member,
+  // which a variant relation records and reports equating them do not undo ("LOCUST" is said of
+  // LOCUST X3 as loosely as "Lancet" of Lancet-3). Another modification (Lancet-3, Lancet-3M) is
+  // a numbered sibling.
+  const own = (d: Drone) => [d.name, d.cyrillic ?? ""].filter(Boolean);
+  const apart = designationsApart(own(keep), own(donor));
+  if (apart === "base_and_model") blocks.push(MODEL_BLOCK);
   if (
-    numbersConflict(catalogNames(keep), catalogNames(donor)) &&
+    (numbersConflict(catalogNames(keep), catalogNames(donor)) ||
+      apart === "different_model" ||
+      apart === "different_modification") &&
     (equivalence < MIN_NAME_SOURCES || (support?.name && !/\d/.test(support.name)))
   )
     blocks.push(`${NUMBERS_BLOCK} and no report equates them`);

@@ -330,7 +330,11 @@ describe("origin fill marker", () => {
       originClaims: [claim("IR", "a", "c1"), claim("IR", "b", "c2"), claim("RU", "c", "c3")],
     });
     expect(repairDrone(split, undefined, AT).drone.originAuto).toBeUndefined();
-    const known = unknown({ origin: "RU" });
+    // A known origin with a report of its own is never changed: the rest is a proposal.
+    const known = unknown({
+      origin: "RU",
+      originClaims: [claim("IR", "a", "c1"), claim("IR", "b", "c2"), claim("RU", "c", "c3")],
+    });
     expect(repairDrone(known, undefined, AT).drone.originAuto).toBeUndefined();
   });
 

@@ -345,6 +345,43 @@ platform with variants, must not pass.
 modification (Lancet-3M, Orlan-10, Block II). It produces candidates for the relation and split
 gates. It is never evidence and never a source. X-3 and X-3M can be different systems.
 
+**Built in step 8.**
+
+- **Designation parser.** `src/entities/drone/designation.ts` is pure. `parseDesignation` reads
+  the base, the numbered model, its suffix, a block or mark, and a modification, with descriptors
+  ("Laser Weapon System", "лазерна система") and trademark signs left out and every word folded by
+  `phoneticText`. `designationRelation` names a pair `same`, `base_and_model`, `different_model`,
+  `different_modification` or `unrelated`. It is used in two places and is never evidence:
+  - the merge gate reads the entries' own names (not aliases). A bare base and a numbered model of
+    it is a hard block that no report lifts, since "LOCUST" is said of LOCUST X3 as loosely as
+    "Lancet" of Lancet-3, and the variant relation says what they are. Another modification of the
+    same model (Lancet-3, Lancet-3M) joins the numbered-sibling block, which two sources equating
+    the names lift;
+  - `relationCandidates` adds each entry named as a numbered model of another entry's bare base,
+    for the relation loop to read the archive about.
+    Split candidates are every verified alias already, so the parser adds none there.
+- **Stored-alias reason.** A verified alias flagged as another entry's name
+  (`conflictWithDroneIds`) is no longer a merge reason. This is how the first live merge went
+  wrong: LOCUST X3 carried the older LOCUST system's own name from the seed, already flagged, and
+  the loop merged the two on it.
+- **Origin.** `originProposal` marks a change `auto` when no report gives the stored country, every
+  report gives one other, and no analyst has ruled. The repair applies it like a fill, with the same
+  marker (`previous` is the old country), cap, re-apply rule and ledger event, and the reason names
+  the change. `originStanding` gives the page its state: analyst, disputed (two countries with two
+  reports each, never flipped), set by the system, or stored. The role split (designer,
+  manufacturer, operator) is not built: no extraction reports a role yet.
+- **Family class.** `src/entities/drone/family-class.ts` is pure. `familyClassGate` passes when two
+  or more entries are verified variants of the entry, it has at most three well-sourced figures of
+  its own, its name has no numbered designation, and two independent sources use the name
+  generically (`genericUse`: a plural, a type or family word, or a plural class noun). The loop is
+  `src/shared/infra/identity/family-promotion.server.ts` (switch `identity_family`, job
+  `identity:families` daily at 02:05, at most 3 a run from its own ledger). It rechecks a class
+  older than 24 h, and withdraws it when the gate stops passing. The marker is `classAuto`; the
+  events are `family_class_auto_applied` and `family_class_auto_unapplied`; the breaker has a
+  `families` category; invariant `family_unsupported` withdraws an automatic family that lost its
+  variants or has a numbered name. An analyst who sets or clears a class writes `classReview`, and
+  the loop never touches that entry again.
+
 ## 7. Candidate generation: the tension queue (S)
 
 Removing gates only helps when the loops have candidates. A deterministic queue ranks entries by
@@ -524,7 +561,7 @@ thresholds: a learner that can move the gate that measures it would game the mea
 | 5   | Invariants and breaker (built)                                                  | M    | A planted violation withdraws the decision whose marker it rests on; a paused category stops before reverting                                                       |
 | 6   | Tension queue; re-apply and flap damping (built)                                | S    | The queue head is the most inconsistent entry; a revoked alias returns after a third source                                                                         |
 | 7   | Split detector and journaled split (built)                                      | M    | Split then undo leaves the parent byte-equal and removes the relation                                                                                               |
-| 8   | Origin rules, family class, designation parser                                  | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
+| 8   | Origin rules, family class, designation parser (built)                          | M    | An analyst's origin is never touched; a disputed origin is never flipped; Mavic 3 does not become a family                                                          |
 | 9   | AI brake with hard controls; CI fixture suite; breaker issue                    | S    | Control error per reader is reported; gate fixtures pass in CI                                                                                                      |
 
 **Judged by** (all read from the ledger and the catalogue, never from a person):

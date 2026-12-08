@@ -4,6 +4,7 @@ import {
   withdrawOriginFill,
   originFor,
   originProposal,
+  originStanding,
   withOriginClaim,
 } from "@/entities/drone/origin-audit";
 import { repairDrone } from "@/entities/drone/repair";
@@ -170,5 +171,48 @@ describe("taking back an origin the system filled", () => {
       peakEvidence: 3,
     });
     expect(again.originAuto?.revokedAt).toBeUndefined();
+  });
+});
+
+describe("origin rules (step 8)", () => {
+  it("changes a stored origin no report gives when every report gives one other country", () => {
+    // PAC-2's case: "RU" from a digest's top-level origin, every later report "US".
+    const d = drone("RU", ["US", "US", "US"]);
+    expect(originProposal(d)).toMatchObject({ kind: "change", country: "US", auto: true });
+    const r = repairDrone(d, undefined, AT);
+    expect(r.drone.origin).toBe("US");
+    expect(r.drone.originAuto).toMatchObject({ previous: "RU", origin: "US", reports: 3 });
+    expect(originStanding(r.drone)).toMatchObject({ state: "auto", previous: "RU" });
+    // The way back restores what was there.
+    expect(withdrawOriginFill(r.drone, "test", AT)?.origin).toBe("RU");
+  });
+
+  it("never flips a disputed origin: two countries each with support", () => {
+    const d = drone("RU", ["US", "US", "US", "RU", "RU"]);
+    expect(originStanding(d)).toMatchObject({ state: "disputed" });
+    expect(repairDrone(d, undefined, AT).drone.origin).toBe("RU");
+    // Neither the stored country: still never flipped, since the reports disagree.
+    const split = drone("CN", ["US", "US", "IR", "IR"]);
+    expect(originStanding(split)).toMatchObject({ state: "disputed" });
+    expect(repairDrone(split, undefined, AT).drone.origin).toBe("CN");
+  });
+
+  it("never touches an origin the analyst set, whatever the reports say", () => {
+    let kept = decideOrigin(drone("IR", []), "IR", AT);
+    for (let i = 0; i < 6; i++)
+      kept = withOriginClaim(kept, {
+        country: "RU",
+        source: `s${i}`,
+        candidateId: `n${i}`,
+        at: AT,
+      });
+    expect(originProposal(kept)).toBeUndefined();
+    expect(repairDrone(kept, undefined, AT).drone.origin).toBe("IR");
+    expect(originStanding(kept)).toMatchObject({ state: "analyst", origin: "IR" });
+  });
+
+  it("does not change an origin while the loop's cap is spent", () => {
+    const d = drone("RU", ["US", "US"]);
+    expect(repairDrone(d, undefined, AT, false).drone.origin).toBe("RU");
   });
 });

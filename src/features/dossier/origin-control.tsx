@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import type { Drone } from "@/entities/drone/types";
-import { originProposal, originTally, UNKNOWN_ORIGIN } from "@/entities/drone/origin-audit";
+import {
+  originProposal,
+  originStanding,
+  originTally,
+  UNKNOWN_ORIGIN,
+} from "@/entities/drone/origin-audit";
 import { countryCode } from "@/entities/normalization/country";
 import { useServices } from "@/shared/infra/use-services";
 import { CountryBadge } from "@/shared/ui/country-badge";
@@ -10,9 +15,11 @@ import { Btn, Tag } from "@/shared/ui/primitives";
 
 /**
  * The entry's country of origin, with what the reports say about it. The stored origin was set
- * by the first report; a later majority that disagrees is shown as a proposal for the analyst to
- * accept or keep, and the analyst can correct the origin outright. Either way the decision is
- * recorded (origin-audit.ts), and a country turned down is not proposed again.
+ * by the first report; the system fills an unknown one and changes one no report gives, and says
+ * so. Two countries each with support are shown as disputed, and the stored value stays. A later
+ * majority that disagrees is shown as a proposal for the analyst to accept or keep, and the
+ * analyst can correct the origin outright. Either way the decision is recorded (origin-audit.ts),
+ * and a country turned down is not proposed again.
  */
 export function OriginControl({ drone }: { drone: Drone }) {
   const svc = useServices();
@@ -20,6 +27,7 @@ export function OriginControl({ drone }: { drone: Drone }) {
   const [value, setValue] = useState("");
   const proposal = originProposal(drone);
   const tally = originTally(drone);
+  const standing = originStanding(drone);
 
   const set = (origin: string, done: string) => {
     const code = countryCode(origin);
@@ -44,7 +52,21 @@ export function OriginControl({ drone }: { drone: Drone }) {
           "unknown"
         )}
         {drone.originReview && <span className="ml-1 text-muted-foreground">(set by analyst)</span>}
+        {standing.state === "auto" && (
+          <span className="ml-1 text-muted-foreground">
+            (set by the system from {standing.reports} report{standing.reports === 1 ? "" : "s"}
+            {standing.previous && standing.previous !== UNKNOWN_ORIGIN
+              ? `, was ${standing.previous}`
+              : ""}
+            )
+          </span>
+        )}
       </Tag>
+      {standing.state === "disputed" && (
+        <Tag caps={false} mono={false}>
+          disputed: {standing.countries.map((c) => `${c.country} ${c.count}`).join(" · ")} reports
+        </Tag>
+      )}
       <Btn
         size="sm"
         variant="ghost"

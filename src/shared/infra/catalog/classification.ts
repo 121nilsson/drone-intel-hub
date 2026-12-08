@@ -36,7 +36,14 @@ export function setSystemClass(
   const apply = (fresh: Drone): Drone => {
     const { systemClass: _old, ...rest } = fresh;
     void _old;
-    return { ...rest, ...(systemClass ? { systemClass } : {}), updatedAt: at };
+    // The analyst owns the class from now on: the family loop never touches an entry with a
+    // review, and its marker stays only as the record of what it had decided.
+    return {
+      ...rest,
+      ...(systemClass ? { systemClass } : {}),
+      classReview: { systemClass, at, by: "analyst" },
+      updatedAt: at,
+    };
   };
   const next = apply(drone);
   d.drones.upsert(next, apply);

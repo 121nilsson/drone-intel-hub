@@ -57,7 +57,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "40 * * * *",
     label: "Merge identity",
     every: "hourly at :40",
-    does: "Merges two entries as a redirect when a shared Wikidata item, two independent sources stating the names equivalent, or a verified alias shows them to be one system, and no hard block applies (an active relation, a different-systems mark, a numbered sibling, well-sourced figures far apart that no report equating the names outweighs, an analyst's rejection). At most one cautioned merge a run, and the cap grows with the merges that survived a daily recheck. A merge is withdrawn when its reason stops holding, its ledger event says why, and the posts filed under it since are re-read. An analyst's undo rejects the pair for good.",
+    does: "Merges two entries as a redirect when a shared Wikidata item, two independent sources stating the names equivalent, or a verified alias shows them to be one system, and no hard block applies (an active relation, a different-systems mark, a numbered sibling, a bare base and a numbered model of it, well-sourced figures far apart that no report equating the names outweighs, an analyst's rejection). At most one cautioned merge a run, and the cap grows with the merges that survived a daily recheck. A merge is withdrawn when its reason stops holding, its ledger event says why, and the posts filed under it since are re-read. An analyst's undo rejects the pair for good.",
     switch: "identity_merge",
   },
   {
@@ -69,11 +69,19 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_split",
   },
   {
+    name: "identity:families",
+    cron: "5 2 * * *",
+    label: "Family classes",
+    every: "daily 02:05",
+    does: 'Classes an entry a family (an umbrella over its variants) when two or more entries are its verified variants, it has few well-sourced figures of its own, its name carries no numbered designation, and two independent sources use the name generically ("Lancets", "Shahed-type drones"). Rechecked daily: a class whose evidence is gone is withdrawn. An analyst who sets or clears the class owns it. The cap grows with the classes that survived.',
+    switch: "identity_family",
+  },
+  {
     name: "identity:invariants",
     cron: "30 2 * * *",
     label: "Catalogue invariants and breaker",
     every: "daily 02:30",
-    does: "Checks the catalogue for what must stay true (a verified alias in one identity group, no relation cycle or second family, no different-systems pair or variant link inside a merge group, no origin without a supporting report) and takes back the autonomous decision that made a violation possible, through its loop's own withdrawal. When a category's reversal rate has paused it, also takes back what it applied in the last day. At most twenty withdrawals for violations a night. An analyst's decision is never taken back, and a violation nobody's decision explains is only reported.",
+    does: "Checks the catalogue for what must stay true (a verified alias in one identity group, no relation cycle or second family, no different-systems pair or variant link inside a merge group, no origin without a supporting report, no automatic family without two variants) and takes back the autonomous decision that made a violation possible, through its loop's own withdrawal. When a category's reversal rate has paused it, also takes back what it applied in the last day. At most twenty withdrawals for violations a night. An analyst's decision is never taken back, and a violation nobody's decision explains is only reported.",
     switch: "identity_invariants",
   },
   {

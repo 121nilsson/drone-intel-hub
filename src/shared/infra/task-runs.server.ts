@@ -164,6 +164,19 @@ export const splitsOutcome = (r: {
     : `${r.reason}${r.undone.length ? ` (${r.undone.length} merged back by an analyst recorded)` : ""}`,
 });
 
+export const familiesOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  withdrawn: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} checked, ${r.applied.length} classed a family, ${r.withdrawn.length} withdrawn (${r.reason})`
+    : r.reason,
+});
+
 export const invariantsOutcome = (r: {
   ran: boolean;
   reason: string;

@@ -25,6 +25,7 @@ import {
   dispatchClaimLineageEnabled,
 } from "@/shared/infra/autonomy/switches.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
+import { UNKNOWN_ORIGIN } from "@/entities/drone/origin-audit";
 import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { serverServices } from "../server-services.server";
@@ -484,7 +485,10 @@ export async function fetchAllSources(
             // A fill that returns after a withdrawal says so (reapply.ts).
             ...(fill.auto.flaps ? { reapplied: true, flaps: fill.auto.flaps } : {}),
           },
-          reason: `${fill.name}: unknown origin filled with ${fill.auto.origin}; ${fill.auto.reports} report(s) agree, none disagree`,
+          reason:
+            fill.auto.previous && fill.auto.previous !== UNKNOWN_ORIGIN
+              ? `${fill.name}: origin ${fill.auto.previous} changed to ${fill.auto.origin}; ${fill.auto.reports} report(s) give it, none give ${fill.auto.previous}`
+              : `${fill.name}: unknown origin filled with ${fill.auto.origin}; ${fill.auto.reports} report(s) agree, none disagree`,
           reversible: true,
         });
       if (repaired.entries.length)

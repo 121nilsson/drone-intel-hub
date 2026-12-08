@@ -10,7 +10,10 @@ import type { Drone, Extraction, OriginClaim, OriginReview } from "./types";
  *
  * - An unknown origin ("??") is filled when at least two reports agree and none disagrees: there
  *   is nothing to overrule and the reports are of one mind. The repair does that unattended.
- * - A stored origin most reports contradict is only proposed. Origin decides which side a system
+ * - A stored origin no report gives, where every report gives one other country, is changed the
+ *   same way: the stored value rests on nothing on record. An analyst's origin is never changed.
+ * - A stored origin most reports contradict, with some giving it, is only proposed and shown as
+ *   disputed when both countries have support. Origin decides which side a system
  *   is on, a majority of model readings is not proof (Geran-2 is an Iranian design built in
  *   Russia), so the analyst decides, and a country the analyst turned down is never proposed again.
  */
@@ -60,6 +63,8 @@ export interface OriginProposal {
   total: number;
   /** Every country the reports gave, most first. */
   tally: Array<{ country: string; count: number }>;
+  /** A change the repair applies on its own: no report gives the stored country, all give this one. */
+  auto?: boolean;
 }
 
 /** At least this many reports must give a country before it is proposed. */
@@ -93,8 +98,36 @@ export function originProposal(drone: Drone): OriginProposal | undefined {
   if (top.country === stored) return undefined;
   // The analyst set this origin: reports outrank nothing an analyst decided.
   if (drone.originReview?.origin === stored) return undefined;
+  // No report gives the stored country and every report gives one other: the stored value rests
+  // on nothing on record (PAC-2's "RU" came from a digest's top-level origin), so the repair
+  // changes it as it fills an unknown one. A country that has a report of its own is never
+  // flipped: that is a dispute (`originStanding`), and stays one until the analyst decides.
+  if (tally.length === 1 && !drone.originReview)
+    return { kind: "change", country: top.country, support: top.count, total, tally, auto: true };
   if (top.count * 2 <= total) return undefined;
   return { kind: "change", country: top.country, support: top.count, total, tally };
+}
+
+/**
+ * How the entry's origin stands, for the page: the analyst's decision, the system's fill or
+ * change, a dispute (two countries each with the support a fill needs, so the stored value is
+ * never flipped), or the stored value as it was written.
+ */
+export type OriginStanding =
+  | { state: "analyst"; origin: string }
+  | { state: "disputed"; countries: Array<{ country: string; count: number }> }
+  | { state: "auto"; origin: string; reports: number; previous: string }
+  | { state: "stored"; origin: string };
+
+export function originStanding(drone: Drone): OriginStanding {
+  const origin = known(drone.origin) ? countryCode(drone.origin) : UNKNOWN_ORIGIN;
+  if (drone.originReview?.origin) return { state: "analyst", origin };
+  const supported = originTally(drone).filter((t) => t.count >= ORIGIN_MIN_SUPPORT);
+  if (supported.length >= 2) return { state: "disputed", countries: supported };
+  const auto = drone.originAuto;
+  if (auto && !auto.revokedAt && countryCode(auto.origin) === origin)
+    return { state: "auto", origin, reports: auto.reports, previous: auto.previous };
+  return { state: "stored", origin };
 }
 
 /**

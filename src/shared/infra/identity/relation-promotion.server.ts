@@ -1,5 +1,6 @@
 import type { SupportPost } from "@/entities/drone/alias-support";
 import { catalogNames } from "@/entities/drone/catalog-names";
+import { parseDesignation } from "@/entities/drone/designation";
 import {
   autoApproveRelation,
   autoRevokeRelation,
@@ -32,11 +33,13 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * on plus a ledger event and a way back, and a per-run cap with earned trust.
  *
  * Where candidates come from: the pairs a system review proposed (`identityReview.relations`) and
- * relation claims already waiting as candidates. A pair the gate turns down is stored as a
+ * relation claims already waiting as candidates, then the entries whose name reads as a numbered
+ * model of another entry's bare base (LOCUST X3 under LOCUST; entities/drone/designation.ts). The
+ * parse only picks the pair: the archive must still state it. A pair the gate turns down is stored as a
  * candidate with the time it was looked at, so it shows to an analyst and is not re-read at once.
  *
- * Only `variant_of` is applied. Origin and merges are not: a merge cannot be undone, and an origin
- * has no gate of its own yet.
+ * Only `variant_of` is applied here. Merges, splits, family classes and origin have loops of
+ * their own (merge-, split- and family-promotion.server.ts, and the catalogue repair).
  */
 
 export const MAX_RELATIONS_PER_RUN = 10;
@@ -114,6 +117,14 @@ export function relationCandidates(catalog: readonly Drone[]): Pair[] {
       )
         add(d, byId.get(c.targetSystemId));
   }
+  const live = catalog.filter((d) => !d.mergedInto);
+  const parsed = live.map((d) => [d, parseDesignation(d.name)] as const);
+  const bases = new Map<string, Drone[]>();
+  for (const [d, p] of parsed)
+    if (p.base && !p.model && !p.block) bases.set(p.base, [...(bases.get(p.base) ?? []), d]);
+  for (const [d, p] of parsed)
+    if (p.base && (p.model || p.block))
+      for (const parent of bases.get(p.base) ?? []) add(d, parent);
   return out;
 }
 
