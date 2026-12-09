@@ -64,14 +64,13 @@ function providerColumns(available: readonly string[]): Column<ProviderStatus>[]
  * *asked*. Those are different things, and the gap between them is where a fallback silently
  * costs latency, so it is stated rather than left for the operator to infer.
  */
-function ProviderRouting({ env }: { env: ProviderEnvConfig }) {
-  const r = env.routing;
-  if (!r) {
+function ProviderRouting({ env }: { env: ProviderEnvConfig | null | undefined }) {
+  const r = env?.routing;
+  if (!env || !r) {
     return (
       <Panel title="Providers">
         <p className="text-xs text-muted-foreground">
-          The server did not report a provider table. It reads environment variables that are only
-          available server-side, so this needs the app running with its environment loaded.
+          The server did not report a provider table. Check that the server environment is loaded.
         </p>
       </Panel>
     );
@@ -112,7 +111,8 @@ function ProviderRouting({ env }: { env: ProviderEnvConfig }) {
           rowKey={(p) => p.name}
         />
 
-        <div className="space-y-2 font-mono text-[11px] text-muted-foreground">
+        <div className="space-y-2 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+          <h3 className="font-medium text-foreground">Model routing</h3>
           {requested.map((x) => {
             const fb = fallbacksFor(x.key);
             return (
@@ -190,9 +190,11 @@ function ProviderRouting({ env }: { env: ProviderEnvConfig }) {
 /** One labelled fact. Values are monospace because they are ids, URLs and numbers. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-w-0 grid-cols-[9rem_1fr] items-baseline gap-3 py-2 text-xs">
-      <dt className="font-mono uppercase tracking-widest text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words font-mono text-foreground">{children}</dd>
+    <div className="grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-baseline gap-3 py-2.5 text-sm">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 font-mono text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">
+        {children}
+      </dd>
     </div>
   );
 }
@@ -223,78 +225,78 @@ const THRESHOLDS: { key: keyof AIProviderSettings; label: string; meaning: strin
 export function SettingsPage() {
   const { settings, aiConfigured, providerEnv } = useServices();
   return (
-    <div className="max-w-2xl space-y-6">
-      <PageTitle subtitle="What the server is configured with. Nothing here is edited in the browser.">
+    <div className="mx-auto w-full max-w-6xl space-y-5">
+      <PageTitle subtitle="Adjust your display and inspect the server configuration.">
         Settings
       </PageTitle>
-      <Panel title="Display density">
-        <div className="flex items-center gap-3">
-          <DensityToggle />
-          <span className="text-xs text-muted-foreground">
-            Compact for triage, analyst for comparison.
-          </span>
-        </div>
-      </Panel>
-      <Panel title="Theme">
-        <div className="flex items-center gap-3">
-          <ThemeToggle className="border border-border px-3 py-1.5 font-mono text-xs uppercase tracking-wider" />
-          <span className="text-xs text-muted-foreground">Switch between dark and light mode.</span>
-        </div>
-      </Panel>
       <Panel
-        title="Inference"
-        right={
-          <Tag tone={aiConfigured ? "accent" : "default"}>
-            {aiConfigured ? "provider key set" : "local engine only"}
-          </Tag>
-        }
+        title="Appearance"
+        right={<span className="text-xs text-muted-foreground">Saved in this browser</span>}
+        contentClassName="grid gap-5 sm:grid-cols-2"
       >
-        <dl className="divide-y divide-border">
-          <Fact label="Tier 1">{providerEnv?.tier1Model ?? "built-in local extraction"}</Fact>
-          <Fact label="Tier 2">{providerEnv?.tier2Model ?? "built-in local extraction"}</Fact>
-          <Fact label="Translation">
-            {providerEnv?.translateModel ?? "none"}
-            {providerEnv?.translateProvider ? ` · ${providerEnv.translateProvider}` : ""}
-          </Fact>
-          <Fact label="Base URL">{providerEnv?.baseUrl ?? "none"}</Fact>
-          <Fact label="Local first">
-            {settings.heuristicFirst
-              ? "the deterministic engine runs before any AI call, to save quota"
-              : "AI runs on every post"}
-          </Fact>
-        </dl>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Set in .env / .env.local on the server: a key per provider ({"<NAME>"}_API_KEY), models
-          with {"<NAME>"}_TIER1_MODEL, {"<NAME>"}_TIER2_MODEL and {"<NAME>"}_TRANSLATE_MODEL, and
-          the translation route with TRANSLATE_PROVIDER and TRANSLATE_MODEL. Keys never reach the
-          browser.
-        </p>
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Display density</h3>
+          <DensityToggle className="flex flex-wrap" />
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Theme</h3>
+          <ThemeToggle className="border border-border px-3 py-1 font-mono text-xs hover:bg-secondary" />
+        </div>
       </Panel>
-      {providerEnv ? (
-        <ProviderRouting env={providerEnv} />
-      ) : (
-        <Panel title="Providers">
-          <p className="text-xs text-muted-foreground">
-            The server did not report its provider configuration. It reads environment variables
-            that are only available server-side, so the app has to be running with its environment
-            loaded.
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Panel
+          title="Inference"
+          right={
+            <Tag tone={aiConfigured ? "accent" : "default"}>
+              {aiConfigured ? "provider key set" : "local engine only"}
+            </Tag>
+          }
+        >
+          <dl className="divide-y divide-border">
+            <Fact label="Tier 1">{providerEnv?.tier1Model ?? "built-in local extraction"}</Fact>
+            <Fact label="Tier 2">{providerEnv?.tier2Model ?? "built-in local extraction"}</Fact>
+            <Fact label="Translation">
+              {providerEnv?.translateModel ?? "none"}
+              {providerEnv?.translateProvider ? ` · ${providerEnv.translateProvider}` : ""}
+            </Fact>
+            <Fact label="Base URL">{providerEnv?.baseUrl ?? "none"}</Fact>
+            <Fact label="Local first">
+              {settings.heuristicFirst
+                ? "the deterministic engine runs before any AI call, to save quota"
+                : "AI runs on every post"}
+            </Fact>
+          </dl>
+          <details className="mt-3 border-t border-border pt-3 text-xs">
+            <summary className="cursor-pointer font-medium">Server environment variables</summary>
+            <p className="mt-2 leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+              Set provider credentials in <code>.env</code> or <code>.env.local</code> with{" "}
+              <code>{"<NAME>"}_API_KEY</code>. Each provider accepts{" "}
+              <code>{"<NAME>"}_TIER1_MODEL</code>, <code>{"<NAME>"}_TIER2_MODEL</code> and{" "}
+              <code>{"<NAME>"}_TRANSLATE_MODEL</code>. Choose the translation route with{" "}
+              <code>TRANSLATE_PROVIDER</code> and <code>TRANSLATE_MODEL</code>.
+            </p>
+          </details>
+        </Panel>
+        <Panel title="Extraction thresholds">
+          <dl className="divide-y divide-border">
+            {THRESHOLDS.map((t) => (
+              <div key={t.key} className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="text-sm font-medium">
+                  {t.label}
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    {t.meaning}
+                  </span>
+                </dt>
+                <dd className="font-mono text-sm tabular-nums">{String(settings[t.key])}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 text-xs text-muted-foreground">
+            These defaults apply to scheduled sync and manual intake.
           </p>
         </Panel>
-      )}
-      <Panel title="Extraction thresholds">
-        <dl className="divide-y divide-border">
-          {THRESHOLDS.map((t) => (
-            <Fact key={t.key} label={t.label}>
-              {String(settings[t.key])}
-              <span className="ml-2 font-sans text-muted-foreground">{t.meaning}</span>
-            </Fact>
-          ))}
-        </dl>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Built into the app (src/shared/infra/settings-defaults.ts) and the same for the server
-          sync and for manual intake.
-        </p>
-      </Panel>
+      </div>
+      <ProviderRouting env={providerEnv} />
     </div>
   );
 }

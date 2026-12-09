@@ -7,12 +7,14 @@ export const Route = createFileRoute("/settings")({
       { title: "Settings — DRONE//INT" },
       {
         name: "description",
-        content: "Configure an NVIDIA NIM or OpenAI-compatible inference provider.",
+        content:
+          "Adjust display preferences and inspect inference providers and extraction thresholds.",
       },
       { property: "og:title", content: "Settings — DRONE//INT" },
       {
         property: "og:description",
-        content: "Configure an NVIDIA NIM or OpenAI-compatible inference provider.",
+        content:
+          "Adjust display preferences and inspect inference providers and extraction thresholds.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
