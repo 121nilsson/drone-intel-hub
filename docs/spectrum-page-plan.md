@@ -1,10 +1,8 @@
 # Spectrum page: from a card list to a coverage map
 
-Status, 2026-12-09: Phases 1-3 are built. Phase 4 is partly built: the engine keeps anti-jam
-entries (`antijam` kind, `protection` per segment) and computes union coverage and stacking per
-segment, but the cards do not show them yet, and the not-plottable footer and fiber rail are not
-built. Phase 5 is not started. The "What the code does today" section below describes the code
-before Phase 1.
+Status, 2026-12-09: Phases 1-5 are built. The optional kind/domain/origin filters from Phase 5
+were left out on purpose: the chart was not crowded, and the plan makes them conditional. The
+"What the code does today" section below describes the code before Phase 1.
 
 The Spectrum page (`src/features/spectrum/spectrum-page.tsx`) exists to show where drones
 transmit, where jammers blanket and where C-UAS radars watch. Today it is one select box over a

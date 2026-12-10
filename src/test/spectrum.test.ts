@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { SEED_DRONES } from "@/entities/drone/seed";
 import type { Drone } from "@/entities/drone/types";
 import {
+  fiberEntries,
   linkExposure,
   radarSystems,
   segmentStatus,
   spectrumEntries,
+  unplottableEntries,
 } from "@/entities/normalization/spectrum-bands";
 
 const entries = spectrumEntries(SEED_DRONES);
@@ -79,6 +81,26 @@ describe("spectrum engine", () => {
     ]);
     const jam = drone("j1", "Jammer", [{ role: "unknown", band: "jammer", freqMHz: [2400, 2420] }]);
     expect(seg([link, jam], "s").evasionGap).toBe(false);
+  });
+
+  it("names the uncovered link, not the whole segment, as a gap", () => {
+    const link = drone("u1", "Uplink", [
+      { role: "uplink", band: "2.4 GHz", freqMHz: [2400, 2420] },
+    ]);
+    const jam = drone("j1", "Jammer", [{ role: "unknown", band: "jammer", freqMHz: [2480, 2500] }]);
+    const s = seg([link, jam], "s");
+    expect(s.evasionGap).toBe(true);
+    expect(s.linkGaps.map((l) => l.system)).toEqual(["Uplink"]);
+  });
+
+  it("separates unplottable links from fiber tethers", () => {
+    const d = drone("d1", "D", [
+      { role: "uplink", band: "unrecorded" },
+      { role: "tether", band: "fiber optic" },
+    ]);
+    const list = spectrumEntries([d]);
+    expect(unplottableEntries(list).map((e) => e.role)).toEqual(["uplink"]);
+    expect(fiberEntries(list).map((e) => e.role)).toEqual(["tether"]);
   });
 
   it("merges overlapping jammer ranges so cover is not double-counted", () => {

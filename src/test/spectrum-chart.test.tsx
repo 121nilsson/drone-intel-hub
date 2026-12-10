@@ -52,6 +52,24 @@ describe("SpectrumChart", () => {
     expect(onSelect).toHaveBeenCalledWith("alpha");
   });
 
+  it("draws anti-jam as a shield over GNSS, not as a span", () => {
+    render(
+      <SpectrumChart
+        entries={[
+          entry({ systemId: "shield", system: "Shielded", kind: "antijam", freqMHz: [1559, 1610] }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole("img", { name: /anti-jam protection: Shielded/i })).toBeInTheDocument();
+  });
+
+  it("labels the lanes in a legend", () => {
+    render(<SpectrumChart entries={[entry()]} />);
+    expect(screen.getByText("Drone links")).toBeInTheDocument();
+    expect(screen.getByText("Jammers")).toBeInTheDocument();
+    expect(screen.getByText("GNSS 1.5–1.6 GHz")).toBeInTheDocument();
+  });
+
   it("pads the data's own span but stays inside the IEEE range", () => {
     expect(chartDomain([entry({ freqMHz: [2400, 2450] })])).toEqual([2400 / 1.15, 2450 * 1.15]);
     expect(chartDomain([])).toEqual([300, 18_000]);

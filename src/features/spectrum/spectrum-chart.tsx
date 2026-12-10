@@ -1,4 +1,5 @@
 import type { SpectrumEntry, SpectrumKind } from "@/entities/normalization/spectrum-bands";
+import { intersectBands } from "@/entities/normalization/rf";
 import { chartDomain } from "./spectrum-scale";
 
 const WIDTH = 960;
@@ -9,15 +10,23 @@ const LANE_GAP = 12;
 const TOP = 20;
 const AXIS_H = 30;
 /** Round frequencies worth a gridline; close ones are dropped so labels never collide. */
-const TICKS = [100, 300, 500, 1000, 1500, 2400, 3000, 5800, 8000, 12000, 18000, 30000];
+const TICKS = [100, 300, 500, 1000, 1500, 2400, 3000, 5800, 8000, 12000, 18000, 30000, 40000];
 
+/**
+ * One lane per transmitter kind. Anti-jam is not a transmitter: it is protection, drawn as a
+ * shield on the GNSS column instead.
+ */
 const LANES: Array<{ kind: SpectrumKind; label: string; cls: string }> = [
   { kind: "link", label: "Drone links", cls: "text-accent" },
   { kind: "jammer", label: "Jammers", cls: "text-destructive" },
   { kind: "radar", label: "Radars", cls: "text-primary" },
   { kind: "detector", label: "RF detectors", cls: "text-foreground" },
-  { kind: "antijam", label: "Anti-jam", cls: "text-success" },
 ];
+
+/** A small shield glyph centred on `cx`, top at `top`: protection, not emission. */
+function shieldPath(cx: number, top: number): string {
+  return `M ${cx} ${top} l 4 1.6 v 3 c 0 2.6 -1.7 4.4 -4 5.4 c -2.3 -1 -4 -2.8 -4 -5.4 v -3 z`;
+}
 
 export interface SpectrumChartProps {
   entries: SpectrumEntry[];
@@ -88,113 +97,148 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
   const gnss: [number, number] = [1500, 1620];
   const gnssX = xOf(gnss[0]);
   const gnssW = xOf(gnss[1]) - gnssX;
+  const gnssVisible = gnss[1] > lo && gnss[0] < hi;
+  const protecting = plottable.filter(
+    (e) => e.kind === "antijam" && e.freqMHz && intersectBands(e.freqMHz!, gnss),
+  );
 
   return (
-    <div className="overflow-x-auto">
-      <div className="min-w-[720px]">
-        <svg
-          viewBox={`0 0 ${WIDTH} ${height}`}
-          className="h-auto w-full font-mono"
-          role="group"
-          aria-label="Spectrum band chart"
-        >
-          {/* GNSS: every airframe depends on it, and jammers target it first. */}
-          {gnss[1] > lo && gnss[0] < hi && (
-            <g className="text-muted-foreground">
+    <div>
+      <div className="overflow-x-auto">
+        <div className="min-w-[720px]">
+          <svg
+            viewBox={`0 0 ${WIDTH} ${height}`}
+            className="h-auto w-full font-mono"
+            role="group"
+            aria-label="Spectrum band chart"
+          >
+            {/* GNSS: every airframe depends on it, and jammers target it first. */}
+            {gnssVisible && (
               <rect
                 x={gnssX}
                 y={0}
                 width={gnssW}
                 height={axisY}
+                className="text-muted-foreground"
                 fill="currentColor"
                 opacity={0.07}
               />
-              <text
-                x={gnssX + gnssW / 2}
-                y={11}
-                textAnchor="middle"
-                fontSize={9}
-                fill="currentColor"
+            )}
+            {/* Protection is a shield over GNSS, never a lane of its own: it emits nothing. */}
+            {gnssVisible && protecting.length > 0 && (
+              <g
+                className="text-success"
+                role="img"
+                aria-label={`GNSS anti-jam protection: ${protecting.map((p) => p.system).join(", ")}`}
               >
-                GNSS
-              </text>
-            </g>
-          )}
+                <path d={shieldPath(gnssX + gnssW / 2, 4)} fill="currentColor" />
+                {protecting.length > 1 && (
+                  <text x={gnssX + gnssW / 2 + 6} y={12} fontSize={8} fill="currentColor">
+                    ×{protecting.length}
+                  </text>
+                )}
+              </g>
+            )}
 
-          {ticks.map((t) => (
-            <g key={t} className="text-muted-foreground">
-              <line
-                x1={xOf(t)}
-                x2={xOf(t)}
-                y1={TOP - 6}
-                y2={axisY}
-                stroke="currentColor"
-                strokeOpacity={0.18}
-              />
-              <text x={xOf(t)} y={axisY + 13} textAnchor="middle" fontSize={9} fill="currentColor">
-                {formatMHz(t)}
-              </text>
-            </g>
-          ))}
+            {ticks.map((t) => {
+              const tx = xOf(t);
+              // Pin labels at the edges so the first and last tick stay inside the frame.
+              const anchor =
+                tx < GUTTER + 24 ? "start" : tx > WIDTH - PAD_RIGHT - 24 ? "end" : "middle";
+              return (
+                <g key={t} className="text-muted-foreground">
+                  <line
+                    x1={tx}
+                    x2={tx}
+                    y1={TOP - 6}
+                    y2={axisY}
+                    stroke="currentColor"
+                    strokeOpacity={0.18}
+                  />
+                  <text x={tx} y={axisY + 13} textAnchor={anchor} fontSize={9} fill="currentColor">
+                    {formatMHz(t)}
+                  </text>
+                </g>
+              );
+            })}
 
-          {laid.map((lane) => (
-            <g key={lane.kind}>
-              <text x={4} y={lane.top + 9} fontSize={9} fill="currentColor" className={lane.cls}>
-                {lane.label.toUpperCase()}
-              </text>
-              {lane.rows.flatMap((row, rowIndex) =>
-                row.map((e, i) => {
-                  const start = Math.min(...e.freqMHz!);
-                  const end = Math.max(...e.freqMHz!);
-                  const x = xOf(start);
-                  const w = Math.max(2, xOf(end) - x);
-                  const dim = focus && focus !== e.systemId;
-                  const label = `${e.system} · ${e.label} · ${formatMHz(start)}${
-                    end !== start ? `–${formatMHz(end)}` : ""
-                  }`;
-                  return (
-                    <g
-                      key={`${lane.kind}-${rowIndex}-${i}`}
-                      role="img"
-                      aria-label={label}
-                      tabIndex={0}
-                      className={`${lane.cls} ${dim ? "opacity-25" : ""} ${
-                        onSelect ? "cursor-pointer" : ""
-                      }`}
-                      onClick={() => onSelect?.(e.systemId)}
-                      onKeyDown={(ev) => {
-                        if (ev.key === "Enter" || ev.key === " ") {
-                          ev.preventDefault();
-                          onSelect?.(e.systemId);
-                        }
-                      }}
-                    >
-                      <title>{label}</title>
-                      <rect
-                        x={x}
-                        y={lane.top + rowIndex * ROW_H}
-                        width={w}
-                        height={ROW_H - 3}
-                        rx={1.5}
-                        fill="currentColor"
-                        opacity={0.75}
-                      />
-                    </g>
-                  );
-                }),
-              )}
-            </g>
-          ))}
+            {laid.map((lane) => (
+              <g key={lane.kind}>
+                <text x={4} y={lane.top + 9} fontSize={9} fill="currentColor" className={lane.cls}>
+                  {lane.label.toUpperCase()}
+                </text>
+                {lane.rows.flatMap((row, rowIndex) =>
+                  row.map((e, i) => {
+                    const start = Math.min(...e.freqMHz!);
+                    const end = Math.max(...e.freqMHz!);
+                    const x = xOf(start);
+                    const w = Math.max(2, xOf(end) - x);
+                    const dim = focus && focus !== e.systemId;
+                    const label = `${e.system} · ${e.label} · ${formatMHz(start)}${
+                      end !== start ? `–${formatMHz(end)}` : ""
+                    }`;
+                    return (
+                      <g
+                        key={`${lane.kind}-${rowIndex}-${i}`}
+                        role="img"
+                        aria-label={label}
+                        tabIndex={0}
+                        className={`${lane.cls} ${dim ? "opacity-25" : ""} ${
+                          onSelect ? "cursor-pointer" : ""
+                        }`}
+                        onClick={() => onSelect?.(e.systemId)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            onSelect?.(e.systemId);
+                          }
+                        }}
+                      >
+                        <title>{label}</title>
+                        <rect
+                          x={x}
+                          y={lane.top + rowIndex * ROW_H}
+                          width={w}
+                          height={ROW_H - 3}
+                          rx={1.5}
+                          fill="currentColor"
+                          opacity={0.75}
+                        />
+                      </g>
+                    );
+                  }),
+                )}
+              </g>
+            ))}
 
-          <line
-            x1={GUTTER}
-            x2={WIDTH - PAD_RIGHT}
-            y1={axisY}
-            y2={axisY}
-            className="text-border"
-            stroke="currentColor"
-          />
-        </svg>
+            <line
+              x1={GUTTER}
+              x2={WIDTH - PAD_RIGHT}
+              y1={axisY}
+              y2={axisY}
+              className="text-border"
+              stroke="currentColor"
+            />
+          </svg>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+        {LANES.map((l) => (
+          <span key={l.kind} className="inline-flex items-center gap-1.5">
+            <span className={`inline-block size-2 bg-current ${l.cls}`} aria-hidden />
+            {l.label}
+          </span>
+        ))}
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block size-2 bg-muted-foreground/20" aria-hidden />
+          GNSS 1.5–1.6 GHz
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-success">
+          <svg width="8" height="9" viewBox="0 0 8 9" aria-hidden>
+            <path d={shieldPath(4, 0)} fill="currentColor" />
+          </svg>
+          Anti-jam
+        </span>
       </div>
     </div>
   );

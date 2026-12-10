@@ -134,7 +134,9 @@ export interface SegmentStatus {
   detectors: SpectrumEntry[];
   /** Anti-jam / CRPA entries that protect this band. */
   protection: SpectrumEntry[];
-  /** Drone links operate here but no recorded jammer covers it. */
+  /** Drone links in this segment that no recorded jammer range covers. */
+  linkGaps: SpectrumEntry[];
+  /** Some link in this segment has no recorded jammer cover. */
   evasionGap: boolean;
   /** How much of the segment jammers and radars cover, and how thick the overlap is. */
   jammerCoverage: BandCoverage;
@@ -150,6 +152,15 @@ export function segmentStatus(entries: SpectrumEntry[]): SegmentStatus[] {
     const links = inSeg.filter((e) => e.kind === "link");
     const jammers = inSeg.filter((e) => e.kind === "jammer");
     const radars = inSeg.filter((e) => e.kind === "radar");
+    // Per link, not per segment: a jammer elsewhere in the band does not cover this link.
+    const linkGaps = links.filter(
+      (link) =>
+        !!link.freqMHz &&
+        coveringJammers(
+          link,
+          jammers.filter((j) => j.systemId !== link.systemId),
+        ).length === 0,
+    );
     return {
       segment,
       links,
@@ -157,18 +168,22 @@ export function segmentStatus(entries: SpectrumEntry[]): SegmentStatus[] {
       radars,
       detectors: inSeg.filter((e) => e.kind === "detector"),
       protection: inSeg.filter((e) => e.kind === "antijam"),
-      // Per link, not per segment: a jammer elsewhere in the band does not cover this link.
-      evasionGap: links.some(
-        (link) =>
-          coveringJammers(
-            link,
-            jammers.filter((j) => j.systemId !== link.systemId),
-          ).length === 0,
-      ),
+      linkGaps,
+      evasionGap: linkGaps.length > 0,
       jammerCoverage: coverage(jammers, segment.range),
       radarCoverage: coverage(radars, segment.range),
     };
   });
+}
+
+/** Entries the chart cannot place: no recorded frequency, and not a fiber tether. */
+export function unplottableEntries(entries: SpectrumEntry[]): SpectrumEntry[] {
+  return entries.filter((e) => !e.freqMHz && !e.fiber);
+}
+
+/** Fiber-tethered entries: no RF control link, so radio jamming does not apply to them. */
+export function fiberEntries(entries: SpectrumEntry[]): SpectrumEntry[] {
+  return entries.filter((e) => e.fiber);
 }
 
 export type Exposure = "jammed" | "evades" | "fiber" | "unknown";
