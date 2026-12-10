@@ -27,6 +27,10 @@ const ALLOWED_MISSING: Record<string, string> = {
     "the document itself says the file was never created; adjudication runs as a server function",
   "docs/ideas.md:src/test/fixtures/fetch":
     "ideas.md proposes moving the inline fixtures here; the directory is planned, not made",
+  "docs/extraction-model-plan.md:scripts/report-extraction-quality.ts":
+    "step 0 of the extraction model plan; the read-only quality report is planned, not written",
+  "docs/extraction-model-plan.md:scripts/benchmark-extraction.ts":
+    "step 1 of the extraction model plan; the real-post benchmark is planned, not written",
   "docs/modelbenchmark.md:scripts/benchmark-results.json":
     "written by scripts/benchmark-models.mjs when it runs; not committed",
   "docs/phase-3-hybrid-semantic-registry.md:src/test/fixtures/historical-stratified-sample.json":
