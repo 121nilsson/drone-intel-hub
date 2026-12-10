@@ -249,7 +249,7 @@ Content is CC BY-SA 4.0; each imported system records the article, revision and 
 
 ## Scheduled auto-ingest
 
-A Nitro task polls the monitored sources every 10 minutes and runs relevant posts through the
+A Nitro task polls the monitored sources every 15 minutes (`sources:sync` in `src/shared/contracts/scheduled-tasks.ts`) and runs relevant posts through the
 pipeline above. Which sources a tick polls follows their own yield (`src/entities/source/cadence.ts`):
 a source with any drone-related post keeps the fast lane, a source whose records show only noise
 drops to hourly, and the manual **Sync all now** polls every source regardless. It runs **only in

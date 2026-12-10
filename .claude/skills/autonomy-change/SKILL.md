@@ -33,8 +33,8 @@ still see what the system did and undo it.
 - The applier's `check` assigns the risk tier from the kind and payload. The proposer's own risk is
   ignored. Aliases and stopwords are high risk: an alias files claims under the wrong system and
   removing it does not re-file them.
-- `AUTO_APPLY_TIERS` is empty and stays empty until Phase 3 of the plan: audited verified precision
-  within the low budget (5 %). Check `/audit` before proposing to open it; it is measured by a person.
+- `AUTO_APPLY_TIERS` is `["low"]` (opened by the owner, 2026-12-10). Medium and high open only
+  when the owner edits that line. No tier waits on the human audit; `/audit` is an optional spot check.
 - Payloads stay data in the literal-terms DSL, never regex or code.
 
 ## Who outranks whom
@@ -46,8 +46,10 @@ unattended only with a switch, a deterministic evidence gate, a marker, a ledger
 that re-files the claims and a per-run cap (aliases do: `shared/infra/identity/alias-promotion.server.ts`);
 without a gate of their own they are proposed.
 
-## Measured, not acted on
+## What consensus reads
 
-Verification and the second reader are measured and not yet read by consensus. A change that makes
-consensus read them is a Phase 3 change: it needs the audit result first, and the UI must say that
-uncertainty is measured, not withheld, until then.
+The deterministic verdict acts in consensus (`claimGrade`, `claimCounts`). The second reader's
+"supported" confirms an uncertain claim only where its injected controls give it a vote
+(`entities/drone/reader-vote.ts`); its objections are only measured. A new reader of consensus
+earns its say from machine evidence - controls, survival in the ledger, invariants - never from a
+person's sample, and the UI says what it acts on.

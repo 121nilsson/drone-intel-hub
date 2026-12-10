@@ -1,6 +1,6 @@
 # Current state
 
-Last reviewed: October 2026. This document describes what is **built and wired** in the repository
+Last reviewed: 2026-12-10. This document describes what is **built and wired** in the repository
 today. For planned work see [roadmap.md](./roadmap.md). For operator setup see [../README.md](../README.md).
 
 ---
@@ -174,13 +174,13 @@ verifier read, is unchanged.
 - **Sources:** live sync progress via polling `getSyncState`.
 - **Autonomy (`/autonomy`):** deterministic verification coverage (verified / uncertain /
   rejected / not yet checked), the claims worth a look, the `autonomy_events` decision ledger
-  (migration 018) and rule decisions. The deterministic verdict acts in consensus (see below); the second reader only measures.
+  (migration 018) and rule decisions. The deterministic verdict acts in consensus (see below); the second reader votes where its injected controls earn it.
   Three more panels read through the `AutonomyInsights` contract
   (`src/shared/contracts/autonomy-insights.ts`): the second reader's false supports on injected
   errors, the verified share per prompt version, and the sources whose fetches are failing, quiet
   or unsteady. Ledger rows carry a readable label per event kind
   (`src/features/autonomy/event-labels.ts`).
-- **Audit (`/audit`):** the human audit of `verified` claims (migrations 019/020/026) — the formal
+- **Audit (`/audit`):** an optional human spot check of `verified` claims (migrations 019/020/026); since 2026-12-10 no loop waits for it — the formal
   evaluation (200 claims drawn once in proportion to language strata, one exact analysis against
   the 5 % budget, `incomplete` is never a pass), earlier draws kept as information, hidden
   controls, and the second reader's agreement with the person's answers as it stood at the draw. The frozen seed set lives only in
@@ -242,8 +242,8 @@ verifier read, is unchanged.
 ## Claim lineage and self-repair
 
 First slices of ten improvements to `get_human_out_of_the_loop_plan.md` (its §17). Everything here
-is either bookkeeping, measurement, or a loop with its own switch; consensus reads none of it, and
-`AUTO_APPLY_TIERS` is still empty.
+is either bookkeeping, measurement, or a loop with its own switch. `AUTO_APPLY_TIERS` is `["low"]`
+since 2026-12-10 (see Consensus and verification).
 
 - **Lineage** (`SpecClaim.lineage`, `src/entities/drone/claim-lineage.ts`): a new claim records the
   prompt version and hash, the pipeline version, the rule-set version, the ids of generated cue and
@@ -304,8 +304,8 @@ The heuristic is scored against what the catalogue has judged, not just what the
   A "yes" answer must be found, a "no" must not be produced, "cannot tell" is excluded, and the
   disagreement bound is the audit's own Clopper-Pearson bound. Reporting only, read-only on
   `verification_audit`: nothing that learns imports it (plan §3, principle 7).
-- The second reader (`SpecClaim.entailment`) and the challenger remain measurement-only until the
-  audit earns them a vote.
+- The second reader (`SpecClaim.entailment`) votes on "supported" where its injected controls earn
+  it (see Consensus and verification); the challenger is not built.
 
 ---
 
@@ -327,7 +327,7 @@ On-demand Wikipedia/Wikidata catalog import from the Catalog page (`src/shared/i
 
 ## Schema
 
-Authoritative SQL: `migrations/001_init.sql`–`028_audit_not_null.sql` (see README PostgreSQL table). `drizzle/` is not used at
+Authoritative SQL: `migrations/001_init.sql`–`030_catalog_actions.sql` (see README PostgreSQL table). `drizzle/` is not used at
 application runtime.
 
 ## Consensus and verification
@@ -335,7 +335,22 @@ application runtime.
 `claimCounts` and `claimGrade` (`entities/drone/claim-review.ts`) decide which claims feed a spec's
 figure, after the analyst's verdict and an applied unit correction. A claim the deterministic checks
 rejected is not counted. A claim they left uncertain never adds to a confirmed value or to its source
-count: while anything in the spec is confirmed (verified, analyst-confirmed or an applied unit
-correction) the uncertain ones are left out and counted in `Consensus.unconfirmedClaims`. A spec with
+count: while anything in the spec is confirmed (verified, analyst-confirmed, an applied unit
+correction, or found in the post by the second reader where it holds a vote) the uncertain ones are left out and counted in `Consensus.unconfirmedClaims`. A spec with
 nothing confirmed keeps its figure, labelled `unconfirmed`. A claim nobody has checked yet counts as
 before and is never confirmed. Nothing is rewritten: the claims stay on the record.
+
+**What acts without a person (2026-12-10).** No loop waits for an analyst or the audit:
+
+- The second reader's "supported" confirms an uncertain claim where its injected controls keep
+  false supports within 5 % for that attribute family and language (`entities/drone/reader-vote.ts`,
+  re-stamped every `verification:ai` run, switch `AI_VERIFIER_VOTE`, ledger
+  `entailment_vote_applied`/`_unapplied`). Its objections are only measured.
+- Every deterministic correction is applied (`shared/infra/ingest/auto-correct.ts`); analysts stop
+  a kind only by distrusting it.
+- A generated rule is auto-activated on its category's survival record: a rule live seven days
+  without quarantine counts for it, one unproven rule per category at a time
+  (`promotionVerdict`, `shared/infra/evaluation/autonomy.ts`).
+- `AUTO_APPLY_TIERS` is `["low"]` (`shared/contracts/proposals.ts`).
+- Identity loops (aliases, relations, merges, splits, family classes, origin) apply on their own;
+  see [self-healing-identity-plan.md](./self-healing-identity-plan.md).

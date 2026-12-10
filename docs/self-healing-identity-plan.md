@@ -1,6 +1,6 @@
 # Self-healing identity: merge, split, origin and family without a person
 
-Status, 2026-12-07: plan, revised after review. Steps 1 to 6 of §12 are built (steps 7 to 9 are not). It extends the alias,
+Status, 2026-12-10: all nine steps of §12 are built (steps 1 to 6 on 2026-12-07, 7 to 9 on 2026-12-08 and 12-09). The "Where it stood" table below records the state before this plan, not now. It extends the alias,
 relation and spec-key loops to the operations that change the shape of the catalogue. The owner's
 instruction: no person is part of any loop, and the system should be lean and act. An analyst may
 override a decision, and that override always wins, but nothing waits for one.
@@ -13,7 +13,7 @@ stores its exact inverse before it writes. Checks run after the act, and an acti
 is reverted. Exact undo is what earns a loop the right to act. Nothing has to be proven before the
 first action.
 
-## Where it stands
+## Where it stood (before this plan)
 
 | Operation        | Today                                                                                                                   | Why it cannot act alone                                                                                                         |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
