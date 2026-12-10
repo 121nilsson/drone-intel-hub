@@ -10,8 +10,8 @@ import { Stat } from "./stat";
 
 /**
  * The second reader on claims that were altered to be wrong on purpose (plan Section 4.5). A
- * "supported" here is a false support, so the bound is set against the audit's budget. Measured
- * only: nothing acts on the result yet, and the panel says so.
+ * "supported" here is a false support, so the bound is set against the low budget. A stratum
+ * within budget gives the reader its vote there (reader-vote.ts), and the panel says so.
  */
 
 const STATUS: Record<
@@ -79,14 +79,15 @@ export function VerifierControlsPanel() {
       title="Second reader on injected errors"
       right={
         <Tag tone="muted" mono>
-          measured only
+          grants the vote
         </Tag>
       }
     >
       <p className="text-xs text-muted-foreground">
         These are claims altered on purpose so that they are wrong: the post does not state the
-        figure. A &quot;supported&quot; answer on one is a false support. The result is measured;
-        nothing acts on it yet.
+        figure. A &quot;supported&quot; answer on one is a false support. In a family and language
+        marked within budget, the reader&apos;s &quot;supported&quot; on real claims confirms them;
+        elsewhere it is only measured.
       </p>
       {error ? (
         <p className="mt-3 text-sm text-destructive">Could not load the controls ({error}).</p>

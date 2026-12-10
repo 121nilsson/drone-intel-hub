@@ -9,8 +9,8 @@ import { Stat } from "./stat";
 
 /**
  * The second reader (plan §4.3, step 5): what an independent model said about the claims the
- * deterministic checks left uncertain, and what it spent. Measured, not acted on - the panel says
- * so, because a verdict shown next to the claim states would otherwise read as one of them.
+ * deterministic checks left uncertain, and what it spent. Its "supported" confirms a claim only
+ * where its injected controls earn it a vote (reader-vote.ts); the panel says so.
  */
 
 const k = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : `${n}`);
@@ -76,7 +76,7 @@ export function SecondReaderPanel() {
       right={
         <div className="flex items-center gap-2">
           <Tag tone="muted" mono>
-            measured only
+            votes where controls allow
           </Tag>
           {svc.verificationOnServer && (
             <Btn size="sm" onClick={run} disabled={busy}>
@@ -91,11 +91,13 @@ export function SecondReaderPanel() {
         the checks above left uncertain, whether the post states it. It is not shown the
         extractor&apos;s quote, and it must point at the passage it relied on; a passage the post
         does not contain makes its answer uncertain. It runs hourly within the daily token ceiling.
-        Its answers change no claim yet: first they are compared with your answers on the{" "}
+        Where its injected-error controls below keep false supports within 5 % for the claim&apos;s
+        attribute family and language, a &quot;supported&quot; confirms the claim in consensus; an
+        objection changes nothing. Each claim it confirms or stops confirming is in the ledger. The{" "}
         <Link to="/audit" className="underline">
           Audit
         </Link>{" "}
-        page.
+        page is an optional spot check.
       </p>
       {!svc.verificationOnServer ? (
         <p className="mt-3 text-xs text-muted-foreground">

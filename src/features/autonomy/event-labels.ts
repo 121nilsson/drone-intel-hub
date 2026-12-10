@@ -11,6 +11,8 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   assertion_frame_check: "Assertion frame check",
   correction_applied: "Unit correction applied",
   correction_unapplied: "Unit correction withdrawn",
+  entailment_vote_applied: "Claim confirmed by the second reader",
+  entailment_vote_unapplied: "Second reader's confirmation withdrawn",
   alias_auto_applied: "Alias approved by the archive",
   alias_auto_unapplied: "Alias approval withdrawn",
   merge_auto_applied: "Entries merged by the archive",

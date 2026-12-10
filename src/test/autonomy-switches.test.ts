@@ -69,6 +69,7 @@ describe("autonomy switch definitions", () => {
   it("defines every switch with its variable, default on and a description", () => {
     expect([...AUTONOMY_SWITCH_NAMES].sort()).toEqual([
       "ai_verifier",
+      "ai_verifier_vote",
       "autocorrect",
       "identity_autoapply",
       "identity_family",

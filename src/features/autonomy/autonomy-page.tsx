@@ -138,14 +138,14 @@ export function AutonomyPage() {
           person to approve.
         </p>
         <p className="mt-2 text-xs text-muted-foreground">
-          These checks show the extractor read the post correctly, not that the post is right. For
-          now they are measured only: uncertain and rejected claims are still counted in consensus.
-          How often a verified claim is actually right is measured by a person reading a sample, on
-          the{" "}
+          These checks show the extractor read the post correctly, not that the post is right. They
+          act in consensus: a rejected claim is not counted, and an uncertain one is shown as
+          unconfirmed unless the second reader, where its controls earn it a vote, finds it in the
+          post. Nothing waits for a person; the{" "}
           <Link to="/audit" className="underline">
             Audit
           </Link>{" "}
-          page.
+          page is an optional spot check.
         </p>
 
         <CardGrid cols={3} className="mt-4">

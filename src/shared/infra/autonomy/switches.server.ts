@@ -99,7 +99,13 @@ export const AUTONOMY_SWITCHES = {
     env: "AI_VERIFIER",
     default: true,
     description:
-      "Runs the second reader that checks the claims the deterministic checks left uncertain. Off stops it; it changes no claim's state either way.",
+      "Runs the second reader that checks the claims the deterministic checks left uncertain. Off stops new readings; votes already earned stay under AI_VERIFIER_VOTE.",
+  },
+  ai_verifier_vote: {
+    env: "AI_VERIFIER_VOTE",
+    default: true,
+    description:
+      "Lets the second reader's \"supported\" confirm a claim the deterministic checks left uncertain, in the attribute families and languages where its injected controls keep false supports within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote back on the next run. Every vote that changes a claim's grade is written to the ledger.",
   },
 } as const;
 

@@ -23,9 +23,10 @@ import { FormalEvaluation } from "./audit-formal";
 import { Tally } from "./audit-tally";
 
 /**
- * The audit of `verified` claims (plan §9, Phase 2): the one measurement of how often "verified"
- * is right. The system draws; the person answers one question per claim. An answer measures the
- * verifier and never changes the claim, so nothing here is an approval.
+ * The audit of `verified` claims (plan §9, Phase 2): an optional spot check of how often
+ * "verified" is right. The system draws; the person answers one question per claim. An answer
+ * measures the verifier and never changes the claim, and no loop waits for it (owner's decision,
+ * 2026-12-10): nothing here is an approval or a gate.
  */
 
 export function AuditPage() {
@@ -174,7 +175,7 @@ export function AuditPage() {
             ) : (
               <EmptyNote>
                 {status.seed.frozen
-                  ? "Nothing waiting. The formal evaluation above is what proves the budget."
+                  ? "Nothing waiting. The formal evaluation above is an optional cross-check of the budget."
                   : "Draw the first session to begin."}
               </EmptyNote>
             )}
@@ -190,8 +191,9 @@ export function AuditPage() {
               }
             >
               <p className="mb-3 text-xs text-muted-foreground">
-                On the claims you answered that the independent model also read. It changes no claim
-                until this shows its &quot;supported&quot; can be trusted.
+                On the claims you answered that the independent model also read. Its vote comes from
+                the injected-error controls on the Autonomy page, not from these answers; this is a
+                cross-check.
                 {status.reader.independenceUnknown > 0 &&
                   ` ${status.reader.independenceUnknown} of these claims do not record the model that extracted them, so the reader may have been that model.`}
               </p>

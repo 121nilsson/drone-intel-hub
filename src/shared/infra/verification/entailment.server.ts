@@ -1,5 +1,6 @@
 import { parseModelJson } from "@/shared/infra/model-json";
 import {
+  ENTAILMENT_VERSION,
   entailmentPrompt,
   entailmentQuestion,
   independentReader,
@@ -25,14 +26,18 @@ import {
   readerRow,
 } from "@/shared/infra/verification/audit-freeze.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
+import { claimStratum, stampReaderVotes } from "@/entities/drone/reader-vote";
+import { controlStrata } from "@/entities/drone/verifier-controls";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 
 /**
  * The second reader on the server (plan §4.3, step 5; §9 Phase 2, step 3): for each post, one call
  * to a model that extracted none of its claims, asking which of them the post states.
  *
- * Measured, not acted on. The answers land on `SpecClaim.entailment`; the deterministic state does
- * not change, consensus does not read them, and the audit page compares them with the person's
- * answers on the seed set. Only that measurement can let a later change give them a vote.
+ * The answers land on `SpecClaim.entailment`; the deterministic state does not change. The reader
+ * holds a vote where its injected controls earn it (reader-vote.ts): every run re-stamps
+ * `entailment.vote` from the controls' strata, and a "supported" with a vote confirms an uncertain
+ * claim in consensus. Each grade the vote moves is written to the ledger.
  *
  * Which claims: those the deterministic checks left uncertain, which is where a second reader can
  * add something, and every claim a person has audited, which is what the reader is measured on.
@@ -167,13 +172,21 @@ export async function runEntailment(): Promise<SecondReaderRun> {
   const { backend, verification, audit } = serverServices();
   if (!backend.capabilities.sql)
     return { ran: false, reason: "no database configured", ...empty, tokens };
-  if (!autonomySwitchEnabled("ai_verifier"))
-    return { ran: false, reason: "AI_VERIFIER=off", ...empty, tokens };
-  const options = readerOptions();
-  if (!options.length) return { ran: false, reason: "no AI provider configured", ...empty, tokens };
 
   const drones = new LocalDroneRepository();
   await drones.attach(await backend.documents());
+  // Votes are re-stamped even when no new reading is taken, so turning the vote off, or a stratum
+  // drifting over budget, takes effect on the next run whatever the reader's own switch says.
+  if (!autonomySwitchEnabled("ai_verifier")) {
+    await stampVotes(drones);
+    return { ran: false, reason: "AI_VERIFIER=off", ...empty, tokens };
+  }
+  const options = readerOptions();
+  if (!options.length) {
+    await stampVotes(drones);
+    return { ran: false, reason: "no AI provider configured", ...empty, tokens };
+  }
+
   const audited = new Set(await audit.auditedClaimIdsExceptControls());
 
   // Every candidate claim, grouped by the post it came from.
@@ -283,14 +296,14 @@ export async function runEntailment(): Promise<SecondReaderRun> {
         post.due.forEach((t, i) => {
           const answer = answers.get(String(i + 1))!;
           const known = !!t.claim.model || !isAiExtracted(t.claim);
-          verdicts.set(
-            t.claim.id,
-            toEntailment(answer, reader, post.hash, at, known, {
+          verdicts.set(t.claim.id, {
+            ...toEntailment(answer, reader, post.hash, at, known, {
               claimFingerprint: claimFingerprint(t.drone, t.spec, t.claim, post.text),
               readerInputHash: inputHash,
               truncated,
             }),
-          );
+            stratum: claimStratum(t.spec, t.claim, post.text),
+          });
           postTexts.set(t.claim.id, post.text);
         });
         break;
@@ -300,6 +313,7 @@ export async function runEntailment(): Promise<SecondReaderRun> {
     // Whatever stopped the loop, the verdicts already paid for are written.
     await writeVerdicts(drones, verdicts);
     await appendAuditHistory(verdicts, postTexts);
+    await stampVotes(drones);
   }
 
   const all = [...verdicts.values()];
@@ -348,6 +362,46 @@ async function appendAuditHistory(
     ];
   });
   await audit.appendReaderRows(rows);
+}
+
+/**
+ * Re-stamp the reader's vote on every claim from the controls' current strata, write the entries
+ * it changed, and record each claim whose grade moved. Best effort: a failure leaves the votes as
+ * they were, which the next run corrects.
+ */
+async function stampVotes(drones: LocalDroneRepository): Promise<void> {
+  try {
+    const enabled = autonomySwitchEnabled("ai_verifier_vote");
+    const strata = enabled
+      ? controlStrata(await serverServices().verification.controlVerdicts(ENTAILMENT_VERSION))
+      : [];
+    const changes: ReturnType<typeof stampReaderVotes>["changes"] = [];
+    for (const d of drones.list()) {
+      const stamped = stampReaderVotes(d, strata, enabled);
+      if (stamped.drone === d) continue;
+      changes.push(...stamped.changes);
+      drones.upsert(stamped.drone, (fresh) => stampReaderVotes(fresh, strata, enabled).drone);
+    }
+    await drones.flush();
+    for (const c of changes)
+      await recordAutonomyEvent({
+        action: c.action === "applied" ? "entailment_vote_applied" : "entailment_vote_unapplied",
+        actor: "verification:ai",
+        actorKind: "verifier",
+        targetCollection: "drones",
+        targetId: `${c.droneId}/${c.specKey}/${c.claimId}`,
+        category: `${c.stratum.family}:${c.stratum.language}`,
+        before: { grade: c.action === "applied" ? "unconfirmed" : "confirmed", source: c.source },
+        after: { grade: c.action === "applied" ? "confirmed" : "unconfirmed" },
+        reason:
+          c.action === "applied"
+            ? `${c.droneName}: the second reader found the claim in the post, and its controls in ${c.stratum.family}/${c.stratum.language} are within budget`
+            : `${c.droneName}: the second reader's vote in ${c.stratum.family}/${c.stratum.language} was taken back (controls over budget, too few, or AI_VERIFIER_VOTE=off)`,
+        reversible: true,
+      });
+  } catch (e) {
+    console.warn("[verification:ai] could not stamp reader votes", e);
+  }
 }
 
 /**

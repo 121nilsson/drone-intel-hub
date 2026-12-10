@@ -114,9 +114,8 @@ export interface SpecClaim {
   verification?: ClaimVerification;
   /**
    * A second reader's answer: a different model from the one that extracted the claim was asked
-   * whether the post states it (entailment.ts). Kept apart from `verification` because in Phase 2
-   * it is measured against the human seed set before it may change any claim's state; until then
-   * nothing reads it but the measurement.
+   * whether the post states it (entailment.ts). Kept apart from `verification`: it changes a
+   * claim's grade only through `vote` (reader-vote.ts), which the injected controls earn.
    */
   entailment?: ClaimEntailment;
 }
@@ -165,6 +164,18 @@ export interface ClaimEntailment {
   textHash: string;
   version: string;
   at: string;
+  /**
+   * The attribute family and language the reader's controls are counted under for this claim
+   * (`claimStratum` in reader-vote.ts), fixed when the verdict was given.
+   */
+  stratum?: { family: string; language: string };
+  /**
+   * The reader holds a vote on this claim: it is independent of the extractor and its injected
+   * controls in this stratum keep false supports within the low budget. Re-stamped every run
+   * (`stampReaderVotes`), so a stratum that drifts over budget takes its votes back. Only a
+   * "supported" verdict uses it (`readerVouches` in claim-review.ts).
+   */
+  vote?: boolean;
 }
 
 export type VerificationVerdict = "pass" | "fail" | "uncertain";

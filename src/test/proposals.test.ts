@@ -103,11 +103,10 @@ describe("admitting a proposal", () => {
 });
 
 describe("the auto-apply gate", () => {
-  it("is closed for every tier today", () => {
-    expect(AUTO_APPLY_TIERS).toEqual([]);
-    for (const risk of ["low", "medium", "high"] as const) {
-      expect(mayAutoApply({ risk })).toBe(false);
-    }
+  it("is open for the low tier only, as the owner set it", () => {
+    expect(AUTO_APPLY_TIERS).toEqual(["low"]);
+    expect(mayAutoApply({ risk: "low" })).toBe(true);
+    for (const risk of ["medium", "high"] as const) expect(mayAutoApply({ risk })).toBe(false);
   });
 
   it("opens only the tiers the policy lists", () => {

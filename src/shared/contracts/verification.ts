@@ -130,6 +130,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "assertion_frame_check",
   "correction_applied",
   "correction_unapplied",
+  "entailment_vote_applied",
+  "entailment_vote_unapplied",
   "alias_auto_applied",
   "alias_auto_unapplied",
   "merge_auto_applied",
@@ -167,6 +169,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   split_auto_unapplied: "split_auto_applied",
   family_class_auto_unapplied: "family_class_auto_applied",
   correction_unapplied: "correction_applied",
+  entailment_vote_unapplied: "entailment_vote_applied",
   spec_key_unmapped: "spec_key_mapped",
   origin_auto_unapplied: "origin_auto_applied",
 };

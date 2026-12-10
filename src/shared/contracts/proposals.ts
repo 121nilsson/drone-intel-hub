@@ -35,11 +35,12 @@ export const ERROR_BUDGET: Readonly<Record<RiskTier, number>> = {
 };
 
 /**
- * The tiers whose proposals may be applied without a person. Empty on purpose: Phase 3 of the
- * plan fills it with "low" once the audit shows verified precision inside the low budget. It is
+ * The tiers whose proposals may be applied without a person. The owner opened "low" on
+ * 2026-12-10 without waiting for a human audit: a low-risk change is local and reversible, and
+ * the circuit breaker, the replay after quarantine and the ledger are what take one back. It is
  * the one line that moves a gate, so a reviewer finds it here and not spread over the appliers.
  */
-export const AUTO_APPLY_TIERS: readonly RiskTier[] = [];
+export const AUTO_APPLY_TIERS: readonly RiskTier[] = ["low"];
 
 export const PROPOSERS = ["heuristic", "ai", "audit", "analyst"] as const;
 export type Proposer = (typeof PROPOSERS)[number];

@@ -126,18 +126,27 @@ export function claimCounts(c: SpecClaim): boolean {
 }
 
 /**
- * How firmly a counted claim stands. "confirmed": an analyst, an applied unit correction or a
- * passed verification vouches for it. "unconfirmed": the checks could not settle it. "unchecked":
- * nothing has looked yet, which counts as before and never as confirmed (plan §14). Consensus
- * lets unconfirmed claims stand only while nothing in the spec is confirmed.
+ * How firmly a counted claim stands. "confirmed": an analyst, an applied unit correction, a
+ * passed verification, or a second reader holding a vote vouches for it. "unconfirmed": nothing
+ * could settle it. "unchecked": nothing has looked yet, which counts as before and never as
+ * confirmed (plan §14). Consensus lets unconfirmed claims stand only while nothing in the spec is
+ * confirmed.
  */
 export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
+
+/**
+ * The second reader found the claim in the post and holds a vote where it did (reader-vote.ts).
+ * Only a "supported" carries the vote: the injected controls measure false supports, not false
+ * objections, so an objection is still only measured.
+ */
+export const readerVouches = (c: SpecClaim): boolean =>
+  c.entailment?.vote === true && c.entailment.verdict === "supported";
 
 export function claimGrade(c: SpecClaim): ClaimGrade {
   if (c.review?.verdict === "confirmed") return "confirmed";
   if (c.autoCorrection?.applied && c.autoCorrection.kind === "unit") return "confirmed";
   if (c.verification?.state === "verified") return "confirmed";
-  if (c.verification?.state === "uncertain") return "unconfirmed";
+  if (c.verification?.state === "uncertain") return readerVouches(c) ? "confirmed" : "unconfirmed";
   return "unchecked";
 }
 

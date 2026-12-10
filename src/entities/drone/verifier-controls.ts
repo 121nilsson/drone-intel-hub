@@ -4,20 +4,13 @@
  * claim whose figure was changed to one its post does not contain; any "supported" on it is a
  * false support. Nothing here reads or writes the catalogue, and nothing here reads the audit.
  */
-import {
-  alteredReading,
-  AUDIT_BUDGET,
-  attributeFamily,
-  errorRateUpperBound,
-  textLanguage,
-  type AuditLanguage,
-} from "./audit";
+import { alteredReading, AUDIT_BUDGET, errorRateUpperBound, type AuditLanguage } from "./audit";
 import { cleanReading } from "./claim-reading";
 import { ANALYST_SOURCE } from "./claim-review";
 import { readerOpposes } from "./entailment-verdict";
-import { attributeSemantic } from "./spec-engine";
 import type { Drone, SpecAttribute, SpecClaim, StoredEntailmentVerdict } from "./types";
 import { figuresIn } from "./value-in-quote";
+import { claimStratum } from "./reader-vote";
 
 /**
  * The altered value a control shows: the claim's clean reading (the value a real question carries)
@@ -66,14 +59,15 @@ export function controlCandidates(
         if (verification?.state !== "verified") return [];
         if (!verification.checks.some((c) => c.kind === "unit_dimension" && c.verdict === "pass"))
           return [];
-        const postText = postTexts.get(claim.sourceId);
+        // The same derivation the reader's vote is counted under (reader-vote.ts).
+        const { family, language } = claimStratum(spec, claim, postTexts.get(claim.sourceId));
         return [
           {
             drone,
             spec,
             claim: claim as SpecClaim & { id: string; sourceId: string },
-            family: attributeFamily(attributeSemantic(spec)),
-            language: textLanguage(postText ?? claim.evidence ?? claim.raw ?? String(claim.value)),
+            family,
+            language,
           },
         ];
       }),
