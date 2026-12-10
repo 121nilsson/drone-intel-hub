@@ -11,6 +11,7 @@ import {
 } from "@/entities/normalization/rf";
 import {
   ewMatrix,
+  engageable,
   kineticEnvelope,
   type ThreatVerdict,
   type KineticVerdict,
@@ -221,23 +222,21 @@ function computeEwEdges(source: Drone, drones: Drone[]): GraphEdge[] {
       }
     }
 
-    // Kinetic envelope (source as target, target as defender)
+    // Kinetic envelope (source as target, target as defender). A computed comparison of published
+    // figures, not a reported engagement: only when speed, ceiling and floor are all known and all
+    // pass, so a missing floor or one check outside gives no edge.
     const kinetic = kineticEnvelope(source, target);
-    if (kinetic.length > 0) {
-      const engageable = kinetic.filter((r) => r.verdict === "in_envelope");
-      if (engageable.length > 0) {
-        edges.push({
-          type: "ew-interaction",
-          targetId: target.id,
-          targetLabel: target.name,
-          strength: 0.85,
-          evidence: engageable.map(
-            (r) =>
-              `${source.name} within ${target.name} kinetic envelope (${r.check}: ${r.rationale})`,
-          ),
-          deepLink: makeCounterpartDeepLink(source.id, target.id, "#ew"),
-        });
-      }
+    if (engageable(kinetic)) {
+      edges.push({
+        type: "kinetic-envelope",
+        targetId: target.id,
+        targetLabel: target.name,
+        strength: 0.85,
+        evidence: kinetic
+          .filter((r) => r.verdict === "in_envelope")
+          .map((r) => `${r.check}: ${r.rationale}`),
+        deepLink: makeCounterpartDeepLink(source.id, target.id, "#ew"),
+      });
     }
   }
 

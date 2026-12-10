@@ -223,6 +223,11 @@ verifier read, is unchanged.
   under the title shows the family chain. The counterparts page, catalogue cards, related-intel
   graph and briefing digest read relations through `resolveRelations` too. Labels live in
   `src/shared/ui/relation-labels.ts`.
+- **Related intel** (`src/shared/ui/intel-graph/`): computed edges are labelled as computed. A
+  kinetic-envelope edge needs the defender's speed limit, ceiling and floor all known and all
+  passed (`engageable`, `src/entities/normalization/ew-matrix.ts`); reach is never judged, because
+  the catalogue holds no positions. Only a band overlap shows a percentage (`edgeFigure`); every
+  other edge strength is a rule weight used for ranking.
 - **Inherited specs** are a comparison view only (`compileEffectiveSpecs`), labelled with the parent.
 - **Not built yet:** relation suggestions at ingest (lexicon lineage cues writing candidate
   relations - the Relations panel already reviews candidates), and the family comparison view

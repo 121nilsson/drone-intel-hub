@@ -1,7 +1,8 @@
 export type GraphEdgeType =
   | "counterpart" // Explicitly linked as variant/adversary
   | "rf-overlap" // Shared frequency band (computed)
-  | "ew-interaction" // Jammer ↔ link, radar ↔ airframe (computed)
+  | "ew-interaction" // Jammer band ↔ link band (computed)
+  | "kinetic-envelope" // Target inside a defender's published envelope (computed)
   | "spec-dispute" // Consensus flagged disputed
   | "shared-component" // Same manufacturer/part
   | "shared-operator" // Same battlefield operator
@@ -13,7 +14,11 @@ export interface GraphEdge {
   type: GraphEdgeType;
   targetId: string; // Drone ID or SpecAttribute key
   targetLabel: string; // Human label for UI
-  strength: number; // 0–1 (confidence/overlap %)
+  /**
+   * 0–1, used to rank edges. For most kinds it is a fixed weight per rule, not a measurement, so
+   * it is never shown as a percentage: `edgeFigure` says what, if anything, is shown.
+   */
+  strength: number;
   evidence: string[]; // Provenance: "900 MHz band overlap", "3 sources dispute range"
   deepLink: DeepLink; // Where clicking goes
 }
@@ -35,6 +40,7 @@ export interface RelatedIntel {
 export const EDGE_TYPE_WEIGHTS: Record<GraphEdgeType, number> = {
   counterpart: 1.0,
   "ew-interaction": 0.95,
+  "kinetic-envelope": 0.8,
   "rf-overlap": 0.85,
   lineage: 0.9,
   "spec-dispute": 0.75,
@@ -48,7 +54,8 @@ export const EDGE_TYPE_WEIGHTS: Record<GraphEdgeType, number> = {
 export const EDGE_TYPE_LABELS: Record<GraphEdgeType, string> = {
   counterpart: "Counterpart",
   "rf-overlap": "RF Overlap",
-  "ew-interaction": "EW Interaction",
+  "ew-interaction": "EW (computed)",
+  "kinetic-envelope": "In envelope (computed)",
   "spec-dispute": "Spec Dispute",
   "shared-component": "Shared Component",
   "shared-operator": "Shared Operator",
@@ -62,6 +69,7 @@ export const EDGE_TYPE_ICONS: Record<GraphEdgeType, string> = {
   counterpart: "⚔️",
   "rf-overlap": "📡",
   "ew-interaction": "🛡️",
+  "kinetic-envelope": "🎯",
   "spec-dispute": "⚠️",
   "shared-component": "🔧",
   "shared-operator": "🎖️",
@@ -69,3 +77,12 @@ export const EDGE_TYPE_ICONS: Record<GraphEdgeType, string> = {
   lineage: "🌿",
   "reference-shared": "📖",
 };
+
+/**
+ * The figure shown beside an edge, when it has one. Only a band overlap is a measured share; every
+ * other strength is a fixed rule weight, and printing it as "85 %" would read as a confidence the
+ * system never computed.
+ */
+export function edgeFigure(edge: Pick<GraphEdge, "type" | "strength">): string | undefined {
+  return edge.type === "rf-overlap" ? `${Math.round(edge.strength * 100)}% overlap` : undefined;
+}

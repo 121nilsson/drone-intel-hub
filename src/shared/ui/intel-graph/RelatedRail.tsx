@@ -6,6 +6,7 @@ import {
   Zap,
   Radio,
   Shield,
+  Crosshair,
   AlertTriangle,
   Wrench,
   Medal,
@@ -16,7 +17,7 @@ import {
 import { Tag } from "@/shared/ui/primitives";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import type { GraphEdge, GraphEdgeType, DeepLink } from "./intel-graph.contracts";
-import { EDGE_TYPE_LABELS, EDGE_TYPE_ICONS } from "./intel-graph.contracts";
+import { EDGE_TYPE_LABELS, EDGE_TYPE_ICONS, edgeFigure } from "./intel-graph.contracts";
 
 interface RelatedRailProps {
   edges: GraphEdge[];
@@ -30,6 +31,7 @@ const ICON_MAP: Record<GraphEdgeType, typeof ExternalLink> = {
   counterpart: Zap,
   "rf-overlap": Radio,
   "ew-interaction": Shield,
+  "kinetic-envelope": Crosshair,
   "spec-dispute": AlertTriangle,
   "shared-component": Wrench,
   "shared-operator": Medal,
@@ -42,6 +44,7 @@ const TONE_MAP: Record<GraphEdgeType, "primary" | "accent" | "danger" | "default
   counterpart: "primary",
   "rf-overlap": "accent",
   "ew-interaction": "danger",
+  "kinetic-envelope": "danger",
   "spec-dispute": "danger",
   "shared-component": "default",
   "shared-operator": "accent",
@@ -154,9 +157,11 @@ function RelatedRailItem({
             <Tag tone={tone} className="shrink-0 text-[10px]">
               {EDGE_TYPE_LABELS[edge.type]}
             </Tag>
-            <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-              {Math.round(edge.strength * 100)}%
-            </span>
+            {edgeFigure(edge) && (
+              <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                {edgeFigure(edge)}
+              </span>
+            )}
           </div>
           <p className="mt-0.5 font-mono text-[10px] text-muted-foreground line-clamp-1">
             {edge.evidence.join(" · ")}
@@ -188,7 +193,7 @@ function RelatedRailItemCompact({
       </span>
       <span className="font-mono text-[10px] truncate max-w-[120px]">{edge.targetLabel}</span>
       <Tag tone={tone} className="text-[9px]">
-        {Math.round(edge.strength * 100)}%
+        {edgeFigure(edge) ?? EDGE_TYPE_LABELS[edge.type]}
       </Tag>
     </button>
   );

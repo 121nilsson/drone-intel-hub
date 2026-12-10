@@ -2,6 +2,7 @@ import { claimCounts, correctedPoint } from "@/entities/drone/claim-review";
 import type { Drone, RFLink } from "@/entities/drone/types";
 import { intersectBands, linkIsFiber } from "./rf";
 import { semanticKeyFor } from "./semantic";
+import { normalizeQuantity } from "./units";
 
 /** Outcome of one opposing EW emitter against one of a system's links. */
 export type ThreatVerdict = "jammed" | "contested" | "safe" | "fiber_immune" | "unknown";
@@ -120,10 +121,16 @@ export function specValue(d: Drone, semantic: string): number | undefined {
     if ((a.semantic ?? semanticKeyFor(a.key, a.label)) !== semantic) continue;
     for (const c of a.claims) {
       if (!claimCounts(c)) continue;
+      // A figure stored without its normalized reading is read in the attribute's own unit: a
+      // raw 10 under "m" is 0.01 km, not 10 km.
       const v =
         correctedPoint(c)?.value ??
         c.normalized?.canonicalValue ??
-        (typeof c.value === "number" ? c.value : undefined);
+        (typeof c.value === "number"
+          ? a.unit
+            ? (normalizeQuantity(`${c.value} ${a.unit}`)?.canonicalValue ?? c.value)
+            : c.value
+          : undefined);
       if (v !== undefined && Number.isFinite(v)) vals.push(v);
     }
   }
@@ -150,6 +157,12 @@ export function isKineticDefender(d: Drone): boolean {
 /**
  * Whether `target` flies inside `defender`'s published engagement envelope.
  * Missing data on either side gives "unknown" rather than a guess.
+ *
+ * Four checks. Speed and Altitude compare the target's top figures with the defender's limits.
+ * Floor is the domain check: a target whose highest altitude is below the lowest target the
+ * defender engages can never be engaged (an exo-atmospheric interceptor against a low-flying
+ * UAV). Reach is always "unknown" here: it needs where both are, which the catalogue does not
+ * hold, so a published engagement range alone never puts a target inside the envelope.
  */
 export function kineticEnvelope(target: Drone, defender: Drone): KineticCheck[] {
   if (!isKineticDefender(defender)) return [];
@@ -204,12 +217,52 @@ export function kineticEnvelope(target: Drone, defender: Drone): KineticCheck[] 
               rationale: `${alt} km above ${ceiling} km ceiling`,
             },
     );
+  const floor = specValue(defender, "altitude.target_min");
+  out.push(
+    floor === undefined
+      ? {
+          check: "Floor",
+          verdict: "unknown",
+          rationale: "Lowest engageable target altitude not recorded",
+        }
+      : alt === undefined
+        ? {
+            check: "Floor",
+            verdict: "unknown",
+            rationale: `Floor ${floor} km; target altitude not recorded`,
+          }
+        : alt >= floor
+          ? {
+              check: "Floor",
+              verdict: "in_envelope",
+              rationale: `${alt} km reaches the ${floor} km floor`,
+            }
+          : {
+              check: "Floor",
+              verdict: "outside",
+              rationale: `${alt} km never reaches the ${floor} km floor`,
+            },
+  );
   const reach = specValue(defender, "range.engagement");
   if (reach !== undefined)
     out.push({
       check: "Reach",
-      verdict: "in_envelope",
-      rationale: `Engages out to ${reach} km — target must enter that radius`,
+      verdict: "unknown",
+      rationale: `Engages out to ${reach} km; whether the target comes that close needs positions`,
     });
   return out;
+}
+
+/** The checks that must all be known and pass before a pair is called engageable. */
+const DECISIVE_CHECKS = ["Speed", "Altitude", "Floor"] as const;
+
+/**
+ * Whether the checks show the target inside the envelope: speed, ceiling and floor all recorded
+ * and all passed. One check outside, or one not known, is not engageable. Reach is never
+ * decisive, because the catalogue holds no positions.
+ */
+export function engageable(checks: readonly KineticCheck[]): boolean {
+  return DECISIVE_CHECKS.every(
+    (name) => checks.find((c) => c.check === name)?.verdict === "in_envelope",
+  );
 }
