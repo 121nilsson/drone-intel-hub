@@ -29,8 +29,11 @@ history (see `AGENTS.md`).
 ```bash
 cp .env.example .env                 # then edit
 cp .env.local.example .env.local     # AI provider keys go here
-docker compose up --build            # PostgreSQL + the app on http://localhost:3010
+docker compose up -d --build         # PostgreSQL + the app on http://localhost:3010
 ```
+
+To update: `git pull` and run `docker compose up -d --build` again. The database volume is kept,
+and the app applies pending migrations when it starts. See [Deploying and updating](#deploying-and-updating).
 
 Without any provider key the app runs on its built-in heuristic engine; without
 `DATABASE_URL` it stores everything in the browser.
@@ -320,66 +323,29 @@ silent in the same run, the sync log names it as likely parser drift rather than
 **Unattended running.** Both containers use `restart: unless-stopped`, so the stack comes back
 after a crash or a host reboot.
 
-## Reproducible image identity
+## Deploying and updating
 
-Use `npm run build:image -- <image-tag>` instead of a bare `docker build`. The script computes the
-full Git SHA and tree of the checkout, derives a deterministic build id from both, passes them as
-build args, and copies them into the image environment and OCI labels
-(`org.opencontainers.image.revision`, `org.opencontainers.image.version`). The same checkout always
-yields the same image identity. With plain `docker build`, the args default to `unknown`, which the
-server records as an unavailable — never verified — build identity.
+One command builds the image from the checkout and starts PostgreSQL and the app:
 
-## Release image and rollback
-
-Build from a clean detached worktree with `npm run release:image -- <tag>`. The printed
-`source_commit`, `git_tree`, `build_id`, `image_id` and digest are the declared identity of that
-image; they are not proof of bitwise reproducibility. The six untracked Phase 3.2 files stay in the
-main checkout and are deliberately absent from the release build.
-
-For an operator-side `BuildObservationV1`, use `npm run release:image -- <tag> --evidence-dir <absolute-directory>`.
-Provision that directory outside the checkout and Git metadata, on a filesystem supporting hard
-links. Restrict write access to the release operator and keep a separately controlled copy of the
-record or its SHA-256. The app and its database credentials should have no write access. The command
-prints the path of the completed record. Its filename contains the SHA-256 of the exact record
-bytes. `readBuildObservation` in `scripts/lib/release-evidence.mjs` checks those bytes against an
-expected digest from a trusted copy. A digest stored alongside editable evidence provides no
-authentication against someone who can replace both.
-
-Evidence mode reads the committed tree and hashes the binary Git tar passed directly to Docker
-stdin. Dirty and untracked files stay outside the tar. It applies the root `.dockerignore` before
-archiving because a tar build can expose ignored files to `COPY`. It supports root literals, the
-`.env.*` pattern, and ordered `!` exceptions for those rules. It independently excludes dotenv paths
-except the root `.env.example` and `.env.local.example` samples, which remain subject to the ignore
-rules. Other pattern syntax, Dockerfile-specific ignore files, symlinks, submodules, and tracked or
-repository-local Git attributes are rejected. Global and system Git attributes are disabled for the
-archive. Checkout materialization such as line-ending conversion and filter hydration is outside the
-archive contract. The output records the original `.dockerignore` digest separately when present.
-
-The build uses the current local Docker engine and its single-node Docker driver. It reads an IID
-from that invocation and inspects the exact engine-local image ID. The tag is a label for the
-operator, and registry manifest evidence is reported as unavailable. An evidence failure after a
-successful build exits nonzero and identifies both outcomes. The resulting image can still exist.
-
-The record represents observations by a trusted operator tool, Git, Docker client, builder, and
-engine. The archive digest identifies the submitted bytes. Base images, external fetches, caches,
-and build instructions can affect the result. The record gives neither a cryptographic attestation
-nor evidence about a running deployment. Use the existing release workflow without the flag for
-the legacy build path.
-
-Deploy only with the override, which removes `build: .` and pins an explicit image:
-
-```
-D5_RELEASE_IMAGE=<tag-or-digest> docker compose -f docker-compose.yml -f docker-compose.release.yml up -d --no-deps app
+```bash
+docker compose up -d --build
 ```
 
-Roll back by setting `D5_RELEASE_IMAGE` to the previous **immutable** tag and repeating the same
-command — never by moving a floating `latest` tag. The PostgreSQL service and `pgdata` volume are
-not touched by either command.
+- **Update:** `git pull`, then the same command. Only the app is rebuilt and recreated; the
+  `pgdata` volume is left alone.
+- **Migrations:** applied by the app at start (`plugins/migrate.ts`); every file in `/migrations` is
+  idempotent. A fresh volume also runs them through PostgreSQL's init scripts.
+  `npm run db:preflight` shows what is pending without applying anything.
+- **Roll back:** `git checkout <commit>` and the same command.
+- **Logs:** `docker compose logs -f app`.
 
-`npm run db:preflight` is read-only: it reports migration files, the current `schema_migrations`
-state and pending files without creating tables or applying SQL. Recreating the app container,
-connecting to PostgreSQL, scheduled jobs and an actual schema migration are four different events;
-a deployment with pending migrations requires its own decision.
+## Optional: release evidence tooling
+
+Not needed to run the app. `npm run build:image -- <tag>` and `npm run release:image -- <tag>` build
+an image with its Git commit and a deterministic build id baked in (`D5_BUILD_GIT_SHA`,
+`D5_BUILD_ID`) for provenance work. A plain `docker compose up --build` leaves them `unknown`, which
+the server records as an unavailable build identity and otherwise ignores. The sections below
+describe that tooling.
 
 ### Independent deployment and execution observations
 

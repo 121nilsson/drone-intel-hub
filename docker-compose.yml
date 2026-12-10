@@ -1,3 +1,5 @@
+# Deploy and update with one command: docker compose up -d --build
+# The app image is built from this checkout; the pgdata volume survives rebuilds.
 services:
   db:
     image: postgres:18.6

@@ -1,5 +1,9 @@
 # Phase 2D production pilot proposal
 
+> **Historical (2026-12-11).** The release override this checklist relies on
+> (docker-compose.release.yml, `D5_RELEASE_IMAGE`) was removed. The app is deployed with
+> `docker compose up -d --build`; see the README.
+
 **Proposed and unexecuted.** [Issue #21](https://github.com/121nilsson/drone-intel-hub/issues/21)
 selects alternative B. Observe one normal scheduled source sync opportunity. Aim to review 5–10
 newly captured dispatches. The schedule, source list, shared queue and provider budgets govern the
