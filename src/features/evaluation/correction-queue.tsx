@@ -4,7 +4,7 @@ import { claimKey, specIdentity } from "@/entities/drone/claim-review";
 import { summarizeCorrectionDecisions } from "@/entities/drone/correction-decisions";
 import type { Drone } from "@/entities/drone/types";
 import { correctionTrust } from "@/shared/infra/ingest/auto-correct";
-import { TRUST_AGREEMENT, TRUST_MIN_REVIEWS } from "@/shared/infra/ingest/earned-trust";
+import { DISTRUST_AGREEMENT, DISTRUST_MIN_REVIEWS } from "@/shared/infra/ingest/earned-trust";
 import { useDispatches, useServices } from "@/shared/infra/use-services";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
 import { CorrectionActions } from "@/shared/ui/correction-actions";
@@ -22,9 +22,9 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /**
- * The corrector's findings nobody has answered yet, and how far each kind has come towards being
- * applied on its own. Each answer here is one of the analyst decisions that autonomy is earned
- * from, so working down this list is the quickest way to hand a kind of correction to automation.
+ * The corrector's findings nobody has answered yet, and whether each kind is applied. Every kind
+ * is applied on its own; an answer here is optional, and outranks the corrector on that claim. A
+ * kind analysts keep disagreeing with is stopped (earned-trust.ts `distrusted`).
  */
 export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
   const svc = useServices();
@@ -55,9 +55,10 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
   return (
     <Panel title={`Auto-corrections · ${pending.length} awaiting review`}>
       <p className="text-xs text-muted-foreground">
-        The corrector finds unit slips and impossible figures without a model. A kind of correction
-        is applied automatically once {pct(TRUST_AGREEMENT)} of at least {TRUST_MIN_REVIEWS} answers
-        agree with it, and stops being applied as soon as agreement falls.
+        The corrector finds unit slips and impossible figures without a model and applies them on
+        its own; a finding is withdrawn as soon as it stops holding. Answers here are a brake: a
+        kind stops being applied once fewer than {pct(DISTRUST_AGREEMENT)} of at least{" "}
+        {DISTRUST_MIN_REVIEWS} answers agree with it.
       </p>
       <ul className="mt-3 divide-y divide-border border-y border-border">
         {kinds.map((k) => {
@@ -69,17 +70,8 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
               title={KIND_LABEL[k]}
               subtitle={`${n} answered · ${n ? pct((t?.agreed ?? 0) / n) : "—"} agreed`}
               meta={
-                <Tag
-                  tone={
-                    t?.state === "earned"
-                      ? "success"
-                      : t?.state === "distrusted"
-                        ? "danger"
-                        : "muted"
-                  }
-                  mono
-                >
-                  {t?.state === "earned" ? "applied" : (t?.state ?? "default")}
+                <Tag tone={t?.state === "distrusted" ? "danger" : "success"} mono>
+                  {t?.state === "distrusted" ? "stopped" : "applied"}
                 </Tag>
               }
             />

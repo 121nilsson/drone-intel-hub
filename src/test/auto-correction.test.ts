@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { detectCorrection } from "@/entities/drone/auto-correction";
 import { specIdentity } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
-import { autoCorrect, correctionTrust } from "@/shared/infra/ingest/auto-correct";
+import { autoCorrect, correctionTrust, evidenceBacked } from "@/shared/infra/ingest/auto-correct";
 import { needsCheck } from "@/shared/infra/ingest/contradictions";
 import { TRUST_MIN_REVIEWS } from "@/shared/infra/ingest/earned-trust";
 import { createCatalogMutations } from "@/shared/infra/catalog-operations";
@@ -227,15 +227,16 @@ describe("autoCorrect", () => {
     expect(autoCorrect(drones, { now: NOW + 1 }).changes).toEqual([]);
   });
 
-  it("still needs earned trust for a finding no second source backs", () => {
+  it("applies a finding the physical bounds alone back, with no analyst history", () => {
     const lone = () => range(point(40_000, "km", "Rybar"));
     const found = detectCorrection(lone(), 0, AT)!;
     expect(found.basis).toBe("bounds");
+    expect(evidenceBacked(found)).toBe(false);
     const { drones, all } = repo([drone("lancet-3", [lone()])]);
     const rep = autoCorrect(drones, { now: NOW });
-    expect(rep).toMatchObject({ proposed: 1, applied: 0 });
-    expect(rep.changes).toEqual([]);
-    expect(all()[0]!.specs[0]!.claims[0]!.autoCorrection!.applied).toBe(false);
+    expect(rep).toMatchObject({ proposed: 1, applied: 1 });
+    expect(rep.changes).toMatchObject([{ action: "applied", finding: { basis: "bounds" } }]);
+    expect(all()[0]!.specs[0]!.claims[0]!.autoCorrection!.applied).toBe(true);
   });
 
   it("keeps every finding a proposal when applying is switched off", () => {
@@ -272,11 +273,17 @@ describe("autoCorrect", () => {
     const d = all()[0]!;
     d.specs[0]!.claims.push(point(40_000, "km", "Another"), point(40_100, "km", "Third"));
     const rep = autoCorrect(drones, { now: NOW + 1 });
-    expect(rep.changes.map((c) => c.action)).toEqual(["unapplied"]);
-    // What remains is a lone-claim finding with no second witness: a proposal, not applied.
+    // The consensus finding goes; what remains rests on the bounds alone, and is applied as such,
+    // as it is on the two new figures that are out of bounds too.
+    expect(rep.changes.map((c) => [c.action, c.finding.basis])).toEqual([
+      ["unapplied", "consensus"],
+      ["applied", "bounds"],
+      ["applied", "bounds"],
+      ["applied", "bounds"],
+    ]);
     expect(all()[0]!.specs[0]!.claims[2]!.autoCorrection).toMatchObject({
       basis: "bounds",
-      applied: false,
+      applied: true,
     });
   });
 

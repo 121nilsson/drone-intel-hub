@@ -9,16 +9,20 @@ import { tallyBy, trustState, type TrustState, type TrustTally } from "./earned-
  * each sync. Free - no model is asked - so it covers every claim on every run, and it runs before
  * the contradiction check: a unit slip it settles is no longer a dispute to spend a call on.
  *
- * A finding is applied on one of two grounds, recomputed here every run:
+ * Every finding is applied, recomputed here every run. No analyst has to vouch for a kind first:
+ * the finding is deterministic, it never rewrites the claim's value, and it is un-applied on the
+ * next run once it stops holding. Its evidence is one of two:
  *
- * - Evidence. A unit slip the other sources expose (`unit:consensus`): at least two independent
- *   outlets agree on a figure, the claim differs from it by exactly a unit factor, and the
- *   claim's own text does not state the recorded figure (detectCorrection checks all three). No
- *   analyst is needed, so the system heals this class on its own.
- * - Earned trust. Any other kind, once analysts have agreed with it often enough (earned-trust.ts).
+ * - Other sources. A unit slip the other outlets expose (`unit:consensus`): at least two
+ *   independent outlets agree on a figure, the claim differs from it by exactly a unit factor,
+ *   and the claim's own text does not state the recorded figure (detectCorrection checks all
+ *   three).
+ * - Physical bounds. A lone figure outside the attribute's bounds, read in the unit that brings
+ *   it inside (`unit:bounds`), or set aside as impossible (`implausible:bounds`).
  *
- * A kind analysts distrust is never applied, whatever the evidence. A kind whose agreement drops,
- * or a finding that stops matching, is un-applied on the next run, which is the rollback; every
+ * Analysts are the brake, not the gate: a kind they distrust (earned-trust.ts) is never applied,
+ * whatever the evidence. A kind that becomes distrusted, or a finding that stops matching, is
+ * un-applied on the next run, which is the rollback; every
  * apply and un-apply is returned in `changes` so the caller can write it to the ledger. A claim
  * an analyst has ruled on is left exactly as it is, because the finding on it is what that
  * agreement is measured on.
@@ -75,9 +79,9 @@ export interface AutoCorrectReport {
 }
 
 /**
- * Whether a finding stands on its own evidence rather than on analyst trust: a unit slip that
- * independent sources expose. The other kinds (a lone claim out of bounds, an implausible figure)
- * have no second witness and still need trust.
+ * Whether a finding has a second witness among the sources: a unit slip that independent outlets
+ * expose. The other kinds rest on the physical bounds alone. Both are applied; this is what the
+ * ledger and the review queue show as the finding's evidence.
  */
 export const evidenceBacked = (fix: Pick<AutoCorrection, "kind" | "basis">): boolean =>
   fix.kind === "unit" && fix.basis === "consensus";
@@ -123,10 +127,7 @@ export function autoCorrect(
           return without(c);
         }
         const state = trust.get(correctionKey(found))?.state;
-        const applied =
-          opts.apply !== false &&
-          state !== "distrusted" &&
-          (state === "earned" || evidenceBacked(found));
+        const applied = opts.apply !== false && state !== "distrusted";
         const same = sameFinding(prev, found);
         if (same && prev!.applied === applied) return c;
         specChanged = true;
