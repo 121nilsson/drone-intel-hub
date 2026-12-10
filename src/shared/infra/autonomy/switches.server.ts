@@ -21,7 +21,7 @@ export const AUTONOMY_SWITCHES = {
     env: "AUTOCORRECT",
     default: true,
     description:
-      "Lets the corrector apply a unit slip that two or more independent outlets expose, and any other kind of finding once analysts have earned that trust. Every apply and withdrawal is written to the ledger. Off keeps every finding a proposal.",
+      "Lets the corrector apply its findings: a unit slip that two or more independent outlets expose, and a figure the physical bounds expose. A kind analysts distrust is never applied. Every apply and withdrawal is written to the ledger. Off keeps every finding a proposal, and takes back the ones already applied on the next sync.",
   },
   rule_probation: {
     env: "RULE_PROBATION",
