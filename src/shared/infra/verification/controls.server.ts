@@ -4,6 +4,7 @@ import {
   ENTAILMENT_VERSION,
   entailmentPrompt,
   entailmentQuestion,
+  extractorModels,
   independentReader,
   readEntailmentReply,
 } from "@/entities/drone/entailment";
@@ -120,7 +121,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       }
       // A failed reader moves the control to the next independent one, never to a model that
       // extracted the claim - the same rule as the second reader.
-      const extractors = new Set(pick.claim.model ? [pick.claim.model] : []);
+      const extractors = new Set(extractorModels(pick.claim));
       let remaining = options;
       let answered = false;
       for (;;) {

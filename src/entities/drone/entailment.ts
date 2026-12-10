@@ -199,6 +199,10 @@ export interface ReaderOption {
  * The first reader, in the order given, whose model extracted none of the claims it is asked
  * about. A model checking its own reading is not a second reader; none at all is better.
  */
+/** Every model that extracted a claim: all that read its post, or the one it names. */
+export const extractorModels = (claim: Pick<SpecClaim, "model" | "models">): string[] =>
+  claim.models?.length ? claim.models : claim.model ? [claim.model] : [];
+
 export function independentReader(
   options: readonly ReaderOption[],
   extractorModels: ReadonlySet<string>,

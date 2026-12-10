@@ -1,6 +1,7 @@
 import { parseModelJson } from "@/shared/infra/model-json";
 import {
   ENTAILMENT_VERSION,
+  extractorModels,
   entailmentPrompt,
   entailmentQuestion,
   independentReader,
@@ -258,7 +259,7 @@ export async function runEntailment(): Promise<SecondReaderRun> {
         break;
       }
       attempted++;
-      const extractors = new Set(post.due.flatMap((t) => (t.claim.model ? [t.claim.model] : [])));
+      const extractors = new Set(post.due.flatMap((t) => extractorModels(t.claim)));
       // A failed reader moves the post to the next independent one, never to a model that
       // extracted it.
       let remaining = options;

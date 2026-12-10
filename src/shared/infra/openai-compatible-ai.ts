@@ -129,6 +129,9 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
         `Invalid extraction JSON: ${parsed.error.issues[0]?.message ?? "schema mismatch"}`,
       );
     const j = parsed.data;
+    // The model that actually served, which after a fall-through is the fallback provider's own
+    // model rather than this configured one. The fallback covers transports that do not report it.
+    const served = r.model ?? (this.tier === 1 ? this.cfg.tier1Model : this.cfg.tier2Model);
     const validId = (id: string | null | undefined) =>
       id && shortlist.some((d) => d.id === id) ? id : undefined;
     const systems = j.systems.map((s) => ({
@@ -164,11 +167,10 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
       metadata: {
         schemaVersion: EXTRACTION_SCHEMA_VERSION,
         engine: "ai",
-        // The model that actually served, which after a fall-through is the fallback provider's
-        // own model rather than this configured one - recording the configured name was
-        // provenance that named the wrong model. The fallback covers transports that do not
-        // report what answered.
-        model: r.model ?? (this.tier === 1 ? this.cfg.tier1Model : this.cfg.tier2Model),
+        // Recording the configured name instead of `served` was provenance that named the wrong
+        // model.
+        model: served,
+        models: [served],
         promptVersion: EXTRACTION_PROMPT_VERSION,
         promptHash: EXTRACTION_PROMPT_HASH,
         analyzedAt: new Date().toISOString(),

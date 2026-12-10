@@ -37,6 +37,10 @@ export function needsDeepAI(e: Extraction, threshold: number): ExtractionGate {
 
 const specKey = (s: ExtractedSpec) =>
   `${s.semantic ?? s.key}|${String(s.value).toLowerCase()}|${s.unit ?? ""}`;
+/** The AI models behind an extraction; a heuristic one has none. */
+const modelsOf = (e: Extraction): string[] =>
+  e.metadata?.models ?? (e.metadata?.model ? [e.metadata.model] : []);
+
 /**
  * Looser identity for "did the AI restate this?": models rename keys ("max_range" for range) and
  * rewrite units ("120 km" as 120000 m), so compare semantic key + canonical quantity.
@@ -120,6 +124,7 @@ function mergeSystems(
  */
 export function combineExtractions(base: Extraction, refinement: Extraction): Extraction {
   const aiJudged = refinement.metadata?.engine === "ai";
+  const models = [...new Set([...modelsOf(base), ...modelsOf(refinement)])];
   const confirmed = new Set(
     [...(refinement.systems ?? []), ...(refinement.systemExtractions ?? [])].map((s) =>
       s.name.toLowerCase(),
@@ -175,6 +180,9 @@ export function combineExtractions(base: Extraction, refinement: Extraction): Ex
       ),
       engine: "combined",
       ...(refinement.metadata?.model ? { model: refinement.metadata.model } : {}),
+      // Both sides' models: the figures kept from `base` were read by its model, not the
+      // refinement's, and a second reader must be neither.
+      ...(models.length ? { models } : {}),
       ...(refinement.metadata?.promptVersion
         ? { promptVersion: refinement.metadata.promptVersion }
         : {}),

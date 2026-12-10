@@ -68,7 +68,14 @@ export interface SpecClaim {
   evidence?: string;
   extractionConfidence?: number;
   extractionEngine?: string;
+  /** The model that served the last AI pass over the post. */
   model?: string;
+  /**
+   * Every AI model that read the post, when it was more than one: a figure tier 1 found survives
+   * a tier 2 pass on another model, and `model` names only the second. A second reader must be
+   * none of these (`extractorModels`). Absent on claims written before it existed.
+   */
+  models?: string[];
   date: string; // ISO
   /**
    * The key of the claim this one was moved from, when an analyst filed it under another
@@ -916,6 +923,8 @@ export interface ExtractionMetadata {
   schemaVersion: number;
   engine: "heuristic" | "ai" | "combined";
   model?: string;
+  /** Every AI model whose answer went into this extraction, in the order they answered. */
+  models?: string[];
   promptVersion?: string;
   promptHash?: string;
   escalationReasons?: string[];

@@ -20,6 +20,10 @@ export const collisionKey = (s: string) => phoneticKey(s);
 export const readBy = (extraction: Pick<Extraction, "metadata">) => ({
   ...(extraction.metadata?.engine ? { extractionEngine: extraction.metadata.engine } : {}),
   ...(extraction.metadata?.model ? { model: extraction.metadata.model } : {}),
+  // Only when more than one model read the post: a single model is already `model`.
+  ...((extraction.metadata?.models?.length ?? 0) > 1
+    ? { models: [...extraction.metadata!.models!] }
+    : {}),
 });
 
 /**
