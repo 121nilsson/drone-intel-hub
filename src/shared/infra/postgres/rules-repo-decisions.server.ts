@@ -17,12 +17,15 @@ export function createPostgresRuleDecisionLog(): RuleDecisionLog {
     },
 
     async decisions() {
-      const rows = await db()`select category, origin, decision, actor from rule_decisions`;
+      const rows = await db()`
+    select rule_id, category, origin, decision, actor, decided_at from rule_decisions`;
       return rows.map((r) => ({
+        ruleId: r["rule_id"] as string,
         category: r["category"] as string,
         origin: r["origin"] as string,
         decision: r["decision"] as string,
         actor: r["actor"] as string,
+        decidedAt: new Date(r["decided_at"] as string | Date).toISOString(),
       }));
     },
 

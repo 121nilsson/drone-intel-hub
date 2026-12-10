@@ -91,6 +91,9 @@ export interface RuleDecisionRow {
   origin: string;
   decision: string;
   actor: string;
+  ruleId: string;
+  /** ISO time. */
+  decidedAt: string;
 }
 
 export interface RecentDecisionRow {

@@ -121,6 +121,10 @@ export interface RuleDecision {
   origin: string;
   decision: DecisionKind;
   actor: DecisionActor;
+  /** The rule the decision is about; needed to tell whether an auto-activation survived. */
+  ruleId?: string;
+  /** ISO time the decision was recorded. */
+  decidedAt?: string;
 }
 
 /** Trust is earned per category: one rule kind aimed at one key ("add_cue:range"). */
@@ -129,28 +133,64 @@ export const ruleCategory = (kind: string, targetKey: string | null | undefined)
 
 export interface Trust {
   score: number;
+  /** Settled decisions: survivals, analyst verdicts and quarantines. */
   decisions: number;
+  /** Automatic activations still inside their survival window, not yet counted either way. */
+  pending: number;
 }
 
+/** Days an automatically activated rule must stay live, unquarantined, to count in its favour. */
+export const SURVIVAL_DAYS = 7;
+
 /**
- * How often an analyst agreed with the generator, per category. Only human verdicts on
- * generated rules count as evidence - an auto-activation vouching for itself would let trust
- * grow without anyone looking - but a quarantine counts against the category whoever trips it.
+ * How well a category's rules have held up, from its own record. No person has to vouch: an
+ * automatically activated rule that stays live for SURVIVAL_DAYS without the circuit breaker or
+ * an analyst pulling it counts for the category, and a quarantine or an analyst's rejection
+ * counts against it. An analyst's activation still counts for it. An activation inside its window
+ * is pending, never a pass, so a rule cannot vouch for itself the moment it goes live.
  */
-export function trustScores(decisions: readonly RuleDecision[]): Record<string, Trust> {
-  const tally = new Map<string, { pos: number; neg: number }>();
+export function trustScores(
+  decisions: readonly RuleDecision[],
+  now: Date = new Date(),
+): Record<string, Trust> {
+  const tally = new Map<string, Trust>();
+  const of = (k: string) => {
+    let t = tally.get(k);
+    if (!t) tally.set(k, (t = { score: 0, decisions: 0, pending: 0 }));
+    return t;
+  };
+  const pos = new Map<string, number>();
+  const lastAuto = new Map<string, RuleDecision>();
+  const lastPull = new Map<string, string>();
   for (const d of decisions) {
     if (d.origin !== "autonomous_sandbox") continue;
-    const t = tally.get(d.category) ?? { pos: 0, neg: 0 };
-    if (d.actor === "analyst" && d.decision === "activated") t.pos++;
-    else if (d.actor === "analyst" && d.decision === "rejected") t.neg++;
-    else if (d.decision === "quarantined") t.neg++;
-    else continue;
-    tally.set(d.category, t);
+    if (d.actor === "analyst" && d.decision === "activated") {
+      of(d.category).decisions++;
+      pos.set(d.category, (pos.get(d.category) ?? 0) + 1);
+    } else if (
+      d.decision === "quarantined" ||
+      (d.actor === "analyst" && d.decision === "rejected")
+    ) {
+      of(d.category).decisions++;
+      if (d.ruleId && d.decidedAt && d.decidedAt > (lastPull.get(d.ruleId) ?? ""))
+        lastPull.set(d.ruleId, d.decidedAt);
+    } else if (d.decision === "auto_activated" && d.ruleId && d.decidedAt) {
+      const prev = lastAuto.get(d.ruleId);
+      if (!prev || d.decidedAt > prev.decidedAt!) lastAuto.set(d.ruleId, d);
+    }
   }
-  const out: Record<string, Trust> = {};
-  for (const [k, t] of tally) out[k] = { score: t.pos / (t.pos + t.neg), decisions: t.pos + t.neg };
-  return out;
+  for (const [ruleId, d] of lastAuto) {
+    // Pulled after it went live: the quarantine or rejection already counted against it.
+    if ((lastPull.get(ruleId) ?? "") >= d.decidedAt!) continue;
+    const days = (now.getTime() - Date.parse(d.decidedAt!)) / 86_400_000;
+    const t = of(d.category);
+    if (days >= SURVIVAL_DAYS) {
+      t.decisions++;
+      pos.set(d.category, (pos.get(d.category) ?? 0) + 1);
+    } else t.pending++;
+  }
+  for (const [k, t] of tally) t.score = t.decisions ? (pos.get(k) ?? 0) / t.decisions : 0;
+  return Object.fromEntries(tally);
 }
 
 export const PROMOTION_POLICY = {
@@ -158,7 +198,8 @@ export const PROMOTION_POLICY = {
   minHits: 5,
   minPrecision: 0.95,
   minTrust: 0.95,
-  minDecisions: 20,
+  /** Settled decisions before a category's score is read; below it, one unproven rule at a time. */
+  minTrackRecord: 5,
   maxAutoPerDay: 2,
 } as const;
 
@@ -174,6 +215,10 @@ export interface PromotionInput {
  * Whether a shadow rule may go live without a click. Every condition must hold; the reasons
  * list says which ones do not, so the UI can show how far a rule is from promotion. A fresh
  * sandbox pass is still required at activation time - this verdict never activates by itself.
+ *
+ * No analyst decision is required. A category with a short record may have one unproven rule
+ * live at a time; once its record is long enough, its survival rate must stay at minTrust. The
+ * circuit breaker and the replay after quarantine are what take a bad rule back.
  */
 export function promotionVerdict(
   p: PromotionInput,
@@ -193,11 +238,14 @@ export function promotionVerdict(
     reasons.push(
       `shadow precision ${(precision * 100).toFixed(0)}% < ${policy.minPrecision * 100}%`,
     );
-  const t = p.trust;
-  if (!t || t.decisions < policy.minDecisions)
-    reasons.push(`trust: ${t?.decisions ?? 0}/${policy.minDecisions} analyst decisions`);
-  else if (t.score < policy.minTrust)
-    reasons.push(`trust ${(t.score * 100).toFixed(0)}% < ${policy.minTrust * 100}%`);
+  const t = p.trust ?? { score: 0, decisions: 0, pending: 0 };
+  if (t.decisions < policy.minTrackRecord) {
+    if (t.pending > 0)
+      reasons.push(
+        `track record ${t.decisions}/${policy.minTrackRecord}: one unproven rule already live`,
+      );
+  } else if (t.score < policy.minTrust)
+    reasons.push(`survival ${(t.score * 100).toFixed(0)}% < ${policy.minTrust * 100}%`);
   if (p.autoActivatedLast24h >= policy.maxAutoPerDay)
     reasons.push(`daily cap ${policy.maxAutoPerDay} auto-activations reached`);
   return { promote: reasons.length === 0, reasons };

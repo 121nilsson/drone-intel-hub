@@ -84,28 +84,70 @@ describe("evaluation against an AI-judged reference", () => {
 });
 
 describe("trust calibration", () => {
+  const now = new Date("2026-10-20T12:00:00Z");
   const d = (
     decision: RuleDecision["decision"],
     actor: RuleDecision["actor"],
     origin = "autonomous_sandbox",
+    ruleId?: string,
+    decidedAt?: string,
   ): RuleDecision => ({
     category: "add_stopword:system_name",
     origin,
     decision,
     actor,
+    ...(ruleId && decidedAt ? { ruleId, decidedAt } : {}),
   });
 
-  it("counts analyst verdicts and quarantines, never the system vouching for itself", () => {
-    const t = trustScores([
-      d("activated", "analyst"),
-      d("activated", "analyst"),
-      d("rejected", "analyst"),
-      d("auto_activated", "autonomous"),
-      d("rejected", "sandbox"),
-      d("quarantined", "circuit_breaker"),
-      d("activated", "analyst", "analyst"),
-    ]);
-    expect(t["add_stopword:system_name"]).toEqual({ score: 0.5, decisions: 4 });
+  it("counts analyst verdicts and quarantines; an activation without a date never vouches", () => {
+    const t = trustScores(
+      [
+        d("activated", "analyst"),
+        d("activated", "analyst"),
+        d("rejected", "analyst"),
+        d("auto_activated", "autonomous"),
+        d("rejected", "sandbox"),
+        d("quarantined", "circuit_breaker"),
+        d("activated", "analyst", "analyst"),
+      ],
+      now,
+    );
+    expect(t["add_stopword:system_name"]).toEqual({ score: 0.5, decisions: 4, pending: 0 });
+  });
+
+  it("counts an automatic activation that survived its window, with no analyst involved", () => {
+    const t = trustScores(
+      [
+        d("auto_activated", "autonomous", undefined, "r1", "2026-10-01T00:00:00Z"),
+        d("auto_activated", "autonomous", undefined, "r2", "2026-10-05T00:00:00Z"),
+      ],
+      now,
+    );
+    expect(t["add_stopword:system_name"]).toEqual({ score: 1, decisions: 2, pending: 0 });
+  });
+
+  it("keeps a young activation pending, and a pulled one counts only against", () => {
+    const t = trustScores(
+      [
+        d("auto_activated", "autonomous", undefined, "young", "2026-10-18T00:00:00Z"),
+        d("auto_activated", "autonomous", undefined, "pulled", "2026-10-01T00:00:00Z"),
+        d("quarantined", "circuit_breaker", undefined, "pulled", "2026-10-03T00:00:00Z"),
+      ],
+      now,
+    );
+    expect(t["add_stopword:system_name"]).toEqual({ score: 0, decisions: 1, pending: 1 });
+  });
+
+  it("counts a rule back on probation from its new activation", () => {
+    const t = trustScores(
+      [
+        d("auto_activated", "autonomous", undefined, "p", "2026-09-01T00:00:00Z"),
+        d("quarantined", "circuit_breaker", undefined, "p", "2026-09-02T00:00:00Z"),
+        d("auto_activated", "autonomous", undefined, "p", "2026-10-01T00:00:00Z"),
+      ],
+      now,
+    );
+    expect(t["add_stopword:system_name"]).toEqual({ score: 0.5, decisions: 2, pending: 0 });
   });
 });
 
@@ -120,7 +162,7 @@ describe("auto-promotion policy", () => {
   const ok = {
     origin: "autonomous_sandbox",
     metrics,
-    trust: { score: 0.96, decisions: 25 },
+    trust: { score: 0.96, decisions: 25, pending: 0 },
     autoActivatedLast24h: 0,
     now,
   };
@@ -129,12 +171,19 @@ describe("auto-promotion policy", () => {
     expect(promotionVerdict(ok)).toEqual({ promote: true, reasons: [] });
   });
 
+  it("promotes the first rule of a category with no record and no analyst", () => {
+    expect(promotionVerdict({ ...ok, trust: undefined }).promote).toBe(true);
+    expect(promotionVerdict({ ...ok, trust: { score: 1, decisions: 3, pending: 0 } }).promote).toBe(
+      true,
+    );
+  });
+
   it.each([
     ["too young", { metrics: { ...metrics, startedAt: "2026-10-19T12:00:00Z" } }],
     ["a single conflict", { metrics: { ...metrics, conflicts: 1 } }],
     ["too few hits", { metrics: { ...metrics, hits: 2, concordant: 2 } }],
-    ["too few analyst decisions", { trust: { score: 1, decisions: 5 } }],
-    ["low trust", { trust: { score: 0.9, decisions: 40 } }],
+    ["an unproven rule already live", { trust: { score: 1, decisions: 2, pending: 1 } }],
+    ["low survival", { trust: { score: 0.9, decisions: 40, pending: 0 } }],
     ["the daily cap", { autoActivatedLast24h: 2 }],
     ["an analyst-authored rule", { origin: "analyst" }],
   ])("refuses with %s", (_, over) => {

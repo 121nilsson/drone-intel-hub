@@ -152,15 +152,20 @@ function Autonomy({ a }: { a: AutonomyStatus }) {
         </Tag>
         <span className="text-muted-foreground">
           requires ≥{a.policy.minShadowHours} h shadow, ≥{a.policy.minHits} hits, 0 conflicts,
-          precision ≥{a.policy.minPrecision * 100}%, trust ≥{a.policy.minTrust * 100}% over ≥
-          {a.policy.minDecisions} analyst decisions · {a.autoActivatedLast24h}/
-          {a.policy.maxAutoPerDay} auto in the last 24 h
+          precision ≥{a.policy.minPrecision * 100}%, survival ≥{a.policy.minTrust * 100}% once a
+          category has {a.policy.minTrackRecord} settled rules (one unproven rule at a time before
+          that) · {a.autoActivatedLast24h}/{a.policy.maxAutoPerDay} auto in the last 24 h
         </span>
       </div>
       {trust.length > 0 && (
         <div className="break-words text-muted-foreground">
-          Trust:{" "}
-          {trust.map(([k, t]) => `${k} ${Math.round(t.score * 100)}% (${t.decisions})`).join(" · ")}
+          Survival:{" "}
+          {trust
+            .map(
+              ([k, t]) =>
+                `${k} ${Math.round(t.score * 100)}% (${t.decisions}${t.pending ? `, ${t.pending} pending` : ""})`,
+            )
+            .join(" · ")}
         </div>
       )}
       {a.recent.slice(0, 5).map((d) => (
