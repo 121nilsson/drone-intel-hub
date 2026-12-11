@@ -1,3 +1,4 @@
+import { UNTRUSTED_RULE, untrusted } from "@/entities/dispatch/untrusted-text";
 import { catalogNames } from "./catalog-names";
 import { sentencesOf, fold } from "./verification-evidence";
 import type { Drone, IdentityReview } from "./types";
@@ -109,6 +110,7 @@ export function reviewPrompt(
     "An alias is another name for exactly this system (a designation, an export name, a transliteration), not a class phrase, not a family name, not a different system.",
     "Every item needs a quote copied exactly from the cited report that states it. Leave out anything a report does not state. Empty lists are a fine answer.",
     'kind: "variant_of" = this system is a variant of "other"; "family_of" = this system is the family "other" belongs to; "same_as" = a catalogue entry that is this same system.',
+    UNTRUSTED_RULE,
   ].join("\n");
   const names = catalogNames(drone).join(" | ");
   const near = neighbours.length
@@ -117,7 +119,7 @@ export function reviewPrompt(
   const reports = excerpts.map((e) => `[${e.post.id}] ${e.post.outlet}: ${e.passage}`).join("\n\n");
   return {
     system,
-    prompt: `System: ${drone.name}\nKnown names: ${names}\n${near}\nReports:\n${reports}`,
+    prompt: `System: ${drone.name}\nKnown names: ${names}\n${near}\nReports:\n${untrusted(reports, "reports")}`,
   };
 }
 

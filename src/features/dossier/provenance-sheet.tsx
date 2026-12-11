@@ -1,5 +1,8 @@
 import { Link } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { cleanReading } from "@/entities/drone/claim-reading";
+import { independenceContext } from "@/entities/drone/independence-context";
+import { explainFigureSources } from "@/entities/drone/verification-sources";
 import { claimSourceUnit } from "@/entities/normalization/claim-source-unit";
 import { displayUnit } from "@/entities/normalization/units";
 import { ExternalSourceLink, SourceRef } from "@/shared/ui/links";
@@ -114,7 +117,8 @@ export function ProvenanceSheet({
                   </Tag>
                 )}
               </div>
-              <VerificationPanel verification={claim.verification} />
+              <VerificationPanel verification={claim.verification} claim={claim} />
+              <IndependenceLine spec={selection.spec} claim={claim} />
               <ClaimReviewPanel
                 key={`${selection.spec.key}|${claimKey(claim)}`}
                 droneId={droneId}
@@ -161,6 +165,32 @@ export function ProvenanceSheet({
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+const outletName = (c: SpecClaim) => c.source.split(" · ")[0]?.trim() || "unknown source";
+
+/**
+ * How many independent sources state this figure, and which of them count once and why: the same
+ * outlet, the same text, both relaying one origin. The echo networks are counted on the server and
+ * are not known here, so a group the identity gates would fold by network shows as two.
+ */
+function IndependenceLine({ spec, claim }: { spec: SpecAttribute; claim: SpecClaim }) {
+  const sources = useSources();
+  const ctx = useMemo(() => independenceContext(sources, undefined), [sources]);
+  const groups = explainFigureSources(spec, claim, ctx);
+  const merged = groups.filter((g) => g.claims.length > 1);
+  return (
+    <div className="space-y-1 text-xs">
+      <p className="font-mono text-muted-foreground">
+        {groups.length} independent source{groups.length === 1 ? "" : "s"} state this figure
+      </p>
+      {merged.map((g) => (
+        <p key={g.claims.map(outletName).join("|")} className="text-muted-foreground">
+          Counted once: {[...new Set(g.claims.map(outletName))].join(" + ")} ({g.why.join("; ")})
+        </p>
+      ))}
+    </div>
   );
 }
 

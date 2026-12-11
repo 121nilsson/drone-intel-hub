@@ -318,7 +318,7 @@ describe("processPending per-dispatch isolation", () => {
     expect(repo.list().every((d) => d.status === "processed")).toBe(true);
   });
 
-  it("strips the text of irrelevant posts but keeps them for dedupe", async () => {
+  it("keeps the text of irrelevant posts for the relevance check, as a stub for dedupe", async () => {
     const { tier1, calls } = scripted({});
     const repo = dispatchRepo([makeDispatch({ text: "A post about gardening" })]);
 
@@ -328,7 +328,8 @@ describe("processPending per-dispatch isolation", () => {
     expect(calls).toHaveLength(0);
     const d = repo.list()[0]!;
     expect(d.status).toBe("irrelevant");
-    expect(d.text).toBe("");
+    // Emptied after IRRELEVANT_TEXT_DAYS by expireIrrelevantText (relevance-recovery.test.ts).
+    expect(d.text).toBe("A post about gardening");
     // Still in the archive, so the same external id is not re-collected.
     expect(d.id).toBe("src-1|p1");
   });

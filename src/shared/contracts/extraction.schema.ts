@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EVENT_KINDS } from "@/entities/drone/types";
 import { countryCode } from "@/entities/normalization/country";
 import extractionPrompt from "./extraction-prompt.json";
 
@@ -131,6 +132,18 @@ export const SensorObservationSchema = z.object({
   confidence: lenient(confidence),
 });
 
+/** An event with no quote cannot be checked against the post, so it is no event. */
+export const ReportedEventSchema = z.object({
+  kind: z
+    .preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.enum(EVENT_KINDS))
+    .catch("other"),
+  date: lenient(z.string().trim().min(1).max(100)),
+  place: lenient(z.string().trim().min(1).max(200)),
+  country: optionalCountry,
+  evidence: z.string().trim().min(1).max(1_000),
+  confidence: lenient(confidence),
+});
+
 export const DetectedSystemSchema = z.object({
   name: z.string().trim().min(1).max(200),
   matchId: optionalText,
@@ -157,6 +170,7 @@ export const SystemExtractionSchema = DetectedSystemSchema.extend({
   components: lenientArray(SupplyComponentSchema),
   payloads: lenientArray(PayloadObservationSchema),
   sensors: lenientArray(SensorObservationSchema),
+  events: lenientArray(ReportedEventSchema),
   confidence: z.preprocess(blank, confidence.default(0)),
   rationale: lenient(z.string().max(2_000)),
 });

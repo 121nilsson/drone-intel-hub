@@ -66,6 +66,10 @@ export interface AnalysisContext {
   contentHash?: string;
   /** Declared implementation identity copied from the dispatch, never recomputed here. */
   hashProvenance?: DispatchHashLineage;
+  /** Outlet keys the post attributes its content to (entities/dispatch/attribution.ts). */
+  origins?: string[];
+  /** The post was flagged as instruction-like text (entities/dispatch/injection-scan.ts). */
+  injectionSuspect?: boolean;
 }
 
 export type PipelinePrimaryResult =

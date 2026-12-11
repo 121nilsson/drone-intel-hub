@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVE_SEED_SOURCES, RETIRED_SOURCE_IDS } from "@/entities/source/seed";
+import {
+  ACTIVE_SEED_SOURCES,
+  RETIRED_SOURCE_IDS,
+  SEED_SOURCES,
+  seedProfileFor,
+} from "@/entities/source/seed";
 
 /**
  * Seed hygiene.
@@ -64,5 +69,27 @@ describe("seeded sources", () => {
         /\/(news|press-releases|blog|newsroom)\/?$/,
       );
     }
+  });
+});
+
+describe("seeded source profiles", () => {
+  const KINDS = ["manufacturer", "official", "media", "analyst", "milblogger", "aggregator"];
+
+  it("gives every entry a valid kind and alignment, or none", () => {
+    for (const s of SEED_SOURCES) {
+      if (s.kind !== undefined) expect(KINDS, s.id).toContain(s.kind);
+      if (s.alignment !== undefined) expect(s.alignment, s.id).toMatch(/^(independent|[A-Z]{2})$/);
+    }
+  });
+
+  it("fills a stored source that has none from the seed", () => {
+    expect(seedProfileFor({ id: "rybar" })).toEqual({ kind: "milblogger", alignment: "RU" });
+    expect(seedProfileFor({ id: "not-in-the-seed" })).toEqual({});
+  });
+
+  it("never overwrites a stored value, and respects a cleared one", () => {
+    expect(seedProfileFor({ id: "rybar", kind: "analyst" })).toEqual({ alignment: "RU" });
+    expect(seedProfileFor({ id: "rybar", kind: "analyst", alignment: "independent" })).toEqual({});
+    expect(seedProfileFor({ id: "rybar", profileBy: "analyst" })).toEqual({});
   });
 });

@@ -21,6 +21,7 @@
 | [../README.md](../README.md)                                                                                   | Operator quick start, pipeline narrative, env vars, Postgres                                                                                        |
 | [architecture.md](./architecture.md)                                                                           | The reasons, file names and history behind the rules in AGENTS.md, by area                                                                          |
 | [../AGENTS.md](../AGENTS.md)                                                                                   | The short rules for contributors and agents; skills in `.claude/skills/` cover the working procedures                                               |
+| [threat-model.md](./threat-model.md)                                                                           | What an outsider who can publish a post, run a channel or be cited can make the catalogue do, what stops each attack and what does not              |
 | [archive/README.md](./archive/README.md)                                                                       | Superseded implementation plans and older roadmap rounds                                                                                            |
 
 When README and an older doc disagree, trust **current-state.md** and the code.

@@ -1,6 +1,7 @@
 import { catalogNames } from "./catalog-names";
 import { foldName, positions, sourceCount, type SupportPost } from "./alias-support";
 import { sentencesOf } from "./verification-evidence";
+import type { IndependenceContext } from "./verification-sources";
 import type { Drone } from "./types";
 
 /**
@@ -69,6 +70,7 @@ export function relationSupport(
   parent: Drone,
   others: readonly Drone[],
   posts: readonly SupportPost[],
+  ctx?: IndependenceContext,
 ): RelationSupport {
   const childNames = catalogNames(child);
   const parentNames = catalogNames(parent);
@@ -99,8 +101,8 @@ export function relationSupport(
   }
   return {
     reports,
-    sources: sourceCount(stating),
-    conflictSources: sourceCount(conflicting),
+    sources: sourceCount(stating, ctx),
+    conflictSources: sourceCount(conflicting, ctx, "blocker"),
     quotes,
   };
 }

@@ -1,0 +1,174 @@
+# Threat model
+
+Written 2026-12-11 from the code, not from a plan. It says what an attacker would want, how
+third-party text and URLs get in, what stops each attack today and what does not. A path named here
+is checked by `src/test/docs-paths.test.ts`.
+
+The system reads the open web and Telegram, including channels run by parties with an interest in
+what the catalogue says, and it acts on what it reads without a person. That is the design, so the
+protection has to be structural: what a single post, a single model answer or a single outlet can
+change must be small, visible and reversible.
+
+## What an attacker wants
+
+- To change what the catalogue states: a figure, its verification state, or the identity layer
+  (aliases, relations, merges, splits, family classes, origin).
+- To become a witness: get a channel counted as an independent source, or adopted as a source.
+- To poison what the loops learn: generated rules, relevance hint terms, outlet accuracy, model
+  routes.
+- To spend the operator's money: provider tokens, search quota.
+- To use the server's network position (SSRF).
+- To learn what the operator is interested in, from the system's own outbound requests.
+
+## How third-party input gets in
+
+- Posts from monitored feeds, Telegram channels and web pages, and the articles their links lead to.
+- Pages the gap-collection loop finds through a search provider.
+- Channels and outlets the discovery loop adopts because monitored posts cite them.
+- A link an analyst pastes into intake.
+- Reference data from Wikidata and Wikipedia.
+- The browser's calls to the server functions.
+
+## Attacks
+
+### Instruction text in a post (prompt injection)
+
+**What stops it.**
+
+- Every prompt that carries third-party text fences it: `untrusted()` in
+  `src/entities/dispatch/untrusted-text.ts` puts the text in one delimited block, breaks any
+  delimiter or chat-role marker inside it, and `UNTRUSTED_RULE` is in each system prompt, including
+  the pinned extraction prompt. A table-driven test builds the prompts and checks the post cannot
+  end its block.
+- A model's answer alone changes little. A figure needs a verbatim quote that is in the post
+  (`src/shared/infra/ingest/evidence-brake.ts`, the verifier). The second reader's passage must be
+  in the post. An alias or relation from the system review needs a quote that names both. An
+  identity change needs two independent sources through a deterministic gate.
+- `src/entities/dispatch/injection-scan.ts` flags instruction-shaped text from literal phrases in
+  the English, Russian, Ukrainian and Swedish lexicons, chat tokens and runs of invisible
+  characters. A flagged post is still analysed and shown, so nobody can silence a report by pasting
+  a phrase into a repost. Its claims get no second-reader vote or objection
+  (`src/entities/drone/reader-vote.ts`) and it is not a witness for an identity decision. An
+  analyst can clear the flag in the feed, for good.
+- Model-written text (briefs, summaries) is rendered as text nodes: a link, an image or HTML in it
+  does not become an element (`src/test/model-text-rendering.test.tsx`).
+
+**What does not.**
+
+- The fence lowers the chance that a model obeys; it proves nothing. The detector is a tripwire for
+  literal phrases in four languages: a paraphrase, another language or an encoding passes unflagged.
+- A model can still file a true quote under the wrong system, drop real facts, or be steered in
+  free text a reader sees (a brief, a summary, a rationale).
+- Translation is not fenced: the translation model replaces the system message and would translate
+  the delimiters.
+- The second reader's controls and votes earned so far were measured on the unfenced prompt.
+  `ENTAILMENT_VERSION` was not bumped, because that restarts every control and removes every vote
+  until it is re-earned. The statistics mix both for a while.
+
+### A false post (plain disinformation)
+
+Nothing in the code judges whether a post is true. Verification shows the extractor read the post
+correctly. What a reader gets instead is how much the post's word is worth: independent source
+count, `disputed`, `unconfirmed`, whether a figure is an own-side claim only
+(`src/entities/source/source-interest.ts`), and the outlet's record
+(`src/entities/source/outlet-accuracy.ts`). A single post can still create a system or a claim.
+The residual risk is high for an obscure system few outlets report.
+
+### Two coordinated channels
+
+**What stops it.** Independence is one rule (`groupVoices` in
+`src/entities/drone/verification-sources.ts`): two voices are one when they share an outlet or
+near-identical text, when one relays the other or both relay one origin
+(`src/entities/dispatch/attribution.ts`), or, in the identity gates, when they are one echo network
+(`src/entities/source/echo-network.ts`: an outlet at least 30 % of whose posts copy or cite
+another). A source on probation, an outlet known only through gap collection and a flagged post are
+never one of the two witnesses an identity gate needs.
+
+**What does not.** Two channels one operator runs, which never copy or cite each other and have
+both been monitored long enough, are two witnesses. The gates then rest on the hard blocks (a
+numbered sibling, an analyst's rejection, figures far apart), the per-run caps, the daily recheck,
+the invariants job and the AI jury, all of which withdraw rather than prevent.
+
+### A channel getting itself adopted as a source
+
+Only posts from sources the system already follows can vouch
+(`src/entities/source/discovery.ts`), two independent outlets must cite the candidate in three
+relevant posts, the candidate is fetched through the real collector and must yield, and the new
+source is on probation for 21 days, during which it is not an identity witness. An analyst's
+removal is never overridden. A cluster of already-monitored outlets can still cite a hostile
+channel into the list; what it gains is one more voice after probation.
+
+### A search result written to be found
+
+Gap collection (`src/shared/infra/sources/gap-collection.server.ts`) stores a result only when it
+passes the relevance gate and names the system that was searched for. It then is one outlet's post
+like any other: the evidence brake and verification apply, and an outlet known only this way is not
+an identity witness. Search-optimised content still enters the archive as a post.
+
+### SSRF through a fetched URL
+
+A URL somebody else wrote is fetched only through the guard in
+`src/shared/infra/sources/safe-fetch.server.ts`: a search result, a link in a feed item or on an
+index page, a host cited in a post (source discovery), and a link an analyst pastes into intake or
+the manual fetch. The guard takes a public dotted host name that resolves only to public addresses,
+follows redirects by hand (three at most) and checks every hop the same way. Gap collection is
+stricter: https on the default port only, a body cap of 2 MB and a list of hosts that are never a
+source. A monitored source's own URL goes through the guard when its host is public, so a site
+cannot redirect the collector inward.
+
+Trusted on purpose, because they are often internal: a source URL whose host is not public (a feed
+container on the compose network), `X_BRIDGE_BASE`, `SEARXNG_URL` and the provider base URLs.
+Whoever can edit sources or the environment can point the server anywhere; see the last section.
+
+Residual: the address check resolves the name separately from the fetch, so a DNS-rebinding race is
+possible. A post's own link is rendered as an anchor without a scheme check beyond what React
+blocks.
+
+### A model-written next check
+
+A dossier brief's next check is model output over posts, and gap collection turns it into a search.
+It can only become a search string: URLs and punctuation are removed, it is cut to twelve words,
+and it is dropped unless it names the system, or when it reads like an instruction
+(`src/entities/drone/collection-gaps.ts`). Whoever can steer a brief can still choose, within
+those limits, what the system searches for.
+
+### Cost exhaustion
+
+The second reader, its controls, the system review, the jury and the relevance sampler share a
+daily token ceiling; dossier briefs have their own; gap collection has a daily search budget.
+Extraction itself has no daily token ceiling, only the batch cap, the run window and the provider
+pacer: a flood of distinct long posts raises extraction spend up to what the pacer allows.
+Near-duplicates are suppressed; distinct text is not. Spend per purpose per day is now recorded
+(`src/shared/infra/ai-usage.server.ts`), so a flood is visible on the Autonomy page, but nothing
+stops it.
+
+### Poisoning what the loops learn
+
+- **Hint terms**: a term needs three true misses from two outlets and must be rare in dropped
+  posts; it is withdrawn when the posts it admits rarely name a system. Two outlets can plant a
+  term; the effect is wasted extraction, not catalogue content.
+- **Outlet accuracy**: an outlet can build a record with true figures and then spend it on a false
+  one. The factor is bounded (0.75 to 1.15) and only feeds the triage weight.
+- **Model routes**: a route can only reorder the provider and model pairs the environment supplies
+  (`src/shared/infra/proposals/model-route-applier.ts`), and is withdrawn when its verified rate
+  falls.
+- **Generated rules**: literal terms only, activated on their category's survival record and
+  quarantined by the circuit breaker.
+
+### What outbound requests reveal
+
+Post text and catalogue context go to the model providers. Gap searches go to the search provider
+and name a system and the figure the catalogue lacks. Page fetches show the server's address and a
+generic user agent, and a monitored site learns when it is read. Nothing sends the operator's
+identity.
+
+## Not solved here
+
+- **No authentication in front of the server functions.** `src/start.ts` attaches a Supabase
+  session when there is one and requires none. In the self-hosted deployment anyone who can reach
+  the app can call the chat-completion proxy with the server's provider key, write the catalogue,
+  and trigger fetches. The deployment must sit behind something that authenticates (a private
+  network, a reverse proxy with access control) until the app does it itself.
+- Truth. See "A false post".
+- Coordinated real channels that do not copy or cite each other.
+- A daily ceiling on extraction spend.

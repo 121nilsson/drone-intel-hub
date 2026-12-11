@@ -116,12 +116,15 @@ export function ensureClaimIds(drone: Drone): Drone {
  * figure is out, and a unit slip counts at its corrected value even if the check, which saw the
  * slipped figure, called it an outlier. After those, a claim the deterministic checks rejected
  * (the quote is not in the post, the unit or bounds fail, the sentence names another system) is
- * out. A claim they could not settle ("uncertain") is decided per spec by `claimGrade`.
+ * out, and so is an uncertain one the second reader contradicted where its controls earn it an
+ * objection (`readerObjects`). A claim they could not settle ("uncertain") is otherwise decided per
+ * spec by `claimGrade`.
  */
 export function claimCounts(c: SpecClaim): boolean {
   if (c.review) return c.review.verdict === "confirmed";
   if (c.autoCorrection?.applied) return c.autoCorrection.kind === "unit";
   if (c.verification?.state === "rejected") return false;
+  if (readerObjects(c)) return false;
   return c.adjudication?.verdict !== "outlier";
 }
 
@@ -136,11 +139,28 @@ export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
 
 /**
  * The second reader found the claim in the post and holds a vote where it did (reader-vote.ts).
- * Only a "supported" carries the vote: the injected controls measure false supports, not false
- * objections, so an objection is still only measured.
+ * Only a "supported" carries the vote.
  */
 export const readerVouches = (c: SpecClaim): boolean =>
   c.entailment?.vote === true && c.entailment.verdict === "supported";
+
+/**
+ * The second reader contradicted an uncertain claim, quoting the post, and holds an objection
+ * where it did (reader-vote.ts): the claim is shown but not counted. Only a "contradicted" carries
+ * it, because a figure the reader could not find is not a figure the post denies. It never reaches
+ * a claim the checks verified or rejected, one an analyst ruled on, one with an applied correction,
+ * or an analyst's or a reference's own entry.
+ */
+export const readerObjects = (c: SpecClaim): boolean =>
+  c.entailment?.objection === true &&
+  c.entailment.verdict === "contradicted" &&
+  !!c.entailment.span &&
+  c.verification?.state === "uncertain" &&
+  !c.review &&
+  !c.autoCorrection?.applied &&
+  c.source !== ANALYST_SOURCE &&
+  c.extractionEngine !== "analyst" &&
+  c.extractionEngine !== "reference";
 
 export function claimGrade(c: SpecClaim): ClaimGrade {
   if (c.review?.verdict === "confirmed") return "confirmed";

@@ -1,7 +1,7 @@
 import type { Domain } from "@/entities/drone/types";
 import type { MonitoredSource } from "./types";
 
-export const SEED_SOURCES: MonitoredSource[] = [
+const SEED_ENTRIES: MonitoredSource[] = [
   // --- Seeded / Core Sources ---
   {
     id: "bayraktar-1love",
@@ -829,6 +829,120 @@ export const SEED_SOURCES: MonitoredSource[] = [
       "Ukrainian FPV manufacturer; interceptor and kamikaze-drone airframe updates and strike footage.",
   },
 ];
+
+type SeedProfile = Pick<MonitoredSource, "kind" | "alignment">;
+
+/**
+ * Who each seeded source is, read from its name, handle and notes. Conservative: a field is left
+ * out where the notes do not settle it, and an unset field is "unclassified" (unknown), never
+ * "independent". "independent" is used only for outlets that are not a state's or a company's voice
+ * by their own description (investigators, think tanks, loss trackers, teardown labs).
+ */
+const SEED_PROFILES: Record<string, SeedProfile> = {
+  "bayraktar-1love": { alignment: "UA" },
+  wildhornets: { kind: "manufacturer", alignment: "UA" },
+  militarnyi: { kind: "media", alignment: "UA" },
+  "defense-express": { kind: "media" },
+  rybar: { kind: "milblogger", alignment: "RU" },
+  "war-zone": { kind: "media" },
+  dronebomber: { kind: "milblogger", alignment: "RU" },
+  "serhii-flash": { kind: "analyst", alignment: "UA" },
+  citeam: { kind: "analyst", alignment: "independent" },
+  "molfar-global": { kind: "analyst" },
+  frontelligence: { kind: "analyst" },
+  "astra-ukraine": { kind: "media" },
+  "war-translated": { kind: "aggregator" },
+  "rezident-ua": { alignment: "UA" },
+  "ukraine-weapons": { kind: "analyst" },
+  "fighter-bomber": { kind: "milblogger", alignment: "RU" },
+  intelslava: { kind: "aggregator", alignment: "RU" },
+  "grey-zone": { kind: "milblogger", alignment: "RU" },
+  wargonzo: { kind: "milblogger", alignment: "RU" },
+  "defense-blog-tg": { kind: "aggregator" },
+  "osint-ua": { kind: "aggregator" },
+  "breaking-defense": { kind: "media" },
+  "defense-news-rss": { kind: "media" },
+  "defense-one": { kind: "media" },
+  "rusi-rss": { kind: "analyst", alignment: "independent" },
+  bellingcat: { kind: "analyst", alignment: "independent" },
+  "ukrinform-war": { kind: "official", alignment: "UA" },
+  "defence-blog-rss": { kind: "media" },
+  "militarnyi-rss": { kind: "media", alignment: "UA" },
+  "ukrinform-main": { kind: "official", alignment: "UA" },
+  "kyiv-independent-war": { kind: "media" },
+  "isw-updates": { kind: "analyst", alignment: "independent" },
+  oryxspioenkop: { kind: "analyst", alignment: "independent" },
+  "army-recognition": { kind: "media" },
+  "ua-mod-press": { kind: "official", alignment: "UA" },
+  "drone-below": { kind: "media" },
+  "brave1-tg": { kind: "official", alignment: "UA" },
+  "brave1-web": { kind: "official", alignment: "UA" },
+  ukrspecsystems: { kind: "manufacturer", alignment: "UA" },
+  skyeton: { kind: "manufacturer", alignment: "UA" },
+  deviro: { kind: "manufacturer", alignment: "UA" },
+  airlogix: { kind: "manufacturer", alignment: "UA" },
+  "athlon-avia": { kind: "manufacturer", alignment: "UA" },
+  aerovironment: { kind: "manufacturer", alignment: "US" },
+  anduril: { kind: "manufacturer", alignment: "US" },
+  "quantum-systems": { kind: "manufacturer", alignment: "DE" },
+  "wb-group": { kind: "manufacturer", alignment: "PL" },
+  baykar: { kind: "manufacturer", alignment: "TR" },
+  "stm-turkey": { kind: "manufacturer", alignment: "TR" },
+  skydio: { kind: "manufacturer", alignment: "US" },
+  "shield-ai": { kind: "manufacturer", alignment: "US" },
+  helsing: { kind: "manufacturer" },
+  kratos: { kind: "manufacturer", alignment: "US" },
+  defsecintel: { kind: "manufacturer", alignment: "EE" },
+  droneshield: { kind: "manufacturer" },
+  dedrone: { kind: "manufacturer" },
+  epirus: { kind: "manufacturer", alignment: "US" },
+  "dsca-arms-sales": { kind: "official", alignment: "US" },
+  "osint-technical": { kind: "analyst" },
+  rebel44cz: { kind: "analyst" },
+  ralee85: { kind: "analyst" },
+  markito0171: { alignment: "UA" },
+  "nordic-defence-sector": { kind: "media" },
+  "covert-shores": { kind: "analyst", alignment: "independent" },
+  "naval-news": { kind: "media" },
+  "car-teardowns": { kind: "analyst", alignment: "independent" },
+  ares: { kind: "analyst", alignment: "independent" },
+  c4isrnet: { kind: "media" },
+  "kiber-boroshno": { kind: "analyst", alignment: "UA" },
+  warspotting: { kind: "analyst" },
+  "reddit-war-in-ukraine": { kind: "aggregator" },
+  "reddit-ukraine": { kind: "aggregator" },
+  "suas-news": { kind: "media" },
+  "unmanned-airspace": { kind: "media" },
+  "edr-magazine": { kind: "media" },
+  "defence-industry-europe": { kind: "media" },
+  "dod-contracts": { kind: "official", alignment: "US" },
+  "kyiv-post": { kind: "media" },
+  "euromaidan-press": { kind: "media" },
+  escadrone: { kind: "manufacturer", alignment: "UA" },
+};
+
+export const SEED_SOURCES: MonitoredSource[] = SEED_ENTRIES.map((s) => ({
+  ...s,
+  ...SEED_PROFILES[s.id],
+}));
+
+/**
+ * What the seed says a stored source is, for a stored source that has no kind or alignment yet.
+ * A value already stored always wins, and a source an analyst edited (`profileBy`) is left alone
+ * so that clearing a field sticks. Returns the patch, empty when there is nothing to fill.
+ */
+export function seedProfileFor(
+  stored: Pick<MonitoredSource, "id" | "kind" | "alignment" | "profileBy">,
+  seed: readonly MonitoredSource[] = SEED_SOURCES,
+): Pick<MonitoredSource, "kind" | "alignment"> {
+  if (stored.profileBy === "analyst") return {};
+  const from = seed.find((s) => s.id === stored.id);
+  if (!from) return {};
+  return {
+    ...(!stored.kind && from.kind ? { kind: from.kind } : {}),
+    ...(!stored.alignment && from.alignment ? { alignment: from.alignment } : {}),
+  };
+}
 
 /**
  * Seeded sources that have been removed because they duplicate another source's content.

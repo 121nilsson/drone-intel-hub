@@ -76,7 +76,9 @@ export class LocalDispatchRepository
     if (doc.status === "duplicate") {
       return doc.duplicateOf && doc.duplicateOf !== excludeId ? doc.duplicateOf : null;
     }
-    return doc.text ? hit : null;
+    // An irrelevant post still holding its text (relevance recovery keeps it 14 days) is no more a
+    // canonical post than the emptied stub it becomes: see the paragraph above.
+    return doc.text && doc.status !== "irrelevant" ? hit : null;
   }
 
   /**

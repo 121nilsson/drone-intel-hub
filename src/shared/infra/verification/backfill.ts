@@ -1,4 +1,5 @@
 import type { Drone, SpecClaim } from "@/entities/drone/types";
+import { attributedOrigins } from "@/entities/dispatch/attribution";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { ClaimTextResolver } from "@/entities/drone/verification";
 import { VERIFIER_VERSION, verifyDrone } from "@/entities/drone/verification";
@@ -51,6 +52,44 @@ export function stampContentHashes(
       if (!contentHash) return claim;
       specChanged = changed = true;
       return { ...claim, lineage: { ...claim.lineage, contentHash } };
+    });
+    return specChanged ? { ...spec, claims } : spec;
+  });
+  return changed ? { ...drone, specs } : drone;
+}
+
+/** The outlets a claim's own post attributes its content to, read from the post's text. */
+export function dispatchOriginsResolver(
+  dispatches: readonly RawDispatch[],
+): (claim: SpecClaim) => string[] | undefined {
+  const byId = new Map(dispatches.map((d) => [d.id, d]));
+  return (claim) => {
+    const d = claim.sourceId ? byId.get(claim.sourceId) : undefined;
+    if (!d?.text) return undefined;
+    const origins = attributedOrigins(d.text, d.sourceName);
+    return origins.length ? origins : undefined;
+  };
+}
+
+/**
+ * Give each claim the origins its post attributes, where the claim has none yet: independence
+ * reads them (verification-sources.ts). Only `lineage.origins` is written, and only where the
+ * post names one, so an entry with nothing to add is returned as it is. Like the content hash, it
+ * reaches the claims this run is already re-reading and whose post it loaded, not the whole archive.
+ */
+export function stampOrigins(
+  drone: Drone,
+  originsFor: (claim: SpecClaim) => string[] | undefined,
+): Drone {
+  let changed = false;
+  const specs = drone.specs.map((spec) => {
+    let specChanged = false;
+    const claims = spec.claims.map((claim) => {
+      if (claim.lineage?.origins) return claim;
+      const origins = originsFor(claim);
+      if (!origins) return claim;
+      specChanged = changed = true;
+      return { ...claim, lineage: { ...claim.lineage, origins } };
     });
     return specChanged ? { ...spec, claims } : spec;
   });
@@ -142,13 +181,17 @@ export function backfillDrones(
   at = new Date().toISOString(),
   postFor: (claim: SpecClaim) => string | undefined = () => undefined,
   hashFor: (claim: SpecClaim) => string | undefined = () => undefined,
+  originsFor: (claim: SpecClaim) => string[] | undefined = () => undefined,
 ): BackfillResult {
   let checked = 0;
   let missingText = 0;
   const changed: Drone[] = [];
   const shouldVerify = reverifiable(textFor);
   const next = drones.map((stored) => {
-    const drone = stampContentHashes(linkSourcePosts(stored, postFor), hashFor);
+    const drone = stampOrigins(
+      stampContentHashes(linkSourcePosts(stored, postFor), hashFor),
+      originsFor,
+    );
     for (const spec of drone.specs)
       for (const claim of spec.claims) {
         if (!needsVerification(claim)) continue;
@@ -185,11 +228,12 @@ export async function backfillCatalogue(deps: {
   const textFor = dispatchTextResolver(posts);
   const postFor = sourcePostLinker(posts);
   const hashFor = dispatchHashResolver(posts);
+  const originsFor = dispatchOriginsResolver(posts);
   // Identity is judged against the catalogue as readers see it, so a merge group is one system.
   const catalog = catalogueOf(deps.drones);
   const replay = (fresh: Drone) =>
     verifyDrone(
-      stampContentHashes(linkSourcePosts(fresh, postFor), hashFor),
+      stampOrigins(stampContentHashes(linkSourcePosts(fresh, postFor), hashFor), originsFor),
       textFor,
       catalog,
       undefined,
@@ -208,7 +252,7 @@ export async function backfillCatalogue(deps: {
       const d = live.get(id);
       return d ? [d] : [];
     });
-    const part = backfillDrones(chunk, textFor, catalog, at, postFor, hashFor);
+    const part = backfillDrones(chunk, textFor, catalog, at, postFor, hashFor, originsFor);
     for (const drone of part.changed) deps.drones.upsert(drone, replay);
     total.drones.push(...part.drones);
     total.changed.push(...part.changed);

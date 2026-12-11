@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { translateText, generateSystemSummary } from "@/shared/infra/ai-proxy.functions";
-import { buildSystemEvidenceDigest } from "@/shared/infra/system-evidence-digest";
+import { briefFields, briefStatus } from "@/shared/infra/dossier-brief";
 import { useAttached, useServices } from "@/shared/infra/use-services";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 import { awaitingBrief, summaryView } from "./summary-view";
@@ -10,6 +10,7 @@ import { Collapsible } from "@/shared/ui/collapsible";
 import { Prose } from "@/shared/ui/prose";
 import { Btn } from "@/shared/ui/primitives";
 import { SummaryText } from "@/shared/ui/summary-text";
+import { TimeAgo } from "@/shared/ui/time-ago";
 
 /**
  * The structured AI dossier brief: the model's markdown overview plus the verified/caveat lists,
@@ -102,25 +103,17 @@ export function DossierSummary({
   const [briefGenerating, setBriefGenerating] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
   const briefAttempted = useRef<string | null>(null);
-  const briefFingerprint = buildSystemEvidenceDigest(drone).fingerprint;
-  const briefStale =
-    !drone.llmSummaryGeneratedAt ||
-    Date.now() - Date.parse(drone.llmSummaryGeneratedAt) > 7 * 24 * 60 * 60 * 1000;
-  // A brief whose overview is a fenced or raw JSON blob is the earlier parser's failure, not a
-  // brief; detecting it makes opening the card regenerate through the fixed parser at once.
-  const briefIsBlob =
-    !!drone.llmBrief &&
-    !drone.llmBrief.verified.length &&
-    /^\s*(```|\{|\[)/.test(drone.llmBrief.overview);
-  const briefNeedsWork =
-    !generatedSummary ||
-    drone.llmSummaryFingerprint !== briefFingerprint ||
-    briefStale ||
-    briefIsBlob;
+  // Missing, changed facts, or a parser failure; age alone is not a reason (shared with the job).
+  const status = briefStatus(drone);
+  const briefFingerprint = status.fingerprint;
+  const briefNeedsWork = status.needsWork;
+  // With the server's job on, it writes the brief; opening the page never waits on a model call.
+  const jobWrites = svc.briefJobOnServer;
+  const waitingOnPage = briefNeedsWork && !jobWrites;
   const holdTranslation = awaitingBrief({
     ready,
     aiConfigured: svc.aiConfigured,
-    briefNeedsWork,
+    briefNeedsWork: waitingOnPage,
     briefError,
     hasBrief: Boolean(drone.llmBrief),
   });
@@ -196,7 +189,7 @@ export function DossierSummary({
         setBriefError("Configure an AI model in settings to generate a system brief.");
         return;
       }
-      if (!force && !briefNeedsWork) return;
+      if (!force && !waitingOnPage) return;
       setBriefGenerating(true);
       setBriefError(null);
       try {
@@ -205,13 +198,7 @@ export function DossierSummary({
           setBriefError(result.error);
           return;
         }
-        const generatedAt = new Date().toISOString();
-        const brief = {
-          llmSummary: result.summary,
-          llmBrief: result.brief,
-          llmSummaryGeneratedAt: generatedAt,
-          llmSummaryFingerprint: briefFingerprint,
-        };
+        const brief = briefFields(result.brief, briefFingerprint, new Date().toISOString());
         const stored = svc.drones.get(drone.id);
         if (stored) svc.drones.upsert({ ...stored, ...brief }, (fresh) => ({ ...fresh, ...brief }));
       } catch (err) {
@@ -220,19 +207,19 @@ export function DossierSummary({
         setBriefGenerating(false);
       }
     },
-    [briefNeedsWork, briefFingerprint, drone, svc, generateFn],
+    [waitingOnPage, briefFingerprint, drone, svc, generateFn],
   );
 
   useEffect(() => {
     if (!ready || !svc.aiConfigured) return;
-    if (!briefNeedsWork) return;
+    if (!waitingOnPage) return;
     const generationKey = `${drone.id}:${briefFingerprint}:${drone.llmSummaryGeneratedAt ?? "never"}`;
     if (briefAttempted.current === generationKey) return;
     briefAttempted.current = generationKey;
     void runBriefGeneration(false);
   }, [
     briefFingerprint,
-    briefNeedsWork,
+    waitingOnPage,
     drone.id,
     drone.llmSummaryGeneratedAt,
     ready,
@@ -244,7 +231,7 @@ export function DossierSummary({
     hasBrief: Boolean(drone.llmBrief),
     ready,
     aiConfigured: svc.aiConfigured,
-    briefNeedsWork,
+    briefNeedsWork: waitingOnPage,
     briefError,
     translated,
     translating,
@@ -289,6 +276,21 @@ export function DossierSummary({
             {generatedSummary ? "Regenerate AI brief" : "Generate AI brief"}
           </Btn>
         </div>
+      )}
+      {ready && !briefGenerating && drone.llmSummaryGeneratedAt && drone.llmBrief && (
+        <p className="font-mono text-xs text-muted-foreground">
+          Brief generated <TimeAgo iso={drone.llmSummaryGeneratedAt} />
+          {status.state === "unchanged"
+            ? ", evidence unchanged since"
+            : jobWrites
+              ? ", evidence changed since; a new brief will be written within the hour"
+              : ", evidence changed since"}
+        </p>
+      )}
+      {ready && jobWrites && svc.aiConfigured && !drone.llmBrief && (
+        <p className="font-mono text-xs text-muted-foreground">
+          A brief will be written within the hour.
+        </p>
       )}
       {briefError && <p className="font-mono text-xs text-destructive">{briefError}</p>}
     </div>

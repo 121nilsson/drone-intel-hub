@@ -3,11 +3,13 @@ import type { ProcurementExtractor } from "@/shared/contracts/ai";
 import { ProcurementExtractionSchema } from "@/shared/contracts/extraction.schema";
 import { chatCompletion } from "./ai-proxy.functions";
 import type { ChatTransport } from "./ai-proxy.server";
+import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
 
 const PROCURE_SYS = `You are a defense procurement analyst. Extract contract and grant information from the report.
 Reply in json with keys: company (string), country (ISO2), amount (string|null), currency (string|null),
 program (string|null), product (string|null), customer (string|null), announcedAt (string|null), notes (string|null).
-Only report information that appears in the text. If no procurement info is found, return null for all fields.`;
+Only report information that appears in the text. If no procurement info is found, return null for all fields.
+${UNTRUSTED_RULE}`;
 
 /**
  * Extracts procurement records through a chat transport.
@@ -26,9 +28,10 @@ export function openAIProcurementExtractor(
       apiKey: cfg.apiKey,
       model: cfg.model,
       system: PROCURE_SYS,
-      prompt: raw,
+      prompt: untrusted(raw, "post"),
       json: true,
       tier: "tier2",
+      purpose: "procurement",
     });
     if (!r.ok) return null;
     try {

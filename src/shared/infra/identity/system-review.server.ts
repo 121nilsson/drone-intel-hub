@@ -129,7 +129,7 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
     let res: Awaited<ReturnType<typeof ask>> = { ok: false, outage: false };
     for (const option of ordered) {
       reader = option;
-      res = await ask(option, system, prompt);
+      res = await ask(option, system, prompt, "identity");
       if (res.ok) break;
     }
     if (!reader) return none(false, "no reader configured");

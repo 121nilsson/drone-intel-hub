@@ -116,6 +116,7 @@ describe("the PostgreSQL verification adapter", () => {
     const repo = createPostgresVerificationRepo();
 
     await repo.recordControl({
+      kind: "altered",
       claimId: "c1",
       droneId: "d1",
       specKey: "range",
@@ -124,6 +125,7 @@ describe("the PostgreSQL verification adapter", () => {
       sourceId: "p1",
       trueValue: "40 km",
       alteredValue: "160 km",
+      askedDroneId: null,
       verdict: "contradicted",
       span: null,
       provider: "groq",

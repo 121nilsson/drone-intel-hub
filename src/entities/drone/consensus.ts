@@ -16,6 +16,8 @@ import { feedsNumbers, unitStanding } from "./unit-policy";
 import { toleranceFor, type AttributeTolerance } from "@/entities/normalization/core-registry";
 import { claimCounts, claimGrade, claimKey, correctedPoint } from "./claim-review";
 import { clusterObservations } from "./verification-sources";
+import { claimTime, findStepChange } from "./figure-drift";
+import type { SourceInterest } from "@/entities/source/source-interest";
 import type { SpecAttribute, SpecClaim } from "./types";
 
 function targetUnit(spec: SpecAttribute): string | undefined {
@@ -101,6 +103,51 @@ export interface Consensus {
   explicitRanges?: ExplicitSourceRange[];
   /** Spread between point readings only. Present when at least two point readings differ. */
   observedSpread?: { min: number; max: number };
+  /**
+   * Present when the figure changed over time instead of being disputed (figure-drift.ts): the
+   * headline, `sources` and `confidence` are the later regime's, `disputed` is false, and the
+   * earlier regime is kept here so a reader sees what it used to be.
+   */
+  stepChange?: StepChange;
+  /**
+   * What the figure rests on, when the caller said whose each source is (`ConsensusOptions.interestOf`).
+   * Shown beside the value; it changes no value and no `disputed` flag.
+   */
+  support?: FigureSupport;
+}
+
+/**
+ * Counted sources by their interest in the system (source-interest.ts). `ownSideOnly`: at least one
+ * is the system's own side and none is a third party; unknowns do not rescue it, they are listed.
+ */
+export interface FigureSupport {
+  independent: number;
+  thirdParty: number;
+  ownSide: number;
+  unknown: number;
+  ownSideOnly: boolean;
+}
+
+/** A figure that changed: the later regime's value, since when, and what it was before. */
+export interface StepChange {
+  current: { value: number; display: string };
+  previous: { value: number; display: string };
+  /** ISO date of the later regime's first source. */
+  since: string;
+  /** ISO date of the earlier regime's last source. */
+  previousUntil: string;
+  /** Independent sources behind each regime. */
+  sources: { current: number; previous: number };
+}
+
+export interface ConsensusOptions {
+  /**
+   * Publication date by claim `sourceId` (the post's `publishedAt`), for a caller that has the
+   * posts. A claim carries only the date it was read, which a backfill makes later than the report.
+   */
+  publishedAt?: ReadonlyMap<string, string>;
+  /** Whose word a claim is, for `Consensus.support`. Without it the result has no `support`. */
+  interestOf?: (claim: SpecClaim) => SourceInterest;
 }
 
 interface Point {
@@ -285,7 +332,7 @@ interface Reading {
 }
 
 /** A reading on the canonical unit as an interval. An open end is infinite. */
-interface Interval {
+export interface Interval {
   lo: number;
   hi: number;
 }
@@ -316,7 +363,7 @@ function gapBetween(a: Interval, b: Interval): number {
  * applied to the central value, floored by the absolute tolerance, so a median near zero does not
  * turn every small difference into a dispute. A zero gap is never a dispute, even at zero tolerance.
  */
-function disputedAt(
+export function disputedAt(
   intervals: readonly Interval[],
   central: number,
   tol: AttributeTolerance,
@@ -393,8 +440,18 @@ function supersedes(a: SpecClaim, b: SpecClaim): boolean {
  * The consensus of one attribute. Claims whose unit nothing evidences are left out of the figures
  * and counted in `heldBack` (unit-policy.ts).
  */
-export function consensus(spec: SpecAttribute): Consensus {
-  const c = aggregate(spec);
+export function consensus(spec: SpecAttribute, opts: ConsensusOptions = {}): Consensus {
+  const trace: Trace = { observations: [], clusters: [] };
+  let c = aggregate(spec, undefined, trace);
+  let backing = trace.clusters;
+  // A dispute between an earlier and a later regime is a change: the later one speaks.
+  const step = c.disputed ? stepChangeOf(spec, trace, opts) : undefined;
+  if (step) {
+    const later: Trace = { observations: [], clusters: [] };
+    c = { ...aggregate(spec, step.exclude, later), stepChange: step.change };
+    backing = later.clusters;
+  }
+  if (opts.interestOf) c = { ...c, support: supportOf(backing, opts.interestOf) };
   const { unconfirmed, left } = countedClaims(spec);
   const flags: Pick<Consensus, "unconfirmed" | "unconfirmedClaims"> = {
     ...(unconfirmed ? { unconfirmed: true } : {}),
@@ -427,7 +484,86 @@ function countedClaims(spec: SpecAttribute): {
   return { counted, unconfirmed: allUncertain, left: 0 };
 }
 
-function aggregate(spec: SpecAttribute): Consensus {
+/** What aggregate() saw, for the step-change check: each counted source with its whole cluster. */
+interface Trace {
+  observations: { reading: Reading; cluster: SpecClaim[] }[];
+  /** Every counted source's claims, one cluster each, as aggregate() counted them. */
+  clusters: SpecClaim[][];
+}
+
+/**
+ * A source's interest is its cluster's: a text one outlet wrote and another reposted speaks for the
+ * original, so an own-side claim anywhere in a cluster makes the cluster own-side.
+ */
+function supportOf(
+  clusters: readonly SpecClaim[][],
+  interestOf: (claim: SpecClaim) => SourceInterest,
+): FigureSupport {
+  const n = { own_side: 0, third_party: 0, unknown: 0 };
+  for (const cluster of clusters) {
+    const seen = cluster.map(interestOf);
+    n[
+      seen.includes("own_side")
+        ? "own_side"
+        : seen.includes("third_party")
+          ? "third_party"
+          : "unknown"
+    ]++;
+  }
+  return {
+    independent: clusters.length,
+    thirdParty: n.third_party,
+    ownSide: n.own_side,
+    unknown: n.unknown,
+    ownSideOnly: n.own_side > 0 && n.third_party === 0,
+  };
+}
+
+function stepChangeOf(
+  spec: SpecAttribute,
+  trace: Trace,
+  opts: ConsensusOptions,
+): { change: StepChange; exclude: ReadonlySet<SpecClaim> } | undefined {
+  const obs = trace.observations;
+  // A range or bound has no single date-able figure to compare; any one among the sources keeps
+  // the dispute as it is.
+  const points = obs.flatMap((o) => (isPoint(o.reading.m) ? [o.reading.m] : []));
+  if (points.length !== obs.length) return undefined;
+  const semantic = spec.semantic ?? semanticKeyFor(spec.key, spec.label);
+  const split = findStepChange(
+    obs.map((o, i) => ({
+      value: points[i]!.value,
+      at: claimTime(o.reading.claim, opts.publishedAt),
+    })),
+    toleranceFor(semantic),
+  );
+  if (!split) return undefined;
+  const current = points[split.later[0]!]!;
+  const previousValue = medianOfValues(split.earlier.map((i) => points[i]!.value));
+  const currentValue = medianOfValues(split.later.map((i) => points[i]!.value));
+  const unit = targetUnit(spec) ?? current.unit ?? spec.unit;
+  const { factor, suffix } = displayScale(unit, currentValue);
+  const shown = (n: number) => `${round(n / factor)}${suffix}`;
+  return {
+    change: {
+      current: { value: currentValue, display: shown(currentValue) },
+      previous: { value: previousValue, display: shown(previousValue) },
+      since: new Date(split.since).toISOString(),
+      previousUntil: new Date(split.previousUntil).toISOString(),
+      sources: { current: split.later.length, previous: split.earlier.length },
+    },
+    exclude: new Set(split.earlier.flatMap((i) => obs[i]!.cluster)),
+  };
+}
+
+const medianOfValues = (values: readonly number[]) =>
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+
+function aggregate(
+  spec: SpecAttribute,
+  exclude?: ReadonlySet<SpecClaim>,
+  trace?: Trace,
+): Consensus {
   // An adjudicated "outlier" or an analyst-rejected claim stays on the record (the report said
   // what it said) but no longer feeds the aggregate: one rejected figure must not drag the
   // median into a dispute. Kept claims carry their original index, so consensus().outliers
@@ -438,8 +574,10 @@ function aggregate(spec: SpecAttribute): Consensus {
   // counted in `heldBack`, so a reader sees "unit unknown" instead of a number that may be off by
   // a factor of 2.2 (unit-policy.ts).
   const { counted } = countedClaims(spec);
-  const kept = counted.filter(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
-  const heldBack = counted.length - kept.length;
+  const usable = counted.filter(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
+  const heldBack = counted.length - usable.length;
+  // `exclude` is the earlier regime of a step change: on record, not part of the current figure.
+  const kept = usable.filter(({ claim }) => !exclude?.has(claim));
   if (kept.length === 0 && heldBack > 0)
     return {
       display: "unit unknown",
@@ -454,9 +592,10 @@ function aggregate(spec: SpecAttribute): Consensus {
   // outlets counts once, whatever figure each of them printed.
   const observed = clusterObservations(kept.map(({ claim }) => claim)).map((cluster) => {
     const claim = cluster.reduce((latest, c) => (supersedes(c, latest) ? c : latest));
-    return { claim, index: indexOf.get(claim)! };
+    return { claim, index: indexOf.get(claim)!, cluster };
   });
   const sources = observed.length;
+  if (trace) trace.clusters = observed.map((o) => o.cluster);
   const readings: Reading[] = observed.flatMap(({ claim, index }) => {
     // A corrected reading is already in the spec's unit (rawPoint is what it was derived from).
     const fixed = correctedPoint(claim);
@@ -472,6 +611,12 @@ function aggregate(spec: SpecAttribute): Consensus {
     semantic === "cost.unit" &&
     (readings.length < observed.length || new Set(readings.map((r) => r.m.unit ?? "")).size > 1);
   const readable = unreadablePrices ? [] : readings;
+  // Only a spec whose every source could be read is a candidate for a step change.
+  if (trace && !unreadablePrices && readings.length === observed.length)
+    trace.observations = readings.map((reading) => ({
+      reading,
+      cluster: observed.find((o) => o.claim === reading.claim)!.cluster,
+    }));
   // Each source's own range or bound is shown per source, never merged into one range.
   const explicitRanges = readings.flatMap((r) => {
     const entry = explicitRangeOf(r, semantic);

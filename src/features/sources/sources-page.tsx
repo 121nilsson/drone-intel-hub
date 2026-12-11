@@ -28,6 +28,9 @@ import { SourceRow } from "./source-row";
 import { AddSourceForm, type SourceDraft } from "./source-add-form";
 import { OutletReliabilityPanel } from "./outlet-reliability-panel";
 import { CollectionPanel } from "./collection-panel";
+import { RelevanceGatePanel } from "./relevance-gate-panel";
+import { EchoNetworkPanel } from "./echo-network-panel";
+import { GapCollectionPanel } from "./gap-collection-panel";
 
 export function SourcesPage() {
   const svc = useServices();
@@ -319,6 +322,9 @@ export function SourcesPage() {
 
         <TabsContent value="collection" className="mt-4 space-y-4">
           <OutletReliabilityPanel dispatches={dispatches} />
+          <RelevanceGatePanel />
+          <EchoNetworkPanel />
+          <GapCollectionPanel />
           <CollectionPanel
             busy={busy}
             setBusy={setBusy}

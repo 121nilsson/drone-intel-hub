@@ -11,6 +11,7 @@ import { canonicalId } from "@/entities/drone/identity-group";
 import { payloadSpecs, sensorSpecs } from "@/entities/drone/observations";
 import { contractsForDrone } from "@/entities/procurement/match";
 import { ActivityPanel } from "./activity-panel";
+import { EventsPanel } from "./events-panel";
 import { FamilyBreadcrumb, SystemRelationsPanel } from "./system-relations-panel";
 import { KeyFigures } from "./key-figures";
 import { SectionNav } from "@/shared/ui/section-nav";
@@ -134,6 +135,7 @@ export function DossierPage({ id }: { id: string }) {
         <SupplyPanel drone={d} />
         <ContractsPanel drone={d} contracts={contracts} drones={drones} />
         <ActivityPanel activity={d.activity} />
+        <EventsPanel events={d.reportedEvents} />
         <PayloadsPanel drone={d} payloadFacts={payloadFacts} />
         <SensorsPanel drone={d} sensorFacts={sensorFacts} />
         <SystemRelationsPanel drone={d} catalog={drones} />

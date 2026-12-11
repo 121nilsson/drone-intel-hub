@@ -110,6 +110,9 @@ function mergeSystems(
       components: [...(hit.components ?? []), ...(incoming.components ?? [])],
       payloads: [...(hit.payloads ?? []), ...(incoming.payloads ?? [])],
       sensors: [...(hit.sensors ?? []), ...(incoming.sensors ?? [])],
+      ...(hit.events?.length || incoming.events?.length
+        ? { events: [...(hit.events ?? []), ...(incoming.events ?? [])] }
+        : {}),
       confidence: Math.max(hit.confidence, incoming.confidence),
     });
   }

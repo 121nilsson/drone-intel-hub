@@ -1,4 +1,7 @@
-import { groupVoices, type Voice } from "./verification-sources";
+import { attributedOrigins } from "@/entities/dispatch/attribution";
+import { outletKey } from "@/entities/source/outlet-record";
+import { scanInjection } from "@/entities/dispatch/injection-scan";
+import { independentVoices, type IndependenceContext, type Voice } from "./verification-sources";
 import { catalogNames } from "./catalog-names";
 import { isFamilyAlias, isGenericAlias } from "./alias-policy";
 import { sentencesOf } from "./verification-evidence";
@@ -111,6 +114,11 @@ export interface SupportPost {
   outlet: string;
   text: string;
   contentHash?: string | undefined;
+  /** Outlet keys the post attributes its content to; read from the text when a context is given. */
+  origins?: readonly string[] | undefined;
+  /** The archive row carries an injection flag / an analyst cleared it; read when a context is given. */
+  injectionFlagged?: boolean | undefined;
+  injectionCleared?: boolean | undefined;
 }
 
 export interface AliasSupport {
@@ -132,13 +140,33 @@ export interface AliasSupport {
   shortFormOf?: string;
 }
 
-/** How many independent sources stand behind these posts. */
-export function sourceCount(posts: readonly SupportPost[]): number {
+/**
+ * How many independent sources stand behind these posts. Without a context an outlet and a text
+ * are what count, as ever. With one, a post that attributes its content to another outlet is that
+ * outlet's echo, outlets of one echo network are one, and (as a "witness", which an identity gate
+ * needs two of) a source on probation is none; a "blocker" counts every group, so a source on
+ * probation that contradicts a decision still stops it.
+ */
+export function sourceCount(
+  posts: readonly SupportPost[],
+  ctx?: IndependenceContext,
+  role: "witness" | "blocker" = "witness",
+): number {
   const voices: Voice[] = posts.map((p) => ({
-    outlet: foldName(p.outlet) || p.id,
+    outlet: ctx ? outletKey(p.outlet) || foldName(p.outlet) || p.id : foldName(p.outlet) || p.id,
     contentHash: p.contentHash,
+    origins: ctx ? (p.origins ?? attributedOrigins(p.text, p.outlet, ctx.resolver)) : p.origins,
+    suspect:
+      ctx && role === "witness"
+        ? !p.injectionCleared && (!!p.injectionFlagged || scanInjection(p.text).length > 0)
+        : false,
   }));
-  return groupVoices(voices).length;
+  if (ctx?.tally && role === "witness")
+    posts.forEach((p, i) => {
+      if (voices[i]!.suspect) ctx.tally!.suspectPosts.add(p.id);
+      else if (ctx.gapOnly?.has(voices[i]!.outlet)) ctx.tally!.gapPosts.add(p.id);
+    });
+  return independentVoices(voices, ctx, role);
 }
 
 /**
@@ -150,6 +178,7 @@ export function aliasSupport(
   own: readonly string[],
   others: readonly Drone[],
   posts: readonly SupportPost[],
+  ctx?: IndependenceContext,
 ): AliasSupport {
   const a = foldName(alias);
   const ties: SupportPost[] = [];
@@ -180,8 +209,8 @@ export function aliasSupport(
   }
   const base = {
     reports,
-    equivalenceSources: sourceCount(ties),
-    rivalSources: sourceCount(rivalPosts),
+    equivalenceSources: sourceCount(ties, ctx),
+    rivalSources: sourceCount(rivalPosts, ctx, "blocker"),
     rivals: [...rivals],
     quotes,
   };
@@ -207,7 +236,7 @@ export function aliasSupport(
   }
   return {
     ...base,
-    equivalenceSources: Math.max(base.equivalenceSources, sourceCount(together)),
+    equivalenceSources: Math.max(base.equivalenceSources, sourceCount(together, ctx)),
     rivalSources: Math.max(base.rivalSources, rivalsByName.length ? 1 : 0),
     rivals: [...rivals],
     shortFormOf: full,

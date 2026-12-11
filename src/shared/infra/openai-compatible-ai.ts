@@ -31,6 +31,7 @@ import {
 import { mentionsName } from "./heuristic-ai";
 import { preferredKeys } from "@/entities/drone/spec-key-healing";
 import extractionPrompt from "@/shared/contracts/extraction-prompt.json";
+import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
 
 const EXTRACT_SYS = extractionPrompt.system;
 
@@ -62,7 +63,8 @@ const EXTRACT_PROMPT_CHARS = 30_000;
  * extraction.
  */
 const REQUOTE_SYS =
-  'You copy passages from a report. You get TEXT and numbered ITEMS. Each item names an attribute and a value that the report may state, with a quote that did NOT match the TEXT. For each item, find the passage in TEXT that states that value for that attribute and copy it character for character, exactly as written in TEXT: no edits, no translation, no added words. If TEXT does not state the value, answer null. Reply in json: {"quotes":[{"ref":"<item ref>","quote":"<exact passage copied from TEXT>" | null}]} with one entry per item.';
+  'You copy passages from a report. You get TEXT and numbered ITEMS. Each item names an attribute and a value that the report may state, with a quote that did NOT match the TEXT. For each item, find the passage in TEXT that states that value for that attribute and copy it character for character, exactly as written in TEXT: no edits, no translation, no added words. If TEXT does not state the value, answer null. Reply in json: {"quotes":[{"ref":"<item ref>","quote":"<exact passage copied from TEXT>" | null}]} with one entry per item. ' +
+  UNTRUSTED_RULE;
 
 /** A failed call as an exception, typed so a queue can tell a provider outage from a bad post. */
 function failure(r: Extract<ChatResult, { ok: false }>): Error {
@@ -114,11 +116,13 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
         (this.tier === 2
           ? "\nThink carefully about ambiguous aliases and transliterations before matching."
           : ""),
+      // The observations are quotes lifted from the same post, so they are fenced like it.
       prompt: `Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
-        context ? JSON.stringify(context) : "(none)"
-      }\n\nReport:\n${raw.slice(0, EXTRACT_PROMPT_CHARS)}`,
+        context ? untrusted(JSON.stringify(context), "observations") : "(none)"
+      }\n\nReport:\n${untrusted(raw.slice(0, EXTRACT_PROMPT_CHARS), "post")}`,
       json: true,
       tier: this.tier === 1 ? "tier1" : "tier2",
+      purpose: this.tier === 1 ? "extraction_tier1" : "extraction_tier2",
     });
     if (!r.ok) throw failure(r);
     const decoded = parseModelJson(r.content);
@@ -188,9 +192,10 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
       apiKey: this.cfg.apiKey,
       model: this.tier === 1 ? this.cfg.tier1Model : this.cfg.tier2Model,
       system: REQUOTE_SYS,
-      prompt: `TEXT:\n${raw.slice(0, EXTRACT_PROMPT_CHARS)}\n\nITEMS:\n${list}`,
+      prompt: `TEXT:\n${untrusted(raw.slice(0, EXTRACT_PROMPT_CHARS), "post")}\n\nITEMS:\n${untrusted(list, "items")}`,
       json: true,
       tier: this.tier === 1 ? "tier1" : "tier2",
+      purpose: "requote",
     });
     if (!r.ok) throw failure(r);
     const decoded = parseModelJson(r.content);
@@ -225,8 +230,9 @@ export class OpenAICompatibleSummarizer implements BriefingSummarizer {
       model: this.cfg.tier2Model,
       json: false,
       system: BRIEFING_SUMMARY_SYSTEM,
-      prompt: context,
+      prompt: untrusted(context, "week"),
       tier: "tier2",
+      purpose: "briefing",
     });
     if (!r.ok) throw failure(r);
     return r.content;
@@ -237,7 +243,8 @@ const ADJUDICATE_SYS = `You check whether a report is about one specific catalog
 Reply in json: {"same": boolean, "confidence": number between 0 and 1, "reason": short string}.
 "same" is true only if the report's system IS the catalog system (an alias, transliteration or
 spelling variant counts). A different variant number, a successor, a different system from the
-same manufacturer, or a system merely mentioned alongside it is NOT the same.`;
+same manufacturer, or a system merely mentioned alongside it is NOT the same.
+${UNTRUSTED_RULE}`;
 
 /** The deep model as an Adjudicator (see auto-triage.ts). Server or browser, via `chat`. */
 export function openAICompatibleAdjudicator(
@@ -261,10 +268,11 @@ export function openAICompatibleAdjudicator(
       model: cfg.tier2Model,
       json: true,
       tier: "tier2",
+      purpose: "adjudication",
       system: ADJUDICATE_SYS,
       prompt: `Catalog system:\n${entry}\n\nThe pipeline read the report's system as: ${
         candidate.extraction.name ?? "(unnamed)"
-      }\n\nReport:\n${candidate.raw.slice(0, 3000)}`,
+      }\n\nReport:\n${untrusted(candidate.raw.slice(0, 3000), "post")}`,
     });
     const j = parseModelJson(r) ?? {};
     const confidence = Number(j["confidence"]);
@@ -278,7 +286,7 @@ export function openAICompatibleAdjudicator(
   };
 }
 
-const CONTRADICT_SYS = `You are a defense analyst checking conflicting reported figures for one weapon system. You are given the catalog entry, one specification, and the reports that state values for it, each with the sentence it was read from. Reply in json with keys: supported (0-based index of the best-supported claim, or -1 when you cannot tell the reports apart), confidence (0..1), reason (short string). Prefer a figure stated plainly about this system over a range, a figure for a variant or a different system, or a rounding. Only use the reports given.`;
+const CONTRADICT_SYS = `You are a defense analyst checking conflicting reported figures for one weapon system. You are given the catalog entry, one specification, and the reports that state values for it, each with the sentence it was read from. Reply in json with keys: supported (0-based index of the best-supported claim, or -1 when you cannot tell the reports apart), confidence (0..1), reason (short string). Prefer a figure stated plainly about this system over a range, a figure for a variant or a different system, or a rounding. Only use the reports given. ${UNTRUSTED_RULE}`;
 
 /** The deep model as a ContradictionAdjudicator (see features/intake/contradictions.ts). */
 export function openAIContradictionAdjudicator(
@@ -304,8 +312,9 @@ export function openAIContradictionAdjudicator(
       model: cfg.tier2Model,
       json: true,
       tier: "tier2",
+      purpose: "contradiction",
       system: CONTRADICT_SYS,
-      prompt: `Catalog system:\n${entry}\n\nSpecification: ${input.specLabel}\n\nReports:\n${claims}`,
+      prompt: `Catalog system:\n${entry}\n\nSpecification: ${input.specLabel}\n\nReports:\n${untrusted(claims, "reports")}`,
     });
     const j = parseModelJson(r) ?? {};
     const supported = Number(j["supported"]);

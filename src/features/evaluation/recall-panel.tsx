@@ -1,0 +1,223 @@
+import { useEffect, useState } from "react";
+import type { MissingSystem, Ratio, RecallRow } from "@/entities/drone/recall";
+import { fetchRecall, type RecallView } from "@/shared/infra/evaluation/recall.functions";
+import { DataTable, type Column } from "@/shared/ui/data-table";
+import { pct } from "@/shared/ui/format";
+import { EmptyNote, Panel, Segmented, Sparkline, Tag } from "@/shared/ui/primitives";
+
+/** A rate is never shown without the count it comes from; no denominator, no rate. */
+function Rate({ r, atLeast = false }: { r: Ratio; atLeast?: boolean }) {
+  if (r.ratio === null) return <span className="text-muted-foreground">no systems</span>;
+  return (
+    <span className="font-mono">
+      {atLeast ? "≥ " : ""}
+      {pct(r.ratio)}{" "}
+      <span className="text-muted-foreground">
+        ({r.num}/{r.den})
+      </span>
+    </span>
+  );
+}
+
+function columns(first: string): Column<RecallRow>[] {
+  return [
+    { id: "key", header: first, cell: (r) => <span className="font-mono">{r.key}</span> },
+    { id: "recall", header: "Catalogued", cell: (r) => <Rate r={r.recall} /> },
+    { id: "seen", header: "Seen", cell: (r) => <Rate r={r.seen} atLeast={r.missing > 0} /> },
+    { id: "import", header: "By import", align: "right", cell: (r) => r.catalogued_by_import },
+    { id: "snc", header: "Seen, no entry", align: "right", cell: (r) => r.seen_not_catalogued },
+    { id: "never", header: "Never seen", align: "right", cell: (r) => r.never_seen },
+    { id: "unknown", header: "Unknown", align: "right", cell: (r) => r.missing },
+  ];
+}
+
+type OutcomeFilter = "all" | MissingSystem["outcome"];
+
+const OUTCOME_LABEL: Record<MissingSystem["outcome"], string> = {
+  seen_not_catalogued: "seen, no entry",
+  never_seen: "never seen",
+  missing: "archive unknown",
+};
+
+export function RecallPanel() {
+  const [view, setView] = useState<RecallView | null>(null);
+  const [error, setError] = useState(false);
+  const [filter, setFilter] = useState<OutcomeFilter>("all");
+
+  useEffect(() => {
+    fetchRecall()
+      .then(setView)
+      .catch(() => setError(true));
+  }, []);
+
+  const caption = (
+    <p className="mt-3 text-xs text-muted-foreground">
+      Measured against the Wikidata and Wikipedia list of Ukrainian and Russian unmanned systems,
+      weekly. Catalogued counts what the pipeline found itself; entries the reference import created
+      are shown apart and are not recall. Seen means a stored post names the system, so a system
+      that is seen but has no entry is a pipeline miss, and one that is never seen is a collection
+      miss. An irrelevant post has its text emptied after 14 days, so never seen means never in a
+      post that was kept or is still within those 14 days. The missing list is what the
+      gap-collection loop reads: it searches for the never-seen systems and re-queues the seen ones.
+      This panel changes nothing.
+    </p>
+  );
+
+  if (error) {
+    return (
+      <Panel title="Recall">
+        <EmptyNote>The recall report could not be loaded.</EmptyNote>
+      </Panel>
+    );
+  }
+  if (!view) {
+    return (
+      <Panel title="Recall">
+        <EmptyNote>Loading...</EmptyNote>
+      </Panel>
+    );
+  }
+  const report = view.latest;
+  if (!report) {
+    return (
+      <Panel title="Recall">
+        <EmptyNote>
+          No recall report yet. The weekly job stores one when the reference loads.
+        </EmptyNote>
+        {caption}
+      </Panel>
+    );
+  }
+
+  const o = report.overall;
+  const rows = view.missing.filter((m) => filter === "all" || m.outcome === filter);
+  const rates = view.trend
+    .map((t) => t.overall.recall.ratio)
+    .filter((r): r is number => r !== null);
+  const missingColumns: Column<MissingSystem>[] = [
+    {
+      id: "name",
+      header: "System",
+      cell: (m) => (
+        <a
+          href={`https://www.wikidata.org/wiki/${m.qid}`}
+          target="_blank"
+          rel="noreferrer"
+          className="text-primary hover:underline"
+        >
+          {m.name}
+        </a>
+      ),
+    },
+    { id: "origin", header: "Origin", cell: (m) => <span className="font-mono">{m.origin}</span> },
+    { id: "year", header: "Year", cell: (m) => m.inceptionYear ?? "unknown" },
+    {
+      id: "outcome",
+      header: "Outcome",
+      cell: (m) => (
+        <Tag tone={m.outcome === "seen_not_catalogued" ? "warning" : "muted"} mono>
+          {OUTCOME_LABEL[m.outcome]}
+        </Tag>
+      ),
+    },
+  ];
+
+  return (
+    <Panel
+      title="Recall"
+      right={
+        <span className="font-mono text-2xs text-muted-foreground">
+          {new Date(report.generatedAt).toLocaleDateString()}
+        </span>
+      }
+    >
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 text-sm">
+        <div>
+          <div className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+            Catalogued
+          </div>
+          <Rate r={o.recall} />
+        </div>
+        <div>
+          <div className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+            Seen in the archive
+          </div>
+          <Rate r={o.seen} atLeast={o.missing > 0} />
+        </div>
+        <div>
+          <div className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+            Catalogued by import
+          </div>
+          <span className="font-mono">
+            {o.catalogued_by_import}/{o.total}
+          </span>
+        </div>
+        {rates.length > 1 && (
+          <div className="flex items-center gap-2">
+            <Sparkline values={rates} width={100} height={22} />
+            <span className="font-mono text-2xs text-muted-foreground">{rates.length} runs</span>
+          </div>
+        )}
+      </div>
+      {report.truncated && (
+        <p className="mt-2 text-xs text-warning">
+          The reference list hit its row limit, so more systems exist than were compared.
+        </p>
+      )}
+      {!report.archive.answered && (
+        <p className="mt-2 text-xs text-warning">
+          The archive could not be asked, so missing systems are not split into seen and never seen;
+          the seen rate is a lower bound.
+        </p>
+      )}
+
+      <div className="mt-4 space-y-4">
+        <DataTable
+          label="Recall by country of origin"
+          bare
+          columns={columns("Origin")}
+          rows={report.byCountry}
+          rowKey={(r) => r.key}
+        />
+        <DataTable
+          label="Recall by inception"
+          bare
+          columns={columns("Inception")}
+          rows={report.byInception.filter((r) => r.total > 0)}
+          rowKey={(r) => r.key}
+        />
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          Missing systems ({rows.length})
+        </h3>
+        <Segmented<OutcomeFilter>
+          label="Filter missing systems by outcome"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "all" },
+            { value: "seen_not_catalogued", label: "seen, no entry" },
+            { value: "never_seen", label: "never seen" },
+            { value: "missing", label: "unknown" },
+          ]}
+        />
+      </div>
+      {rows.length === 0 ? (
+        <EmptyNote className="mt-2">Nothing missing in this view.</EmptyNote>
+      ) : (
+        <div className="mt-2">
+          <DataTable
+            label="Missing systems"
+            bare
+            columns={missingColumns}
+            rows={rows}
+            rowKey={(m) => m.qid}
+          />
+        </div>
+      )}
+      {caption}
+    </Panel>
+  );
+}

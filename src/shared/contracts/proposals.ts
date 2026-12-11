@@ -87,6 +87,17 @@ export interface ProposalApplier {
 
 export type ProposalAppliers = Partial<Record<ProposalKind, ProposalApplier>>;
 
+/**
+ * Acting on an admitted proposal: server-only, one per kind, kept apart from `check` so the pure
+ * applier stays browser-safe. It re-validates against live state (a proposal can be stale), writes
+ * the change and its ledger event, and says whether it acted. The first one is the model route's
+ * (shared/infra/proposals/model-route-apply.server.ts).
+ */
+export type ProposalApply<Ctx = undefined> = (
+  proposal: Proposal,
+  ctx: Ctx,
+) => Promise<{ ok: true; eventId: string | null } | { ok: false; reason: string }>;
+
 export const MAX_PROPOSAL_EVIDENCE = 8;
 export const MAX_RATIONALE_LENGTH = 2000;
 export const MAX_SPAN_LENGTH = 1000;

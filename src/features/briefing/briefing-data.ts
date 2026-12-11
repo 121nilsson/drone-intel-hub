@@ -1,6 +1,13 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { consensus } from "@/entities/drone/consensus";
-import type { Drone, EvolutionEvent, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { eventTime, independentOutlets } from "@/entities/drone/reported-events";
+import type {
+  Drone,
+  EvolutionEvent,
+  ReportedEvent,
+  SpecAttribute,
+  SpecClaim,
+} from "@/entities/drone/types";
 
 /**
  * What the 7-day briefing is built from: the week's REPORTING, not the week's catalog edits.
@@ -41,6 +48,13 @@ export interface Headline {
   systems: Drone[];
 }
 
+/** An event a post of the week reported, with the system it is about. */
+export interface WeekEvent {
+  drone: Drone;
+  event: ReportedEvent;
+  outlets: number;
+}
+
 export interface BriefingData {
   reports: number;
   outlets: number;
@@ -48,6 +62,7 @@ export interface BriefingData {
   newSystems: Drone[];
   newClaims: NewClaim[];
   drift: (EvolutionEvent & { drone: Drone })[];
+  events: WeekEvent[];
   headlines: Headline[];
   context: string;
 }
@@ -132,6 +147,15 @@ export function buildBriefing(
     )
     .sort((a, b) => b.date.localeCompare(a.date));
 
+  // Events the week's reports state, wherever the event itself happened.
+  const events: WeekEvent[] = drones
+    .flatMap((drone) =>
+      (drone.reportedEvents ?? [])
+        .filter((event) => event.sources.some((s) => recent(s.publishedAt ?? s.date)))
+        .map((event) => ({ drone, event, outlets: independentOutlets(event) })),
+    )
+    .sort((a, b) => eventTime(b.event).localeCompare(eventTime(a.event)));
+
   const headlines: Headline[] = linked.slice(0, 12).map((post) => ({
     id: post.id,
     date: postDate(post),
@@ -142,6 +166,17 @@ export function buildBriefing(
   }));
 
   const outlets = new Set(posts.map((p) => p.sourceName)).size;
+  const where = (w: WeekEvent) =>
+    `${w.event.place ? `, ${w.event.place}` : ""}${w.event.country ? ` (${w.event.country})` : ""}`;
+  const eventsLine = events.length
+    ? `Events the week's reports state (kind, system, place, date as stated, outlets): ${events
+        .slice(0, 25)
+        .map(
+          (w) =>
+            `${w.event.kind} - ${w.drone.name}${where(w)}, ${w.event.date ?? "date not stated"}, ${w.outlets} ${w.outlets === 1 ? "outlet" : "outlets"}`,
+        )
+        .join("; ")}.`
+    : "";
   const context = [
     `Window: last 7 days. ${posts.length} drone-related reports from ${outlets} outlets; ${linked.length} named a catalogued system.`,
     `Most reported systems: ${
@@ -170,6 +205,7 @@ export function buildBriefing(
         )
         .join("\n") || "none"
     }`,
+    ...(eventsLine ? [eventsLine] : []),
   ].join("\n");
 
   return {
@@ -179,6 +215,7 @@ export function buildBriefing(
     newSystems,
     newClaims,
     drift,
+    events,
     headlines,
     context,
   };

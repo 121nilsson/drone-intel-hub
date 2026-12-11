@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useDrones, useServices } from "@/shared/infra/use-services";
+import { readerObjects } from "@/entities/drone/claim-review";
 import { readerOpposes } from "@/entities/drone/entailment-verdict";
 import type { TokenUsageToday } from "@/shared/contracts/verification";
 import { Btn, Card, CardGrid, Panel, Tag } from "@/shared/ui/primitives";
@@ -24,12 +25,13 @@ export function SecondReaderPanel() {
   const counts = useMemo(() => {
     // "unsupported" here is every way the reader opposed a claim: contradicted, not found, and the
     // legacy verdict that never said which.
-    const c = { supported: 0, unsupported: 0, uncertain: 0 };
+    const c = { supported: 0, unsupported: 0, uncertain: 0, objected: 0 };
     for (const d of drones)
       for (const s of d.specs)
         for (const claim of s.claims) {
           const verdict = claim.entailment?.verdict;
           if (!verdict) continue;
+          if (readerObjects(claim)) c.objected++;
           c[
             verdict === "supported"
               ? "supported"
@@ -76,7 +78,7 @@ export function SecondReaderPanel() {
       right={
         <div className="flex items-center gap-2">
           <Tag tone="muted" mono>
-            votes where controls allow
+            votes and objections where controls allow
           </Tag>
           {svc.verificationOnServer && (
             <Btn size="sm" onClick={run} disabled={busy}>
@@ -91,9 +93,12 @@ export function SecondReaderPanel() {
         the checks above left uncertain, whether the post states it. It is not shown the
         extractor&apos;s quote, and it must point at the passage it relied on; a passage the post
         does not contain makes its answer uncertain. It runs hourly within the daily token ceiling.
-        Where its injected-error controls below keep false supports within 5 % for the claim&apos;s
-        attribute family and language, a &quot;supported&quot; confirms the claim in consensus; an
-        objection changes nothing. Each claim it confirms or stops confirming is in the ledger. The{" "}
+        Where its injected controls below keep false supports (altered figure, wrong system) within
+        5 % for the claim&apos;s attribute family and language, a &quot;supported&quot; confirms the
+        claim in consensus. Where its true controls keep false objections within 5 %, a
+        &quot;contradicted&quot; that quotes the post takes the claim out of the count; the claim
+        stays shown. A &quot;not found&quot; never does. Each claim it confirms, objects to or stops
+        acting on is in the ledger; the strata and the reasons are in the controls panel. The{" "}
         <Link to="/audit" className="underline">
           Audit
         </Link>{" "}
@@ -108,7 +113,7 @@ export function SecondReaderPanel() {
           <Stat
             label="Read"
             value={`${read}`}
-            hint={`${counts.supported} supported · ${counts.unsupported} unsupported · ${counts.uncertain} uncertain`}
+            hint={`${counts.supported} supported · ${counts.unsupported} unsupported · ${counts.uncertain} uncertain · ${counts.objected} objected, not counted`}
           />
           <Stat
             label="Tokens today"

@@ -17,6 +17,7 @@ import { catalogNames } from "@/entities/drone/catalog-names";
 import type { ClaimEntailment, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { cleanReading } from "@/entities/drone/claim-reading";
 import type { SecondReaderRun, TokenUsageToday } from "@/shared/contracts/verification";
+import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
 import { getAvailableProviders, getProviderModel } from "@/shared/infra/ai-providers";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -38,7 +39,8 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
  * The answers land on `SpecClaim.entailment`; the deterministic state does not change. The reader
  * holds a vote where its injected controls earn it (reader-vote.ts): every run re-stamps
  * `entailment.vote` from the controls' strata, and a "supported" with a vote confirms an uncertain
- * claim in consensus. Each grade the vote moves is written to the ledger.
+ * claim in consensus; where its true controls earn an objection, a "contradicted" that quotes the
+ * post takes an uncertain claim out of the count. Each grade a vote moves is written to the ledger.
  *
  * Which claims: those the deterministic checks left uncertain, which is where a second reader can
  * add something, and every claim a person has audited, which is what the reader is measured on.
@@ -69,7 +71,7 @@ export const CEILING = {
  * system review (identity:review), which reads with the same providers, and the AI brake on
  * identity decisions (identity:jury).
  */
-const BUDGETED = ["verifier", "challenger", "controls", "identity", "jury"];
+const BUDGETED = ["verifier", "challenger", "controls", "identity", "jury", "relevance"];
 /** Posts read per run: the backlog spreads over a few hourly runs instead of one long one. */
 const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
 /** A reasoning model's thinking counts as output, so a call is budgeted at this before it runs. */
@@ -139,7 +141,12 @@ type Attempt =
  * base URL or a body that stalls; a throw here would end the run and lose every verdict it had
  * already paid for, so it counts as a failed attempt like any other.
  */
-export async function ask(reader: ReaderOption, system: string, prompt: string): Promise<Attempt> {
+export async function ask(
+  reader: ReaderOption,
+  system: string,
+  prompt: string,
+  purpose: AiPurpose = "entailment",
+): Promise<Attempt> {
   try {
     const res = await chatCompletionOnce({
       provider: reader.provider,
@@ -148,6 +155,7 @@ export async function ask(reader: ReaderOption, system: string, prompt: string):
       prompt,
       json: true,
       tier: "tier2",
+      purpose,
     });
     return res.ok
       ? { ok: true, content: res.content, ...(res.usage ? { usage: res.usage } : {}) }
@@ -384,22 +392,41 @@ async function stampVotes(drones: LocalDroneRepository): Promise<void> {
       drones.upsert(stamped.drone, (fresh) => stampReaderVotes(fresh, strata, enabled).drone);
     }
     await drones.flush();
-    for (const c of changes)
-      await recordAutonomyEvent({
-        action: c.action === "applied" ? "entailment_vote_applied" : "entailment_vote_unapplied",
-        actor: "verification:ai",
-        actorKind: "verifier",
-        targetCollection: "drones",
-        targetId: `${c.droneId}/${c.specKey}/${c.claimId}`,
-        category: `${c.stratum.family}:${c.stratum.language}`,
-        before: { grade: c.action === "applied" ? "unconfirmed" : "confirmed", source: c.source },
-        after: { grade: c.action === "applied" ? "confirmed" : "unconfirmed" },
-        reason:
-          c.action === "applied"
-            ? `${c.droneName}: the second reader found the claim in the post, and its controls in ${c.stratum.family}/${c.stratum.language} are within budget`
-            : `${c.droneName}: the second reader's vote in ${c.stratum.family}/${c.stratum.language} was taken back (controls over budget, too few, or AI_VERIFIER_VOTE=off)`,
-        reversible: true,
-      });
+    for (const c of changes) {
+      const applied = c.action === "applied";
+      const where = `${c.stratum.family}/${c.stratum.language}`;
+      await recordAutonomyEvent(
+        c.vote === "objection"
+          ? {
+              action: applied ? "entailment_objection_applied" : "entailment_objection_unapplied",
+              actor: "verification:ai",
+              actorKind: "verifier",
+              targetCollection: "drones",
+              targetId: `${c.droneId}/${c.specKey}/${c.claimId}`,
+              category: `${c.stratum.family}:${c.stratum.language}`,
+              before: { counted: applied, source: c.source },
+              after: { counted: !applied, ...(c.span ? { span: c.span } : {}) },
+              reason: applied
+                ? `${c.droneName}: the second reader contradicted the claim, quoting the post, and its true controls in ${where} are within budget; the claim is shown but no longer counted`
+                : `${c.droneName}: the second reader's objection in ${where} was taken back (true controls over budget or too few, or AI_VERIFIER_VOTE=off); the claim counts again`,
+              reversible: true,
+            }
+          : {
+              action: applied ? "entailment_vote_applied" : "entailment_vote_unapplied",
+              actor: "verification:ai",
+              actorKind: "verifier",
+              targetCollection: "drones",
+              targetId: `${c.droneId}/${c.specKey}/${c.claimId}`,
+              category: `${c.stratum.family}:${c.stratum.language}`,
+              before: { grade: applied ? "unconfirmed" : "confirmed", source: c.source },
+              after: { grade: applied ? "confirmed" : "unconfirmed" },
+              reason: applied
+                ? `${c.droneName}: the second reader found the claim in the post, and its controls in ${where} are within budget`
+                : `${c.droneName}: the second reader's vote in ${where} was taken back (controls over budget, too few, or AI_VERIFIER_VOTE=off)`,
+              reversible: true,
+            },
+      );
+    }
   } catch (e) {
     console.warn("[verification:ai] could not stamp reader votes", e);
   }

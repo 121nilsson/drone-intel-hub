@@ -165,7 +165,7 @@ export async function runJury(opts: { now?: Date } = {}): Promise<JuryReport> {
         stop = `daily token ceiling reached (${used.input} input, ${used.output} output today)`;
         return undefined;
       }
-      const res = await ask(reader, system, prompt);
+      const res = await ask(reader, system, prompt, "jury");
       if (!res.ok) {
         if (!res.outage) await recordUsage("jury", { input: estimate, output: 0 });
         continue;

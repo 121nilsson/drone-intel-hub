@@ -14,6 +14,7 @@ today. For planned work see [roadmap.md](./roadmap.md). For operator setup see [
 | System dossier | `/systems/$id`  | `src/features/dossier/`       |
 | Counterparts   | `/counterparts` | `src/features/counterparts/`  |
 | Spectrum       | `/spectrum`     | `src/features/spectrum/`      |
+| Supply chain   | `/supply`       | `src/features/supply-chain/`  |
 | Evaluation     | `/evaluation`   | `src/features/evaluation/`    |
 | Queue          | `/intake`       | `src/features/intake/`        |
 | Feed           | `/dispatches`   | `src/features/dispatches/`    |

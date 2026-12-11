@@ -30,9 +30,12 @@ export function createPostgresVerificationRepo(): VerificationRepo {
       const pattern = `%${term.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
       return await db()<VerificationPostRow[]>`
     select id, data->>'sourceName' as "sourceName", data->>'url' as url, data->>'text' as text,
-           content_hash as "contentHash"
+           content_hash as "contentHash",
+           (data->'injectionSuspect' is not null) as "injectionSuspect",
+           (data->'injectionReview'->>'verdict' = 'cleared') as "injectionCleared"
       from dispatches
      where coalesce(data->>'text', '') <> '' and data->>'text' ilike ${pattern}
+       and status <> 'irrelevant'
      order by created_at desc
      limit ${limit}`;
     },
@@ -44,18 +47,19 @@ export function createPostgresVerificationRepo(): VerificationRepo {
     },
 
     async recordControl(c: ControlRecord) {
-      await db()`insert into verifier_controls (claim_id, drone_id, spec_key, family, language,
-            source_id, true_value, altered_value, verdict, span, provider, model, entailment_version)
-          values (${c.claimId}, ${c.droneId}, ${c.specKey}, ${c.family},
+      await db()`insert into verifier_controls (kind, claim_id, drone_id, spec_key, family,
+            language, source_id, true_value, altered_value, asked_drone_id, verdict, span, provider,
+            model, entailment_version)
+          values (${c.kind}, ${c.claimId}, ${c.droneId}, ${c.specKey}, ${c.family},
             ${c.language}, ${c.sourceId}, ${c.trueValue},
-            ${c.alteredValue}, ${c.verdict}, ${c.span}, ${c.provider},
+            ${c.alteredValue}, ${c.askedDroneId}, ${c.verdict}, ${c.span}, ${c.provider},
             ${c.model}, ${c.entailmentVersion})
           on conflict (claim_id, entailment_version) do nothing`;
     },
 
     async controlVerdicts(entailmentVersion) {
       return await db()<ControlVerdictRow[]>`
-        select verdict, family, language from verifier_controls
+        select kind, verdict, family, language from verifier_controls
          where entailment_version = ${entailmentVersion}`;
     },
 
@@ -64,6 +68,21 @@ export function createPostgresVerificationRepo(): VerificationRepo {
     select sum(input) as input, sum(output) as output from ai_token_usage
      where day = current_date and purpose = any(${[...purposes]})`;
       return { input: Number(row?.input ?? 0), output: Number(row?.output ?? 0) };
+    },
+
+    async emptyExpiredIrrelevantText(before, limit) {
+      // The text lives in the jsonb document; the row's rev moves with it (see the contract).
+      const rows = await db()<{ id: string }[]>`
+        update dispatches set data = jsonb_set(data, '{text}', '""'::jsonb), rev = rev + 1
+         where id in (
+           select id from dispatches
+            where status = 'irrelevant' and coalesce(data->>'text', '') <> ''
+              and coalesce(processed_at, created_at) < ${before}::timestamptz
+            order by coalesce(processed_at, created_at)
+            limit ${limit}
+            for update skip locked)
+        returning id`;
+      return rows.length;
     },
 
     async recordUsage(purpose, used) {

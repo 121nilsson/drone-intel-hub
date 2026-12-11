@@ -6,6 +6,7 @@ import {
 } from "@/shared/contracts/briefing-summary";
 import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
 import { BRIEFING_SUMMARY_SYSTEM } from "@/shared/contracts/ai";
+import { untrusted } from "@/shared/infra/untrusted-text";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
 import { readProviderEnvConfig } from "@/shared/infra/provider-env.server";
 import { BRIEFING_SUMMARY_SLOT } from "@/shared/contracts/briefing-repo";
@@ -68,8 +69,9 @@ async function summarizeOnServer(context: string): Promise<string> {
     model: env.tier2Model ?? DEFAULT_SETTINGS.tier2Model,
     json: false,
     system: BRIEFING_SUMMARY_SYSTEM,
-    prompt: context,
+    prompt: untrusted(context, "week"),
     tier: "tier2",
+    purpose: "briefing",
   });
   if (!r.ok) throw new Error(r.error);
   return r.content;

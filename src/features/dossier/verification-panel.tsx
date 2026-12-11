@@ -1,6 +1,25 @@
-import type { ClaimVerification } from "@/entities/drone/types";
+import { readerObjects } from "@/entities/drone/claim-review";
+import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { Tag } from "@/shared/ui/primitives";
 import { CHECK_LABEL, checkMark, checkTone } from "./provenance-labels";
+
+/**
+ * What the second reader said about a claim, shown beside the deterministic check. An objection
+ * the reader's controls earned says so, with the passage it quoted: the claim is shown, not counted.
+ */
+function ReaderLine({ claim }: { claim: SpecClaim }) {
+  const e = claim.entailment;
+  if (!e || e.verdict === "uncertain") return null;
+  const objected = readerObjects(claim);
+  return (
+    <p className={`mt-2 text-xs ${objected ? "text-destructive" : "text-muted-foreground"}`}>
+      {objected
+        ? "Contradicted by the second reader; shown here, not counted"
+        : `Second reader: ${e.verdict.replace("_", " ")}${e.vote ? " (confirms the claim)" : ""}`}
+      {e.span && <span className="text-muted-foreground"> — &ldquo;{e.span}&rdquo;</span>}
+    </p>
+  );
+}
 
 /**
  * What the machine checked on one claim and what it concluded. Read-only on purpose: the verifier
@@ -8,8 +27,10 @@ import { CHECK_LABEL, checkMark, checkTone } from "./provenance-labels";
  */
 export function VerificationPanel({
   verification,
+  claim,
 }: {
   verification: ClaimVerification | undefined;
+  claim?: SpecClaim;
 }) {
   if (!verification)
     return (
@@ -60,6 +81,7 @@ export function VerificationPanel({
           </li>
         ))}
       </ul>
+      {claim && <ReaderLine claim={claim} />}
       <p className="mt-1 font-mono text-[10px] text-muted-foreground">
         {verification.verifierVersion} · {verification.at.slice(0, 10)}
       </p>

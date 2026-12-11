@@ -60,6 +60,7 @@ const spec = (...claims: SpecClaim[]): SpecAttribute => ({
 const drone = (s: SpecAttribute): Drone =>
   ({ id: "lancet-3", name: "Lancet-3", specs: [s] }) as Drone;
 
+/** A stratum as the altered-figure controls leave it; the other kinds have no data yet. */
 const stratum = (status: ControlStratum["status"], family = "range"): ControlStratum => ({
   family,
   language: "en",
@@ -69,6 +70,23 @@ const stratum = (status: ControlStratum["status"], family = "range"): ControlStr
   unsupported: 60,
   uncertain: 0,
   falseSupportBound: 0.049,
+  wrongSystem: {
+    asked: 0,
+    supported: 0,
+    unsupported: 0,
+    uncertain: 0,
+    falseSupportBound: 1,
+    status: "too_few",
+  },
+  trueControls: {
+    asked: 0,
+    supported: 0,
+    falseObjections: 0,
+    missed: 0,
+    falseObjectionBound: 1,
+    status: "too_few",
+  },
+  votes: { support: status === "within", supportWhy: "", objection: false, objectionWhy: "" },
 });
 
 describe("the second reader's vote", () => {

@@ -3,7 +3,7 @@ import type { DispatchRepository } from "@/shared/contracts/repository";
 import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
 import { ProviderOutageError } from "@/shared/contracts/ai";
 import { traceFailure, traceItem } from "@/shared/infra/pipeline-trace";
-import { DRONE_HINT, buildCatalogPattern } from "@/shared/infra/ingest/ingest-relevance";
+import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-relevance";
 import { stampEvents } from "@/shared/infra/ingest/event-stamp";
 import {
   ReanalysisPublicationDeferred,
@@ -21,8 +21,16 @@ import {
   providerErrorKind,
 } from "@/shared/infra/ingest/provider-outage";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
+import { attributedOrigins } from "@/entities/dispatch/attribution";
+import { injectionStamp, isSuspectPost } from "@/entities/dispatch/injection-scan";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { beginProcessingLineage, finishProcessingLineage } from "./processing-lineage";
+
+/** The outlets a post attributes its content to, for each claim's lineage (independence reads it). */
+const originsField = (d: RawDispatch): { origins?: string[] } => {
+  const origins = attributedOrigins(d.text, d.sourceName);
+  return origins.length ? { origins } : {};
+};
 
 /**
  * Stage 2 — AI work on stored dispatches, bounded per run. Non-drone posts are reduced to a
@@ -107,9 +115,20 @@ export async function processPending(
         /* progress must not fail the batch */
       }
       const now = new Date().toISOString();
+      // The one point every post passes (gap-collected and recovered ones included): flagged here,
+      // analysed all the same. A post an analyst cleared is never flagged again.
+      const stamp = injectionStamp(d, now);
+      if (stamp) dispatches.update(d.id, { injectionSuspect: stamp });
+      const suspect = stamp !== undefined || isSuspectPost(d);
       const processingAttempt = beginProcessingLineage(d, opts.claimLineage);
       const reanalysis = d.reanalyze ? stageReanalysis(d, deps.drones) : undefined;
-      const isRelevant = DRONE_HINT.test(d.text) || (catalogPattern?.test(d.text) ?? false);
+      // A post the relevance recovery sent back (a reader named a system in it) is analysed
+      // whatever the gate says: the gate is what it is correcting, and the pipeline's own verdict
+      // on it stands.
+      const gate = d.relevanceCheck?.recovered
+        ? { relevant: true, admittedBy: undefined }
+        : gateVerdict(d.text, catalogPattern);
+      const isRelevant = gate.relevant;
       try {
         reanalysis?.assertPublishable();
         if (!isRelevant) {
@@ -117,7 +136,8 @@ export async function processPending(
           dispatches.update(d.id, {
             status: "irrelevant",
             ...finishProcessingLineage(d, processingAttempt, "irrelevant"),
-            text: "",
+            // The text stays for IRRELEVANT_TEXT_DAYS so the gate can be checked against itself;
+            // expireIrrelevantText (run with the sync) then empties it to the dedupe stub.
             processedAt: now,
             pipelineVersion: PIPELINE_VERSION,
             reanalyze: false,
@@ -146,6 +166,8 @@ export async function processPending(
             url: d.url,
             ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
             ...(d.contentHash ? { contentHash: d.contentHash } : {}),
+            ...originsField(d),
+            ...(suspect ? { injectionSuspect: true } : {}),
             ...(d.contentHash !== undefined && d.provenance?.hash !== undefined
               ? {
                   hashProvenance: {
@@ -168,6 +190,7 @@ export async function processPending(
           );
         dispatches.update(d.id, {
           status: "processed",
+          ...(gate.admittedBy ? { admittedByHint: gate.admittedBy } : {}),
           ...finishProcessingLineage(d, processingAttempt, "processed", [
             r.candidate,
             ...(r.relatedCandidates ?? []),

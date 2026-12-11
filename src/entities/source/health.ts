@@ -104,6 +104,8 @@ export const MAX_PROBES = 8;
 export function probeDue(s: MonitoredSource, now = Date.now()): boolean {
   if (s.autoSync !== false) return false;
   if (!s.disabledReason) return false;
+  // Discovery's own withdrawal (entities/source/discovery.ts) is a verdict on yield, not an outage.
+  if (s.discovered?.withdrawnAt) return false;
   if ((s.probes ?? 0) >= MAX_PROBES) return false;
   if (s.lastProbeAt) {
     const last = Date.parse(s.lastProbeAt);

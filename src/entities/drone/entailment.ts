@@ -1,3 +1,4 @@
+import { UNTRUSTED_RULE, untrusted } from "@/entities/dispatch/untrusted-text";
 import { catalogNames } from "./catalog-names";
 import { cleanReading } from "./claim-reading";
 import { ENTAILMENT_INSTRUCTION } from "./entailment-instruction";
@@ -112,7 +113,9 @@ export function entailmentPrompt(
   post: string,
   questions: readonly EntailmentQuestion[],
 ): { system: string; prompt: string; truncated: boolean } {
-  const system = ENTAILMENT_INSTRUCTION;
+  // The rule is appended here, not edited into the instruction: ENTAILMENT_VERSION stays, and the
+  // controls are asked through this same builder.
+  const system = `${ENTAILMENT_INSTRUCTION}\n\n${UNTRUSTED_RULE}`;
   const claims = questions
     .map((q) => {
       const also = (q.aliases ?? []).filter((a) => a !== q.system).slice(0, MAX_ALIASES);
@@ -122,7 +125,7 @@ export function entailmentPrompt(
     .join("\n");
   const truncated = post.length > MAX_POST_CHARS;
   const text = truncated ? `${post.slice(0, MAX_POST_CHARS)} […]` : post;
-  return { system, prompt: `TEXT:\n${text}\n\nCLAIMS:\n${claims}`, truncated };
+  return { system, prompt: `TEXT:\n${untrusted(text, "post")}\n\nCLAIMS:\n${claims}`, truncated };
 }
 
 /**

@@ -1,0 +1,219 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelRoute } from "@/shared/contracts/model-route-repo";
+import type { AutonomyEvent } from "@/shared/contracts/verification";
+import { WITHDRAWAL_OF } from "@/shared/contracts/verification";
+import { setServerServices } from "@/shared/infra/server-services.server";
+import { runModelRouting } from "@/shared/infra/autonomy/model-route-loop.server";
+import { resetModelRoutes } from "@/shared/infra/model-route.server";
+
+const NOW = new Date("2026-12-11T04:40:00Z");
+const NVIDIA = { provider: "nvidia", model: "nvidia/nemotron-3-super-120b-a12b" };
+const GROQ = { provider: "groq", model: "openai/gpt-oss-20b" };
+const DAY = 86_400_000;
+
+type Claim = { model: string; verification: { state: string; at: string } };
+const claimsOf = (model: string, verified: number, other: number): Claim[] => [
+  ...Array.from({ length: verified }, () => ({
+    model,
+    verification: { state: "verified", at: "2026-12-05T00:00:00Z" },
+  })),
+  ...Array.from({ length: other }, () => ({
+    model,
+    verification: { state: "uncertain", at: "2026-12-05T00:00:00Z" },
+  })),
+];
+
+let claims: Claim[];
+let usage: {
+  day: string;
+  purpose: string;
+  provider: string;
+  model: string;
+  calls: number;
+  unmetered: number;
+  input: number;
+  output: number;
+}[];
+let routes: ModelRoute[];
+let events: Record<string, unknown>[];
+let ledgerRows: AutonomyEvent[];
+let ledgerFails: boolean;
+
+const spend = (p: { provider: string; model: string }, tokens: number) => ({
+  day: "2026-12-05",
+  purpose: "extraction_tier1",
+  ...p,
+  calls: 100,
+  unmetered: 0,
+  input: tokens,
+  output: 0,
+});
+
+/** Incumbent nvidia: 70 % over 400 claims at 1000 tokens per verified claim; groq 75 % at 800. */
+function cheaperChallenger() {
+  claims = [...claimsOf(NVIDIA.model, 280, 120), ...claimsOf(GROQ.model, 300, 100)];
+  usage = [spend(NVIDIA, 280_000), spend(GROQ, 240_000)];
+}
+
+beforeEach(() => {
+  process.env["NVIDIA_API_KEY"] = "k1";
+  process.env["GROQ_API_KEY"] = "k2";
+  delete process.env["MODEL_ROUTE"];
+  routes = [];
+  events = [];
+  ledgerRows = [];
+  ledgerFails = false;
+  resetModelRoutes();
+  cheaperChallenger();
+  setServerServices({
+    backend: {
+      capabilities: { sql: true },
+      documents: async () => ({
+        load: async () => [{ doc: { id: "d1", specs: [{ key: "range", claims }] }, rev: 1 }],
+      }),
+    } as never,
+    aiUsage: { record: async () => {}, since: async () => usage },
+    modelRoutes: {
+      all: async () => routes,
+      put: async (r) => void (routes = [r]),
+      remove: async () => void (routes = []),
+    },
+    ledger: {
+      append: async (e: object) => {
+        events.push(e as Record<string, unknown>);
+        return `e${events.length}`;
+      },
+      markReversed: vi.fn(async () => {}),
+      byActions: async () => {
+        if (ledgerFails) throw new Error("down");
+        return ledgerRows;
+      },
+      recent: async () => [],
+      pruneHeartbeats: async () => {},
+    },
+  });
+});
+
+afterEach(() => {
+  setServerServices(null);
+  delete process.env["MODEL_ROUTE"];
+});
+
+const kinds = () => events.map((e) => e["action"]);
+const event = (action: string, at: Date, targetId = "tier1"): AutonomyEvent => ({
+  id: `x-${action}`,
+  at: at.toISOString(),
+  action: action as never,
+  actor: "evaluation:routes",
+  actorKind: "system",
+  targetCollection: "model_routes",
+  targetId,
+  reversible: true,
+});
+
+describe("the model route loop", () => {
+  it("routes tier 1 to a cheaper challenger that verifies no worse, and writes the ledger event", async () => {
+    const r = await runModelRouting({ now: NOW });
+    expect(r.applied).toEqual([`tier1: groq/${GROQ.model}`]);
+    expect(routes).toHaveLength(1);
+    expect(routes[0]).toMatchObject({ tier: "tier1", provider: "groq", model: GROQ.model });
+    expect(routes[0]!.basis.incumbent.rate).toBeCloseTo(0.7);
+    expect(routes[0]!.previous).toMatchObject({ provider: "nvidia", rate: 0.7, n: 400 });
+    expect(kinds()).toEqual(["model_route_applied"]);
+  });
+
+  it("changes nothing when the challenger is under 200 claims", async () => {
+    claims = [...claimsOf(NVIDIA.model, 280, 120), ...claimsOf(GROQ.model, 100, 50)];
+    const r = await runModelRouting({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect(routes).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("changes nothing for a worse challenger", async () => {
+    claims = [...claimsOf(NVIDIA.model, 280, 120), ...claimsOf(GROQ.model, 200, 200)];
+    await runModelRouting({ now: NOW });
+    expect(routes).toEqual([]);
+  });
+
+  it("switch off: no route, no proposal, no event, and a stored route stays unread", async () => {
+    process.env["MODEL_ROUTE"] = "off";
+    const r = await runModelRouting({ now: NOW });
+    expect(r.ran).toBe(false);
+    expect(routes).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("changes a tier at most once a day", async () => {
+    ledgerRows = [event("model_route_applied", new Date(NOW.getTime() - 3_600_000))];
+    const r = await runModelRouting({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect(r.held[0]).toMatch(/within a day/);
+    expect(routes).toEqual([]);
+  });
+
+  it("rests 7 days after a withdrawal, then may act again", async () => {
+    ledgerRows = [event("model_route_unapplied", new Date(NOW.getTime() - 3 * DAY))];
+    expect((await runModelRouting({ now: NOW })).held[0]).toMatch(/resting/);
+    expect(routes).toEqual([]);
+    ledgerRows = [event("model_route_unapplied", new Date(NOW.getTime() - 8 * DAY))];
+    expect((await runModelRouting({ now: NOW })).applied).toHaveLength(1);
+  });
+
+  it("does not act on a ledger it cannot read", async () => {
+    ledgerFails = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await runModelRouting({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect(routes).toEqual([]);
+  });
+});
+
+describe("withdrawal by the same run", () => {
+  const stored = (over: Partial<ModelRoute> = {}): ModelRoute => ({
+    tier: "tier1",
+    ...GROQ,
+    appliedAt: "2026-12-08T00:00:00Z",
+    basis: {
+      windowDays: 30,
+      rule: "cheaper",
+      challenger: { ...GROQ, n: 300, rate: 0.75, lower: 0.7, upper: 0.8, cost: null },
+      incumbent: { ...NVIDIA, n: 400, rate: 0.7, lower: 0.65, upper: 0.75, cost: null },
+    },
+    previous: { ...NVIDIA, rate: 0.7, n: 400 },
+    ...over,
+  });
+  const after = (model: string, verified: number, other: number): Claim[] =>
+    claimsOf(model, verified, other).map((c) => ({
+      ...c,
+      verification: { ...c.verification, at: "2026-12-09T00:00:00Z" },
+    }));
+
+  it("takes a route back after a drop of more than 3 points over 200 new claims", async () => {
+    routes = [stored()];
+    claims = [...claimsOf(NVIDIA.model, 280, 120), ...after(GROQ.model, 130, 70)]; // 65 %
+    const r = await runModelRouting({ now: NOW });
+    expect(r.withdrawn[0]).toMatch(/tier1: .*3 points/);
+    expect(routes).toEqual([]);
+    expect(kinds()).toEqual(["model_route_unapplied"]);
+    expect(WITHDRAWAL_OF["model_route_unapplied"]).toBe("model_route_applied");
+  });
+
+  it("keeps a route that holds, and does not stack a new route on the same day", async () => {
+    routes = [stored()];
+    claims = [...claimsOf(NVIDIA.model, 280, 120), ...after(GROQ.model, 150, 50)]; // 75 %
+    ledgerRows = [event("model_route_applied", new Date(NOW.getTime() - 3_600_000))];
+    const r = await runModelRouting({ now: NOW });
+    expect(r.withdrawn).toEqual([]);
+    expect(routes).toHaveLength(1);
+  });
+
+  it("takes a route back when its pair left the configured chain", async () => {
+    routes = [stored()];
+    delete process.env["GROQ_API_KEY"];
+    const r = await runModelRouting({ now: NOW });
+    expect(r.withdrawn[0]).toMatch(/no longer in the configured chain/);
+    expect(routes).toEqual([]);
+    expect(kinds()).toEqual(["model_route_unapplied"]);
+  });
+});

@@ -22,6 +22,7 @@ import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
+import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
@@ -54,6 +55,8 @@ export interface RelationPromotionReport {
   checked: number;
   applied: string[];
   revoked: string[];
+  /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
+  independence?: string;
 }
 
 const skipped = (reason: string): RelationPromotionReport => ({
@@ -177,11 +180,16 @@ export async function runRelationPromotion(
       .cap;
   const maxChecks = opts.maxChecks ?? MAX_RELATION_CHECKS_PER_RUN;
 
+  const documents = await services.backend.documents();
   const drones = new LocalDroneRepository();
-  await drones.attach(await services.backend.documents());
+  await drones.attach(documents);
+  const independence = await loadIndependence(documents, now);
   const failures: string[] = [];
   const off = drones.onStorageError((m) => failures.push(m));
   const report: RelationPromotionReport = {
+    get independence() {
+      return independence.note;
+    },
     ran: true,
     reason: "ok",
     checked: 0,
@@ -206,9 +214,11 @@ export async function runRelationPromotion(
             outlet: r.sourceName ?? "",
             text: r.text,
             ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+            ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
+            ...(r.injectionCleared ? { injectionCleared: true } : {}),
           });
       const others = view.filter((d) => !inGroup(d, child.id) && !inGroup(d, parent.id));
-      const support = relationSupport(child, parent, others, [...seen.values()]);
+      const support = relationSupport(child, parent, others, [...seen.values()], independence.ctx);
       return { support, gate: relationGate(support) };
     };
 

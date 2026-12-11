@@ -30,6 +30,8 @@ import {
 const STATUSES = DISPATCH_FILTERS;
 
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { isSuspectPost } from "@/entities/dispatch/injection-scan";
+import { clearInjectionFlag } from "@/shared/infra/ingest/injection-review";
 
 function AnalysisDetail({ d }: { d: RawDispatch }) {
   const [open, setOpen] = useState(false);
@@ -98,6 +100,14 @@ function DispatchItem({
           {d.status}
         </Tag>
         {workingId === d.id && <Tag tone="primary">working</Tag>}
+        {isSuspectPost(d) && (
+          <Tag
+            tone="warning"
+            title="The text reads like an instruction to an AI model. The post is still analysed and shown, but its claims do not get the second reader's vote and do not count as an independent witness."
+          >
+            instruction-like text
+          </Tag>
+        )}
         {d.eventId && (eventSizes.get(d.eventId) ?? 0) > 1 && (
           <Tag
             tone="accent"
@@ -128,6 +138,11 @@ function DispatchItem({
           )}
         </div>
       )}
+      {isSuspectPost(d) && (
+        <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+          Matched: {d.injectionSuspect!.patterns.join(" · ")}
+        </p>
+      )}
       {d.text && (
         <ExpandableText text={d.text} className="mt-2 text-sm leading-relaxed" clamp={4} />
       )}
@@ -142,6 +157,11 @@ function DispatchItem({
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {d.text && <TranslateButton text={d.text} />}
+        {isSuspectPost(d) && (
+          <Btn variant="ghost" onClick={() => clearInjectionFlag(svc, d.id)}>
+            Not an injection: clear flag
+          </Btn>
+        )}
         {d.status === "failed" && d.text && (
           <Btn variant="ghost" onClick={() => requeueFailed(svc.dispatches, [d.id])}>
             Retry

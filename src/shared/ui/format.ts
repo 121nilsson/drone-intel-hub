@@ -8,3 +8,7 @@ export const pctPrecise = (n: number) => `${(n * 100).toFixed(1)}%`;
 
 // A stored ISO timestamp read to the minute, in the same shape the autonomy ledger shows: "2026-11-11 21:20".
 export const dateTime = (iso: string) => iso.slice(0, 16).replace("T", " ");
+
+// "Mar 2026", in UTC so the server's markup and the browser's agree.
+export const monthYear = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });

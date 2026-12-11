@@ -14,6 +14,7 @@ import type { Candidate, Drone } from "@/entities/drone/types";
 import { readProviderEnvConfig } from "@/shared/infra/provider-env.server";
 import { trustState, type TrustState, type TrustTally } from "@/shared/infra/ingest/earned-trust";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
+import { UNTRUSTED_RULE, untrusted } from "@/shared/infra/untrusted-text";
 import { claimLock, releaseLock } from "@/shared/infra/evaluation/evaluation-lock.server";
 
 export interface AdjudicationResult {
@@ -87,14 +88,14 @@ export async function runAdjudication(): Promise<{
           (r && judged.has(`adj-${c.id}-${r.semantic}`))
         )
           continue;
-        const prompt = `You are an OSINT adjudicator. A heuristic extractor and an AI extractor disagree on a spec.\n\nRaw text:\n${c.raw.slice(0, 1500)}\n\nHeuristic says: ${h.semantic} = ${h.value} ${h.unit ?? ""}\nAI says: ${r ? `${r.semantic} = ${r.value} ${r.unit ?? ""}` : "(no value)"}\n\nWhich is better supported by the text? Answer only one of: heuristic, ai, neither.`;
+        const prompt = `You are an OSINT adjudicator. A heuristic extractor and an AI extractor disagree on a spec.\n\nRaw text:\n${untrusted(c.raw.slice(0, 1500), "post")}\n\nHeuristic says: ${h.semantic} = ${h.value} ${h.unit ?? ""}\nAI says: ${r ? `${r.semantic} = ${r.value} ${r.unit ?? ""}` : "(no value)"}\n\nWhich is better supported by the text? Answer only one of: heuristic, ai, neither.`;
         const res = await chatCompletionOnce({
           model: env.tier2Model ?? "gpt-4o",
           json: false,
-          system:
-            "You are a precise OSINT adjudicator. Answer only one word: heuristic, ai, or neither.",
+          system: `You are a precise OSINT adjudicator. Answer only one word: heuristic, ai, or neither. ${UNTRUSTED_RULE}`,
           prompt,
           tier: "tier2",
+          purpose: "evaluation_adjudication",
         });
         if (!res.ok) continue;
         const answer = res.content.trim().toLowerCase();

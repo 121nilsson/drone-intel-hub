@@ -1,0 +1,244 @@
+import { useMemo } from "react";
+import { useDrones } from "@/shared/infra/use-services";
+import { supplyPivot, type PivotRow, type PivotSystem } from "@/entities/drone/supply-pivot";
+import { CountryBadge } from "@/shared/ui/country-badge";
+import { DataTable, type Column } from "@/shared/ui/data-table";
+import { FilterChip } from "@/shared/ui/filters";
+import { SearchInput } from "@/shared/ui/fields";
+import { SystemChip } from "@/shared/ui/links";
+import { Btn, EmptyNote, PageTitle, Panel, Segmented, Tag } from "@/shared/ui/primitives";
+import type { SupplySearch, SupplyTab } from "./supply-state";
+
+const TABS: Array<{ id: SupplyTab; label: string }> = [
+  { id: "components", label: "Components" },
+  { id: "makers", label: "Makers" },
+  { id: "organisations", label: "Organisations" },
+];
+
+const matches = (r: PivotRow, q: string) => {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  return [r.label, r.key, ...r.makers, ...r.parts, ...r.systems.map((s) => s.name)]
+    .join(" ")
+    .toLowerCase()
+    .includes(needle);
+};
+
+function Countries({ codes }: { codes: string[] }) {
+  if (!codes.length) return <span className="text-muted-foreground">origin unknown</span>;
+  return (
+    <span className="flex flex-wrap gap-x-2 gap-y-1">
+      {codes.map((c) => (
+        <CountryBadge key={c} code={c} />
+      ))}
+    </span>
+  );
+}
+
+function Systems({ systems, max = 6 }: { systems: PivotSystem[]; max?: number }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {systems.slice(0, max).map((s) => (
+        <SystemChip key={s.id} id={s.id} name={s.name} />
+      ))}
+      {systems.length > max && (
+        <span className="font-mono text-xs text-muted-foreground">+{systems.length - max}</span>
+      )}
+    </span>
+  );
+}
+
+function Signals({ r }: { r: PivotRow }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {r.sharedAcrossSides && (
+        <Tag tone="warning" title="Carried by systems of two or more origin countries">
+          shared across sides
+        </Tag>
+      )}
+      {r.unknown && <Tag tone="muted">maker not stated</Tag>}
+    </span>
+  );
+}
+
+const reports = (r: PivotRow) =>
+  r.reportCount === null ? (
+    <span className="text-muted-foreground">sources unknown</span>
+  ) : (
+    r.reportCount
+  );
+
+export function SupplyChainPage({
+  url,
+  setUrl,
+}: {
+  url: SupplySearch;
+  setUrl: (next: SupplySearch) => void;
+}) {
+  const drones = useDrones();
+  const pivot = useMemo(() => supplyPivot(drones), [drones]);
+  const tab = url.tab ?? "components";
+  const q = url.q ?? "";
+  const set = (patch: Partial<Record<keyof SupplySearch, unknown>>) => {
+    const merged: Record<string, unknown> = { ...url, ...patch };
+    for (const k of Object.keys(merged))
+      if (merged[k] === undefined || merged[k] === "") delete merged[k];
+    setUrl(merged as SupplySearch);
+  };
+
+  const all = pivot[tab];
+  const rows = useMemo(
+    () => all.filter((r) => matches(r, q) && (!url.multi || r.systems.length >= 2)),
+    [all, q, url.multi],
+  );
+  const selected = url.sel ? all.find((r) => r.key === url.sel) : undefined;
+  const pick = (r: PivotRow) => set({ sel: r.key === url.sel ? undefined : r.key });
+
+  const nameCol: Column<PivotRow> = {
+    id: "name",
+    header: tab === "components" ? "Component" : tab === "makers" ? "Maker" : "Organisation",
+    cell: (r) => (
+      <Btn
+        size="sm"
+        variant="ghost"
+        aria-pressed={r.key === url.sel}
+        onClick={() => pick(r)}
+        className="h-auto px-0 text-left font-normal"
+      >
+        {r.label}
+      </Btn>
+    ),
+  };
+  const countCol: Column<PivotRow> = {
+    id: "systems",
+    header: "Systems",
+    align: "right",
+    cell: (r) => <span className="font-mono tabular-nums">{r.systems.length}</span>,
+  };
+  const chipsCol: Column<PivotRow> = {
+    id: "chips",
+    header: "Used by",
+    cell: (r) => <Systems systems={r.systems} />,
+  };
+  const sigCol: Column<PivotRow> = {
+    id: "signals",
+    header: "Signal",
+    cell: (r) => <Signals r={r} />,
+  };
+  const repCol: Column<PivotRow> = {
+    id: "reports",
+    header: "Reports",
+    align: "right",
+    cell: reports,
+  };
+
+  const columns: Column<PivotRow>[] =
+    tab === "components"
+      ? [
+          nameCol,
+          { id: "category", header: "Category", cell: (r) => r.category ?? "—" },
+          { id: "maker", header: "Maker", cell: (r) => r.makers.join(", ") || "Unknown" },
+          { id: "origin", header: "Origin", cell: (r) => <Countries codes={r.originCountries} /> },
+          countCol,
+          repCol,
+          sigCol,
+          chipsCol,
+        ]
+      : tab === "makers"
+        ? [
+            nameCol,
+            {
+              id: "origin",
+              header: "Origin",
+              cell: (r) => <Countries codes={r.originCountries} />,
+            },
+            { id: "parts", header: "Parts", cell: (r) => r.parts.slice(0, 3).join(", ") || "—" },
+            countCol,
+            repCol,
+            sigCol,
+            chipsCol,
+          ]
+        : [
+            nameCol,
+            { id: "roles", header: "Roles", cell: (r) => r.roles.join(", ") || "—" },
+            {
+              id: "origin",
+              header: "Country",
+              cell: (r) => <Countries codes={r.originCountries} />,
+            },
+            countCol,
+            repCol,
+            sigCol,
+            chipsCol,
+          ];
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-4 px-4 py-6">
+      <PageTitle subtitle="Which systems use a part, a maker or an organisation, and from which countries. Built from the components and organisation links already filed on each system.">
+        Supply chain
+      </PageTitle>
+      <Segmented
+        label="Pivot"
+        value={tab}
+        options={TABS.map((t) => ({ value: t.id, label: `${t.label} (${pivot[t.id].length})` }))}
+        onChange={(t) => set({ tab: t === "components" ? undefined : t, sel: undefined })}
+      />
+      <SearchInput
+        label="Search the supply chain"
+        value={q}
+        onChange={(v) => set({ q: v })}
+        placeholder="Search an engine, a chip, a maker or a system…"
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto font-mono text-xs text-muted-foreground" role="status">
+          {rows.length} {tab}
+        </p>
+        <FilterChip
+          pressed={!!url.multi}
+          onClick={() => set({ multi: url.multi ? undefined : true })}
+        >
+          Shared by 2+ systems
+        </FilterChip>
+      </div>
+      {selected && (
+        <Panel title={selected.label}>
+          <div className="space-y-2 text-sm">
+            <p className="flex flex-wrap items-center gap-2">
+              <Countries codes={selected.originCountries} />
+              <Signals r={selected} />
+              <span className="font-mono text-xs text-muted-foreground">
+                {selected.systems.length} systems · reports: {reports(selected)}
+              </span>
+            </p>
+            <ul className="space-y-1">
+              {selected.systems.map((s) => (
+                <li key={s.id} className="flex flex-wrap items-center gap-2">
+                  <SystemChip id={s.id} name={s.name} />
+                  <CountryBadge code={s.origin} />
+                  {s.roles && (
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {s.roles.join(", ")}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Panel>
+      )}
+      {rows.length ? (
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => `${r.kind}:${r.key}`}
+          label={`Supply chain ${tab}`}
+          testId="supply-table"
+        />
+      ) : (
+        <EmptyNote>
+          Nothing matches. Components and organisations appear as reports name them.
+        </EmptyNote>
+      )}
+    </div>
+  );
+}

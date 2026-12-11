@@ -50,6 +50,7 @@ without a gate of their own they are proposed.
 
 The deterministic verdict acts in consensus (`claimGrade`, `claimCounts`). The second reader's
 "supported" confirms an uncertain claim only where its injected controls give it a vote
-(`entities/drone/reader-vote.ts`); its objections are only measured. A new reader of consensus
+(`entities/drone/reader-vote.ts`); its "contradicted" removes an uncertain claim from the count only
+where its true controls give it an objection vote, and "not found" never does. A new reader of consensus
 earns its say from machine evidence - controls, survival in the ledger, invariants - never from a
 person's sample, and the UI says what it acts on.

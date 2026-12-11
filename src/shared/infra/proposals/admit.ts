@@ -11,15 +11,17 @@ import {
   type ProposalAppliers,
   type ProposalDraft,
 } from "@/shared/contracts/proposals";
+import { modelRouteApplier } from "./model-route-applier";
 import { ruleApplier } from "./rule-applier";
 
 /**
  * Appliers by kind. A kind with no entry here cannot be admitted, which is how the rest of the
- * ladder (normalizer, prompt, schema, model route, code patch) stays closed until its applier,
+ * ladder (normalizer, prompt, schema, code patch) stays closed until its applier,
  * its tests and its ledger event kind arrive together.
  */
 export const PROPOSAL_APPLIERS: ProposalAppliers = {
   rule: ruleApplier,
+  model_route: modelRouteApplier,
 };
 
 export type AdmitResult = { ok: true; proposal: Proposal } | { ok: false; reason: string };

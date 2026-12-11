@@ -23,6 +23,7 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
+import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -72,6 +73,8 @@ export interface MergePromotionReport {
   withdrawn: string[];
   /** Posts handed back for re-reading after an undo. */
   requeued: number;
+  /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
+  independence?: string;
 }
 
 const skipped = (reason: string): MergePromotionReport => ({
@@ -226,7 +229,14 @@ export async function runMergePromotion(
   await reload();
   const stored = () => [...rows.values()].map((r) => r.doc);
 
-  const report: MergePromotionReport = { ...skipped("ok"), ran: true };
+  const independence = await loadIndependence(documents, now);
+  const report: MergePromotionReport = {
+    ...skipped("ok"),
+    ran: true,
+    get independence() {
+      return independence.note;
+    },
+  };
   const touched = new Set<string>();
 
   /** Write a donor's document at the revision this run read; false when it moved on. */
@@ -256,12 +266,14 @@ export async function runMergePromotion(
       outlet: r.sourceName ?? "",
       text: r.text,
       ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+      ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
+      ...(r.injectionCleared ? { injectionCleared: true } : {}),
     }));
     const own = [...new Set([...catalogNames(keep), ...aliasView(keep)])].filter(
       (n) => n.toLowerCase() !== name.toLowerCase(),
     );
     const others = view.filter((d) => d.id !== keep.id && d.id !== donor.id);
-    const s = aliasSupport(name, own, others, posts);
+    const s = aliasSupport(name, own, others, posts, independence.ctx);
     return {
       reports: s.reports,
       equivalenceSources: s.equivalenceSources,

@@ -1,4 +1,4 @@
-import type { ExtractedSpec, Extraction } from "@/entities/drone/types";
+import type { ExtractedEvent, ExtractedSpec, Extraction } from "@/entities/drone/types";
 import { fold } from "@/entities/drone/verification-evidence";
 import type { IntelExtractor, RequoteItem, RequoteReply } from "@/shared/contracts/ai";
 
@@ -70,6 +70,29 @@ export async function applyEvidenceBrake(
       specs: keep(s.specs),
     }));
   return { dropped: failing.size - repairs.size, requoted: repairs.size };
+}
+
+/**
+ * The same brake for reported events: an event whose quote is not in the post is dropped (it is
+ * required, so there is no event without one, and no repair call: a place or date a quote does not
+ * hold is not worth a second guess). Run on the whole extraction, before it is split by system, so
+ * every system's events are judged against the post. Mutates in place, like the spec brake.
+ */
+export function brakeEvents(raw: string, extraction: Extraction): number {
+  const folded = fold(raw);
+  let dropped = 0;
+  const keep = (events: ExtractedEvent[] | undefined) =>
+    (events ?? []).filter((e) => {
+      const ok = !!e.evidence?.trim() && folded.includes(fold(e.evidence));
+      if (!ok) dropped++;
+      return ok;
+    });
+  if (extraction.events) extraction.events = keep(extraction.events);
+  if (extraction.systemExtractions)
+    extraction.systemExtractions = extraction.systemExtractions.map((s) =>
+      s.events ? { ...s, events: keep(s.events) } : s,
+    );
+  return dropped;
 }
 
 /** A spec with no proof passes; otherwise its quote must occur in the post. */

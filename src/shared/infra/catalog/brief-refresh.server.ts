@@ -1,0 +1,182 @@
+import { catalogueView } from "@/entities/drone/identity-group";
+import type { Drone } from "@/entities/drone/types";
+import { DocumentConflictError } from "@/shared/contracts/store";
+import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import {
+  briefFields,
+  briefRequest,
+  briefStatus,
+  latestReportAt,
+  parseBriefReply,
+} from "@/shared/infra/dossier-brief";
+import { readProviderEnvConfig } from "@/shared/infra/provider-env.server";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
+
+/**
+ * Dossier briefs written when the evidence changes, not when someone opens the page. Each run
+ * takes up to BRIEFS_PER_RUN entries whose brief is missing or whose facts changed (the
+ * fingerprint the page uses, `briefStatus`), those with reports in the last week first.
+ *
+ * Why it may run unattended: a brief is derived text. It decides nothing about the catalogue, so
+ * there is no ledger event; the task run is the record. The write goes to the stored document
+ * at the revision this run read: if the entry moved while the model was reading, the brief is
+ * dropped and the next run takes it, never laid over newer data. A reply that does not parse is
+ * not stored and the previous brief stays. Age alone never triggers a rewrite.
+ */
+
+export const BRIEFS_PER_RUN = 6;
+export const RECENT_REPORT_MS = 7 * 24 * 3_600_000;
+/** The purpose its tokens are counted under: its own row, so briefs cannot starve the readers. */
+export const BRIEF_PURPOSE = "dossier_brief";
+const OUTPUT_RESERVE = 2500;
+const CHARS_PER_TOKEN = 3;
+
+/** A positive whole number from the environment, else the default; never 0 or NaN. */
+function positiveFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw.replace(/_/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+/** The job's own daily ceiling, read at call time. */
+export const briefCeiling = () => ({
+  input: positiveFromEnv("BRIEF_DAILY_INPUT_TOKENS", 1_000_000),
+  output: positiveFromEnv("BRIEF_DAILY_OUTPUT_TOKENS", 150_000),
+});
+
+export interface BriefRefreshReport {
+  ran: boolean;
+  reason: string;
+  /** Entries whose brief was missing or out of date when the run began. */
+  due: number;
+  written: string[];
+  /** Briefs not stored: a conflicting write, an unusable reply, a failed call. */
+  dropped: number;
+}
+
+const skipped = (reason: string): BriefRefreshReport => ({
+  ran: false,
+  reason,
+  due: 0,
+  written: [],
+  dropped: 0,
+});
+
+/**
+ * Recently reported entries first (newest report first), then the rest with the oldest brief
+ * first, an entry that never had one before all of them.
+ */
+export function briefQueue(entries: readonly Drone[], now: number): Drone[] {
+  const keyed = entries.map((d) => ({
+    d,
+    reported: latestReportAt(d),
+    written: d.llmSummaryGeneratedAt ? Date.parse(d.llmSummaryGeneratedAt) : 0,
+  }));
+  const recent = (k: (typeof keyed)[number]) =>
+    k.reported !== undefined && now - k.reported <= RECENT_REPORT_MS;
+  const byOldest = (a: (typeof keyed)[number], b: (typeof keyed)[number]) =>
+    (Number.isFinite(a.written) ? a.written : 0) - (Number.isFinite(b.written) ? b.written : 0);
+  return [
+    ...keyed.filter(recent).sort((a, b) => b.reported! - a.reported! || byOldest(a, b)),
+    ...keyed.filter((k) => !recent(k)).sort(byOldest),
+  ].map((k) => k.d);
+}
+
+export async function runBriefRefresh(
+  opts: { now?: Date; max?: number } = {},
+): Promise<BriefRefreshReport> {
+  if (!autonomySwitchEnabled("brief_refresh")) return skipped("switched off");
+  const services = serverServices();
+  if (!services.backend.capabilities.sql) return skipped("no database configured");
+  const env = await readProviderEnvConfig();
+  if (!env.hasKey) return skipped("no AI provider configured");
+  const now = opts.now ?? new Date();
+  const max = opts.max ?? BRIEFS_PER_RUN;
+
+  const documents = await services.backend.documents();
+  const rows = new Map<string, { doc: Drone; rev: number }>();
+  for (const r of (await documents.load("drones")) ?? []) rows.set(r.doc.id, r);
+
+  // The page builds the brief from the merge group as one entry, so the job does too; the write
+  // goes to the stored document that owns it.
+  const view = catalogueView([...rows.values()].map((r) => r.doc));
+  const due = briefQueue(
+    view
+      .filter((v) => rows.has(v.id) && !rows.get(v.id)!.doc.mergedInto)
+      .filter((v) => briefStatus(v).needsWork),
+    now.getTime(),
+  );
+  const report: BriefRefreshReport = { ...skipped("ok"), ran: true, due: due.length };
+  const ceiling = briefCeiling();
+
+  let attempted = 0;
+  for (const entry of due) {
+    if (attempted >= max) {
+      report.reason = `tried ${max}, the per-run cap`;
+      break;
+    }
+    const row = rows.get(entry.id)!;
+    const { fingerprint } = briefStatus(entry);
+    const { system, prompt } = briefRequest(entry);
+    const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
+    const used = await services.verification.usedToday([BRIEF_PURPOSE]);
+    if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output) {
+      report.reason = "daily token ceiling reached";
+      break;
+    }
+    attempted++;
+    let result: Awaited<ReturnType<typeof chatCompletionOnce>>;
+    try {
+      result = await chatCompletionOnce({
+        model: env.tier2Model ?? DEFAULT_SETTINGS.tier2Model,
+        system,
+        prompt,
+        json: true,
+        tier: "tier2",
+        purpose: BRIEF_PURPOSE,
+      });
+    } catch (e) {
+      report.dropped++;
+      console.warn(`[dossier:briefs] call for ${entry.id} threw`, e);
+      continue;
+    }
+    if (!result.ok) {
+      // A provider outage ends the run quietly; anything else costs this entry its turn.
+      if (result.outage) {
+        report.reason = "provider outage";
+        break;
+      }
+      await services.verification.recordUsage(BRIEF_PURPOSE, { input: estimate, output: 0 });
+      report.dropped++;
+      continue;
+    }
+    await services.verification.recordUsage(
+      BRIEF_PURPOSE,
+      result.usage ?? {
+        input: estimate,
+        output: Math.ceil(result.content.length / CHARS_PER_TOKEN),
+      },
+    );
+    const brief = parseBriefReply(result.content);
+    if (!brief) {
+      report.dropped++;
+      continue;
+    }
+    try {
+      await documents.put(
+        "drones",
+        { ...row.doc, ...briefFields(brief, fingerprint, now.toISOString()) },
+        row.rev,
+      );
+      report.written.push(entry.id);
+    } catch (e) {
+      if (!(e instanceof DocumentConflictError)) throw e;
+      report.dropped++;
+    }
+  }
+  if (report.reason === "ok" && !due.length) report.reason = "nothing due";
+  return report;
+}

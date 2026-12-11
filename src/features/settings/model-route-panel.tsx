@@ -1,0 +1,137 @@
+import { useEffect, useState } from "react";
+import type { ModelRouteReport, RouteCandidateRow } from "@/shared/contracts/model-route-report";
+import { fetchModelRouteReport } from "@/shared/infra/autonomy/model-route-report.functions";
+import { DataTable, type Column } from "@/shared/ui/data-table";
+import { pctPrecise } from "@/shared/ui/format";
+import { Panel, Tag } from "@/shared/ui/primitives";
+
+/**
+ * Which configured model each extraction tier tries first, and the numbers behind it: verified
+ * rate with its n and bounds, and cost per verified claim, over the last 30 days. The system
+ * chooses (evaluation:routes) from exactly these and can only reorder what the environment sets.
+ */
+
+const cost = (c: RouteCandidateRow["cost"]) =>
+  c === null
+    ? "unknown"
+    : c.unit === "usd"
+      ? `$${c.value.toFixed(4)}`
+      : `${Math.round(c.value).toLocaleString("en")} tokens`;
+
+const columns: readonly Column<RouteCandidateRow>[] = [
+  {
+    id: "pair",
+    header: "Provider and model",
+    className: "break-all font-mono text-xs",
+    cell: (c) => (
+      <>
+        {c.provider} / {c.model}
+        {c.first && (
+          <Tag tone="accent" className="ml-2">
+            first
+          </Tag>
+        )}
+      </>
+    ),
+  },
+  {
+    id: "rate",
+    header: "Verified",
+    align: "right",
+    className: "font-mono text-xs",
+    cell: (c) =>
+      c.rate === null ? (
+        <span className="text-muted-foreground">no verdicts</span>
+      ) : (
+        <>
+          {pctPrecise(c.rate)} (n={c.n})
+          <span className="block text-2xs text-muted-foreground">
+            95% {pctPrecise(c.lower)} to {pctPrecise(c.upper)}
+          </span>
+        </>
+      ),
+  },
+  {
+    id: "cost",
+    header: "Per verified claim",
+    align: "right",
+    className: "font-mono text-xs",
+    cell: (c) => cost(c.cost),
+  },
+];
+
+export function ModelRoutePanel() {
+  const [report, setReport] = useState<ModelRouteReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Deferred so a transport that fails synchronously still lands in the error state.
+    Promise.resolve()
+      .then(() => fetchModelRouteReport())
+      .then(
+        (r) => {
+          if (!cancelled) setReport(r);
+        },
+        (e: unknown) => {
+          if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <Panel
+      title="Extraction model choice"
+      right={
+        report && (
+          <Tag tone={report.enabled ? "accent" : "default"}>
+            {report.enabled ? "system chooses" : "switched off"}
+          </Tag>
+        )
+      }
+    >
+      <div className="space-y-4">
+        {error && <p className="text-xs text-destructive">Could not load: {error}</p>}
+        {!report && !error && <p className="text-xs text-muted-foreground">Loading.</p>}
+        {report && report.tiers.length === 0 && (
+          <p className="text-xs text-muted-foreground">
+            No database is configured, so no verdicts are kept and the configured order applies.
+          </p>
+        )}
+        {report?.tiers.map((t) => (
+          <div key={t.tier} className="space-y-2">
+            <h3 className="text-sm font-medium">{t.tier === "tier1" ? "Tier 1" : "Tier 2"}</h3>
+            <DataTable
+              bare
+              label={`${t.tier} candidates`}
+              columns={columns}
+              rows={t.candidates}
+              rowKey={(c) => `${c.provider}/${c.model}`}
+            />
+            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              First because: {t.why}. Credited to a candidate: {t.attribution.attributed} claims;
+              not credited: {t.attribution.unknown} with no model recorded,{" "}
+              {t.attribution.unmatched} with a model outside this chain, {t.attribution.otherTier}{" "}
+              read in the other tier.
+            </p>
+          </div>
+        ))}
+        {report && (
+          <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+            {report.enabled
+              ? `${Math.round(report.explorationShare * 100)}% of extraction calls try the next candidate first, so a fallback earns evidence; the second reader, the jury, controls and translation never do. `
+              : "Nothing explores and no stored route is read while the switch is off. "}
+            A challenger replaces the first pair only with at least 200 verified-or-not verdicts on
+            each side in {report.windowDays} days, a verified rate that is not worse, and at least
+            15% lower cost per verified claim (or the same cost and a clearly better rate). It only
+            reorders the providers and models set in the environment, and is taken back when its
+            pair leaves the chain or its rate falls more than 3 points.
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
+}

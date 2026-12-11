@@ -1,5 +1,6 @@
 import { phoneticKey } from "@/entities/drone/name-key";
 import type { RawDispatch } from "@/entities/dispatch/types";
+import type { SourceKind } from "./types";
 
 /**
  * What an outlet's past reporting says its word is worth, so corroboration can weigh evidence
@@ -27,6 +28,36 @@ export const MIN_RECORD = 5;
 export const MIN_WEIGHT = 0.5;
 export const MAX_WEIGHT = 1.5;
 
+/** Judged claims an outlet needs before its accuracy counts for anything (outlet-accuracy.ts). */
+export const MIN_JUDGED = 10;
+/**
+ * What an outlet's accuracy does to its weight: the lower bound of its accuracy maps linearly
+ * from ACCURACY_LOW (floor factor) to ACCURACY_HIGH (top factor), and 0.75 lands near 1. Neutral
+ * until MIN_JUDGED claims have been judged, so a thin record neither earns nor costs anything.
+ */
+export const ACCURACY_FACTOR_MIN = 0.75;
+export const ACCURACY_FACTOR_MAX = 1.15;
+const ACCURACY_LOW = 0.5;
+const ACCURACY_HIGH = 0.9;
+/** A re-poster is a weaker witness for a NEW name than the outlet it copies. */
+export const AGGREGATOR_FACTOR = 0.85;
+
+/** The part of an outlet's accuracy the weight reads (outlet-accuracy.ts has the rest). */
+export interface AccuracyStanding {
+  judged: number;
+  /** Wilson lower bound of held / judged. */
+  lowerBound: number;
+}
+
+export function accuracyFactor(a: AccuracyStanding | undefined): number {
+  if (!a || a.judged < MIN_JUDGED) return 1;
+  const t = Math.min(
+    1,
+    Math.max(0, (a.lowerBound - ACCURACY_LOW) / (ACCURACY_HIGH - ACCURACY_LOW)),
+  );
+  return ACCURACY_FACTOR_MIN + t * (ACCURACY_FACTOR_MAX - ACCURACY_FACTOR_MIN);
+}
+
 /** "Ukrinform (War) · https://..." -> the phonetic key of "ukrinform": the outlet, whatever its feed. */
 export function outletKey(source: string): string {
   return phoneticKey(source.split(" · ")[0]!.replace(/\(.*?\)/g, ""));
@@ -46,6 +77,20 @@ export interface OutletRecord {
   relevant: number;
   /** MIN_WEIGHT..MAX_WEIGHT; neutral while the record is too thin to weigh. */
   weight: number;
+  /** The weight from relevance alone, before the factors below. */
+  relevanceWeight: number;
+  /** 1 until MIN_JUDGED claims were judged, then ACCURACY_FACTOR_MIN..MAX. */
+  accuracyFactor: number;
+  /** AGGREGATOR_FACTOR for a re-poster, else 1. */
+  kindFactor: number;
+}
+
+/** What outletRecords may know beyond the archive; each is optional and neutral when missing. */
+export interface WeightInputs {
+  /** Accuracy by outlet key (outlet-accuracy.ts). */
+  accuracy?: ReadonlyMap<string, AccuracyStanding>;
+  /** Source kind by outlet key. */
+  kinds?: ReadonlyMap<string, SourceKind>;
 }
 
 function recordWeight(stored: number, relevant: number): number {
@@ -59,7 +104,10 @@ function recordWeight(stored: number, relevant: number): number {
  * collection cadence, so all three read one measure. The archive is capped, so this is the recent
  * record rather than all of history - enough to separate a reporting outlet from a copy-paste one.
  */
-export function outletRecords(dispatches: Iterable<RawDispatch>): OutletRecord[] {
+export function outletRecords(
+  dispatches: Iterable<RawDispatch>,
+  inputs: WeightInputs = {},
+): OutletRecord[] {
   const record = new Map<string, { name: string; stored: number; relevant: number }>();
   for (const d of dispatches) {
     // One malformed document must not stop the sync that reads the whole archive.
@@ -71,21 +119,38 @@ export function outletRecords(dispatches: Iterable<RawDispatch>): OutletRecord[]
     if (d.status === "processed" || d.outcome === "queued") r.relevant++;
     record.set(key, r);
   }
-  return [...record.entries()].map(([key, { name, stored, relevant }]) => ({
-    key,
-    name,
-    stored,
-    relevant,
-    weight: recordWeight(stored, relevant),
-  }));
+  return [...record.entries()].map(([key, { name, stored, relevant }]) => {
+    const relevanceWeight = recordWeight(stored, relevant);
+    const factor = accuracyFactor(inputs.accuracy?.get(key));
+    const kindFactor = inputs.kinds?.get(key) === "aggregator" ? AGGREGATOR_FACTOR : 1;
+    // The window holds: a noise outlet stays at the floor (two of them stay below the two-outlet
+    // evidence bar) and no outlet passes the ceiling, whatever the factors say.
+    const weight = Math.min(
+      MAX_WEIGHT,
+      Math.max(MIN_WEIGHT, relevanceWeight * factor * kindFactor),
+    );
+    return {
+      key,
+      name,
+      stored,
+      relevant,
+      weight,
+      relevanceWeight,
+      accuracyFactor: factor,
+      kindFactor,
+    };
+  });
 }
 
 /**
  * Weight per outlet, from the dispatch archive (outletRecords collapsed to the map corroboration
  * reads).
  */
-export function outletWeights(dispatches: Iterable<RawDispatch>): Map<string, number> {
-  return new Map(outletRecords(dispatches).map((r) => [r.key, r.weight]));
+export function outletWeights(
+  dispatches: Iterable<RawDispatch>,
+  inputs: WeightInputs = {},
+): Map<string, number> {
+  return new Map(outletRecords(dispatches, inputs).map((r) => [r.key, r.weight]));
 }
 
 /**

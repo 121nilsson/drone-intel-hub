@@ -10,6 +10,7 @@ import { fetchAutonomyEvents } from "@/shared/infra/autonomy/autonomy.functions"
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { verificationReport } from "@/shared/infra/verification/run";
 import { SecondReaderPanel } from "./second-reader-panel";
+import { CostPanel } from "./cost-panel";
 import { VerifierControlsPanel } from "./verifier-controls-panel";
 import { PromptVersionPanel } from "./prompt-version-panel";
 import { SourceHealthPanel } from "./source-health-panel";
@@ -188,6 +189,8 @@ export function AutonomyPage() {
       </Panel>
 
       <SecondReaderPanel />
+
+      <CostPanel />
 
       <VerifierControlsPanel />
 

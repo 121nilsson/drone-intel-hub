@@ -22,6 +22,7 @@ import { catalogueOf } from "@/shared/infra/catalog-view";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
 import { tallyBy, trustState } from "@/shared/infra/ingest/earned-trust";
+import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
@@ -63,6 +64,8 @@ export interface AliasPromotionReport {
   revoked: string[];
   /** Posts handed back for re-analysis after a withdrawal. */
   requeued: number;
+  /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
+  independence?: string;
 }
 
 const skipped = (reason: string): AliasPromotionReport => ({
@@ -165,7 +168,11 @@ export async function runAliasPromotion(
   const failures: string[] = [];
   const off = drones.onStorageError((message) => failures.push(message));
 
+  const independence = await loadIndependence(documents, now);
   const report: AliasPromotionReport = {
+    get independence() {
+      return independence.note;
+    },
     ran: true,
     reason: "ok",
     checked: 0,
@@ -189,13 +196,15 @@ export async function runAliasPromotion(
         outlet: r.sourceName ?? "",
         text: r.text,
         ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+        ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
+        ...(r.injectionCleared ? { injectionCleared: true } : {}),
       }));
       const self = groupOf(drone.id) ?? drone;
       const own = [...new Set([...catalogNames(self), ...aliasView(self)])].filter(
         (n) => n.toLowerCase() !== claim.alias.toLowerCase(),
       );
       const others = view.filter((d) => d !== self && d.id !== drone.id);
-      const support = aliasSupport(claim.alias, own, others, posts);
+      const support = aliasSupport(claim.alias, own, others, posts, independence.ctx);
       return { support, gate: aliasGate(claim, drone, support) };
     };
 

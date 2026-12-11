@@ -7,6 +7,9 @@ import { ConfidenceTag, Tag } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { displayUnit } from "@/entities/normalization/units";
 import { ClaimChip } from "./claim-chip";
+import { asOf, previously, stepSources, useConsensusOptions } from "./figure-change";
+import { OwnSideTag } from "./source-profile-tag";
+import { supportDetail } from "./source-profiles";
 import { ProvenanceSheet } from "./provenance-sheet";
 import type { ClaimSelection } from "./provenance-types";
 
@@ -39,20 +42,21 @@ function liveSelection(drone: Drone, sel: ClaimSelection): ClaimSelection | null
 
 export function SpecTable({ drone }: { drone: Drone }) {
   const [sel, setSel] = useState<ClaimSelection | null>(null);
+  const options = useConsensusOptions(drone);
   // The sheet reads the selection from the live entry, so a verdict given in it shows at once
   // instead of on the copy that was clicked.
   const live = sel ? liveSelection(drone, sel) : null;
   // Each row reads its consensus in several columns; compute it once per attribute.
   const consensusBySpec = useMemo(
-    () => new Map(drone.specs.map((s) => [s, consensus(s)])),
-    [drone.specs],
+    () => new Map(drone.specs.map((s) => [s, consensus(s, options)])),
+    [drone.specs, options],
   );
   // This index is just a React key for the displayed row, never a claim placement.
   const rowKeys = useMemo(
     () => new Map(drone.specs.map((s, i) => [s, `${specIdentity(s)}|${i}`])),
     [drone.specs],
   );
-  const cons = (s: SpecAttribute) => consensusBySpec.get(s) ?? consensus(s);
+  const cons = (s: SpecAttribute) => consensusBySpec.get(s) ?? consensus(s, options);
   const chips = (s: SpecAttribute) => (
     <div className="mt-1.5 flex flex-wrap gap-1">
       {s.claims.map((claim, i) => (
@@ -89,6 +93,11 @@ export function SpecTable({ drone }: { drone: Drone }) {
         return (
           <>
             {c.display}{" "}
+            {c.stepChange && (
+              <span className="block font-sans text-[11px] text-muted-foreground">
+                {asOf(c.stepChange)} · {previously(c.stepChange)}
+              </span>
+            )}
             {c.disputed && (
               <Tag tone="danger" className="ml-1">
                 Disputed
@@ -99,6 +108,7 @@ export function SpecTable({ drone }: { drone: Drone }) {
                 Unconfirmed
               </Tag>
             )}
+            <OwnSideTag support={c.support} />
           </>
         );
       },
@@ -129,7 +139,24 @@ export function SpecTable({ drone }: { drone: Drone }) {
       header: "Sources",
       width: "9%",
       className: "font-mono text-xs",
-      cell: (s) => cons(s).sources,
+      cell: (s) => {
+        const c = cons(s);
+        return (
+          <>
+            {c.sources}
+            {c.support && (
+              <span className="block text-[11px] text-muted-foreground">
+                {supportDetail(c.support)}
+              </span>
+            )}
+            {c.stepChange && (
+              <span className="block text-[11px] text-muted-foreground">
+                {stepSources(c.stepChange)}
+              </span>
+            )}
+          </>
+        );
+      },
     },
     {
       id: "confidence",
@@ -183,11 +210,18 @@ export function SpecTable({ drone }: { drone: Drone }) {
                     Unconfirmed
                   </Tag>
                 )}
+                <OwnSideTag support={c.support} />
               </p>
+              {c.stepChange && (
+                <p className="font-mono text-xs text-muted-foreground">
+                  {asOf(c.stepChange)} · {previously(c.stepChange)} · {stepSources(c.stepChange)}
+                </p>
+              )}
               <p className="font-mono text-xs text-muted-foreground">
                 {spread(c) ? `${spread(c)} · ` : ""}
                 {c.sources} source{c.sources === 1 ? "" : "s"}
                 {c.unconfirmedClaims ? ` · ${c.unconfirmedClaims} unconfirmed left out` : ""}
+                {c.support ? ` · ${supportDetail(c.support)}` : ""}
               </p>
               {statedRanges(c).map((line) => (
                 <p key={line} className="font-mono text-[11px] text-muted-foreground">

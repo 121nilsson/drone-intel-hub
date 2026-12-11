@@ -9,6 +9,7 @@ import {
 } from "./types";
 import { declined, relationProblem, storedEdges } from "./system-hierarchy";
 import { intakeAliasClaims, type AliasIntakeContext } from "./alias-claims";
+import { addReportedEvents } from "./reported-events";
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -99,6 +100,8 @@ function mergeOrganizationLinks(
 export interface MergeProvenance {
   source?: string;
   sourceCandidateId?: string;
+  /** When the post was published: an event's "yesterday" or "12 March" is placed against it. */
+  publishedAt?: string;
 }
 
 /** Conservative enrichment: fill gaps and union observations; never replace established identity. */
@@ -133,8 +136,16 @@ export function mergeDroneIntelligence(
       ]
     : [];
   const organizationLinks = mergeOrganizationLinks(drone.organizationLinks, incomingLinks, now);
+  const withEvents = addReportedEvents(withAliases, extraction.events, {
+    source: provenance?.source ?? "unknown",
+    ...(sourceId ? { sourceId } : {}),
+    date: now,
+    ...(provenance?.publishedAt ? { publishedAt: provenance.publishedAt } : {}),
+    ...(extraction.metadata?.engine ? { extractionEngine: extraction.metadata.engine } : {}),
+    ...(extraction.metadata?.model ? { model: extraction.metadata.model } : {}),
+  });
   return {
-    ...withAliases,
+    ...withEvents,
     operators,
     ...(drone.manufacturer || !extraction.manufacturer
       ? {}

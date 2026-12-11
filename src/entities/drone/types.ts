@@ -25,6 +25,18 @@ export interface ClaimLineage {
   /** SimHash of the post the claim came from (the dispatch's contentHash), when known. */
   contentHash?: string;
   /**
+   * The outlets the post says it takes its content from, as outlet keys (entities/dispatch/
+   * attribution.ts), at most three. A claim that relays another outlet is not a second witness
+   * for it: independence reads this (entities/drone/verification-sources.ts).
+   */
+  origins?: string[];
+  /**
+   * The post carried instruction-like text aimed at a model (entities/dispatch/injection-scan.ts)
+   * and no analyst cleared it. The second reader's vote does not apply to such a claim, and
+   * `suspectVoice` lets an independence rule refuse its post as a witness.
+   */
+  injectionSuspect?: boolean;
+  /**
    * Which dispatch hash implementation produced the copied value. Present only when the dispatch
    * carried that metadata. `claim.sourceId` remains the claim-to-dispatch identity; this field adds
    * no competing id.
@@ -76,7 +88,10 @@ export interface SpecClaim {
    * none of these (`extractorModels`). Absent on claims written before it existed.
    */
   models?: string[];
+  /** When the report was read. A re-analysis rewrites it, so it never places a figure in time. */
   date: string; // ISO
+  /** When the post was published, stamped at ingest. What a step change is dated by (figure-drift.ts). */
+  publishedAt?: string;
   /**
    * The key of the claim this one was moved from, when an analyst filed it under another
    * attribute. Undoing the move finds the copy through it.
@@ -183,6 +198,13 @@ export interface ClaimEntailment {
    * "supported" verdict uses it (`readerVouches` in claim-review.ts).
    */
   vote?: boolean;
+  /**
+   * The reader holds an objection on this claim: it is independent of the extractor, its true
+   * controls in this stratum keep false objections within the low budget, and a "contradicted"
+   * with a passage found in the post is the reading. Re-stamped every run like `vote`; only a
+   * "contradicted" uses it (`readerObjects` in claim-review.ts).
+   */
+  objection?: boolean;
 }
 
 export type VerificationVerdict = "pass" | "fail" | "uncertain";
@@ -778,6 +800,12 @@ export interface Drone {
    * consensus. Nothing reads it into consensus; it is a series, not a figure.
    */
   activity?: ActivityRecord[];
+  /**
+   * What reports say happened to the system, and where and when: seen, used, shot down, captured,
+   * unveiled (reported-events.ts). One event, several sources: the same event from two outlets is
+   * one entry with two sources.
+   */
+  reportedEvents?: ReportedEvent[];
   rf: RFLink[];
   components: SupplyComponent[];
   payloads?: PayloadObservation[];
@@ -915,6 +943,7 @@ export interface SystemExtraction extends DetectedSystem {
   components?: SupplyComponent[];
   payloads?: PayloadObservation[];
   sensors?: SensorObservation[];
+  events?: ExtractedEvent[];
   confidence: number;
   rationale?: string;
 }
@@ -952,6 +981,8 @@ export interface Extraction {
   components?: SupplyComponent[];
   payloads?: PayloadObservation[];
   sensors?: SensorObservation[];
+  /** Events of the primary system; the others' sit in `systemExtractions[].events`. */
+  events?: ExtractedEvent[];
   guidance?: string[];
   matchId?: string;
   confidence: number; // 0..1
@@ -990,6 +1021,10 @@ export interface Candidate {
   /** Copied from the dispatch at analysis time; never recomputed when the candidate is resolved. */
   contentHash?: string;
   hashProvenance?: DispatchHashLineage;
+  /** Outlet keys the post attributes its content to; copied onto each claim's lineage. */
+  origins?: string[];
+  /** The post was flagged as instruction-like text; copied onto each claim's lineage. */
+  injectionSuspect?: boolean;
   createdAt: string;
   tier: 1 | 2;
   extraction: Extraction;
@@ -1038,6 +1073,61 @@ export interface ActivityRecord {
   model?: string;
   /** Who stood behind the figure after an AI pass (ExtractedSpec.provenance); absent when repaired. */
   provenance?: SpecProvenance;
+}
+
+export const EVENT_KINDS = [
+  "sighting",
+  "strike",
+  "shootdown",
+  "capture",
+  "test",
+  "unveiling",
+  "delivery",
+  "production",
+  "other",
+] as const;
+export type ReportedEventKind = (typeof EVENT_KINDS)[number];
+
+/** One event as a reader of a post reports it: the words are the report's, nothing is resolved. */
+export interface ExtractedEvent {
+  kind: ReportedEventKind;
+  /** The date as the report states it ("12 March", "yesterday", "in August"). */
+  date?: string;
+  /** The place as written. */
+  place?: string;
+  /** ISO2. */
+  country?: string;
+  /** Short verbatim quote from the post. */
+  evidence: string;
+  confidence?: number;
+}
+
+/** One report of an event. */
+export interface ReportedEventSource {
+  source: string;
+  sourceId?: string;
+  evidence: string;
+  /** When the report was read. */
+  date: string;
+  publishedAt?: string;
+  /** The report's own wording of the date. */
+  wording?: string;
+  extractionEngine?: string;
+  model?: string;
+  confidence?: number;
+}
+
+/** An event that happened to a system, from the reports that state it. */
+export interface ReportedEvent {
+  id: string;
+  kind: ReportedEventKind;
+  /** ISO day (2025-03-12), month (2025-03) or year (2025), as far as the report allows. */
+  date?: string;
+  /** The report's wording of the date, kept beside the resolved one. */
+  dateLabel?: string;
+  place?: string;
+  country?: string;
+  sources: ReportedEventSource[];
 }
 
 /**

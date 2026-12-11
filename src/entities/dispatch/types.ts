@@ -23,7 +23,11 @@ export interface RawDispatch {
   sourceName: string;
   externalId: string;
   url: string;
-  /** Full original text. Emptied for irrelevant dispatches (only the stub is kept for dedupe). */
+  /**
+   * Full original text. An irrelevant dispatch keeps it for IRRELEVANT_TEXT_DAYS so the relevance
+   * gate can be checked against itself (entities/dispatch/relevance-sample.ts), then it is emptied
+   * and only the stub is kept for dedupe.
+   */
   text: string;
   publishedAt?: string | undefined;
   createdAt: string;
@@ -64,6 +68,31 @@ export interface RawDispatch {
   /** Forward capture declaration written at scheduled collection time. */
   capture?: DispatchCaptureV1;
   processingLineage?: DispatchProcessingV1 | undefined;
+  /**
+   * Set when the gap-collection loop searched the web and stored this page, instead of a
+   * monitored source's feed: what it was looking for and when. `gapCollected()` reads it; an
+   * outlet known only through such posts is not yet an established witness.
+   */
+  collectedBy?: { loop: "gap"; target: string; query: string; at: string };
+  /**
+   * A model's reading of a post the relevance gate dropped (or, with `control`, of a post known to
+   * be relevant, to measure the reader). `recovered` marks a "yes" that was counted: the post went
+   * back to the queue. Whether it was right is read from what the pipeline then made of it.
+   */
+  relevanceCheck?: RelevanceCheck;
+  /**
+   * The post carries instruction-like text aimed at a model (injection-scan.ts), found when it was
+   * first processed. It is still analysed and its claims still shown; they just no longer vote or
+   * count as an independent witness. `logged` is set once the ledger event is written.
+   */
+  injectionSuspect?: InjectionSuspect | undefined;
+  /** An analyst looked at the flag. "cleared" is final: the post is never flagged again. */
+  injectionReview?: { verdict: "cleared"; at: string } | undefined;
+  /**
+   * The learned hint term that was the only reason this post passed the gate. Tracked so a term
+   * whose posts rarely name a system is withdrawn.
+   */
+  admittedByHint?: string;
   analysis?: {
     schemaVersion: number;
     engine: string;
@@ -76,6 +105,21 @@ export interface RawDispatch {
     /** Dropped specs a repair call re-quoted and kept. Written only when non-zero. */
     requoted?: number;
   };
+}
+
+export interface InjectionSuspect {
+  at: string;
+  patterns: string[];
+  logged?: true;
+}
+
+export interface RelevanceCheck {
+  at: string;
+  verdict: "yes" | "no";
+  model: string;
+  /** True when the post was a known-relevant control, shown to the reader the same way. */
+  control?: true;
+  recovered?: { name: string; quote: string };
 }
 
 export const MAX_ATTEMPTS = 3;

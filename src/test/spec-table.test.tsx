@@ -13,6 +13,18 @@ vi.mock("@/features/dossier/provenance-sheet", () => ({
     ),
 }));
 
+// The table dates figures by the posts' publication dates; this test has no services to read them.
+vi.mock("@/features/dossier/figure-change", async (importOriginal) => {
+  const options = {};
+  return { ...(await importOriginal<object>()), useConsensusOptions: () => options };
+});
+
+// Nor to know whose word each source is.
+vi.mock("@/features/dossier/source-profiles", async (importOriginal) => {
+  const profiles = { byId: new Map(), byOutlet: new Map() };
+  return { ...(await importOriginal<object>()), useSourceProfiles: () => profiles };
+});
+
 afterEach(cleanup);
 
 function spec(label: string, semantic: string, id: string, source: string): SpecAttribute {

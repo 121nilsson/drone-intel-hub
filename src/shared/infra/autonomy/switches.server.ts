@@ -41,6 +41,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Fetches a system-disabled source once a week, and turns it back on when it returns posts. Off leaves every system-disabled source off until an analyst re-enables it.",
   },
+  source_discovery: {
+    env: "SOURCE_DISCOVERY",
+    default: true,
+    description:
+      "Lets the system add a source it found cited: a Telegram channel or outlet that at least two independent monitored outlets cite in three relevant posts, once a real fetch parses at least five posts and one passes the relevance gate. An added source is on probation for 21 days and is turned off again when it yields no relevant posts. Every addition and withdrawal is written to the ledger. A source an analyst removed or switched off is never added again. Off finds and changes nothing.",
+  },
   identity_autoapply: {
     env: "IDENTITY_AUTOAPPLY",
     default: true,
@@ -95,6 +101,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets a model read a batch of spec keys nothing maps yet and say which measurement each is. The answer is applied only when the data bears it out (the claims carry the measurement's unit and the key or the quotes name it), at most five a run, and is taken back when the data stops saying so. Every mapping is written to the ledger. Off stops the reading and its token spend.",
   },
+  brief_refresh: {
+    env: "BRIEF_REFRESH",
+    default: true,
+    description:
+      "Lets an hourly job write the dossier brief of an entry whose brief is missing or whose facts changed, instead of the browser generating it when someone opens the page. A brief is derived text and no ledger event is written; the task run is its record. Age alone never rewrites a brief. Off writes nothing and the dossier generates a brief on open, as before.",
+  },
   ai_verifier: {
     env: "AI_VERIFIER",
     default: true,
@@ -105,7 +117,25 @@ export const AUTONOMY_SWITCHES = {
     env: "AI_VERIFIER_VOTE",
     default: true,
     description:
-      "Lets the second reader's \"supported\" confirm a claim the deterministic checks left uncertain, in the attribute families and languages where its injected controls keep false supports within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote back on the next run. Every vote that changes a claim's grade is written to the ledger.",
+      'Lets the second reader act on claims the deterministic checks left uncertain, per attribute family and language, where its injected controls earn it: a "supported" confirms the claim where altered-figure and wrong-system controls keep false supports within 5 %, and a "contradicted" that quotes the post takes the claim out of the count (it stays shown) where true controls keep false objections within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote and objection back on the next run. Every vote that changes a claim\'s grade is written to the ledger.',
+  },
+  relevance_recovery: {
+    env: "RELEVANCE_RECOVERY",
+    default: true,
+    description:
+      "Lets the system check the relevance gate against itself: each run a model reads a few posts the gate dropped (spread across sources, at most 20) and, when one names a specific system verbatim, the post goes back to the queue for the ordinary pipeline, whose own verdict stands. It also measures how often the gate misses, with injected controls, and learns a literal hint term when at least three true misses from two outlets share a word and under 2 % of the dropped posts carry it; a term whose admitted posts rarely produce a system is withdrawn and never learned again. Every recovery, learned term and withdrawal is written to the ledger. Off samples nothing, requeues nothing, learns nothing, and the gate stops reading learned terms.",
+  },
+  model_route: {
+    env: "MODEL_ROUTE",
+    default: true,
+    description:
+      "Lets the system choose which configured provider and model extraction tries first, from what each verifies: a challenger replaces the tier's first pair when both have at least 200 verdict-carrying claims in 30 days, its verified-rate lower bound is within a point of the incumbent's rate, and it costs at least 15 % less per verified claim (or the same and clearly better). It only reorders the operator's configured chain. 5 % of extraction calls (never the second reader, the jury, controls or translation) try the next candidate first so a fallback earns evidence. A route is withdrawn daily when its pair leaves the chain or its rate drops more than 3 points; a tier changes at most once a day and rests 7 days after a withdrawal. Every route and withdrawal is written to the ledger. Off reads no stored route, explores nothing and proposes nothing: the configured order applies.",
+  },
+  gap_collection: {
+    env: "GAP_COLLECTION",
+    default: true,
+    description:
+      "Lets the system search the web for what it lacks: a key figure a recently reported entry has no value for, a next check its own brief lists, and a reference system no kept post ever named. At most 5 searches a run and GAP_DAILY_SEARCHES a day (default 40); a page is fetched only from a public https host, and is stored as an ordinary pending post only if it passes the relevance gate and names the system searched for. An outlet known only through such posts is not yet counted as an established witness for identity decisions. Every search is written to the ledger. Needs BRAVE_SEARCH_API_KEY or SEARXNG_URL; with neither the job reports a skip. Off searches and fetches nothing.",
   },
 } as const;
 

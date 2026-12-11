@@ -1,6 +1,7 @@
 import type { MonitoredSource } from "@/entities/source/types";
-import { ACTIVE_SEED_SOURCES, SEED_SOURCES } from "@/entities/source/seed";
+import { ACTIVE_SEED_SOURCES, SEED_SOURCES, seedProfileFor } from "@/entities/source/seed";
 import type { SourceRepository } from "@/shared/contracts/repository";
+import type { DocumentStore } from "@/shared/contracts/store";
 import { CachedRepository } from "./cached-repository";
 
 export class LocalSourceRepository extends CachedRepository<"sources"> implements SourceRepository {
@@ -20,7 +21,25 @@ export class LocalSourceRepository extends CachedRepository<"sources"> implement
     this.items = this.items.filter((x) => x.id !== id);
     this.drop(id);
   }
+  override async attach(store: DocumentStore) {
+    await super.attach(store);
+    this.fillProfiles();
+  }
+  /**
+   * The seed classifies its sources (kind, alignment) after they were stored: give a stored source
+   * that has none what the seed says. Never over a stored value, never over an analyst's edit.
+   */
+  private fillProfiles() {
+    for (const s of this.items) {
+      const fill = seedProfileFor(s);
+      if (!fill.kind && !fill.alignment) continue;
+      const next = { ...s, ...fill };
+      this.items = this.items.map((x) => (x.id === s.id ? next : x));
+      this.save(next, (fresh) => ({ ...fresh, ...seedProfileFor(fresh) }));
+    }
+  }
   addMissingDefaults(): number {
+    this.fillProfiles();
     const existingIds = new Set(this.items.map((s) => s.id));
     const missing = ACTIVE_SEED_SOURCES.filter((s) => !existingIds.has(s.id));
     for (const s of missing) {

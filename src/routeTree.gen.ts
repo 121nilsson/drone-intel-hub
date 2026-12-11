@@ -23,6 +23,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SourcesRouteImport } from './routes/sources'
 import { Route as SpecsRouteImport } from './routes/specs'
 import { Route as SpectrumRouteImport } from './routes/spectrum'
+import { Route as SupplyRouteImport } from './routes/supply'
 import { Route as TaxonomyRouteImport } from './routes/taxonomy'
 import { Route as SystemsIdRouteImport } from './routes/systems/$id'
 
@@ -96,6 +97,11 @@ const SpectrumRoute = SpectrumRouteImport.update({
   path: '/spectrum',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SupplyRoute = SupplyRouteImport.update({
+  id: '/supply',
+  path: '/supply',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TaxonomyRoute = TaxonomyRouteImport.update({
   id: '/taxonomy',
   path: '/taxonomy',
@@ -122,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/sources': typeof SourcesRoute
   '/specs': typeof SpecsRoute
   '/spectrum': typeof SpectrumRoute
+  '/supply': typeof SupplyRoute
   '/taxonomy': typeof TaxonomyRoute
   '/systems/$id': typeof SystemsIdRoute
 }
@@ -140,6 +147,7 @@ export interface FileRoutesByTo {
   '/sources': typeof SourcesRoute
   '/specs': typeof SpecsRoute
   '/spectrum': typeof SpectrumRoute
+  '/supply': typeof SupplyRoute
   '/taxonomy': typeof TaxonomyRoute
   '/systems/$id': typeof SystemsIdRoute
 }
@@ -159,6 +167,7 @@ export interface FileRoutesById {
   '/sources': typeof SourcesRoute
   '/specs': typeof SpecsRoute
   '/spectrum': typeof SpectrumRoute
+  '/supply': typeof SupplyRoute
   '/taxonomy': typeof TaxonomyRoute
   '/systems/$id': typeof SystemsIdRoute
 }
@@ -179,6 +188,7 @@ export interface FileRouteTypes {
     | '/sources'
     | '/specs'
     | '/spectrum'
+    | '/supply'
     | '/taxonomy'
     | '/systems/$id'
   fileRoutesByTo: FileRoutesByTo
@@ -197,6 +207,7 @@ export interface FileRouteTypes {
     | '/sources'
     | '/specs'
     | '/spectrum'
+    | '/supply'
     | '/taxonomy'
     | '/systems/$id'
   id:
@@ -215,6 +226,7 @@ export interface FileRouteTypes {
     | '/sources'
     | '/specs'
     | '/spectrum'
+    | '/supply'
     | '/taxonomy'
     | '/systems/$id'
   fileRoutesById: FileRoutesById
@@ -234,6 +246,7 @@ export interface RootRouteChildren {
   SourcesRoute: typeof SourcesRoute
   SpecsRoute: typeof SpecsRoute
   SpectrumRoute: typeof SpectrumRoute
+  SupplyRoute: typeof SupplyRoute
   TaxonomyRoute: typeof TaxonomyRoute
   SystemsIdRoute: typeof SystemsIdRoute
 }
@@ -338,6 +351,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SpectrumRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/supply': {
+      id: '/supply'
+      path: '/supply'
+      fullPath: '/supply'
+      preLoaderRoute: typeof SupplyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/taxonomy': {
       id: '/taxonomy'
       path: '/taxonomy'
@@ -370,11 +390,13 @@ const rootRouteChildren: RootRouteChildren = {
   SourcesRoute: SourcesRoute,
   SpecsRoute: SpecsRoute,
   SpectrumRoute: SpectrumRoute,
+  SupplyRoute: SupplyRoute,
   TaxonomyRoute: TaxonomyRoute,
   SystemsIdRoute: SystemsIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
+  ._addFileTypes<FileRouteTypes>()
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
