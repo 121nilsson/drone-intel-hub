@@ -12,6 +12,7 @@ import {
   type RawDispatch,
   type RuntimeEnvironment,
 } from "@/entities/dispatch/types";
+import { isMediaLed } from "@/entities/dispatch/post-text";
 import type { FetchedPost } from "@/shared/infra/sources/source-fetch.functions";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { CollectReport } from "@/shared/infra/ingest/ingest-reports";
@@ -143,6 +144,12 @@ export async function collectSource(
     const producedHash =
       fingerprint !== undefined && fingerprint.length > 0 ? fingerprint : undefined;
 
+    // Links only, as the source wrote them; the bytes are fetched later, by their own step.
+    const media = (p.media ?? []).map(({ url, kind }) => ({ url, kind }));
+    const mediaFields = media.length ? { media } : {};
+    // A link preview is the linked page's picture, not the post's own: it never makes a post media-led.
+    const ownImages = media.filter((m) => m.kind !== "link_preview").length;
+
     const d: RawDispatch = duplicateOf
       ? {
           id,
@@ -156,6 +163,7 @@ export async function collectSource(
           status: "duplicate",
           contentHash: fingerprint,
           duplicateOf,
+          ...mediaFields,
           provenance: dispatchProvenanceFor(
             p,
             hashExecution,
@@ -175,6 +183,8 @@ export async function collectSource(
           createdAt: now,
           status: "pending",
           contentHash: fingerprint,
+          ...mediaFields,
+          ...(isMediaLed(p.text, ownImages) ? { mediaLed: true } : {}),
           provenance: dispatchProvenanceFor(
             p,
             hashExecution,

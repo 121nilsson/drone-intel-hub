@@ -1,4 +1,5 @@
-import { evidenceFrom, outletKey } from "@/entities/source/outlet-record";
+import { sharePhoto, withinPhotoWindow } from "@/entities/media/phash";
+import { evidenceFrom, NEUTRAL_WEIGHT, outletKey } from "@/entities/source/outlet-record";
 import { designationRelation } from "./designation";
 import { canonicalId, catalogueView } from "./identity-group";
 import { phoneticKey } from "./name-key";
@@ -145,16 +146,55 @@ export function corroborationGroups(
   return groups;
 }
 
-export function outletsOf(group: readonly Candidate[]): Set<string> {
-  return new Set(group.map((c) => outletKey(c.source)));
+/** The photos of a candidate's post and when it was published, where the post is known. */
+export type PhotoLookup = (
+  c: Candidate,
+) => { photos: readonly string[]; publishedAt?: string | undefined } | undefined;
+
+/**
+ * The outlets that count. With a photo lookup, outlets whose candidates share a photo inside the
+ * window are one witness (two channels reposting one picture with a short caption), and the
+ * strongest of them by weight stands for the rest. Without it, every outlet counts as before.
+ */
+export function outletsOf(
+  group: readonly Candidate[],
+  photosOf?: PhotoLookup,
+  weights?: ReadonlyMap<string, number>,
+): Set<string> {
+  const outlets = new Set(group.map((c) => outletKey(c.source)));
+  if (!photosOf || outlets.size < 2) return outlets;
+  const seen = group.map((c) => {
+    const p = photosOf(c);
+    return { outlet: outletKey(c.source), photos: p?.photos, at: p?.publishedAt ?? c.publishedAt };
+  });
+  const parent = new Map([...outlets].map((o) => [o, o]));
+  const root = (o: string): string => (parent.get(o) === o ? o : root(parent.get(o)!));
+  for (let i = 0; i < seen.length; i++)
+    for (let j = i + 1; j < seen.length; j++) {
+      const [a, b] = [seen[i]!, seen[j]!];
+      if (a.outlet !== b.outlet && sharePhoto(a.photos, b.photos) && withinPhotoWindow(a.at, b.at))
+        parent.set(root(a.outlet), root(b.outlet));
+    }
+  const strongest = new Map<string, string>();
+  for (const o of outlets) {
+    const r = root(o);
+    const best = strongest.get(r);
+    if (
+      best === undefined ||
+      (weights?.get(o) ?? NEUTRAL_WEIGHT) > (weights?.get(best) ?? NEUTRAL_WEIGHT)
+    )
+      strongest.set(r, o);
+  }
+  return new Set(strongest.values());
 }
 
 /** Two independent outlets whose measured record carries the evidence bar. */
 export function corroborated(
   group: readonly Candidate[],
   weights?: ReadonlyMap<string, number>,
+  photosOf?: PhotoLookup,
 ): boolean {
-  const outlets = outletsOf(group);
+  const outlets = outletsOf(group, photosOf, weights);
   return (
     outlets.size >= CORROBORATING_OUTLETS &&
     evidenceFrom(outlets, weights) >= CORROBORATION_EVIDENCE
@@ -217,6 +257,9 @@ export interface PostState {
   handedBack: boolean;
   /** A re-analysis is queued and has not run yet. */
   queued: boolean;
+  /** Perceptual hashes of the post's evidence images, and when it was published. */
+  photos?: readonly string[] | undefined;
+  publishedAt?: string | undefined;
 }
 
 export interface StandingContext {
@@ -226,6 +269,8 @@ export interface StandingContext {
   now: number;
   outletWeights?: ReadonlyMap<string, number> | undefined;
   posts?: ((dispatchId: string) => PostState | undefined) | undefined;
+  /** Where candidates' posts share a photo, their outlets count once. Absent: outlets as before. */
+  photosOf?: PhotoLookup | undefined;
   /**
    * False when no model of another family is configured to ask a second time; a match the first
    * model could not settle then ages out after the first asking. Undefined reads as "one may be".
@@ -262,6 +307,15 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
   const byId = new Map(ctx.drones.map((d) => [d.id, d]));
   const suppressed = learnedNegativeKeys(ctx.candidates);
   const groups = corroborationGroups(ctx.candidates, suppressed, drain);
+  // The page gives only its post states; the photos of a post are read from them.
+  const photosOf: PhotoLookup | undefined =
+    ctx.photosOf ??
+    (ctx.posts
+      ? (c) => {
+          const s = c.dispatchId ? ctx.posts!(c.dispatchId) : undefined;
+          return s?.photos?.length ? { photos: s.photos, publishedAt: s.publishedAt } : undefined;
+        }
+      : undefined);
   const out = new Map<string, QueueStanding>();
   const ownNames = ownNameIndex(view);
 
@@ -393,8 +447,8 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
 
     const key = phoneticKey(c.extraction.name!.trim());
     const group = groups.get(key) ?? [c];
-    const outlets = outletsOf(group);
-    if (corroborated(group, ctx.outletWeights)) {
+    const outlets = outletsOf(group, photosOf, ctx.outletWeights);
+    if (corroborated(group, ctx.outletWeights, photosOf)) {
       out.set(
         c.id,
         make(

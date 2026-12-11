@@ -59,7 +59,7 @@ export const COST_SERIES_DAYS = 14;
 
 /** A daily ceiling and what is used against it; one that could not be read says why. */
 export interface CostCeiling {
-  id: "reader" | "dossier_brief" | "gap_search";
+  id: "reader" | "dossier_brief" | "gap_search" | "image_read";
   name: string;
   /** What stops when the ceiling is reached. */
   stops: string;

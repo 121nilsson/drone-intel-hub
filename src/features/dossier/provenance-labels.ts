@@ -28,6 +28,7 @@ export const CHECK_LABEL: Record<VerificationKind, string> = {
   ai_entailment: "AI read the source as saying this",
   cross_source: "Other sources agree",
   reference: "Matches the reference",
+  image_text: "Quote is in the post's own words",
 };
 
 export const checkMark = (c: VerificationCheck) =>

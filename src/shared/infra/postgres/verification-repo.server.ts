@@ -1,3 +1,4 @@
+import type { ImageText } from "@/entities/dispatch/types";
 import type {
   ControlRecord,
   ControlVerdictRow,
@@ -5,19 +6,42 @@ import type {
   VerificationPostRow,
   VerificationRepo,
 } from "@/shared/contracts/verification-repo";
+import { evidencePhotos, type DispatchMedia } from "@/entities/media/types";
 import { db } from "@/shared/infra/postgres/db.server";
+
+/** The image text of a stored post, from jsonb: only well-formed entries, anything else is dropped. */
+const imageTextFrom = (value: unknown): ImageText[] =>
+  (Array.isArray(value) ? (value as Partial<ImageText>[]) : []).flatMap((o) =>
+    o && typeof o.asset === "string" && typeof o.text === "string"
+      ? [
+          {
+            asset: o.asset,
+            text: o.text,
+            model: typeof o.model === "string" ? o.model : "",
+            at: typeof o.at === "string" ? o.at : "",
+          },
+        ]
+      : [],
+  );
 
 /** PostgreSQL adapter for VerificationRepo. */
 export function createPostgresVerificationRepo(): VerificationRepo {
   return {
     async postsForVerification(ids, urls) {
-      return await db()<VerificationPostRow[]>`
+      // A post whose text is empty but whose images were read is a post too: its claims rest on it.
+      const rows = await db()<(VerificationPostRow & { imageText: unknown })[]>`
     select id, data->>'sourceName' as "sourceName", data->>'url' as url, data->>'text' as text,
-           content_hash as "contentHash"
+           data->'imageText' as "imageText", content_hash as "contentHash"
       from dispatches
-     where (coalesce(data->>'text', '') <> ''
+     where ((coalesce(data->>'text', '') <> ''
+             or (jsonb_typeof(data->'imageText') = 'array'
+                 and jsonb_array_length(data->'imageText') > 0))
             and (id = any(${[...ids]}) or data->>'url' = any(${[...urls]})))
         or (content_hash is not null and id = any(${[...ids]}))`;
+      return rows.map(({ imageText, ...row }) => {
+        const images = imageTextFrom(imageText);
+        return images.length ? { ...row, imageText: images } : row;
+      });
     },
 
     async postTexts(ids) {
@@ -28,9 +52,10 @@ export function createPostgresVerificationRepo(): VerificationRepo {
     async postsMentioning(term, limit) {
       // LIKE metacharacters in the term are literal: an alias may contain "_" or "%".
       const pattern = `%${term.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
-      return await db()<VerificationPostRow[]>`
+      const rows = await db()<(VerificationPostRow & { media: unknown })[]>`
     select id, data->>'sourceName' as "sourceName", data->>'url' as url, data->>'text' as text,
-           content_hash as "contentHash",
+           content_hash as "contentHash", data->>'publishedAt' as "publishedAt",
+           data->'media' as media,
            (data->'injectionSuspect' is not null) as "injectionSuspect",
            (data->'injectionReview'->>'verdict' = 'cleared') as "injectionCleared"
       from dispatches
@@ -38,6 +63,13 @@ export function createPostgresVerificationRepo(): VerificationRepo {
        and status <> 'irrelevant'
      order by created_at desc
      limit ${limit}`;
+      // Reduced in TypeScript, so the rule for what counts as an evidence image is entities/media's.
+      return rows.map(({ media, ...row }) => {
+        const photos = evidencePhotos(
+          Array.isArray(media) ? (media as DispatchMedia[]) : undefined,
+        );
+        return photos.length ? { ...row, photos } : row;
+      });
     },
 
     async askedClaimIds(entailmentVersion) {
@@ -72,8 +104,11 @@ export function createPostgresVerificationRepo(): VerificationRepo {
 
     async emptyExpiredIrrelevantText(before, limit) {
       // The text lives in the jsonb document; the row's rev moves with it (see the contract).
+      // The post's images go with its text: with no `media` left, nothing refers to the stored
+      // bytes and the media sweep deletes them.
       const rows = await db()<{ id: string }[]>`
-        update dispatches set data = jsonb_set(data, '{text}', '""'::jsonb), rev = rev + 1
+        update dispatches
+           set data = jsonb_set(data, '{text}', '""'::jsonb) - 'media' - 'imageText', rev = rev + 1
          where id in (
            select id from dispatches
             where status = 'irrelevant' and coalesce(data->>'text', '') <> ''

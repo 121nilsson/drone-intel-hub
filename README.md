@@ -512,6 +512,16 @@ The verifier leaves retained evidence and earlier reports in place. If retaining
 each run as a separate artifact and retain the policy and evidence it references. Reassess
 historical evidence under a new policy without replacing earlier reports.
 
+## Stored images
+
+Images attached to posts are kept as files in the folder `MEDIA_DIR`. `docker compose up` sets it
+to `/app/media` on a named volume, `media`, which survives rebuilds like the database volume; back
+the two up together. For `npm run dev`, set `MEDIA_DIR=./media` in `.env.local` (the folder is
+git-ignored). Unset, no image is stored and the Operations page says so. A vision model reads the
+stored images only when `<PROVIDER>_VISION_MODEL` is set for a provider that has a key. Budgets,
+switches and what has never been run are in
+[docs/image-evidence-plan.md](docs/image-evidence-plan.md).
+
 ## PostgreSQL
 
 `docker compose up` starts PostgreSQL 18 with the schema in `migrations/` (plain, portable SQL),

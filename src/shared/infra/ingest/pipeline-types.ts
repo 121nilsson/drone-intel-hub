@@ -68,8 +68,17 @@ export interface AnalysisContext {
   hashProvenance?: DispatchHashLineage;
   /** Outlet keys the post attributes its content to (entities/dispatch/attribution.ts). */
   origins?: string[];
+  /** Perceptual hashes of the post's evidence images (entities/media), at most 8. */
+  photos?: string[];
   /** The post was flagged as instruction-like text (entities/dispatch/injection-scan.ts). */
   injectionSuspect?: boolean;
+  /**
+   * Set with `imageText` when the text handed to `runTwoTier` is the joined `postText`: the post's
+   * own words alone, which the candidate keeps as its `raw` and the verifier reads first.
+   */
+  ownText?: string;
+  /** Only what a model read in the post's images (`imageTextOf`); the verifier marks claims that rest on it. */
+  imageText?: string;
 }
 
 export type PipelinePrimaryResult =

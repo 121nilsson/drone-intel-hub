@@ -322,6 +322,23 @@ export async function readCeilings(sql: boolean): Promise<CostCeiling[]> {
           }
         : noDb,
     ),
+    ceilingOf(
+      {
+        id: "image_read",
+        name: "Image reading",
+        stops:
+          "No picture is read by a vision model until tomorrow; the stored pictures and the other readers are not affected.",
+        counted:
+          "Tokens (estimated where a provider reports none), UTC day, image reading and its controls",
+      },
+      sql
+        ? async () => {
+            const { imageTokenBudget } = await import("@/shared/infra/media/image-reading.server");
+            const b = await imageTokenBudget();
+            return { tokens: { used: b.used, ceiling: b.ceiling } };
+          }
+        : noDb,
+    ),
   ]);
 }
 

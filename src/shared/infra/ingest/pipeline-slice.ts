@@ -104,11 +104,13 @@ export function applyRelatedSystems(
     const candidate: Candidate = {
       id: crypto.randomUUID(),
       raw: primary.candidate.raw,
+      ...(primary.candidate.imageText ? { imageText: primary.candidate.imageText } : {}),
       source,
       ...(context.dispatchId ? { dispatchId: context.dispatchId } : {}),
       ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
       ...(context.contentHash ? { contentHash: context.contentHash } : {}),
       ...(context.origins?.length ? { origins: context.origins } : {}),
+      ...(context.photos?.length ? { photos: context.photos } : {}),
       ...(context.injectionSuspect ? { injectionSuspect: true } : {}),
       ...(context.contentHash !== undefined && context.hashProvenance !== undefined
         ? { hashProvenance: context.hashProvenance }
@@ -185,6 +187,7 @@ export function applyRelatedSystems(
                       contentHash: context.contentHash,
                       hashProvenance: context.hashProvenance,
                       origins: context.origins,
+                      photos: context.photos,
                       injectionSuspect: context.injectionSuspect,
                     }),
                   }),
@@ -200,6 +203,8 @@ export function applyRelatedSystems(
             claimIdsOf(base),
             candidate.raw,
             catalogueOf(d.drones),
+            undefined,
+            candidate.imageText,
           );
         const merged = applyMerge(target);
         d.drones.upsert(merged, applyMerge);

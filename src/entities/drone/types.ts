@@ -1,4 +1,5 @@
 import type { DispatchHashLineage } from "@/entities/dispatch/types";
+import type { ControlScript } from "@/entities/media/reader-controls";
 import type { Money, MoneyRange } from "@/entities/normalization/currency";
 import type { QuantityRange } from "@/entities/normalization/numeric";
 import type { NormalizedRFLink } from "@/entities/normalization/rf";
@@ -30,6 +31,11 @@ export interface ClaimLineage {
    * for it: independence reads this (entities/drone/verification-sources.ts).
    */
   origins?: string[];
+  /**
+   * Perceptual hashes of the post's evidence images at analysis time, at most 8. Independence reads
+   * them: two posts that carry one photo within a week are one witness (verification-sources.ts).
+   */
+  photos?: string[];
   /**
    * The post carried instruction-like text aimed at a model (entities/dispatch/injection-scan.ts)
    * and no analyst cleared it. The second reader's vote does not apply to such a claim, and
@@ -140,6 +146,12 @@ export interface SpecClaim {
    * claim's grade only through `vote` (reader-vote.ts), which the injected controls earn.
    */
   entailment?: ClaimEntailment;
+  /**
+   * The image reader holds a vote for this claim's script (image-vote.ts): the figure was read
+   * from an image of the post, and the model that read it has earned, on drawn controls, the
+   * word of a reader. Only that vote can confirm a claim whose evidence is image text.
+   */
+  imageVote?: { script: ControlScript; provider: string; model: string; at: string };
 }
 
 /**
@@ -222,7 +234,8 @@ export type VerificationKind =
   | "attribute_words"
   | "ai_entailment"
   | "cross_source"
-  | "reference";
+  | "reference"
+  | "image_text";
 
 export interface VerificationCheck {
   /** Stable per kind, so a recomputation can be compared without looking at the timestamp. */
@@ -236,6 +249,8 @@ export interface VerificationCheck {
   applicable: boolean;
   /** How sure the check is of its own verdict, 0..1. */
   confidence?: number;
+  /** Check `image_text` only: the vision reader (provider/model) whose transcription carries the quote. */
+  reader?: string;
   detail?: string;
   evidence?: string;
   sourceId?: string;
@@ -1059,8 +1074,12 @@ export interface Candidate {
   hashProvenance?: DispatchHashLineage;
   /** Outlet keys the post attributes its content to; copied onto each claim's lineage. */
   origins?: string[];
+  /** Perceptual hashes of the post's evidence images; copied onto each claim's lineage. */
+  photos?: string[];
   /** The post was flagged as instruction-like text; copied onto each claim's lineage. */
   injectionSuspect?: boolean;
+  /** What a model read in the post's images, kept apart from `raw` so a later verification marks it. */
+  imageText?: string;
   createdAt: string;
   tier: 1 | 2;
   extraction: Extraction;

@@ -1,0 +1,78 @@
+import type { ImageReading, MediaAsset } from "@/entities/media/types";
+
+/**
+ * Where image bytes live, and what is recorded about them. Two ports: the bytes (`MediaStore`, a
+ * folder on the server's disk, chosen once in shared/infra/media/select.server.ts) and the records
+ * (`MediaRepo`, a table, wired in server-services). A deployment without the folder or without a
+ * database gets the null adapter of that port, and every caller says so instead of pretending.
+ */
+
+export type MediaVariant = "original" | "thumb";
+
+export interface MediaStore {
+  /** False for the null adapter: nothing is stored and nothing is served. */
+  readonly available: boolean;
+  /** Why not, in a few words, for the Operations page and the task run. Set when unavailable. */
+  readonly unavailable?: string;
+  /** The folder, for the Operations page. Never sent to a browser outside that page. */
+  readonly location?: string;
+  /** Writes the bytes under the asset id. Atomic: a reader never sees half a file. */
+  put(id: string, variant: MediaVariant, bytes: Uint8Array): Promise<void>;
+  /** The bytes, or null when this asset or variant is not stored. */
+  get(id: string, variant: MediaVariant): Promise<Uint8Array | null>;
+  /** Deletes every variant of the asset. Not an error when nothing is there. */
+  remove(id: string): Promise<void>;
+  /** The asset ids on disk, for the sweep. */
+  list(): Promise<string[]>;
+}
+
+/** Stored bytes per day, for the Operations page. */
+export interface MediaDayRow {
+  day: string;
+  files: number;
+  bytes: number;
+}
+
+export interface MediaStats {
+  files: number;
+  bytes: number;
+  /** Assets an analyst removed (tombstones). */
+  removed: number;
+  /** Assets a model has read, and assets still waiting. */
+  read: number;
+  unread: number;
+  byDay: MediaDayRow[];
+}
+
+export interface MediaRepo {
+  get(id: string): Promise<MediaAsset | null>;
+  getMany(ids: readonly string[]): Promise<MediaAsset[]>;
+  /** Inserts the record of newly stored bytes. An existing id is left as it is (first seen wins). */
+  insert(asset: MediaAsset): Promise<void>;
+  /** Marks the bytes as deleted. An analyst's removal is kept for good; a sweep's may be undone by a new store. */
+  markRemoved(id: string, by: "analyst" | "sweep", at: string): Promise<void>;
+  /**
+   * Perceptual hashes of the images an analyst removed. A removal is of the picture, not of one
+   * file: the same photo re-encoded has other bytes and another id, and is refused by its hash.
+   */
+  removedPhotos(): Promise<string[]>;
+  /** A swept asset whose bytes were stored again. */
+  restore(asset: MediaAsset): Promise<void>;
+  /** Stored today (UTC) and in all, for the budgets. */
+  storedBytes(): Promise<{ today: number; total: number }>;
+  stats(days: number): Promise<MediaStats>;
+  /**
+   * Assets no post refers to any more, stored before `before`, bytes still present. The reference
+   * is read from the posts themselves (`media[].asset`), so there is no counter to drift.
+   */
+  orphans(before: string, limit: number): Promise<string[]>;
+  /** Stored assets no model has read, fewer than two failed attempts, newest first. */
+  unread(limit: number): Promise<MediaAsset[]>;
+  setReading(id: string, reading: ImageReading): Promise<void>;
+  /** Counts a failed reading, so an image no model can read is not asked for ever. */
+  noteReadFailure(id: string): Promise<void>;
+  /** Assets whose reading names a resemblance that is not withdrawn, newest reading first. */
+  withResemblance(limit: number): Promise<MediaAsset[]>;
+  /** Stored assets whose reading resembles this entry and is not withdrawn, newest reading first. */
+  resembling(droneId: string, limit: number): Promise<MediaAsset[]>;
+}

@@ -14,13 +14,23 @@ export function verifyDrone(
   catalog: readonly Drone[] = [],
   at = new Date().toISOString(),
   shouldVerify: (claim: SpecClaim) => boolean = () => true,
+  /** What a model read in the claim's post images, apart from its text (`imageTextOf`). */
+  imageFor?: ClaimTextResolver,
 ): Drone {
   let changed = false;
   const specs = drone.specs.map((spec) => {
     let specChanged = false;
     const claims = spec.claims.map((claim) => {
       if (!shouldVerify(claim)) return claim;
-      const verification = verifyClaim({ drone, spec, claim, text: textFor(claim), catalog, at });
+      const verification = verifyClaim({
+        drone,
+        spec,
+        claim,
+        text: textFor(claim),
+        imageText: imageFor?.(claim),
+        catalog,
+        at,
+      });
       if (!verification || sameVerification(claim.verification, verification)) return claim;
       specChanged = true;
       changed = true;
@@ -63,6 +73,7 @@ export function verifyNewClaims(
   text: string | undefined,
   catalog: readonly Drone[] = [],
   at = new Date().toISOString(),
+  imageText?: string,
 ): Drone {
   return verifyDrone(
     drone,
@@ -70,5 +81,6 @@ export function verifyNewClaims(
     catalog,
     at,
     (claim) => !claim.id || !known.has(claim.id),
+    imageText ? () => imageText : undefined,
   );
 }

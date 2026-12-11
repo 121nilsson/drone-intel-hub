@@ -213,6 +213,46 @@ export const briefsOutcome = (r: {
     : r.reason,
 });
 
+export const mediaSweepOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  removed: number;
+  bytes: number;
+  unrecorded: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.removed} image(s) deleted (${r.bytes} bytes), ${r.unrecorded} unrecorded (${r.reason})`
+    : r.reason,
+});
+
+export const imageReviewOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  reviewed: number;
+  kept: number;
+  withdrawn: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.reviewed} image(s) reviewed, ${r.kept} kept, ${r.withdrawn} struck (${r.reason})`
+    : r.reason,
+});
+
+export const imageReadingOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  read: number;
+  failed: number;
+  textAdded: number;
+  requeued: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.read} image(s) read, ${r.failed} failed, text added to ${r.textAdded} post(s), ${r.requeued} sent back for analysis (${r.reason})`
+    : r.reason,
+});
+
 export const familiesOutcome = (r: {
   ran: boolean;
   reason: string;

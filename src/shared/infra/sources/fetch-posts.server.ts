@@ -1,4 +1,4 @@
-import { chatCompletionOnce, providerRpm } from "../ai-proxy.server";
+import { chatCompletionOnce, providerRpm, visionReaders } from "../ai-proxy.server";
 import { HeuristicExtractor } from "../heuristic-ai";
 import {
   LocalCandidateRepository,
@@ -18,6 +18,7 @@ import { autoTriage, triageSummary } from "@/shared/infra/ingest/auto-triage";
 import { secondAdjudicator } from "@/shared/infra/ingest/second-adjudicator.server";
 import type { RecallRepo } from "@/shared/contracts/recall-repo";
 import { openAIProcurementExtractor } from "../procurement-extractor";
+import { evidencePhotos } from "@/entities/media/types";
 import { outletWeights } from "@/entities/source/outlet-record";
 import { weightInputs } from "@/entities/source/outlet-accuracy";
 import { adjudicateContradictions } from "@/shared/infra/ingest/contradictions";
@@ -27,6 +28,10 @@ import {
   catalogRepairMode,
   dispatchClaimLineageEnabled,
 } from "@/shared/infra/autonomy/switches.server";
+import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-relevance";
+import { catalogueOf } from "@/shared/infra/catalog-view";
+import { mediaSummary, storePendingMedia } from "@/shared/infra/media/store-media.server";
+import type { MediaPhase } from "@/entities/media/media-step";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
 import {
   expireIrrelevantText,
@@ -278,9 +283,9 @@ export async function fetchAllSources(
   // Article bodies need a DOM, so the extractor is server-only and injected into the shared
   // transport. Imported once per run, not once per source.
   // Also import content filters for post-processing
-  const articleText =
+  const article =
     process.env["FETCH_ARTICLE_BODIES"] !== "0"
-      ? (await import("../article.server")).extractArticleText
+      ? (await import("../article.server")).extractArticle
       : undefined;
 
   // Content filters for reducing noise in extracted text
@@ -295,7 +300,7 @@ export async function fetchAllSources(
       timeoutMs: FETCH_TIMEOUT_MS,
       ...(process.env["X_BRIDGE_BASE"] ? { xBridgeBase: process.env["X_BRIDGE_BASE"] } : {}),
       ...(process.env["X_JINA_READER"] === "1" ? { xJinaReader: true } : {}),
-      ...(articleText ? { articleText } : {}),
+      ...(article ? { article } : {}),
       fetchLink: fetchThirdParty,
       fetchHandle: fetchSourceHandle,
       execution: { environment: "server", build: serverBuildIdentity() },
@@ -419,6 +424,28 @@ export async function fetchAllSources(
   let lastItem = null as WorkProgress | null;
   // The gate's learned terms, from the ledger; never throws, keeps the last good list.
   await refreshLearnedHints();
+  // Pictures are stored around the analysis: a media-led post's before it (so a repost of a stored
+  // photo is recognised), the other posts' after it. A failure here never fails the sync.
+  const mediaLines: string[] = [];
+  const mediaStep = async (phase: MediaPhase) => {
+    try {
+      const pattern = buildCatalogPattern(catalogueOf(drones));
+      const r = await storePendingMedia(dispatches, {
+        phase,
+        relevant: (text) => gateVerdict(text, pattern).relevant,
+        // A picture can rescue a post the text gate drops only when it will be read.
+        readingEnabled: autonomySwitchEnabled("image_reading") && visionReaders().length > 0,
+      });
+      const line = mediaSummary(r);
+      if (line) {
+        console.log(`[sources:sync] ${line}`);
+        mediaLines.push(line);
+      }
+    } catch (e) {
+      console.error("[sources:sync] image step failed", e);
+    }
+  };
+  await mediaStep("before_analysis");
   const p = await processPending(dispatches, deps, Math.min(limit, MAX_BATCH), {
     claimLineage: dispatchClaimLineageEnabled(),
     deadline: Date.now() + AI_WINDOW_MS,
@@ -427,6 +454,7 @@ export async function fetchAllSources(
       await report?.(lastItem);
     },
   });
+  await mediaStep("after_analysis");
   // Irrelevant posts kept their text for the relevance check; past the window it goes back to a stub.
   // With SQL the store empties every row, including posts that left the cached window; the cache
   // holds a stale copy of those, which the bumped revision keeps from being written back.
@@ -480,6 +508,8 @@ export async function fetchAllSources(
             hasText: x.status === "processed" && !!x.text.trim(),
             handedBack: !!x.unreviewedHandBackAt || handedBack.has(id),
             queued: x.status === "pending" || x.reanalyze === true || handedBack.has(id),
+            photos: evidencePhotos(x.media),
+            publishedAt: x.publishedAt,
           };
         },
         // Only with a model to read it: a heuristic-only re-reading would leave it unreviewed again.
@@ -645,6 +675,7 @@ export async function fetchAllSources(
     merged: p.merged,
     queued: p.queued,
     ...(triageLine ? { triage: triageLine } : {}),
+    ...(mediaLines.length ? { media: mediaLines.join("; ") } : {}),
     // Backlog is reported whenever there is any, not only on failure - otherwise a queue that
     // is quietly growing looks identical to a healthy one.
     ...(p.failed || p.remaining

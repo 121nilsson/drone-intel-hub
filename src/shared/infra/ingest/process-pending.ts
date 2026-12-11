@@ -22,6 +22,8 @@ import {
 } from "@/shared/infra/ingest/provider-outage";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { attributedOrigins } from "@/entities/dispatch/attribution";
+import { imageTextOf, postText } from "@/entities/dispatch/post-text";
+import { evidencePhotos, MAX_MEDIA_PER_POST } from "@/entities/media/types";
 import { injectionStamp, isSuspectPost } from "@/entities/dispatch/injection-scan";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { beginProcessingLineage, finishProcessingLineage } from "./processing-lineage";
@@ -30,6 +32,12 @@ import { beginProcessingLineage, finishProcessingLineage } from "./processing-li
 const originsField = (d: RawDispatch): { origins?: string[] } => {
   const origins = attributedOrigins(d.text, d.sourceName);
   return origins.length ? { origins } : {};
+};
+
+/** The post's evidence photos, for each claim's lineage (independence reads them). */
+const photosField = (d: RawDispatch): { photos?: string[] } => {
+  const photos = evidencePhotos(d.media).slice(0, MAX_MEDIA_PER_POST);
+  return photos.length ? { photos } : {};
 };
 
 /**
@@ -117,7 +125,8 @@ export async function processPending(
       const now = new Date().toISOString();
       // The one point every post passes (gap-collected and recovered ones included): flagged here,
       // analysed all the same. A post an analyst cleared is never flagged again.
-      const stamp = injectionStamp(d, now);
+      // The scan reads what the extractor reads: the post and the text a model read in its images.
+      const stamp = injectionStamp({ ...d, text: postText(d) }, now);
       if (stamp) dispatches.update(d.id, { injectionSuspect: stamp });
       const suspect = stamp !== undefined || isSuspectPost(d);
       const processingAttempt = beginProcessingLineage(d, opts.claimLineage);
@@ -127,7 +136,7 @@ export async function processPending(
       // on it stands.
       const gate = d.relevanceCheck?.recovered
         ? { relevant: true, admittedBy: undefined }
-        : gateVerdict(d.text, catalogPattern);
+        : gateVerdict(postText(d), catalogPattern);
       const isRelevant = gate.relevant;
       try {
         reanalysis?.assertPublishable();
@@ -154,8 +163,9 @@ export async function processPending(
           continue;
         }
         const outputs = reanalysis && stageReanalysisCandidates(deps.candidates);
+        const images = imageTextOf(d);
         const r = await runTwoTier(
-          d.text,
+          postText(d),
           `${d.sourceName} · ${d.url}`,
           reanalysis && outputs
             ? { ...deps, drones: reanalysis.drones, candidates: outputs.candidates }
@@ -166,7 +176,10 @@ export async function processPending(
             url: d.url,
             ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
             ...(d.contentHash ? { contentHash: d.contentHash } : {}),
+            // The candidate and the verifier keep the post's own words apart from the image text.
+            ...(images ? { ownText: d.text, imageText: images } : {}),
             ...originsField(d),
+            ...photosField(d),
             ...(suspect ? { injectionSuspect: true } : {}),
             ...(d.contentHash !== undefined && d.provenance?.hash !== undefined
               ? {

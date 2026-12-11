@@ -12,6 +12,7 @@ import { payloadSpecs, sensorSpecs } from "@/entities/drone/observations";
 import { contractsForDrone } from "@/entities/procurement/match";
 import { ActivityPanel } from "./activity-panel";
 import { EventsPanel } from "./events-panel";
+import { ImagesPanel } from "./images-panel";
 import { FamilyBreadcrumb, SystemRelationsPanel } from "./system-relations-panel";
 import { KeyFigures } from "./key-figures";
 import { SectionNav } from "@/shared/ui/section-nav";
@@ -127,6 +128,7 @@ export function DossierPage({ id }: { id: string }) {
           <SpecTable drone={d} />
           <AddSpecForm droneId={d.id} droneName={d.name} specs={d.specs} />
         </Panel>
+        <ImagesPanel drone={d} />
         <AliasRegistry drone={d} catalog={drones} />
         <Panel id="related" title="Related Intelligence" className="scroll-mt-28">
           <RelatedRail edges={relatedIntel?.edges ?? []} maxItems={10} />

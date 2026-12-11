@@ -28,13 +28,75 @@ const MIN_PARAGRAPHS = 2;
 // Import content filters for post-processing
 import { filterGeneralContent } from "./sources/content-filters";
 
+import { cleanMediaUrl, dedupeMedia, looksDecorative } from "@/entities/media/collect-media";
+import type { FetchedMedia } from "@/entities/media/types";
+
 export async function extractArticleText(html: string, url: string): Promise<string | null> {
+  return (await extractArticle(html, url))?.text ?? null;
+}
+
+/** The candidate of a `srcset` with the largest declared width (or density); order breaks ties. */
+function largestSrcset(srcset: string): string | undefined {
+  let best: { url: string; weight: number } | undefined;
+  for (const part of srcset.split(",")) {
+    const [u, d] = part.trim().split(/\s+/);
+    if (!u) continue;
+    const weight = d ? parseFloat(d) || 0 : 0;
+    if (!best || weight > best.weight) best = { url: u, weight };
+  }
+  return best?.url;
+}
+
+/**
+ * The article's text and the picture links it carried: the lead image first (read from the source
+ * page, because Readability rewrites the document), then the images inside the article body.
+ * A body that is rejected as too thin gives no pictures either.
+ */
+export async function extractArticle(
+  html: string,
+  url: string,
+): Promise<{ text: string; media: FetchedMedia[] } | null> {
   try {
     const [{ parseHTML }, { Readability }] = await Promise.all([
       import("linkedom"),
       import("@mozilla/readability"),
     ]);
     const { document } = parseHTML(html);
+    const media: FetchedMedia[] = [];
+    // Readability resolves relative links against the DOM's own location, which for a parsed string
+    // is not the page. Image links are made absolute here, against the page, before it runs.
+    const absolute = (v: string) => {
+      try {
+        return new URL(v, url).toString();
+      } catch {
+        return v;
+      }
+    };
+    for (const img of document.querySelectorAll("img")) {
+      for (const a of ["src", "data-src"]) {
+        const v = img.getAttribute(a);
+        if (v && !v.startsWith("data:")) img.setAttribute(a, absolute(v));
+      }
+      for (const a of ["srcset", "data-srcset"]) {
+        const v = img.getAttribute(a);
+        if (v)
+          img.setAttribute(
+            a,
+            v
+              .split(",")
+              .map((c) => {
+                const [u, ...rest] = c.trim().split(/\s+/);
+                return u ? [absolute(u), ...rest].join(" ") : c;
+              })
+              .join(", "),
+          );
+      }
+    }
+    for (const prop of ["og:image", "og:image:secure_url", "twitter:image"]) {
+      const meta = document.querySelector(`meta[property="${prop}"], meta[name="${prop}"]`);
+      const lead = cleanMediaUrl(meta?.getAttribute("content") ?? "", url);
+      if (lead && !looksDecorative(lead)) media.push({ url: lead, kind: "lead" });
+    }
     // Readability rewrites the document it is given, so anything needed from the source page has
     // to be read first.
     const heading =
@@ -67,7 +129,32 @@ export async function extractArticleText(html: string, url: string): Promise<str
     const filteredText = filterGeneralContent(text);
 
     if (filteredText.length < MIN_CHARS) return null;
-    return filteredText.length > MAX_CHARS ? filteredText.slice(0, MAX_CHARS) : filteredText;
+
+    for (const img of body.querySelectorAll("img")) {
+      let src = img.getAttribute("src") ?? "";
+      if (!src || src.startsWith("data:"))
+        src =
+          img.getAttribute("data-src") ||
+          largestSrcset(img.getAttribute("srcset") || img.getAttribute("data-srcset") || "") ||
+          "";
+      const w = Number(img.getAttribute("width"));
+      const h = Number(img.getAttribute("height"));
+      const inline = cleanMediaUrl(src, url);
+      if (
+        inline &&
+        !looksDecorative(inline, {
+          ...(w > 0 ? { width: w } : {}),
+          ...(h > 0 ? { height: h } : {}),
+          cls: img.getAttribute("class") ?? "",
+        })
+      )
+        media.push({ url: inline, kind: "inline" });
+    }
+
+    return {
+      text: filteredText.length > MAX_CHARS ? filteredText.slice(0, MAX_CHARS) : filteredText,
+      media: dedupeMedia(media),
+    };
   } catch {
     // A parser crash must fail the one link it belongs to, never the source that contains it.
     return null;

@@ -17,6 +17,8 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   entailment_vote_unapplied: "Second reader's confirmation withdrawn",
   entailment_objection_applied: "Claim contradicted by the second reader",
   entailment_objection_unapplied: "Second reader's objection withdrawn",
+  image_vote_applied: "Claim read in an image confirmed by the image reader",
+  image_vote_unapplied: "Image reader's confirmation withdrawn",
   alias_auto_applied: "Alias approved by the archive",
   alias_auto_unapplied: "Alias approval withdrawn",
   merge_auto_applied: "Entries merged by the archive",
@@ -49,6 +51,12 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   duplicate_marked_distinct: "Possible duplicate marked as two systems by two readers",
   duplicate_distinct_withdrawn: "Two-systems mark withdrawn",
   queue_set_aside: "Queue candidates set aside or released by the rules",
+  image_removed: "Image removed by an analyst",
+  image_resemblance_withdrawn: "Image resemblance struck: a second reader did not agree",
+  media_sweep_run: "Image sweep run (stored pictures no post refers to deleted)",
+  image_reading_run: "Image reading run (a vision model read stored pictures)",
+  image_text_added: "Text read in an image added to a post",
+  image_reader_control_run: "Image reader controls run (drawn cards shown to the vision model)",
 };
 
 /** The groups the ledger page filters by, in the order it shows them. */
@@ -73,6 +81,8 @@ export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   entailment_vote_unapplied: "Second reader",
   entailment_objection_applied: "Second reader",
   entailment_objection_unapplied: "Second reader",
+  image_vote_applied: "Second reader",
+  image_vote_unapplied: "Second reader",
   correction_applied: "Corrections and rules",
   correction_unapplied: "Corrections and rules",
   spec_key_mapped: "Corrections and rules",
@@ -111,6 +121,12 @@ export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   duplicate_marked_distinct: "Identity",
   duplicate_distinct_withdrawn: "Identity",
   queue_set_aside: "Identity",
+  image_removed: "Sources and collection",
+  image_resemblance_withdrawn: "Sources and collection",
+  media_sweep_run: "Sources and collection",
+  image_reading_run: "Sources and collection",
+  image_text_added: "Sources and collection",
+  image_reader_control_run: "Sources and collection",
 };
 
 export function eventCategory(kind: string): EventCategory | undefined {

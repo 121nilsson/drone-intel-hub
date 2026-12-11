@@ -22,6 +22,10 @@ dist-ssr
 !.env.example
 !.env.local.example
 
+# Stored images, when MEDIA_DIR points inside the checkout (.env.example suggests ./media).
+# Other people's photographs: never committed.
+/media/
+
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars

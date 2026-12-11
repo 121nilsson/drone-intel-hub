@@ -11,7 +11,8 @@ import { identityCheck } from "./verification-identity";
 import { boundsCheck, unitCheck } from "./verification-measure";
 import { independentSourceCount } from "./verification-sources";
 import { targetCheck, valueCheck, wordsCheck } from "./verification-wording";
-import { VERIFIER_VERSION } from "./verification-check";
+import { check, VERIFIER_VERSION } from "./verification-check";
+import { imageReaderOf } from "@/entities/dispatch/post-text";
 
 /**
  * Verify one claim. Undefined means there is nothing to verify: a hand-entered analyst claim is
@@ -23,20 +24,40 @@ export function verifyClaim(input: {
   spec: SpecAttribute;
   claim: SpecClaim;
   text?: string | undefined;
+  /** Only what a model read in the post's images (`imageTextOf`); never part of `text`. */
+  imageText?: string | undefined;
   catalog?: readonly Drone[];
   at?: string;
 }): ClaimVerification | undefined {
-  const { drone, spec, claim, text, catalog = [drone], at = new Date().toISOString() } = input;
+  const { drone, spec, claim, catalog = [drone], at = new Date().toISOString() } = input;
   if (claim.source === ANALYST_SOURCE || claim.extractionEngine === "analyst") return undefined;
 
+  // The post's own words come first. Only a quote they do not carry but the image text does makes
+  // the claim an image claim: it is read on the joined text and can reach "uncertain" at most.
+  let text = input.text;
+  let evidence = evidenceCheck(claim, text, at);
+  let fromImage = false;
+  let reader: string | undefined;
+  if (input.imageText && evidence.verdict !== "pass") {
+    const joined = text?.trim() ? `${text}\n\n${input.imageText}` : input.imageText;
+    const onJoined = evidenceCheck(claim, joined, at);
+    if (onJoined.verdict === "pass") {
+      text = joined;
+      evidence = onJoined;
+      fromImage = true;
+      reader = imageReaderOf(input.imageText, claim.evidence?.trim() || claim.raw?.trim() || "");
+    }
+  }
+
   const checks = [
-    evidenceCheck(claim, text, at),
+    evidence,
     unitCheck(spec, claim, at),
     boundsCheck(spec, claim, at, drone.flightProfile),
     identityCheck(drone, claim, text, catalog, at),
     targetCheck(spec, claim, text, at),
     valueCheck(claim, at),
     wordsCheck(spec, claim, text, at),
+    ...(fromImage ? [imageTextCheck(at, reader)] : []),
   ];
   return {
     ...conclude(checks),
@@ -116,8 +137,28 @@ export function sameVerification(
         c.verdict === d.verdict &&
         c.applicable === d.applicable &&
         c.confidence === d.confidence &&
-        c.detail === d.detail
+        c.detail === d.detail &&
+        c.reader === d.reader
       );
     })
   );
+}
+
+/**
+ * The quote is in text a model read from an image of the post and not in the post's own words:
+ * one model's transcription is the only witness, so the claim cannot be better than uncertain. The
+ * image reader's vote (image-vote.ts) is what lets it count as confirmed.
+ */
+function imageTextCheck(at: string, reader: string | undefined): VerificationCheck {
+  return check({
+    kind: "image_text",
+    verdict: "uncertain",
+    applicable: true,
+    confidence: 0.3,
+    detail:
+      "the quote is in text a model read from an image of the post, not in the post's own words",
+    // Who read it: the vote is the reader's own, so another model's standing never covers it.
+    ...(reader ? { reader } : {}),
+    at,
+  });
 }

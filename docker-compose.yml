@@ -1,5 +1,5 @@
 # Deploy and update with one command: docker compose up -d --build
-# The app image is built from this checkout; the pgdata volume survives rebuilds.
+# The app image is built from this checkout; the pgdata and media volumes survive rebuilds.
 services:
   db:
     image: postgres:18.6
@@ -34,11 +34,17 @@ services:
       # empty strings and wipe values that env_file already loaded.
       DATABASE_URL: postgres://droneint:${POSTGRES_PASSWORD:-droneint}@db:5432/droneint
       PORT: 3010
+      # Stored images (the media volume below); without it nothing is stored.
+      MEDIA_DIR: /app/media
     ports:
       - "3010:3010"
+    volumes:
+      # Image bytes. A named volume, like pgdata: it survives rebuilds and `docker compose down`.
+      - media:/app/media
     depends_on:
       db:
         condition: service_healthy
 
 volumes:
   pgdata:
+  media:

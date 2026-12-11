@@ -181,6 +181,20 @@ export function getProviderTranslateModel(provider: AIProvider): string {
 }
 
 /**
+ * The model this provider reads images with: `${NAME}_VISION_MODEL`, and nothing else. There is
+ * no default and no fall-back to a tier model: whether a model takes an image is a fact about that
+ * model, and sending a picture to one that does not is a paid error on every call.
+ */
+export function getProviderVisionModel(provider: AIProvider): string | undefined {
+  return process.env[`${provider.name.toUpperCase()}_VISION_MODEL`]?.trim() || undefined;
+}
+
+/** The providers that can read an image: a key and a vision model, in priority order. */
+export function getVisionProviders(): AIProvider[] {
+  return getAvailableProviders().filter((p) => getProviderVisionModel(p) !== undefined);
+}
+
+/**
  * The providers translation tries, in order. Translation is routed on its own because a model
  * built for it (NVIDIA's riva-translate) is a different choice from the extraction models, and the
  * provider that answers extraction first need not be the one that translates best.

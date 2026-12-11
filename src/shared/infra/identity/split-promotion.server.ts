@@ -210,6 +210,8 @@ export async function runSplitPromotion(
       outlet: r.sourceName ?? "",
       text: r.text,
       ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+      ...(r.photos?.length ? { photos: r.photos } : {}),
+      ...(r.publishedAt ? { publishedAt: r.publishedAt } : {}),
       ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
       ...(r.injectionCleared ? { injectionCleared: true } : {}),
     }));

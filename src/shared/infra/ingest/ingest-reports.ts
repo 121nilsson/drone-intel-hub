@@ -63,4 +63,6 @@ export interface SyncReport {
   error?: string;
   /** Only the queue row: what triage resolved this run, for the job line. Absent when nothing. */
   triage?: string;
+  /** Only the queue row: what the image step stored or failed to store this run. */
+  media?: string;
 }

@@ -141,6 +141,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "entailment_vote_unapplied",
   "entailment_objection_applied",
   "entailment_objection_unapplied",
+  "image_vote_applied",
+  "image_vote_unapplied",
   "alias_auto_applied",
   "alias_auto_unapplied",
   "merge_auto_applied",
@@ -173,6 +175,12 @@ export const AUTONOMY_EVENT_KINDS = [
   "duplicate_marked_distinct",
   "duplicate_distinct_withdrawn",
   "queue_set_aside",
+  "image_removed",
+  "image_resemblance_withdrawn",
+  "media_sweep_run",
+  "image_reading_run",
+  "image_text_added",
+  "image_reader_control_run",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
@@ -190,6 +198,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   correction_unapplied: "correction_applied",
   entailment_vote_unapplied: "entailment_vote_applied",
   entailment_objection_unapplied: "entailment_objection_applied",
+  image_vote_unapplied: "image_vote_applied",
   spec_key_unmapped: "spec_key_mapped",
   origin_auto_unapplied: "origin_auto_applied",
   source_discovery_withdrawn: "source_discovered",
@@ -207,6 +216,9 @@ export const HEARTBEAT_EVENT_KINDS: readonly AutonomyEventKind[] = [
   "verifier_control_run",
   "identity_invariants_run",
   "identity_jury_run",
+  "media_sweep_run",
+  "image_reading_run",
+  "image_reader_control_run",
 ];
 
 /** Mirrors the actor_kind check constraint in migrations/018. */

@@ -12,3 +12,13 @@ export const dateTime = (iso: string) => iso.slice(0, 16).replace("T", " ");
 // "Mar 2026", in UTC so the server's markup and the browser's agree.
 export const monthYear = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+
+// Stored file sizes in plain units ("1.2 GB", "340 KB"), decimal like the budgets are set.
+export const bytes = (n: number) =>
+  n >= 1e9
+    ? `${(n / 1e9).toFixed(1)} GB`
+    : n >= 1e6
+      ? `${(n / 1e6).toFixed(1)} MB`
+      : n >= 1e3
+        ? `${Math.round(n / 1e3)} KB`
+        : `${n} B`;

@@ -48,6 +48,9 @@ import { nullEchoRepo } from "@/shared/infra/null-repos/echo";
 import type { ModelRouteRepo } from "@/shared/contracts/model-route-repo";
 import { createPostgresModelRouteRepo } from "@/shared/infra/postgres/model-route-repo.server";
 import { nullModelRouteRepo } from "@/shared/infra/null-repos/modelRoutes";
+import type { MediaRepo } from "@/shared/contracts/media-store";
+import { createPostgresMediaRepo } from "@/shared/infra/postgres/media-repo.server";
+import { nullMediaRepo } from "@/shared/infra/null-repos/media";
 import type { WebSearch } from "@/shared/contracts/web-search";
 import { createWebSearch } from "@/shared/infra/search/select.server";
 
@@ -80,6 +83,8 @@ export interface ServerServices {
   seedAudit: SeedAuditReader;
   /** Which configured provider a tier tries first, as chosen by the model-route loop. */
   modelRoutes: ModelRouteRepo;
+  /** What is recorded about each stored image; the bytes are in shared/infra/media. */
+  media: MediaRepo;
   /** The web search provider the environment selects; the null adapter when none is set. */
   webSearch: WebSearch;
 }
@@ -105,6 +110,7 @@ function build(kind: BackendKind): ServerServices {
         echo: createPostgresEchoRepo(),
         seedAudit: createPostgresSeedAuditReader(),
         modelRoutes: createPostgresModelRouteRepo(),
+        media: createPostgresMediaRepo(),
         webSearch: createWebSearch(),
       }
     : {
@@ -125,6 +131,7 @@ function build(kind: BackendKind): ServerServices {
         echo: nullEchoRepo,
         seedAudit: nullSeedAuditReader,
         modelRoutes: nullModelRouteRepo,
+        media: nullMediaRepo,
         webSearch: createWebSearch(),
       };
 }

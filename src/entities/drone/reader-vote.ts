@@ -11,7 +11,7 @@
  */
 import { attributeFamily, textLanguage, type AuditLanguage } from "./audit";
 import { suspectVoice } from "@/entities/dispatch/injection-scan";
-import { readerObjects, readerVouches } from "./claim-review";
+import { fromImage, readerObjects, readerVouches } from "./claim-review";
 import { attributeSemantic } from "./spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "./types";
 import type { ControlStratum } from "./verifier-controls";
@@ -101,7 +101,11 @@ export function stampReaderVotes(
         entailment: { ...rest, vote, ...(objection ? { objection } : {}) },
       };
       const graded =
-        !c.review && !c.autoCorrection?.applied && c.verification?.state === "uncertain";
+        !c.review &&
+        !c.autoCorrection?.applied &&
+        c.verification?.state === "uncertain" &&
+        // A figure only an image carries is graded by the image reader's vote, never this one.
+        !fromImage(c);
       const note = (kind: "support" | "objection", want: boolean) => {
         if (c.id)
           changes.push({

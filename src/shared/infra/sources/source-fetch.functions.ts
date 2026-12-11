@@ -24,7 +24,7 @@ export const fetchSourcePosts = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ data }) => {
-    const { extractArticleText } = await import("../article.server");
+    const { extractArticle } = await import("../article.server");
     const { serverBuildIdentity } = await import("../build-identity.server");
     const { fetchThirdParty } = await import("./safe-fetch.server");
     const source: MonitoredSource = {
@@ -39,7 +39,7 @@ export const fetchSourcePosts = createServerFn({ method: "POST" })
       timeoutMs: Number(process.env["FETCH_TIMEOUT_MS"] ?? 15_000),
       ...(process.env["X_BRIDGE_BASE"] ? { xBridgeBase: process.env["X_BRIDGE_BASE"] } : {}),
       ...(process.env["X_JINA_READER"] === "1" ? { xJinaReader: true } : {}),
-      articleText: extractArticleText,
+      article: extractArticle,
       // The handle comes from the browser here, so it is held to the same rule as a followed link.
       fetchLink: fetchThirdParty,
       fetchHandle: fetchThirdParty,

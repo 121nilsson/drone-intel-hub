@@ -2,6 +2,16 @@ import { Link } from "@tanstack/react-router";
 import { ExternalSourceLink, SystemChip } from "@/shared/ui/links";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
+import { storedImages } from "@/entities/media/gallery";
+import type { MediaAsset } from "@/entities/media/types";
+import {
+  ImageBlurToggle,
+  MediaLightbox,
+  MediaThumbs,
+  useImageBlur,
+  useMediaAssets,
+  type LightboxItem,
+} from "@/shared/ui/media";
 import {
   useDispatches,
   useDrones,
@@ -78,20 +88,40 @@ function AnalysisDetail({ d }: { d: RawDispatch }) {
   );
 }
 
+/** The post whose pictures a row shows: its own, or the canonical post's for a duplicate stub. */
+function pictureSource(d: RawDispatch, byId: Map<string, RawDispatch>): RawDispatch {
+  if (storedImages(d).length > 0 || d.status !== "duplicate" || !d.duplicateOf) return d;
+  const canonical = byId.get(d.duplicateOf);
+  return canonical && storedImages(canonical).length > 0 ? canonical : d;
+}
+
 function DispatchItem({
   d,
   workingId,
   eventSizes,
   byId,
   svc,
+  blur,
+  assets,
 }: {
   d: RawDispatch;
   workingId: string | undefined;
   eventSizes: Map<string, number>;
   byId: Map<string, RawDispatch>;
   svc: ReturnType<typeof useServices>;
+  blur: boolean;
+  assets: ReadonlyMap<string, MediaAsset>;
 }) {
   const relatedIntel = useRelatedIntel(d.id);
+  const pics = pictureSource(d, byId);
+  const [open, setOpen] = useState<number | null>(null);
+  const lightboxItems: LightboxItem[] = storedImages(pics).map((media) => ({
+    media,
+    dispatchId: pics.id,
+    sourceName: pics.sourceName,
+    at: pics.publishedAt ?? pics.createdAt,
+    postUrl: pics.url,
+  }));
 
   return (
     <Card as="li" key={d.id} className="p-4">
@@ -102,6 +132,7 @@ function DispatchItem({
           {d.status}
         </Tag>
         {workingId === d.id && <Tag tone="primary">working</Tag>}
+        {d.mediaLed && <Tag tone="accent">Media-led</Tag>}
         {isSuspectPost(d) && (
           <Tag
             tone="warning"
@@ -144,6 +175,24 @@ function DispatchItem({
         <p className="mt-2 font-mono text-[11px] text-muted-foreground">
           Matched: {d.injectionSuspect!.patterns.join(" · ")}
         </p>
+      )}
+      {pics.media && (
+        <MediaThumbs
+          media={pics.media}
+          blur={blur}
+          assets={assets}
+          sourceName={pics.sourceName}
+          onOpen={setOpen}
+        />
+      )}
+      {open !== null && (
+        <MediaLightbox
+          items={lightboxItems}
+          index={open}
+          onClose={() => setOpen(null)}
+          assets={assets}
+          blur={blur}
+        />
       )}
       {d.text && (
         <ExpandableText text={d.text} className="mt-2 text-sm leading-relaxed" clamp={4} />
@@ -283,9 +332,16 @@ export function DispatchesPage({
     );
   }, [dispatches, status, sourceId, flagged, q, systemNames]);
   const shown = filtered.slice(0, limit);
+  const [blur] = useImageBlur();
   const remote = syncState?.progress;
   const workingId = remote?.phase === "analysing" ? remote.currentId : undefined;
   const byId = useMemo(() => new Map(dispatches.map((d) => [d.id, d])), [dispatches]);
+  // One lookup for the rows on screen, not one per row.
+  const shownAssetIds = useMemo(
+    () => shown.flatMap((d) => storedImages(pictureSource(d, byId)).map((m) => m.asset!)),
+    [shown, byId],
+  );
+  const mediaAssets = useMediaAssets(shownAssetIds);
   /** Posts per correlated event, so the feed can show one story carried by many outlets. */
   const eventSizes = useMemo(() => {
     const sizes = new Map<string, number>();
@@ -315,6 +371,7 @@ export function DispatchesPage({
           <FilterChip pressed={flagged} onClick={() => setFlagged(!flagged)}>
             flagged {flaggedCount}
           </FilterChip>
+          <ImageBlurToggle />
         </div>
         {flagged && (
           <p className="text-xs text-muted-foreground">
@@ -389,6 +446,8 @@ export function DispatchesPage({
               eventSizes={eventSizes}
               byId={byId}
               svc={svc}
+              blur={blur}
+              assets={mediaAssets}
             />
           ))}
         </ul>

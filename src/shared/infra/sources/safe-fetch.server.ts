@@ -145,6 +145,9 @@ export function setHostCheck(check: HostCheck | null): void {
   hostCheckOverride = check;
 }
 
+/** The test seam's check, for a caller that builds its own guardedFetch options. */
+export const currentHostCheck = (): HostCheck | null => hostCheckOverride;
+
 /**
  * For a URL taken from third-party content (a feed item's link, a link on an index page, a
  * candidate's host, an analyst's pasted link): http or https, every hop checked.

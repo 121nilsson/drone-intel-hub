@@ -1,5 +1,6 @@
 import type { DispatchCaptureV1 } from "./capture-contract";
 import type { DispatchProcessingV1 } from "./processing-lineage";
+import type { DispatchMedia } from "@/entities/media/types";
 
 /**
  * A raw post/article captured from a monitored source, stored before any AI work.
@@ -69,6 +70,25 @@ export interface RawDispatch {
    * what remembers it was asked, and a post is handed back once.
    */
   unreviewedHandBackAt?: string;
+  /**
+   * The images the post carried (entities/media/types.ts). The link is the source's; `asset` is set
+   * once the app has stored its own copy. Emptied with the text when an irrelevant post expires.
+   */
+  media?: DispatchMedia[] | undefined;
+  /**
+   * The post is its pictures: it has images and less text than the text fingerprint needs
+   * (`isMediaLed`). Such a post is kept at collection where a short text-only one is dropped.
+   */
+  mediaLed?: true | undefined;
+  /**
+   * Text a model read in the post's images, one entry per image (entities/dispatch/post-text.ts).
+   * It is a model's output, kept apart from `text`, which stays what the source wrote. The
+   * relevance gate, the extractor, the evidence check and the second reader read both
+   * (`postText`); an identity gate reads `text` only.
+   */
+  imageText?: ImageText[] | undefined;
+  /** When the image reader's text sent this post back for analysis. Once per post. */
+  imageTextRequeuedAt?: string;
   /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
   provenance?: DispatchProvenance;
   /** Forward capture declaration written at scheduled collection time. */
@@ -111,6 +131,17 @@ export interface RawDispatch {
     /** Dropped specs a repair call re-quoted and kept. Written only when non-zero. */
     requoted?: number;
   };
+}
+
+/** What a model read in one image of a post. */
+export interface ImageText {
+  /** The asset (SHA-256) it was read from. */
+  asset: string;
+  text: string;
+  /** The vision model that read it, and its provider: the reader whose controls vouch for it. */
+  model: string;
+  provider?: string;
+  at: string;
 }
 
 export interface InjectionSuspect {

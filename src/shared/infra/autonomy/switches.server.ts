@@ -107,6 +107,18 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets a model read a batch of spec keys nothing maps yet and say which measurement each is. The answer is applied only when the data bears it out (the claims carry the measurement's unit and the key or the quotes name it), at most five a run, and is taken back when the data stops saying so. Every mapping is written to the ledger. Off stops the reading and its token spend.",
   },
+  media_collection: {
+    env: "MEDIA_COLLECTION",
+    default: true,
+    description:
+      "Lets the sync store the pictures posts carry: each image is fetched through the fetch guard, checked by its bytes, kept once under the SHA-256 of the bytes and shown from the app's own copy, and a media-led repost of a stored photo becomes a duplicate. A daily sweep deletes the bytes of pictures no post refers to. An analyst can remove an image for good and it is never stored again. Off fetches and deletes nothing; links stay on the posts.",
+  },
+  image_reading: {
+    env: "IMAGE_READING",
+    default: true,
+    description:
+      "Lets an hourly job have a vision model read the stored pictures of posts, at most twenty a run and within a daily token ceiling. The reading (what the picture is, the text written in it, which catalogue entry it resembles) is kept on the picture and shown as unconfirmed. The text is copied to the posts that carry the picture, apart from the post's own text, unless it holds instruction-like text; a post whose text could now carry a figure goes back for analysis once. The model sees the picture and a list of names, never the post. Removing an image takes its text off the posts. Off reads nothing and spends no tokens; with no <PROVIDER>_VISION_MODEL set nothing is read either, and the task says so.",
+  },
   brief_refresh: {
     env: "BRIEF_REFRESH",
     default: true,
@@ -124,6 +136,18 @@ export const AUTONOMY_SWITCHES = {
     default: true,
     description:
       'Lets the second reader act on claims the deterministic checks left uncertain, per attribute family and language, where its injected controls earn it: a "supported" confirms the claim where altered-figure and wrong-system controls keep false supports within 5 %, and a "contradicted" that quotes the post takes the claim out of the count (it stays shown) where true controls keep false objections within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote and objection back on the next run. Every vote that changes a claim\'s grade is written to the ledger.',
+  },
+  image_review: {
+    env: "IMAGE_REVIEW",
+    default: true,
+    description:
+      'Lets a second vision model from another provider look at a stored picture blind (without the first reader\'s answer or the post) and say which catalogue entry it resembles. If it names the same entry the note is marked "second reader agrees"; if it names another entry or none, the note "resembles X" is struck and kept with the reason. At most ten pictures a run, within the image token ceiling. A resemblance is only ever a displayed say-so: no gate, consensus rule or identity loop reads it, so nothing in the catalogue changes. Needs a vision model for two providers. Every withdrawal is written to the ledger. Off reads nothing and spends nothing.',
+  },
+  image_reader_vote: {
+    env: "IMAGE_READER_VOTE",
+    default: true,
+    description:
+      "Lets the image reader confirm a figure that only a picture of the post carries, per script (Latin, Cyrillic), where the vision model has earned it on drawn control cards: at least 20 decided and the upper bound of its error rate within 5 %. Without a vote such a figure is shown as unconfirmed and never adds to a confirmed value; the second reader never confirms it. Re-stamped every verification:ai run, so a model change or a standing lost takes the vote back. Off takes every vote back on the next run. Every vote is written to the ledger.",
   },
   relevance_recovery: {
     env: "RELEVANCE_RECOVERY",

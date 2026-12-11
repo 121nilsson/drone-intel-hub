@@ -1,4 +1,5 @@
 import type { StoredEntailmentVerdict } from "@/entities/drone/types";
+import type { ImageText } from "@/entities/dispatch/types";
 import type { ControlKind } from "@/entities/drone/verifier-controls";
 
 /**
@@ -15,7 +16,16 @@ export interface VerificationPostRow {
   sourceName: string | null;
   url: string | null;
   text: string;
+  /**
+   * What a model read in the post's images, sanitised from the stored jsonb, so a post whose text
+   * is empty but whose picture carried the figure can still be checked (entities/dispatch/post-text.ts).
+   */
+  imageText?: ImageText[];
   contentHash: string | null;
+  /** Perceptual hashes of the post's evidence images (entities/media), for independence. */
+  photos?: string[];
+  /** When the post was published, if it says. */
+  publishedAt?: string | null;
   /** The post carries a stored injection flag (entities/dispatch/injection-scan.ts). */
   injectionSuspect?: boolean;
   /** An analyst cleared that flag: the post counts again. */

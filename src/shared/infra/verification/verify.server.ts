@@ -52,7 +52,8 @@ export async function postsFor(drones: readonly Drone[]): Promise<RawDispatch[]>
         id: r.id,
         sourceName: r.sourceName ?? "",
         url: r.url ?? "",
-        text: r.text,
+        text: r.text ?? "",
+        ...(r.imageText?.length ? { imageText: r.imageText } : {}),
         ...(r.contentHash ? { contentHash: r.contentHash } : {}),
       }) as RawDispatch,
   );

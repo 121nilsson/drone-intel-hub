@@ -20,6 +20,7 @@ import { Input, Textarea } from "@/shared/ui/fields";
 import { Btn, Loading, Panel, Tag } from "@/shared/ui/primitives";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
+import { evidencePhotos } from "@/entities/media/types";
 import { CandidateRow } from "./candidate-row";
 import { groupUnresolvedFamilies, pageQueue } from "./intake-queue";
 import { INTAKE_PAGE_SIZE } from "./intake-search";
@@ -172,6 +173,8 @@ export function IntakePage({
           hasText: x.status === "processed" && !!x.text.trim(),
           handedBack: !!x.unreviewedHandBackAt,
           queued: x.status === "pending" || x.reanalyze === true,
+          photos: evidencePhotos(x.media),
+          publishedAt: x.publishedAt,
         };
       },
     });

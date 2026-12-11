@@ -22,7 +22,7 @@
 | [architecture.md](./architecture.md)                                                                           | The reasons, file names and history behind the rules in AGENTS.md, by area                                                                          |
 | [../AGENTS.md](../AGENTS.md)                                                                                   | The short rules for contributors and agents; skills in `.claude/skills/` cover the working procedures                                               |
 | [threat-model.md](./threat-model.md)                                                                           | What an outsider who can publish a post, run a channel or be cited can make the catalogue do, what stops each attack and what does not              |
-| [image-evidence-plan.md](./image-evidence-plan.md)                                                             | Plan, not built: keep and show images, read the text in them, say what they show                                                                    |
+| [image-evidence-plan.md](./image-evidence-plan.md)                                                             | Images as evidence, built: keep and show images, read the text in them, say what they show; the decisions taken and what has never been run         |
 | [archive/README.md](./archive/README.md)                                                                       | Superseded implementation plans and older roadmap rounds                                                                                            |
 
 When README and an older doc disagree, trust **current-state.md** and the code.

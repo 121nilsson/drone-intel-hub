@@ -267,7 +267,7 @@ describe("cost report ceilings", () => {
 
   it("says no database rather than showing zero use", async () => {
     const all = await readCeilings(false);
-    expect(all.map((c) => c.unavailable)).toEqual(Array(3).fill("no database configured"));
+    expect(all.map((c) => c.unavailable)).toEqual(Array(4).fill("no database configured"));
   });
 
   it("carries the ceilings into the report", () => {

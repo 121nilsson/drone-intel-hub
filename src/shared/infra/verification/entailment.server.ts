@@ -31,6 +31,7 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import { claimStratum, stampReaderVotes } from "@/entities/drone/reader-vote";
 import { controlStrata } from "@/entities/drone/verifier-controls";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { stampImageReaderVotes } from "@/shared/infra/verification/image-vote.server";
 
 /**
  * The second reader on the server (plan §4.3, step 5; §9 Phase 2, step 3): for each post, one call
@@ -430,6 +431,8 @@ async function stampVotes(drones: LocalDroneRepository): Promise<void> {
   } catch (e) {
     console.warn("[verification:ai] could not stamp reader votes", e);
   }
+  // The image reader's vote rides on the same run, so it is re-stamped whenever this one is.
+  await stampImageReaderVotes(drones);
 }
 
 /**
