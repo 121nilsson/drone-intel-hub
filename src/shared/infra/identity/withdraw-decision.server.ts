@@ -1,4 +1,5 @@
 import { autoRevokeAlias } from "@/entities/drone/alias-claims";
+import { withoutDistinctMark, isMarkedDistinct } from "@/entities/drone/duplicate-jury";
 import { withdrawFamilyClass } from "@/entities/drone/family-class";
 import { withdrawOriginFill } from "@/entities/drone/origin-audit";
 import { autoRevokeRelation } from "@/entities/drone/relation-auto";
@@ -18,6 +19,7 @@ import {
 import { relationUnappliedEvent } from "@/shared/infra/identity/relation-promotion.server";
 import { specKeyUnmappedEvent } from "@/shared/infra/identity/spec-key-healing.server";
 import { splitUnappliedEvent, withdrawSplit } from "@/shared/infra/identity/split-promotion.server";
+import { distinctWithdrawnEvent } from "./distinct-events.server";
 import { familyUnappliedEvent } from "./family-promotion.server";
 
 /**
@@ -30,6 +32,8 @@ import { familyUnappliedEvent } from "./family-promotion.server";
 /** What a withdrawal takes back, in the terms of the loop that made it. */
 export type DecisionRef =
   | { kind: "alias" | "relation"; droneId: string; claimId: string }
+  /** A "two systems" mark of the duplicate jury: the pair is `droneId` and `claimId`, either way round. */
+  | { kind: "distinct"; droneId: string; claimId: string }
   | { kind: "merge" | "origin" | "split" | "family"; droneId: string }
   | { kind: "spec_key"; key: string };
 
@@ -94,6 +98,29 @@ export function decisionWithdrawal(
     }
     const doc = rows.get(ref.droneId)?.doc;
     if (!doc) return false;
+    if (ref.kind === "distinct") {
+      // The mark is on both entries (or, after an interrupted write, on one): both are cleared.
+      const other = rows.get(ref.claimId)?.doc;
+      if (!other || !isMarkedDistinct(doc, other)) return false;
+      let wrote = false;
+      for (const [d, id] of [
+        [doc, other.id],
+        [other, doc.id],
+      ] as const) {
+        const next = withoutDistinctMark(d, id, at);
+        if (next !== d && (await save(next))) wrote = true;
+      }
+      if (!wrote) return false;
+      await recordAutonomyEvent(
+        distinctWithdrawnEvent({
+          a: doc,
+          b: other,
+          actor,
+          reason: `${reason} (${doc.name} and ${other.name} are no longer marked as two systems)`,
+        }),
+      );
+      return true;
+    }
     if (ref.kind === "alias") {
       const claim = doc.aliasClaims?.find((c) => c.id === ref.claimId);
       if (!claim?.auto || claim.auto.revokedAt || claim.review || claim.status !== "verified")

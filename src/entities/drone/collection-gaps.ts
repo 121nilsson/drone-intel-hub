@@ -1,4 +1,5 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { outletKey } from "@/entities/source/outlet-record";
 import { catalogNames } from "./catalog-names";
 import { mentionsName, phoneticKey } from "./name-key";
 import { attributeSemantic } from "./spec-engine";
@@ -9,11 +10,12 @@ import type { Drone } from "./types";
  * (shared/infra/sources/gap-collection.server.ts) supplies the catalogue, the briefs' next checks,
  * the recall report's missing systems and its own ledger events, and does every fetch and write.
  *
- * Three kinds, taken in turn so none starves the others: a key figure a live entry lacks, a brief's
- * own next check, and a reference system no kept post ever named.
+ * Four kinds, taken in turn so none starves the others: a key figure a live entry lacks, a brief's
+ * own next check, a reference system no kept post ever named, and a second outlet for a new name
+ * only one outlet has reported.
  */
 
-export type GapKind = "missing_figure" | "next_check" | "never_seen";
+export type GapKind = "missing_figure" | "next_check" | "never_seen" | "new_name";
 
 export interface GapTarget {
   kind: GapKind;
@@ -27,6 +29,11 @@ export interface GapTarget {
   key: string;
   /** The key figure sought, for `missing_figure`. */
   figure?: string;
+  /**
+   * For `new_name`: the outlet keys that already reported the name. A result from one of them
+   * proves nothing, so the loop skips it.
+   */
+  outletKeys?: string[];
 }
 
 /** The figures a reader looks for first, as the attribute families they are filed under. */
@@ -80,6 +87,74 @@ export function cleanNextCheck(check: string, drone: Drone): string | null {
     .map((n) => plainWords(n, 6))
     .filter((n) => n.length > 2);
   return names.some((n) => mentionsName(words, n)) ? words : null;
+}
+
+/**
+ * A new name the queue holds, as the loop reads it. The loop applies the queue's own predicates
+ * (pending, no match, model-reviewed, confident enough, a system name, not a learned negative) and
+ * passes only candidates that pass them; this list then keeps the names one outlet reported.
+ */
+export interface NewNameCandidate {
+  name: string;
+  /** The candidate's source string ("Outlet · url"). */
+  source: string;
+  createdAt: string;
+  domain?: Drone["domain"];
+  origin?: string;
+}
+
+const KIND_WORDS: Record<string, string> = {
+  Air: "drone",
+  Land: "ground robot",
+  Sea: "naval drone",
+};
+const MAX_NAME_WORDS = 6;
+
+/** A model-extracted name as a search string, or null when it is not a plain system name. */
+export function cleanCandidateName(name: string): string | null {
+  if (/https?:\/\/|www\./i.test(name) || INSTRUCTION_LIKE.test(name)) return null;
+  const words = plainWords(name, MAX_NAME_WORDS);
+  // A "name" longer than a system name is a sentence: do not search for a cut of it.
+  if (words.length < 3 || plainWords(name, MAX_NAME_WORDS + 1) !== words) return null;
+  return words;
+}
+
+/**
+ * One target per name (the phonetic key corroboration groups by), newest first: a name that exactly
+ * one outlet reported, which waits for a second report the monitored sources may never carry. The
+ * query is the cleaned name plus a kind word from the domain and the origin when the extraction has
+ * them; nothing else from the post.
+ */
+export function newNameTargets(candidates: readonly NewNameCandidate[]): GapTarget[] {
+  const groups = new Map<string, NewNameCandidate[]>();
+  for (const c of candidates) {
+    const key = phoneticKey(c.name);
+    if (key.length < 3) continue;
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  const out: { t: GapTarget; at: number }[] = [];
+  for (const [key, group] of groups) {
+    const outlets = [...new Set(group.map((c) => outletKey(c.source)))];
+    if (outlets.length !== 1) continue;
+    const newest = [...group].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]!;
+    const name = cleanCandidateName(newest.name);
+    if (!name) continue;
+    const kind = newest.domain ? KIND_WORDS[newest.domain] : undefined;
+    const origin =
+      newest.origin && !INSTRUCTION_LIKE.test(newest.origin) ? plainWords(newest.origin, 2) : "";
+    out.push({
+      t: {
+        kind: "new_name",
+        name,
+        query: [name, kind, origin].filter(Boolean).join(" "),
+        reason: `${name} is a new name only one outlet has reported; a second outlet would let the queue promote it`,
+        key: `new_name:${key}`,
+        outletKeys: outlets,
+      },
+      at: Date.parse(newest.createdAt) || 0,
+    });
+  }
+  return out.sort((a, b) => b.at - a.at || a.t.key.localeCompare(b.t.key)).map((x) => x.t);
 }
 
 const classOf = (d: Drone) => `${d.domain}|${d.systemClass ?? "platform"}`;
@@ -239,7 +314,13 @@ export function readGapSearched(after: unknown): GapSearched | null {
   const a = after as Record<string, unknown>;
   if (typeof a["key"] !== "string" || typeof a["query"] !== "string") return null;
   const kind = a["kind"];
-  if (kind !== "missing_figure" && kind !== "next_check" && kind !== "never_seen") return null;
+  if (
+    kind !== "missing_figure" &&
+    kind !== "next_check" &&
+    kind !== "never_seen" &&
+    kind !== "new_name"
+  )
+    return null;
   const rejected: Record<string, number> = {};
   if (a["rejected"] && typeof a["rejected"] === "object")
     for (const [k, v] of Object.entries(a["rejected"] as Record<string, unknown>))
@@ -277,6 +358,13 @@ export interface GapYieldSummary {
   filled: number;
 }
 
+/** What `gapYield` reads of a candidate to credit a new-name search. */
+export interface NewNameOutcome {
+  dispatchId?: string;
+  status: string;
+  extraction: { name?: string };
+}
+
 /** A search is judged this long after it ran, so the pipeline has had the posts. */
 export const YIELD_AFTER_MS = DAY_MS;
 
@@ -284,6 +372,9 @@ export const YIELD_AFTER_MS = DAY_MS;
  * Did a search work? For each `gap_searched` event a day old: whether the posts it stored were
  * processed, and whether the figure it looked for is now on the entry (missing_figure), the system
  * now has an entry (never_seen), or a stored post now carries claims for the entry (next_check).
+ * A new_name search is filled when a candidate read from a post it stored, under that name, was
+ * promoted or merged: the second outlet did its work. A name promoted on other reports, with none
+ * of the stored posts, is not credited to the search.
  * Nothing stored is "nothing_kept", which counts against the search, not as a wait.
  */
 export function gapYield(
@@ -291,6 +382,7 @@ export function gapYield(
   drones: readonly Drone[],
   dispatches: readonly Pick<RawDispatch, "id" | "status" | "droneIds">[],
   now: number,
+  candidates: readonly NewNameOutcome[] = [],
 ): { rows: GapYieldRow[]; summary: GapYieldSummary } {
   const droneById = new Map(drones.map((d) => [d.id, d]));
   const post = new Map(dispatches.map((d) => [d.id, d]));
@@ -312,6 +404,18 @@ export function gapYield(
       const prefix = KEY_FIGURES.find((f) => f.id === s.figure)?.prefix;
       const d = s.droneId ? droneById.get(s.droneId) : undefined;
       outcome = prefix && d && hasFigure(d, prefix) ? "filled" : "not_filled";
+    } else if (s.kind === "new_name") {
+      const want = phoneticKey(s.name);
+      const mine = new Set(s.stored);
+      outcome = candidates.some(
+        (c) =>
+          c.dispatchId !== undefined &&
+          mine.has(c.dispatchId) &&
+          (c.status === "promoted" || c.status === "merged") &&
+          phoneticKey(c.extraction.name ?? "") === want,
+      )
+        ? "filled"
+        : "not_filled";
     } else if (s.kind === "never_seen") {
       const want = phoneticKey(s.name);
       outcome =
@@ -359,6 +463,8 @@ export function gapMemory(
 
 export interface CollectionInput {
   drones: readonly Drone[];
+  /** Candidates that pass the queue's own tests, for the `new_name` list; absent means none. */
+  newNames?: readonly NewNameCandidate[];
   nextChecks: readonly { droneId: string; checks: readonly string[] }[];
   missing: readonly MissingReference[];
   memory: ReadonlyMap<string, { lastAt: number; barren: number }>;
@@ -379,7 +485,7 @@ export function restingTarget(
 }
 
 /**
- * The search targets for one run, best first, the three kinds in turn, at most `limit`. One target
+ * The search targets for one run, best first, the four kinds in turn, at most `limit`. One target
  * per entry per run, and none the loop searched lately or searched twice for nothing.
  */
 export function collectionTargets(input: CollectionInput): GapTarget[] {
@@ -389,11 +495,12 @@ export function collectionTargets(input: CollectionInput): GapTarget[] {
     ready(missingFigureTargets(input.drones, now)),
     ready(nextCheckTargets(input.drones, input.nextChecks)),
     ready(neverSeenTargets(input.missing)),
+    ready(newNameTargets(input.newNames ?? [])),
   ];
   const out: GapTarget[] = [];
   const seenQuery = new Set<string>();
   const seenDrone = new Set<string>();
-  const cursor = [0, 0, 0];
+  const cursor = lists.map(() => 0);
   while (out.length < input.limit && lists.some((l, i) => cursor[i]! < l.length)) {
     for (let i = 0; i < lists.length && out.length < input.limit; i++) {
       const list = lists[i]!;

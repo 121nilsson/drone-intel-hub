@@ -14,7 +14,9 @@ import {
   openAICompatibleAdjudicator,
   openAIContradictionAdjudicator,
 } from "../openai-compatible-ai";
-import { autoTriage } from "@/shared/infra/ingest/auto-triage";
+import { autoTriage, triageSummary } from "@/shared/infra/ingest/auto-triage";
+import { secondAdjudicator } from "@/shared/infra/ingest/second-adjudicator.server";
+import type { RecallRepo } from "@/shared/contracts/recall-repo";
 import { openAIProcurementExtractor } from "../procurement-extractor";
 import { outletWeights } from "@/entities/source/outlet-record";
 import { weightInputs } from "@/entities/source/outlet-accuracy";
@@ -73,7 +75,10 @@ import {
   recordAutonomyEvent,
   type AutonomyEventInput,
 } from "@/shared/infra/autonomy/ledger.server";
-import { recordCatalogDecisions } from "@/shared/infra/autonomy/catalog-decisions.server";
+import {
+  recordCatalogDecisions,
+  recordQueueDrain,
+} from "@/shared/infra/autonomy/catalog-decisions.server";
 import { recordInjectionSuspects } from "@/shared/infra/ingest/injection-ledger.server";
 
 /** AI time per run. Under the 10-minute cron period so a run never overlaps the next tick. */
@@ -445,9 +450,54 @@ export async function fetchAllSources(
   await recordInjectionSuspects(dispatches);
   // Work the Queue: corroborated names promoted, borderline matches adjudicated, stale
   // low-confidence candidates discarded. No model calls while the providers are out.
+  const drain = autonomySwitchEnabled("queue_drain");
+  const modelAvailable = useRemote && !p.stopReason;
+  // The queue drain's extras. The reference list is what the last recall run found missing; a
+  // storage failure there only means no reference corroboration this run.
+  let reference: Awaited<ReturnType<RecallRepo["missing"]>> = [];
+  if (drain) {
+    try {
+      reference = await serverServices().recall.missing();
+    } catch (e) {
+      console.error("[sources:sync] could not read the recall list for triage", e);
+    }
+  }
+  const second = drain && modelAvailable ? secondAdjudicator(cfg) : undefined;
+  const postById = new Map(dispatches.list().map((x) => [x.id, x]));
+  const handedBack = new Set<string>();
   const triage = await autoTriage(
     { drones, candidates },
     {
+      drain,
+      reference,
+      ...(second && "adjudicate" in second ? { adjudicateSecond: second.adjudicate } : {}),
+      ...(second && "unavailable" in second ? { secondUnavailable: second.unavailable } : {}),
+      posts: {
+        state: (id) => {
+          const x = postById.get(id);
+          if (!x) return undefined;
+          return {
+            hasText: x.status === "processed" && !!x.text.trim(),
+            handedBack: !!x.unreviewedHandBackAt || handedBack.has(id),
+            queued: x.status === "pending" || x.reanalyze === true || handedBack.has(id),
+          };
+        },
+        // Only with a model to read it: a heuristic-only re-reading would leave it unreviewed again.
+        ...(modelAvailable
+          ? {
+              handBack: (id: string, at: string) => {
+                dispatches.update(id, {
+                  status: "pending",
+                  attempts: 0,
+                  error: undefined,
+                  reanalyze: true,
+                  unreviewedHandBackAt: at,
+                });
+                handedBack.add(id);
+              },
+            }
+          : {}),
+      },
       // Outlet precision from the same archive the cadence reads, so a name is corroborated by
       // outlets whose past reporting backs them, not by two feeds that only ever repost. Relevance
       // sets the weight; how often the outlet's figures held up and whether it only re-posts
@@ -461,16 +511,10 @@ export async function fetchAllSources(
         : {}),
     },
   );
-  if (
-    triage.corroborated ||
-    triage.adjudicatedMerged ||
-    triage.adjudicatedReleased ||
-    triage.agedOut
-  )
-    console.log(
-      `[sources:sync] triage: ${triage.corroborated} corroborated, ${triage.adjudicatedMerged} merged and ${triage.adjudicatedReleased} released by adjudication, ${triage.agedOut} aged out${triage.stopReason ? ` (adjudication stopped: ${triage.stopReason})` : ""}`,
-    );
+  const triageLine = triageSummary(triage);
+  if (triageLine) console.log(`[sources:sync] ${triageLine}`);
   await recordCatalogDecisions(triage.decisions ?? []);
+  await recordQueueDrain(triage);
   // Stored records brought up to today's reading rules (narrowed semantics, deal figures out of
   // the specs, country spellings, deal links), so a rule fixed at ingest heals old data too.
   // CATALOG_REPAIR=on writes it; anything else only logs what it would change, so a new rule's
@@ -600,6 +644,7 @@ export async function fetchAllSources(
     relevant: p.processed,
     merged: p.merged,
     queued: p.queued,
+    ...(triageLine ? { triage: triageLine } : {}),
     // Backlog is reported whenever there is any, not only on failure - otherwise a queue that
     // is quietly growing looks identical to a healthy one.
     ...(p.failed || p.remaining

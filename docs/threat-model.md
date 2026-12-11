@@ -74,6 +74,16 @@ count, `disputed`, `unconfirmed`, whether a figure is an own-side claim only
 (`src/entities/source/outlet-accuracy.ts`). A single post can still create a system or a claim.
 The residual risk is high for an obscure system few outlets report.
 
+The Queue promotes a new name without a person (`src/entities/drone/queue-standing.ts`): two
+independent outlets with enough record, or one outlet when the recall report lists the name as a
+reference system the catalogue lacks (five a sync at most). Two accepted risks follow. A page the
+gap search found can be the second outlet for a name: the search is steered by the name itself, so
+whoever publishes a page about an invented name a monitored outlet also carried gets an entry. The
+outlet's weight is what limits it (an outlet with no record weighs neutral, and two neutral outlets
+are enough). And a reference promotion rests on one outlet plus a Wikidata label, which anyone can
+edit. Both create an entry, which is low harm and visible in the ledger
+(`candidate_auto_promoted`); neither is a witness for an identity gate.
+
 ### Two coordinated channels
 
 **What stops it.** Independence is one rule (`groupVoices` in
@@ -88,6 +98,14 @@ never one of the two witnesses an identity gate needs.
 both been monitored long enough, are two witnesses. The gates then rest on the hard blocks (a
 numbered sibling, an analyst's rejection, figures far apart), the per-run caps, the daily recheck,
 the invariants job and the AI jury, all of which withdraw rather than prevent.
+
+The duplicate jury (`src/shared/infra/identity/duplicate-jury.server.ts`) is the one loop where two
+models' reading of posts decides an identity question. One post that says "X, also known as Y" can
+be quoted by both readers, so a single planted post can carry a merge the two-source rule would
+refuse. What limits it: a flagged post is not shown, the quote must be in a shown post and name
+both entries, every hard block of the merge gate still refuses, the merge is cautioned, one a run,
+rechecked daily and sampled by the brake, and an analyst's unmerge rejects the pair for good. A
+planted "X is not Y" can likewise keep a true duplicate apart until the mark is withdrawn.
 
 ### A channel getting itself adopted as a source
 

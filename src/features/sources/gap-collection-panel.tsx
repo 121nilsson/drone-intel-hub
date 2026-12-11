@@ -19,6 +19,7 @@ const KIND: Record<string, string> = {
   missing_figure: "missing figure",
   next_check: "next check",
   never_seen: "never seen",
+  new_name: "second outlet",
 };
 
 /** What the system searched the web for, what it kept, and whether the gap closed (n of N). */
@@ -92,10 +93,13 @@ export function GapCollectionPanel() {
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
         Every few hours the system searches the web for a key figure a recently reported system
-        lacks, a check its own brief lists, and a reference system no kept post has ever named. A
-        page is kept only if it passes the relevance gate and names the system; the ordinary
-        pipeline then reads it like any post. An outlet found only this way is not counted as an
-        established witness for identity decisions.
+        lacks, a check its own brief lists, a reference system no kept post has ever named, and a
+        second outlet for a new name in the queue that only one outlet has reported. A page is kept
+        only if it passes the relevance gate and names the system (and, for a new name, comes from
+        another outlet); the ordinary pipeline then reads it like any post. A second-outlet search
+        counts as filled when a post it kept was read under that name and the name was promoted or
+        merged. An outlet found only this way is not counted as an established witness for identity
+        decisions.
       </p>
     </Panel>
   );

@@ -77,6 +77,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the daily AI brake read a sample of applied identity decisions (merges, splits, aliases, variant relations) with two readers from different model families, blind, alongside hard controls whose answer is known. A decision is withdrawn through its loop's own withdrawal only when both readers have earned a vote on the controls and both say it was wrong, each quoting the reports. It never lets a loop act. Off reads nothing and withdraws nothing.",
   },
+  identity_duplicate_jury: {
+    env: "IDENTITY_DUPLICATE_JURY",
+    default: true,
+    description:
+      'Lets two readers from different model families resolve possible-duplicate pairs the deterministic gate cannot decide, blind and each quoting the reports, once both have earned a vote on the hard controls. Both saying "same" merges the pair through the merge gate (every hard block still refuses; at most one such merge a run, under the merge loop\'s earned-trust cap). Both saying "different" marks the pair as two systems on both entries. Anything else changes nothing. Both are reversible and written to the ledger; an analyst\'s decision is never overwritten. Off reads nothing and changes nothing.',
+  },
   identity_invariants: {
     env: "IDENTITY_INVARIANTS",
     default: true,
@@ -130,6 +136,12 @@ export const AUTONOMY_SWITCHES = {
     default: true,
     description:
       "Lets the system choose which configured provider and model extraction tries first, from what each verifies: a challenger replaces the tier's first pair when both have at least 200 verdict-carrying claims in 30 days, its verified-rate lower bound is within a point of the incumbent's rate, and it costs at least 15 % less per verified claim (or the same and clearly better). It only reorders the operator's configured chain. 5 % of extraction calls (never the second reader, the jury, controls or translation) try the next candidate first so a fallback earns evidence. A route is withdrawn daily when its pair leaves the chain or its rate drops more than 3 points; a tier changes at most once a day and rests 7 days after a withdrawal. Every route and withdrawal is written to the ledger. Off reads no stored route, explores nothing and proposes nothing: the configured order applies.",
+  },
+  queue_drain: {
+    env: "QUEUE_DRAIN",
+    default: true,
+    description:
+      "Lets triage work the candidates that cannot resolve on their own, after each sync: a name that is no system, is learned as a negative, is unusable or missing is discarded at 7 days; a new name nobody corroborated, a match no model settled and a candidate no model reviewed are set aside at 30 days (a set-aside name is counted again, and promoted, when a second independent outlet reports it later); a match the deep model could not settle is put once to a model of another family; a candidate no model reviewed has its post handed back for analysis once (25 a run); and a new name that a reference list says is a missing system is promoted on one outlet. Every discard is marked automatic and never counts as an analyst's rejection; set-asides never count towards a learned negative. Off keeps today's rules only: corroboration, one adjudication, and the 7-day age-out of a candidate under 50 %.",
   },
   gap_collection: {
     env: "GAP_COLLECTION",

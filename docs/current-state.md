@@ -107,9 +107,18 @@ Same pipeline as manual Queue paste: `runTwoTier` in `src/shared/infra/ingest/pi
    repair moves the ones stored as specs before this existed. Shown in the dossier's Activity
    panel; never in consensus.
 
+**Possible duplicates** (`src/entities/drone/duplicate-standing.ts`): every suggested pair is
+merge-ready, kept apart or undecided. Merge-ready pairs go to the merge loop; undecided ones are
+read by the duplicate jury (`src/shared/infra/identity/duplicate-jury.server.ts`, daily, switch
+`identity_duplicate_jury`).
+
 **Post-sync automation** (`src/shared/infra/sources/fetch-posts.server.ts`):
 
-- Auto-triage (`auto-triage.ts`): corroboration, learned negatives, adjudication, age-out.
+- Auto-triage (`auto-triage.ts`, rules in `src/entities/drone/queue-standing.ts`, switch
+  `queue_drain`): every pending candidate has a standing that says what resolves it. Corroboration,
+  adjudication by the deep model and once more by a model of another family, promotion on a
+  reference the catalogue lacks, hand-back of posts no model read, learned negatives, and age-out
+  with a reason. The Queue page shows the breakdown and what the system set aside.
 - Contradiction checks on disputed specs (`contradictions.ts`).
 - Re-analysis of stale / failed posts when `PIPELINE_VERSION` or prompt version changes
   (`requeue.ts` and `retraction.ts`, re-exported by `auto-ingest.ts`).

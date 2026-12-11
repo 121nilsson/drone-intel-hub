@@ -63,6 +63,12 @@ export interface RawDispatch {
    * (its claims and still-pending candidates) instead of adding a second copy of it.
    */
   reanalyze?: boolean;
+  /**
+   * When the queue handed this post back because a candidate from it was never read by a model.
+   * Kept on the post, not the candidate: the re-reading replaces the candidate, so the post is
+   * what remembers it was asked, and a post is handed back once.
+   */
+  unreviewedHandBackAt?: string;
   /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
   provenance?: DispatchProvenance;
   /** Forward capture declaration written at scheduled collection time. */

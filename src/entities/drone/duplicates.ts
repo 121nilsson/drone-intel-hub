@@ -42,9 +42,14 @@ export function duplicateGroups(drones: readonly Drone[]): DuplicateGroup[] {
   // Pairs an analyst marked "different systems". Groups are transitive, so the check is on the
   // whole of both groups: a link that would bring a distinct pair into one group is not made.
   const indexById = new Map(drones.map((d, i) => [d.id, i]));
+  // A mark written against a merged-away member points at the entry that now answers for it.
+  drones.forEach((d, i) => {
+    for (const m of d.viewOf ?? []) if (!indexById.has(m)) indexById.set(m, i);
+  });
   const distinct = new Map<number, Set<number>>();
   drones.forEach((d, i) => {
-    for (const id of d.distinctFrom ?? []) {
+    // The system's own marks (`distinctAuto`) count exactly as the analyst's `distinctFrom`.
+    for (const id of [...(d.distinctFrom ?? []), ...(d.distinctAuto ?? []).map((m) => m.with)]) {
       const j = indexById.get(id);
       if (j === undefined || j === i) continue;
       distinct.set(i, (distinct.get(i) ?? new Set()).add(j));

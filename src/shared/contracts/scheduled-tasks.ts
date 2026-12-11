@@ -109,6 +109,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_jury",
   },
   {
+    name: "identity:duplicates",
+    cron: "26 6 * * *",
+    label: "Duplicate jury",
+    every: "daily 06:26",
+    does: 'Two AI readers from different model families each read, blind, up to five possible-duplicate pairs the deterministic gate could not decide (the pair not read for 30 days, or with new reports since), but only once both have earned a vote on the hard controls; until then it asks controls and decides nothing. Both saying "same", each quoting a report that names both entries, merges the pair through the merge gate (a hard block still refuses; at most one such merge a run, under the merge loop\'s earned-trust cap). Both saying "different" marks the pair as two systems on both entries. Anything else changes nothing. A mark is withdrawn when an analyst merges the pair or the gate gains a strong reason, and the AI brake and the invariants can withdraw both kinds. An analyst\'s decision is never touched.',
+    switch: "identity_duplicate_jury",
+  },
+  {
     name: "identity:invariants",
     cron: "30 2 * * *",
     label: "Catalogue invariants and breaker",

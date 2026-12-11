@@ -348,6 +348,9 @@ export function virtualEntry(
     ...(members.some((m) => m.distinctFrom)
       ? { distinctFrom: mapIds(all((d) => d.distinctFrom)) }
       : {}),
+    ...(members.some((m) => m.distinctAuto?.length)
+      ? { distinctAuto: members.flatMap((m) => m.distinctAuto ?? []) }
+      : {}),
     ...(reference ? { reference } : {}),
     ...(originClaims.length ? { originClaims } : {}),
     ...(originReview ? { originReview } : {}),

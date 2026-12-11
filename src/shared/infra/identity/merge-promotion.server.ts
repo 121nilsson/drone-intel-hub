@@ -16,9 +16,13 @@ import {
 import { mergeRefileTargets } from "@/entities/drone/merge-refile";
 import { tensionQueue, tensionScores } from "@/entities/drone/tension";
 import { carriedHistory, withdrawal } from "@/entities/drone/reapply";
+import type { IndependenceContext } from "@/entities/drone/verification-sources";
 import type { Drone, MergeAutoDecision } from "@/entities/drone/types";
 import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
-import { runCatalogAction } from "@/shared/infra/autonomy/catalog-actions.server";
+import {
+  runCatalogAction,
+  type CatalogActionResult,
+} from "@/shared/infra/autonomy/catalog-actions.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -202,6 +206,144 @@ export async function settleUndoneMerges(documents: ServerDocumentStore): Promis
   return requeuedTotal;
 }
 
+/** What the reports carrying `name` say about it and the keeper's names. */
+async function supportUnder(
+  independenceCtx: IndependenceContext,
+  name: string,
+  keep: Drone,
+  donor: Drone,
+  view: readonly Drone[],
+): Promise<MergeSupport> {
+  const found = await serverServices().verification.postsMentioning(name, POSTS_PER_PAIR);
+  const posts: SupportPost[] = found.map((r) => ({
+    id: r.id,
+    outlet: r.sourceName ?? "",
+    text: r.text,
+    ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+    ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
+    ...(r.injectionCleared ? { injectionCleared: true } : {}),
+  }));
+  const own = [...new Set([...catalogNames(keep), ...aliasView(keep)])].filter(
+    (n) => n.toLowerCase() !== name.toLowerCase(),
+  );
+  const others = view.filter((d) => d.id !== keep.id && d.id !== donor.id);
+  const s = aliasSupport(name, own, others, posts, independenceCtx);
+  return {
+    reports: s.reports,
+    equivalenceSources: s.equivalenceSources,
+    rivalSources: s.rivalSources,
+    quotes: s.quotes,
+    ...(name !== donor.name ? { name } : {}),
+  };
+}
+
+/**
+ * The reports under the donor's name, then, while they do not settle it, under its verified
+ * aliases: reports often use a nickname or another spelling. `spend` is asked before each alias
+ * read and says whether the caller's budget allows it. A rival on the donor's own name is kept
+ * whatever an alias says, so the equivalence reason stays off when the name itself is tied to a
+ * third system. Shared by the merge loop and the duplicate jury's check of its own marks.
+ */
+export async function readPairSupport(
+  independenceCtx: IndependenceContext,
+  keep: Drone,
+  donor: Drone,
+  view: readonly Drone[],
+  spend: () => boolean = () => true,
+): Promise<MergeSupport> {
+  const main = await supportUnder(independenceCtx, donor.name, keep, donor, view);
+  if (main.rivalSources > 0 || main.equivalenceSources >= MIN_NAME_SOURCES) return main;
+  for (const alias of donorSearchAliases(keep, donor).slice(0, MAX_ALIAS_READS)) {
+    if (!spend()) break;
+    const s = await supportUnder(independenceCtx, alias, keep, donor, view);
+    if (s.rivalSources === 0 && s.equivalenceSources >= MIN_NAME_SOURCES) return s;
+  }
+  return main;
+}
+
+/**
+ * Write one automatic merge as a redirect on the donor's stored document, through the action
+ * journal with its exact inverse, and record `merge_auto_applied`. The decision has already passed
+ * the gate; this only builds the marker and writes. Shared by the merge loop and the duplicate
+ * jury, so every automatic merge is marked, journaled and withdrawn the same way. `note` is
+ * appended to the ledger reason (who decided, when it was not the deterministic gate alone).
+ */
+export async function applyAutoMerge(args: {
+  keep: Drone;
+  donor: Drone;
+  decision: MergeDecision;
+  row: { doc: Drone; rev: number };
+  stored: readonly Drone[];
+  at: string;
+  actor: string;
+  note?: string;
+}): Promise<CatalogActionResult> {
+  const { keep, donor, decision, row, stored, at, actor } = args;
+  const marker: MergeAutoDecision = {
+    at,
+    into: keep.id,
+    reasons: decision.reasons,
+    evidence: {
+      ...(decision.evidence.wikidata ? { wikidata: decision.evidence.wikidata } : {}),
+      equivalenceSources: decision.evidence.equivalenceSources,
+      rivalSources: decision.evidence.rivalSources,
+      quotes: decision.evidence.quotes,
+      ...(decision.evidence.storedAlias ? { storedAlias: decision.evidence.storedAlias } : {}),
+      ...(decision.evidence.readUnder ? { readUnder: decision.evidence.readUnder } : {}),
+      ...(decision.evidence.sameName ? { sameName: decision.evidence.sameName } : {}),
+      ...(decision.evidence.jury ? { jury: decision.evidence.jury } : {}),
+    },
+    evidenceCount: decision.evidence.evidenceCount,
+    cautions: decision.cautions,
+    ...carriedHistory(pastMerge(keep, donor, stored), decision.evidence.evidenceCount),
+  };
+  const reapplied = !!marker.flaps;
+  const { mergeUndone, ...base } = row.doc;
+  void mergeUndone;
+  const reason = `${donor.name} is ${keep.name}: ${decision.reasons.join("; ")}`;
+  const merged: Drone = {
+    ...base,
+    mergedInto: keep.id,
+    mergedAt: at,
+    mergedBy: "auto",
+    mergeReason: reason,
+    mergeAuto: marker,
+    updatedAt: at,
+  };
+  const cautioned = decision.cautions.length > 0;
+  return runCatalogAction({
+    kind: "merge_auto",
+    actor,
+    targets: [{ collection: "drones", id: donor.id }],
+    postconditions: {
+      donorId: donor.id,
+      mergedInto: keep.id,
+      noActiveRelationBetween: [donor.id, keep.id],
+      notDistinct: [donor.id, keep.id],
+    },
+    forward: [{ collection: "drones", id: donor.id, expectedRevision: row.rev, doc: merged }],
+    inverse: [{ collection: "drones", id: donor.id, expectedRevision: null, doc: row.doc }],
+    evidence: { reasons: decision.reasons, cautions: decision.cautions, ...marker.evidence },
+    ledger: {
+      action: "merge_auto_applied",
+      actor,
+      actorKind: "system",
+      targetCollection: "drones",
+      targetId: donor.id,
+      category: MERGE_AUTO_CATEGORY,
+      before: { mergedInto: null },
+      after: {
+        mergedInto: keep.id,
+        mergeAuto: marker,
+        ...(reapplied ? { reapplied: true, flaps: marker.flaps } : {}),
+      },
+      reason: `${reason}${cautioned ? ` (cautions: ${decision.cautions.join("; ")})` : ""}${args.note ? `; ${args.note}` : ""}`,
+      confidence: null,
+      reversible: true,
+    },
+  });
+}
+
 export async function runMergePromotion(
   opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
 ): Promise<MergePromotionReport> {
@@ -253,57 +395,13 @@ export async function runMergePromotion(
     }
   };
 
-  /** What the reports carrying `name` say about it and the keeper's names. */
-  const supportUnder = async (
-    name: string,
-    keep: Drone,
-    donor: Drone,
-    view: readonly Drone[],
-  ): Promise<MergeSupport> => {
-    const found = await services.verification.postsMentioning(name, POSTS_PER_PAIR);
-    const posts: SupportPost[] = found.map((r) => ({
-      id: r.id,
-      outlet: r.sourceName ?? "",
-      text: r.text,
-      ...(r.contentHash ? { contentHash: r.contentHash } : {}),
-      ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
-      ...(r.injectionCleared ? { injectionCleared: true } : {}),
-    }));
-    const own = [...new Set([...catalogNames(keep), ...aliasView(keep)])].filter(
-      (n) => n.toLowerCase() !== name.toLowerCase(),
-    );
-    const others = view.filter((d) => d.id !== keep.id && d.id !== donor.id);
-    const s = aliasSupport(name, own, others, posts, independence.ctx);
-    return {
-      reports: s.reports,
-      equivalenceSources: s.equivalenceSources,
-      rivalSources: s.rivalSources,
-      quotes: s.quotes,
-      ...(name !== donor.name ? { name } : {}),
-    };
-  };
-
-  /**
-   * The reports under the donor's name, then, while they do not settle it, under its verified
-   * aliases: reports often use a nickname or another spelling. Each alias read counts against the
-   * run's reads. A rival on the donor's own name is kept whatever an alias says, so the equivalence
-   * reason stays off when the name itself is tied to a third system.
-   */
-  const supportFor = async (
-    keep: Drone,
-    donor: Drone,
-    view: readonly Drone[],
-  ): Promise<MergeSupport> => {
-    const main = await supportUnder(donor.name, keep, donor, view);
-    if (main.rivalSources > 0 || main.equivalenceSources >= MIN_NAME_SOURCES) return main;
-    for (const alias of donorSearchAliases(keep, donor).slice(0, MAX_ALIAS_READS)) {
-      if (report.checked >= maxChecks) break;
+  /** Each alias read counts against the run's reads. */
+  const supportFor = (keep: Drone, donor: Drone, view: readonly Drone[]) =>
+    readPairSupport(independence.ctx, keep, donor, view, () => {
+      if (report.checked >= maxChecks) return false;
       report.checked++;
-      const s = await supportUnder(alias, keep, donor, view);
-      if (s.rivalSources === 0 && s.equivalenceSources >= MIN_NAME_SOURCES) return s;
-    }
-    return main;
-  };
+      return true;
+    });
 
   /** The decision for a pair, reading the reports only when it can change the answer. */
   const decide = async (keep: Drone, donor: Drone, view: readonly Drone[]) => {
@@ -358,7 +456,13 @@ export async function runMergePromotion(
     report.checked++;
     let decision: MergeDecision | undefined;
     if (keep && donor) {
-      const ctx = { stored: separate, now: now.getTime() };
+      // A jury merge stands on the readers' quotes while no block appears: the evidence it rested
+      // on goes back into the gate, which still refuses on every hard block.
+      const ctx = {
+        stored: separate,
+        now: now.getTime(),
+        ...(marker.evidence.jury ? { jury: marker.evidence.jury } : {}),
+      };
       decision = needsSupport(keep, donor, ctx)
         ? mergeGate(keep, donor, { ...ctx, support: await supportFor(keep, donor, view) })
         : mergeGate(keep, donor, ctx);
@@ -438,65 +542,14 @@ export async function runMergePromotion(
     if (!(await stillPasses(keep.id, donor.id, support))) continue;
     const row = rows.get(donor.id);
     if (!row) continue;
-    const marker: MergeAutoDecision = {
+    const result = await applyAutoMerge({
+      keep,
+      donor,
+      decision,
+      row,
+      stored: stored(),
       at,
-      into: keep.id,
-      reasons: decision.reasons,
-      evidence: {
-        ...(decision.evidence.wikidata ? { wikidata: decision.evidence.wikidata } : {}),
-        equivalenceSources: decision.evidence.equivalenceSources,
-        rivalSources: decision.evidence.rivalSources,
-        quotes: decision.evidence.quotes,
-        ...(decision.evidence.storedAlias ? { storedAlias: decision.evidence.storedAlias } : {}),
-        ...(decision.evidence.readUnder ? { readUnder: decision.evidence.readUnder } : {}),
-      },
-      evidenceCount: decision.evidence.evidenceCount,
-      cautions: decision.cautions,
-      ...carriedHistory(pastMerge(keep, donor, stored()), decision.evidence.evidenceCount),
-    };
-    const reapplied = !!marker.flaps;
-    const { mergeUndone, ...base } = row.doc;
-    void mergeUndone;
-    const reason = `${donor.name} is ${keep.name}: ${decision.reasons.join("; ")}`;
-    const merged: Drone = {
-      ...base,
-      mergedInto: keep.id,
-      mergedAt: at,
-      mergedBy: "auto",
-      mergeReason: reason,
-      mergeAuto: marker,
-      updatedAt: at,
-    };
-    const result = await runCatalogAction({
-      kind: "merge_auto",
       actor: "identity:merges",
-      targets: [{ collection: "drones", id: donor.id }],
-      postconditions: {
-        donorId: donor.id,
-        mergedInto: keep.id,
-        noActiveRelationBetween: [donor.id, keep.id],
-        notDistinct: [donor.id, keep.id],
-      },
-      forward: [{ collection: "drones", id: donor.id, expectedRevision: row.rev, doc: merged }],
-      inverse: [{ collection: "drones", id: donor.id, expectedRevision: null, doc: row.doc }],
-      evidence: { reasons: decision.reasons, cautions: decision.cautions, ...marker.evidence },
-      ledger: {
-        action: "merge_auto_applied",
-        actor: "identity:merges",
-        actorKind: "system",
-        targetCollection: "drones",
-        targetId: donor.id,
-        category: MERGE_AUTO_CATEGORY,
-        before: { mergedInto: null },
-        after: {
-          mergedInto: keep.id,
-          mergeAuto: marker,
-          ...(reapplied ? { reapplied: true, flaps: marker.flaps } : {}),
-        },
-        reason: `${reason}${cautioned ? ` (cautions: ${decision.cautions.join("; ")})` : ""}`,
-        confidence: null,
-        reversible: true,
-      },
     });
     if (result.status !== "applied") continue;
     retired.add(donor.id);

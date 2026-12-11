@@ -37,7 +37,7 @@ import {
   Sparkline,
   Tag,
 } from "@/shared/ui/primitives";
-import { duplicateGroups } from "@/entities/drone/duplicates";
+import { duplicateGroupStandings } from "@/entities/drone/duplicate-standing";
 import { applyReference } from "@/features/catalog/reference-import";
 import { DuplicatesPanel } from "@/features/catalog/duplicates-panel";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
@@ -318,7 +318,9 @@ export function CatalogPage({
     }
   }
   // Same name in another spelling, a name that is another entry's alias, or one Wikidata item.
-  const duplicates = useMemo(() => duplicateGroups(drones), [drones]);
+  // The page reads the view; the gate also reads the stored documents, which hold the merge
+  // history the view folds away. A group whose every pair is answered is not a duplicate.
+  const duplicates = useMemo(() => duplicateGroupStandings(drones, repo.list()), [repo, drones]);
 
   const columns = useMemo<Column<Drone>[]>(
     () => [
@@ -442,17 +444,21 @@ export function CatalogPage({
           </>
         }
       >
-        {duplicates.length > 0 && (
+        {(duplicates.open.length > 0 || duplicates.keptApart.length > 0) && (
           <Callout
-            title={`${duplicates.length} possible duplicate group${duplicates.length === 1 ? "" : "s"}`}
+            title={`${duplicates.open.length} possible duplicate group${duplicates.open.length === 1 ? "" : "s"}`}
             action={showDuplicates ? "Hide" : "Review"}
             expanded={showDuplicates}
             onClick={() => setShowDuplicates((v) => !v)}
           >
-            Review and merge them into single catalog entries
+            {duplicates.keptApart.length > 0
+              ? `${duplicates.keptApart.length} suggested pair${duplicates.keptApart.length === 1 ? " is" : "s are"} kept apart, with the reason`
+              : "Review and merge them into single catalog entries"}
           </Callout>
         )}
-        {showDuplicates && duplicates.length > 0 && <DuplicatesPanel groups={duplicates} />}
+        {showDuplicates && (duplicates.open.length > 0 || duplicates.keptApart.length > 0) && (
+          <DuplicatesPanel open={duplicates.open} keptApart={duplicates.keptApart} />
+        )}
         <SearchInput
           label="Search systems"
           value={q}

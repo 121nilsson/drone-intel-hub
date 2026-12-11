@@ -137,6 +137,7 @@ async function runSync(
     const parts = [`Collected ${sources.length} sources`];
     if (unreachable) parts.push(`${unreachable} unreachable`);
     if (queue?.error) parts.push(queue.error);
+    if (queue?.triage) parts.push(queue.triage);
     return { ran: true, reason: parts.join(", ") };
   } catch (e) {
     // Release the slot so a transient failure does not lock out the next tick.

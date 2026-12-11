@@ -276,6 +276,26 @@ export function buildRecallReport(
   };
 }
 
+/**
+ * The missing system a name is, by the matching `matchReference` uses: the same phonetic key, and
+ * never a numbered sibling (equal keys with differing designations are refused). The missing row
+ * carries its labels but not the reference's aliases, so only those are compared.
+ */
+export function missingSystemNamed(
+  name: string,
+  missing: readonly MissingSystem[],
+): MissingSystem | undefined {
+  const key = phoneticKey(name);
+  if (key.length < 3) return undefined;
+  return missing.find((m) =>
+    [m.name, m.labels.en, m.labels.ru, m.labels.uk].some((n) => {
+      if (!n?.trim() || phoneticKey(n) !== key) return false;
+      const rel = designationRelation(name, n);
+      return rel === "same" || rel === "unrelated";
+    }),
+  );
+}
+
 /** A reference card as a system to compare; the label language is read from the script. */
 export function referenceSystemFromCard(
   card: ReferenceCard,

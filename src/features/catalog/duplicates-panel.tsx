@@ -1,27 +1,66 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import type { duplicateGroups } from "@/entities/drone/duplicates";
+import { duplicateReadOf } from "@/entities/drone/duplicate-jury";
+import type {
+  DuplicateGroupStanding,
+  DuplicatePairStanding,
+} from "@/entities/drone/duplicate-standing";
 import { useServices } from "@/shared/infra/use-services";
 import { Select } from "@/shared/ui/fields";
 import { Btn, Panel } from "@/shared/ui/primitives";
 
-type DuplicateGroup = ReturnType<typeof duplicateGroups>[number];
+const pairLabel = (p: DuplicatePairStanding) => `${p.a.name} and ${p.b.name}`;
+
+/** What the duplicate jury last did with an undecided pair, in a clause. */
+function juryNote(p: DuplicatePairStanding): string {
+  const read = duplicateReadOf(p.a, p.b);
+  if (!read) return " Not read by the duplicate jury yet.";
+  const said = Object.values(read.answers);
+  return ` The duplicate jury read it on ${read.at.slice(0, 10)}${said.length ? ` (${said.join(" / ")})` : ""}: ${read.outcome.replace("_", " ")}.`;
+}
+
+/** The system's own "two systems" mark on a pair kept apart: who decided and what they quoted. */
+function markNote(p: DuplicatePairStanding) {
+  const ids = (d: DuplicatePairStanding["a"]) => d.viewOf ?? [d.id];
+  const mark = [...(p.a.distinctAuto ?? []), ...(p.b.distinctAuto ?? [])].find(
+    (m) => ids(p.a).includes(m.with) || ids(p.b).includes(m.with),
+  );
+  if (!mark) return null;
+  return (
+    <span className="block text-muted-foreground">
+      Marked as two systems by {mark.by === "identity:duplicate-jury" ? "two readers" : mark.by}
+      {mark.readers?.length ? ` (${mark.readers.join(", ")})` : ""} on {mark.at.slice(0, 10)}
+      {mark.quotes?.map((q) => (
+        <q key={q.postId + q.passage} className="block pl-3 italic">
+          {q.passage}
+        </q>
+      ))}
+    </span>
+  );
+}
 
 /**
  * Possible duplicates and their merge controls. It sits in the results column, opened from the
  * banner above the list: a merge is a decision about the catalog, not a filter on it, and inside
- * the filter sidebar it was out of reach on a phone.
+ * the filter sidebar it was out of reach on a phone. Each open group says what the system will do
+ * with each pair; the pairs it has answered are listed under "Kept apart" with their reason.
  */
-export function DuplicatesPanel({ groups }: { groups: readonly DuplicateGroup[] }) {
+export function DuplicatesPanel({
+  open,
+  keptApart,
+}: {
+  open: readonly DuplicateGroupStanding[];
+  keptApart: readonly DuplicatePairStanding[];
+}) {
   const svc = useServices();
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState<string | null>(null);
   const [merging, setMerging] = useState(false);
   return (
-    <Panel title={`Possible duplicates (${groups.length})`} contentClassName="p-0">
+    <Panel title={`Possible duplicates (${open.length})`} contentClassName="p-0">
       <ul className="divide-y divide-border">
-        {groups.map((dup) => {
+        {open.map(({ group: dup, pairs }) => {
           const target = targets[dup.key] || dup.ids[0] || "";
           const merge = async (start = 0) => {
             const toMerge = dup.ids.filter((x) => x !== target);
@@ -60,6 +99,16 @@ export function DuplicatesPanel({ groups }: { groups: readonly DuplicateGroup[] 
               <div className="min-w-0 text-sm">
                 <p className="font-semibold">{dup.name}</p>
                 <p className="text-xs text-muted-foreground">{dup.reasons.join("; ")}</p>
+                <ul className="mt-1 space-y-0.5 text-xs">
+                  {pairs.map((p) => (
+                    <li key={`${p.a.id}|${p.b.id}`}>
+                      <span className="font-medium">{pairLabel(p)}: </span>
+                      {p.standing === "merge_ready"
+                        ? `will be merged by the next identity run: ${p.reason}`
+                        : `undecided: ${p.reason}.${juryNote(p)}`}
+                    </li>
+                  ))}
+                </ul>
                 <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
                   {dup.drones.map((d) => (
                     <Link
@@ -115,6 +164,22 @@ export function DuplicatesPanel({ groups }: { groups: readonly DuplicateGroup[] 
           );
         })}
       </ul>
+      {keptApart.length > 0 && (
+        <details className="border-t border-border p-4 text-xs">
+          <summary className="cursor-pointer font-medium">
+            Kept apart ({keptApart.length} pair{keptApart.length === 1 ? "" : "s"})
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {keptApart.map((p) => (
+              <li key={`${p.a.id}|${p.b.id}`}>
+                <span className="font-medium">{pairLabel(p)}: </span>
+                <span className="text-muted-foreground">{p.reason}</span>
+                {markNote(p)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </Panel>
   );
 }

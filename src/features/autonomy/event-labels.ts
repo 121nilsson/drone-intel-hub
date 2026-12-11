@@ -38,7 +38,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   rule_quarantined: "Rule quarantined by the circuit breaker",
   system_reviewed: "System read through its reports",
   identity_invariants_run: "Catalogue invariants checked",
-  identity_jury_run: "AI brake read applied identity decisions",
+  identity_jury_run: "Identity jury run (the AI brake or the duplicate jury)",
   relevance_miss_recovered: "Dropped post sent back to the queue",
   relevance_hint_learned: "Relevance hint term learned from missed posts",
   relevance_hint_withdrawn: "Relevance hint term withdrawn",
@@ -46,6 +46,9 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   model_route_unapplied: "Extraction model route withdrawn",
   gap_searched: "Web searched for a missing figure, check or system",
   injection_suspected: "Post flagged for instruction-like text",
+  duplicate_marked_distinct: "Possible duplicate marked as two systems by two readers",
+  duplicate_distinct_withdrawn: "Two-systems mark withdrawn",
+  queue_set_aside: "Queue candidates set aside or released by the rules",
 };
 
 /** The groups the ledger page filters by, in the order it shows them. */
@@ -105,6 +108,9 @@ export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   model_route_applied: "Models and cost",
   model_route_unapplied: "Models and cost",
   injection_suspected: "Safety",
+  duplicate_marked_distinct: "Identity",
+  duplicate_distinct_withdrawn: "Identity",
+  queue_set_aside: "Identity",
 };
 
 export function eventCategory(kind: string): EventCategory | undefined {

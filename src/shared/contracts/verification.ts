@@ -170,6 +170,9 @@ export const AUTONOMY_EVENT_KINDS = [
   "model_route_unapplied",
   "gap_searched",
   "injection_suspected",
+  "duplicate_marked_distinct",
+  "duplicate_distinct_withdrawn",
+  "queue_set_aside",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
@@ -192,6 +195,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   source_discovery_withdrawn: "source_discovered",
   relevance_hint_withdrawn: "relevance_hint_learned",
   model_route_unapplied: "model_route_applied",
+  duplicate_distinct_withdrawn: "duplicate_marked_distinct",
 };
 
 /**

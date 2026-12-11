@@ -4,6 +4,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   collectionTargets,
   gapMemory,
+  type NewNameCandidate,
   gapYield,
   type GapEventView,
   type GapOutcome,
@@ -13,6 +14,7 @@ import { catalogNames } from "@/entities/drone/catalog-names";
 import { mentionsName } from "@/entities/drone/name-key";
 import type { Drone } from "@/entities/drone/types";
 import { sameSite, sourceKeys } from "@/entities/source/discovery";
+import { outletKey } from "@/entities/source/outlet-record";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
@@ -24,12 +26,18 @@ import { gapDailySearches } from "@/shared/infra/config.server";
 import { openNextChecks } from "@/shared/infra/dossier-brief";
 import { collectSource } from "@/shared/infra/ingest/collect";
 import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-relevance";
+import { learnedNegativeKeys, notASystemName } from "@/shared/infra/ingest/pipeline";
+import { CORROBORATION_MIN_CONFIDENCE } from "@/shared/infra/ingest/auto-triage";
 import { serverServices } from "@/shared/infra/server-services.server";
 import {
+  LocalCandidateRepository,
   LocalDispatchRepository,
   LocalDroneRepository,
   LocalSourceRepository,
 } from "@/shared/infra/storage/local-repository";
+import type { Candidate } from "@/entities/drone/types";
+import { phoneticKey } from "@/entities/drone/name-key";
+import { aiReviewed } from "@/entities/drone/queue-standing";
 import type { GapCollectionView } from "./gap-collection.functions";
 import { checkFetchUrl, resolvePublic, safeGet } from "./safe-fetch.server";
 
@@ -38,7 +46,9 @@ export { checkFetchUrl, isPrivateAddress, safeGet } from "./safe-fetch.server";
 /**
  * The loop that goes and looks for what the catalogue is missing. Targets come from the catalogue
  * itself (entities/drone/collection-gaps.ts): a key figure a recently reported entry lacks, a next
- * check its brief lists, a reference system no kept post ever named. Each is searched on the web
+ * check its brief lists, a reference system no kept post ever named, and a second outlet for a new
+ * name in the queue that one outlet reported (a result from that outlet is skipped, and the queue's
+ * own corroboration does any promoting; this loop only adds posts). Each is searched on the web
  * with plain words only, at most three results are fetched, and a page is stored only as an
  * ordinary pending dispatch (through `collectSource`) that passes the relevance gate and names the
  * system searched for. Nothing is analysed here and no model is called: the ordinary pipeline
@@ -193,6 +203,11 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
       continue;
     }
     const outlet = outletFor(new URL(page.url).hostname, ctx.sources);
+    // The same outlet again is the same report: it cannot be the second one.
+    if (target.outletKeys?.includes(outletKey(outlet.name))) {
+      bump(rejected, "same_outlet");
+      continue;
+    }
     const report = await collectSource(
       outlet,
       async () => ({
@@ -218,6 +233,30 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
     stored.push(`${outlet.id}|web:${page.url}`);
   }
   return { results: found.length, stored, rejected };
+}
+
+/**
+ * The queue's candidates that corroboration would group: the same tests `autoTriage` applies, so a
+ * name it would never promote is not searched for.
+ */
+export function newNameCandidates(all: readonly Candidate[]): NewNameCandidate[] {
+  const suppressed = learnedNegativeKeys(all);
+  return all.flatMap((c) => {
+    const name = c.extraction.name?.trim();
+    if (c.status !== "pending" || !name || c.extraction.matchId) return [];
+    if (!aiReviewed(c)) return [];
+    if (c.extraction.confidence < CORROBORATION_MIN_CONFIDENCE) return [];
+    if (notASystemName(name, c.source) || suppressed.has(phoneticKey(name))) return [];
+    return [
+      {
+        name,
+        source: c.source,
+        createdAt: c.createdAt,
+        ...(c.extraction.domain ? { domain: c.extraction.domain } : {}),
+        ...(c.extraction.origin ? { origin: c.extraction.origin } : {}),
+      },
+    ];
+  });
 }
 
 const afterOf = (e: AutonomyEvent): GapEventView => ({ id: e.id, at: e.at, after: e.after });
@@ -269,13 +308,23 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   const dispatches = new LocalDispatchRepository();
   const drones = new LocalDroneRepository();
   const sources = new LocalSourceRepository();
-  await Promise.all([dispatches.attach(store), drones.attach(store), sources.attach(store)]);
+  const candidates = new LocalCandidateRepository();
+  await Promise.all([
+    dispatches.attach(store),
+    drones.attach(store),
+    sources.attach(store),
+    candidates.attach(store),
+  ]);
   const catalogue = drones.list();
   const archive = dispatches.list();
+  const queue = candidates.list();
 
   const views = events.map(afterOf);
   const outcomes = new Map<string, GapOutcome>(
-    gapYield(views, catalogue, archive, now.getTime()).rows.map((r) => [r.eventId, r.outcome]),
+    gapYield(views, catalogue, archive, now.getTime(), queue).rows.map((r) => [
+      r.eventId,
+      r.outcome,
+    ]),
   );
   let missing: Awaited<ReturnType<typeof services.recall.missing>> = [];
   try {
@@ -290,6 +339,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
       .map(openNextChecks)
       .filter((c) => c.checks.length),
     missing,
+    newNames: newNameCandidates(queue),
     memory: gapMemory(views, outcomes),
     now: now.getTime(),
     limit: Math.min(opts.maxTargets ?? MAX_TARGETS_PER_RUN, remaining),
@@ -371,12 +421,14 @@ export async function readGapView(now = new Date()): Promise<GapCollectionView> 
   const store = await services.backend.documents();
   const dispatches = new LocalDispatchRepository();
   const drones = new LocalDroneRepository();
-  await Promise.all([dispatches.attach(store), drones.attach(store)]);
+  const candidates = new LocalCandidateRepository();
+  await Promise.all([dispatches.attach(store), drones.attach(store), candidates.attach(store)]);
   const { rows, summary } = gapYield(
     events.map(afterOf),
     drones.list(),
     dispatches.list(),
     now.getTime(),
+    candidates.list(),
   );
   return {
     enabled: autonomySwitchEnabled("gap_collection"),

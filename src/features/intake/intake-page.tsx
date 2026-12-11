@@ -3,9 +3,18 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   useCandidates,
   useDispatches,
+  useDrones,
   useServices,
   useAttached,
 } from "@/shared/infra/use-services";
+import {
+  queueStandings,
+  standingBreakdown,
+  type QueueStandingKind,
+} from "@/entities/drone/queue-standing";
+import { fetchSwitches } from "@/shared/infra/autonomy/switches.functions";
+import { QueueBreakdown } from "./queue-breakdown";
+import { SetAsideSection } from "./set-aside";
 import { fetchIntakeArticle, isBareUrl } from "@/shared/infra/sources/intake-fetch.functions";
 import { Input, Textarea } from "@/shared/ui/fields";
 import { Btn, Loading, Panel, Tag } from "@/shared/ui/primitives";
@@ -129,8 +138,53 @@ export function IntakePage({
   };
   // Memoised on the list itself: a fresh array every render would defeat every memo below, and
   // each keystroke in the paste box would regroup the whole queue.
-  const pending = useMemo(() => candidates.filter((c) => c.status === "pending"), [candidates]);
+  const allPending = useMemo(() => candidates.filter((c) => c.status === "pending"), [candidates]);
   const resolved = useMemo(() => candidates.filter((c) => c.status !== "pending"), [candidates]);
+
+  // Why each pending candidate is still here (queue-standing.ts, the rules the sync acts on). The
+  // catalogue is the stored list, merge redirects included; the hook only re-renders on a change.
+  useDrones();
+  const stored = svc.drones.list();
+  // The queue drain switch, read from the server. Unknown (the call failed, or has not come back)
+  // reads as on, the wording the page had before it could ask.
+  const [drainOn, setDrainOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchSwitches().then(
+      (r) => live && setDrainOn(r.switches.find((x) => x.name === "queue_drain")?.on ?? null),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const standings = useMemo(() => {
+    const posts = new Map(dispatches.map((x) => [x.id, x]));
+    return queueStandings({
+      candidates,
+      drones: stored,
+      now: Date.now(),
+      drain: drainOn !== false,
+      posts: (id) => {
+        const x = posts.get(id);
+        if (!x) return undefined;
+        return {
+          hasText: x.status === "processed" && !!x.text.trim(),
+          handedBack: !!x.unreviewedHandBackAt,
+          queued: x.status === "pending" || x.reanalyze === true,
+        };
+      },
+    });
+  }, [candidates, dispatches, stored, drainOn]);
+  const breakdown = useMemo(() => standingBreakdown(standings), [standings]);
+  const [standingFilter, setStandingFilter] = useState<QueueStandingKind | null>(null);
+  const pending = useMemo(
+    () =>
+      standingFilter
+        ? allPending.filter((c) => standings.get(c.id)?.standing === standingFilter)
+        : allPending,
+    [allPending, standings, standingFilter],
+  );
 
   // Queue candidates that came from the same report are often the same base/variant family split
   // during multi-system extraction. Group them so an analyst can resolve one against the other.
@@ -143,6 +197,11 @@ export function IntakePage({
     () => pending.filter((c) => !familyCandidateIds.has(c.id)),
     [pending, familyCandidateIds],
   );
+
+  const standingProp = (id: string) => {
+    const standing = standings.get(id);
+    return standing ? { standing } : {};
+  };
 
   // Families and single candidates share one page, so "Show 20 more" reveals at most 20 items.
   const queueItems = unresolvedFamilies.length + ungroupedPending.length;
@@ -265,7 +324,26 @@ export function IntakePage({
         </p>
       </Panel>
       <div className="min-w-0 space-y-6">
-        <Panel title={`Triage queue · ${pending.length} candidates`}>
+        <Panel
+          title={`Triage queue · ${
+            standingFilter ? `${pending.length} of ${allPending.length}` : pending.length
+          } candidates`}
+        >
+          {drainOn === false && (
+            <p className="mb-3 border border-accent/40 p-2 text-xs text-accent">
+              The queue drain is switched off: nothing below is set aside automatically.
+            </p>
+          )}
+          <QueueBreakdown
+            rows={breakdown}
+            total={allPending.length}
+            selected={standingFilter}
+            onSelect={(s) => {
+              setStandingFilter(s);
+              // A filtered list is shorter: start it from its first page.
+              if (page > 1) onPageChange(1);
+            }}
+          />
           {shown.families.length > 0 && (
             <div className="mb-4 space-y-3">
               <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
@@ -284,7 +362,7 @@ export function IntakePage({
                   </p>
                   <ul className="mt-3 space-y-3">
                     {family.map((c) => (
-                      <CandidateRow key={c.id} c={c} />
+                      <CandidateRow key={c.id} c={c} {...standingProp(c.id)} />
                     ))}
                   </ul>
                 </div>
@@ -293,10 +371,14 @@ export function IntakePage({
           )}
           <ul className="space-y-3">
             {shown.singles.map((c) => (
-              <CandidateRow key={c.id} c={c} />
+              <CandidateRow key={c.id} c={c} {...standingProp(c.id)} />
             ))}
           </ul>
-          {!pending.length && <p className="text-sm text-muted-foreground">Queue clear.</p>}
+          {!pending.length && (
+            <p className="text-sm text-muted-foreground">
+              {standingFilter ? "Nothing waiting in this standing." : "Queue clear."}
+            </p>
+          )}
           {/* One shared page across both lists, so a backlog of multi-system reports cannot push
               the rest of the queue out of reach or make "Show 20 more" reveal up to 40. */}
           {shown.hiddenRemaining > 0 && (
@@ -310,6 +392,7 @@ export function IntakePage({
             </div>
           )}
         </Panel>
+        <SetAsideSection candidates={candidates} />
         {resolved.length > 0 && (
           <Panel title="Resolved">
             <ul className="space-y-3">

@@ -375,6 +375,18 @@ export interface OriginReview {
   by: "analyst";
 }
 
+/** One reading of a possible-duplicate pair by the two readers of the duplicate jury. */
+export interface DuplicateJuryRead {
+  /** The sorted pair of entry ids, `a|b`. */
+  pair: string;
+  at: string;
+  /** The reports shown, as a hash of their ids: a different set means the pair has new evidence. */
+  signature: string;
+  /** Each reader's answer, `same`, `variant`, `different` or `unclear`, `(no quote)` when unquoted. */
+  answers: Record<string, string>;
+  outcome: "merged" | "marked_distinct" | "variant" | "rested" | "no_reports";
+}
+
 /** The marker of an automatic merge (shared/infra/identity/merge-promotion.server.ts). */
 export interface MergeAutoDecision {
   at: string;
@@ -391,6 +403,10 @@ export interface MergeAutoDecision {
     storedAlias?: string;
     /** The donor's verified alias the equivalence was read under, when not its own name. */
     readUnder?: string;
+    /** The two entries' own names are the same name in another spelling (merge-gate.ts). */
+    sameName?: string;
+    /** The readers whose reports-quoting verdict was a reason (merge-gate.ts, `MergeContext.jury`). */
+    jury?: { readers: string[]; quotes: { postId: string; passage: string }[] };
   };
   /** The strong-reason count at the time, compared when the pair comes back after a withdrawal. */
   evidenceCount: number;
@@ -838,6 +854,26 @@ export interface Drone {
    * audit does not propose merging them again.
    */
   distinctFrom?: string[];
+  /**
+   * Pairs the system itself found to be two systems (the identity jury, entities/drone/
+   * identity-jury.ts): the same weight as `distinctFrom` for the merge gate and the duplicate
+   * suggestions, kept apart from it so the analyst's own marks stay the analyst's, which outrank
+   * these. `with` is the other entry's id, `readers` the models that read the reports.
+   */
+  distinctAuto?: {
+    with: string;
+    at: string;
+    by: string;
+    readers?: string[];
+    quotes?: { postId: string; passage: string }[];
+  }[];
+  /**
+   * What the duplicate jury last read for each pair this entry is the keeper of
+   * (shared/infra/identity/duplicate-jury.server.ts): when, what each reader said, and a
+   * signature of the reports shown, so a pair is read again only after 30 days or new reports.
+   * The newest few only. Not a change to the entry: `updatedAt` stays.
+   */
+  duplicateReads?: DuplicateJuryRead[];
   reference?: DroneReference;
   /**
    * This entry is retired into another: it holds its own claims, aliases and relations as before
@@ -1037,6 +1073,31 @@ export interface Candidate {
   adjudicatedAt?: string;
   /** Explainability snapshot captured at ingest time. */
   quality?: CandidateQuality;
+  /**
+   * Why the queue discarded it by itself, and when (queue-standing.ts). The reasons that say the
+   * name is no system, or the report weak, count towards a learned negative; "uncorroborated",
+   * "unsettled" and "unreviewed" say only that nobody backed the report in time, so they do not.
+   * Stays on a candidate that was later promoted or merged: the status is what it came to.
+   */
+  agedOut?: {
+    at: string;
+    reason: "low_confidence" | "not_a_system" | "uncorroborated" | "unsettled" | "unreviewed";
+  };
+  /** When a model of another family was asked about the matched entry, after the first was not sure; once. */
+  adjudicatedSecondAt?: string;
+  /** When the queue handed the post back for analysis because no model had read this candidate; once. */
+  reanalysisRequestedAt?: string;
+  /**
+   * When an analyst returned it to the queue from "Set aside by the system". Every age rule counts
+   * from here instead of `createdAt`, so the next run does not set it aside again at once.
+   */
+  restoredAt?: string;
+  /**
+   * When the queue matched this new name to the catalogue entry that has it as its own name
+   * (queue-standing.ts `nameMatchOf`). Set once: a name the deep model then said is not that entry
+   * is released and not matched again.
+   */
+  nameMatchedAt?: string;
 }
 
 /** Plain-text country code; rendered flags live in `CountryBadge` (flag-icons). */

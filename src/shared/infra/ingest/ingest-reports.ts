@@ -14,7 +14,7 @@ export interface CollectReport {
  */
 export interface CatalogDecision {
   kind: "merged" | "promoted";
-  by: "pipeline" | "triage:corroboration" | "triage:adjudication";
+  by: "pipeline" | "triage:corroboration" | "triage:adjudication" | "triage:reference";
   droneId: string;
   droneName: string;
   candidateId: string;
@@ -61,4 +61,6 @@ export interface SyncReport {
   /** Wall-clock for this source. Only source rows carry it. */
   durationMs?: number;
   error?: string;
+  /** Only the queue row: what triage resolved this run, for the job line. Absent when nothing. */
+  triage?: string;
 }

@@ -70,8 +70,10 @@ describe("identity fixtures", () => {
       const [a, b] = [drone("a", f.a), drone("b", f.b)];
       const alone = mergeGate(a, b, { stored: [a, b] });
       const withStatement = mergeGate(a, b, { stored: [a, b], support: stated });
-      // Nothing merges on the names alone.
-      expect(alone.pass).toBe(false);
+      // The same name in another spelling (same origin) is the one thing the catalogue settles
+      // alone; a pair of different names, numbered siblings or a base and its model never merges
+      // on the names alone.
+      expect(alone.pass).toBe(f.designation === "same");
       expect(withStatement.pass).toBe(f.merge === "onStatement");
     });
 });

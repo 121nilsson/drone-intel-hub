@@ -1,6 +1,9 @@
 import { afterEach, expect, it } from "vitest";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
-import { recordCatalogDecisions } from "@/shared/infra/autonomy/catalog-decisions.server";
+import {
+  recordCatalogDecisions,
+  recordQueueDrain,
+} from "@/shared/infra/autonomy/catalog-decisions.server";
 import type { CatalogDecision } from "@/shared/infra/ingest/ingest-reports";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -42,4 +45,45 @@ it("writes nothing for no decisions", async () => {
   setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) } });
   await recordCatalogDecisions([]);
   expect(events).toEqual([]);
+});
+
+const quiet = {
+  corroborated: 0,
+  adjudicatedMerged: 0,
+  adjudicatedReleased: 0,
+  agedOut: 0,
+  agedOutBy: { low_confidence: 0, not_a_system: 0, uncorroborated: 0, unsettled: 0, unreviewed: 0 },
+  secondMerged: 0,
+  secondReleased: 0,
+  danglingReleased: 0,
+  referencePromoted: 0,
+  referenceDeferred: 0,
+  nameMatched: 0,
+  handedBack: 0,
+};
+
+it("writes one event for what the Queue's rules set aside in a sync, and none for a quiet sync", async () => {
+  const events: LedgerRecord[] = [];
+  setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) } });
+  // A promotion alone has its own event, so the queue event is not written for it.
+  await recordQueueDrain({ ...quiet, corroborated: 3 });
+  expect(events).toEqual([]);
+  await recordQueueDrain({
+    ...quiet,
+    agedOut: 412,
+    agedOutBy: { ...quiet.agedOutBy, not_a_system: 300, uncorroborated: 112 },
+    danglingReleased: 2,
+    handedBack: 25,
+  });
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({
+    action: "queue_set_aside",
+    actor: "triage:rules",
+    targetCollection: "candidates",
+    reversible: true,
+    after: { agedOut: 412, agedOutBy: { not_a_system: 300, uncorroborated: 112 }, handedBack: 25 },
+  });
+  expect(events[0]!.reason).toBe(
+    "Queue: 412 set aside by age, 2 match(es) released as new names, 25 post(s) handed back for analysis",
+  );
 });

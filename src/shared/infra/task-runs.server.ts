@@ -265,6 +265,32 @@ export const juryOutcome = (r: {
     : r.reason,
 });
 
+export const duplicateJuryOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  controls: number;
+  read: number;
+  merged: string[];
+  marked: string[];
+  variants: number;
+  rested: number;
+  noReports: number;
+  withdrawn: string[];
+  standing: Record<string, { decided: number; errors: number; bound: number; votes: boolean }>;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.read} pair(s) read, ${r.merged.length} merged, ${r.marked.length} marked as two systems, ${r.variants} variant(s), ${r.rested} left, ${r.noReports} without reports; ${r.withdrawn.length} mark(s) withdrawn; ${r.controls} control(s); ` +
+      Object.entries(r.standing)
+        .map(
+          ([k, s]) =>
+            `${k}: ${s.errors}/${s.decided} control errors${s.votes ? ", votes" : ", no vote yet"}`,
+        )
+        .join("; ") +
+      ` (${r.reason})`
+    : r.reason,
+});
+
 export const routesOutcome = (r: {
   ran: boolean;
   reason: string;
