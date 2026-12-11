@@ -18,6 +18,8 @@ import { Route as DispatchesRouteImport } from './routes/dispatches'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
 import { Route as FamiliesRouteImport } from './routes/families'
 import { Route as IntakeRouteImport } from './routes/intake'
+import { Route as LedgerRouteImport } from './routes/ledger'
+import { Route as OperationsRouteImport } from './routes/operations'
 import { Route as ProcurementRouteImport } from './routes/procurement'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SourcesRouteImport } from './routes/sources'
@@ -72,6 +74,16 @@ const IntakeRoute = IntakeRouteImport.update({
   path: '/intake',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LedgerRoute = LedgerRouteImport.update({
+  id: '/ledger',
+  path: '/ledger',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OperationsRoute = OperationsRouteImport.update({
+  id: '/operations',
+  path: '/operations',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProcurementRoute = ProcurementRouteImport.update({
   id: '/procurement',
   path: '/procurement',
@@ -123,6 +135,8 @@ export interface FileRoutesByFullPath {
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
   '/intake': typeof IntakeRoute
+  '/ledger': typeof LedgerRoute
+  '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
   '/settings': typeof SettingsRoute
   '/sources': typeof SourcesRoute
@@ -142,6 +156,8 @@ export interface FileRoutesByTo {
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
   '/intake': typeof IntakeRoute
+  '/ledger': typeof LedgerRoute
+  '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
   '/settings': typeof SettingsRoute
   '/sources': typeof SourcesRoute
@@ -162,6 +178,8 @@ export interface FileRoutesById {
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
   '/intake': typeof IntakeRoute
+  '/ledger': typeof LedgerRoute
+  '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
   '/settings': typeof SettingsRoute
   '/sources': typeof SourcesRoute
@@ -183,6 +201,8 @@ export interface FileRouteTypes {
     | '/evaluation'
     | '/families'
     | '/intake'
+    | '/ledger'
+    | '/operations'
     | '/procurement'
     | '/settings'
     | '/sources'
@@ -202,6 +222,8 @@ export interface FileRouteTypes {
     | '/evaluation'
     | '/families'
     | '/intake'
+    | '/ledger'
+    | '/operations'
     | '/procurement'
     | '/settings'
     | '/sources'
@@ -221,6 +243,8 @@ export interface FileRouteTypes {
     | '/evaluation'
     | '/families'
     | '/intake'
+    | '/ledger'
+    | '/operations'
     | '/procurement'
     | '/settings'
     | '/sources'
@@ -241,6 +265,8 @@ export interface RootRouteChildren {
   EvaluationRoute: typeof EvaluationRoute
   FamiliesRoute: typeof FamiliesRoute
   IntakeRoute: typeof IntakeRoute
+  LedgerRoute: typeof LedgerRoute
+  OperationsRoute: typeof OperationsRoute
   ProcurementRoute: typeof ProcurementRoute
   SettingsRoute: typeof SettingsRoute
   SourcesRoute: typeof SourcesRoute
@@ -316,6 +342,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IntakeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ledger': {
+      id: '/ledger'
+      path: '/ledger'
+      fullPath: '/ledger'
+      preLoaderRoute: typeof LedgerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/operations': {
+      id: '/operations'
+      path: '/operations'
+      fullPath: '/operations'
+      preLoaderRoute: typeof OperationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/procurement': {
       id: '/procurement'
       path: '/procurement'
@@ -385,6 +425,8 @@ const rootRouteChildren: RootRouteChildren = {
   EvaluationRoute: EvaluationRoute,
   FamiliesRoute: FamiliesRoute,
   IntakeRoute: IntakeRoute,
+  LedgerRoute: LedgerRoute,
+  OperationsRoute: OperationsRoute,
   ProcurementRoute: ProcurementRoute,
   SettingsRoute: SettingsRoute,
   SourcesRoute: SourcesRoute,

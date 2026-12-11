@@ -222,6 +222,18 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
 
 const afterOf = (e: AutonomyEvent): GapEventView => ({ id: e.id, at: e.at, after: e.after });
 
+/** Searches the ledger holds for the 24 hours before `now`: a rolling day, not a UTC day. */
+const searchesInLastDay = (events: readonly AutonomyEvent[], now: Date) =>
+  events.filter((e) => now.getTime() - Date.parse(e.at) < DAY_MS).length;
+
+/** The search count against its daily budget, as the loop counts it. */
+export async function gapSearchesToday(
+  now = new Date(),
+): Promise<{ used: number; budget: number }> {
+  const events = await serverServices().ledger.byActions(["gap_searched"], EVENTS_READ);
+  return { used: searchesInLastDay(events, now), budget: gapDailySearches() };
+}
+
 export interface GapRunOptions {
   now?: Date;
   maxTargets?: number;
@@ -249,7 +261,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     return skipped("ledger unreadable");
   }
   const budget = opts.dailyBudget ?? gapDailySearches();
-  const usedToday = events.filter((e) => now.getTime() - Date.parse(e.at) < DAY_MS).length;
+  const usedToday = searchesInLastDay(events, now);
   const remaining = budget - usedToday;
   if (remaining <= 0) return skipped(`daily search budget used (${usedToday} of ${budget})`);
 
@@ -370,7 +382,7 @@ export async function readGapView(now = new Date()): Promise<GapCollectionView> 
     enabled: autonomySwitchEnabled("gap_collection"),
     provider: services.webSearch.provider,
     dailyBudget: gapDailySearches(),
-    usedToday: events.filter((e) => now.getTime() - Date.parse(e.at) < DAY_MS).length,
+    usedToday: searchesInLastDay(events, now),
     summary,
     rows: rows.slice(0, 25),
   };

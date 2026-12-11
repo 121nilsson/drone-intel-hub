@@ -1,7 +1,10 @@
 import { aiPrices, type ModelPrice } from "@/shared/infra/config.server";
 import type { AiUsageRow } from "@/shared/contracts/ai-usage-repo";
 import {
+  COST_SERIES_DAYS,
   COST_WINDOWS,
+  type CostCeiling,
+  type CostDayRow,
   type CostReport,
   type CostRow,
   type CostWindow,
@@ -125,21 +128,42 @@ export function costRows(
       unpriced: [],
       outcome: outcomes.get(u.purpose) ?? null,
       per1kTokens: null,
+      models: [],
     };
     row.calls += u.calls;
     row.unmetered += u.unmetered;
     row.input += u.input;
     row.output += u.output;
     const price = priceOf(prices, u.provider, u.model);
-    if (price) {
-      row.costUsd = (row.costUsd ?? 0) + (u.input * price.input + u.output * price.output) / 1e6;
+    const cost = price ? (u.input * price.input + u.output * price.output) / 1e6 : null;
+    if (cost !== null) {
+      row.costUsd = (row.costUsd ?? 0) + cost;
     } else if (u.calls > 0 && !row.unpriced.includes(u.model)) {
       row.unpriced.push(u.model);
+    }
+    const m = row.models.find((x) => x.provider === u.provider && x.model === u.model);
+    if (m) {
+      m.calls += u.calls;
+      m.unmetered += u.unmetered;
+      m.input += u.input;
+      m.output += u.output;
+      if (cost !== null) m.costUsd = (m.costUsd ?? 0) + cost;
+    } else {
+      row.models.push({
+        provider: u.provider,
+        model: u.model,
+        calls: u.calls,
+        unmetered: u.unmetered,
+        input: u.input,
+        output: u.output,
+        costUsd: cost,
+      });
     }
     byPurpose.set(u.purpose, row);
   }
   const rows = [...byPurpose.values()];
   for (const r of rows) {
+    r.models.sort((a, b) => b.input + b.output - (a.input + a.output) || b.calls - a.calls);
     const tokens = r.input + r.output;
     r.per1kTokens = r.outcome && tokens > 0 ? r.outcome.count / (tokens / 1000) : null;
   }
@@ -153,6 +177,51 @@ export function costRows(
   );
 }
 
+/** The last `COST_SERIES_DAYS` UTC days, oldest first, today last. */
+export function seriesDays(now: Date): string[] {
+  const start = windowStart(now, COST_SERIES_DAYS);
+  return Array.from({ length: COST_SERIES_DAYS }, (_, i) =>
+    new Date(start + i * DAY_MS).toISOString().slice(0, 10),
+  );
+}
+
+/**
+ * Per day and purpose over `days`, summed across models. A purpose-day without calls has no entry:
+ * the page shows a dash for it, never a zero that would pass for a measured day.
+ */
+export function dailyRows(
+  usage: readonly AiUsageRow[],
+  prices: Readonly<Record<string, ModelPrice>>,
+  days: readonly string[],
+): CostDayRow[] {
+  const inSeries = new Set(days);
+  const byKey = new Map<string, CostDayRow>();
+  for (const u of usage) {
+    if (!inSeries.has(u.day) || u.calls <= 0) continue;
+    const key = `${u.day}|${u.purpose}`;
+    const row = byKey.get(key) ?? {
+      day: u.day,
+      purpose: u.purpose,
+      calls: 0,
+      unmetered: 0,
+      input: 0,
+      output: 0,
+      costUsd: null,
+    };
+    row.calls += u.calls;
+    row.unmetered += u.unmetered;
+    row.input += u.input;
+    row.output += u.output;
+    const price = priceOf(prices, u.provider, u.model);
+    if (price)
+      row.costUsd = (row.costUsd ?? 0) + (u.input * price.input + u.output * price.output) / 1e6;
+    byKey.set(key, row);
+  }
+  return [...byKey.values()].sort(
+    (a, b) => a.day.localeCompare(b.day) || a.purpose.localeCompare(b.purpose),
+  );
+}
+
 /** The whole report from what was read; pure, so a test can hold every input. */
 export function buildCostReport(args: {
   now: Date;
@@ -160,6 +229,7 @@ export function buildCostReport(args: {
   prices: Readonly<Record<string, ModelPrice>>;
   inputs: OutcomeInputs;
   today: TokenUsageToday | null;
+  ceilings?: CostCeiling[];
 }): CostReport {
   const windows = {} as Record<CostWindow, CostRow[]>;
   for (const days of COST_WINDOWS) {
@@ -171,12 +241,88 @@ export function buildCostReport(args: {
       new Date(start).toISOString().slice(0, 10),
     );
   }
+  const days = seriesDays(args.now);
   return {
     generatedAt: args.now.toISOString(),
     today: args.today,
+    ceilings: args.ceilings ?? [],
     pricesSet: Object.keys(args.prices).length,
     windows,
+    days,
+    daily: dailyRows(args.usage, args.prices, days),
   };
+}
+
+/**
+ * One ceiling's use, or why it could not be read. Each is read on its own so one failing store
+ * does not hide the others. The counting stays with the module that enforces the ceiling.
+ */
+async function ceilingOf(
+  base: Pick<CostCeiling, "id" | "name" | "stops" | "counted">,
+  read: () => Promise<Pick<CostCeiling, "tokens" | "searches">>,
+): Promise<CostCeiling> {
+  try {
+    return { ...base, ...(await read()) };
+  } catch (e) {
+    return { ...base, unavailable: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function readCeilings(sql: boolean): Promise<CostCeiling[]> {
+  const noDb = async (): Promise<never> => {
+    throw new Error("no database configured");
+  };
+  return await Promise.all([
+    ceilingOf(
+      {
+        id: "reader",
+        name: "Second reader and its checks",
+        stops:
+          "The second reader, its controls, the identity and spec-key reviews, the jury and the relevance reader stop for the day.",
+        counted:
+          "Tokens (estimated where a provider reports none), UTC day, one count for all of them",
+      },
+      sql
+        ? async () => {
+            const { tokenUsageToday } =
+              await import("@/shared/infra/verification/entailment.server");
+            const t = await tokenUsageToday();
+            return { tokens: { used: { input: t.input, output: t.output }, ceiling: t.ceiling } };
+          }
+        : noDb,
+    ),
+    ceilingOf(
+      {
+        id: "dossier_brief",
+        name: "Dossier briefs",
+        stops: "No new dossier brief is written until tomorrow; the readers are not affected.",
+        counted: "Tokens (estimated where a provider reports none), UTC day, briefs only",
+      },
+      sql
+        ? async () => {
+            const { briefCeiling, briefUsageToday } =
+              await import("@/shared/infra/catalog/brief-refresh.server");
+            return { tokens: { used: await briefUsageToday(), ceiling: briefCeiling() } };
+          }
+        : noDb,
+    ),
+    ceilingOf(
+      {
+        id: "gap_search",
+        name: "Gap searches",
+        stops: "The loop that searches the web for missing figures stops searching.",
+        counted: "Searches (not tokens), rolling last 24 hours",
+      },
+      sql
+        ? async () => {
+            const { gapSearchesToday } =
+              await import("@/shared/infra/sources/gap-collection.server");
+            const g = await gapSearchesToday();
+            return { searches: { used: g.used, ceiling: g.budget } };
+          }
+        : noDb,
+    ),
+  ]);
 }
 
 /** Read the stores and build the report. Without a database the usage is empty and so is the report. */
@@ -195,5 +341,6 @@ export async function costReport(now = new Date()): Promise<CostReport> {
     prices: aiPrices(),
     inputs: { events, drones },
     today: sql ? await tokenUsageToday() : null,
+    ceilings: await readCeilings(sql),
   });
 }

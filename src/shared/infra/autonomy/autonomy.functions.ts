@@ -4,7 +4,14 @@ import type {
   VerificationCoverageCounts,
   VerificationRunRecord,
 } from "@/shared/contracts/verification";
-import { listAutonomyEvents, recordVerificationRunEvent } from "./ledger.server";
+import type { LedgerPage } from "@/shared/contracts/ledger-repo";
+import {
+  listAutonomyEvents,
+  readLedgerCounts,
+  readLedgerPage,
+  recordVerificationRunEvent,
+} from "./ledger.server";
+import { checkLedgerPage, checkLedgerTarget } from "./ledger-query";
 
 /**
  * Browser bridge to the autonomy ledger. The verification itself runs against whichever store the
@@ -46,6 +53,18 @@ const checkRun = (d: unknown): VerificationRunRecord => {
 export const fetchAutonomyEvents = createServerFn({ method: "GET" }).handler(
   async (): Promise<AutonomyEvent[]> => await listAutonomyEvents(300),
 );
+
+/** One page of the whole ledger, newest first. A storage failure reaches the caller. */
+export const fetchLedgerPage = createServerFn({ method: "GET" })
+  .validator(checkLedgerPage)
+  .handler(async ({ data }): Promise<LedgerPage> => await readLedgerPage(data));
+
+/** True totals per kind over the whole table, optionally for one target. */
+export const fetchLedgerCounts = createServerFn({ method: "GET" })
+  .validator(checkLedgerTarget)
+  .handler(
+    async ({ data }): Promise<Record<string, number>> => await readLedgerCounts(data.target),
+  );
 
 export const recordVerificationRun = createServerFn({ method: "POST" })
   .validator(checkRun)

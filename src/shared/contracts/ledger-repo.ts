@@ -18,6 +18,23 @@ export interface LedgerRecord {
   correlationId: string | null;
 }
 
+/** One page of the ledger: newest first, optionally narrowed to kinds and to one target. */
+export interface LedgerPageQuery {
+  actions?: readonly string[];
+  /** Matches `target_id` equal to it, or starting with `target/` (drone targets are `<id>/<more>`). */
+  target?: string;
+  /** The `nextCursor` of the previous page. Opaque to callers. */
+  before?: string;
+  /** Already clamped by the caller. */
+  limit: number;
+}
+
+export interface LedgerPage {
+  events: AutonomyEvent[];
+  /** Pass as `before` for the next page; null when there are no older events. */
+  nextCursor: string | null;
+}
+
 /**
  * Port for the autonomy ledger (migrations/018). Methods throw on a storage failure; the ledger's
  * best-effort policy (log and drop) lives in the caller, not here.
@@ -48,4 +65,11 @@ export interface LedgerRepo {
    * its own kinds here, so a busy ledger of other kinds never pushes its memory out of the window.
    */
   byActions(actions: readonly string[], limit: number): Promise<AutonomyEvent[]>;
+  /**
+   * A page of the whole table, newest first. The cursor orders by (time, id), so rows that share a
+   * timestamp are neither skipped nor repeated between pages.
+   */
+  page(query: LedgerPageQuery): Promise<LedgerPage>;
+  /** Event count per action over the whole table, optionally for one target (same match as `page`). */
+  countsByAction(target?: string): Promise<Record<string, number>>;
 }

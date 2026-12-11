@@ -22,7 +22,9 @@ import { useRelatedIntel, RelatedInlineToast } from "@/shared/ui/intel-graph";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import {
   DISPATCH_FILTERS,
+  countFlagged,
   fromFeedParams,
+  isFlaggedPost,
   toFeedSearch,
   type DispatchFilter,
 } from "@/features/dispatches/filters";
@@ -189,7 +191,7 @@ export function DispatchesPage({
   const sources = useSources();
   const stateFn = useServerFn(getSyncState);
   const state = useMemo(() => fromFeedParams(url), [url]);
-  const { q, status, sourceId } = state;
+  const { q, status, sourceId, flagged } = state;
   const setQ = (next: string) => setUrl(toFeedSearch({ ...state, q: next }));
   const setFilter = (next: DispatchFilter) => {
     setUrl(toFeedSearch({ ...state, status: next }));
@@ -197,6 +199,10 @@ export function DispatchesPage({
   };
   const setSourceId = (next: string) => {
     setUrl(toFeedSearch({ ...state, sourceId: next }));
+    setLimit(20);
+  };
+  const setFlagged = (next: boolean) => {
+    setUrl(toFeedSearch({ ...state, flagged: next }));
     setLimit(20);
   };
   const [limit, setLimit] = useState(20);
@@ -234,6 +240,7 @@ export function DispatchesPage({
     };
   }, []);
 
+  const flaggedCount = useMemo(() => countFlagged(dispatches), [dispatches]);
   const counts = useMemo(() => {
     const c: Record<DispatchStatus, number> = {
       pending: 0,
@@ -264,6 +271,7 @@ export function DispatchesPage({
       (d) =>
         (status === "all" || d.status === status) &&
         (!sourceId || d.sourceId === sourceId) &&
+        (!flagged || isFlaggedPost(d)) &&
         (!needle ||
           d.text.toLowerCase().includes(needle) ||
           d.sourceName.toLowerCase().includes(needle) ||
@@ -273,7 +281,7 @@ export function DispatchesPage({
           d.id.toLowerCase().includes(needle) ||
           (d.droneIds ?? []).some((id) => systemNames.get(id)?.includes(needle))),
     );
-  }, [dispatches, status, sourceId, q, systemNames]);
+  }, [dispatches, status, sourceId, flagged, q, systemNames]);
   const shown = filtered.slice(0, limit);
   const remote = syncState?.progress;
   const workingId = remote?.phase === "analysing" ? remote.currentId : undefined;
@@ -304,7 +312,15 @@ export function DispatchesPage({
               {k} {k === "all" ? dispatches.length : counts[k]}
             </FilterChip>
           ))}
+          <FilterChip pressed={flagged} onClick={() => setFlagged(!flagged)}>
+            flagged {flaggedCount}
+          </FilterChip>
         </div>
+        {flagged && (
+          <p className="text-xs text-muted-foreground">
+            Covers the posts loaded here. Every flag is also a ledger event.
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Input
             aria-label="Search feed text"
@@ -345,7 +361,7 @@ export function DispatchesPage({
             ) : (
               <p className="text-sm text-muted-foreground">
                 No posts match the current filters.
-                {(status !== "all" || sourceId || q.trim() !== "") && (
+                {(status !== "all" || sourceId || flagged || q.trim() !== "") && (
                   <>
                     {" "}
                     Try a{" "}

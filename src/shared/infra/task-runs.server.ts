@@ -1,6 +1,11 @@
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import type { TaskRunRow, TaskRunStatus, TaskTrigger } from "@/shared/contracts/task-run-repo";
 import type { SecondReaderRun, VerifierControlRun } from "@/shared/contracts/verification";
+import {
+  AUTONOMY_SWITCHES,
+  autonomySwitchEnabled,
+  type AutonomySwitchName,
+} from "@/shared/infra/autonomy/switches.server";
 import { nextCronRun } from "@/shared/infra/cron";
 import { serverServices } from "@/shared/infra/server-services.server";
 
@@ -36,6 +41,9 @@ export interface TaskStatus {
   recentMs: number[];
   /** Failed or interrupted runs among the last 20. */
   recentFailures: number;
+  /** The autonomy switch this job names, and whether it is on now. Both absent without a switch. */
+  switch?: string;
+  switchOn?: boolean;
 }
 
 /** Rows older than this are dropped as new runs are recorded; the sync alone writes 144 a day. */
@@ -452,6 +460,12 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
       recentFailures: runs
         .slice(0, 20)
         .filter((r) => r.status === "failed" || r.status === "interrupted").length,
+      ...(task.switch && task.switch in AUTONOMY_SWITCHES
+        ? {
+            switch: task.switch,
+            switchOn: autonomySwitchEnabled(task.switch as AutonomySwitchName),
+          }
+        : {}),
     };
   });
 }

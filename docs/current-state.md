@@ -16,6 +16,10 @@ today. For planned work see [roadmap.md](./roadmap.md). For operator setup see [
 | Spectrum       | `/spectrum`     | `src/features/spectrum/`      |
 | Supply chain   | `/supply`       | `src/features/supply-chain/`  |
 | Evaluation     | `/evaluation`   | `src/features/evaluation/`    |
+| Autonomy       | `/autonomy`     | `src/features/autonomy/`      |
+| Ledger         | `/ledger`       | `src/features/autonomy/`      |
+| Operations     | `/operations`   | `src/features/autonomy/`      |
+| Audit          | `/audit`        | `src/features/autonomy/`      |
 | Queue          | `/intake`       | `src/features/intake/`        |
 | Feed           | `/dispatches`   | `src/features/dispatches/`    |
 | Sources        | `/sources`      | `src/features/sources/`       |
@@ -173,14 +177,23 @@ verifier read, is unchanged.
 - **Feed:** dispatch `analysis` metadata (engine, model, prompt version, escalation reasons) on
   `dispatches-page.tsx`.
 - **Sources:** live sync progress via polling `getSyncState`.
-- **Autonomy (`/autonomy`):** deterministic verification coverage (verified / uncertain /
-  rejected / not yet checked), the claims worth a look, the `autonomy_events` decision ledger
-  (migration 018) and rule decisions. The deterministic verdict acts in consensus (see below); the second reader votes where its injected controls earn it.
-  Three more panels read through the `AutonomyInsights` contract
-  (`src/shared/contracts/autonomy-insights.ts`): the second reader's false supports on injected
-  errors, the verified share per prompt version, and the sources whose fetches are failing, quiet
-  or unsteady. Ledger rows carry a readable label per event kind
-  (`src/features/autonomy/event-labels.ts`).
+- **Autonomy (`/autonomy`):** how claims are checked and how well: deterministic verification
+  coverage (verified / uncertain / rejected / not yet checked), the second reader, its injected
+  controls, the verified share per prompt version and the claims worth a look (ten shown, the rest
+  on request). The deterministic verdict acts in consensus (see below); the second reader votes
+  where its injected controls earn it. The controls and the prompt-version panel read through the
+  `AutonomyInsights` contract (`src/shared/contracts/autonomy-insights.ts`). Each panel's long
+  explanation is closed until asked for (`src/features/autonomy/explain.tsx`).
+- **Ledger (`/ledger`):** every row of `autonomy_events` (migration 018), newest first, read a page
+  at a time from the server and filtered there by kind or by target, so a rare decision is never
+  pushed out by frequent ones. Kinds are grouped by category and carry a readable label
+  (`src/features/autonomy/event-labels.ts`). Rule decisions are listed below it.
+- **Operations (`/operations`):** whether the engine is running. Which loop switches are on and
+  whether the environment set them (`src/shared/infra/autonomy/switches.functions.ts`), every
+  scheduled job with its last run and its switch, tokens per day and purpose with the model that did
+  the work and every daily ceiling with what is used (`src/features/autonomy/cost-panel.tsx`), and
+  the sources whose fetches are failing, quiet or unsteady. Read-only: a switch is changed in the
+  environment.
 - **Audit (`/audit`):** an optional human spot check of `verified` claims (migrations 019/020/026); since 2026-12-10 no loop waits for it — the formal
   evaluation (200 claims drawn once in proportion to language strata, one exact analysis against
   the 5 % budget, `incomplete` is never a pass), earlier draws kept as information, hidden

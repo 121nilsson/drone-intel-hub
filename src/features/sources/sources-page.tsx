@@ -31,6 +31,7 @@ import { CollectionPanel } from "./collection-panel";
 import { RelevanceGatePanel } from "./relevance-gate-panel";
 import { EchoNetworkPanel } from "./echo-network-panel";
 import { GapCollectionPanel } from "./gap-collection-panel";
+import { DiscoveryCandidatesPanel } from "./discovery-candidates-panel";
 
 export function SourcesPage() {
   const svc = useServices();
@@ -325,6 +326,7 @@ export function SourcesPage() {
           <RelevanceGatePanel />
           <EchoNetworkPanel />
           <GapCollectionPanel />
+          <DiscoveryCandidatesPanel />
           <CollectionPanel
             busy={busy}
             setBusy={setBusy}

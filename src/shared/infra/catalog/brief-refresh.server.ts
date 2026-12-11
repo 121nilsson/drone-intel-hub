@@ -47,6 +47,9 @@ export const briefCeiling = () => ({
   output: positiveFromEnv("BRIEF_DAILY_OUTPUT_TOKENS", 150_000),
 });
 
+/** What the briefs have used today (UTC day), the figure the ceiling above is checked against. */
+export const briefUsageToday = () => serverServices().verification.usedToday([BRIEF_PURPOSE]);
+
 export interface BriefRefreshReport {
   ran: boolean;
   reason: string;
@@ -122,7 +125,7 @@ export async function runBriefRefresh(
     const { fingerprint } = briefStatus(entry);
     const { system, prompt } = briefRequest(entry);
     const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-    const used = await services.verification.usedToday([BRIEF_PURPOSE]);
+    const used = await briefUsageToday();
     if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output) {
       report.reason = "daily token ceiling reached";
       break;

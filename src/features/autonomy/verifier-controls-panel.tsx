@@ -7,6 +7,7 @@ import { pct, pctPrecise } from "@/shared/ui/format";
 import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
 import type { ControlStratum } from "@/entities/drone/verifier-controls";
 import { Stat } from "./stat";
+import { Explain } from "./explain";
 
 /**
  * The second reader on claims whose answer is known (plan Section 4.5): a figure altered to be
@@ -130,17 +131,29 @@ export function VerifierControlsPanel() {
       }
     >
       <p className="text-xs text-muted-foreground">
-        Three kinds of control, all asked as a real question is. Altered figure: the post does not
-        state the figure. Wrong system: the claim is asked about another system the post does not
-        name. A &quot;supported&quot; on either is a false support. True claim: shown as it is, so a
-        &quot;contradicted&quot; is a false objection (a &quot;not found&quot; is a miss, not an
-        objection). In a family and language where altered-figure and wrong-system false supports
-        are within budget, the reader&apos;s &quot;supported&quot; confirms an uncertain claim
-        (wrong-system data is not required until a stratum has 20 decided answers of that kind);
-        where false objections are within budget, its &quot;contradicted&quot;, quoting the post,
-        takes an uncertain claim out of the count. The claim stays shown. Elsewhere it is only
-        measured.
+        Claims with a known answer, asked as a real question is. They measure how often the second
+        reader supports something false or objects to something true, and that decides where it
+        holds a vote.
       </p>
+      <div className="mt-2">
+        <Explain>
+          <p>
+            Three kinds of control. Altered figure: the post does not state the figure. Wrong
+            system: the claim is asked about another system the post does not name. A
+            &quot;supported&quot; on either is a false support. True claim: shown as it is, so a
+            &quot;contradicted&quot; is a false objection (a &quot;not found&quot; is a miss, not an
+            objection).
+          </p>
+          <p>
+            In a family and language where altered-figure and wrong-system false supports are within
+            budget, the reader&apos;s &quot;supported&quot; confirms an uncertain claim
+            (wrong-system data is not required until a stratum has 20 decided answers of that kind);
+            where false objections are within budget, its &quot;contradicted&quot;, quoting the
+            post, takes an uncertain claim out of the count. The claim stays shown. Elsewhere it is
+            only measured.
+          </p>
+        </Explain>
+      </div>
       {error ? (
         <p className="mt-3 text-sm text-destructive">Could not load the controls ({error}).</p>
       ) : !summary ? (

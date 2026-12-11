@@ -3,7 +3,8 @@ import type { AiUsageRow } from "@/shared/contracts/ai-usage-repo";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { Drone } from "@/entities/drone/types";
 import { aiPrices } from "@/shared/infra/config.server";
-import { buildCostReport } from "@/shared/infra/autonomy/cost-report.server";
+import { buildCostReport, readCeilings } from "@/shared/infra/autonomy/cost-report.server";
+import { setServerServices } from "@/shared/infra/server-services.server";
 
 const NOW = new Date("2026-12-11T12:00:00Z");
 
@@ -148,4 +149,138 @@ describe("cost report", () => {
     const by = Object.fromEntries(rep.windows[1].map((r) => [r.purpose, r.outcome?.count]));
     expect(by).toEqual({ extraction_tier1: 1, extraction_tier2: 1 });
   });
+});
+
+describe("cost report per day", () => {
+  it("covers the last 14 UTC days, oldest first, today last", () => {
+    const rep = build([]);
+    expect(rep.days).toHaveLength(14);
+    expect(rep.days[0]).toBe("2026-11-28");
+    expect(rep.days[13]).toBe("2026-12-11");
+  });
+
+  it("keeps the 14-day boundary in UTC and drops older days", () => {
+    const rep = build([row({ day: "2026-11-28", calls: 1 }), row({ day: "2026-11-27", calls: 2 })]);
+    expect(rep.daily.map((d) => d.day)).toEqual(["2026-11-28"]);
+    // Late on the 11th UTC is still the 11th, whatever the server's own zone says.
+    const late = buildCostReport({
+      now: new Date("2026-12-11T23:59:59Z"),
+      usage: [row({ day: "2026-11-28" }), row({ day: "2026-11-27" })],
+      prices: {},
+      inputs: { events: [], drones: [] },
+      today: null,
+    });
+    expect(late.days[0]).toBe("2026-11-28");
+    expect(late.daily).toHaveLength(1);
+  });
+
+  it("has no entry for a purpose-day without calls and sums models of one purpose-day", () => {
+    const rep = build(
+      [
+        row({ day: "2026-12-10", model: "a", input: 100, output: 50 }),
+        row({ day: "2026-12-10", model: "b", input: 10, output: 5, calls: 2 }),
+        row({ day: "2026-12-09", calls: 0, input: 0, output: 0 }),
+      ],
+      [],
+      { a: { input: 1, output: 1 } },
+    );
+    expect(rep.daily).toHaveLength(1);
+    expect(rep.daily[0]).toMatchObject({ day: "2026-12-10", calls: 12, input: 110, output: 55 });
+    expect(rep.daily[0]!.costUsd).toBeCloseTo(150 / 1e6);
+  });
+
+  it("keeps a day whose calls were all unmetered", () => {
+    const rep = build([row({ calls: 3, unmetered: 3, input: 0, output: 0 })]);
+    expect(rep.daily).toEqual([
+      expect.objectContaining({ calls: 3, unmetered: 3, input: 0, output: 0, costUsd: null }),
+    ]);
+  });
+});
+
+describe("cost report model split", () => {
+  it("splits a purpose by provider and model, with a price only where one is set", () => {
+    const rep = build(
+      [
+        row({ model: "priced", input: 1000, output: 0 }),
+        row({ model: "bare", provider: "mistral", input: 5000, output: 0, calls: 2, unmetered: 1 }),
+        row({ model: "priced", day: "2026-12-10", input: 1000, output: 1000 }),
+      ],
+      [],
+      { priced: { input: 1, output: 1 } },
+    );
+    const r = rep.windows[7][0]!;
+    expect(r.models.map((m) => [m.provider, m.model])).toEqual([
+      ["mistral", "bare"],
+      ["groq", "priced"],
+    ]);
+    expect(r.models[0]).toMatchObject({ calls: 2, unmetered: 1, costUsd: null });
+    expect(r.models[1]).toMatchObject({ calls: 20, input: 2000, output: 1000 });
+    expect(r.models[1]!.costUsd).toBeCloseTo(3000 / 1e6);
+  });
+});
+
+describe("cost report ceilings", () => {
+  afterEach(() => setServerServices(null));
+
+  const services = (o: {
+    usedToday?: (p: readonly string[]) => Promise<unknown>;
+    events?: unknown;
+  }) =>
+    setServerServices({
+      verification: {
+        usedToday:
+          o.usedToday ??
+          (async (p: readonly string[]) =>
+            p.includes("dossier_brief") ? { input: 7, output: 3 } : { input: 100, output: 10 }),
+      },
+      ledger: { byActions: async () => o.events ?? [] },
+    } as never);
+
+  it("reads each ceiling's own use", async () => {
+    const recent = new Date(Date.now() - 3_600_000).toISOString();
+    const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    services({ events: [{ at: recent }, { at: recent }, { at: old }] });
+    const [reader, brief, gap] = await readCeilings(true);
+    expect(reader!.id).toBe("reader");
+    expect(reader!.tokens!.used).toEqual({ input: 100, output: 10 });
+    expect(reader!.tokens!.ceiling.input).toBeGreaterThan(0);
+    expect(brief!.tokens!.used).toEqual({ input: 7, output: 3 });
+    expect(brief!.tokens!.ceiling.input).toBeGreaterThan(0);
+    expect(gap!.searches!.used).toBe(2);
+    expect(gap!.searches!.ceiling).toBeGreaterThanOrEqual(0);
+    for (const c of [reader!, brief!, gap!]) expect(c.unavailable).toBeUndefined();
+  });
+
+  it("reports a failed read as unavailable with its reason and keeps the others", async () => {
+    services({
+      usedToday: async (p) => {
+        if (p.includes("dossier_brief")) throw new Error("brief table down");
+        return { input: 1, output: 2 };
+      },
+    });
+    const [reader, brief, gap] = await readCeilings(true);
+    expect(brief!.unavailable).toBe("brief table down");
+    expect(brief!.tokens).toBeUndefined();
+    expect(reader!.tokens!.used).toEqual({ input: 1, output: 2 });
+    expect(gap!.searches!.used).toBe(0);
+  });
+
+  it("says no database rather than showing zero use", async () => {
+    const all = await readCeilings(false);
+    expect(all.map((c) => c.unavailable)).toEqual(Array(3).fill("no database configured"));
+  });
+
+  it("carries the ceilings into the report", () => {
+    const ceilings = [{ id: "reader", name: "n", stops: "s", counted: "c" } as const];
+    expect(buildCostReport({ ...baseArgs(), ceilings: [...ceilings] }).ceilings).toHaveLength(1);
+    expect(build([]).ceilings).toEqual([]);
+  });
+});
+
+const baseArgs = () => ({
+  now: NOW,
+  usage: [],
+  prices: {},
+  inputs: { events: [], drones: [] },
+  today: null,
 });

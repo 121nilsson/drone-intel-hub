@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { COST_WINDOWS, type CostReport, type CostRow } from "@/shared/contracts/cost-report";
+import {
+  COST_WINDOWS,
+  type CostCeiling,
+  type CostDayRow,
+  type CostModelRow,
+  type CostReport,
+  type CostRow,
+} from "@/shared/contracts/cost-report";
 import { fetchCostReport } from "@/shared/infra/autonomy/cost-report.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { Btn, CardGrid, Panel, Tag } from "@/shared/ui/primitives";
@@ -33,6 +40,237 @@ function costCell(r: CostRow, pricesSet: number) {
   );
 }
 
+/** Thousands with one decimal below 10k, so a small day is not shown as 0. */
+const thousands = (n: number) =>
+  n === 0 ? "0" : n < 50 ? "<0.1" : n < 10_000 ? (n / 1000).toFixed(1) : `${Math.round(n / 1000)}`;
+
+const pct = (used: number, ceiling: number) =>
+  ceiling > 0 ? `${Math.round((used / ceiling) * 100)}%` : "—";
+
+const shortDay = (d: string) => d.slice(5);
+
+const mono = "font-mono text-xs";
+const modelColumns: readonly Column<CostModelRow>[] = [
+  {
+    id: "model",
+    header: "Provider / model",
+    className: mono,
+    cell: (m) => `${m.provider} / ${m.model}`,
+  },
+  {
+    id: "calls",
+    header: "Calls",
+    align: "right",
+    className: mono,
+    cell: (m) => (
+      <>
+        {m.calls}
+        {m.unmetered > 0 && <span className="block">{m.unmetered} tokens unknown</span>}
+      </>
+    ),
+  },
+  { id: "in", header: "In", align: "right", className: mono, cell: (m) => k(m.input) },
+  { id: "out", header: "Out", align: "right", className: mono, cell: (m) => k(m.output) },
+  {
+    id: "cost",
+    header: "Cost",
+    align: "right",
+    className: mono,
+    cell: (m) =>
+      m.costUsd === null ? <span className="text-muted-foreground">no price</span> : usd(m.costUsd),
+  },
+];
+
+/** The model split of one purpose, opened from its row. */
+function ModelSplit({ row }: { row: CostRow }) {
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer text-xs text-muted-foreground">
+        {row.models.length} {row.models.length === 1 ? "model" : "models"}
+      </summary>
+      <DataTable
+        bare
+        cards={false}
+        label={`Models used for ${row.purpose}`}
+        columns={modelColumns}
+        rows={row.models}
+        rowKey={(m) => `${m.provider}:${m.model}`}
+      />
+    </details>
+  );
+}
+
+function CeilingUse({ c }: { c: CostCeiling }) {
+  if (c.unavailable)
+    return <span className="text-xs text-destructive">unavailable: {c.unavailable}</span>;
+  if (c.searches)
+    return (
+      <span className="font-mono">
+        {c.searches.used} / {c.searches.ceiling} searches (
+        {pct(c.searches.used, c.searches.ceiling)})
+      </span>
+    );
+  if (c.tokens) {
+    const { used, ceiling } = c.tokens;
+    return (
+      <span className="font-mono">
+        in {k(used.input)} / {k(ceiling.input)} ({pct(used.input, ceiling.input)})
+        <span className="block">
+          out {k(used.output)} / {k(ceiling.output)} ({pct(used.output, ceiling.output)})
+        </span>
+      </span>
+    );
+  }
+  return <span>—</span>;
+}
+
+function Ceilings({ ceilings }: { ceilings: CostCeiling[] }) {
+  return (
+    <div className="mt-4">
+      <h3 className="mb-1 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+        Daily ceilings
+      </h3>
+      <ul className="divide-y divide-border text-sm">
+        {ceilings.map((c) => (
+          <li key={c.id} className="grid gap-x-4 gap-y-1 py-2 md:grid-cols-[14rem_1fr_1fr]">
+            <span className="font-medium">{c.name}</span>
+            <CeilingUse c={c} />
+            <span className="text-xs text-muted-foreground">
+              Stops: {c.stops} <span className="block">Counted: {c.counted}.</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Extraction, requoting, adjudication, contradiction checks, translation, briefing and
+        procurement have no daily ceiling: they run until a provider refuses them.
+      </p>
+    </div>
+  );
+}
+
+interface DayRow {
+  key: string;
+  label: string;
+  cell: (day: string) => CostDayRow | undefined;
+  total: boolean;
+}
+
+/** Tokens per day and purpose. A dash is a day without calls; "?" is calls with no token count. */
+function DailyTable({ report }: { report: CostReport }) {
+  const [wide, setWide] = useState(false);
+  const days = wide ? report.days : report.days.slice(-7);
+  const cells = new Map(report.daily.map((d) => [`${d.day}|${d.purpose}`, d]));
+  const purposes = [...new Set(report.daily.map((d) => d.purpose))].sort();
+  const today = report.days[report.days.length - 1];
+  const rows: DayRow[] = [
+    ...purposes.map((p) => ({
+      key: p,
+      label: p,
+      cell: (d: string) => cells.get(`${d}|${p}`),
+      total: false,
+    })),
+    {
+      key: "__total",
+      label: "Total",
+      cell: (d: string) => {
+        const of = report.daily.filter((c) => c.day === d);
+        return of.length
+          ? {
+              day: d,
+              purpose: "",
+              calls: 0,
+              unmetered: 0,
+              input: of.reduce((n, c) => n + c.input, 0),
+              output: of.reduce((n, c) => n + c.output, 0),
+              costUsd: null,
+            }
+          : undefined;
+      },
+      total: true,
+    },
+  ];
+  const sum = (r: DayRow) =>
+    days.reduce((n, d) => {
+      const c = r.cell(d);
+      return n + (c ? c.input + c.output : 0);
+    }, 0);
+  const num = "font-mono text-xs tabular-nums";
+  const columns: readonly Column<DayRow>[] = [
+    {
+      id: "purpose",
+      header: "Purpose",
+      className: "font-mono text-xs",
+      cell: (r) => (r.total ? <strong>{r.label}</strong> : r.label),
+    },
+    ...days.map((d): Column<DayRow> => ({
+      id: d,
+      header: (
+        <>
+          {shortDay(d)}
+          {d === today && <span className="block text-primary">today</span>}
+        </>
+      ),
+      align: "right",
+      className: num,
+      cell: (r) => {
+        const c = r.cell(d);
+        if (!c) return <span className="text-muted-foreground">—</span>;
+        const tokens = c.input + c.output;
+        return (
+          <span
+            title={`${c.calls} calls, ${c.input} in, ${c.output} out${
+              c.costUsd !== null ? `, ${usd(c.costUsd)}` : ""
+            }`}
+          >
+            {tokens === 0 && c.unmetered > 0 ? "?" : thousands(tokens)}
+            {c.unmetered > 0 && (
+              <span className="block text-muted-foreground">{c.unmetered} unknown</span>
+            )}
+          </span>
+        );
+      },
+    })),
+    {
+      id: "total",
+      header: "Total",
+      align: "right",
+      className: `${num} font-semibold`,
+      cell: (r) => thousands(sum(r)),
+    },
+  ];
+
+  return (
+    <div className="mt-6">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+          Tokens per day, thousands (input plus output, UTC days)
+        </h3>
+        <Btn size="sm" variant="ghost" onClick={() => setWide((w) => !w)}>
+          {wide ? "7 days" : "14 days"}
+        </Btn>
+      </div>
+      {purposes.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No AI calls in the last 14 days.</p>
+      ) : (
+        <DataTable
+          bare
+          cards={false}
+          minWidth="40rem"
+          label="Tokens per day and purpose"
+          columns={columns}
+          rows={rows}
+          rowKey={(r) => r.key}
+        />
+      )}
+      <p className="mt-1 text-xs text-muted-foreground">
+        A dash means no calls that day. "unknown" counts calls whose provider reported no tokens; a
+        "?" is a day where every call was like that. Totals leave those calls out.
+      </p>
+    </div>
+  );
+}
+
 export function CostPanel() {
   const [report, setReport] = useState<CostReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +301,12 @@ export function CostPanel() {
     {
       id: "purpose",
       header: "Purpose",
-      cell: (r) => <span className="font-mono">{r.purpose}</span>,
+      cell: (r) => (
+        <>
+          <span className="font-mono">{r.purpose}</span>
+          <ModelSplit row={r} />
+        </>
+      ),
     },
     {
       id: "calls",
@@ -139,14 +382,9 @@ export function CostPanel() {
       {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
       {report && (
         <>
-          <CardGrid cols={3} className="mt-4">
-            <Stat
-              label="Ceiling input today"
-              value={
-                report.today ? `${k(report.today.input)} / ${k(report.today.ceiling.input)}` : "—"
-              }
-              hint="reader, controls, identity review and jury share it"
-            />
+          <Ceilings ceilings={report.ceilings} />
+          <DailyTable report={report} />
+          <CardGrid cols={2} className="mt-6">
             <Stat
               label={`Tokens, ${days === 1 ? "today" : `${days} days`}`}
               value={k(tokens)}

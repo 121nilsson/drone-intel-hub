@@ -1,4 +1,5 @@
-import type { DispatchStatus } from "@/entities/dispatch/types";
+import { isSuspectPost } from "@/entities/dispatch/injection-scan";
+import type { RawDispatch } from "@/entities/dispatch/types";
 
 /**
  * Feed status filter tabs plus the URL codec for the feed's filters. Like the catalog, the feed
@@ -19,6 +20,8 @@ export interface FeedState {
   q: string;
   status: DispatchFilter;
   sourceId: string;
+  /** Only posts that carry an injection flag no analyst has cleared. */
+  flagged: boolean;
 }
 
 const FILTERS: DispatchFilter[] = [...DISPATCH_FILTERS];
@@ -30,6 +33,7 @@ export function parseFeedSearchParams(s: Record<string, unknown>): Record<string
   if (typeof s["status"] === "string" && (FILTERS as string[]).includes(s["status"]))
     out["status"] = s["status"];
   if (typeof s["source"] === "string" && s["source"]) out["source"] = s["source"];
+  if (s["flagged"] === "1" || s["flagged"] === 1 || s["flagged"] === true) out["flagged"] = "1";
   return out;
 }
 
@@ -38,6 +42,7 @@ export function fromFeedParams(p: Record<string, string>): FeedState {
     q: p["q"] ?? "",
     status: (FILTERS.find((f) => f === p["status"]) ?? "all") as DispatchFilter,
     sourceId: p["source"] ?? "",
+    flagged: p["flagged"] === "1",
   };
 }
 
@@ -46,5 +51,16 @@ export function toFeedSearch(state: FeedState): Record<string, string> {
   if (state.q) out["q"] = state.q;
   if (state.status !== "all") out["status"] = state.status;
   if (state.sourceId) out["source"] = state.sourceId;
+  if (state.flagged) out["flagged"] = "1";
   return out;
 }
+
+/** Flagged and not cleared by an analyst: the posts the "flagged" filter lists. */
+export const isFlaggedPost = (d: Pick<RawDispatch, "injectionSuspect" | "injectionReview">) =>
+  isSuspectPost(d);
+
+export const countFlagged = (posts: Iterable<RawDispatch>): number => {
+  let n = 0;
+  for (const d of posts) if (isFlaggedPost(d)) n++;
+  return n;
+};

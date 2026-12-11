@@ -139,7 +139,7 @@ daily token ceiling; dossier briefs have their own; gap collection has a daily s
 Extraction itself has no daily token ceiling, only the batch cap, the run window and the provider
 pacer: a flood of distinct long posts raises extraction spend up to what the pacer allows.
 Near-duplicates are suppressed; distinct text is not. Spend per purpose per day is now recorded
-(`src/shared/infra/ai-usage.server.ts`), so a flood is visible on the Autonomy page, but nothing
+(`src/shared/infra/ai-usage.server.ts`), so a flood is visible on the Operations page, but nothing
 stops it.
 
 ### Poisoning what the loops learn

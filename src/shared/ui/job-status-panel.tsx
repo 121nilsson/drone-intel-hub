@@ -38,43 +38,97 @@ function RunLine({ run, prefix }: { run: TaskRun; prefix: string }) {
   );
 }
 
+/** A job a person should look at first: its last run failed, or it raised an alert or keeps failing. */
+function needsAttention(t: TaskStatus): boolean {
+  const status = t.last?.status;
+  return (
+    status === "failed" || status === "interrupted" || status === "alert" || t.recentFailures > 0
+  );
+}
+
+function summarize(jobs: TaskStatus[]) {
+  return {
+    total: jobs.length,
+    failed: jobs.filter((t) => t.last?.status === "failed" || t.last?.status === "interrupted")
+      .length,
+    switchedOff: jobs.filter((t) => t.switchOn === false).length,
+    neverRun: jobs.filter((t) => !t.last).length,
+  };
+}
+
+function Summary({ jobs }: { jobs: TaskStatus[] }) {
+  const n = summarize(jobs);
+  return (
+    <p className="mt-2 text-xs text-muted-foreground" data-testid="job-summary">
+      {`${n.total} jobs · ${n.failed} failed or cut off in their last run · ${n.switchedOff} skipped, switch off · ${n.neverRun} never run`}
+    </p>
+  );
+}
+
 function Job({ t }: { t: TaskStatus }) {
   const last = t.last;
   // Keep the earlier run that did work visible alongside a recorded skip.
   const lastWorked = last?.status === "skipped" ? t.lastWorked : undefined;
   return (
-    <li className="space-y-1 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="font-medium">{t.label}</span>
-          <span className="font-mono text-[11px] text-muted-foreground">{t.every}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {t.recentMs.length > 1 && <Sparkline values={t.recentMs} width={80} height={16} />}
-          {t.typicalMs !== undefined && (
-            <span className="font-mono text-[11px] text-muted-foreground">
-              typically {duration(t.typicalMs)}
-            </span>
-          )}
-          <Tag tone={last ? TONE[last.status] : "muted"} mono>
-            {last ? `Recorded outcome: ${last.status}` : "No run records returned"}
+    <li className="space-y-1 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium">{t.label}</span>
+        <span className="font-mono text-[11px] text-muted-foreground">{t.every}</span>
+        <Tag tone={last ? TONE[last.status] : "muted"} mono>
+          {last ? `Recorded outcome: ${last.status}` : "No run records returned"}
+        </Tag>
+        {t.switchOn === false && (
+          <Tag tone="warning" mono title={`Switch ${t.switch} is off`}>
+            switch off
           </Tag>
-        </div>
+        )}
+        {last && (
+          <span
+            className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+            title={last.summary}
+          >
+            <Timestamp at={last.startedAt} />
+            {last.trigger === "manual" && " (button)"}
+            {last.durationMs !== undefined && ` · took ${duration(last.durationMs)}`}
+            {last.summary && ` · ${last.summary}`}
+          </span>
+        )}
       </div>
-      <p className="text-xs text-muted-foreground">{t.does}</p>
-      {last ? <RunLine run={last} prefix="Last recorded run started" /> : null}
-      {lastWorked && <RunLine run={lastWorked} prefix="Last recorded run that did work started" />}
-      {last?.error && <p className="break-words text-xs text-destructive">{last.error}</p>}
+      {last?.error && <p className="truncate text-xs text-destructive">{last.error}</p>}
       {t.recentFailures > 0 && (
         <p className="text-xs text-destructive">
           {t.recentFailures} of the last 20 runs failed or were cut off.
         </p>
       )}
-      {t.nextRunAt && (
-        <p className="font-mono text-[11px] text-muted-foreground">
-          Reported next scheduled run <Timestamp at={t.nextRunAt} />
-        </p>
-      )}
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground">Details</summary>
+        <div className="mt-1 space-y-1">
+          <p className="text-muted-foreground">{t.does}</p>
+          {t.switch && (
+            <p className="font-mono text-[11px] text-muted-foreground">
+              Switch {t.switch} is {t.switchOn ? "on" : "off"}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {t.recentMs.length > 1 && <Sparkline values={t.recentMs} width={80} height={16} />}
+            {t.typicalMs !== undefined && (
+              <span className="font-mono text-[11px] text-muted-foreground">
+                typically {duration(t.typicalMs)}
+              </span>
+            )}
+          </div>
+          {last?.summary && <p className="break-words text-muted-foreground">{last.summary}</p>}
+          {last?.error && <p className="break-words text-destructive">{last.error}</p>}
+          {lastWorked && (
+            <RunLine run={lastWorked} prefix="Last recorded run that did work started" />
+          )}
+          {t.nextRunAt && (
+            <p className="font-mono text-[11px] text-muted-foreground">
+              Reported next scheduled run <Timestamp at={t.nextRunAt} />
+            </p>
+          )}
+        </div>
+      </details>
     </li>
   );
 }
@@ -123,9 +177,10 @@ export function JobStatusPanel() {
         {!unavailable && !jobs && "Loading recorded job outcomes…"}
         {jobs?.length === 0 && " The last successful read returned no job records."}
       </div>
+      {jobs && jobs.length > 0 && <Summary jobs={jobs} />}
       {jobs && jobs.length > 0 && (
         <ul className="mt-2 divide-y divide-border border-t border-border">
-          {jobs.map((t) => (
+          {[...jobs.filter(needsAttention), ...jobs.filter((t) => !needsAttention(t))].map((t) => (
             <Job key={t.name} t={t} />
           ))}
         </ul>

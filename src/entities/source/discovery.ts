@@ -243,6 +243,18 @@ interface Cite {
   outletName: string;
 }
 
+/** A key the system follows already (monitored or seeded) or was told to leave alone. */
+export type TakenBy = "excluded" | "followed";
+
+export interface CandidateTally extends DiscoveryCandidate {
+  /** Set only when `keepTaken` is asked for: why the loop would not consider the key. */
+  taken?: TakenBy;
+}
+
+/** The part of a candidate's record the bar reads. */
+export const meetsBar = (c: Pick<DiscoveryCandidate, "citations" | "outlets">) =>
+  c.citations >= MIN_CITATIONS && c.outlets >= MIN_CITING_OUTLETS;
+
 /**
  * The candidates the archive points at, best first. `excludedKeys` are keys turned down or taken
  * (see the loop); monitored sources and every seeded one are excluded here.
@@ -261,16 +273,43 @@ export function findCandidates(
     seedSources?: readonly MonitoredSource[];
   },
 ): DiscoveryCandidate[] {
+  return tallyCitations(dispatches, sources, opts)
+    .filter(meetsBar)
+    .sort(
+      (a, b) => b.outlets - a.outlets || b.citations - a.citations || a.key.localeCompare(b.key),
+    );
+}
+
+/**
+ * Every key the archive cites with its counts, whether or not it meets the bar: the one place the
+ * counting rules live, read by the loop (through findCandidates) and by the read-only view.
+ */
+export function tallyCitations(
+  dispatches: Iterable<RawDispatch>,
+  sources: readonly MonitoredSource[],
+  opts: {
+    now?: number;
+    excludedKeys?: ReadonlySet<string>;
+    seedSources?: readonly MonitoredSource[];
+    keepTaken?: boolean;
+  },
+): CandidateTally[] {
   const now = opts.now ?? Date.now();
   const byId = new Map(sources.map((s) => [s.id, s]));
-  const taken = [...sources, ...(opts.seedSources ?? [])].flatMap(sourceKeys);
-  const isTaken = (key: string) =>
-    (opts.excludedKeys?.has(key) ?? false) ||
-    taken.some((t) =>
-      key.startsWith("tg:") || t.startsWith("tg:") ? t === key : sameSite(t, key),
-    );
+  const followedKeys = [...sources, ...(opts.seedSources ?? [])].flatMap(sourceKeys);
+  const takenBy = (key: string): TakenBy | undefined =>
+    opts.excludedKeys?.has(key)
+      ? "excluded"
+      : followedKeys.some((t) =>
+            key.startsWith("tg:") || t.startsWith("tg:") ? t === key : sameSite(t, key),
+          )
+        ? "followed"
+        : undefined;
 
-  const cites = new Map<string, { platform: CandidatePlatform; list: Cite[] }>();
+  const cites = new Map<
+    string,
+    { platform: CandidatePlatform; list: Cite[]; taken: TakenBy | undefined }
+  >();
   for (const d of dispatches) {
     if (!isRelevantPost(d) || typeof d.text !== "string" || typeof d.sourceName !== "string")
       continue;
@@ -285,11 +324,15 @@ export function findCandidates(
     const ownKeys = sourceKeys(citer);
     const ownHost = hostOf(d.url);
     const add = (key: string, platform: CandidatePlatform) => {
-      if (isTaken(key) || ownKeys.some((k) => (platform === "Web" ? sameSite(k, key) : k === key)))
+      const taken = takenBy(key);
+      if (
+        (taken && !opts.keepTaken) ||
+        ownKeys.some((k) => (platform === "Web" ? sameSite(k, key) : k === key))
+      )
         return;
       if (platform === "Web" && sameSite(ownHost, key)) return;
       if (namedInRecord(citer, key)) return;
-      const entry = cites.get(key) ?? { platform, list: [] };
+      const entry = cites.get(key) ?? { platform, list: [], taken };
       entry.list.push({ dispatch: d, outlet, outletName: d.sourceName });
       cites.set(key, entry);
     };
@@ -297,8 +340,8 @@ export function findCandidates(
     for (const h of found.hosts) add(h, "Web");
   }
 
-  const out: DiscoveryCandidate[] = [];
-  for (const [key, { platform, list }] of cites) {
+  const out: CandidateTally[] = [];
+  for (const [key, { platform, list, taken }] of cites) {
     // One citation per distinct post; near-duplicate posts are one citation, and the outlets that
     // carried the same text are one voice.
     const posts = [...new Map(list.map((c) => [c.dispatch.id, c])).values()];
@@ -327,7 +370,6 @@ export function findCandidates(
         clusters.set(find(i), p);
       if (!voices.has(voiceOf(p.outlet))) voices.set(voiceOf(p.outlet), p);
     }
-    if (clusters.size < MIN_CITATIONS || voices.size < MIN_CITING_OUTLETS) continue;
     const newest = [...clusters.values()].sort(
       (a, b) => Date.parse(b.dispatch.createdAt) - Date.parse(a.dispatch.createdAt),
     );
@@ -339,11 +381,65 @@ export function findCandidates(
       outlets: voices.size,
       citedBy: [...voices.values()].map((v) => v.outletName).sort(),
       sample: newest.slice(0, 3).map((c) => c.dispatch.id),
+      ...(taken ? { taken } : {}),
     });
   }
-  return out.sort(
-    (a, b) => b.outlets - a.outlets || b.citations - a.citations || a.key.localeCompare(b.key),
-  );
+  return out;
+}
+
+/** The ledger events that decide what the loop leaves alone. */
+export interface DiscoveryEventView {
+  action: string;
+  targetId: string;
+  verdict?: string | undefined;
+  at: string;
+  after?: unknown;
+}
+
+const afterKey = (e: { after?: unknown }): string | undefined => {
+  const k =
+    e.after && typeof e.after === "object" ? (e.after as Record<string, unknown>)["key"] : "";
+  return typeof k === "string" && k ? k : undefined;
+};
+
+/**
+ * Keys the loop leaves alone: one whose adopted source an analyst removed (the list keeps no trace,
+ * the ledger does), and one the fetch test turned down within DECLINE_MS. `declined` carries the
+ * event so a reader can say when and why.
+ */
+export function discoveryExclusions(
+  events: readonly DiscoveryEventView[],
+  presentSourceIds: ReadonlySet<string>,
+  now: number,
+): { removed: Set<string>; declined: Map<string, DiscoveryEventView> } {
+  const removed = new Set<string>();
+  const declined = new Map<string, DiscoveryEventView>();
+  for (const e of events) {
+    const key = afterKey(e);
+    if (!key) continue;
+    if (e.action === "source_discovered" && !presentSourceIds.has(e.targetId)) removed.add(key);
+    if (
+      e.action === "source_discovery_withdrawn" &&
+      e.verdict === "declined" &&
+      now - Date.parse(e.at) < DECLINE_MS
+    ) {
+      const held = declined.get(key);
+      if (!held || Date.parse(e.at) > Date.parse(held.at)) declined.set(key, e);
+    }
+  }
+  return { removed, declined };
+}
+
+/** Blocklisted hosts a post's links point at, as the blocklist entry that caught each. */
+export function blockedCitations(text: string): string[] {
+  const out = new Set<string>();
+  for (const raw of text.match(URL_RE) ?? []) {
+    const host = hostOf(raw.replace(/[.,;:!?]+$/, ""));
+    if (!host || host === "t.me" || !publicHost(host)) continue;
+    const hit = BLOCKED_HOSTS.find((b) => host === b || host.endsWith(`.${b}`));
+    if (hit) out.add(hit);
+  }
+  return [...out];
 }
 
 /**

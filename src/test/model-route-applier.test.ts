@@ -109,6 +109,8 @@ describe("model route apply and withdrawal", () => {
         markReversed: vi.fn(async () => {}),
         byActions: async () => [] as AutonomyEvent[],
         recent: async () => [],
+        page: async () => ({ events: [], nextCursor: null }),
+        countsByAction: async () => ({}),
         pruneHeartbeats: async () => {},
       },
     });

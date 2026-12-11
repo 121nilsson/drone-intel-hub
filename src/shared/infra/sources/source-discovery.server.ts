@@ -1,14 +1,15 @@
 import { yieldBySource } from "@/entities/source/cadence";
 import {
-  DECLINE_MS,
   MIN_PARSED_POSTS,
   MIN_RELEVANT_POSTS,
   PROBATION_MS,
+  discoveryExclusions,
   findCandidates,
   probationVerdict,
   sameSite,
   type DiscoveryCandidate,
 } from "@/entities/source/discovery";
+import { discoveryView } from "@/entities/source/discovery-view";
 import { SEED_SOURCES } from "@/entities/source/seed";
 import type { MonitoredSource } from "@/entities/source/types";
 import { loopCap } from "@/shared/infra/autonomy/loop-cap";
@@ -21,6 +22,7 @@ import {
   LocalDroneRepository,
   LocalSourceRepository,
 } from "@/shared/infra/storage/local-repository";
+import type { DiscoveryPanelView } from "./source-discovery.functions";
 import { FETCH_TIMEOUT_MS, fetchOne, type FetchedPost } from "./fetch-posts";
 import { fetchThirdParty } from "./safe-fetch.server";
 
@@ -65,9 +67,6 @@ const skipped = (reason: string): SourceDiscoveryReport => ({
   confirmed: [],
   declined: [],
 });
-
-const afterOf = (e: { after?: unknown }): Record<string, unknown> =>
-  e.after && typeof e.after === "object" ? (e.after as Record<string, unknown>) : {};
 
 async function pageText(url: string): Promise<string | null> {
   try {
@@ -219,18 +218,8 @@ export async function runSourceDiscovery(
 
   // 2. Candidates, minus what an analyst removed and what was turned down lately.
   const present = new Set(sources.list().map((s) => s.id));
-  const excluded = new Set<string>();
-  for (const e of events) {
-    const key = afterOf(e)["key"];
-    if (typeof key !== "string") continue;
-    if (e.action === "source_discovered" && !present.has(e.targetId)) excluded.add(key);
-    if (
-      e.action === "source_discovery_withdrawn" &&
-      e.verdict === "declined" &&
-      now.getTime() - Date.parse(e.at) < DECLINE_MS
-    )
-      excluded.add(key);
-  }
+  const exclusions = discoveryExclusions(events, present, now.getTime());
+  const excluded = new Set([...exclusions.removed, ...exclusions.declined.keys()]);
   const cap = loopCap(events, now, { max: MAX_ADDS_PER_RUN });
   const maxAdd = opts.maxAdd ?? cap.cap;
   console.log(`[sources:discover] cap ${cap.cap} of ${MAX_ADDS_PER_RUN} (${cap.reason})`);
@@ -314,4 +303,30 @@ export async function runSourceDiscovery(
     `${report.confirmed.length} confirmed, ${report.declined.length} turned down ` +
     `(${candidates.length} candidates)`;
   return report;
+}
+
+/**
+ * What the Sources page's discovery panel shows: the loop's own counting rules over stored posts,
+ * sources and ledger events. Nothing is fetched and nothing is written (no `flush`).
+ */
+export async function readDiscoveryView(now = new Date()): Promise<DiscoveryPanelView> {
+  const services = serverServices();
+  const events = await services.ledger.byActions(
+    ["source_discovered", "source_discovery_withdrawn"],
+    EVENTS_READ,
+  );
+  const store = await services.backend.documents();
+  const sources = new LocalSourceRepository();
+  const dispatches = new LocalDispatchRepository();
+  await Promise.all([sources.attach(store), dispatches.attach(store)]);
+  return {
+    enabled: autonomySwitchEnabled("source_discovery"),
+    ...discoveryView({
+      dispatches: dispatches.list(),
+      sources: sources.list(),
+      seedSources: SEED_SOURCES,
+      events,
+      now: now.getTime(),
+    }),
+  };
 }

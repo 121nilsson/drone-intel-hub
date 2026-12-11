@@ -1,0 +1,39 @@
+import { AUTONOMY_EVENT_KINDS } from "@/shared/contracts/verification";
+
+/** Input checks for the ledger page's server functions. Pure, so a test can reach them. */
+
+export interface LedgerPageInput {
+  actions?: string[];
+  target?: string;
+  before?: string;
+  limit: number;
+}
+
+const KINDS: ReadonlySet<string> = new Set(AUTONOMY_EVENT_KINDS);
+
+const obj = (d: unknown): Record<string, unknown> =>
+  d && typeof d === "object" ? (d as Record<string, unknown>) : {};
+
+const shortString = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
+
+export function checkLedgerTarget(d: unknown): { target?: string } {
+  const target = shortString(obj(d)["target"], 200);
+  return target ? { target } : {};
+}
+
+export function checkLedgerPage(d: unknown): LedgerPageInput {
+  const o = obj(d);
+  const raw = Array.isArray(o["actions"]) ? o["actions"] : [];
+  const actions = raw.filter((a): a is string => typeof a === "string" && KINDS.has(a));
+  if (raw.length > 0 && actions.length !== raw.length) throw new Error("Unknown event kind");
+  const n = Math.floor(Number(o["limit"]));
+  const target = shortString(o["target"], 200);
+  const before = shortString(o["before"], 100);
+  return {
+    ...(actions.length ? { actions } : {}),
+    ...(target ? { target } : {}),
+    ...(before ? { before } : {}),
+    limit: Number.isFinite(n) ? Math.min(Math.max(n, 1), 200) : 50,
+  };
+}

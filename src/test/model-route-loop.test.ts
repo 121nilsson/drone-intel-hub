@@ -84,6 +84,8 @@ beforeEach(() => {
         return `e${events.length}`;
       },
       markReversed: vi.fn(async () => {}),
+      page: async () => ({ events: [], nextCursor: null }),
+      countsByAction: async () => ({}),
       byActions: async () => {
         if (ledgerFails) throw new Error("down");
         return ledgerRows;

@@ -48,6 +48,69 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   injection_suspected: "Post flagged for instruction-like text",
 };
 
+/** The groups the ledger page filters by, in the order it shows them. */
+export const EVENT_CATEGORIES = [
+  "Verification",
+  "Second reader",
+  "Corrections and rules",
+  "Identity",
+  "Sources and collection",
+  "Models and cost",
+  "Safety",
+] as const;
+export type EventCategory = (typeof EVENT_CATEGORIES)[number];
+
+/** Every kind in AUTONOMY_EVENT_KINDS has one; a test fails when a new kind has none. */
+export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
+  verification_run: "Verification",
+  verifier_control_run: "Verification",
+  assertion_frame_check: "Verification",
+  system_reviewed: "Verification",
+  entailment_vote_applied: "Second reader",
+  entailment_vote_unapplied: "Second reader",
+  entailment_objection_applied: "Second reader",
+  entailment_objection_unapplied: "Second reader",
+  correction_applied: "Corrections and rules",
+  correction_unapplied: "Corrections and rules",
+  spec_key_mapped: "Corrections and rules",
+  spec_key_unmapped: "Corrections and rules",
+  spec_keys_reviewed: "Corrections and rules",
+  origin_auto_applied: "Corrections and rules",
+  origin_auto_unapplied: "Corrections and rules",
+  rule_probation_started: "Corrections and rules",
+  rule_replay_requested: "Corrections and rules",
+  rule_auto_activated: "Corrections and rules",
+  rule_quarantined: "Corrections and rules",
+  alias_auto_applied: "Identity",
+  alias_auto_unapplied: "Identity",
+  merge_auto_applied: "Identity",
+  merge_auto_unapplied: "Identity",
+  split_auto_applied: "Identity",
+  split_auto_unapplied: "Identity",
+  family_class_auto_applied: "Identity",
+  family_class_auto_unapplied: "Identity",
+  relation_auto_applied: "Identity",
+  relation_auto_unapplied: "Identity",
+  candidate_auto_merged: "Identity",
+  candidate_auto_promoted: "Identity",
+  identity_invariants_run: "Identity",
+  identity_jury_run: "Identity",
+  source_reenabled: "Sources and collection",
+  source_discovered: "Sources and collection",
+  source_discovery_withdrawn: "Sources and collection",
+  gap_searched: "Sources and collection",
+  relevance_miss_recovered: "Sources and collection",
+  relevance_hint_learned: "Sources and collection",
+  relevance_hint_withdrawn: "Sources and collection",
+  model_route_applied: "Models and cost",
+  model_route_unapplied: "Models and cost",
+  injection_suspected: "Safety",
+};
+
+export function eventCategory(kind: string): EventCategory | undefined {
+  return EVENT_CATEGORY[kind];
+}
+
 export function eventLabel(kind: string): string {
   return EVENT_LABELS[kind] ?? kind;
 }
