@@ -1,0 +1,19 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { OperationsPage } from "@/features/autonomy/operations-page";
+
+const desc =
+  "Whether the engine is running: which loops are switched on, when each job last ran, what the AI work costs and which sources fail to fetch.";
+
+export const Route = createFileRoute("/operations")({
+  head: () => ({
+    meta: [
+      { title: "Operations — DRONE//INT" },
+      { name: "description", content: desc },
+      { property: "og:title", content: "Operations — DRONE//INT" },
+      { property: "og:description", content: desc },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: () => <OperationsPage />,
+});

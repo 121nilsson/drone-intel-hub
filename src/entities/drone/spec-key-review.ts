@@ -1,3 +1,4 @@
+import { UNTRUSTED_RULE, untrusted } from "@/entities/dispatch/untrusted-text";
 import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
 import {
   MIN_KEY_CLAIMS,
@@ -78,7 +79,8 @@ export function keyReviewPrompt(
   measurements: readonly { semantic: string; unit: string; words: string[] }[],
 ): { system: string; prompt: string } {
   const system =
-    'You tidy the attribute names of a catalogue of drone and counter-drone systems. Each attribute name (key) was invented by an extractor and has a few sample figures with the sentence each came from. For each key, say which measurement from the list it is, or null when none of them is that quantity. A key that only narrows a measurement ("engagement_range_low_altitude" narrows range) still belongs to that measurement. Pick a measurement only when the samples are that quantity in that unit; when unsure answer null. Also say whether the key narrows the measurement to a condition (an altitude band, a target type, a variant, a year, a configuration): narrower is true then, false when the key is just another name for the measurement itself. Reply in json: {"keys":[{"key":string,"semantic":string|null,"narrower":boolean}]}. Use only the keys and measurements given.';
+    'You tidy the attribute names of a catalogue of drone and counter-drone systems. Each attribute name (key) was invented by an extractor and has a few sample figures with the sentence each came from. For each key, say which measurement from the list it is, or null when none of them is that quantity. A key that only narrows a measurement ("engagement_range_low_altitude" narrows range) still belongs to that measurement. Pick a measurement only when the samples are that quantity in that unit; when unsure answer null. Also say whether the key narrows the measurement to a condition (an altitude band, a target type, a variant, a year, a configuration): narrower is true then, false when the key is just another name for the measurement itself. Reply in json: {"keys":[{"key":string,"semantic":string|null,"narrower":boolean}]}. Use only the keys and measurements given. ' +
+    UNTRUSTED_RULE;
   const list = measurements
     .map((m) => `${m.semantic} (${m.unit}): ${m.words.join(" ")}`)
     .join("\n");
@@ -90,7 +92,7 @@ export function keyReviewPrompt(
           .join("\n")}`,
     )
     .join("\n");
-  return { system, prompt: `Measurements:\n${list}\n\nKeys:\n${body}` };
+  return { system, prompt: `Measurements:\n${list}\n\nKeys:\n${untrusted(body, "samples")}` };
 }
 
 export interface KeyReply {
@@ -189,7 +191,8 @@ export function confirmPrompt(
   drones: readonly Drone[],
 ): { system: string; prompt: string } {
   const system =
-    'You tidy the attribute names of a catalogue of drone and counter-drone systems. A key was read as a measurement. Say whether the key is the measurement itself, only another name for it, or whether it limits it to a condition (an altitude band, a target type, a variant, a year, a configuration), in which case it is a different figure. Reply in json: {"keys":[{"key":string,"same":boolean}]}, same true only when nothing narrower is meant. When unsure answer false.';
+    'You tidy the attribute names of a catalogue of drone and counter-drone systems. A key was read as a measurement. Say whether the key is the measurement itself, only another name for it, or whether it limits it to a condition (an altitude band, a target type, a variant, a year, a configuration), in which case it is a different figure. Reply in json: {"keys":[{"key":string,"same":boolean}]}, same true only when nothing narrower is meant. When unsure answer false. ' +
+    UNTRUSTED_RULE;
   const claimsOf = new Map<string, Drone["specs"][number]["claims"]>();
   for (const d of drones)
     for (const s of d.specs) claimsOf.set(s.key, [...(claimsOf.get(s.key) ?? []), ...s.claims]);
@@ -204,7 +207,7 @@ export function confirmPrompt(
       return `${p.key} -> ${p.semantic}\n${samples.join("\n")}`;
     })
     .join("\n");
-  return { system, prompt: `Keys:\n${body}` };
+  return { system, prompt: `Keys:\n${untrusted(body, "samples")}` };
 }
 
 /** Each key a second reader answered about, true when it said the key is the measurement itself. */

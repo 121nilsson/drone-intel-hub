@@ -15,8 +15,8 @@ describe("extraction prompt identity", () => {
   // edit that forgets either one fails this test, rather than silently mislabelling claims.
   it("pins the prompt version and hash", () => {
     expect({ version: EXTRACTION_PROMPT_VERSION, hash: EXTRACTION_PROMPT_HASH }).toEqual({
-      version: "drone-osint-v8",
-      hash: "yaauji",
+      version: "drone-osint-v9",
+      hash: "1schdtn",
     });
   });
 });

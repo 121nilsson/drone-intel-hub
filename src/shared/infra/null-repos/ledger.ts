@@ -13,4 +13,10 @@ export const nullLedgerRepo: LedgerRepo = {
   async byActions() {
     return [];
   },
+  async page() {
+    return { events: [], nextCursor: null };
+  },
+  async countsByAction() {
+    return {};
+  },
 };

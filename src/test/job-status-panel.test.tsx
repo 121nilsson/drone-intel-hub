@@ -59,6 +59,56 @@ describe("Automation status disclosures", () => {
     expect(screen.queryByText(/all running/i)).not.toBeInTheDocument();
   });
 
+  it("summarises the list and puts jobs that need attention first", async () => {
+    const at = "2026-01-01T09:00:00.000Z";
+    readJobs.mockResolvedValue([
+      { ...recordedJob, name: "fine", label: "Fine job" },
+      { ...job, name: "never", label: "Never job" },
+      {
+        ...job,
+        name: "off",
+        label: "Off job",
+        switch: "autocorrect",
+        switchOn: false,
+        last: { status: "skipped", trigger: "schedule", startedAt: at },
+      },
+      {
+        ...job,
+        name: "broken",
+        label: "Broken job",
+        last: { status: "failed", trigger: "schedule", startedAt: at, error: "boom" },
+      },
+      {
+        ...job,
+        name: "cut",
+        label: "Cut job",
+        last: { status: "interrupted", trigger: "schedule", startedAt: at },
+      },
+    ]);
+    const { container } = render(<JobStatusPanel />);
+
+    expect(await screen.findByTestId("job-summary")).toHaveTextContent(
+      "5 jobs · 2 failed or cut off in their last run · 1 skipped, switch off · 1 never run",
+    );
+    const labels = Array.from(
+      container.querySelectorAll("li > div > span.font-medium"),
+      (e) => e.textContent,
+    );
+    expect(labels).toEqual(["Broken job", "Cut job", "Fine job", "Never job", "Off job"]);
+    expect(screen.getAllByText("switch off")).toHaveLength(1);
+  });
+
+  it("keeps the description and the next run behind the details", async () => {
+    readJobs.mockResolvedValue([{ ...recordedJob, nextRunAt: "2026-01-01T10:00:00.000Z" }]);
+    const { container } = render(<JobStatusPanel />);
+
+    await screen.findByText("Recorded outcome: ok");
+    const details = container.querySelector("details");
+    expect(details).not.toBeNull();
+    expect(details).toHaveTextContent("Files demo documents.");
+    expect(details).toHaveTextContent("Reported next scheduled run");
+  });
+
   it("makes an unavailable initial read visible without inventing run records", async () => {
     readJobs.mockRejectedValue(new Error("demo read failed"));
     render(<JobStatusPanel />);

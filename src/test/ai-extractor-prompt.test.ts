@@ -32,7 +32,9 @@ describe("the AI extractor's prompt budget", () => {
     const raw = `${"A".repeat(40_000)}tail-marker`;
     const extraction = await extractor.extract(raw, []);
 
-    const report = prompt.split("Report:\n")[1] ?? "";
+    // The post sits in one delimited block (untrusted-text.ts); the window is what is inside it.
+    const block = prompt.split("Report:\n")[1] ?? "";
+    const report = block.slice(block.indexOf("\n") + 1, block.lastIndexOf("\n"));
     expect(report).toHaveLength(30_000);
     expect(report).not.toContain("tail-marker");
     // The post itself keeps the tail; only what is sent to the model is cut.

@@ -1,67 +1,140 @@
-import type { Candidate, Drone } from "@/entities/drone/types";
+import type { Candidate, Drone, DroneReference } from "@/entities/drone/types";
 import { phoneticKey } from "@/entities/drone/name-key";
 import type { CatalogDecision } from "@/shared/infra/ingest/ingest-reports";
 import { ProviderOutageError, type Adjudicator } from "@/shared/contracts/ai";
+import { mergeInto, promote, type PipelineDeps } from "./pipeline";
 import {
+  AGE_OUT_BELOW,
+  AGE_OUT_MS,
+  CORROBORATING_OUTLETS,
+  CORROBORATION_EVIDENCE,
+  CORROBORATION_MIN_CONFIDENCE,
+  corroborated,
+  corroborationGroups,
   learnedNegativeKeys,
-  mergeInto,
-  notASystemName,
-  promote,
-  type PipelineDeps,
-} from "./pipeline";
-import { evidenceFrom, outletKey } from "@/entities/source/outlet-record";
+  nameMatchOf,
+  newNameBlock,
+  outletsOf,
+  ownNameIndex,
+  queueStandings,
+  type PostState,
+} from "@/entities/drone/queue-standing";
+import { missingSystemNamed, type MissingSystem } from "@/entities/drone/recall";
 import { canonicalIdOf, catalogueOf } from "@/shared/infra/catalog-view";
 
 /**
- * Works the Queue so it does not need a person on it every day. Three rules, run after each
- * auto-sync, in this order:
+ * Works the Queue so it does not need a person on it every day. Rules, run after each auto-sync,
+ * in this order:
  *
- * 1. CORROBORATION. A new system name the AI reported from two or more independent outlets is
+ * 1. ADJUDICATION. A candidate the pipeline matched to a catalog entry with middling confidence is
+ *    put to the deep model once, as a yes/no question about that one entry: merged on a confident
+ *    yes, released as a new name on a confident no (so rule 2 can pick it up), left otherwise.
+ *    With the drain on, a match that model could not settle is put once to a model of another
+ *    family, and a match whose entry no longer exists is released as a new name.
+ * 2. CORROBORATION. A new system name the AI reported from two or more independent outlets is
  *    promoted (or merged, if the catalog meanwhile has it). Repetition across sources is better
  *    evidence than one model's confidence, which is what the single-post promote gate relies on.
  *    Outlets count by their measured precision (outlet-record.ts): a pair of outlets with a real
  *    track record carries the evidence bar, while two feeds that only ever repost fall below it.
- * 2. ADJUDICATION. A candidate the pipeline matched to a catalog entry with middling confidence is
- *    put to the deep model once, as a yes/no question about that one entry: merged on a confident
- *    yes, released as a new name on a confident no (so rule 1 can pick it up), left otherwise.
- * 3. AGE-OUT. A low-confidence candidate nobody corroborated within AGE_OUT_MS is discarded.
+ *    With the drain on, a name an independent reference lists as missing from the catalogue is
+ *    corroborated by that reference, and a name set aside as uncorroborated counts again.
+ * 3. HAND-BACK. With the drain on, the post of a candidate no model reviewed is handed back for
+ *    analysis, once.
+ * 4. AGE-OUT. What the standing says cannot resolve, or has waited long enough, is discarded:
+ *    queue-standing.ts decides which and when; this file only acts on it.
  *
  * Everything it resolves is marked `resolvedBy: "auto"`, so it never counts as an analyst's
  * rejection and never blocks a name for good.
  */
 
-export const AGE_OUT_MS = 7 * 86_400_000;
-/** Below this, an uncorroborated candidate is discarded once it is AGE_OUT_MS old. */
-export const AGE_OUT_BELOW = 0.5;
-/** Each report counted towards corroboration must be at least this confident. */
-export const CORROBORATION_MIN_CONFIDENCE = 0.5;
-export const CORROBORATING_OUTLETS = 2;
-/**
- * Weighted evidence a corroborated name needs, on top of the distinct-outlet minimum. Outlets
- * weigh 0.5–1.5 by measured precision (NEUTRAL_WEIGHT = 1 when their record is unknown), so two
- * repost-only outlets (1.0) fall below this bar and two proven ones (up to 3.0) clear it.
- */
-export const CORROBORATION_EVIDENCE = 2;
+export {
+  AGE_OUT_BELOW,
+  AGE_OUT_MS,
+  CORROBORATING_OUTLETS,
+  CORROBORATION_EVIDENCE,
+  CORROBORATION_MIN_CONFIDENCE,
+};
 /** The deep model's answer must be at least this confident to act on. */
 export const ADJUDICATION_CONFIDENCE = 0.8;
-/** Adjudications per run, so triage cannot eat the extraction budget. */
+/**
+ * Adjudications per run (and, separately, second askings), so triage cannot eat the extraction
+ * budget. The sync runs every 15 minutes, so 10 is up to 960 a day: a backlog of a few hundred
+ * matches clears in a day, and the call is not what holds one back (a run that stops on a provider
+ * outage, or a cooldown, is). Kept.
+ */
 export const MAX_ADJUDICATIONS = 10;
+/** Posts handed back for analysis per run, like the stale-post re-analysis batch. */
+export const MAX_HAND_BACKS = 25;
+/**
+ * Reference promotions per run. One makes a catalogue entry on one outlet's report, so they arrive
+ * at a pace a person can follow in the ledger; the rest wait for the next run.
+ */
+export const MAX_REFERENCE_PROMOTIONS = 5;
 
 export interface TriageReport {
   corroborated: number;
   adjudicatedMerged: number;
   adjudicatedReleased: number;
+  /** Discarded by age, all reasons. */
   agedOut: number;
+  /** The same, by reason (`Candidate.agedOut`). */
+  agedOutBy: Record<NonNullable<Candidate["agedOut"]>["reason"], number>;
+  /** Second asking of a match the first model could not settle. */
+  secondMerged: number;
+  secondReleased: number;
+  /** Matches released as new names because the entry they pointed at is gone. */
+  danglingReleased: number;
+  /** New names promoted or merged on a reference's word. */
+  referencePromoted: number;
+  /** Reference matches left for the next run by the per-run cap. */
+  referenceDeferred: number;
+  /** New names matched to the entry that now has them as its own name, for adjudication. */
+  nameMatched: number;
+  /** Posts handed back for analysis because no model reviewed their candidate. */
+  handedBack: number;
+  /** Why the second asking did not run, when it did not. */
+  secondSkipped?: string;
   /** The merges and promotions triage made, for the ledger. */
   decisions?: CatalogDecision[];
   /** Why adjudication stopped early, when it did. */
   stopReason?: string;
 }
 
-/** Reviewed by a model: a heuristic-only result has not had its identity checked. */
-function aiReviewed(c: Candidate): boolean {
-  const engine = c.extraction.metadata?.engine;
-  return engine === "ai" || engine === "combined";
+/** One line for the sync's log and job line; empty when triage resolved nothing. */
+export function triageSummary(t: TriageReport): string {
+  const parts: string[] = [];
+  const add = (n: number, what: string) => {
+    if (n) parts.push(`${n} ${what}`);
+  };
+  add(t.corroborated, "corroborated");
+  add(t.referencePromoted, "promoted on a reference");
+  add(t.referenceDeferred, "reference promotions left for the next run");
+  add(t.nameMatched, "matched by name to a catalogue entry");
+  add(t.adjudicatedMerged, "merged by adjudication");
+  add(t.adjudicatedReleased, "released by adjudication");
+  add(t.secondMerged, "merged by a second model");
+  add(t.secondReleased, "released by a second model");
+  add(t.danglingReleased, "released (entry gone)");
+  add(t.handedBack, "posts handed back");
+  const by = t.agedOutBy;
+  add(by.low_confidence, "aged out (low confidence)");
+  add(by.not_a_system, "aged out (not a system name)");
+  add(by.uncorroborated, "set aside (uncorroborated)");
+  add(by.unsettled, "aged out (unsettled)");
+  add(by.unreviewed, "aged out (unreviewed)");
+  if (!parts.length && !t.stopReason && !t.secondSkipped) return "";
+  const notes = [
+    ...(t.stopReason ? [`adjudication stopped: ${t.stopReason}`] : []),
+    ...(t.secondSkipped ? [`no second asking: ${t.secondSkipped}`] : []),
+  ];
+  return `triage: ${parts.join(", ") || "nothing resolved"}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+}
+
+/** What autoTriage may do to the posts behind candidates; the caller owns the storage. */
+export interface TriagePosts {
+  state(dispatchId: string): PostState | undefined;
+  /** Queue the post to be analysed again. Left out when no model is available to read it. */
+  handBack?(dispatchId: string, at: string): void;
 }
 
 export async function autoTriage(
@@ -72,20 +145,155 @@ export async function autoTriage(
     maxAdjudications?: number;
     /** Outlet precision by phonetic key, from the dispatch archive (see outlet-record.ts). */
     outletWeights?: ReadonlyMap<string, number>;
+    /** The `queue_drain` switch, read by the caller. Absent or false: the rules before it. */
+    drain?: boolean;
+    /** A model of another family, for the match the first one could not settle. */
+    adjudicateSecond?: Adjudicator;
+    /** Set when no second family is configured at all: an unsettled match then ages out. */
+    secondUnavailable?: string;
+    /** The reference systems the catalogue lacks (recall report), for reference corroboration. */
+    reference?: readonly MissingSystem[];
+    posts?: TriagePosts;
+    maxHandBacks?: number;
   } = {},
 ): Promise<TriageReport> {
   const now = opts.now ?? Date.now();
+  const at = new Date(now).toISOString();
+  const drain = opts.drain === true;
   const report: TriageReport = {
     corroborated: 0,
     adjudicatedMerged: 0,
     adjudicatedReleased: 0,
     agedOut: 0,
+    agedOutBy: {
+      low_confidence: 0,
+      not_a_system: 0,
+      uncorroborated: 0,
+      unsettled: 0,
+      unreviewed: 0,
+    },
+    secondMerged: 0,
+    secondReleased: 0,
+    danglingReleased: 0,
+    referencePromoted: 0,
+    referenceDeferred: 0,
+    nameMatched: 0,
+    handedBack: 0,
     decisions: [],
   };
+  if (drain && !opts.adjudicateSecond && opts.secondUnavailable)
+    report.secondSkipped = opts.secondUnavailable;
   const pending = () => d.candidates.list().filter((c) => c.status === "pending");
   const resolveAuto = (c: Candidate) => d.candidates.update(c.id, { resolvedBy: "auto" });
+  const targetOf = (c: Candidate) =>
+    catalogueOf(d.drones).find((x) => x.id === canonicalIdOf(d.drones, c.extraction.matchId!));
 
-  // 2 runs before 1 so that a candidate the model releases as "not that entry" can be
+  /** Takes the match off and says why, so the name is read as a new one from now on. */
+  const release = (c: Candidate, note: string, mark: Partial<Candidate>) => {
+    const { matchId: _dropped, ...extraction } = c.extraction;
+    void _dropped;
+    d.candidates.update(c.id, {
+      ...mark,
+      extraction: {
+        ...extraction,
+        rationale: extraction.rationale ? `${extraction.rationale} · ${note}` : note,
+      },
+    });
+  };
+
+  /**
+   * One asking of one model about one match. Returns "stop" on a provider outage, which would
+   * fail every remaining call too.
+   */
+  const ask = async (
+    c: Candidate,
+    target: Drone,
+    adjudicate: Adjudicator,
+    marker: "adjudicatedAt" | "adjudicatedSecondAt",
+    who: string,
+    count: {
+      merged: "adjudicatedMerged" | "secondMerged";
+      released: "adjudicatedReleased" | "secondReleased";
+    },
+  ): Promise<"stop" | undefined> => {
+    let verdict: Awaited<ReturnType<Adjudicator>>;
+    try {
+      verdict = await adjudicate(c, target);
+    } catch (e) {
+      if (e instanceof ProviderOutageError) {
+        report.stopReason = e.message;
+        return "stop";
+      }
+      d.candidates.update(c.id, { [marker]: at });
+      return undefined;
+    }
+    if (verdict.confidence >= ADJUDICATION_CONFIDENCE && verdict.same) {
+      mergeInto(c, target.id, d);
+      d.candidates.update(c.id, { resolvedBy: "auto", [marker]: at });
+      report.decisions!.push({
+        kind: "merged",
+        by: "triage:adjudication",
+        droneId: target.id,
+        droneName: target.name,
+        candidateId: c.id,
+        confidence: verdict.confidence,
+        source: c.source,
+      });
+      report[count.merged]++;
+    } else if (verdict.confidence >= ADJUDICATION_CONFIDENCE && !verdict.same) {
+      release(c, `${who}: not ${target.name}${verdict.reason ? ` (${verdict.reason})` : ""}`, {
+        [marker]: at,
+      });
+      report[count.released]++;
+    } else {
+      d.candidates.update(c.id, { [marker]: at });
+    }
+    return undefined;
+  };
+
+  const grouped = () => {
+    const all = d.candidates.list();
+    return corroborationGroups(all, learnedNegativeKeys(all), drain);
+  };
+
+  // A new name that is now an entry's own name goes to the deep model as a match ("is this that
+  // entry?"), not into the catalogue by rule. Names corroboration will merge anyway are left to it.
+  // The match is made once: a name the model releases is not matched again.
+  if (drain) {
+    const all = d.candidates.list();
+    const suppressed = learnedNegativeKeys(all);
+    const corroboratedIds = new Set<string>();
+    for (const group of corroborationGroups(all, suppressed, true).values())
+      if (corroborated(group, opts.outletWeights)) for (const c of group) corroboratedIds.add(c.id);
+    const index = ownNameIndex(catalogueOf(d.drones));
+    for (const c of pending()) {
+      if (corroboratedIds.has(c.id) || newNameBlock(c, suppressed)) continue;
+      const entry = nameMatchOf(c, index);
+      if (!entry) continue;
+      const note = `matched by name to ${entry.name} after the entry appeared`;
+      d.candidates.update(c.id, {
+        nameMatchedAt: at,
+        extraction: {
+          ...c.extraction,
+          matchId: entry.id,
+          rationale: c.extraction.rationale ? `${c.extraction.rationale} · ${note}` : note,
+        },
+      });
+      report.nameMatched++;
+    }
+  }
+
+  // A match whose entry is gone can never be adjudicated, and the first ten of them would sit at
+  // the head of the adjudication list for good. Released as a new name instead.
+  if (drain) {
+    for (const c of pending()) {
+      if (!c.extraction.matchId || targetOf(c)) continue;
+      release(c, "matched entry no longer exists", { adjudicatedAt: at });
+      report.danglingReleased++;
+    }
+  }
+
+  // 1 runs before 2 so that a candidate the model releases as "not that entry" can be
   // corroborated in the same pass.
   if (opts.adjudicate) {
     const max = opts.maxAdjudications ?? MAX_ADJUDICATIONS;
@@ -98,72 +306,57 @@ export async function autoTriage(
       )
       .slice(0, max);
     for (const c of borderline) {
-      const target = catalogueOf(d.drones).find(
-        (x) => x.id === canonicalIdOf(d.drones, c.extraction.matchId!),
-      );
+      const target = targetOf(c);
       if (!target) continue;
-      let verdict: Awaited<ReturnType<Adjudicator>>;
-      try {
-        verdict = await opts.adjudicate(c, target);
-      } catch (e) {
-        // A provider outage would fail every remaining call too; anything else is this one.
-        if (e instanceof ProviderOutageError) {
-          report.stopReason = e.message;
-          break;
-        }
-        d.candidates.update(c.id, { adjudicatedAt: new Date(now).toISOString() });
-        continue;
-      }
-      const at = new Date(now).toISOString();
-      if (verdict.confidence >= ADJUDICATION_CONFIDENCE && verdict.same) {
-        mergeInto(c, target.id, d);
-        d.candidates.update(c.id, { resolvedBy: "auto", adjudicatedAt: at });
-        report.decisions!.push({
-          kind: "merged",
-          by: "triage:adjudication",
-          droneId: target.id,
-          droneName: target.name,
-          candidateId: c.id,
-          confidence: verdict.confidence,
-          source: c.source,
-        });
-        report.adjudicatedMerged++;
-      } else if (verdict.confidence >= ADJUDICATION_CONFIDENCE && !verdict.same) {
-        const { matchId: _dropped, ...extraction } = c.extraction;
-        void _dropped;
-        const note = `deep model: not ${target.name}${verdict.reason ? ` (${verdict.reason})` : ""}`;
-        d.candidates.update(c.id, {
-          adjudicatedAt: at,
-          extraction: {
-            ...extraction,
-            rationale: extraction.rationale ? `${extraction.rationale} · ${note}` : note,
-          },
-        });
-        report.adjudicatedReleased++;
-      } else {
-        d.candidates.update(c.id, { adjudicatedAt: at });
-      }
+      const stop = await ask(c, target, opts.adjudicate, "adjudicatedAt", "deep model", {
+        merged: "adjudicatedMerged",
+        released: "adjudicatedReleased",
+      });
+      if (stop) break;
+    }
+  }
+  // Asked once more, by a model of another family, with the same bar. Only the matches still
+  // matched: the ones the first model settled are merged or released by now.
+  if (drain && opts.adjudicateSecond && !report.stopReason) {
+    const max = opts.maxAdjudications ?? MAX_ADJUDICATIONS;
+    const unsettled = pending()
+      .filter(
+        (c) =>
+          !!c.extraction.matchId &&
+          !!c.adjudicatedAt &&
+          !c.adjudicatedSecondAt &&
+          c.extraction.confidence >= CORROBORATION_MIN_CONFIDENCE,
+      )
+      .slice(0, max);
+    for (const c of unsettled) {
+      const target = targetOf(c);
+      if (!target) continue;
+      const stop = await ask(
+        c,
+        target,
+        opts.adjudicateSecond,
+        "adjudicatedSecondAt",
+        "second model",
+        {
+          merged: "secondMerged",
+          released: "secondReleased",
+        },
+      );
+      if (stop) break;
     }
   }
 
-  // 1. Corroboration.
-  const groups = new Map<string, Candidate[]>();
-  for (const c of pending()) {
-    const name = c.extraction.name?.trim();
-    if (!name || c.extraction.matchId || !aiReviewed(c)) continue;
-    if (c.extraction.confidence < CORROBORATION_MIN_CONFIDENCE) continue;
-    if (notASystemName(name, c.source)) continue;
-    const key = phoneticKey(name);
-    if (key.length < 3) continue;
-    groups.set(key, [...(groups.get(key) ?? []), c]);
-  }
-  const all = d.candidates.list();
-  const suppressed = learnedNegativeKeys(all);
-  for (const [key, group] of groups) {
-    const outlets = new Set(group.map((c) => outletKey(c.source)));
-    if (outlets.size < CORROBORATING_OUTLETS) continue;
-    if (evidenceFrom(outlets, opts.outletWeights) < CORROBORATION_EVIDENCE) continue;
-    if (suppressed.has(key)) continue;
+  /**
+   * A group of reports of one new name, resolved: promoted, or merged into the entry the catalogue
+   * has by then. A set-aside member goes the same way as a pending one.
+   */
+  const resolveGroup = (
+    key: string,
+    group: Candidate[],
+    by: "triage:corroboration" | "triage:reference",
+    reference?: MissingSystem,
+  ) => {
+    const outlets = outletsOf(group);
     // The catalog may have gained the system since these were queued: merge rather than duplicate.
     const existing = catalogueOf(d.drones).find((x) =>
       [x.name, x.cyrillic ?? "", ...x.aliases].some((n) => phoneticKey(n) === key),
@@ -178,26 +371,90 @@ export async function autoTriage(
       mergeInto(c, targetId, d);
       resolveAuto(c);
     }
-    report.corroborated++;
     const target = d.drones.get(targetId);
+    if (reference && !existing && target) {
+      const ref: DroneReference = {
+        wikidataId: reference.qid,
+        alsoIds: [],
+        lang: "en",
+        title: reference.name,
+        revisionId: 0,
+        url: `https://www.wikidata.org/wiki/${reference.qid}`,
+        license: "CC BY-SA 4.0",
+        importedAt: at,
+      };
+      d.drones.upsert({ ...target, reference: ref });
+    }
+    if (by === "triage:reference") report.referencePromoted++;
+    else report.corroborated++;
     report.decisions!.push({
       kind: existing ? "merged" : "promoted",
-      by: "triage:corroboration",
+      by,
       droneId: targetId,
       droneName: target?.name ?? best.extraction.name ?? targetId,
       candidateId: best.id,
       candidateIds: group.map((c) => c.id),
       confidence: best.extraction.confidence,
-      source: [...outlets].join(", "),
+      source: [...outlets, ...(reference ? [`reference ${reference.qid}`] : [])].join(", "),
     });
+  };
+
+  // 2. Corroboration.
+  for (const [key, group] of grouped()) {
+    if (corroborated(group, opts.outletWeights)) resolveGroup(key, group, "triage:corroboration");
+  }
+  // A reference the system did not build is a second witness: one outlet reporting a name the
+  // reference lists as missing is enough. The same gates apply (a model reviewed it, confident,
+  // not an organisation, not a learned negative), and never a numbered sibling.
+  if (drain && opts.reference?.length) {
+    for (const [key, group] of grouped()) {
+      const best = [...group].sort((a, b) => b.extraction.confidence - a.extraction.confidence)[0]!;
+      const missing = missingSystemNamed(best.extraction.name!, opts.reference);
+      if (!missing) continue;
+      if (report.referencePromoted >= MAX_REFERENCE_PROMOTIONS) report.referenceDeferred++;
+      else resolveGroup(key, group, "triage:reference", missing);
+    }
   }
 
-  // 3. Age-out.
+  // 3 and 4 read the standings of what is still pending.
+  const standings = queueStandings({
+    candidates: d.candidates.list(),
+    drones: d.drones.list(),
+    now,
+    outletWeights: opts.outletWeights,
+    posts: opts.posts ? (id) => opts.posts!.state(id) : undefined,
+    secondReader: opts.secondUnavailable ? false : opts.adjudicateSecond ? true : undefined,
+    drain,
+  });
+
+  // 3. Hand-back: a post nobody read with a model goes back for analysis, once.
+  if (drain && opts.posts?.handBack) {
+    const max = opts.maxHandBacks ?? MAX_HAND_BACKS;
+    const seen = new Set<string>();
+    for (const c of pending()) {
+      if (report.handedBack >= max) break;
+      if (standings.get(c.id)?.standing !== "unreviewed" || !c.dispatchId) continue;
+      if (seen.has(c.dispatchId) || c.reanalysisRequestedAt) continue;
+      seen.add(c.dispatchId);
+      const post = opts.posts.state(c.dispatchId);
+      if (!post?.hasText || post.handedBack || post.queued) continue;
+      opts.posts.handBack(c.dispatchId, at);
+      d.candidates.update(c.id, { reanalysisRequestedAt: at });
+      report.handedBack++;
+    }
+  }
+
+  // 4. Age-out.
   for (const c of pending()) {
-    if (now - Date.parse(c.createdAt) < AGE_OUT_MS) continue;
-    if (c.extraction.confidence >= AGE_OUT_BELOW) continue;
-    d.candidates.update(c.id, { status: "discarded", resolvedBy: "auto" });
+    const out = standings.get(c.id)?.ageOut;
+    if (!out || now < out.due) continue;
+    d.candidates.update(c.id, {
+      status: "discarded",
+      resolvedBy: "auto",
+      agedOut: { at, reason: out.reason },
+    });
     report.agedOut++;
+    report.agedOutBy[out.reason]++;
   }
   return report;
 }

@@ -14,6 +14,7 @@ import { DocumentConflictError } from "@/shared/contracts/store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -40,6 +41,8 @@ export interface FamilyPromotionReport {
   checked: number;
   applied: string[];
   withdrawn: string[];
+  /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
+  independence?: string;
 }
 
 const skipped = (reason: string): FamilyPromotionReport => ({
@@ -97,6 +100,7 @@ export async function runFamilyPromotion(
   const maxChecks = opts.maxChecks ?? MAX_FAMILY_CHECKS_PER_RUN;
 
   const documents = await services.backend.documents();
+  const independence = await loadIndependence(documents, now);
   const rows = new Map<string, { doc: Drone; rev: number }>();
   for (const r of (await documents.load("drones")) ?? []) rows.set(r.doc.id, r);
   const stored = () => [...rows.values()].map((r) => r.doc);
@@ -124,11 +128,19 @@ export async function runFamilyPromotion(
           outlet: r.sourceName ?? "",
           text: r.text,
           ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+          ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
+          ...(r.injectionCleared ? { injectionCleared: true } : {}),
         });
-    return genericUse(names, [...seen.values()]);
+    return genericUse(names, [...seen.values()], independence.ctx);
   };
 
-  const report: FamilyPromotionReport = { ...skipped("ok"), ran: true };
+  const report: FamilyPromotionReport = {
+    ...skipped("ok"),
+    ran: true,
+    get independence() {
+      return independence.note;
+    },
+  };
   const view = catalogueView(stored());
   const viewOf = (id: string) => view.find((v) => v.id === id);
 

@@ -8,6 +8,8 @@ import { FAILURES_BEFORE_PAUSE, isPaused, reenable, silenceNotice } from "@/enti
 import { Switch } from "@/components/ui/switch";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { Btn, Tag } from "@/shared/ui/primitives";
+import { DiscoveredNote } from "./discovered-note";
+import { SourceProfileFields } from "./source-profile-fields";
 import type { SourceYield } from "./sources-yield";
 
 export function SourceRow({
@@ -58,6 +60,8 @@ export function SourceRow({
           <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{s.handle}</p>
         )}
         {s.notes && <p className="mt-1 text-sm text-muted-foreground">{s.notes}</p>}
+        <DiscoveredNote s={s} />
+        <SourceProfileFields s={s} />
         {s.lastFetched && (
           <p className="mt-1 font-mono text-[11px] text-muted-foreground">
             Last synced <TimeAgo iso={s.lastFetched} /> ·{" "}

@@ -4,6 +4,9 @@ import { topSpecs } from "@/entities/drone/spec-groups";
 import type { Drone } from "@/entities/drone/types";
 import { useDispatches } from "@/shared/infra/use-services";
 import { TimeAgo } from "@/shared/ui/time-ago";
+import { asOf, previously, stepSources, useConsensusOptions } from "./figure-change";
+import { OwnSideTag } from "./source-profile-tag";
+import { supportDetail } from "./source-profiles";
 
 function Figure({
   label,
@@ -55,20 +58,33 @@ export function KeyFigures({ drone }: { drone: Drone }) {
       }
     return { count, last };
   }, [dispatches, drone.id]);
+  const options = useConsensusOptions(drone);
   const figures = topSpecs(drone.specs, 4);
   const cost = drone.specs.find((s) => s.key === "unit_cost");
   const sources = new Set(drone.specs.flatMap((s) => s.claims.map((c) => c.source))).size;
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" data-testid="key-figures">
       {figures.map((s) => {
-        const c = consensus(s);
+        const c = consensus(s, options);
+        const step = c.stepChange;
         return (
           <Figure
             key={s.key}
             label={s.label}
-            sub={`${c.sources} source${c.sources === 1 ? "" : "s"}${c.disputed ? " · disputed" : ""}${c.unconfirmed ? " · unconfirmed" : ""}`}
+            sub={
+              step ? (
+                <>
+                  {previously(step)}
+                  <span className="block">{stepSources(step)}</span>
+                </>
+              ) : (
+                `${c.sources} source${c.sources === 1 ? "" : "s"}${c.disputed ? " · disputed" : ""}${c.unconfirmed ? " · unconfirmed" : ""}${c.support ? ` · ${supportDetail(c.support)}` : ""}`
+              )
+            }
           >
             {c.display}
+            {step && <span className="ml-1.5 text-xs text-muted-foreground">{asOf(step)}</span>}
+            <OwnSideTag support={c.support} />
           </Figure>
         );
       })}
@@ -78,7 +94,7 @@ export function KeyFigures({ drone }: { drone: Drone }) {
           tone="accent"
           sub={`${cost.claims.length} source${cost.claims.length === 1 ? "" : "s"}`}
         >
-          {consensus(cost).display}
+          {consensus(cost, options).display}
         </Figure>
       )}
       <Figure

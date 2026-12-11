@@ -25,6 +25,18 @@ export interface ClaimLineage {
   /** SimHash of the post the claim came from (the dispatch's contentHash), when known. */
   contentHash?: string;
   /**
+   * The outlets the post says it takes its content from, as outlet keys (entities/dispatch/
+   * attribution.ts), at most three. A claim that relays another outlet is not a second witness
+   * for it: independence reads this (entities/drone/verification-sources.ts).
+   */
+  origins?: string[];
+  /**
+   * The post carried instruction-like text aimed at a model (entities/dispatch/injection-scan.ts)
+   * and no analyst cleared it. The second reader's vote does not apply to such a claim, and
+   * `suspectVoice` lets an independence rule refuse its post as a witness.
+   */
+  injectionSuspect?: boolean;
+  /**
    * Which dispatch hash implementation produced the copied value. Present only when the dispatch
    * carried that metadata. `claim.sourceId` remains the claim-to-dispatch identity; this field adds
    * no competing id.
@@ -76,7 +88,10 @@ export interface SpecClaim {
    * none of these (`extractorModels`). Absent on claims written before it existed.
    */
   models?: string[];
+  /** When the report was read. A re-analysis rewrites it, so it never places a figure in time. */
   date: string; // ISO
+  /** When the post was published, stamped at ingest. What a step change is dated by (figure-drift.ts). */
+  publishedAt?: string;
   /**
    * The key of the claim this one was moved from, when an analyst filed it under another
    * attribute. Undoing the move finds the copy through it.
@@ -183,6 +198,13 @@ export interface ClaimEntailment {
    * "supported" verdict uses it (`readerVouches` in claim-review.ts).
    */
   vote?: boolean;
+  /**
+   * The reader holds an objection on this claim: it is independent of the extractor, its true
+   * controls in this stratum keep false objections within the low budget, and a "contradicted"
+   * with a passage found in the post is the reading. Re-stamped every run like `vote`; only a
+   * "contradicted" uses it (`readerObjects` in claim-review.ts).
+   */
+  objection?: boolean;
 }
 
 export type VerificationVerdict = "pass" | "fail" | "uncertain";
@@ -353,6 +375,18 @@ export interface OriginReview {
   by: "analyst";
 }
 
+/** One reading of a possible-duplicate pair by the two readers of the duplicate jury. */
+export interface DuplicateJuryRead {
+  /** The sorted pair of entry ids, `a|b`. */
+  pair: string;
+  at: string;
+  /** The reports shown, as a hash of their ids: a different set means the pair has new evidence. */
+  signature: string;
+  /** Each reader's answer, `same`, `variant`, `different` or `unclear`, `(no quote)` when unquoted. */
+  answers: Record<string, string>;
+  outcome: "merged" | "marked_distinct" | "variant" | "rested" | "no_reports";
+}
+
 /** The marker of an automatic merge (shared/infra/identity/merge-promotion.server.ts). */
 export interface MergeAutoDecision {
   at: string;
@@ -369,6 +403,10 @@ export interface MergeAutoDecision {
     storedAlias?: string;
     /** The donor's verified alias the equivalence was read under, when not its own name. */
     readUnder?: string;
+    /** The two entries' own names are the same name in another spelling (merge-gate.ts). */
+    sameName?: string;
+    /** The readers whose reports-quoting verdict was a reason (merge-gate.ts, `MergeContext.jury`). */
+    jury?: { readers: string[]; quotes: { postId: string; passage: string }[] };
   };
   /** The strong-reason count at the time, compared when the pair comes back after a withdrawal. */
   evidenceCount: number;
@@ -778,6 +816,12 @@ export interface Drone {
    * consensus. Nothing reads it into consensus; it is a series, not a figure.
    */
   activity?: ActivityRecord[];
+  /**
+   * What reports say happened to the system, and where and when: seen, used, shot down, captured,
+   * unveiled (reported-events.ts). One event, several sources: the same event from two outlets is
+   * one entry with two sources.
+   */
+  reportedEvents?: ReportedEvent[];
   rf: RFLink[];
   components: SupplyComponent[];
   payloads?: PayloadObservation[];
@@ -810,6 +854,26 @@ export interface Drone {
    * audit does not propose merging them again.
    */
   distinctFrom?: string[];
+  /**
+   * Pairs the system itself found to be two systems (the identity jury, entities/drone/
+   * identity-jury.ts): the same weight as `distinctFrom` for the merge gate and the duplicate
+   * suggestions, kept apart from it so the analyst's own marks stay the analyst's, which outrank
+   * these. `with` is the other entry's id, `readers` the models that read the reports.
+   */
+  distinctAuto?: {
+    with: string;
+    at: string;
+    by: string;
+    readers?: string[];
+    quotes?: { postId: string; passage: string }[];
+  }[];
+  /**
+   * What the duplicate jury last read for each pair this entry is the keeper of
+   * (shared/infra/identity/duplicate-jury.server.ts): when, what each reader said, and a
+   * signature of the reports shown, so a pair is read again only after 30 days or new reports.
+   * The newest few only. Not a change to the entry: `updatedAt` stays.
+   */
+  duplicateReads?: DuplicateJuryRead[];
   reference?: DroneReference;
   /**
    * This entry is retired into another: it holds its own claims, aliases and relations as before
@@ -915,6 +979,7 @@ export interface SystemExtraction extends DetectedSystem {
   components?: SupplyComponent[];
   payloads?: PayloadObservation[];
   sensors?: SensorObservation[];
+  events?: ExtractedEvent[];
   confidence: number;
   rationale?: string;
 }
@@ -952,6 +1017,8 @@ export interface Extraction {
   components?: SupplyComponent[];
   payloads?: PayloadObservation[];
   sensors?: SensorObservation[];
+  /** Events of the primary system; the others' sit in `systemExtractions[].events`. */
+  events?: ExtractedEvent[];
   guidance?: string[];
   matchId?: string;
   confidence: number; // 0..1
@@ -990,6 +1057,10 @@ export interface Candidate {
   /** Copied from the dispatch at analysis time; never recomputed when the candidate is resolved. */
   contentHash?: string;
   hashProvenance?: DispatchHashLineage;
+  /** Outlet keys the post attributes its content to; copied onto each claim's lineage. */
+  origins?: string[];
+  /** The post was flagged as instruction-like text; copied onto each claim's lineage. */
+  injectionSuspect?: boolean;
   createdAt: string;
   tier: 1 | 2;
   extraction: Extraction;
@@ -1002,6 +1073,31 @@ export interface Candidate {
   adjudicatedAt?: string;
   /** Explainability snapshot captured at ingest time. */
   quality?: CandidateQuality;
+  /**
+   * Why the queue discarded it by itself, and when (queue-standing.ts). The reasons that say the
+   * name is no system, or the report weak, count towards a learned negative; "uncorroborated",
+   * "unsettled" and "unreviewed" say only that nobody backed the report in time, so they do not.
+   * Stays on a candidate that was later promoted or merged: the status is what it came to.
+   */
+  agedOut?: {
+    at: string;
+    reason: "low_confidence" | "not_a_system" | "uncorroborated" | "unsettled" | "unreviewed";
+  };
+  /** When a model of another family was asked about the matched entry, after the first was not sure; once. */
+  adjudicatedSecondAt?: string;
+  /** When the queue handed the post back for analysis because no model had read this candidate; once. */
+  reanalysisRequestedAt?: string;
+  /**
+   * When an analyst returned it to the queue from "Set aside by the system". Every age rule counts
+   * from here instead of `createdAt`, so the next run does not set it aside again at once.
+   */
+  restoredAt?: string;
+  /**
+   * When the queue matched this new name to the catalogue entry that has it as its own name
+   * (queue-standing.ts `nameMatchOf`). Set once: a name the deep model then said is not that entry
+   * is released and not matched again.
+   */
+  nameMatchedAt?: string;
 }
 
 /** Plain-text country code; rendered flags live in `CountryBadge` (flag-icons). */
@@ -1038,6 +1134,61 @@ export interface ActivityRecord {
   model?: string;
   /** Who stood behind the figure after an AI pass (ExtractedSpec.provenance); absent when repaired. */
   provenance?: SpecProvenance;
+}
+
+export const EVENT_KINDS = [
+  "sighting",
+  "strike",
+  "shootdown",
+  "capture",
+  "test",
+  "unveiling",
+  "delivery",
+  "production",
+  "other",
+] as const;
+export type ReportedEventKind = (typeof EVENT_KINDS)[number];
+
+/** One event as a reader of a post reports it: the words are the report's, nothing is resolved. */
+export interface ExtractedEvent {
+  kind: ReportedEventKind;
+  /** The date as the report states it ("12 March", "yesterday", "in August"). */
+  date?: string;
+  /** The place as written. */
+  place?: string;
+  /** ISO2. */
+  country?: string;
+  /** Short verbatim quote from the post. */
+  evidence: string;
+  confidence?: number;
+}
+
+/** One report of an event. */
+export interface ReportedEventSource {
+  source: string;
+  sourceId?: string;
+  evidence: string;
+  /** When the report was read. */
+  date: string;
+  publishedAt?: string;
+  /** The report's own wording of the date. */
+  wording?: string;
+  extractionEngine?: string;
+  model?: string;
+  confidence?: number;
+}
+
+/** An event that happened to a system, from the reports that state it. */
+export interface ReportedEvent {
+  id: string;
+  kind: ReportedEventKind;
+  /** ISO day (2025-03-12), month (2025-03) or year (2025), as far as the report allows. */
+  date?: string;
+  /** The report's wording of the date, kept beside the resolved one. */
+  dateLabel?: string;
+  place?: string;
+  country?: string;
+  sources: ReportedEventSource[];
 }
 
 /**

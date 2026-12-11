@@ -14,9 +14,12 @@ import {
   openAICompatibleAdjudicator,
   openAIContradictionAdjudicator,
 } from "../openai-compatible-ai";
-import { autoTriage } from "@/shared/infra/ingest/auto-triage";
+import { autoTriage, triageSummary } from "@/shared/infra/ingest/auto-triage";
+import { secondAdjudicator } from "@/shared/infra/ingest/second-adjudicator.server";
+import type { RecallRepo } from "@/shared/contracts/recall-repo";
 import { openAIProcurementExtractor } from "../procurement-extractor";
 import { outletWeights } from "@/entities/source/outlet-record";
+import { weightInputs } from "@/entities/source/outlet-accuracy";
 import { adjudicateContradictions } from "@/shared/infra/ingest/contradictions";
 import { autoCorrect } from "@/shared/infra/ingest/auto-correct";
 import {
@@ -25,6 +28,11 @@ import {
   dispatchClaimLineageEnabled,
 } from "@/shared/infra/autonomy/switches.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
+import {
+  expireIrrelevantText,
+  expireIrrelevantTextInStore,
+} from "@/shared/infra/ingest/expire-irrelevant";
+import { refreshLearnedHints } from "@/shared/infra/ingest/relevance-hints.server";
 import { UNKNOWN_ORIGIN } from "@/entities/drone/origin-audit";
 import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
@@ -44,6 +52,7 @@ import {
   type WorkProgress,
 } from "@/shared/infra/ingest/auto-ingest";
 import { fetchOne, FETCH_CONCURRENCY, sourceHost } from "./fetch-posts";
+import { fetchSourceHandle, fetchThirdParty } from "./safe-fetch.server";
 import { mapWithConcurrency } from "./pool";
 
 const serverCollectOptions = () => ({
@@ -66,7 +75,11 @@ import {
   recordAutonomyEvent,
   type AutonomyEventInput,
 } from "@/shared/infra/autonomy/ledger.server";
-import { recordCatalogDecisions } from "@/shared/infra/autonomy/catalog-decisions.server";
+import {
+  recordCatalogDecisions,
+  recordQueueDrain,
+} from "@/shared/infra/autonomy/catalog-decisions.server";
+import { recordInjectionSuspects } from "@/shared/infra/ingest/injection-ledger.server";
 
 /** AI time per run. Under the 10-minute cron period so a run never overlaps the next tick. */
 const AI_WINDOW_MS = 8 * 60_000;
@@ -283,6 +296,8 @@ export async function fetchAllSources(
       ...(process.env["X_BRIDGE_BASE"] ? { xBridgeBase: process.env["X_BRIDGE_BASE"] } : {}),
       ...(process.env["X_JINA_READER"] === "1" ? { xJinaReader: true } : {}),
       ...(articleText ? { articleText } : {}),
+      fetchLink: fetchThirdParty,
+      fetchHandle: fetchSourceHandle,
       execution: { environment: "server", build: serverBuildIdentity() },
     });
 
@@ -402,6 +417,8 @@ export async function fetchAllSources(
   // Assigned only inside onItem, which control-flow analysis cannot see; the cast keeps it
   // from being narrowed to `null` for the rest of the function.
   let lastItem = null as WorkProgress | null;
+  // The gate's learned terms, from the ledger; never throws, keeps the last good list.
+  await refreshLearnedHints();
   const p = await processPending(dispatches, deps, Math.min(limit, MAX_BATCH), {
     claimLineage: dispatchClaimLineageEnabled(),
     deadline: Date.now() + AI_WINDOW_MS,
@@ -410,6 +427,18 @@ export async function fetchAllSources(
       await report?.(lastItem);
     },
   });
+  // Irrelevant posts kept their text for the relevance check; past the window it goes back to a stub.
+  // With SQL the store empties every row, including posts that left the cached window; the cache
+  // holds a stale copy of those, which the bumped revision keeps from being written back.
+  let expired = 0;
+  try {
+    expired = backend.capabilities.sql
+      ? await expireIrrelevantTextInStore(serverServices().verification)
+      : expireIrrelevantText(dispatches);
+  } catch (e) {
+    console.error("[sources:sync] could not empty expired irrelevant text", e);
+  }
+  if (expired) console.log(`[sources:sync] emptied the text of ${expired} irrelevant post(s)`);
   // Spare capacity goes to re-analysing posts an older pipeline handled. Only once the live
   // queue is empty and providers are answering, so fresh reporting always comes first; the
   // requeued posts are picked up by the next tick.
@@ -418,29 +447,74 @@ export async function fetchAllSources(
     if (requeued) console.log(`[sources:sync] queued ${requeued} older post(s) for re-analysis`);
   }
   await recordCatalogDecisions(p.decisions ?? []);
+  await recordInjectionSuspects(dispatches);
   // Work the Queue: corroborated names promoted, borderline matches adjudicated, stale
   // low-confidence candidates discarded. No model calls while the providers are out.
+  const drain = autonomySwitchEnabled("queue_drain");
+  const modelAvailable = useRemote && !p.stopReason;
+  // The queue drain's extras. The reference list is what the last recall run found missing; a
+  // storage failure there only means no reference corroboration this run.
+  let reference: Awaited<ReturnType<RecallRepo["missing"]>> = [];
+  if (drain) {
+    try {
+      reference = await serverServices().recall.missing();
+    } catch (e) {
+      console.error("[sources:sync] could not read the recall list for triage", e);
+    }
+  }
+  const second = drain && modelAvailable ? secondAdjudicator(cfg) : undefined;
+  const postById = new Map(dispatches.list().map((x) => [x.id, x]));
+  const handedBack = new Set<string>();
   const triage = await autoTriage(
     { drones, candidates },
     {
+      drain,
+      reference,
+      ...(second && "adjudicate" in second ? { adjudicateSecond: second.adjudicate } : {}),
+      ...(second && "unavailable" in second ? { secondUnavailable: second.unavailable } : {}),
+      posts: {
+        state: (id) => {
+          const x = postById.get(id);
+          if (!x) return undefined;
+          return {
+            hasText: x.status === "processed" && !!x.text.trim(),
+            handedBack: !!x.unreviewedHandBackAt || handedBack.has(id),
+            queued: x.status === "pending" || x.reanalyze === true || handedBack.has(id),
+          };
+        },
+        // Only with a model to read it: a heuristic-only re-reading would leave it unreviewed again.
+        ...(modelAvailable
+          ? {
+              handBack: (id: string, at: string) => {
+                dispatches.update(id, {
+                  status: "pending",
+                  attempts: 0,
+                  error: undefined,
+                  reanalyze: true,
+                  unreviewedHandBackAt: at,
+                });
+                handedBack.add(id);
+              },
+            }
+          : {}),
+      },
       // Outlet precision from the same archive the cadence reads, so a name is corroborated by
-      // outlets whose past reporting backs them, not by two feeds that only ever repost.
-      outletWeights: outletWeights(dispatches.list()),
+      // outlets whose past reporting backs them, not by two feeds that only ever repost. Relevance
+      // sets the weight; how often the outlet's figures held up and whether it only re-posts
+      // (the source's kind) scale it inside the same window (outlet-record.ts).
+      outletWeights: outletWeights(
+        dispatches.list(),
+        weightInputs(drones.list(), sources.list(), dispatches.list()),
+      ),
       ...(useRemote && !p.stopReason
         ? { adjudicate: openAICompatibleAdjudicator(cfg, chatCompletionOnce) }
         : {}),
     },
   );
-  if (
-    triage.corroborated ||
-    triage.adjudicatedMerged ||
-    triage.adjudicatedReleased ||
-    triage.agedOut
-  )
-    console.log(
-      `[sources:sync] triage: ${triage.corroborated} corroborated, ${triage.adjudicatedMerged} merged and ${triage.adjudicatedReleased} released by adjudication, ${triage.agedOut} aged out${triage.stopReason ? ` (adjudication stopped: ${triage.stopReason})` : ""}`,
-    );
+  const triageLine = triageSummary(triage);
+  if (triageLine) console.log(`[sources:sync] ${triageLine}`);
   await recordCatalogDecisions(triage.decisions ?? []);
+  await recordQueueDrain(triage);
   // Stored records brought up to today's reading rules (narrowed semantics, deal figures out of
   // the specs, country spellings, deal links), so a rule fixed at ingest heals old data too.
   // CATALOG_REPAIR=on writes it; anything else only logs what it would change, so a new rule's
@@ -570,6 +644,7 @@ export async function fetchAllSources(
     relevant: p.processed,
     merged: p.merged,
     queued: p.queued,
+    ...(triageLine ? { triage: triageLine } : {}),
     // Backlog is reported whenever there is any, not only on failure - otherwise a queue that
     // is quietly growing looks identical to a healthy one.
     ...(p.failed || p.remaining

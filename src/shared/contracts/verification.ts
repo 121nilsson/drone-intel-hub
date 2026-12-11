@@ -1,6 +1,11 @@
 import type { FormalGate } from "@/entities/drone/audit-design";
 import type { EntailmentAgreement } from "@/entities/drone/entailment";
-import type { ControlStratum, ControlSummary } from "@/entities/drone/verifier-controls";
+import type {
+  ControlKind,
+  ControlStratum,
+  ControlSummary,
+  TrueControlSummary,
+} from "@/entities/drone/verifier-controls";
 import type { VerificationCoverage } from "@/entities/drone/verification";
 import type {
   StoredEntailmentVerdict,
@@ -127,11 +132,15 @@ export const AUTONOMY_EVENT_KINDS = [
   "rule_replay_requested",
   "verifier_control_run",
   "source_reenabled",
+  "source_discovered",
+  "source_discovery_withdrawn",
   "assertion_frame_check",
   "correction_applied",
   "correction_unapplied",
   "entailment_vote_applied",
   "entailment_vote_unapplied",
+  "entailment_objection_applied",
+  "entailment_objection_unapplied",
   "alias_auto_applied",
   "alias_auto_unapplied",
   "merge_auto_applied",
@@ -154,6 +163,16 @@ export const AUTONOMY_EVENT_KINDS = [
   "system_reviewed",
   "identity_invariants_run",
   "identity_jury_run",
+  "relevance_miss_recovered",
+  "relevance_hint_learned",
+  "relevance_hint_withdrawn",
+  "model_route_applied",
+  "model_route_unapplied",
+  "gap_searched",
+  "injection_suspected",
+  "duplicate_marked_distinct",
+  "duplicate_distinct_withdrawn",
+  "queue_set_aside",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
@@ -170,8 +189,13 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   family_class_auto_unapplied: "family_class_auto_applied",
   correction_unapplied: "correction_applied",
   entailment_vote_unapplied: "entailment_vote_applied",
+  entailment_objection_unapplied: "entailment_objection_applied",
   spec_key_unmapped: "spec_key_mapped",
   origin_auto_unapplied: "origin_auto_applied",
+  source_discovery_withdrawn: "source_discovered",
+  relevance_hint_withdrawn: "relevance_hint_learned",
+  model_route_unapplied: "model_route_applied",
+  duplicate_distinct_withdrawn: "duplicate_marked_distinct",
 };
 
 /**
@@ -401,12 +425,19 @@ export interface VerifierControlRun {
   supported: number;
   unsupported: number;
   uncertain: number;
+  /** How many of the answered controls were of each kind. */
+  byKind: Record<ControlKind, number>;
   tokens: { input: number; output: number };
 }
 
 /** The verifier controls' record for the current entailment version, overall and per stratum. */
 export interface VerifierControlsStatus {
+  /** The altered-figure controls: a "supported" is a false support. */
   summary: ControlSummary;
+  /** Controls about a system the post does not name: a "supported" is a false support. */
+  wrongSystem: ControlSummary;
+  /** Right claims shown unaltered: a "contradicted" is a false objection. */
+  trueControls: TrueControlSummary;
   strata: ControlStratum[];
 }
 

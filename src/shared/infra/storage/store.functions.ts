@@ -61,7 +61,12 @@ export const getStoreStatus = createServerFn({ method: "POST" }).handler(async (
   // bulk writes against it on the assumption that conflicts are caught.
   const revisions = backend.capabilities.revisions;
 
-  return { postgres, revisions, provider, providerError };
+  // The hourly job that writes dossier briefs runs where SQL does and while its switch is on; the
+  // dossier then stops generating a brief on open.
+  const { autonomySwitchEnabled } = await import("../autonomy/switches.server");
+  const briefJob = backend.capabilities.sql && autonomySwitchEnabled("brief_refresh");
+
+  return { postgres, revisions, provider, providerError, briefJob };
 });
 
 /**

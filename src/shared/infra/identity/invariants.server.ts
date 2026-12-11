@@ -16,6 +16,8 @@ import { MAX_APPLY_PER_RUN as MAX_MERGES } from "@/shared/infra/identity/merge-p
 import { MAX_RELATIONS_PER_RUN } from "@/shared/infra/identity/relation-promotion.server";
 import { MAX_KEYS_PER_RUN } from "@/shared/infra/identity/spec-key-healing.server";
 import { MAX_SPLITS_PER_RUN, SPLITS_ACTOR } from "@/shared/infra/identity/split-promotion.server";
+import { DUPLICATE_JURY_ACTOR } from "@/entities/drone/duplicate-jury";
+import { MAX_DISTINCT_PER_RUN } from "./duplicate-jury.server";
 import { FAMILIES_ACTOR, MAX_FAMILY_CLASSES_PER_RUN } from "./family-promotion.server";
 import { openBreakerIssue } from "./breaker-issue.server";
 import { decisionKey, decisionWithdrawal, type DecisionRef } from "./withdraw-decision.server";
@@ -42,7 +44,15 @@ export const BREAKER_WINDOW_MS = 24 * 3_600_000;
 export const INVARIANTS_ACTOR = "identity:invariants";
 
 interface Category {
-  name: "aliases" | "relations" | "merges" | "splits" | "families" | "origin" | "spec_keys";
+  name:
+    | "aliases"
+    | "relations"
+    | "merges"
+    | "splits"
+    | "families"
+    | "origin"
+    | "spec_keys"
+    | "distinct";
   loop: string;
   applied: AutonomyEventKind;
   max: number;
@@ -103,6 +113,16 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     applied: "origin_auto_applied",
     max: MAX_ORIGIN_FILLS_PER_RUN,
     refOf: (id) => ({ kind: "origin", droneId: id }),
+  },
+  {
+    name: "distinct",
+    loop: DUPLICATE_JURY_ACTOR,
+    applied: "duplicate_marked_distinct",
+    max: MAX_DISTINCT_PER_RUN,
+    refOf: (id) => {
+      const s = split(id);
+      return s && { kind: "distinct", ...s };
+    },
   },
   {
     name: "spec_keys",
@@ -250,7 +270,7 @@ export async function runInvariantsAndBreaker(
 }
 
 function ownerRef(o: Owner): DecisionRef {
-  return o.kind === "alias" || o.kind === "relation"
+  return o.kind === "alias" || o.kind === "relation" || o.kind === "distinct"
     ? { kind: o.kind, droneId: o.droneId, claimId: o.claimId! }
     : { kind: o.kind, droneId: o.droneId };
 }

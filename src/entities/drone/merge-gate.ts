@@ -1,5 +1,5 @@
 import type { AliasSupport } from "./alias-support";
-import { aliasFold, isFamilyAlias, isGenericAlias } from "./alias-policy";
+import { aliasFold, isFamilyAlias, isGenericAlias, pluralIdentities } from "./alias-policy";
 import { catalogNames } from "./catalog-names";
 import { consensus } from "./consensus";
 import { designationsApart } from "./designation";
@@ -80,6 +80,10 @@ export interface MergeEvidence {
   storedAlias?: string;
   /** The donor's verified alias the equivalence was read under, when not its own name. */
   readUnder?: string;
+  /** The entries' own names are one name in another spelling (the pair of spellings). */
+  sameName?: string;
+  /** The two readers of the identity jury and the reports they quoted, when the context had them. */
+  jury?: { readers: string[]; quotes: { postId: string; passage: string }[] };
   claims: { keep: number; donor: number };
   /** How much the strong reasons rest on, to compare a later attempt with an earlier one. */
   evidenceCount: number;
@@ -102,6 +106,12 @@ export interface MergeContext {
   support?: MergeSupport;
   /** The time the cool-down after a withdrawal is read against (ms); the clock when absent. */
   now?: number;
+  /**
+   * What the identity jury's two readers found: reports that state the two are one system. A reason
+   * only with two distinct readers and a quote; it never lifts the numbered-sibling or the figures
+   * block (only two sources equating the names do) and always adds a caution.
+   */
+  jury?: { readers: string[]; quotes: { postId: string; passage: string }[] };
 }
 
 const claimCount = (d: Drone) => d.specs.reduce((n, s) => n + s.claims.length, 0);
@@ -224,6 +234,32 @@ export function numbersConflict(namesA: readonly string[], namesB: readonly stri
 
 const originOf = (d: Drone) => (d.origin && d.origin !== "??" ? d.origin.toUpperCase() : undefined);
 
+/** Keys shorter than this are too common to say two names are one. */
+const MIN_SAME_NAME_KEY = 5;
+
+/**
+ * The two entries' OWN names (name and Cyrillic name, never an alias) as one name in another
+ * spelling: the same phonetic key, or keys that differ only in plural, of at least five characters
+ * and with the same number groups. A pair the designation parse calls apart (numbered siblings, a
+ * bare base and its model, a modification) is never "the same name". "AIM-120" and "AIM-120 AMRAAM"
+ * are not one either: the added word reads as a modification, so only reports can say they are one.
+ */
+function sameNameSpelling(keep: Drone, donor: Drone): string | undefined {
+  const own = (d: Drone) => [d.name, d.cyrillic ?? ""].filter(Boolean);
+  if (designationsApart(own(keep), own(donor))) return undefined;
+  for (const x of own(keep))
+    for (const y of own(donor)) {
+      const [kx, ky] = [phoneticKey(x), phoneticKey(y)];
+      if (kx.length < MIN_SAME_NAME_KEY || ky.length < MIN_SAME_NAME_KEY) continue;
+      if (designationOf(x).numbers.join("-") !== designationOf(y).numbers.join("-")) continue;
+      if (kx === ky || pluralIdentities(kx).includes(ky)) return `"${x}" and "${y}"`;
+    }
+  return undefined;
+}
+
+/** Where a system comes from as far as is known: an analyst's confirmed country first. */
+const knownOrigin = (d: Drone) => d.originReview?.origin?.toUpperCase() || originOf(d);
+
 function originConflict(a: Drone, b: Drone): string | undefined {
   for (const [x, y] of [
     [a, b],
@@ -297,6 +333,28 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
     reasons.push(
       `"${storedAlias.alias}" is a verified alias of ${keep.name}, and the donor's name`,
     );
+  // The same name in another spelling is a reason when both countries are one, and a reason with a
+  // caution when one is unknown. Two known countries that differ say nothing: two nations can use
+  // one name, so that pair is left undecided, never refused. (No report says "Lancet-3, also known
+  // as Ланцет-3": it is one name, so there is nothing to read.)
+  const spelling = sameNameSpelling(keep, donor);
+  const [originKeep, originDonor] = [knownOrigin(keep), knownOrigin(donor)];
+  const sameName =
+    spelling && (!originKeep || !originDonor || originKeep === originDonor) ? spelling : undefined;
+  if (sameName)
+    reasons.push(
+      `the entries' own names are one name in another spelling (${sameName}), ${
+        originKeep && originDonor ? `both from ${originKeep}` : "an origin is unknown"
+      }`,
+    );
+  const jury =
+    ctx.jury && new Set(ctx.jury.readers).size >= 2 && ctx.jury.quotes.length > 0
+      ? ctx.jury
+      : undefined;
+  if (jury)
+    reasons.push(
+      "two readers of different model families, each within its control budget, found reports that state the two are one system",
+    );
 
   const evidence: MergeEvidence = {
     ...(shared ? { wikidata: shared } : {}),
@@ -305,8 +363,11 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
     quotes: support?.quotes ?? [],
     ...(storedAlias ? { storedAlias: storedAlias.alias } : {}),
     ...(support?.name ? { readUnder: support.name } : {}),
+    ...(sameName ? { sameName } : {}),
+    ...(jury ? { jury: { readers: [...new Set(jury.readers)], quotes: jury.quotes } } : {}),
     claims: { keep: claimCount(keep), donor: claimCount(donor) },
-    evidenceCount: equivalence + (shared ? 1 : 0) + (storedAlias ? 1 : 0),
+    evidenceCount:
+      equivalence + (shared ? 1 : 0) + (storedAlias ? 1 : 0) + (sameName ? 1 : 0) + (jury ? 1 : 0),
   };
 
   // Hard blocks.
@@ -318,6 +379,8 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
     const other = keepIds.has(m.id) ? donorIds : keepIds;
     if ((m.distinctFrom ?? []).some((id) => other.has(id)))
       blocks.push(`${m.name} is marked as a different system`);
+    if ((m.distinctAuto ?? []).some((x) => other.has(x.with)))
+      blocks.push(`${m.name} is marked as a different system by the system's own review`);
     for (const r of m.relations ?? [])
       if (other.has(r.targetSystemId) && isRelationActive(r))
         blocks.push(`${m.name} has an active "${r.kind}" relation to the other entry`);
@@ -370,6 +433,10 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
     blocks.push(`${FIGURES_BLOCK}: ${figures}, and no report equates the names`);
 
   // Cautions.
+  if (sameName && (!originKeep || !originDonor) && reasons.length === (jury ? 2 : 1))
+    cautions.push("the same name, and an origin is unknown, so it may be two nations' systems");
+  if (jury)
+    cautions.push("merged on two readers' word, not on two independent sources equating the names");
   if (figures && equivalence >= MIN_NAME_SOURCES)
     cautions.push(`consensus figures differ: ${figures}`);
   if (keep.domain !== donor.domain && keep.domain !== "Multi" && donor.domain !== "Multi")

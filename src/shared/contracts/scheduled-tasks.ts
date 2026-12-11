@@ -29,12 +29,28 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "autocorrect",
   },
   {
+    name: "sources:relevance",
+    cron: "32 * * * *",
+    label: "Relevance recovery",
+    every: "hourly at :32",
+    does: "Checks the relevance gate against itself: a model reads up to 20 posts the gate dropped (spread across sources, still holding their text for 14 days) and a post that names a specific system verbatim goes back to the queue, where the ordinary pipeline decides. Measures the gate's miss rate with injected known-relevant controls, learns a literal hint term from true misses (three misses, two outlets, under 2 % of dropped posts) and withdraws one whose admitted posts rarely name a system. Counts against the daily token ceiling.",
+    switch: "relevance_recovery",
+  },
+  {
     name: "evaluation:shadow",
     cron: "35 * * * *",
     label: "Shadow scoring",
     every: "hourly at :35",
     does: "Scores shadow rules on newly ingested reports, and auto-activates the ones that meet the bar (unless RULES_AUTOPROMOTE=off).",
     switch: "rules_autopromote",
+  },
+  {
+    name: "sources:gaps",
+    cron: "3 */6 * * *",
+    label: "Gap collection",
+    every: "every 6 hours at :03",
+    does: "Searches the web for what the catalogue lacks: a key figure (range, speed, endurance, payload, weight) a recently reported entry has no value for, a next check its own brief lists, and a reference system no kept post has ever named. At most 5 searches a run and a daily budget (GAP_DAILY_SEARCHES, default 40); a target is not searched again for 14 days, nor for 60 after two searches that gave nothing. At most 3 results a search are fetched, only from a public https host, and a page is stored as an ordinary pending post only when it passes the relevance gate and names the system searched for; the ordinary pipeline analyses it. An outlet known only through these posts is not yet an established witness for identity decisions. Needs BRAVE_SEARCH_API_KEY or SEARXNG_URL, otherwise the run is reported as skipped. No AI call. Each search is a gap_searched ledger event and is the loop's memory; there is no withdrawal event, because what it adds is posts, whose contribution to the catalogue is withdrawn by re-analysis or retraction and which an analyst can discard in the feed.",
+    switch: "gap_collection",
   },
   {
     name: "identity:aliases",
@@ -69,6 +85,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_split",
   },
   {
+    name: "sources:discover",
+    cron: "20 1 * * *",
+    label: "Source discovery",
+    every: "daily 01:20",
+    does: "Adds a source the archive keeps pointing at: a Telegram channel or outlet cited in three relevant posts by at least two independent monitored outlets, after a real fetch parses five posts and one passes the relevance gate. An added source is on probation for 21 days and is turned off when it yields no relevant posts. An analyst's removal or switch-off is never overridden. The cap grows with the additions that survived.",
+    switch: "source_discovery",
+  },
+  {
     name: "identity:families",
     cron: "5 2 * * *",
     label: "Family classes",
@@ -83,6 +107,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     every: "daily 05:40",
     does: "Two AI readers from different model families each read, blind, up to ten applied identity decisions (cautioned merges first, then a daily draw) and ten hard controls whose answer is known (numbered siblings, entries an analyst marked different, aliases and merges an analyst confirmed). A reader votes only once its control error is under 10 % at 95 % confidence. When both voting readers say a decision was wrong, each quoting the reports, it is withdrawn through its loop's own withdrawal and counts as a reversal. It never lets a loop act. Spends from the verifier's daily token ceiling.",
     switch: "identity_jury",
+  },
+  {
+    name: "identity:duplicates",
+    cron: "26 6 * * *",
+    label: "Duplicate jury",
+    every: "daily 06:26",
+    does: 'Two AI readers from different model families each read, blind, up to five possible-duplicate pairs the deterministic gate could not decide (the pair not read for 30 days, or with new reports since), but only once both have earned a vote on the hard controls; until then it asks controls and decides nothing. Both saying "same", each quoting a report that names both entries, merges the pair through the merge gate (a hard block still refuses; at most one such merge a run, under the merge loop\'s earned-trust cap). Both saying "different" marks the pair as two systems on both entries. Anything else changes nothing. A mark is withdrawn when an analyst merges the pair or the gate gains a strong reason, and the AI brake and the invariants can withdraw both kinds. An analyst\'s decision is never touched.',
+    switch: "identity_duplicate_jury",
   },
   {
     name: "identity:invariants",
@@ -101,6 +133,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "spec_key_review",
   },
   {
+    name: "dossier:briefs",
+    cron: "10 * * * *",
+    label: "Dossier briefs",
+    every: "hourly at :10",
+    does: "Writes the AI brief of up to six entries whose brief is missing or whose facts changed since it was written, entries with reports in the last week first. An unchanged entry is never rewritten however old its brief is. A brief that does not parse is not stored and the previous one stays; an entry that changed while the model was reading is left for the next run. Derived text, not a decision about the catalogue: no ledger event, this task run is the record. Spends from its own daily token ceiling.",
+    switch: "brief_refresh",
+  },
+  {
     name: "verification:run",
     cron: "50 * * * *",
     label: "Claim verification",
@@ -112,7 +152,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "55 * * * *",
     label: "Second reader",
     every: "hourly at :55",
-    does: "An independent model checks the claims the deterministic checks left uncertain, and every audited claim, within the daily token ceiling. Measured only: no claim changes state.",
+    does: 'An independent model checks the claims the deterministic checks left uncertain, and every audited claim, within the daily token ceiling. It never changes a claim\'s deterministic state. Where its injected controls earn it, its "supported" confirms an uncertain claim and its "contradicted", with a passage from the post, takes an uncertain claim out of the count (shown, not hidden); both are re-stamped every run and taken back when a stratum drifts or AI_VERIFIER_VOTE is off.',
     switch: "ai_verifier",
   },
   {
@@ -120,7 +160,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "25 * * * *",
     label: "Verifier controls",
     every: "hourly at :25",
-    does: "Shows the second reader claims that are wrong by construction (a verified figure changed to one its post does not contain) and records its answers, within the same daily token ceiling. Measures how often it says supported when it should not. Changes no claim.",
+    does: 'Shows the second reader verified claims of three kinds and records its answers, within the same daily token ceiling: a figure changed to one its post does not contain, a claim asked about another system the post does not name (a "supported" on either is a false support), and the claim unaltered (a "contradicted" is a false objection). These rates, per attribute family and language, decide which votes the reader holds. Changes no claim itself.',
     switch: "ai_verifier",
   },
   {
@@ -144,5 +184,20 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     every: "daily 04:15",
     does: "Circuit breaker over recently activated rules, then returns rules quarantined a week ago to shadow for another chance, then mines new rule hypotheses and sandboxes them.",
     switch: "rule_probation",
+  },
+  {
+    name: "evaluation:recall",
+    cron: "40 1 * * 1",
+    label: "Recall against reference",
+    every: "weekly, Monday 01:40",
+    does: "Compares the catalogue with the Wikidata and Wikipedia reference of Ukrainian and Russian unmanned systems and asks the whole archive whether each missing one was ever named, so a pipeline miss (a post names it, no entry exists) is told apart from a collection miss (no kept post names it). Changes no catalogue data. The list of missing systems is what a gap-collection loop searches for.",
+  },
+  {
+    name: "evaluation:routes",
+    cron: "40 4 * * *",
+    label: "Model routing",
+    every: "daily 04:40",
+    does: "Chooses which configured provider and model extraction tries first, from each model's verified rate and cost per verified claim over 30 days (a challenger needs 200 verdict-carrying claims, a rate not worse and 15 % lower cost, or equal cost and a clearly better rate), through a model_route proposal. It only reorders the configured chain. Takes a route back when its pair leaves the chain or its rate drops more than 3 points; one change per tier per day, and a rest of 7 days after a withdrawal.",
+    switch: "model_route",
   },
 ];

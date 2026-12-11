@@ -29,7 +29,7 @@ import {
 import { collidesWithCatalog, learnedNegativeKeys, notASystemName } from "./pipeline-triage";
 import { applyRelatedSystems, extractionForSystem } from "./pipeline-slice";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
-import { applyEvidenceBrake } from "./evidence-brake";
+import { applyEvidenceBrake, brakeEvents } from "./evidence-brake";
 import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
 
 export async function runTwoTier(
@@ -111,6 +111,9 @@ export async function runTwoTier(
       extraction = annotate(extraction, degraded.at(-1)!);
     }
   }
+  // Events are judged against the post before the extraction is split by system, so every
+  // system's events (not only the primary's) are held to the evidence brake (evidence-brake.ts).
+  brakeEvents(raw, extraction);
   const fullExtraction: Extraction = extraction;
   // Built once and attached to whichever outcome is returned. `specsMerged` is filled in on the
   // merge path below, where the pre- and post-merge catalog entry are both in hand.
@@ -133,6 +136,9 @@ export async function runTwoTier(
       fullExtraction.systemExtractions?.find((s) => s.name === fullExtraction.name) ??
       fullExtraction.systemExtractions?.[0];
     if (primary) extraction = extractionForSystem(fullExtraction, primary, degraded);
+  } else if (fullExtraction.systemExtractions?.[0]?.events?.length) {
+    // One system: its events are the extraction's, the way its specs already are.
+    extraction = { ...extraction, events: fullExtraction.systemExtractions[0].events };
   }
   const normalized = applyNormalization(extraction);
   extraction = normalized.extraction;
@@ -200,6 +206,8 @@ export async function runTwoTier(
     ...(context.dispatchId ? { dispatchId: context.dispatchId } : {}),
     ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
     ...(context.contentHash ? { contentHash: context.contentHash } : {}),
+    ...(context.origins?.length ? { origins: context.origins } : {}),
+    ...(context.injectionSuspect ? { injectionSuspect: true } : {}),
     ...(context.contentHash !== undefined && context.hashProvenance !== undefined
       ? { hashProvenance: context.hashProvenance }
       : {}),
@@ -281,13 +289,15 @@ export async function runTwoTier(
                 lineage: lineageOf(extraction, {
                   contentHash: context.contentHash,
                   hashProvenance: context.hashProvenance,
+                  origins: context.origins,
+                  injectionSuspect: context.injectionSuspect,
                 }),
               }),
               extraction,
             ),
             extraction,
             context.dispatchId,
-            { source },
+            { source, ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}) },
           ),
           extraction,
           candidate,

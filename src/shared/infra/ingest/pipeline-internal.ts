@@ -36,6 +36,8 @@ export function lineageOf(
   opts: {
     contentHash?: string | undefined;
     hashProvenance?: DispatchHashLineage | undefined;
+    origins?: readonly string[] | undefined;
+    injectionSuspect?: boolean | undefined;
   } = {},
 ): ClaimLineage {
   const system = extraction.systems?.find(
@@ -54,6 +56,8 @@ export function lineageOf(
     ...(matchedName ? { matchedName } : {}),
     ...(system?.matchedVia ? { matchedVia: system.matchedVia } : {}),
     ...(opts.contentHash ? { contentHash: opts.contentHash } : {}),
+    ...(opts.origins?.length ? { origins: [...opts.origins] } : {}),
+    ...(opts.injectionSuspect ? { injectionSuspect: true } : {}),
     ...(opts.contentHash !== undefined && opts.hashProvenance !== undefined
       ? { dispatchHash: opts.hashProvenance }
       : {}),

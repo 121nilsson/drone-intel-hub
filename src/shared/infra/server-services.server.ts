@@ -36,6 +36,20 @@ import { nullAuditRepo } from "@/shared/infra/null-repos/audit";
 import type { CatalogActionRepo } from "@/shared/contracts/catalog-action-repo";
 import { createPostgresCatalogActionRepo } from "@/shared/infra/postgres/catalog-action-repo.server";
 import { nullCatalogActionRepo } from "@/shared/infra/null-repos/catalogActions";
+import type { AiUsageRepo } from "@/shared/contracts/ai-usage-repo";
+import { createPostgresAiUsageRepo } from "@/shared/infra/postgres/ai-usage-repo.server";
+import { nullAiUsageRepo } from "@/shared/infra/null-repos/aiUsage";
+import type { RecallRepo } from "@/shared/contracts/recall-repo";
+import { createPostgresRecallRepo } from "@/shared/infra/postgres/recall-repo.server";
+import { nullRecallRepo } from "@/shared/infra/null-repos/recall";
+import type { EchoRepo } from "@/shared/contracts/echo-repo";
+import { createPostgresEchoRepo } from "@/shared/infra/postgres/echo-repo.server";
+import { nullEchoRepo } from "@/shared/infra/null-repos/echo";
+import type { ModelRouteRepo } from "@/shared/contracts/model-route-repo";
+import { createPostgresModelRouteRepo } from "@/shared/infra/postgres/model-route-repo.server";
+import { nullModelRouteRepo } from "@/shared/infra/null-repos/modelRoutes";
+import type { WebSearch } from "@/shared/contracts/web-search";
+import { createWebSearch } from "@/shared/infra/search/select.server";
 
 /**
  * The server-side composition root, the counterpart of services.tsx for code that runs only on the
@@ -56,8 +70,18 @@ export interface ServerServices {
   evaluation: EvaluationRepo;
   verification: VerificationRepo;
   audit: AuditRepo;
+  /** What each completed AI call cost, per purpose; measures only, never the ceiling. */
+  aiUsage: AiUsageRepo;
+  /** The recall measurement and its archive question. */
+  recall: RecallRepo;
+  /** The archive read the echo networks are counted from. */
+  echo: EchoRepo;
   /** The frozen seed set; only the seed measurement reads it. */
   seedAudit: SeedAuditReader;
+  /** Which configured provider a tier tries first, as chosen by the model-route loop. */
+  modelRoutes: ModelRouteRepo;
+  /** The web search provider the environment selects; the null adapter when none is set. */
+  webSearch: WebSearch;
 }
 
 function build(kind: BackendKind): ServerServices {
@@ -76,7 +100,12 @@ function build(kind: BackendKind): ServerServices {
         evaluation: createPostgresEvaluationRepo(),
         verification: createPostgresVerificationRepo(),
         audit: createPostgresAuditRepo(),
+        aiUsage: createPostgresAiUsageRepo(),
+        recall: createPostgresRecallRepo(),
+        echo: createPostgresEchoRepo(),
         seedAudit: createPostgresSeedAuditReader(),
+        modelRoutes: createPostgresModelRouteRepo(),
+        webSearch: createWebSearch(),
       }
     : {
         backend,
@@ -91,7 +120,12 @@ function build(kind: BackendKind): ServerServices {
         evaluation: nullEvaluationRepo,
         verification: nullVerificationRepo,
         audit: nullAuditRepo,
+        aiUsage: nullAiUsageRepo,
+        recall: nullRecallRepo,
+        echo: nullEchoRepo,
         seedAudit: nullSeedAuditReader,
+        modelRoutes: nullModelRouteRepo,
+        webSearch: createWebSearch(),
       };
 }
 

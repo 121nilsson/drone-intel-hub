@@ -65,6 +65,7 @@ function sliceExtraction(parent: Extraction, s: SystemExtraction): Extraction {
     components: s.components ?? [],
     payloads: s.payloads ?? [],
     sensors: s.sensors ?? [],
+    ...(s.events?.length ? { events: s.events } : {}),
     guidance: s.guidance ?? [],
     ...(s.matchId ? { matchId: s.matchId } : {}),
     confidence: s.confidence,
@@ -107,6 +108,8 @@ export function applyRelatedSystems(
       ...(context.dispatchId ? { dispatchId: context.dispatchId } : {}),
       ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
       ...(context.contentHash ? { contentHash: context.contentHash } : {}),
+      ...(context.origins?.length ? { origins: context.origins } : {}),
+      ...(context.injectionSuspect ? { injectionSuspect: true } : {}),
       ...(context.contentHash !== undefined && context.hashProvenance !== undefined
         ? { hashProvenance: context.hashProvenance }
         : {}),
@@ -181,13 +184,15 @@ export function applyRelatedSystems(
                     lineage: lineageOf(extraction, {
                       contentHash: context.contentHash,
                       hashProvenance: context.hashProvenance,
+                      origins: context.origins,
+                      injectionSuspect: context.injectionSuspect,
                     }),
                   }),
                   extraction,
                 ),
                 extraction,
                 context.dispatchId,
-                { source },
+                { source, ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}) },
               ),
               extraction,
               candidate,

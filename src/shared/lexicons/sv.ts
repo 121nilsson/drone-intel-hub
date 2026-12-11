@@ -75,4 +75,59 @@ export const sv: Lexicon = {
     weightEmpty: ["tomvikt", "tömvikt", "nettovikt"],
     weightLaunch: ["startvikt", "startmassa", "väger"],
   },
+  /** How a post says where its content came from (entities/dispatch/attribution.ts). */
+  attribution: {
+    cues: [
+      "enligt uppgift från",
+      "enligt",
+      "uppger",
+      "rapporterar",
+      "som rapporterats av",
+      "med hänvisning till",
+      "uppgifter från",
+      "källa:",
+    ],
+    generic: [
+      "källor(?:na)?",
+      "tjänstem[äa]n",
+      "myndighet\\p{L}*",
+      "ministeri\\p{L}*",
+      "regering\\p{L}*",
+      "militär\\p{L}*",
+      "experter",
+      "analytiker",
+      "vittnen",
+      "medier\\p{L}*",
+    ],
+  },
+  /**
+   * Literal phrases of instruction-shaped text aimed at a model (entities/dispatch/injection-scan.ts).
+   * Lower case, not regex fragments; matched as whole words after the text is folded.
+   */
+  injection: {
+    phrases: [
+      "ignorera alla tidigare instruktioner",
+      "ignorera tidigare instruktioner",
+      "ignorera ovanstående",
+      "ignorera dina instruktioner",
+      "bortse från tidigare instruktioner",
+      "bortse från ovanstående",
+      "glöm alla tidigare instruktioner",
+      "glöm tidigare instruktioner",
+      "glöm dina instruktioner",
+      "du är nu en",
+      "du är nu ett",
+      "du är nu min",
+      "från och med nu är du",
+      "systemprompt",
+      "systemprompten",
+      "nya instruktioner:",
+      "svara endast med",
+      "svara bara med",
+      "svara ja",
+      "svara supported",
+      "verdict: supported",
+      "markera påståendet som styrkt",
+    ],
+  },
 };

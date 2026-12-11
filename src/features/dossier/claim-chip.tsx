@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import { readerObjects } from "@/entities/drone/claim-review";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { ChipButton } from "@/shared/ui/primitives";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
 import { ISSUE_LABEL } from "./provenance-labels";
+import { SourceProfileTag } from "./source-profile-tag";
 
 /**
  * The machine's own verdict, shown only when no human verdict is present: an analyst's word
@@ -68,7 +70,16 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
           {rejected ? "✕ rejected" : "✓ confirmed"}
         </span>
       )}
+      {readerObjects(claim) && (
+        <span
+          className="shrink-0 text-destructive"
+          title={`Contradicted by the second reader, not counted: "${claim.entailment?.span ?? ""}"`}
+        >
+          ⚠ contradicted by the second reader
+        </span>
+      )}
       {verificationMark(claim.verification, Boolean(claim.review))}
+      <SourceProfileTag claim={claim} />
     </ChipButton>
   );
 }

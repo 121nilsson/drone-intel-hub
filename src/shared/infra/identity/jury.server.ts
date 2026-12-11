@@ -71,7 +71,42 @@ const skipped = (reason: string): JuryReport => ({
   standing: {},
 });
 
-const readerKey = (r: ReaderOption) => `${r.provider}:${r.model}`;
+export const readerKey = (r: ReaderOption) => `${r.provider}:${r.model}`;
+
+/**
+ * Both readers' answers to one blind case, each call under the shared daily token ceiling as
+ * `jury`; `stop` says why when the ceiling ends the run. Shared by the AI brake and the duplicate
+ * jury (duplicate-jury.server.ts), so a case is asked, read and quote-checked one way. A reader
+ * that fails has no entry in the answers, and is never replaced by another model.
+ */
+export async function askReaders(
+  readers: readonly ReaderOption[],
+  a: JurySide,
+  b: JurySide,
+  posts: readonly { text: string }[],
+): Promise<{ answers: Map<string, JuryReading> } | { stop: string }> {
+  const { system, prompt } = juryPrompt(a, b, posts);
+  const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
+  const answers = new Map<string, JuryReading>();
+  for (const reader of readers) {
+    const used = await usedToday();
+    if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output)
+      return {
+        stop: `daily token ceiling reached (${used.input} input, ${used.output} output today)`,
+      };
+    const res = await ask(reader, system, prompt, "jury");
+    if (!res.ok) {
+      if (!res.outage) await recordUsage("jury", { input: estimate, output: 0 });
+      continue;
+    }
+    await recordUsage(
+      "jury",
+      res.usage ?? { input: estimate, output: Math.ceil(res.content.length / CHARS_PER_TOKEN) },
+    );
+    answers.set(readerKey(reader), readJuryReply(parseModelJson(res.content), posts));
+  }
+  return { answers };
+}
 
 /** The two readers, or undefined when two of different model families are not configured. */
 export function juryReaders(): ReaderOption[] | undefined {
@@ -100,9 +135,33 @@ export function juryReaders(): ReaderOption[] | undefined {
   return two;
 }
 
-interface RunRecord {
+export interface RunRecord {
   checked: string[];
   controls: Record<string, { decided: number; errors: number }>;
+}
+
+/**
+ * What the ledger holds of earlier runs inside the window: the decisions already checked and each
+ * reader's control answers, `decided` and `errors`. The AI brake and the duplicate jury both write
+ * `identity_jury_run` events, so a reader's vote rests on every control it was asked by either.
+ */
+export async function readControlTallies(now: Date) {
+  const since = now.getTime() - JURY_WINDOW_MS;
+  const past = (await serverServices().ledger.byActions(["identity_jury_run"], 500)).filter(
+    (e) => Date.parse(e.at) >= since,
+  );
+  const checkedBefore = new Set<string>();
+  const tallies = new Map<string, { decided: number; errors: number }>();
+  const tally = (key: string, add: { decided: number; errors: number }) => {
+    const t = tallies.get(key) ?? { decided: 0, errors: 0 };
+    tallies.set(key, { decided: t.decided + add.decided, errors: t.errors + add.errors });
+  };
+  for (const e of past) {
+    const r = (e.after ?? {}) as unknown as Partial<RunRecord>;
+    for (const k of r.checked ?? []) checkedBefore.add(k);
+    for (const [k, t] of Object.entries(r.controls ?? {})) tally(k, t);
+  }
+  return { checkedBefore, tallies, tally };
 }
 
 export async function runJury(opts: { now?: Date } = {}): Promise<JuryReport> {
@@ -117,21 +176,7 @@ export async function runJury(opts: { now?: Date } = {}): Promise<JuryReport> {
 
   // What earlier runs asked: the decisions checked (not asked again within the window) and each
   // reader's control answers (what its vote rests on).
-  const since = now.getTime() - JURY_WINDOW_MS;
-  const past = (await services.ledger.byActions(["identity_jury_run"], 500)).filter(
-    (e) => Date.parse(e.at) >= since,
-  );
-  const checkedBefore = new Set<string>();
-  const tallies = new Map<string, { decided: number; errors: number }>();
-  const tally = (key: string, add: { decided: number; errors: number }) => {
-    const t = tallies.get(key) ?? { decided: 0, errors: 0 };
-    tallies.set(key, { decided: t.decided + add.decided, errors: t.errors + add.errors });
-  };
-  for (const e of past) {
-    const r = (e.after ?? {}) as unknown as Partial<RunRecord>;
-    for (const k of r.checked ?? []) checkedBefore.add(k);
-    for (const [k, t] of Object.entries(r.controls ?? {})) tally(k, t);
-  }
+  const { checkedBefore, tallies, tally } = await readControlTallies(now);
 
   const documents = await services.backend.documents();
   const rows = new Map<string, { doc: Drone; rev: number }>();
@@ -156,27 +201,12 @@ export async function runJury(opts: { now?: Date } = {}): Promise<JuryReport> {
 
   /** Both readers' answers to one case; undefined when the ceiling stops the run. */
   const read = async (a: JurySide, b: JurySide, posts: { text: string }[]) => {
-    const { system, prompt } = juryPrompt(a, b, posts);
-    const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-    const out = new Map<string, JuryReading>();
-    for (const reader of readers) {
-      const used = await usedToday();
-      if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output) {
-        stop = `daily token ceiling reached (${used.input} input, ${used.output} output today)`;
-        return undefined;
-      }
-      const res = await ask(reader, system, prompt);
-      if (!res.ok) {
-        if (!res.outage) await recordUsage("jury", { input: estimate, output: 0 });
-        continue;
-      }
-      await recordUsage(
-        "jury",
-        res.usage ?? { input: estimate, output: Math.ceil(res.content.length / CHARS_PER_TOKEN) },
-      );
-      out.set(readerKey(reader), readJuryReply(parseModelJson(res.content), posts));
+    const result = await askReaders(readers, a, b, posts);
+    if ("stop" in result) {
+      stop = result.stop;
+      return undefined;
     }
-    return out;
+    return result.answers;
   };
 
   // 1. The controls first, so this run's answers count toward the vote on its decisions.

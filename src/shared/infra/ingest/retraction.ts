@@ -1,4 +1,11 @@
-import type { ActivityRecord, Candidate, Drone, SpecClaim } from "@/entities/drone/types";
+import type {
+  ActivityRecord,
+  Candidate,
+  Drone,
+  ReportedEventSource,
+  SpecClaim,
+} from "@/entities/drone/types";
+import { retractEventSources } from "@/entities/drone/reported-events";
 import { keepsItsPlace } from "@/entities/drone/candidate-repeats";
 import { heldReviews, restoreReviews } from "@/entities/drone/claim-review";
 import type { RawDispatch } from "@/entities/dispatch/types";
@@ -26,8 +33,15 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
     c.extractionEngine !== "analyst" && (c.sourceId === d.id || c.source === source);
   const mineActivity = (r: ActivityRecord) => r.sourceId === d.id || r.source === source;
 
+  const mineEvent = (s: ReportedEventSource) => s.sourceId === d.id || s.source === source;
+
   function retract(drone: Drone): Drone {
-    if (!drone.specs.some((s) => s.claims.some(mine)) && !drone.activity?.some(mineActivity))
+    const events = drone.reportedEvents && retractEventSources(drone.reportedEvents, mineEvent);
+    if (
+      !drone.specs.some((s) => s.claims.some(mine)) &&
+      !drone.activity?.some(mineActivity) &&
+      events === drone.reportedEvents
+    )
       return drone;
     return {
       ...drone,
@@ -37,6 +51,7 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
         return claims.length ? [{ ...s, claims }] : [];
       }),
       ...(drone.activity ? { activity: drone.activity.filter((r) => !mineActivity(r)) } : {}),
+      ...(events ? { reportedEvents: events } : {}),
       updatedAt: at,
     };
   }

@@ -44,12 +44,24 @@ the audit seed set (`verification_audit`) or change the verifier or the frozen h
 is never scored on data it was fitted on. Identity changes (aliases, families, origin, merges) apply
 unattended only with a switch, a deterministic evidence gate, a marker, a ledger event, a reversal
 that re-files the claims and a per-run cap (aliases do: `shared/infra/identity/alias-promotion.server.ts`);
-without a gate of their own they are proposed.
+without a gate of their own they are proposed. A model's reading decides an identity question in one
+place only, opened by the owner on 2026-12-11: the duplicate jury (`identity_duplicate_jury`,
+`shared/infra/identity/duplicate-jury.server.ts`). Two readers from different model families, each
+with a vote earned on the controls, must agree and quote the reports; "same" is a reason the merge
+gate accepts (always cautioned, no hard block lifted), "different" writes `Drone.distinctAuto`, and
+both have withdrawals. The AI brake itself only withdraws. Do not give a model a say anywhere else
+without the owner opening it.
+
+The Queue is worked by rules (`entities/drone/queue-standing.ts`, switch `queue_drain`). A new rule
+there is a standing in `QUEUE_STANDINGS` with its sentence, so the Queue page and the loop cannot
+disagree; a discard by age carries a reason in `Candidate.agedOut` and counts in the sync's
+`queue_set_aside` event.
 
 ## What consensus reads
 
 The deterministic verdict acts in consensus (`claimGrade`, `claimCounts`). The second reader's
 "supported" confirms an uncertain claim only where its injected controls give it a vote
-(`entities/drone/reader-vote.ts`); its objections are only measured. A new reader of consensus
+(`entities/drone/reader-vote.ts`); its "contradicted" removes an uncertain claim from the count only
+where its true controls give it an objection vote, and "not found" never does. A new reader of consensus
 earns its say from machine evidence - controls, survival in the ledger, invariants - never from a
 person's sample, and the UI says what it acts on.

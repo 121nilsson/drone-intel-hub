@@ -1,0 +1,486 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RawDispatch } from "@/entities/dispatch/types";
+import type { MonitoredSource } from "@/entities/source/types";
+import type { StorageBackend } from "@/shared/contracts/backend";
+import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
+import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
+import type { ServerDocumentStore } from "@/shared/contracts/store";
+import type { AutonomyEvent } from "@/shared/contracts/verification";
+import type { WebSearch, WebSearchResult } from "@/shared/contracts/web-search";
+import { AUTONOMY_SWITCH_NAMES } from "@/shared/infra/autonomy/switches.server";
+import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
+import { nullRecallRepo } from "@/shared/infra/null-repos/recall";
+import { nullWebSearch } from "@/shared/infra/null-repos/webSearch";
+import { setServerServices } from "@/shared/infra/server-services.server";
+import {
+  NO_PROVIDER_REASON,
+  checkFetchUrl,
+  isPrivateAddress,
+  outletFor,
+  runGapCollection,
+  safeGet,
+} from "@/shared/infra/sources/gap-collection.server";
+import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+import { gapsOutcome } from "@/shared/infra/task-runs.server";
+
+const NOW = new Date("2026-12-11T12:00:00Z");
+const DAY = 86_400_000;
+
+const ALPHA: MonitoredSource = {
+  id: "alpha",
+  name: "Alpha Wire",
+  platform: "RSS",
+  handle: "https://wire.example.net/feed",
+  domain: "Multi",
+  notes: "",
+  autoSync: true,
+};
+
+const NEVER_SEEN = [
+  {
+    name: "Zephyr Strike",
+    class: "loitering munition",
+    outcome: "never_seen",
+    qid: "Q1",
+    labels: {},
+    origin: "UA",
+  },
+];
+
+const ARTICLE = (name: string) =>
+  `The ${name} drone was shown to the press this week, and its makers described the airframe and the warhead in some detail for the visiting reporters.`;
+
+/** What the injected article reader returns: the page body is already the text. */
+const extract = async (html: string) => (html.length > 20 ? html : null);
+
+function fakeLedger(seeded: AutonomyEvent[] = []) {
+  const events: AutonomyEvent[] = [...seeded];
+  const repo = {
+    ...nullLedgerRepo,
+    async append(r: LedgerRecord) {
+      const id = `e${events.length + 1}`;
+      events.unshift({
+        id,
+        at: NOW.toISOString(),
+        action: r.action,
+        actor: r.actor,
+        actorKind: r.actorKind,
+        targetCollection: r.targetCollection,
+        targetId: r.targetId,
+        verdict: r.verdict ?? undefined,
+        before: r.before,
+        after: r.after,
+        reason: r.reason ?? undefined,
+        reversible: r.reversible,
+      } as AutonomyEvent);
+      return id;
+    },
+    async byActions(actions: readonly string[], limit: number) {
+      return events.filter((e) => actions.includes(e.action)).slice(0, limit);
+    },
+  };
+  return { events, repo };
+}
+
+const priorEvent = (id: string, daysAgo: number, key: string): AutonomyEvent =>
+  ({
+    id,
+    at: new Date(NOW.getTime() - daysAgo * DAY).toISOString(),
+    action: "gap_searched",
+    actor: "sources:gaps",
+    actorKind: "system",
+    targetCollection: "dispatches",
+    targetId: key,
+    reversible: false,
+    after: { kind: "never_seen", key, name: "x", query: "x", stored: ["d"] },
+  }) as AutonomyEvent;
+
+type Route = (url: string) => Response | undefined;
+
+function stubFetch(routes: Route) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: unknown) => {
+      const url = String(input);
+      calls.push(url);
+      return routes(url) ?? new Response("not found", { status: 404 });
+    }),
+  );
+  return calls;
+}
+
+const html = (body: string) =>
+  new Response(body, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+
+function provider(results: WebSearchResult[]) {
+  const search = vi.fn(async (_q: string, _o: { limit: number }) => results);
+  const p: WebSearch = { provider: "brave", search };
+  return { p, search };
+}
+
+const hit = (url: string): WebSearchResult => ({ url, title: "t", snippet: "s" });
+
+async function setup(
+  opts: {
+    dispatches?: RawDispatch[];
+    ledger?: AutonomyEvent[];
+    missing?: unknown[];
+    web?: WebSearch;
+  } = {},
+) {
+  const store = new LocalStorageStore();
+  await store.seed("drones", []);
+  await store.seed("candidates", []);
+  await store.seed("sources", [ALPHA]);
+  await store.seed("dispatches", opts.dispatches ?? []);
+  const ledger = fakeLedger(opts.ledger);
+  const backend = {
+    kind: "postgres",
+    capabilities: { revisions: true, sql: true },
+    serverStorage: true,
+    documents: async () => store as unknown as ServerDocumentStore,
+    archiveCounts: async () => null,
+  } satisfies StorageBackend;
+  setServerServices({
+    backend,
+    ledger: ledger.repo,
+    recall: { ...nullRecallRepo, missing: async () => (opts.missing ?? NEVER_SEEN) as never },
+    webSearch: opts.web ?? nullWebSearch,
+  });
+  return {
+    events: ledger.events,
+    stored: async () => ((await store.load("dispatches")) ?? []).map((d) => d.doc as RawDispatch),
+  };
+}
+
+const run = (over: Parameters<typeof runGapCollection>[0] = {}) =>
+  runGapCollection({ now: NOW, isPublic: async () => true, extract, ...over });
+
+beforeEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  setServerServices(null);
+});
+
+describe("when nothing may be searched", () => {
+  it("reports a visible skip with no search and no fetch when no provider is configured", async () => {
+    const calls = stubFetch(() => html(ARTICLE("Zephyr Strike")));
+    const h = await setup();
+    const report = await run();
+    expect(report).toMatchObject({ ran: false, reason: NO_PROVIDER_REASON, searched: 0 });
+    expect(NO_PROVIDER_REASON).toBe(
+      "no search provider configured (set BRAVE_SEARCH_API_KEY or SEARXNG_URL)",
+    );
+    expect(gapsOutcome(report)).toEqual({
+      status: "skipped",
+      summary: `skipped: ${NO_PROVIDER_REASON}`,
+    });
+    expect(calls).toEqual([]);
+    expect(h.events).toEqual([]);
+  });
+
+  it("does nothing when the switch is off", async () => {
+    vi.stubEnv("GAP_COLLECTION", "off");
+    const calls = stubFetch(() => html(ARTICLE("Zephyr Strike")));
+    const { p, search } = provider([hit("https://droneinsider.net/a")]);
+    const h = await setup({ web: p });
+    const report = await run();
+    expect(report).toMatchObject({ ran: false, reason: "switched off" });
+    expect(search).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(h.events).toEqual([]);
+    expect(await h.stored()).toEqual([]);
+  });
+
+  it("stops at the daily budget, counted from its own events", async () => {
+    const { p, search } = provider([]);
+    const used = [priorEvent("e1", 0.2, "k1"), priorEvent("e2", 0.5, "k2")];
+    await setup({ web: p, ledger: used });
+    const report = await run({ dailyBudget: 2 });
+    expect(report).toMatchObject({ ran: false });
+    expect(report.reason).toBe("daily search budget used (2 of 2)");
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("runs only what is left of the budget, and events older than a day do not count", async () => {
+    const missing = ["A", "B", "C"].map((n, i) => ({
+      name: `Zephyr ${n}`,
+      class: "loitering munition",
+      outcome: "never_seen",
+      qid: `Q${i}`,
+    }));
+    const { p, search } = provider([]);
+    const old = priorEvent("e0", 3, "other");
+    await setup({ web: p, missing, ledger: [priorEvent("e1", 0.2, "k1"), old] });
+    const report = await run({ dailyBudget: 3 });
+    expect(report.searched).toBe(2);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not search a target it searched in the last 14 days", async () => {
+    const { p, search } = provider([]);
+    await setup({ web: p, ledger: [priorEvent("e1", 3, "never_seen:Q1")] });
+    const report = await run();
+    expect(report).toMatchObject({ ran: true, searched: 0, reason: "nothing to search for" });
+    expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe("storing a result", () => {
+  it("stores a page that names the system as a pending post stamped with what it was looking for", async () => {
+    const calls = stubFetch((url) =>
+      url === "https://www.droneinsider.net/zephyr" ? html(ARTICLE("Zephyr Strike")) : undefined,
+    );
+    const { p, search } = provider([hit("https://www.droneinsider.net/zephyr")]);
+    const h = await setup({ web: p });
+    const report = await run();
+    expect(search).toHaveBeenCalledWith("Zephyr Strike loitering munition", { limit: 10 });
+    expect(calls).toEqual(["https://www.droneinsider.net/zephyr"]);
+    expect(report).toMatchObject({ ran: true, searched: 1, stored: 1 });
+    const [post] = await h.stored();
+    expect(post).toMatchObject({
+      id: "gap-droneinsider-net|web:https://www.droneinsider.net/zephyr",
+      sourceName: "droneinsider.net",
+      status: "pending",
+      collectedBy: {
+        loop: "gap",
+        target: "never_seen:Q1",
+        query: "Zephyr Strike loitering munition",
+        at: NOW.toISOString(),
+      },
+    });
+    expect(h.events).toHaveLength(1);
+    expect(h.events[0]).toMatchObject({
+      action: "gap_searched",
+      targetId: "never_seen:Q1",
+      verdict: "stored",
+      reversible: false,
+      after: {
+        kind: "never_seen",
+        provider: "brave",
+        results: 1,
+        stored: [post!.id],
+        rejected: {},
+      },
+    });
+  });
+
+  it("files a page under the monitored source whose host it matches", () => {
+    expect(outletFor("wire.example.net", [ALPHA]).id).toBe("alpha");
+    expect(outletFor("www.wire.example.net", [ALPHA]).name).toBe("Alpha Wire");
+    expect(outletFor("news.droneinsider.net", [ALPHA]).name).toBe("droneinsider.net");
+    expect(outletFor("droneinsider.net", [ALPHA]).id).toBe(
+      outletFor("www.droneinsider.net", [ALPHA]).id,
+    );
+  });
+
+  it("rejects, and counts, a private host, plain http, a blocklisted host, an archived URL and a page that does not name the system", async () => {
+    const archived: RawDispatch = {
+      id: "alpha|1",
+      sourceId: "alpha",
+      sourceName: "Alpha Wire",
+      externalId: "1",
+      url: "https://droneinsider.net/seen?utm_source=x",
+      text: "already here",
+      createdAt: NOW.toISOString(),
+      status: "processed",
+    };
+    const calls = stubFetch((url) =>
+      url.endsWith("/other") ? html(ARTICLE("Some Other System")) : html(ARTICLE("Zephyr Strike")),
+    );
+    const { p } = provider([
+      hit("https://10.0.0.5/a"),
+      hit("https://intranet.local/a"),
+      hit("https://app.corp.internal/a"),
+      hit("http://droneinsider.net/plain"),
+      hit("https://twitter.com/x/status/1"),
+      hit("https://droneinsider.net/seen"),
+      hit("https://droneinsider.net/other"),
+    ]);
+    const h = await setup({ web: p, dispatches: [archived] });
+    const report = await run();
+    expect(calls).toEqual(["https://droneinsider.net/other"]);
+    expect(report.stored).toBe(0);
+    expect(h.events[0]!.after).toMatchObject({
+      stored: [],
+      rejected: {
+        private_host: 3,
+        not_https: 1,
+        blocked_host: 1,
+        already_archived: 1,
+        names_not_target: 1,
+      },
+    });
+    expect(h.events[0]!.verdict).toBe("nothing_kept");
+    expect(await h.stored()).toEqual([archived]);
+  });
+
+  it("rejects a page that is not about drones at all, and one with no article text", async () => {
+    const calls = stubFetch((url) =>
+      url.endsWith("/cooking")
+        ? html("Zephyr Strike is also the name of a cocktail served at the bar downtown.")
+        : html("x"),
+    );
+    const { p } = provider([
+      hit("https://food.example.org/cooking"),
+      hit("https://food.example.org/empty"),
+    ]);
+    const h = await setup({ web: p });
+    await run();
+    expect(calls).toHaveLength(2);
+    expect(h.events[0]!.after).toMatchObject({ rejected: { not_relevant: 1, no_article_text: 1 } });
+  });
+
+  it("fetches at most three results per target", async () => {
+    let n = 0;
+    const calls = stubFetch(() => {
+      n++;
+      const filler = Array.from({ length: 60 }, (_, i) => `w${(n * 7919 + i * 104729) % 1000003}`);
+      return html(`${ARTICLE("Zephyr Strike")} ${filler.join(" ")}`);
+    });
+    const { p } = provider([1, 2, 3, 4, 5].map((i) => hit(`https://site${i}.example.org/zephyr`)));
+    const h = await setup({ web: p });
+    const report = await run();
+    expect(calls).toHaveLength(3);
+    expect(report.stored).toBe(3);
+    expect(h.events[0]!.after).toMatchObject({ results: 5, rejected: { over_cap: 2 } });
+  });
+});
+
+describe("fetching what a search result points at", () => {
+  it("does not follow a redirect to a private host", async () => {
+    const calls = stubFetch((url) =>
+      url === "https://droneinsider.net/go"
+        ? new Response(null, { status: 302, headers: { location: "https://192.168.1.1/admin" } })
+        : html(ARTICLE("Zephyr Strike")),
+    );
+    const page = await safeGet("https://droneinsider.net/go", async () => true);
+    expect(page).toEqual({ ok: false, reason: "private_host" });
+    expect(calls).toEqual(["https://droneinsider.net/go"]);
+  });
+
+  it("does not follow a redirect to http, to a blocklisted host or past three hops", async () => {
+    stubFetch(
+      () => new Response(null, { status: 301, headers: { location: "http://droneinsider.net/b" } }),
+    );
+    expect(await safeGet("https://droneinsider.net/a", async () => true)).toEqual({
+      ok: false,
+      reason: "not_https",
+    });
+    stubFetch(() => new Response(null, { status: 301, headers: { location: "https://t.me/x" } }));
+    expect(await safeGet("https://droneinsider.net/a", async () => true)).toMatchObject({
+      ok: false,
+    });
+    stubFetch((url) => new Response(null, { status: 302, headers: { location: `${url}x` } }));
+    expect(await safeGet("https://droneinsider.net/a", async () => true)).toEqual({
+      ok: false,
+      reason: "too_many_redirects",
+    });
+  });
+
+  it("follows a redirect to another public https page", async () => {
+    stubFetch((url) =>
+      url.endsWith("/a")
+        ? new Response(null, { status: 301, headers: { location: "/b" } })
+        : html("the page"),
+    );
+    expect(await safeGet("https://droneinsider.net/a", async () => true)).toEqual({
+      ok: true,
+      html: "the page",
+      url: "https://droneinsider.net/b",
+    });
+  });
+
+  it("refuses a host that resolves to a private address, a non-page type and an oversized body", async () => {
+    const calls = stubFetch(() => html("x"));
+    expect(await safeGet("https://droneinsider.net/a", async () => false)).toEqual({
+      ok: false,
+      reason: "private_host",
+    });
+    expect(calls).toEqual([]);
+    stubFetch(
+      () => new Response("%PDF", { status: 200, headers: { "content-type": "application/pdf" } }),
+    );
+    expect(await safeGet("https://droneinsider.net/a", async () => true)).toEqual({
+      ok: false,
+      reason: "not_html",
+    });
+    stubFetch(() => html("x".repeat(2_100_000)));
+    expect(await safeGet("https://droneinsider.net/a", async () => true)).toEqual({
+      ok: false,
+      reason: "too_large",
+    });
+  });
+
+  it("checks the url itself: https, a public dotted host, no credentials, no odd port", () => {
+    const reason = (u: string) => {
+      const c = checkFetchUrl(u);
+      return c.ok ? "ok" : c.reason;
+    };
+    expect(reason("https://example.org/a")).toBe("ok");
+    expect(reason("http://example.org/a")).toBe("not_https");
+    expect(reason("https://localhost/a")).toBe("private_host");
+    expect(reason("https://127.0.0.1/a")).toBe("private_host");
+    expect(reason("https://[::1]/a")).toBe("private_host");
+    expect(reason("https://example.org:8443/a")).toBe("private_host");
+    expect(reason("https://user:pw@example.org/a")).toBe("private_host");
+    expect(reason("https://printer.local/a")).toBe("private_host");
+    expect(reason("https://youtube.com/watch")).toBe("blocked_host");
+    expect(reason("javascript:alert(1)")).toBe("not_https");
+  });
+
+  it("knows which addresses are not public", () => {
+    for (const ip of [
+      "127.0.0.1",
+      "10.1.2.3",
+      "172.16.0.1",
+      "192.168.0.9",
+      "169.254.169.254",
+      "100.64.0.1",
+      "::1",
+      "fd00::1",
+      "fe80::1",
+      "::ffff:10.0.0.1",
+      // The same loopback address written in hex inside a v6 one, and through NAT64.
+      "::ffff:7f00:1",
+      "64:ff9b::7f00:1",
+      "192.0.0.8",
+      "192.0.2.10",
+    ])
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of [
+      "8.8.8.8",
+      "172.32.0.1",
+      "93.184.216.34",
+      "2606:4700::1111",
+      "::ffff:8.8.8.8",
+      // Public hosting inside 192.0/16: a blog platform many outlets publish on.
+      "192.0.78.24",
+    ])
+      expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+});
+
+describe("registry", () => {
+  it("has its task, switch and cron as specified", () => {
+    const task = SCHEDULED_TASKS.find((t) => t.name === "sources:gaps");
+    expect(task).toMatchObject({
+      cron: "3 */6 * * *",
+      label: "Gap collection",
+      switch: "gap_collection",
+    });
+    expect(AUTONOMY_SWITCH_NAMES).toContain("gap_collection");
+    expect(task!.does).toMatch(/no withdrawal event/);
+  });
+
+  it("formats a run for the task log", () => {
+    expect(
+      gapsOutcome({ ran: true, reason: "2 searched, 1 stored", searched: 2, stored: 1 }),
+    ).toEqual({
+      status: "ok",
+      summary: "2 search(es), 1 post(s) stored for analysis (2 searched, 1 stored)",
+    });
+  });
+});

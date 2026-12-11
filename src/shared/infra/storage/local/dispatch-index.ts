@@ -36,7 +36,9 @@ export class DispatchIndex {
    * let an exact match resolve to the stub instead of the canonical post behind it.
    */
   fingerprint(d: RawDispatch): string | null {
-    if (!d.text) return null;
+    // An irrelevant post keeps its text for a while (relevance recovery reads it) but is still a
+    // stub for dedupe: it must not suppress a later copy the gate might keep.
+    if (!d.text || d.status === "irrelevant") return null;
     const fp = d.contentHash ?? simHash64(d.text);
     this.fingerprints.set(fp, d.id);
     this.fingerprintIds.set(d.id, fp);

@@ -1,0 +1,45 @@
+import { Link } from "@tanstack/react-router";
+import { PageTitle } from "@/shared/ui/primitives";
+import { JobStatusPanel } from "@/shared/ui/job-status-panel";
+import { CostPanel } from "./cost-panel";
+import { SourceHealthPanel } from "./source-health-panel";
+import { SwitchesPanel } from "./switches-panel";
+import { PageLinks } from "./explain";
+
+/**
+ * Whether the engine is running: which loops are switched on, when each job last ran and what it
+ * said, what the AI work costs against its daily ceilings, and which sources fail to fetch.
+ * Read-only. What the loops decided is on the Ledger page; how well the checks are measured is on
+ * the Autonomy page.
+ */
+export function OperationsPage() {
+  return (
+    <div className="space-y-6">
+      <PageTitle subtitle="Whether the engine is running: which loops are on, when each job last ran, what the AI work costs, and which sources fail. Nothing here changes a setting.">
+        Operations
+      </PageTitle>
+
+      <PageLinks>
+        <a href="#switches">Switches</a>
+        <a href="#jobs">Jobs</a>
+        <a href="#cost">Tokens and cost</a>
+        <a href="#source-health">Source fetch health</a>
+        <Link to="/ledger">Ledger: what it decided →</Link>
+        <Link to="/autonomy">Autonomy: how it is checked →</Link>
+      </PageLinks>
+
+      <div id="switches" className="scroll-mt-20">
+        <SwitchesPanel />
+      </div>
+      <div id="jobs" className="scroll-mt-20">
+        <JobStatusPanel />
+      </div>
+      <div id="cost" className="scroll-mt-20">
+        <CostPanel />
+      </div>
+      <div id="source-health" className="scroll-mt-20">
+        <SourceHealthPanel />
+      </div>
+    </div>
+  );
+}

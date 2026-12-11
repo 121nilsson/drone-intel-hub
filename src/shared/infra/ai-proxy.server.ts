@@ -23,6 +23,9 @@ import {
   type AIProvider,
 } from "./ai-providers";
 import { parseModelJson } from "./model-json";
+import { recordAiCall } from "./ai-usage.server";
+import { routedChain } from "./model-route.server";
+import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { detectLanguageWithEvidence } from "@/entities/normalization/language";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 
@@ -46,10 +49,11 @@ export interface ChatInput {
    */
   tier?: "tier1" | "tier2";
   /**
-   * Set for translation, so every provider after the first is asked for its own TRANSLATION model
-   * (getProviderTranslateModel) rather than its tier model.
+   * Why the call is made, for the spend report (ai-usage.server.ts); a call with none is recorded
+   * as `unlabelled`. "translate" also makes every provider after the first be asked for its own
+   * TRANSLATION model (getProviderTranslateModel) rather than its tier model.
    */
-  purpose?: "translate";
+  purpose?: AiPurpose;
 }
 
 export type ChatResult =
@@ -410,7 +414,15 @@ export async function chatCompletionOnce(d: ChatInput): Promise<ChatResult> {
   // A pinned provider is used alone: the caller asked for that one.
   if (specificProvider) return callSingleProvider(d, specificProvider);
 
-  if (isMultiProviderEnabled()) return callWithProviders(d, getAvailableProviders());
+  if (isMultiProviderEnabled()) {
+    // The one place a tier's chain is built. A stored route or an exploration call may move
+    // another configured provider to the front, only ever for extraction (model-route.server.ts).
+    const chain = await routedChain(d, getAvailableProviders());
+    return callWithProviders(
+      chain.model === undefined ? d : { ...d, model: chain.model },
+      chain.providers,
+    );
+  }
 
   // Single provider mode (backward compatible)
   return callSingleProvider(d);
@@ -623,8 +635,11 @@ async function callSingleProvider(
         const output = Number(reply.usage?.completion_tokens);
         if (Number.isFinite(input) && Number.isFinite(output)) usage = { input, output };
       } catch {
+        void recordAiCall({ purpose: d.purpose, provider: name, model: d.model });
         return unusable("Invalid provider response");
       }
+      // Counted before the reply is judged usable: an unusable 200 was still paid for.
+      void recordAiCall({ purpose: d.purpose, provider: name, model: d.model, usage });
       const content = msg?.content ?? "";
       if (d.json) {
         // A 200 with no recoverable JSON object is a failure, so the chain moves on rather than

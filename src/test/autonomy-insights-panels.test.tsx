@@ -32,6 +32,8 @@ afterEach(() => {
 
 const controlsStatus = (over: Partial<VerifierControlsStatus> = {}): VerifierControlsStatus => ({
   summary: { asked: 0, supported: 0, unsupported: 0, uncertain: 0, falseSupportBound: 0 },
+  wrongSystem: { asked: 0, supported: 0, unsupported: 0, uncertain: 0, falseSupportBound: 0 },
+  trueControls: { asked: 0, supported: 0, falseObjections: 0, missed: 0, falseObjectionBound: 0 },
   strata: [],
   ...over,
 });
@@ -69,6 +71,28 @@ describe("Second reader on injected errors", () => {
                 uncertain: 5,
                 falseSupportBound: 0.12,
                 status: "over",
+                wrongSystem: {
+                  asked: 3,
+                  supported: 0,
+                  unsupported: 3,
+                  uncertain: 0,
+                  falseSupportBound: 0.63,
+                  status: "too_few",
+                },
+                trueControls: {
+                  asked: 30,
+                  supported: 29,
+                  falseObjections: 1,
+                  missed: 0,
+                  falseObjectionBound: 0.04,
+                  status: "within",
+                },
+                votes: {
+                  support: false,
+                  supportWhy: "altered-figure false-support bound 12.0 % is over budget",
+                  objection: true,
+                  objectionWhy: "false-objection bound within budget",
+                },
               },
             ],
           }),
@@ -77,11 +101,13 @@ describe("Second reader on injected errors", () => {
     };
     render(<VerifierControlsPanel />);
     const table = within(await screen.findByRole("table", { name: "Second reader strata" }));
-    expect(table.getByText("Over budget")).toBeInTheDocument();
+    expect(table.getByText(/Over budget/)).toBeInTheDocument();
     expect(table.getByText("Radar")).toBeInTheDocument();
-    expect(table.getByText("12.0%")).toBeInTheDocument();
-    expect(screen.getByText("Upper bound")).toBeInTheDocument();
-    expect(screen.getByText("against a 5% budget")).toBeInTheDocument();
+    expect(table.getByText(/5 of 35 \(12\.0%\)/)).toBeInTheDocument();
+    expect(table.getByText(/1 of 30 \(4\.0%\)/)).toBeInTheDocument();
+    expect(table.getByText("objection")).toBeInTheDocument();
+    expect(table.getByText(/Support: altered-figure false-support bound/)).toBeInTheDocument();
+    expect(screen.getByText("False supports, altered figure")).toBeInTheDocument();
   });
 });
 

@@ -107,5 +107,45 @@ export function createPostgresLedgerRepo(): LedgerRepo {
         from autonomy_events where action = any(${[...actions]}) order by at desc limit ${limit}`;
       return rows.map(toEvent);
     },
+
+    async page({ actions, target, before, limit }) {
+      const sql = db();
+      // The cursor carries the exact stored timestamp as text: a JS Date would cut it to
+      // milliseconds and let rows from the same millisecond slip between pages.
+      const sep = before ? before.lastIndexOf("|") : -1;
+      const cursorAt = sep > 0 ? before!.slice(0, sep) : null;
+      const cursorId = sep > 0 ? before!.slice(sep + 1) : null;
+      const rows = await sql<(Row & { cursor_at: string })[]>`
+      select id, at, at::text as cursor_at, action, actor, actor_kind, target_collection, target_id,
+             category, verdict, before, after, reason, confidence, reversible, reversed_by,
+             correlation_id
+        from autonomy_events
+       where (${actions ? [...actions] : null}::text[] is null or action = any(${actions ? [...actions] : null}::text[]))
+         and (${target ?? null}::text is null
+              or target_id = ${target ?? null}::text
+              or left(target_id, length(${target ?? null}::text) + 1) = ${target ?? null}::text || '/')
+         and (${cursorAt}::timestamptz is null
+              or (at, id::text) < (${cursorAt}::timestamptz, ${cursorId}::text))
+       order by at desc, id::text desc
+       limit ${limit + 1}`;
+      const more = rows.length > limit;
+      const kept = more ? rows.slice(0, limit) : rows;
+      const last = kept[kept.length - 1];
+      return {
+        events: kept.map(toEvent),
+        nextCursor: more && last ? `${last.cursor_at}|${last.id}` : null,
+      };
+    },
+
+    async countsByAction(target) {
+      const rows = await db()<{ action: string; n: string }[]>`
+      select action, count(*)::text as n
+        from autonomy_events
+       where ${target ?? null}::text is null
+          or target_id = ${target ?? null}::text
+          or left(target_id, length(${target ?? null}::text) + 1) = ${target ?? null}::text || '/'
+       group by action`;
+      return Object.fromEntries(rows.map((r) => [r.action, Number(r.n)]));
+    },
   };
 }

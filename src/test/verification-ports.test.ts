@@ -26,7 +26,12 @@ vi.mock("@/shared/infra/ai-providers", () => ({
 
 import { ENTAILMENT_VERSION } from "@/entities/drone/entailment";
 import type { Drone, SpecClaim } from "@/entities/drone/types";
-import { controlStrata, summarizeControls } from "@/entities/drone/verifier-controls";
+import {
+  controlStrata,
+  summarizeControls,
+  summarizeTrueControls,
+  summarizeWrongSystemControls,
+} from "@/entities/drone/verifier-controls";
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
 import type {
@@ -107,11 +112,12 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
     controlVerdicts: async (version) =>
       controls
         .filter((c) => c.entailmentVersion === version)
-        .map(({ verdict, family, language }) => ({ verdict, family, language })),
+        .map(({ kind, verdict, family, language }) => ({ kind, verdict, family, language })),
     usedToday: async () => spent,
     recordUsage: async (purpose, used) => {
       usage.push([purpose, used]);
     },
+    emptyExpiredIrrelevantText: async () => 0,
   };
   return { repo, controls, usage, asked };
 }
@@ -190,7 +196,12 @@ describe("verifier controls over the VerificationRepo port", () => {
     const status = await verifierControlsStatus();
 
     const rows = await fake.repo.controlVerdicts(ENTAILMENT_VERSION);
-    expect(status).toEqual({ summary: summarizeControls(rows), strata: controlStrata(rows) });
+    expect(status).toEqual({
+      summary: summarizeControls(rows),
+      wrongSystem: summarizeWrongSystemControls(rows),
+      trueControls: summarizeTrueControls(rows),
+      strata: controlStrata(rows),
+    });
     expect(rows).toHaveLength(1);
   });
 
@@ -208,6 +219,7 @@ describe("verifier controls over the VerificationRepo port", () => {
       "controls",
       "identity",
       "jury",
+      "relevance",
     ]);
   });
 
@@ -246,6 +258,8 @@ describe("the null adapter reproduces the old no-database behaviour", () => {
     expect(await tokenUsageToday()).toEqual({ input: 0, output: 0, ceiling: CEILING });
     expect(await verifierControlsStatus()).toEqual({
       summary: summarizeControls([]),
+      wrongSystem: summarizeWrongSystemControls([]),
+      trueControls: summarizeTrueControls([]),
       strata: controlStrata([]),
     });
   });

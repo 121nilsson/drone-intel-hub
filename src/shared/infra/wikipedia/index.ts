@@ -171,6 +171,37 @@ export function classSparql(classQid: string): string {
 LIMIT ${REFERENCE_LIMIT}`;
 }
 
+/**
+ * The year each item began: inception (P571), else service entry (P729), the earliest when an item
+ * has several. Used by the recall measurement, which buckets systems by age; the catalog import
+ * does not read it.
+ */
+export function inceptionSparql(qids: readonly string[]): string {
+  const ids = qids.filter(isQid);
+  if (ids.length === 0) throw new Error("No items");
+  return `SELECT ?item (MIN(?y) AS ?year) WHERE {
+  VALUES ?item { ${ids.map((id) => `wd:${id}`).join(" ")} }
+  OPTIONAL { ?item wdt:P571 ?inception . }
+  OPTIONAL { ?item wdt:P729 ?service . }
+  BIND(COALESCE(YEAR(?inception), YEAR(?service)) AS ?y)
+}
+GROUP BY ?item`;
+}
+
+export function parseSparqlYears(payload: unknown): Map<string, number> {
+  const rows = asRecord(asRecord(payload)?.["results"])?.["bindings"];
+  const out = new Map<string, number>();
+  if (!Array.isArray(rows)) return out;
+  for (const row of rows) {
+    const item = asRecord(asRecord(row)?.["item"])?.["value"];
+    const year = asRecord(asRecord(row)?.["year"])?.["value"];
+    const id = typeof item === "string" ? qidFromUri(item) : null;
+    const n = typeof year === "string" ? Number(year) : Number.NaN;
+    if (id && Number.isInteger(n) && n > 1800 && n < 2100) out.set(id, n);
+  }
+  return out;
+}
+
 export function truncateSummary(text: string, max = SUMMARY_MAX): string {
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length <= max) return flat;

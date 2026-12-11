@@ -35,6 +35,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
     expect(WITHDRAWAL_OF).toEqual({
       alias_auto_unapplied: "alias_auto_applied",
       entailment_vote_unapplied: "entailment_vote_applied",
+      entailment_objection_unapplied: "entailment_objection_applied",
       merge_auto_unapplied: "merge_auto_applied",
       split_auto_unapplied: "split_auto_applied",
       family_class_auto_unapplied: "family_class_auto_applied",
@@ -42,6 +43,10 @@ describe("a withdrawal event links back to the event it undoes", () => {
       correction_unapplied: "correction_applied",
       spec_key_unmapped: "spec_key_mapped",
       origin_auto_unapplied: "origin_auto_applied",
+      source_discovery_withdrawn: "source_discovered",
+      relevance_hint_withdrawn: "relevance_hint_learned",
+      model_route_unapplied: "model_route_applied",
+      duplicate_distinct_withdrawn: "duplicate_marked_distinct",
     });
     for (const [withdrawal, applied] of Object.entries(WITHDRAWAL_OF)) {
       expect(AUTONOMY_EVENT_KINDS).toContain(withdrawal);

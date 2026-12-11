@@ -21,4 +21,6 @@ export const nullVerificationRepo: VerificationRepo = {
   // tokenUsageToday: no database means nothing spent.
   usedToday: async () => ({ input: 0, output: 0 }),
   recordUsage: noDatabase,
+  // Nothing stored, nothing to empty.
+  emptyExpiredIrrelevantText: async () => 0,
 };

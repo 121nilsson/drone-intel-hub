@@ -347,9 +347,9 @@ describe("runMergePromotion", () => {
   it("reads the pair with the most tension first, and does not read a refused pair again for a day", async () => {
     const env = await setup([
       drone("x1", "Xray 5", sameAs("Xray-5", "x2")),
-      drone("x2", "Xray-5"),
+      drone("x2", "Xray-5", { origin: "RU" }),
       drone("y1", "Yankee 7"),
-      drone("y2", "Yankee-7"),
+      drone("y2", "Yankee-7", { origin: "RU" }),
     ]);
     // An hour whose rotation would start at the other pair: tension has to be what moves x first.
     let now = NOW;
@@ -595,5 +595,48 @@ describe("runMergePromotion", () => {
     expect(changed.map((d) => d.id)).toEqual([r.applied[0]!.split("->")[0]]);
     // The union reads as one entry, and the donor's id is no longer listed.
     expect(catalogueView(after).map((d) => d.id)).toHaveLength(1);
+  });
+});
+
+describe("an automatic merge on the same name in another spelling", () => {
+  const pair = () => [drone("lancet-3", "Lancet-3"), drone("lanset-3", "Ланцет-3")];
+  const later = new Date(NOW.getTime() + DAY + 1000);
+  const edit = async (env: Awaited<ReturnType<typeof setup>>, id: string, over: Partial<Drone>) => {
+    const row = ((await env.store.load("drones")) ?? []).find((d) => d.doc.id === id)!;
+    await env.store.put("drones", { ...row.doc, ...over }, row.rev);
+  };
+
+  it("merges without reading any report, and keeps the reason in the marker", async () => {
+    const env = await setup(pair());
+    const r = await runMergePromotion({ now: NOW });
+    expect(r.applied).toEqual(["lanset-3->lancet-3"]);
+    expect(r.checked).toBe(0);
+    const marker = (await env.stored("lanset-3")).mergeAuto!;
+    expect(marker.evidenceCount).toBe(1);
+    expect(marker.evidence.sameName).toMatch(/Lancet-3/);
+    expect(marker.cautions).toEqual([]);
+  });
+
+  it("stays merged at the daily recheck, which reads the two names as they were", async () => {
+    const env = await setup(pair());
+    await runMergePromotion({ now: NOW });
+    const again = await runMergePromotion({ now: later });
+    expect(again.withdrawn).toEqual([]);
+    expect((await env.stored("lanset-3")).mergedInto).toBe("lancet-3");
+  });
+
+  it("is withdrawn when an analyst marks the pair different, or an origin turns out to differ", async () => {
+    const env = await setup(pair());
+    await runMergePromotion({ now: NOW });
+    await edit(env, "lancet-3", { distinctFrom: ["lanset-3"] });
+    const out = await runMergePromotion({ now: later });
+    expect(out.withdrawn).toEqual(["lanset-3"]);
+
+    const env2 = await setup(pair());
+    await runMergePromotion({ now: NOW });
+    await edit(env2, "lanset-3", { origin: "UA" });
+    const out2 = await runMergePromotion({ now: later });
+    expect(out2.withdrawn).toEqual(["lanset-3"]);
+    expect((await env2.stored("lanset-3")).mergeAuto?.revokedReason).toMatch(/no reason holds/);
   });
 });

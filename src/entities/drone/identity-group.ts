@@ -9,6 +9,7 @@ import type {
 import { aliasClaimsFromList, claimsToAliases } from "./alias-claims";
 import { aliasFold } from "./alias-policy";
 import { withActivity } from "./activity";
+import { withReportedEvents } from "./reported-events";
 import { canonicalJsonStringify } from "./claim-fingerprint";
 import { sameAttribute } from "./spec-engine";
 import { cleanRelations } from "./system-hierarchy";
@@ -201,6 +202,10 @@ export function virtualEntry(
     (acc, m) => withActivity(acc, m.activity ?? []),
     undefined,
   );
+  const reportedEvents = members.reduce<Drone["reportedEvents"]>(
+    (acc, m) => (m.reportedEvents?.length ? withReportedEvents(acc, m.reportedEvents) : acc),
+    undefined,
+  );
   const originClaims = dedupe(
     members.flatMap((m) => m.originClaims ?? []),
     json,
@@ -288,6 +293,7 @@ export function virtualEntry(
     aliasClaims,
     aliases: claimsToAliases(aliasClaims, head.name, cyrillic),
     ...(activity?.length ? { activity } : {}),
+    ...(reportedEvents?.length ? { reportedEvents } : {}),
     domain:
       firstOf(
         head.domain,
@@ -341,6 +347,9 @@ export function virtualEntry(
     ...(flightProfile ? { flightProfile } : {}),
     ...(members.some((m) => m.distinctFrom)
       ? { distinctFrom: mapIds(all((d) => d.distinctFrom)) }
+      : {}),
+    ...(members.some((m) => m.distinctAuto?.length)
+      ? { distinctAuto: members.flatMap((m) => m.distinctAuto ?? []) }
       : {}),
     ...(reference ? { reference } : {}),
     ...(originClaims.length ? { originClaims } : {}),

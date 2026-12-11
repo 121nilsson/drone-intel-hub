@@ -4,6 +4,7 @@ import { DataTable, type Column } from "@/shared/ui/data-table";
 import { PageTitle, Panel, Tag } from "@/shared/ui/primitives";
 import { DensityToggle } from "@/shared/ui/density";
 import { ThemeToggle } from "@/shared/ui/theme";
+import { ModelRoutePanel } from "./model-route-panel";
 import type { AIProviderSettings, ProviderEnvConfig, ProviderStatus } from "@/shared/contracts/ai";
 
 /** A model id like `nvidia/nemotron-3-super-120b-a12b` or `meta/muse-glimmer-30b` is namespaced to
@@ -297,6 +298,7 @@ export function SettingsPage() {
         </Panel>
       </div>
       <ProviderRouting env={providerEnv} />
+      <ModelRoutePanel />
     </div>
   );
 }

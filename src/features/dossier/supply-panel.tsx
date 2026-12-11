@@ -1,19 +1,64 @@
+import { useMemo } from "react";
+import { Link } from "@tanstack/react-router";
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
 import { CountryBadge } from "@/shared/ui/country-badge";
+import { useDrones } from "@/shared/infra/use-services";
 import { type Drone } from "@/entities/drone/types";
+import {
+  componentKey,
+  makerKey,
+  otherSystems,
+  supplyPivot,
+  type PivotRow,
+} from "@/entities/drone/supply-pivot";
+
+const linkClass = "font-mono text-2xs text-primary hover:underline";
+
+const indexByKey = (rows: PivotRow[]) => new Map(rows.map((r) => [r.key, r]));
 
 export function SupplyPanel({ drone: d }: { drone: Drone }) {
+  const drones = useDrones();
+  const pivot = useMemo(() => supplyPivot(drones), [drones]);
+  const components = useMemo(() => indexByKey(pivot.components), [pivot]);
+  const makers = useMemo(() => indexByKey(pivot.makers), [pivot]);
+
   return (
     <Panel id="supply" title="Supply chain" className="scroll-mt-28">
       <ul className="space-y-2 text-sm">
-        {d.components.map((c, i) => (
-          <li key={i}>
-            <p>{c.part}</p>
-            <p className="font-mono text-xs text-muted-foreground">
-              {c.manufacturer} · <CountryBadge code={c.origin} />
-            </p>
-          </li>
-        ))}
+        {d.components.map((c, i) => {
+          const key = componentKey(c);
+          const makerRow = makers.get(makerKey(c.manufacturer));
+          const n = otherSystems(components.get(key), d.id);
+          return (
+            <li key={i}>
+              <p>
+                {c.part}
+                {n > 0 && (
+                  <>
+                    {" "}
+                    <Link to="/supply" search={{ sel: key }} className={linkClass}>
+                      also used by {n} other {n === 1 ? "system" : "systems"}
+                    </Link>
+                  </>
+                )}
+              </p>
+              <p className="font-mono text-xs text-muted-foreground">
+                {makerRow && !makerRow.unknown ? (
+                  <Link
+                    to="/supply"
+                    search={{ tab: "makers", sel: makerRow.key }}
+                    className="hover:underline"
+                  >
+                    {c.manufacturer}
+                  </Link>
+                ) : (
+                  c.manufacturer
+                )}{" "}
+                · <CountryBadge code={c.origin} />
+              </p>
+            </li>
+          );
+        })}
         {!d.components.length && (
           <li>
             <EmptyNote>No components traced.</EmptyNote>

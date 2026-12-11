@@ -1,4 +1,5 @@
 import { serverServices } from "@/shared/infra/server-services.server";
+import type { LedgerPage } from "@/shared/contracts/ledger-repo";
 import {
   HEARTBEAT_EVENT_KINDS,
   type AutonomyActorKind,
@@ -103,6 +104,27 @@ export async function recordVerificationRunEvent(run: VerificationRunRecord): Pr
     // A run changes nothing by itself; the claims it re-verified carry their own verdicts.
     reversible: false,
   });
+}
+
+export interface LedgerPageRequest {
+  actions?: readonly string[];
+  target?: string;
+  before?: string;
+  limit?: number;
+}
+
+/** Unlike `listAutonomyEvents`, a storage failure is thrown: the page shows it to the analyst. */
+export async function readLedgerPage(req: LedgerPageRequest): Promise<LedgerPage> {
+  return await serverServices().ledger.page({
+    ...(req.actions?.length ? { actions: req.actions } : {}),
+    ...(req.target ? { target: req.target } : {}),
+    ...(req.before ? { before: req.before } : {}),
+    limit: Math.min(Math.max(Math.floor(req.limit ?? 50), 1), 200),
+  });
+}
+
+export async function readLedgerCounts(target?: string): Promise<Record<string, number>> {
+  return await serverServices().ledger.countsByAction(target || undefined);
 }
 
 export async function listAutonomyEvents(limit = 100): Promise<AutonomyEvent[]> {

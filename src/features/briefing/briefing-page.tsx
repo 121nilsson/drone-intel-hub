@@ -21,6 +21,7 @@ import { TimeAgo } from "@/shared/ui/time-ago";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
 import { Collapsible } from "@/shared/ui/collapsible";
 import { SummaryText } from "@/shared/ui/summary-text";
+import { EVENT_KIND_LABEL, eventDateText } from "@/shared/ui/event-labels";
 
 /** Lines of the executive summary shown before "Show more". */
 const BRIEFING_LINES = 12;
@@ -346,6 +347,34 @@ function Briefing() {
           </ul>
         </Panel>
       </div>
+
+      <Panel
+        title="Events"
+        right={<span className="font-mono text-xs text-muted-foreground">reported this week</span>}
+      >
+        <ul className="space-y-2">
+          {brief.events.slice(0, 12).map((w) => (
+            <li
+              key={`${w.drone.id}-${w.event.id}`}
+              className="flex flex-wrap items-center gap-2 text-sm"
+            >
+              <Tag>{EVENT_KIND_LABEL[w.event.kind]}</Tag>
+              <SystemChip id={w.drone.id} name={w.drone.name} />
+              {w.event.place && <span>{w.event.place}</span>}
+              {w.event.country && <CountryBadge code={w.event.country} />}
+              <span className="font-mono text-xs text-muted-foreground">
+                {eventDateText(w.event)} ·{" "}
+                {w.outlets === 1 ? "single source" : `${w.outlets} outlets`}
+              </span>
+            </li>
+          ))}
+          {!brief.events.length && (
+            <li>
+              <EmptyNote>No events reported this week.</EmptyNote>
+            </li>
+          )}
+        </ul>
+      </Panel>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel

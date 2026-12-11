@@ -1,6 +1,11 @@
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import type { TaskRunRow, TaskRunStatus, TaskTrigger } from "@/shared/contracts/task-run-repo";
 import type { SecondReaderRun, VerifierControlRun } from "@/shared/contracts/verification";
+import {
+  AUTONOMY_SWITCHES,
+  autonomySwitchEnabled,
+  type AutonomySwitchName,
+} from "@/shared/infra/autonomy/switches.server";
 import { nextCronRun } from "@/shared/infra/cron";
 import { serverServices } from "@/shared/infra/server-services.server";
 
@@ -36,6 +41,9 @@ export interface TaskStatus {
   recentMs: number[];
   /** Failed or interrupted runs among the last 20. */
   recentFailures: number;
+  /** The autonomy switch this job names, and whether it is on now. Both absent without a switch. */
+  switch?: string;
+  switchOn?: boolean;
 }
 
 /** Rows older than this are dropped as new runs are recorded; the sync alone writes 144 a day. */
@@ -109,12 +117,14 @@ export const aliasesOutcome = (r: {
   applied: string[];
   revoked: string[];
   requeued: number;
+  independence?: string;
   relations?: {
     ran: boolean;
     reason: string;
     checked: number;
     applied: string[];
     revoked: string[];
+    independence?: string;
   };
   specKeys?: { ran: boolean; reason: string; mapped: string[]; revoked: string[] };
 }): TaskOutcome => {
@@ -123,14 +133,14 @@ export const aliasesOutcome = (r: {
     ? `; spec keys: ${r.specKeys.mapped.length} mapped, ${r.specKeys.revoked.length} withdrawn`
     : "";
   const relations = rel?.ran
-    ? `; relations: ${rel.checked} checked, ${rel.applied.length} approved, ${rel.revoked.length} withdrawn`
+    ? `; relations: ${rel.checked} checked, ${rel.applied.length} approved, ${rel.revoked.length} withdrawn${rel.independence ? ` (${rel.independence})` : ""}`
     : rel
       ? `; relations skipped: ${rel.reason}`
       : "";
   return {
     status: r.ran || rel?.ran ? "ok" : "skipped",
     summary: r.ran
-      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})${relations}${keys}`
+      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})${relations}${keys}${r.independence ? `; ${r.independence}` : ""}`
       : `${r.reason}${relations}${keys}`,
   };
 };
@@ -142,10 +152,11 @@ export const mergesOutcome = (r: {
   applied: string[];
   withdrawn: string[];
   requeued: number;
+  independence?: string;
 }): TaskOutcome => ({
   status: r.ran ? "ok" : "skipped",
   summary: r.ran
-    ? `${r.checked} checked, ${r.applied.length} merged, ${r.withdrawn.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})`
+    ? `${r.checked} checked, ${r.applied.length} merged, ${r.withdrawn.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
     : r.reason,
 });
 
@@ -157,11 +168,49 @@ export const splitsOutcome = (r: {
   withdrawn: string[];
   undone: string[];
   requeued: number;
+  independence?: string;
 }): TaskOutcome => ({
   status: r.ran ? "ok" : "skipped",
   summary: r.ran
-    ? `${r.checked} checked, ${r.applied.length} split, ${r.withdrawn.length} withdrawn, ${r.undone.length} merged back by an analyst, ${r.requeued} post(s) re-read (${r.reason})`
+    ? `${r.checked} checked, ${r.applied.length} split, ${r.withdrawn.length} withdrawn, ${r.undone.length} merged back by an analyst, ${r.requeued} post(s) re-read (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
     : `${r.reason}${r.undone.length ? ` (${r.undone.length} merged back by an analyst recorded)` : ""}`,
+});
+
+export const discoveryOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  added: string[];
+  withdrawn: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.added.length} source(s) added, ${r.withdrawn.length} withdrawn (${r.reason})`
+    : r.reason,
+});
+
+export const gapsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  searched: number;
+  stored: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.searched} search(es), ${r.stored} post(s) stored for analysis (${r.reason})`
+    : `skipped: ${r.reason}`,
+});
+
+export const briefsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  due: number;
+  written: string[];
+  dropped: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.written.length} brief(s) written of ${r.due} due, ${r.dropped} dropped (${r.reason})`
+    : r.reason,
 });
 
 export const familiesOutcome = (r: {
@@ -170,10 +219,28 @@ export const familiesOutcome = (r: {
   checked: number;
   applied: string[];
   withdrawn: string[];
+  independence?: string;
 }): TaskOutcome => ({
   status: r.ran ? "ok" : "skipped",
   summary: r.ran
-    ? `${r.checked} checked, ${r.applied.length} classed a family, ${r.withdrawn.length} withdrawn (${r.reason})`
+    ? `${r.checked} checked, ${r.applied.length} classed a family, ${r.withdrawn.length} withdrawn (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
+    : r.reason,
+});
+
+export const relevanceOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  sampled: number;
+  recovered: number;
+  controls: number;
+  controlsSaidNo: number;
+  learned: string[];
+  withdrawn: string[];
+  tokens: { input: number; output: number };
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.sampled} dropped post(s) read, ${r.recovered} sent back, ${r.controlsSaidNo} of ${r.controls} control(s) wrongly said no; ${r.learned.length} term(s) learned, ${r.withdrawn.length} withdrawn (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`
     : r.reason,
 });
 
@@ -195,6 +262,45 @@ export const juryOutcome = (r: {
         )
         .join("; ") +
       ` (${r.reason})`
+    : r.reason,
+});
+
+export const duplicateJuryOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  controls: number;
+  read: number;
+  merged: string[];
+  marked: string[];
+  variants: number;
+  rested: number;
+  noReports: number;
+  withdrawn: string[];
+  standing: Record<string, { decided: number; errors: number; bound: number; votes: boolean }>;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.read} pair(s) read, ${r.merged.length} merged, ${r.marked.length} marked as two systems, ${r.variants} variant(s), ${r.rested} left, ${r.noReports} without reports; ${r.withdrawn.length} mark(s) withdrawn; ${r.controls} control(s); ` +
+      Object.entries(r.standing)
+        .map(
+          ([k, s]) =>
+            `${k}: ${s.errors}/${s.decided} control errors${s.votes ? ", votes" : ", no vote yet"}`,
+        )
+        .join("; ") +
+      ` (${r.reason})`
+    : r.reason,
+});
+
+export const routesOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  applied: string[];
+  withdrawn: string[];
+  held: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.applied.length} route(s) chosen, ${r.withdrawn.length} withdrawn, ${r.held.length} held (${r.reason})`
     : r.reason,
 });
 
@@ -221,6 +327,26 @@ export const healthOutcome = (r: {
   r.regression
     ? { status: "alert", summary: `Regression: ${r.details.join("; ")}` }
     : { status: r.ran ? "ok" : "skipped", summary: r.details.join("; ") || r.reason };
+
+/** A reference that could not be used is an alert: nothing was stored, and the cause is named. */
+export const recallOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  stored: boolean;
+  failure?: string;
+  report?: {
+    referenceCount: number;
+    overall: { recall: { num: number; den: number }; seen: { num: number; den: number } };
+  };
+}): TaskOutcome => {
+  if (r.failure) return { status: "alert", summary: `${r.failure}; nothing stored` };
+  if (!r.ran || !r.report) return { status: "skipped", summary: r.reason };
+  const { recall, seen } = r.report.overall;
+  return {
+    status: "ok",
+    summary: `recall ${recall.num}/${recall.den}, seen ${seen.num}/${seen.den}`,
+  };
+};
 
 export const shadowOutcome = (r: {
   ran: boolean;
@@ -360,6 +486,12 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
       recentFailures: runs
         .slice(0, 20)
         .filter((r) => r.status === "failed" || r.status === "interrupted").length,
+      ...(task.switch && task.switch in AUTONOMY_SWITCHES
+        ? {
+            switch: task.switch,
+            switchOn: autonomySwitchEnabled(task.switch as AutonomySwitchName),
+          }
+        : {}),
     };
   });
 }

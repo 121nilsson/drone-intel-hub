@@ -7,6 +7,7 @@ export const DOSSIER_SECTIONS = [
   { id: "supply", label: "Supply chain" },
   { id: "contracts", label: "Procurement" },
   { id: "activity", label: "Activity" },
+  { id: "events", label: "Events" },
   { id: "payloads", label: "Payloads" },
   { id: "sensors", label: "Sensors" },
   { id: "variants", label: "Relations" },

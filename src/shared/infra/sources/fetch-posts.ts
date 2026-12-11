@@ -198,23 +198,37 @@ const RETRY_DELAY_MS = 500;
 const retryable = (r: TextResult) =>
   !r.ok && (r.status === 0 || r.status === 429 || r.status >= 500);
 
-async function getText(url: string, timeoutMs: number): Promise<TextResult> {
-  const first = await getTextOnce(url, timeoutMs);
+/** A request function; the server injects a guarded one for URLs it did not choose. */
+export type HttpFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+async function getText(
+  url: string,
+  timeoutMs: number,
+  http: HttpFetch = fetch,
+): Promise<TextResult> {
+  const first = await getTextOnce(url, timeoutMs, http);
   if (!retryable(first)) return first;
   await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-  return getTextOnce(url, timeoutMs);
+  return getTextOnce(url, timeoutMs, http);
 }
 
-async function getTextOnce(url: string, timeoutMs: number): Promise<TextResult> {
+async function getTextOnce(
+  url: string,
+  timeoutMs: number,
+  http: HttpFetch = fetch,
+): Promise<TextResult> {
   const signal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
   try {
-    const r = await fetch(url, { headers: UA, ...(signal ? { signal } : {}) });
+    const r = await http(url, { headers: UA, ...(signal ? { signal } : {}) });
     if (!r.ok) return { ok: false, error: `HTTP ${r.status}`, status: r.status };
     return { ok: true, body: await r.text(), status: r.status };
   } catch (e) {
     // AbortSignal.timeout rejects with a TimeoutError whose message is platform-specific, so it is
     // classified here (the same way transportError() does for provider calls).
     const name = e instanceof Error ? e.name : "";
+    // A refused hop (private address, bad redirect) is an answer, not a blip: no retry.
+    if (name === "BlockedFetchError")
+      return { ok: false, error: (e as Error).message, status: 400 };
     if (name === "TimeoutError" || name === "AbortError")
       return { ok: false, error: "Fetch timeout", status: 0 };
     return { ok: false, error: e instanceof Error ? e.message : "Fetch failed", status: 0 };
@@ -229,8 +243,9 @@ async function articleAt(
   url: string,
   timeoutMs: number,
   extract: NonNullable<FetchOptions["articleText"]>,
+  http?: HttpFetch,
 ) {
-  const r = await getText(url, timeoutMs);
+  const r = await getText(url, timeoutMs, http);
   if (!r.ok) return null;
   const body = await extract(r.body, url);
   return body && body.length >= MIN_ARTICLE_CHARS ? capped(body) : null;
@@ -245,6 +260,14 @@ export interface FetchOptions {
    * function - which is also why this is a parameter and not an import.
    */
   articleText?: (html: string, url: string) => Promise<string | null>;
+  /**
+   * How a URL found inside fetched content (a feed item link, a link on an index page) is
+   * requested. Those URLs are written by the feed, not by the operator: the server injects a
+   * guarded request that refuses private addresses on every hop. Absent in tests and the browser.
+   */
+  fetchLink?: HttpFetch;
+  /** How the source's own handle URL is requested; guards where it redirects to. */
+  fetchHandle?: HttpFetch;
   /** Links whose bodies are fetched, on top of the source page. */
   maxFollows?: number;
   /** Total requests this source may cost, the page itself included. */
@@ -284,7 +307,7 @@ async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Prom
   if (!extract || top.length === 0) return links;
 
   const bodies = await mapWithConcurrency(top, FOLLOW_CONCURRENCY, (link) =>
-    articleAt(link.url, timeoutMs, extract),
+    articleAt(link.url, timeoutMs, extract, opts.fetchLink),
   );
   for (let i = 0; i < top.length; i++) {
     const settled = bodies[i];
@@ -306,7 +329,7 @@ async function rssPosts(xml: string, opts: FetchOptions): Promise<FetchedPost[]>
 
   const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
   const bodies = await mapWithConcurrency(teasers, FOLLOW_CONCURRENCY, (p) =>
-    articleAt(p.url, timeoutMs, extract),
+    articleAt(p.url, timeoutMs, extract, opts.fetchLink),
   );
   for (let i = 0; i < teasers.length; i++) {
     const settled = bodies[i];
@@ -400,7 +423,7 @@ async function fetchOneInner(source: SourcePick, opts: FetchOptions): Promise<Fe
     }
     if (!/^https:\/\//.test(source.handle))
       return { ok: false, error: "URL must start with https://" };
-    const r = await getText(source.handle, timeoutMs);
+    const r = await getText(source.handle, timeoutMs, opts.fetchHandle);
     if (!r.ok) return { ok: false, error: r.error };
     const isFeed = source.platform === "RSS" || /<rss|<feed/i.test(r.body.slice(0, 500));
     const posts = isFeed

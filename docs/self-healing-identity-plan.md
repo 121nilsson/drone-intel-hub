@@ -154,8 +154,13 @@ review, the `merge` proposals from `familyProposals`, and the tension queue (§7
 - one entry's name is a verified alias of the other entry, and the first entry is a stub (at most
   one claim) or its name appears among the other entry's verified aliases.
 
-An equal `phoneticKey` alone is not a reason, because phonetic keys collide on different real
-systems.
+An equal `phoneticKey` alone was not a reason when this was written. It is one now, narrowly
+(`sameNameSpelling` in `src/entities/drone/merge-gate.ts`, added with the queue and duplicate
+work): the two entries' own names fold to the same key of at least five characters (or differ only
+by a plural), carry the same number groups, and the designation parser does not hold them apart.
+With both origins known and equal it is a reason; with an origin unknown it is a reason and a
+caution; with origins known and different it is no reason. Every hard block below still applies.
+A fifth reason, `jury`, is described in §4.
 
 **Hard blocks.** The list is small and semantic:
 
@@ -285,6 +290,13 @@ is withdrawn and counts as a reversal. Any other answer changes nothing.
   the loop's cap.
 - **Budget.** Tokens are recorded as `jury` under the verifier's daily ceiling. The jury never
   reads the audit seed set.
+- **Duplicate jury (added later).** The same two readers decide possible-duplicate pairs the gate
+  leaves undecided (`src/entities/drone/duplicate-jury.ts`,
+  `src/shared/infra/identity/duplicate-jury.server.ts`, switch `identity_duplicate_jury`, job
+  `identity:duplicates`). Agreement on "same" with quotes naming both entries is the gate's `jury`
+  reason (always a caution, no block lifted, one merge a run); agreement on "different" writes
+  `Drone.distinctAuto`, which the brake samples and the invariants and the loop's own check
+  withdraw. The brake described above still only withdraws.
 - **CI fixtures.** `src/test/identity-fixtures.test.ts`: numbered siblings, modifications, base
   and model (with LOCUST), and transliteration pairs, with the designation each must parse to and
   whether the merge gate passes on the names alone and with two sources equating them. CI runs it

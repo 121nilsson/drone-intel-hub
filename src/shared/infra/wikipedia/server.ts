@@ -5,8 +5,10 @@ import {
   REFERENCE_LIMIT,
   buildReferenceCards,
   classSparql,
+  inceptionSparql,
   isQid,
   parseSparqlIds,
+  parseSparqlYears,
   relatedIds,
   type ReferenceFetchResult,
   type WikiLang,
@@ -79,6 +81,40 @@ export async function fetchReferenceCatalog(opts?: {
   } catch (e) {
     return { ok: false, error: failMessage(e) };
   }
+}
+
+const YEAR_BATCH = 100;
+
+/**
+ * Inception years for the recall measurement, through the same host list, user agent and timeout
+ * as the import. A failure here leaves the years unknown rather than failing the measurement.
+ */
+export async function fetchReferenceYears(
+  qids: readonly string[],
+  opts?: { fetchImpl?: FetchImpl; pauseMs?: number },
+): Promise<Map<string, number>> {
+  const pauseMs = opts?.pauseMs ?? PAUSE_MS;
+  const fetchImpl: FetchImpl = async (url, init) => {
+    await sleep(pauseMs);
+    return (opts?.fetchImpl ?? fetch)(url, init);
+  };
+  const years = new Map<string, number>();
+  try {
+    for (const batch of chunk(qids.filter(isQid), YEAR_BATCH)) {
+      const payload = await getJson(fetchImpl, "https://query.wikidata.org/sparql", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          accept: "application/sparql-results+json",
+        },
+        body: new URLSearchParams({ query: inceptionSparql(batch) }),
+      });
+      for (const [id, year] of parseSparqlYears(payload)) years.set(id, year);
+    }
+  } catch {
+    // Years are a breakdown, not the measurement: what was read stands, the rest is "unknown".
+  }
+  return years;
 }
 
 async function postSparql(fetchImpl: FetchImpl, classQid: string): Promise<unknown> {

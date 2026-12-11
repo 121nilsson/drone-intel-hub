@@ -3,6 +3,7 @@ import { consensus } from "./consensus";
 import { parseDesignation } from "./designation";
 import { reapplyCheck, withdrawal, carriedHistory } from "./reapply";
 import { storedEdges } from "./system-hierarchy";
+import type { IndependenceContext } from "./verification-sources";
 import type { Drone, FamilyClassAuto } from "./types";
 
 /**
@@ -58,7 +59,11 @@ function genericPatterns(name: string): RegExp[] {
 }
 
 /** The posts that use one of `names` generically, counted per independent source. */
-export function genericUse(names: readonly string[], posts: readonly SupportPost[]): GenericUse {
+export function genericUse(
+  names: readonly string[],
+  posts: readonly SupportPost[],
+  ctx?: IndependenceContext,
+): GenericUse {
   const patterns = names.filter((n) => n.trim().length >= 3).flatMap(genericPatterns);
   const using: SupportPost[] = [];
   const quotes: GenericUse["quotes"] = [];
@@ -74,7 +79,7 @@ export function genericUse(names: readonly string[], posts: readonly SupportPost
       break;
     }
   }
-  return { sources: sourceCount(using), quotes };
+  return { sources: sourceCount(using, ctx), quotes };
 }
 
 /** The entries that are verified variants of `drone` (a stored edge to it, typed or legacy). */

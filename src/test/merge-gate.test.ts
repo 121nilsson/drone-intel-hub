@@ -112,9 +112,9 @@ describe("strong reasons", () => {
     expect(gate(candidate, b, [candidate, b]).pass).toBe(false);
   });
 
-  it("does not count an equal phonetic key alone", () => {
+  it("does not count an equal phonetic key when the known origins differ", () => {
     const a = drone("a", "Lancet-3");
-    const b = drone("b", "Ланцет-3");
+    const b = drone("b", "Ланцет-3", { origin: "UA" });
     expect(gate(a, b, [a, b]).reasons).toEqual([]);
     expect(gate(a, b, [a, b]).pass).toBe(false);
   });

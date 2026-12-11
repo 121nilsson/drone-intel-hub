@@ -97,6 +97,7 @@ function claimFor(
     ...(spec.sourceUnit ? { sourceUnit: spec.sourceUnit } : {}),
     ...(spec.sourceUnitBasis ? { sourceUnitBasis: spec.sourceUnitBasis } : {}),
     ...(ref?.sourceId ? { sourceId: ref.sourceId } : {}),
+    ...(ref?.publishedAt ? { publishedAt: ref.publishedAt } : {}),
     ...(evidence ? { evidence } : {}),
     ...(ref?.extractionConfidence !== undefined
       ? { extractionConfidence: ref.extractionConfidence }

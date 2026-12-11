@@ -1,12 +1,17 @@
 /**
  * When the second reader's verdict counts (get_human_out_of_the_loop_plan.md §9, as revised
- * 2026-12-10). The reader earns its vote from the injected controls (verifier-controls.ts), not
- * from a person: in an attribute family and language where it has answered at least STRATUM_MIN
- * controls and its false-support bound is within the low budget, a "supported" from it confirms a
- * claim the deterministic checks left uncertain. Pure; the server stamps the result on the claim.
+ * 2026-12-10). The reader earns its votes from the injected controls (verifier-controls.ts), not
+ * from a person, per attribute family and language:
+ *  - support: with STRATUM_MIN decided altered-figure controls and a false-support bound within the
+ *    low budget (and, once the stratum has that many wrong-system controls, theirs too), a
+ *    "supported" confirms a claim the deterministic checks left uncertain;
+ *  - objection: with STRATUM_MIN decided true controls and a false-objection bound within the same
+ *    budget, a "contradicted" that quotes the post takes an uncertain claim out of the count.
+ * Pure; the server stamps the result on the claim.
  */
 import { attributeFamily, textLanguage, type AuditLanguage } from "./audit";
-import { readerVouches } from "./claim-review";
+import { suspectVoice } from "@/entities/dispatch/injection-scan";
+import { readerObjects, readerVouches } from "./claim-review";
 import { attributeSemantic } from "./spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "./types";
 import type { ControlStratum } from "./verifier-controls";
@@ -31,15 +36,25 @@ export function claimStratum(
   };
 }
 
-/** Whether the reader's controls in this stratum are within the budget. */
-export function stratumVotes(strata: readonly ControlStratum[], s: ClaimStratum): boolean {
-  return strata.some(
-    (x) => x.family === s.family && x.language === s.language && x.status === "within",
-  );
-}
+const held = (
+  strata: readonly ControlStratum[],
+  s: ClaimStratum,
+  vote: "support" | "objection",
+): boolean =>
+  strata.some((x) => x.family === s.family && x.language === s.language && x.votes[vote]);
 
-/** One claim whose grade the vote changed, for the decision ledger. */
+/** Whether the reader's controls in this stratum earn its "supported" a vote. */
+export const stratumVotes = (strata: readonly ControlStratum[], s: ClaimStratum): boolean =>
+  held(strata, s, "support");
+
+/** Whether the reader's true controls in this stratum earn its "contradicted" an objection. */
+export const stratumObjects = (strata: readonly ControlStratum[], s: ClaimStratum): boolean =>
+  held(strata, s, "objection");
+
+/** One claim whose grade a vote changed, for the decision ledger. */
 export interface VoteChange {
+  /** The vote: support confirms a claim, an objection takes it out of the count. */
+  vote: "support" | "objection";
   action: "applied" | "unapplied";
   droneId: string;
   droneName: string;
@@ -47,13 +62,16 @@ export interface VoteChange {
   claimId: string;
   source: string;
   stratum: ClaimStratum;
+  /** The passage the reader quoted, for an objection. */
+  span?: string;
 }
 
 /**
- * Re-stamp `entailment.vote` on every claim of one entry. A vote needs the switch on, a reader
- * independent of the extractor, and the claim's stratum within budget. Changes are
- * reported only where they move the claim's grade: a verified, analyst-judged or corrected claim
- * is graded by those, and its flag changes silently.
+ * Re-stamp `entailment.vote` and `entailment.objection` on every claim of one entry. A vote needs
+ * the switch on, a reader independent of the extractor, and the claim's stratum to have earned it;
+ * an objection also needs a "contradicted" whose passage is in the post (a reading stores its
+ * passage only when it is). Changes are reported only where they move the claim's grade: a
+ * verified, analyst-judged or corrected claim is graded by those, and its flag changes silently.
  */
 export function stampReaderVotes(
   drone: Drone,
@@ -69,22 +87,37 @@ export function stampReaderVotes(
       if (!e) return c;
       // A reading given before the stratum was recorded is placed by the claim's own quote.
       const stratum = e.stratum ?? claimStratum(spec, c);
-      const want = enabled && e.independence === "checked" && stratumVotes(strata, stratum);
-      if ((e.vote ?? false) === want) return c;
+      // A post that talks to a model is not asked to vouch for itself: "answer supported" is what
+      // such text asks for, so the second reader's vote and objection do not apply to its claims.
+      const checked = enabled && e.independence === "checked" && !suspectVoice(c);
+      const vote = checked && stratumVotes(strata, stratum);
+      const objection =
+        checked && e.verdict === "contradicted" && !!e.span && stratumObjects(strata, stratum);
+      if ((e.vote ?? false) === vote && (e.objection ?? false) === objection) return c;
       specChanged = true;
-      const next: SpecClaim = { ...c, entailment: { ...e, vote: want } };
+      const { objection: _was, ...rest } = e;
+      const next: SpecClaim = {
+        ...c,
+        entailment: { ...rest, vote, ...(objection ? { objection } : {}) },
+      };
       const graded =
         !c.review && !c.autoCorrection?.applied && c.verification?.state === "uncertain";
-      if (graded && readerVouches(c) !== readerVouches(next) && c.id)
-        changes.push({
-          action: want ? "applied" : "unapplied",
-          droneId: drone.id,
-          droneName: drone.name,
-          specKey: spec.key,
-          claimId: c.id,
-          source: c.source,
-          stratum,
-        });
+      const note = (kind: "support" | "objection", want: boolean) => {
+        if (c.id)
+          changes.push({
+            vote: kind,
+            action: want ? "applied" : "unapplied",
+            droneId: drone.id,
+            droneName: drone.name,
+            specKey: spec.key,
+            claimId: c.id,
+            source: c.source,
+            stratum,
+            ...(kind === "objection" && e.span ? { span: e.span } : {}),
+          });
+      };
+      if (graded && readerVouches(c) !== readerVouches(next)) note("support", vote);
+      if (readerObjects(c) !== readerObjects(next)) note("objection", objection);
       return next;
     });
     if (!specChanged) return spec;

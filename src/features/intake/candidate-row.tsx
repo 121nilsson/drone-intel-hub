@@ -4,10 +4,11 @@ import { Btn, ChipButton, Tag } from "@/shared/ui/primitives";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
+import type { QueueStanding } from "@/entities/drone/queue-standing";
 import { ExpandableText } from "@/shared/ui/expandable-text";
 import { CandidateDecision } from "./candidate-decision";
 
-export function CandidateRow({ c }: { c: Candidate }) {
+export function CandidateRow({ c, standing }: { c: Candidate; standing?: QueueStanding }) {
   const svc = useServices();
   const e = c.extraction;
   const systems = e.systems ?? [];
@@ -63,6 +64,11 @@ export function CandidateRow({ c }: { c: Candidate }) {
         </span>
       </div>
       <h3 className="mt-2 break-words text-lg font-semibold">{e.name ?? "Unnamed system"}</h3>
+      {standing && (
+        <p className="mt-1 break-words text-xs text-muted-foreground">
+          <Tag caps={false}>{standing.label}</Tag> {standing.resolves}
+        </p>
+      )}
       {systems.length > 0 && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-[11px] uppercase text-muted-foreground">Detected:</span>

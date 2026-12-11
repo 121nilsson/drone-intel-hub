@@ -80,6 +80,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
   const [envCfg, setEnvCfg] = useState<EnvProviderConfig | null>(null);
   const [attached, setAttached] = useState(false);
   const [verificationOnServer, setVerificationOnServer] = useState(false);
+  const [briefJobOnServer, setBriefJobOnServer] = useState(false);
   /** The catalogue lives on the server, where other tabs, the sync and the verifier change it. */
   const [sharedStore, setSharedStore] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -138,6 +139,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
         return;
       }
       setAttached(true);
+      setBriefJobOnServer(false);
       setSharedStore(false);
       setStorageWarning(
         "Using browser storage. Changes are saved in this browser and are not synced to the server.",
@@ -175,12 +177,14 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       let store: DocumentStore;
       let server = false;
       let revisions = true;
+      let briefJob = false;
       try {
         const status = await getStoreStatus();
         if (cancelled) return;
         setEnvCfg(status.provider ?? null);
         server = status.postgres;
         revisions = status.revisions;
+        briefJob = server && status.briefJob;
         store = server ? new RemoteStore(revisions) : new LocalStorageStore();
       } catch (e) {
         if (cancelled) return;
@@ -211,6 +215,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
         }
         setAttached(true);
         setVerificationOnServer(server && revisions);
+        setBriefJobOnServer(briefJob);
         setSharedStore(server);
         if (!server) backfillVerification(revisions);
       } catch (e) {
@@ -279,7 +284,18 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       controls: async () =>
         verificationOnServer
           ? await fetchVerifierControls()
-          : { summary: EMPTY_CONTROL_SUMMARY, strata: [] },
+          : {
+              summary: EMPTY_CONTROL_SUMMARY,
+              wrongSystem: EMPTY_CONTROL_SUMMARY,
+              trueControls: {
+                asked: 0,
+                supported: 0,
+                falseObjections: 0,
+                missed: 0,
+                falseObjectionBound: 0,
+              },
+              strata: [],
+            },
       sourceHealth: async (days) =>
         verificationOnServer
           ? await fetchSourceFetchHealth({ data: days === undefined ? {} : { days } })
@@ -340,6 +356,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       autonomyInsights,
       attached,
       verificationOnServer,
+      briefJobOnServer,
       storageError,
       storageWarning,
       clearStorageWarning: () => setStorageWarning(null),
@@ -359,6 +376,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
     autonomyInsights,
     attached,
     verificationOnServer,
+    briefJobOnServer,
     storageError,
     storageWarning,
     continueInBrowser,

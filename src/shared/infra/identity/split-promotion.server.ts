@@ -23,6 +23,7 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
+import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -63,6 +64,8 @@ export interface SplitPromotionReport {
   undone: string[];
   /** Posts handed back for re-reading. */
   requeued: number;
+  /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
+  independence?: string;
 }
 
 const skipped = (reason: string): SplitPromotionReport => ({
@@ -189,7 +192,15 @@ export async function runSplitPromotion(
     opts.maxApply ??
     (await readLoopCap(SPLITS_ACTOR, ["split_auto_applied"], MAX_SPLITS_PER_RUN, now)).cap;
   const maxChecks = opts.maxChecks ?? MAX_SPLIT_CHECKS_PER_RUN;
-  const report: SplitPromotionReport = { ...skipped("ok"), ran: true, undone };
+  const independence = await loadIndependence(documents, now);
+  const report: SplitPromotionReport = {
+    ...skipped("ok"),
+    ran: true,
+    undone,
+    get independence() {
+      return independence.note;
+    },
+  };
 
   const postsFor = async (name: string): Promise<SupportPost[]> => {
     report.checked++;
@@ -199,6 +210,8 @@ export async function runSplitPromotion(
       outlet: r.sourceName ?? "",
       text: r.text,
       ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+      ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
+      ...(r.injectionCleared ? { injectionCleared: true } : {}),
     }));
   };
   /** Everyone but the two sides, as the reports' rivals. */
@@ -234,6 +247,7 @@ export async function runSplitPromotion(
         parent,
         othersThan([child.id, parent.id]),
         await postsFor(child.name),
+        independence.ctx,
       );
       evidenceNow = support.sources;
       const gate = relationGate(support);
@@ -272,6 +286,7 @@ export async function runSplitPromotion(
       withoutName(parent, name),
       othersThan([parent.id, ...(past ? [past.id] : [])]),
       await postsFor(name),
+      independence.ctx,
     );
     const decision = splitGate(candidate, support, now.getTime());
     if (!decision.pass) continue;

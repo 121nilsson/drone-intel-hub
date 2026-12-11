@@ -18,6 +18,7 @@ import { Kpi } from "./evaluation-kpi";
 import { pct } from "@/shared/ui/format";
 import { RunEvaluationPanel } from "./run-evaluation-panel";
 import { ReferenceCoveragePanel } from "./reference-coverage-panel";
+import { RecallPanel } from "./recall-panel";
 import { SeedAgreementPanel, type SeedState } from "./seed-agreement-panel";
 import { RegressionTestsPanel } from "./regression-tests-panel";
 import { PerKeyPanel } from "./per-key-panel";
@@ -190,6 +191,8 @@ export function EvaluationPage() {
             </ul>
           </Panel>
         )}
+
+        <RecallPanel />
 
         <AnalystReviewPanel drones={drones} />
       </Stage>

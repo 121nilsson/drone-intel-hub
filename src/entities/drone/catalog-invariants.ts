@@ -26,15 +26,19 @@ export const INVARIANT_NAMES = [
   "origin_unsupported",
   "family_unsupported",
   "phonetic_twin",
+  "distinct_auto_in_group",
 ] as const;
 export type InvariantName = (typeof INVARIANT_NAMES)[number];
 
 /** The autonomous decision to take back, in the terms of the loop that made it. */
 export interface Owner {
-  kind: "alias" | "relation" | "merge" | "origin" | "family";
+  kind: "alias" | "relation" | "merge" | "origin" | "family" | "distinct";
   /** The stored document that carries the decision (the donor, for a merge). */
   droneId: string;
-  /** The alias or relation claim; absent for a merge, an origin fill and a family class. */
+  /**
+   * The alias or relation claim; for a "two systems" mark, the other entry of the pair. Absent for a
+   * merge, an origin fill and a family class.
+   */
   claimId?: string;
 }
 
@@ -314,6 +318,25 @@ export function catalogInvariants(stored: readonly Drone[], view: readonly Drone
       detail: `${open.map((t) => t.name).join(", ")} share the phonetic key "${key}"`,
     });
   }
+
+  // (h) A pair the system marked "two systems" is not one merge group. An analyst merged it (the
+  // mark yields: the analyst outranks it), or the groups met some other way; either way the mark
+  // is the system's own decision and is the one taken back.
+  const markedPairs = new Set<string>();
+  for (const d of stored)
+    for (const m of d.distinctAuto ?? []) {
+      const other = byId.get(m.with);
+      if (!other || other.id === d.id || group(other.id) !== group(d.id)) continue;
+      const pair = sorted([d.id, other.id]);
+      if (markedPairs.has(pair.join("|"))) continue;
+      markedPairs.add(pair.join("|"));
+      out.push({
+        invariant: "distinct_auto_in_group",
+        targets: pair,
+        detail: `${byId.get(pair[0]!)!.name} and ${byId.get(pair[1]!)!.name} are marked as two systems by the system's own review and are in one merge group`,
+        owner: { kind: "distinct", droneId: d.id, claimId: other.id },
+      });
+    }
 
   return out;
 }

@@ -1,4 +1,5 @@
 import type { StoredEntailmentVerdict } from "@/entities/drone/types";
+import type { ControlKind } from "@/entities/drone/verifier-controls";
 
 /**
  * Storage the server-side verification jobs (deterministic run, second reader, verifier controls)
@@ -15,6 +16,10 @@ export interface VerificationPostRow {
   url: string | null;
   text: string;
   contentHash: string | null;
+  /** The post carries a stored injection flag (entities/dispatch/injection-scan.ts). */
+  injectionSuspect?: boolean;
+  /** An analyst cleared that flag: the post counts again. */
+  injectionCleared?: boolean;
 }
 
 /** A post's text with the time it was stored, for choosing the newest first. */
@@ -40,8 +45,10 @@ export interface VerificationPosts {
   postsMentioning(term: string, limit: number): Promise<VerificationPostRow[]>;
 }
 
-/** One control the second reader answered (migrations/025). */
+/** One control the second reader answered (migrations/025, kind from 032). */
 export interface ControlRecord {
+  /** Which known answer the control carries; see verifier-controls.ts. */
+  kind: ControlKind;
   claimId: string;
   droneId: string;
   specKey: string;
@@ -49,7 +56,10 @@ export interface ControlRecord {
   language: string | null;
   sourceId: string;
   trueValue: string;
+  /** The value the reader was shown: the altered figure, or the true one for the other kinds. */
   alteredValue: string;
+  /** The system asked about, for a wrong-system control; null for the others. */
+  askedDroneId: string | null;
   verdict: StoredEntailmentVerdict;
   span: string | null;
   provider: string;
@@ -59,6 +69,7 @@ export interface ControlRecord {
 
 /** What a stored control contributes to the controls' record. */
 export interface ControlVerdictRow {
+  kind: ControlKind;
   verdict: StoredEntailmentVerdict;
   family: string | null;
   language: string | null;
@@ -66,9 +77,9 @@ export interface ControlVerdictRow {
 
 /** The record of verifier controls: measured, never written to the catalogue. */
 export interface VerifierControlRecords {
-  /** Claims that already have a control for this entailment version. */
+  /** Claims that already have a control of any kind for this entailment version. */
   askedClaimIds(entailmentVersion: string): Promise<string[]>;
-  /** Store one answered control; a claim has at most one per entailment version. */
+  /** Store one answered control; a claim has at most one, of any kind, per entailment version. */
   recordControl(control: ControlRecord): Promise<void>;
   /** The verdicts stored for this entailment version, with their strata. */
   controlVerdicts(entailmentVersion: string): Promise<ControlVerdictRow[]>;
@@ -82,4 +93,18 @@ export interface VerifierTokenLedger {
   recordUsage(purpose: string, used: { input: number; output: number }): Promise<void>;
 }
 
-export type VerificationRepo = VerificationPosts & VerifierControlRecords & VerifierTokenLedger;
+/** Retention of dropped posts' text, on the whole archive rather than the cached window. */
+export interface IrrelevantTextRetention {
+  /**
+   * Empties `text` of `irrelevant` dispatches judged before `before` (ISO), at most `limit`, oldest
+   * first, and returns how many. Idempotent: an emptied post no longer matches. Each changed row's
+   * `rev` moves up by one, so a cached copy written back later conflicts and is replayed onto the
+   * emptied document instead of restoring the text.
+   */
+  emptyExpiredIrrelevantText(before: string, limit: number): Promise<number>;
+}
+
+export type VerificationRepo = VerificationPosts &
+  VerifierControlRecords &
+  VerifierTokenLedger &
+  IrrelevantTextRetention;

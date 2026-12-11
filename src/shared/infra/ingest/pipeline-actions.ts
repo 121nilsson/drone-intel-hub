@@ -13,6 +13,7 @@ import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations"
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
+import { addReportedEvents } from "@/entities/drone/reported-events";
 import { organizationKey } from "@/entities/drone/types";
 import { buildConflictMap, intakeAliasClaims } from "@/entities/drone/alias-claims";
 import { toRFLink } from "@/entities/normalization/apply";
@@ -56,6 +57,8 @@ const provenanceOf = (c: Candidate) => ({
   // merge copy them instead of recomputing a fingerprint at resolution time.
   lineage: lineageOf(c.extraction, {
     ...(c.contentHash !== undefined ? { contentHash: c.contentHash } : {}),
+    ...(c.origins?.length ? { origins: c.origins } : {}),
+    ...(c.injectionSuspect ? { injectionSuspect: true } : {}),
     ...(c.contentHash !== undefined && c.hashProvenance !== undefined
       ? { hashProvenance: c.hashProvenance }
       : {}),
@@ -125,11 +128,22 @@ export function promote(
   });
   // The post id goes on every claim, so a later verifier run can find the post again.
   const drone = verifyNewClaims(
-    mergeSpecs(recordOrigin(withAliases, e, c), e.specs, c.source, {
-      ...provenanceOf(c),
-      ...claimProcessingRef(c, application),
-      extractionConfidence: e.confidence,
-    }),
+    addReportedEvents(
+      mergeSpecs(recordOrigin(withAliases, e, c), e.specs, c.source, {
+        ...provenanceOf(c),
+        ...claimProcessingRef(c, application),
+        extractionConfidence: e.confidence,
+      }),
+      e.events,
+      {
+        source: c.source,
+        ...(c.dispatchId ? { sourceId: c.dispatchId } : {}),
+        date: now,
+        ...(c.publishedAt ? { publishedAt: c.publishedAt } : {}),
+        ...(e.metadata?.engine ? { extractionEngine: e.metadata.engine } : {}),
+        ...(e.metadata?.model ? { model: e.metadata.model } : {}),
+      },
+    ),
     NO_CLAIMS,
     c.raw,
     catalogueOf(d.drones),
@@ -187,7 +201,11 @@ export function mergeInto(
       ),
       extracted,
       c.dispatchId,
-      { source: c.source, sourceCandidateId: c.id },
+      {
+        source: c.source,
+        sourceCandidateId: c.id,
+        ...(c.publishedAt ? { publishedAt: c.publishedAt } : {}),
+      },
     );
     merged.evolution = [
       ...merged.evolution,

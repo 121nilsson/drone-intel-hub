@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useDrones, useServices } from "@/shared/infra/use-services";
+import { readerObjects } from "@/entities/drone/claim-review";
 import { readerOpposes } from "@/entities/drone/entailment-verdict";
 import type { TokenUsageToday } from "@/shared/contracts/verification";
 import { Btn, Card, CardGrid, Panel, Tag } from "@/shared/ui/primitives";
 import { Stat } from "./stat";
+import { Explain } from "./explain";
 
 /**
  * The second reader (plan §4.3, step 5): what an independent model said about the claims the
@@ -24,12 +26,13 @@ export function SecondReaderPanel() {
   const counts = useMemo(() => {
     // "unsupported" here is every way the reader opposed a claim: contradicted, not found, and the
     // legacy verdict that never said which.
-    const c = { supported: 0, unsupported: 0, uncertain: 0 };
+    const c = { supported: 0, unsupported: 0, uncertain: 0, objected: 0 };
     for (const d of drones)
       for (const s of d.specs)
         for (const claim of s.claims) {
           const verdict = claim.entailment?.verdict;
           if (!verdict) continue;
+          if (readerObjects(claim)) c.objected++;
           c[
             verdict === "supported"
               ? "supported"
@@ -76,7 +79,7 @@ export function SecondReaderPanel() {
       right={
         <div className="flex items-center gap-2">
           <Tag tone="muted" mono>
-            votes where controls allow
+            votes and objections where controls allow
           </Tag>
           {svc.verificationOnServer && (
             <Btn size="sm" onClick={run} disabled={busy}>
@@ -87,18 +90,37 @@ export function SecondReaderPanel() {
       }
     >
       <p className="text-xs text-muted-foreground">
-        A model that extracted none of a post&apos;s claims reads the post and says, for each claim
-        the checks above left uncertain, whether the post states it. It is not shown the
-        extractor&apos;s quote, and it must point at the passage it relied on; a passage the post
-        does not contain makes its answer uncertain. It runs hourly within the daily token ceiling.
-        Where its injected-error controls below keep false supports within 5 % for the claim&apos;s
-        attribute family and language, a &quot;supported&quot; confirms the claim in consensus; an
-        objection changes nothing. Each claim it confirms or stops confirming is in the ledger. The{" "}
-        <Link to="/audit" className="underline">
-          Audit
-        </Link>{" "}
-        page is an optional spot check.
+        A model that extracted none of a post&apos;s claims reads the post and says whether it
+        states each claim the checks above left uncertain. It confirms or objects only where the
+        controls below earn it a vote.
       </p>
+      <div className="mt-2">
+        <Explain>
+          <p>
+            It is not shown the extractor&apos;s quote, and it must point at the passage it relied
+            on; a passage the post does not contain makes its answer uncertain. It runs hourly
+            within the daily token ceiling.
+          </p>
+          <p>
+            Where its injected controls keep false supports (altered figure, wrong system) within 5
+            % for the claim&apos;s attribute family and language, a &quot;supported&quot; confirms
+            the claim in consensus. Where its true controls keep false objections within 5 %, a
+            &quot;contradicted&quot; that quotes the post takes the claim out of the count; the
+            claim stays shown. A &quot;not found&quot; never does.
+          </p>
+          <p>
+            Each claim it confirms, objects to or stops acting on is in the{" "}
+            <Link to="/ledger" className="underline">
+              ledger
+            </Link>
+            ; the strata and the reasons are in the controls panel. The{" "}
+            <Link to="/audit" className="underline">
+              Audit
+            </Link>{" "}
+            page is an optional spot check.
+          </p>
+        </Explain>
+      </div>
       {!svc.verificationOnServer ? (
         <p className="mt-3 text-xs text-muted-foreground">
           Runs on the server; this catalogue has no server database.
@@ -108,7 +130,7 @@ export function SecondReaderPanel() {
           <Stat
             label="Read"
             value={`${read}`}
-            hint={`${counts.supported} supported · ${counts.unsupported} unsupported · ${counts.uncertain} uncertain`}
+            hint={`${counts.supported} supported · ${counts.unsupported} unsupported · ${counts.uncertain} uncertain · ${counts.objected} objected, not counted`}
           />
           <Stat
             label="Tokens today"

@@ -101,4 +101,16 @@ export interface Lexicon {
     /** Weight: launch mass. */
     weightLaunch: string[];
   };
+  /**
+   * Attribution: phrases that precede the name of the outlet a post takes its content from
+   * ("according to", "по данным"), and the generic non-sources that never name one ("officials",
+   * "источники"). Regex fragments, matched case-insensitively; the name that follows is read
+   * apart, so a capital letter decides what is a name.
+   */
+  attribution: { cues: string[]; generic: string[] };
+  /**
+   * Instruction-shaped text aimed at a model, as literal lower-case phrases (not regex fragments).
+   * Read by entities/dispatch/injection-scan.ts, which only flags a post and never hides it.
+   */
+  injection: { phrases: string[] };
 }

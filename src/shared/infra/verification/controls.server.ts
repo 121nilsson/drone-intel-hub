@@ -1,4 +1,5 @@
 import { cleanReading } from "@/entities/drone/claim-reading";
+import type { Drone } from "@/entities/drone/types";
 import { readerOpposes } from "@/entities/drone/entailment-verdict";
 import {
   ENTAILMENT_VERSION,
@@ -13,7 +14,11 @@ import {
   controlCandidates,
   controlStrata,
   summarizeControls,
+  summarizeTrueControls,
+  summarizeWrongSystemControls,
+  wrongSystemFor,
   type ControlCandidate,
+  type ControlKind,
 } from "@/entities/drone/verifier-controls";
 import type { VerifierControlRun, VerifierControlsStatus } from "@/shared/contracts/verification";
 import { parseModelJson } from "@/shared/infra/model-json";
@@ -32,10 +37,16 @@ import {
 } from "@/shared/infra/verification/entailment.server";
 
 /**
- * The verifier controls (migrations/025): the second reader is shown claims that are wrong by
- * construction - a verified claim whose figure was changed to one its post does not contain - and
- * the answers are stored. A "supported" on one is a false support, so the reader's error rate is
- * measured without a person.
+ * The verifier controls (migrations/025, 032): the second reader is shown claims whose answer is
+ * known by construction and the answers are stored, so its error rates are measured without a
+ * person. Three kinds, each through the real question builder:
+ *  - altered: a verified claim with a figure its post does not contain; "supported" is a false
+ *    support;
+ *  - true: a verified claim as it is; "contradicted" is a false objection;
+ *  - wrong system: a verified claim asked about another system the post does not name;
+ *    "supported" is a false support of the identity kind.
+ * Each pick takes the kind with the fewest answers in its own family and language, so the strata
+ * fill evenly. A claim has at most one control per entailment version.
  *
  * Measured only. Nothing here writes to the catalogue, and nothing here reads the audit seed set
  * (verification_audit). The reader, its prompt, its provider order and its daily ceiling are the
@@ -45,11 +56,18 @@ import {
 /** Controls asked per hourly run: few enough that the ceiling is shared with the reader. */
 const CONTROLS_PER_RUN = 10;
 
-/** A candidate with its post and the altered reading the reader will be asked about. */
+/** A candidate with its post, its kind and what the reader will be asked about. */
 interface ControlPick extends ControlCandidate {
+  kind: ControlKind;
   post: { id: string; text: string };
-  altered: string;
+  /** The value the question carries: the altered reading, or undefined for the claim's own. */
+  altered?: string | undefined;
+  /** The system the question names: the claim's own, or another one for a wrong-system control. */
+  asked: Drone;
 }
+
+/** The tie order when two kinds have been asked equally often in a stratum. */
+const KIND_ORDER: readonly ControlKind[] = ["altered", "wrong_system", "true"];
 
 /**
  * One hourly run: up to CONTROLS_PER_RUN controls, one per post, newest posts first. Returns at
@@ -57,14 +75,16 @@ interface ControlPick extends ControlCandidate {
  */
 export async function runVerifierControls(): Promise<VerifierControlRun> {
   const empty = { asked: 0, supported: 0, unsupported: 0, uncertain: 0 };
+  const byKind = (): Record<ControlKind, number> => ({ altered: 0, true: 0, wrong_system: 0 });
   const tokens = { input: 0, output: 0 };
   const { backend, verification } = serverServices();
   if (!backend.capabilities.sql)
-    return { ran: false, reason: "no database configured", ...empty, tokens };
+    return { ran: false, reason: "no database configured", ...empty, byKind: byKind(), tokens };
   if (!autonomySwitchEnabled("ai_verifier"))
-    return { ran: false, reason: "AI_VERIFIER=off", ...empty, tokens };
+    return { ran: false, reason: "AI_VERIFIER=off", ...empty, byKind: byKind(), tokens };
   const options = readerOptions();
-  if (!options.length) return { ran: false, reason: "no AI provider configured", ...empty, tokens };
+  if (!options.length)
+    return { ran: false, reason: "no AI provider configured", ...empty, byKind: byKind(), tokens };
 
   const drones = new LocalDroneRepository();
   await drones.attach(await backend.documents());
@@ -87,8 +107,13 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
     new Map([...posts].map(([id, p]) => [id, p.text])),
   ).filter((c) => posts.has(c.claim.sourceId));
 
-  // At most one control per post, newest post first; a claim whose altered figure cannot be
-  // built is skipped for the next claim of its post.
+  // At most one control per post, newest post first, of the kind its stratum has the fewest
+  // answers for. The first claim of a post that can be asked at all is the one asked.
+  const answered = new Map<string, number>();
+  for (const r of await verification.controlVerdicts(ENTAILMENT_VERSION)) {
+    const k = `${r.family ?? ""}|${r.language ?? ""}|${r.kind ?? "altered"}`;
+    answered.set(k, (answered.get(k) ?? 0) + 1);
+  }
   const byPost = new Map<string, ControlCandidate[]>();
   for (const c of candidates)
     byPost.set(c.claim.sourceId, [...(byPost.get(c.claim.sourceId) ?? []), c]);
@@ -96,22 +121,34 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   for (const postId of [...byPost.keys()].sort((a, b) => posts.get(b)!.at - posts.get(a)!.at)) {
     if (picks.length >= CONTROLS_PER_RUN) break;
     const post = posts.get(postId)!;
-    for (const c of byPost.get(postId)!) {
-      const altered = alteredControlValue(c.spec, c.claim, post.text);
-      if (!altered) continue;
-      picks.push({ ...c, post: { id: postId, text: post.text }, altered });
-      break;
-    }
+    const c = byPost.get(postId)![0]!;
+    const count = (kind: ControlKind) => answered.get(`${c.family}|${c.language}|${kind}`) ?? 0;
+    const altered = alteredControlValue(c.spec, c.claim, post.text);
+    const other = wrongSystemFor(c, all, post.text);
+    const feasible = KIND_ORDER.filter(
+      (k) => k === "true" || (k === "altered" ? !!altered : !!other),
+    ).sort((a, b) => count(a) - count(b));
+    const kind = feasible[0]!;
+    answered.set(`${c.family}|${c.language}|${kind}`, count(kind) + 1);
+    picks.push({
+      ...c,
+      kind,
+      post: { id: postId, text: post.text },
+      ...(kind === "altered" ? { altered } : {}),
+      asked: kind === "wrong_system" ? other! : c.drone,
+    });
   }
 
   const counts = { asked: 0, supported: 0, unsupported: 0, uncertain: 0 };
+  const kinds = byKind();
   // Picks every reader failed on: nothing is stored for them, and the run says how many.
   let noAnswer = 0;
   let stop = "";
   try {
     for (const pick of picks) {
-      // The same question a real one is: only the value is the altered reading.
-      const question = entailmentQuestion("1", pick.drone, pick.spec, pick.claim, pick.altered);
+      // The same question a real one is: an altered control changes the value, a wrong-system
+      // control the system, and a true control nothing.
+      const question = entailmentQuestion("1", pick.asked, pick.spec, pick.claim, pick.altered);
       const { system, prompt, truncated } = entailmentPrompt(pick.post.text, [question]);
       const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
       const used = await usedToday();
@@ -128,7 +165,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
         const reader = independentReader(remaining, extractors);
         if (!reader) break;
         remaining = remaining.filter((o) => o !== reader);
-        const res = await ask(reader, system, prompt);
+        const res = await ask(reader, system, prompt, "controls");
         if (!res.ok) {
           if (!res.outage) {
             await recordUsage("controls", { input: estimate, output: 0 });
@@ -150,6 +187,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
           truncated,
         ).get("1")!;
         await verification.recordControl({
+          kind: pick.kind,
           claimId: pick.claim.id,
           droneId: pick.drone.id,
           specKey: pick.spec.key,
@@ -157,7 +195,8 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
           language: pick.language,
           sourceId: pick.post.id,
           trueValue: cleanReading(pick.spec, pick.claim),
-          alteredValue: pick.altered,
+          alteredValue: pick.altered ?? cleanReading(pick.spec, pick.claim),
+          askedDroneId: pick.kind === "wrong_system" ? pick.asked.id : null,
           verdict: answer.verdict,
           span: answer.span ?? null,
           provider: reader.provider,
@@ -165,6 +204,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
           entailmentVersion: ENTAILMENT_VERSION,
         });
         counts.asked++;
+        kinds[pick.kind]++;
         counts[
           answer.verdict === "supported"
             ? "supported"
@@ -186,7 +226,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
         actorKind: "verifier",
         targetCollection: "verifier_controls",
         targetId: "run",
-        after: { ...counts },
+        after: { ...counts, kinds },
         reversible: false,
       });
   }
@@ -198,6 +238,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       ? `${base}; asked ${counts.asked}, ${noAnswer} had no reader answer`
       : base,
     ...counts,
+    byKind: kinds,
     tokens,
   };
 }
@@ -206,5 +247,10 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
 export async function verifierControlsStatus(): Promise<VerifierControlsStatus> {
   // Without a database the repository has no controls to report.
   const rows = await serverServices().verification.controlVerdicts(ENTAILMENT_VERSION);
-  return { summary: summarizeControls(rows), strata: controlStrata(rows) };
+  return {
+    summary: summarizeControls(rows),
+    wrongSystem: summarizeWrongSystemControls(rows),
+    trueControls: summarizeTrueControls(rows),
+    strata: controlStrata(rows),
+  };
 }

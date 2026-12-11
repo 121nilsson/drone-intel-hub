@@ -123,7 +123,7 @@ async function callReader(
   let res: Awaited<ReturnType<typeof ask>> = { ok: false, outage: false };
   for (const option of options) {
     reader = option;
-    res = await ask(option, system, prompt);
+    res = await ask(option, system, prompt, "spec_key");
     if (res.ok) break;
   }
   if (!reader) return { ok: false, reason: "no reader configured" };

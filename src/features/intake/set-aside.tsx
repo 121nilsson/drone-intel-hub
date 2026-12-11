@@ -1,0 +1,74 @@
+import { toast } from "sonner";
+import { useServices } from "@/shared/infra/use-services";
+import { Btn, Tag } from "@/shared/ui/primitives";
+import {
+  returnToQueuePatch,
+  setAsideByTheSystem,
+  undoReturnPatch,
+} from "@/entities/drone/queue-standing";
+import type { Candidate } from "@/entities/drone/types";
+
+const WHEN_RETURNED: Record<NonNullable<Candidate["agedOut"]>["reason"], string> = {
+  not_a_system:
+    "Returned, a name that is not a system is set aside again 7 days after the return unless it is corrected.",
+  low_confidence: "Returned, it is set aside again 7 days after the return unless it is settled.",
+  uncorroborated:
+    "Returned, it waits 30 days from the return for a second outlet. A second outlet reporting the name also brings it back by itself.",
+  unsettled: "Returned, it waits 30 days from the return for a model to settle the match.",
+  unreviewed: "Returned, it waits 30 days from the return for a model to read its post.",
+};
+
+/**
+ * What the queue discarded by itself, newest first: the way back for a discard that writes no
+ * ledger event. Returning one is the analyst's act and restarts its age rules.
+ */
+export function SetAsideSection({ candidates }: { candidates: readonly Candidate[] }) {
+  const svc = useServices();
+  const set = setAsideByTheSystem(candidates);
+  if (!set.total) return null;
+
+  const giveBack = (c: Candidate) => {
+    svc.candidates.update(c.id, returnToQueuePatch(new Date().toISOString()));
+    toast("Returned to the queue", {
+      description: c.extraction.name ?? c.source,
+      action: { label: "Undo", onClick: () => svc.candidates.update(c.id, undoReturnPatch(c)) },
+    });
+  };
+
+  return (
+    <details className="border border-border bg-background/50 p-3">
+      <summary className="cursor-pointer select-none font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        Set aside by the system · {set.total}
+      </summary>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {set.byReason.map((r) => (
+          <Tag key={r.reason} caps={false}>
+            {r.label} · {r.count}
+          </Tag>
+        ))}
+      </div>
+      <ul className="mt-3 space-y-2">
+        {set.items.map((c) => (
+          <li key={c.id} className="min-w-0 break-words border border-border p-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{c.extraction.name ?? "Unnamed system"}</span>
+              <Tag caps={false}>{c.agedOut!.reason.replace(/_/g, " ")}</Tag>
+              <span className="font-mono text-muted-foreground">
+                {c.agedOut!.at.slice(0, 10)} · {c.source.split(" · ")[0]}
+              </span>
+              <Btn variant="ghost" className="ml-auto" onClick={() => giveBack(c)}>
+                Return to queue
+              </Btn>
+            </div>
+            <p className="mt-1 text-muted-foreground">{WHEN_RETURNED[c.agedOut!.reason]}</p>
+          </li>
+        ))}
+      </ul>
+      {set.total > set.items.length && (
+        <p className="mt-2 font-mono text-2xs text-muted-foreground">
+          Newest {set.items.length} of {set.total} shown.
+        </p>
+      )}
+    </details>
+  );
+}

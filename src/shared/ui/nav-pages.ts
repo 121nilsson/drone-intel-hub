@@ -33,6 +33,7 @@ export const NAV_GROUPS: readonly {
       { to: "/counterparts", label: "Counterparts", hint: "Compare two systems" },
       { to: "/families", label: "Families", hint: "Families, variants and misfiled names" },
       { to: "/spectrum", label: "Spectrum", hint: "RF links, jammers and radars" },
+      { to: "/supply", label: "Supply chain", hint: "Who uses which part, maker or organisation" },
     ],
   },
   {
@@ -41,7 +42,9 @@ export const NAV_GROUPS: readonly {
       { to: "/specs", label: "Spec engine", hint: "Attributes across the catalog" },
       { to: "/taxonomy", label: "Taxonomy", hint: "Map unknown terms" },
       { to: "/evaluation", label: "Evaluation", hint: "Measure and teach the heuristic" },
-      { to: "/autonomy", label: "Autonomy", hint: "Claim verification and decisions" },
+      { to: "/autonomy", label: "Autonomy", hint: "How claims are checked, and how well" },
+      { to: "/ledger", label: "Ledger", hint: "Every decision the system made on its own" },
+      { to: "/operations", label: "Operations", hint: "Switches, jobs, tokens and cost" },
       { to: "/audit", label: "Audit", hint: "Measure how often verified is right" },
     ],
   },

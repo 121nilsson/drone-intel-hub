@@ -97,6 +97,12 @@ export interface Services {
    */
   verificationOnServer: boolean;
   /**
+   * True when the server writes dossier briefs itself (the `dossier:briefs` job, backend SQL
+   * capability and its switch on). The dossier then shows the stored brief instead of generating
+   * one when it is opened.
+   */
+  briefJobOnServer: boolean;
+  /**
    * A blocking storage failure: the server or browser catalog could not be opened. The shell
    * replaces the page with an explanation instead of showing seed data as if it were the catalog.
    */

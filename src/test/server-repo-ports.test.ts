@@ -65,6 +65,8 @@ describe("ledger over its port", () => {
       markReversed: vi.fn(async () => {}),
       recent: vi.fn(async () => []),
       byActions: vi.fn(async () => []),
+      page: vi.fn(async () => ({ events: [], nextCursor: null })),
+      countsByAction: vi.fn(async () => ({})),
     };
     return { repo, appended, pruned };
   };

@@ -7,11 +7,14 @@ import { pct, pctPrecise } from "@/shared/ui/format";
 import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
 import type { ControlStratum } from "@/entities/drone/verifier-controls";
 import { Stat } from "./stat";
+import { Explain } from "./explain";
 
 /**
- * The second reader on claims that were altered to be wrong on purpose (plan Section 4.5). A
- * "supported" here is a false support, so the bound is set against the low budget. A stratum
- * within budget gives the reader its vote there (reader-vote.ts), and the panel says so.
+ * The second reader on claims whose answer is known (plan Section 4.5): a figure altered to be
+ * wrong, a claim asked about a system the post does not name, and a right claim as it is. A
+ * "supported" on the first two is a false support, a "contradicted" on the last a false objection;
+ * each bound is set against the low budget. What a stratum holds (support, objection, neither)
+ * follows from them (reader-vote.ts), and the panel says which and why not.
  */
 
 const STATUS: Record<
@@ -23,33 +26,74 @@ const STATUS: Record<
   too_few: { label: "Too few to say", tone: "muted" },
 };
 
+/** One rate as "errors of decided (bound)", with its status when the stratum is not within. */
+function rate(errors: number, decided: number, bound: number, status: ControlStratum["status"]) {
+  return (
+    <span title={STATUS[status].label}>
+      {errors} of {decided} ({pctPrecise(bound)})
+      {status !== "within" && (
+        <span className="text-muted-foreground"> · {STATUS[status].label}</span>
+      )}
+    </span>
+  );
+}
+
+/** What the stratum holds, with the reason for each vote it does not hold. */
+function holds(s: ControlStratum) {
+  const { votes } = s;
+  const held = [votes.support && "support", votes.objection && "objection"].filter(Boolean);
+  return (
+    <div className="space-y-0.5">
+      <Tag tone={held.length ? "success" : "muted"} mono>
+        {held.length ? held.join(" + ") : "neither"}
+      </Tag>
+      <p className="text-[11px] text-muted-foreground">Support: {votes.supportWhy}.</p>
+      <p className="text-[11px] text-muted-foreground">Objection: {votes.objectionWhy}.</p>
+    </div>
+  );
+}
+
 const columns: readonly Column<ControlStratum>[] = [
   { id: "family", header: "Family", cell: (s) => s.family },
   { id: "language", header: "Language", cell: (s) => s.language, className: "font-mono" },
-  { id: "asked", header: "Asked", cell: (s) => s.asked, align: "right", className: "font-mono" },
   {
-    id: "falseSupports",
-    header: "False supports",
-    cell: (s) => s.supported,
+    id: "asked",
+    header: "Asked",
+    cell: (s) => s.asked + s.wrongSystem.asked + s.trueControls.asked,
     align: "right",
     className: "font-mono",
   },
   {
-    id: "bound",
-    header: "Bound",
-    cell: (s) => pctPrecise(s.falseSupportBound),
-    align: "right",
+    id: "altered",
+    header: "False support, altered figure",
+    cell: (s) => rate(s.supported, s.supported + s.unsupported, s.falseSupportBound, s.status),
     className: "font-mono",
   },
   {
-    id: "status",
-    header: "Status",
-    cell: (s) => (
-      <Tag tone={STATUS[s.status].tone} mono>
-        {STATUS[s.status].label}
-      </Tag>
-    ),
+    id: "wrongSystem",
+    header: "False support, wrong system",
+    cell: (s) =>
+      rate(
+        s.wrongSystem.supported,
+        s.wrongSystem.supported + s.wrongSystem.unsupported,
+        s.wrongSystem.falseSupportBound,
+        s.wrongSystem.status,
+      ),
+    className: "font-mono",
   },
+  {
+    id: "trueControls",
+    header: "False objection, true claims",
+    cell: (s) =>
+      rate(
+        s.trueControls.falseObjections,
+        s.trueControls.supported + s.trueControls.falseObjections,
+        s.trueControls.falseObjectionBound,
+        s.trueControls.status,
+      ),
+    className: "font-mono",
+  },
+  { id: "votes", header: "Votes held", cell: holds },
 ];
 
 export function VerifierControlsPanel() {
@@ -73,27 +117,48 @@ export function VerifierControlsPanel() {
   }, [autonomyInsights]);
 
   const summary = status?.summary;
+  const wrong = status?.wrongSystem;
+  const right = status?.trueControls;
+  const total = summary ? summary.asked + (wrong?.asked ?? 0) + (right?.asked ?? 0) : 0;
 
   return (
     <Panel
       title="Second reader on injected errors"
       right={
         <Tag tone="muted" mono>
-          grants the vote
+          grants the votes
         </Tag>
       }
     >
       <p className="text-xs text-muted-foreground">
-        These are claims altered on purpose so that they are wrong: the post does not state the
-        figure. A &quot;supported&quot; answer on one is a false support. In a family and language
-        marked within budget, the reader&apos;s &quot;supported&quot; on real claims confirms them;
-        elsewhere it is only measured.
+        Claims with a known answer, asked as a real question is. They measure how often the second
+        reader supports something false or objects to something true, and that decides where it
+        holds a vote.
       </p>
+      <div className="mt-2">
+        <Explain>
+          <p>
+            Three kinds of control. Altered figure: the post does not state the figure. Wrong
+            system: the claim is asked about another system the post does not name. A
+            &quot;supported&quot; on either is a false support. True claim: shown as it is, so a
+            &quot;contradicted&quot; is a false objection (a &quot;not found&quot; is a miss, not an
+            objection).
+          </p>
+          <p>
+            In a family and language where altered-figure and wrong-system false supports are within
+            budget, the reader&apos;s &quot;supported&quot; confirms an uncertain claim
+            (wrong-system data is not required until a stratum has 20 decided answers of that kind);
+            where false objections are within budget, its &quot;contradicted&quot;, quoting the
+            post, takes an uncertain claim out of the count. The claim stays shown. Elsewhere it is
+            only measured.
+          </p>
+        </Explain>
+      </div>
       {error ? (
         <p className="mt-3 text-sm text-destructive">Could not load the controls ({error}).</p>
       ) : !summary ? (
         <p className="mt-3 text-sm text-muted-foreground">Loading…</p>
-      ) : summary.asked === 0 ? (
+      ) : total === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">
           No controls asked yet. The job runs hourly.
         </p>
@@ -101,19 +166,19 @@ export function VerifierControlsPanel() {
         <>
           <CardGrid cols={3} className="mt-4">
             <Stat
-              label="Controls asked"
-              value={`${summary.asked}`}
-              hint="altered claims, all strata"
+              label="False supports, altered figure"
+              value={`${summary.supported} of ${summary.asked}`}
+              hint={`bound ${pctPrecise(summary.falseSupportBound)} against a ${pct(AUDIT_BUDGET)} budget · ${summary.uncertain} uncertain`}
             />
             <Stat
-              label="False supports"
-              value={`${summary.supported}`}
-              hint={`${summary.unsupported} unsupported · ${summary.uncertain} uncertain`}
+              label="False supports, wrong system"
+              value={`${wrong?.supported ?? 0} of ${wrong?.asked ?? 0}`}
+              hint={`bound ${pctPrecise(wrong?.falseSupportBound ?? 1)} · ${wrong?.uncertain ?? 0} uncertain`}
             />
             <Stat
-              label="Upper bound"
-              value={pctPrecise(summary.falseSupportBound)}
-              hint={`against a ${pct(AUDIT_BUDGET)} budget`}
+              label="False objections, true claims"
+              value={`${right?.falseObjections ?? 0} of ${right?.asked ?? 0}`}
+              hint={`bound ${pctPrecise(right?.falseObjectionBound ?? 1)} · ${right?.missed ?? 0} missed, not objections`}
             />
           </CardGrid>
           {status.strata.length > 0 && (

@@ -31,8 +31,8 @@ export function nextCronRun(cron: string, after: Date): Date | undefined {
   ];
   const t = new Date(after.getTime());
   t.setUTCSeconds(0, 0);
-  // Two days of minutes covers every schedule in use (the sparsest is daily).
-  for (let i = 0; i < 2 * 24 * 60 + 1; i++) {
+  // Eight days of minutes covers every schedule in use (the sparsest is weekly).
+  for (let i = 0; i < 8 * 24 * 60 + 1; i++) {
     t.setUTCMinutes(t.getUTCMinutes() + 1);
     if (
       mi.has(t.getUTCMinutes()) &&
