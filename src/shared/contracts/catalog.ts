@@ -1,6 +1,7 @@
 import type {
   ClaimIssue,
   Drone,
+  DroneScope,
   FlightProfile,
   RelationKind,
   SpecAttribute,
@@ -44,6 +45,13 @@ export interface CatalogMutations {
    * undefined when it was not merged.
    */
   unmerge(donorId: string): Promise<Drone | undefined>;
+  /**
+   * Restore an entry the system retired because its name is not a system's (entities/drone/
+   * entry-retirement.ts): readers see it again with every claim, and the system never retires it
+   * again. It counts as a reversal of the retirement loop's decision. Returns the entry, or
+   * undefined when it was not retired.
+   */
+  restoreEntry(id: string): Drone | undefined;
   /** What removing an entry would touch, without changing anything. */
   removalImpact(id: string): RemoveDroneReport;
   /**
@@ -125,6 +133,12 @@ export interface CatalogMutations {
     claimId: string,
     verdict: "confirmed" | "rejected" | null,
   ): Drone | undefined;
+  /**
+   * Bring an alias the system set aside back to the candidates waiting for a decision. It is not a
+   * verdict and writes none; the age rules start again from now. Returns the updated entry, or
+   * undefined when the entry or claim is gone.
+   */
+  returnAlias(droneId: string, claimId: string): Drone | undefined;
   /** Register an alias by hand: it is verified immediately, the analyst being the reviewer. */
   addAlias(droneId: string, alias: string): Drone | undefined;
   /**
@@ -166,6 +180,11 @@ export interface CatalogMutations {
   ): Drone | undefined;
   /** What kind of system an entry is (a family, a platform, …), or null to clear it. */
   setSystemClass(droneId: string, systemClass: SystemClass | null): Drone | undefined;
+  /**
+   * What an entry is in relation to the catalogue's subject (unmanned, counter-UAS, other), or
+   * null to clear it. The analyst owns the scope from then on: the scope loop never touches it.
+   */
+  setScope(droneId: string, scope: DroneScope | null): Drone | undefined;
   /**
    * How an entry flies (ballistic), or null to clear it. Changes which figures the verifier calls
    * plausible, so only the analyst sets it.

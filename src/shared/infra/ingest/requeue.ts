@@ -10,8 +10,23 @@ export function isStale(d: RawDispatch): boolean {
   return (
     (d.status === "processed" || d.status === "failed") &&
     !!d.text.trim() &&
-    d.pipelineVersion !== PIPELINE_VERSION
+    d.pipelineVersion !== PIPELINE_VERSION &&
+    !failedRecently(d)
   );
+}
+
+/** How long a post that failed for good rests before the stale sweep tries it once more. */
+export const FAILED_RETRY_MS = 7 * 24 * 3_600_000;
+
+/**
+ * A failure for good under this very version would fail the same way again, so the sweep leaves
+ * it alone. Not for ever: what failed may have been a provider's bad week and not the post, and
+ * nothing else hands it back without a person, so it gets one more try a week.
+ */
+function failedRecently(d: RawDispatch): boolean {
+  if (d.status !== "failed" || d.failedUnder !== PIPELINE_VERSION) return false;
+  const at = d.failedAt ? Date.parse(d.failedAt) : Number.NaN;
+  return !Number.isFinite(at) || Date.now() - at < FAILED_RETRY_MS;
 }
 
 /**

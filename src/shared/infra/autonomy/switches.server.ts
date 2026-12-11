@@ -71,6 +71,18 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop class an entry a family (an umbrella over its variants) when two or more entries are its verified variants, it has few well-sourced figures of its own, its name carries no numbered designation, and two independent sources use the name generically. Rechecked daily and withdrawn when that stops holding. An analyst who sets or clears the class owns it. Every class and withdrawal is written to the ledger. Off leaves every class to an analyst.",
   },
+  identity_retire: {
+    env: "IDENTITY_RETIRE",
+    default: true,
+    description:
+      "Lets the identity loop retire a catalogue entry whose name today's rules say is not a system (an organisation, unit or outlet name, or a bare class phrase such as \"Droni\"), when no analyst has touched it, it is no seed or reference entry, no merge or variant link involves it, and no analyst restored it before. A retired entry is left out of every reader's catalogue but keeps every claim, and the name is kept out of the Queue so the next report does not promote a twin. Rechecked daily: an entry whose name no longer fails or that gained a protection is restored. An analyst can restore any entry and it is never retired again. At most one a run at first, growing with the retirements that survived. Every retirement and restore is written to the ledger. Off retires nothing and restores nothing.",
+  },
+  identity_scope: {
+    env: "IDENTITY_SCOPE",
+    default: true,
+    description:
+      'Lets the identity loop set an entry\'s scope (unmanned, counter-UAS or other) when two independent sources describe it with a word bound to its name ("Shahed-136 drone", "Patriot air defense system", "Iskander-M ballistic missile") and its rival scopes have at most a quarter as many sources; nothing is set when the reports do not settle it. Rechecked weekly and withdrawn when that stops holding. An analyst who sets or clears the scope owns it. Every class and withdrawal is written to the ledger. Off leaves every scope to an analyst.',
+  },
   identity_jury: {
     env: "IDENTITY_JURY",
     default: true,
@@ -166,6 +178,12 @@ export const AUTONOMY_SWITCHES = {
     default: true,
     description:
       "Lets triage work the candidates that cannot resolve on their own, after each sync: a name that is no system, is learned as a negative, is unusable or missing is discarded at 7 days; a new name nobody corroborated, a match no model settled and a candidate no model reviewed are set aside at 30 days (a set-aside name is counted again, and promoted, when a second independent outlet reports it later); a match the deep model could not settle is put once to a model of another family; a candidate no model reviewed has its post handed back for analysis once (25 a run); and a new name that a reference list says is a missing system is promoted on one outlet. Every discard is marked automatic and never counts as an analyst's rejection; set-asides never count towards a learned negative. Off keeps today's rules only: corroboration, one adjudication, and the 7-day age-out of a candidate under 50 %.",
+  },
+  alias_drain: {
+    env: "ALIAS_DRAIN",
+    default: true,
+    description:
+      'Lets the alias loop set aside the candidate aliases that cannot resolve on their own, so they stop waiting for a person: a phrase that is a description (a name with qualifier words, such as "Shahed-type" or "older Shaheds") or another system\'s name at 7 days; one that fewer than two independent sources tie to the system, or that sources tie to another system as well, at 30 days. A set-aside alias stays a candidate, resolves nothing, never counts as an analyst\'s rejection or towards distrust, comes back by itself when a later report brings more independent sources (or its reason stops holding), and an analyst can return it from the dossier. It never approves anything: approval stays with the evidence gate. One ledger event a run that set something aside. Off sets nothing aside and returns nothing.',
   },
   gap_collection: {
     env: "GAP_COLLECTION",

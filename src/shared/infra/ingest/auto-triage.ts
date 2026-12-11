@@ -11,12 +11,12 @@ import {
   CORROBORATION_MIN_CONFIDENCE,
   corroborated,
   corroborationGroups,
-  learnedNegativeKeys,
   nameMatchOf,
   newNameBlock,
   outletsOf,
   ownNameIndex,
   queueStandings,
+  suppressedNameKeys,
   type PhotoLookup,
   type PostState,
 } from "@/entities/drone/queue-standing";
@@ -261,7 +261,7 @@ export async function autoTriage(
 
   const grouped = () => {
     const all = d.candidates.list();
-    return corroborationGroups(all, learnedNegativeKeys(all), drain);
+    return corroborationGroups(all, suppressedNameKeys(all, d.drones.list()), drain);
   };
 
   // A new name that is now an entry's own name goes to the deep model as a match ("is this that
@@ -269,7 +269,7 @@ export async function autoTriage(
   // The match is made once: a name the model releases is not matched again.
   if (drain) {
     const all = d.candidates.list();
-    const suppressed = learnedNegativeKeys(all);
+    const suppressed = suppressedNameKeys(all, d.drones.list());
     const corroboratedIds = new Set<string>();
     for (const group of corroborationGroups(all, suppressed, true).values())
       if (corroborated(group, opts.outletWeights, photosOf))

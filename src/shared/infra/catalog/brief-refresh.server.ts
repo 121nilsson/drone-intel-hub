@@ -17,7 +17,10 @@ import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
 /**
  * Dossier briefs written when the evidence changes, not when someone opens the page. Each run
  * takes up to BRIEFS_PER_RUN entries whose brief is missing or whose facts changed (the
- * fingerprint the page uses, `briefStatus`), those with reports in the last week first.
+ * fingerprint the page uses, `briefStatus`), those with reports in the last week first, and stops
+ * at BRIEF_RUN_MS or the daily token ceiling, whichever comes first. An entry with nothing to
+ * brief (`briefStatus` "empty") is not due, and a stored brief holding "[object Object]" counts
+ * as missing.
  *
  * Why it may run unattended: a brief is derived text. It decides nothing about the catalogue, so
  * there is no ledger event; the task run is the record. The write goes to the stored document
@@ -26,7 +29,12 @@ import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
  * not stored and the previous brief stays. Age alone never triggers a rewrite.
  */
 
-export const BRIEFS_PER_RUN = 6;
+export const BRIEFS_PER_RUN = 20;
+/**
+ * A run ends when this much wall-clock time has passed, before it starts another call. The job is
+ * hourly and the shared transport paces at PROVIDER_RPM, so this keeps a run well inside its hour.
+ */
+export const BRIEF_RUN_MS = 8 * 60_000;
 export const RECENT_REPORT_MS = 7 * 24 * 3_600_000;
 /** The purpose its tokens are counted under: its own row, so briefs cannot starve the readers. */
 export const BRIEF_PURPOSE = "dossier_brief";
@@ -41,10 +49,15 @@ function positiveFromEnv(name: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
-/** The job's own daily ceiling, read at call time. */
+/**
+ * The job's own daily ceiling, read at call time. A brief measured about 1.9k tokens in and 4.3k
+ * out (2026-12-11), so the output side binds: 150k a day was about 34 briefs and a backlog of
+ * ~1,000 took a month. 600k is about 139 a day, the backlog in about a week, then a steady state
+ * of the few entries whose facts change each day.
+ */
 export const briefCeiling = () => ({
   input: positiveFromEnv("BRIEF_DAILY_INPUT_TOKENS", 1_000_000),
-  output: positiveFromEnv("BRIEF_DAILY_OUTPUT_TOKENS", 150_000),
+  output: positiveFromEnv("BRIEF_DAILY_OUTPUT_TOKENS", 600_000),
 });
 
 /** What the briefs have used today (UTC day), the figure the ceiling above is checked against. */
@@ -89,8 +102,11 @@ export function briefQueue(entries: readonly Drone[], now: number): Drone[] {
 }
 
 export async function runBriefRefresh(
-  opts: { now?: Date; max?: number } = {},
+  opts: { now?: Date; max?: number; budgetMs?: number; clock?: () => number } = {},
 ): Promise<BriefRefreshReport> {
+  const clock = opts.clock ?? Date.now;
+  const startedAt = clock();
+  const budgetMs = opts.budgetMs ?? BRIEF_RUN_MS;
   if (!autonomySwitchEnabled("brief_refresh")) return skipped("switched off");
   const services = serverServices();
   if (!services.backend.capabilities.sql) return skipped("no database configured");
@@ -119,6 +135,10 @@ export async function runBriefRefresh(
   for (const entry of due) {
     if (attempted >= max) {
       report.reason = `tried ${max}, the per-run cap`;
+      break;
+    }
+    if (clock() - startedAt >= budgetMs) {
+      report.reason = `time budget of ${Math.round(budgetMs / 1000)} s reached`;
       break;
     }
     const row = rows.get(entry.id)!;

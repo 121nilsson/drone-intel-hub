@@ -4,7 +4,17 @@ import {
   aliasReapplyCheck,
   autoRevokeAlias,
   markAliasChecked,
+  returnAlias,
+  setAsideAlias,
 } from "@/entities/drone/alias-claims";
+import {
+  aliasNameIndex,
+  aliasStanding,
+  isAliasCandidate,
+  isSetAside,
+  returnReason,
+  setAsideMarker,
+} from "@/entities/drone/alias-standing";
 import {
   aliasGate,
   aliasSupport,
@@ -64,6 +74,10 @@ export interface AliasPromotionReport {
   revoked: string[];
   /** Posts handed back for re-analysis after a withdrawal. */
   requeued: number;
+  /** Candidates set aside this run by the `alias_drain` rules (alias-standing.ts), as `drone/claim`. */
+  setAside: string[];
+  /** Set-aside claims that came back on their own this run (a later report, or the reason stopped holding). */
+  returned: string[];
   /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
   independence?: string;
 }
@@ -75,7 +89,12 @@ const skipped = (reason: string): AliasPromotionReport => ({
   applied: [],
   revoked: [],
   requeued: 0,
+  setAside: [],
+  returned: [],
 });
+
+/** The category the set-aside event is written under. */
+export const ALIAS_DRAIN_CATEGORY = "alias:set-aside";
 
 const olderThan = (at: string | undefined, now: number) =>
   !at || now - Date.parse(at) >= RECHECK_MS || Number.isNaN(Date.parse(at));
@@ -179,9 +198,15 @@ export async function runAliasPromotion(
     applied: [],
     revoked: [],
     requeued: 0,
+    setAside: [],
+    returned: [],
   };
   const events: Parameters<typeof recordAutonomyEvent>[0][] = [];
   const revokedTargets: { droneId: string; alias: string }[] = [];
+  const drain = autonomySwitchEnabled("alias_drain");
+  const returnedNow: { droneId: string; claim: AliasClaim; by: "support" | "standing" }[] = [];
+  const setAsideNow: { droneId: string; claim: AliasClaim; standing: string; reason: string }[] =
+    [];
   try {
     const catalog = drones.list();
     const trust = aliasAutoTrust(catalog);
@@ -280,7 +305,14 @@ export async function runAliasPromotion(
         ? aliasReapplyCheck(claim, support.equivalenceSources, at)
         : undefined;
       if (!gate.pass || (again && !again.ok)) {
-        const marked = markAliasChecked(current, claim.id, at);
+        let marked = markAliasChecked(current, claim.id, at, support);
+        // A set-aside claim comes back when a later report brings more independent sources than
+        // it had when it was set aside. Only the drain rules return, so off returns nothing.
+        if (marked && drain && returnReason(claim, undefined, support) === "support") {
+          marked = returnAlias(marked, claim.id, "support", at) ?? marked;
+          returnedNow.push({ droneId: drone.id, claim, by: "support" });
+          report.returned.push(`${drone.id}/${claim.id}`);
+        }
         if (marked && marked !== current) drones.upsert(marked);
         continue;
       }
@@ -304,6 +336,79 @@ export async function runAliasPromotion(
         confidence: null,
         reversible: true,
       });
+    }
+
+    // 2b. Candidates that cannot resolve on their own stop waiting for a person: the standings
+    // (alias-standing.ts, the same function the dossier shows) say which, and when. Nothing here
+    // approves anything, and a claim an analyst ruled on is never touched.
+    if (drain) {
+      const nowMs = now.getTime();
+      const latest = catalogueOf(drones);
+      const index = aliasNameIndex(latest);
+      const groupOf2 = (id: string) => latest.find((d) => d.id === id || d.viewOf?.includes(id));
+      for (const stored of drones.list()) {
+        for (const claim of stored.aliasClaims ?? []) {
+          if (!isAliasCandidate(claim)) continue;
+          const group = groupOf2(stored.id) ?? stored;
+          const standing = aliasStanding(claim, group, index, { now: nowMs });
+          const current = drones.get(stored.id) ?? stored;
+          if (isSetAside(claim)) {
+            if (returnReason(claim, standing) !== "standing") continue;
+            const next = returnAlias(current, claim.id, "standing", at);
+            if (!next || next === current) continue;
+            drones.upsert(next);
+            returnedNow.push({ droneId: stored.id, claim, by: "standing" });
+            report.returned.push(`${stored.id}/${claim.id}`);
+            continue;
+          }
+          const marker = setAsideMarker(claim, standing, nowMs);
+          if (!marker) continue;
+          const next = setAsideAlias(current, claim.id, marker, at);
+          if (!next || next === current) continue;
+          drones.upsert(next);
+          setAsideNow.push({
+            droneId: stored.id,
+            claim,
+            standing: marker.standing,
+            reason: marker.reason,
+          });
+          report.setAside.push(`${stored.id}/${claim.id}`);
+        }
+      }
+      if (setAsideNow.length || returnedNow.length) {
+        const count = <T>(items: readonly T[], key: (t: T) => string) => {
+          const out: Record<string, number> = {};
+          for (const i of items) out[key(i)] = (out[key(i)] ?? 0) + 1;
+          return out;
+        };
+        const parts = [
+          setAsideNow.length ? `${setAsideNow.length} candidate alias(es) set aside` : "",
+          returnedNow.length ? `${returnedNow.length} returned` : "",
+        ].filter(Boolean);
+        events.push({
+          action: "alias_set_aside",
+          actor: "identity:aliases",
+          actorKind: "system",
+          targetCollection: "drones",
+          targetId: "aliases",
+          category: ALIAS_DRAIN_CATEGORY,
+          after: {
+            setAside: setAsideNow.length,
+            byStanding: count(setAsideNow, (s) => s.standing),
+            returned: returnedNow.length,
+            returnedBy: count(returnedNow, (r) => r.by),
+            sample: setAsideNow.slice(0, 25).map((s) => ({
+              droneId: s.droneId,
+              claimId: s.claim.id,
+              alias: s.claim.alias,
+              standing: s.standing,
+              reason: s.reason,
+            })),
+          },
+          reason: `Alias candidates: ${parts.join(", ")}`,
+          reversible: true,
+        });
+      }
     }
 
     // The writes are queued by the repository; nothing is recorded until they have landed.

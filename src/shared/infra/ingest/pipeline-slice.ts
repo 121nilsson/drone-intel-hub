@@ -5,7 +5,7 @@ import type {
   PipelinePrimaryResult,
   PipelineResult,
 } from "./pipeline-types";
-import { collidesWithCatalog, learnedNegativeKeys, notASystemName } from "./pipeline-triage";
+import { collidesWithCatalog, notASystemName, suppressedNameKeys } from "./pipeline-triage";
 import {
   annotate,
   applyNormalization,
@@ -86,7 +86,7 @@ export function applyRelatedSystems(
   if (slices.length < 2) return primary;
   // Learned negatives, read once for the loop rather than per slice: the candidate list does not
   // change meaningfully between slices of one extraction.
-  const suppressed = learnedNegativeKeys(d.candidates.list());
+  const suppressed = suppressedNameKeys(d.candidates.list(), d.drones.list());
   const primaryName = primary.candidate.extraction.name?.toLowerCase();
   const primaryMatch = primary.candidate.extraction.matchId;
   const relatedCandidates: Candidate[] = [];

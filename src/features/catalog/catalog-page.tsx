@@ -4,7 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { consensus } from "@/entities/drone/consensus";
 import { groupSpecs, headlineSpec } from "@/entities/drone/spec-groups";
-import { DOMAINS, type Domain, type Drone } from "@/entities/drone/types";
+import { SCOPE_LABEL } from "@/entities/drone/scope-class";
+import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { ieeeLabel } from "@/entities/normalization/bands";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
@@ -40,6 +41,7 @@ import {
 import { duplicateGroupStandings } from "@/entities/drone/duplicate-standing";
 import { applyReference } from "@/features/catalog/reference-import";
 import { DuplicatesPanel } from "@/features/catalog/duplicates-panel";
+import { RetiredEntries } from "@/features/catalog/retired-entries";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
 import {
   DEFAULT_SORT,
@@ -143,6 +145,10 @@ function SystemName({ d, series }: { d: Drone; series: number[] | undefined }) {
 
 const VIEWS = ["compact", "cards"] as const;
 
+const SCOPE_OPTIONS = ["unmanned", "counter_uas", "other", "none"] as const;
+const scopeLabel = (v: string) =>
+  v === "none" ? "Not classed" : (SCOPE_LABEL[v as DroneScope] ?? v);
+
 type Facets = CatalogState["facets"];
 type ListFacet = Exclude<keyof Facets, "fiberOnly">;
 
@@ -181,6 +187,11 @@ function activeFilters(f: Facets, setF: (next: Facets) => void): ActiveFilter[] 
   list("propulsionIds", (v) => v);
   list("installationIds", (v) => v);
   list("protocols", (v) => v);
+  list(
+    "scope",
+    (v) => scopeLabel(v),
+    (v) => `scope ${scopeLabel(v)}`,
+  );
   if (f.fiberOnly)
     out.push({
       id: "fiber",
@@ -235,6 +246,9 @@ export function CatalogPage({
   // Most frequent first: facet groups show their first options until opened.
   const opts = useMemo(
     () => ({
+      scopeCounts: Object.fromEntries(
+        SCOPE_OPTIONS.map((s) => [s, drones.filter((d) => (d.scope ?? "none") === s).length]),
+      ) as Record<(typeof SCOPE_OPTIONS)[number], number>,
       origin: byFrequency(drones.map((d) => d.origin)),
       operators: byFrequency(drones.flatMap((d) => d.operators)),
       bands: byFrequency(drones.flatMap((d) => d.rf.map((r) => r.band))),
@@ -387,6 +401,15 @@ export function CatalogPage({
               onToggle={(v) => toggleIn("domains")(v as Domain)}
             />
             <FacetGroup
+              label="Scope"
+              options={SCOPE_OPTIONS}
+              value={f.scope}
+              onToggle={toggleIn("scope")}
+              render={(o) =>
+                `${scopeLabel(o)} ${opts.scopeCounts[o as keyof typeof opts.scopeCounts]}`
+              }
+            />
+            <FacetGroup
               label="Country of origin"
               options={opts.origin}
               value={f.origin}
@@ -459,6 +482,7 @@ export function CatalogPage({
         {showDuplicates && (duplicates.open.length > 0 || duplicates.keptApart.length > 0) && (
           <DuplicatesPanel open={duplicates.open} keptApart={duplicates.keptApart} />
         )}
+        <RetiredEntries />
         <SearchInput
           label="Search systems"
           value={q}

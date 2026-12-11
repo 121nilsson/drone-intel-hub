@@ -117,6 +117,8 @@ export const aliasesOutcome = (r: {
   applied: string[];
   revoked: string[];
   requeued: number;
+  setAside?: string[];
+  returned?: string[];
   independence?: string;
   relations?: {
     ran: boolean;
@@ -140,7 +142,7 @@ export const aliasesOutcome = (r: {
   return {
     status: r.ran || rel?.ran ? "ok" : "skipped",
     summary: r.ran
-      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.requeued} post(s) re-read (${r.reason})${relations}${keys}${r.independence ? `; ${r.independence}` : ""}`
+      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.setAside?.length ?? 0} set aside, ${r.returned?.length ?? 0} returned, ${r.requeued} post(s) re-read (${r.reason})${relations}${keys}${r.independence ? `; ${r.independence}` : ""}`
       : `${r.reason}${relations}${keys}`,
   };
 };
@@ -264,6 +266,33 @@ export const familiesOutcome = (r: {
   status: r.ran ? "ok" : "skipped",
   summary: r.ran
     ? `${r.checked} checked, ${r.applied.length} classed a family, ${r.withdrawn.length} withdrawn (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
+    : r.reason,
+});
+
+export const retireOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  withdrawn: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} checked, ${r.applied.length} retired, ${r.withdrawn.length} restored (${r.reason})`
+    : r.reason,
+});
+
+export const scopeOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  withdrawn: string[];
+  independence?: string;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} looked at, ${r.applied.length} scoped, ${r.withdrawn.length} withdrawn (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
     : r.reason,
 });
 
@@ -534,4 +563,18 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
         : {}),
     };
   });
+}
+
+/**
+ * When each job last started, whatever came of it (a skip or a failure still started). Empty
+ * without a database. Jobs with no recorded run are absent.
+ */
+export async function lastTaskStarts(): Promise<Map<string, Date>> {
+  const out = new Map<string, Date>();
+  const rows = await serverServices().taskRuns.recent();
+  for (const r of rows) {
+    const seen = out.get(r.task);
+    if (!seen || r.startedAt > seen) out.set(r.task, r.startedAt);
+  }
+  return out;
 }

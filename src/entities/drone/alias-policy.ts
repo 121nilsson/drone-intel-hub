@@ -82,6 +82,95 @@ export function isGenericAlias(alias: string): boolean {
 }
 
 /**
+ * Words that qualify a name without naming anything: "Shahed-type", "older Shaheds",
+ * "turbojet-powered Shahed variants", "Iranian-designed Shahed drones". With the capability words
+ * and category heads above they make up a description. Closed list, domain data.
+ */
+const DESCRIPTOR_WORDS = new Set(
+  (
+    "type types typed variant variants version versions model models modification modifications " +
+    "modified upgraded improved updated latest older oldest newer newest early earlier late later " +
+    "original family series class line copy copies clone clones analogue analog analogues analogs " +
+    "derivative derivatives derived based designed design made built produced manufactured " +
+    "propeller push pusher piston engine engined engines reactive turbojet propelled driven " +
+    "style like similar other others some several many all both such these those " +
+    "russia ukraine chinese china turkish american us north korean israeli german"
+  ).split(" "),
+);
+
+/** Cyrillic stems of the same kind (Russian and Ukrainian), matched as a prefix of a word. */
+const DESCRIPTOR_STEMS = [
+  "тип",
+  "реактив",
+  "модифік",
+  "модифиц",
+  "модифицир",
+  "нов",
+  "старш",
+  "старі",
+  "стары",
+  "росій",
+  "россий",
+  "російськ",
+  "российск",
+  "іранськ",
+  "иранск",
+  "ірансь",
+  "ударн",
+  "дрон",
+  "безпілотн",
+  "беспилотн",
+  "бпла",
+  "ракет",
+];
+
+function isQualifier(word: string): boolean {
+  if (CATEGORY_HEADS.has(word) || CAPABILITY_WORDS.has(word) || DESCRIPTOR_WORDS.has(word))
+    return true;
+  if (FILLERS.has(word) || word === "with" || word === "to" || word === "from" || word === "in")
+    return true;
+  if (word.length > 3 && word.endsWith("s") && DESCRIPTOR_WORDS.has(word.slice(0, -1))) return true;
+  return DESCRIPTOR_STEMS.some((s) => word.startsWith(s));
+}
+
+/** The words of a name as the folded keys `descriptionOf` looks up: "Geran-2" is "geran 2". */
+export function nameTokenKeys(name: string): string[] {
+  return words(name).map((w) => aliasFold(w) || w);
+}
+
+/**
+ * The name a description is made of, with its qualifier words: "older Shaheds" is "Shahed" and
+ * ["older"]. A description is a run of words that is a known name (`names`, folded keys joined by
+ * a space, to the name as written), with only qualifier words around it and at least one of them.
+ * A name with a digit or a letter the lists do not know ("Geran-2", "Lancet-3M") is never a
+ * description, and a bare name in another form ("Shaheds", "шахіди") is not one either: that is the
+ * same name inflected, which waits under the ordinary rules.
+ */
+export function descriptionOf(
+  alias: string,
+  names: ReadonlyMap<string, string>,
+): { name: string; qualifiers: string[] } | undefined {
+  const w = words(alias);
+  if (w.length < 2) return undefined;
+  const keys = w.map((x) => aliasFold(x) || x);
+  let best: { from: number; to: number; name: string } | undefined;
+  for (let from = 0; from < w.length; from++)
+    for (let to = from + 1; to <= w.length; to++) {
+      const run = keys.slice(from, to);
+      const last = run[run.length - 1]!;
+      for (const alt of [last, ...pluralIdentities(last)]) {
+        const hit = names.get([...run.slice(0, -1), alt].join(" "));
+        if (hit && (!best || to - from > best.to - best.from)) best = { from, to, name: hit };
+      }
+    }
+  if (!best) return undefined;
+  const rest = [...w.slice(0, best.from), ...w.slice(best.to)];
+  if (!rest.length || !rest.some((x) => !FILLERS.has(x))) return undefined;
+  if (!rest.every(isQualifier)) return undefined;
+  return { name: best.name, qualifiers: rest.filter((x) => !FILLERS.has(x)) };
+}
+
+/**
  * The family names an entry's own designation implies: "F-35" for "F-35A" (and for
  * "F-35A Lightning II"). The variant letter is what makes the designation this entry; without
  * it the name fits every sibling - F-35B and F-35C answer to "F-35" just as well.

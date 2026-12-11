@@ -5,6 +5,7 @@ import {
   moveAliasTo,
   rejectAlias,
   removeFiledAlias,
+  returnAlias,
   unsetAliasVerdict,
 } from "@/entities/drone/alias-claims";
 import { storedEntry, storedGroup } from "@/shared/infra/catalog-view";
@@ -39,6 +40,20 @@ export function reviewAliasClaim(
         : unsetAliasVerdict(base, claimId, at);
   const next = apply(drone);
   if (next) d.drones.upsert(next, (fresh) => apply(fresh) ?? fresh);
+  return next;
+}
+
+/** See CatalogMutations.returnAlias. */
+export function returnSetAsideAlias(
+  droneId: string,
+  claimId: string,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  const drone = aliasOwner(d, droneId, claimId);
+  if (!drone) return undefined;
+  const next = returnAlias(drone, claimId, "analyst", at);
+  if (next) d.drones.upsert(next, (fresh) => returnAlias(fresh, claimId, "analyst", at) ?? fresh);
   return next;
 }
 

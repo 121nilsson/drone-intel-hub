@@ -8,7 +8,7 @@ export { removalImpact, removeDrone } from "./catalog/removal";
 export { declineRelation, linkSystems, reviewRelation, unlinkSystems } from "./catalog/relations";
 export { setOrigin } from "./catalog/origin";
 export { splitVariant } from "./catalog/split";
-export { markDistinct, setFlightProfile, setSystemClass } from "./catalog/classification";
+export { markDistinct, setFlightProfile, setScope, setSystemClass } from "./catalog/classification";
 export {
   moveSpecClaim,
   moveSpecClaimToSystem,
@@ -19,6 +19,7 @@ export {
 export {
   addAnalystAlias,
   moveAliasToSystem,
+  returnSetAsideAlias,
   reviewAliasClaim,
   undoAliasMoveFromSystem,
 } from "./catalog/aliases";

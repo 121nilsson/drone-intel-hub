@@ -244,8 +244,10 @@ export function autoApproveAlias(
     (c) => {
       if (c.review || c.status !== "candidate") return c;
       if (c.auto?.revokedAt && !aliasReapplyCheck(c, auto.equivalenceSources, at).ok) return c;
-      const { autoCheckedAt: _checked, ...rest } = c;
+      const { autoCheckedAt: _checked, setAside: _aside, autoSupport: _support, ...rest } = c;
       void _checked;
+      void _aside;
+      void _support;
       return {
         ...rest,
         status: "verified",
@@ -297,16 +299,79 @@ export function autoRevokeAlias(
   );
 }
 
-/** Note that the system looked and found too little support, so it does not look again at once. */
+/**
+ * Note that the system looked and found too little support, so it does not look again at once. The
+ * counts it found are kept (`autoSupport`): the alias standing and a set-aside's return read them.
+ */
 export function markAliasChecked(
   drone: Drone,
   claimId: string,
+  at = new Date().toISOString(),
+  support?: { reports: number; equivalenceSources: number; rivalSources: number },
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) =>
+      c.review || c.status !== "candidate"
+        ? c
+        : {
+            ...c,
+            autoCheckedAt: at,
+            ...(support
+              ? {
+                  autoSupport: {
+                    reports: support.reports,
+                    equivalenceSources: support.equivalenceSources,
+                    rivalSources: support.rivalSources,
+                  },
+                }
+              : {}),
+          },
+    at,
+  );
+}
+
+/**
+ * The system sets a candidate aside (alias-standing.ts). Not a verdict: `review` is untouched, the
+ * status stays "candidate" and nothing counts it as a rejection. A claim an analyst has ruled on,
+ * one that is not a candidate, or one already set aside is left as it is.
+ */
+export function setAsideAlias(
+  drone: Drone,
+  claimId: string,
+  marker: NonNullable<AliasClaim["setAside"]>,
   at = new Date().toISOString(),
 ): Drone | undefined {
   return editClaim(
     drone,
     claimId,
-    (c) => (c.review || c.status !== "candidate" ? c : { ...c, autoCheckedAt: at }),
+    (c) =>
+      c.review || c.status !== "candidate" || (c.setAside && !c.setAside.returnedAt)
+        ? c
+        : { ...c, setAside: marker },
+    at,
+  );
+}
+
+/**
+ * A set-aside claim comes back: by a later report, because its reason stopped holding, or by an
+ * analyst. The marker stays as the record, with `returnedAt` restarting the age clock. Never touches
+ * a verdict.
+ */
+export function returnAlias(
+  drone: Drone,
+  claimId: string,
+  by: "support" | "standing" | "analyst",
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) =>
+      !c.setAside || c.setAside.returnedAt
+        ? c
+        : { ...c, setAside: { ...c.setAside, returnedAt: at, returnedBy: by } },
     at,
   );
 }

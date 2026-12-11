@@ -2,12 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { ExternalSourceLink } from "@/shared/ui/links";
 import { OriginControl } from "./origin-control";
+import { ScopeBadge } from "./scope-badge";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { Panel, Tag, Loading } from "@/shared/ui/primitives";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { useProcurements } from "@/shared/infra/use-procurements";
 import { resolveRelations } from "@/entities/drone/system-hierarchy";
-import { canonicalId } from "@/entities/drone/identity-group";
+import { canonicalId, retiredInForce } from "@/entities/drone/identity-group";
 import { payloadSpecs, sensorSpecs } from "@/entities/drone/observations";
 import { contractsForDrone } from "@/entities/procurement/match";
 import { ActivityPanel } from "./activity-panel";
@@ -33,6 +34,7 @@ import { CounterpartsPanel } from "./counterparts-panel";
 import { EvolutionTimeline } from "./evolution-timeline";
 import { ClaimTimeline } from "./claim-timeline";
 import { MobileDock } from "./mobile-dock";
+import { RetiredNotice } from "./retired-notice";
 
 export function DossierPage({ id }: { id: string }) {
   const drones = useDrones();
@@ -60,6 +62,9 @@ export function DossierPage({ id }: { id: string }) {
   const sensorFacts = d ? sensorSpecs(d) : [];
   const contracts = d ? contractsForDrone(procurements, d) : [];
 
+  // An entry the system retired is left out of the view; the page says so and offers the way back.
+  const retired = !d && attached ? svc.drones.get(shown) : undefined;
+  if (retired && retiredInForce(retired)) return <RetiredNotice drone={retired} />;
   if (!d)
     return attached ? (
       <p className="text-muted-foreground">
@@ -79,6 +84,7 @@ export function DossierPage({ id }: { id: string }) {
         <div className="flex flex-wrap gap-2">
           <Tag tone="primary">{d.domain}</Tag>
           <OriginControl drone={d} />
+          <ScopeBadge drone={d} />
           {d.manufacturer && <Tag tone="accent">{d.manufacturer}</Tag>}
           {d.organizationLinks?.map((link) => (
             <Tag

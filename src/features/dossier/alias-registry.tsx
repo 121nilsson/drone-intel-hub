@@ -5,6 +5,14 @@ import { SourceRef } from "@/shared/ui/links";
 import { useServices } from "@/shared/infra/use-services";
 import { aliasFold, isFamilyAlias, isGenericAlias } from "@/entities/drone/alias-policy";
 import { buildConflictMap, conflictOwners } from "@/entities/drone/alias-claims";
+import {
+  aliasNameIndex,
+  aliasQueueCounts,
+  aliasStandings,
+  isAliasCandidate,
+  isSetAside,
+  type AliasStanding,
+} from "@/entities/drone/alias-standing";
 import { isDisputed } from "@/entities/drone/reapply";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import { VariantSplitPanel } from "./variant-split-panel";
@@ -37,9 +45,11 @@ function AliasRow({
   targets,
   conflictNames,
   family,
+  standing,
   onSetVerdict,
   onMove,
   onUndoMove,
+  onReturn,
 }: {
   drone: Drone;
   claim: AliasClaim;
@@ -48,9 +58,12 @@ function AliasRow({
   conflictNames: string[];
   /** The entry’s own designation without its variant letter ("F-35" on F-35A). */
   family: boolean;
+  /** What resolves a waiting candidate and when it is set aside (alias-standing.ts). */
+  standing?: AliasStanding | undefined;
   onSetVerdict: (claimId: string, verdict: "confirmed" | "rejected" | null) => void;
   onMove: (claimId: string, targetId: string) => void;
   onUndoMove: (claimId: string) => void;
+  onReturn?: ((claimId: string) => void) | undefined;
 }) {
   const [below, setBelow] = useState<"none" | "move" | "split">("none");
   const [target, setTarget] = useState("");
@@ -59,9 +72,21 @@ function AliasRow({
   const movedHere = claim.review?.verdict === "confirmed" && claim.review.movedFromDroneId;
   const undoable = Boolean(claim.review);
 
+  const setAside = isAliasCandidate(claim) && isSetAside(claim);
+
   const actions =
     candidate && !claim.review ? (
       <>
+        {setAside && onReturn && (
+          <Btn
+            size="sm"
+            variant="ghost"
+            title="Put it back among the candidates waiting for a decision; the age rules start again"
+            onClick={() => onReturn(claim.id)}
+          >
+            Return
+          </Btn>
+        )}
         <Btn size="sm" variant="primary" onClick={() => onSetVerdict(claim.id, "confirmed")}>
           Approve
         </Btn>
@@ -115,6 +140,8 @@ function AliasRow({
         <Tag tone="warning">candidate · withdrawn</Tag>
         {isDisputed(claim.auto) && <Tag tone="danger">disputed</Tag>}
       </>
+    ) : setAside ? (
+      <Tag tone="info">set aside</Tag>
     ) : candidate && !claim.review ? (
       <Tag tone="warning">candidate</Tag>
     ) : claim.review?.verdict === "rejected" ? (
@@ -134,15 +161,26 @@ function AliasRow({
         </span>
       }
       subtitle={
-        claim.source || claim.evidence ? (
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            {claim.source ? <ClaimSource source={claim.source} /> : null}
-            {claim.source && claim.evidence && (
-              <span aria-hidden className="text-muted-foreground/60">
-                ·
+        claim.source || claim.evidence || standing || setAside ? (
+          <span className="flex flex-col gap-0.5">
+            {claim.source || claim.evidence ? (
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {claim.source ? <ClaimSource source={claim.source} /> : null}
+                {claim.source && claim.evidence && (
+                  <span aria-hidden className="text-muted-foreground/60">
+                    ·
+                  </span>
+                )}
+                {claim.evidence && <span className="italic">{claim.evidence}</span>}
               </span>
-            )}
-            {claim.evidence && <span className="italic">{claim.evidence}</span>}
+            ) : null}
+            {setAside && claim.setAside ? (
+              <span>
+                Set aside on {claim.setAside.at.slice(0, 10)}: {claim.setAside.reason}.
+              </span>
+            ) : standing ? (
+              <span>{standing.resolves}</span>
+            ) : null}
           </span>
         ) : undefined
       }
@@ -217,9 +255,18 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const [showSetAside, setShowSetAside] = useState(false);
+  const [now] = useState(() => Date.now());
   const verified = claims.filter((c) => c.status === "verified");
-  const candidates = claims.filter((c) => c.status === "candidate");
+  const candidates = claims.filter((c) => c.status === "candidate" && !isSetAside(c));
+  const setAside = claims.filter((c) => isAliasCandidate(c) && isSetAside(c));
   const rejected = claims.filter((c) => c.status === "rejected");
+  const counts = aliasQueueCounts(claims);
+  // The same function the identity loop acts on, so the page says what the loop will do.
+  const standings = useMemo(
+    () => aliasStandings(drone, aliasNameIndex(catalog), { now }),
+    [drone, catalog, now],
+  );
 
   // Other entries, few and sorted: the whole move picker and the conflict names read from it.
   const others = useMemo(
@@ -251,6 +298,7 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
   const move = (claimId: string, targetId: string) =>
     svc.catalog.moveAlias(drone.id, claimId, targetId);
   const undo = (claimId: string) => svc.catalog.undoMoveAlias(drone.id, claimId);
+  const giveBack = (claimId: string) => svc.catalog.returnAlias(drone.id, claimId);
 
   const add = () => {
     const alias = text.trim();
@@ -288,9 +336,10 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
 
         {claims.length ? (
           <>
-            {candidates.length > 0 && (
+            {(counts.waiting > 0 || counts.setAside > 0) && (
               <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                {candidates.length} awaiting review
+                {counts.waiting} waiting
+                {counts.setAside > 0 ? ` · ${counts.setAside} set aside by the system` : ""}
               </p>
             )}
             <ul className="divide-y divide-border font-mono text-sm">
@@ -302,12 +351,44 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
                   targets={others}
                   conflictNames={conflictNames(claim)}
                   family={isFamily(claim)}
+                  standing={standings.get(claim.id)}
                   onSetVerdict={setVerdict}
                   onMove={move}
                   onUndoMove={undo}
                 />
               ))}
             </ul>
+            {setAside.length > 0 && (
+              <div>
+                <Btn
+                  size="sm"
+                  variant="quiet"
+                  className="-ml-2"
+                  aria-expanded={showSetAside}
+                  onClick={() => setShowSetAside((v) => !v)}
+                >
+                  Set aside by the system ({setAside.length})
+                </Btn>
+                {showSetAside && (
+                  <ul className="mt-2 divide-y divide-border font-mono text-sm">
+                    {setAside.map((claim) => (
+                      <AliasRow
+                        key={claim.id}
+                        drone={drone}
+                        claim={claim}
+                        targets={others}
+                        conflictNames={conflictNames(claim)}
+                        family={isFamily(claim)}
+                        onSetVerdict={setVerdict}
+                        onMove={move}
+                        onUndoMove={undo}
+                        onReturn={giveBack}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {rejected.length > 0 && (
               <div>
                 <Btn

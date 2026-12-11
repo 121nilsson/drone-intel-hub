@@ -9,7 +9,14 @@ import {
   resolveRelations,
 } from "@/entities/drone/system-hierarchy";
 import { isDisputed } from "@/entities/drone/reapply";
-import type { Drone, FlightProfile, RelationKind, SystemClass } from "@/entities/drone/types";
+import { SCOPES, SCOPE_LABEL } from "@/entities/drone/scope-class";
+import type {
+  Drone,
+  DroneScope,
+  FlightProfile,
+  RelationKind,
+  SystemClass,
+} from "@/entities/drone/types";
 import { useServices } from "@/shared/infra/use-services";
 import { Btn, EmptyNote, Panel, Tag } from "@/shared/ui/primitives";
 import { SystemChip } from "@/shared/ui/links";
@@ -112,6 +119,27 @@ export function SystemRelationsPanel({
             {(Object.keys(SYSTEM_CLASS_LABEL) as SystemClass[]).map((c) => (
               <option key={c} value={c}>
                 {SYSTEM_CLASS_LABEL[c]}
+              </option>
+            ))}
+          </Select>
+          <span className="text-xs text-muted-foreground">Scope</span>
+          <Select
+            size="sm"
+            aria-label="Scope"
+            title="Whether the system is unmanned, defends against drones and air threats, or is something else. The system sets it from the reports; a choice here is final."
+            value={drone.scope ?? ""}
+            disabled={busy}
+            onChange={(e) =>
+              run(
+                () => svc.catalog.setScope(drone.id, (e.target.value || null) as DroneScope | null),
+                "Scope saved",
+              )
+            }
+          >
+            <option value="">Not known yet</option>
+            {SCOPES.map((s) => (
+              <option key={s} value={s}>
+                {SCOPE_LABEL[s]}
               </option>
             ))}
           </Select>

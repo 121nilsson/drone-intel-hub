@@ -40,6 +40,16 @@ const byIdOf = (catalog: readonly Drone[]) => new Map(catalog.map((d) => [d.id, 
 /** Whether any entry is retired into another: the fast path every reader takes first. */
 export const hasMerges = (catalog: readonly Drone[]) => catalog.some((d) => d.mergedInto);
 
+/**
+ * A retirement by the system that is in force (entities/drone/entry-retirement.ts): the entry is
+ * left out of the view, with every claim still on its stored document.
+ */
+export const retiredInForce = (d: Drone): boolean =>
+  !!d.retiredAuto && !d.retiredAuto.revokedAt && !d.retireReview;
+
+/** Whether any entry is retired by the system: the other half of the fast path. */
+export const hasRetired = (catalog: readonly Drone[]) => catalog.some(retiredInForce);
+
 /** The canonical entry first, then the entries retired into it, oldest merge first. */
 export function groupMembers(id: string, catalog: readonly Drone[]): Drone[] {
   const byId = byIdOf(catalog);
@@ -183,12 +193,14 @@ const time = (iso: string | undefined) => {
 export function virtualEntry(
   members: readonly Drone[],
   canon: (id: string) => string = (id) => id,
+  /** Whether a canonical id is an entry the system retired: links to it are dropped. */
+  gone: (id: string) => boolean = () => false,
 ): Drone {
   const [head, ...donors] = members as [Drone, ...Drone[]];
   const self = head.id;
   const ids = new Set(members.map((m) => m.id));
   const target = (id: string) => canon(id);
-  const outside = (id: string) => !ids.has(id) && target(id) !== self;
+  const outside = (id: string) => !ids.has(id) && target(id) !== self && !gone(target(id));
   const mapIds = (list: readonly string[]) => uniq(list.map(target)).filter(outside);
   const all = (pick: (d: Drone) => readonly string[] | undefined) =>
     members.flatMap((m) => pick(m) ?? []);
@@ -224,7 +236,7 @@ export function virtualEntry(
         members
           .flatMap((m) => m.relations ?? [])
           .map((r) => ({ ...r, targetSystemId: target(r.targetSystemId) }))
-          .filter((r) => !ids.has(r.targetSystemId)),
+          .filter((r) => !ids.has(r.targetSystemId) && !gone(r.targetSystemId)),
       )
     : undefined;
   const variantOfId = firstOf(
@@ -363,7 +375,11 @@ export function virtualEntry(
 }
 
 /** Another entry's links with merged-away ids replaced by the entry they answer to. */
-function canonicalLinks(d: Drone, canon: (id: string) => string): Drone {
+function canonicalLinks(
+  d: Drone,
+  canon: (id: string) => string,
+  gone: (id: string) => boolean = () => false,
+): Drone {
   const ids = [
     ...(d.relations ?? []).map((r) => r.targetSystemId),
     ...(d.distinctFrom ?? []),
@@ -371,21 +387,24 @@ function canonicalLinks(d: Drone, canon: (id: string) => string): Drone {
     ...(d.variantOfId ? [d.variantOfId] : []),
     ...(d.variantIds ?? []),
   ];
-  if (!ids.some((id) => canon(id) !== id)) return d;
-  const fix = (list: readonly string[]) => uniq(list.map(canon)).filter((id) => id !== d.id);
+  if (!ids.some((id) => canon(id) !== id || gone(canon(id)))) return d;
+  const fix = (list: readonly string[]) =>
+    uniq(list.map(canon)).filter((id) => id !== d.id && !gone(id));
   const { variantOfId, relations, distinctFrom, variantIds, ...rest } = d;
   const parent = variantOfId ? canon(variantOfId) : undefined;
   return {
     ...rest,
     counterpartIds: fix(d.counterpartIds),
-    ...(parent && parent !== d.id ? { variantOfId: parent } : {}),
+    ...(parent && parent !== d.id && !gone(parent) ? { variantOfId: parent } : {}),
     ...(variantIds ? { variantIds: fix(variantIds) } : {}),
     ...(distinctFrom ? { distinctFrom: fix(distinctFrom) } : {}),
     ...(relations
       ? {
           relations: cleanRelations(
             d.id,
-            relations.map((r) => ({ ...r, targetSystemId: canon(r.targetSystemId) })),
+            relations
+              .map((r) => ({ ...r, targetSystemId: canon(r.targetSystemId) }))
+              .filter((r) => !gone(r.targetSystemId)),
           ),
         }
       : {}),
@@ -399,7 +418,7 @@ function canonicalLinks(d: Drone, canon: (id: string) => string): Drone {
  * implementation every repository and every reader uses.
  */
 export function catalogueView(raw: readonly Drone[]): Drone[] {
-  if (!hasMerges(raw)) return raw as Drone[];
+  if (!hasMerges(raw) && !hasRetired(raw)) return raw as Drone[];
   const known = views.get(raw);
   if (known) return known;
   const view = buildView(raw);
@@ -413,19 +432,26 @@ const views = new WeakMap<readonly Drone[], Drone[]>();
 function buildView(raw: readonly Drone[]): Drone[] {
   const byId = byIdOf(raw);
   const canon = (id: string) => canonicalId(id, byId);
+  // Only an entry that is its own root is retired as one; a retired donor stays in its group.
+  const retired = new Set(
+    raw.filter((d) => retiredInForce(d) && canon(d.id) === d.id).map((d) => d.id),
+  );
+  const gone = (id: string) => retired.has(id);
   const groups = new Map<string, Drone[]>();
   for (const d of raw) {
     const root = canon(d.id);
-    if (root === d.id) continue;
+    if (root === d.id || gone(root)) continue;
     groups.set(root, [...(groups.get(root) ?? []), d]);
   }
   const out: Drone[] = [];
   for (const d of raw) {
-    if (canon(d.id) !== d.id) continue;
+    if (canon(d.id) !== d.id || gone(d.id)) continue;
     const donors = (groups.get(d.id) ?? []).sort(
       (a, b) => (a.mergedAt ?? "").localeCompare(b.mergedAt ?? "") || a.id.localeCompare(b.id),
     );
-    out.push(donors.length ? virtualEntry([d, ...donors], canon) : canonicalLinks(d, canon));
+    out.push(
+      donors.length ? virtualEntry([d, ...donors], canon, gone) : canonicalLinks(d, canon, gone),
+    );
   }
   return out;
 }

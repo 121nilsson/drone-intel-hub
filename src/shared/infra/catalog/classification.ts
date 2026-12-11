@@ -1,4 +1,4 @@
-import type { Drone, FlightProfile, SystemClass } from "@/entities/drone/types";
+import type { Drone, DroneScope, FlightProfile, SystemClass } from "@/entities/drone/types";
 import { withDistinct } from "@/entities/drone/system-hierarchy";
 import { recheckDroneBounds } from "@/entities/drone/verification";
 import type { CatalogDeps } from "./shared";
@@ -42,6 +42,32 @@ export function setSystemClass(
       ...rest,
       ...(systemClass ? { systemClass } : {}),
       classReview: { systemClass, at, by: "analyst" },
+      updatedAt: at,
+    };
+  };
+  const next = apply(drone);
+  d.drones.upsert(next, apply);
+  return next;
+}
+
+/** See CatalogMutations.setScope. */
+export function setScope(
+  droneId: string,
+  scope: DroneScope | null,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  const drone = d.drones.get(droneId);
+  if (!drone) return undefined;
+  const apply = (fresh: Drone): Drone => {
+    const { scope: _old, ...rest } = fresh;
+    void _old;
+    // The analyst owns the scope from now on: the scope loop never touches an entry with a
+    // review, and its marker stays only as the record of what it had decided.
+    return {
+      ...rest,
+      ...(scope ? { scope } : {}),
+      scopeReview: { scope, at, by: "analyst" },
       updatedAt: at,
     };
   };

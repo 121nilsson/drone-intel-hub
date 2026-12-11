@@ -6,7 +6,6 @@ import { traceFailure, traceItem } from "@/shared/infra/pipeline-trace";
 import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-relevance";
 import { stampEvents } from "@/shared/infra/ingest/event-stamp";
 import {
-  ReanalysisPublicationDeferred,
   stageReanalysis,
   stageReanalysisCandidates,
   supersedeCandidates,
@@ -139,7 +138,6 @@ export async function processPending(
         : gateVerdict(postText(d), catalogPattern);
       const isRelevant = gate.relevant;
       try {
-        reanalysis?.assertPublishable();
         if (!isRelevant) {
           await reanalysis?.commit();
           dispatches.update(d.id, {
@@ -150,6 +148,8 @@ export async function processPending(
             processedAt: now,
             pipelineVersion: PIPELINE_VERSION,
             reanalyze: false,
+            failedUnder: undefined,
+            failedAt: undefined,
           });
           rep.irrelevant++;
           traceItem(
@@ -221,6 +221,8 @@ export async function processPending(
                 ? [r.candidate.extraction.matchId]
                 : [],
           error: undefined,
+          failedUnder: undefined,
+          failedAt: undefined,
           analysisFingerprint: [
             d.contentHash ?? d.id,
             r.candidate.extraction.metadata?.schemaVersion ?? 1,
@@ -281,13 +283,6 @@ export async function processPending(
           "engine=failed",
           `FAILED: ${error}`,
         ]);
-        if (e instanceof ReanalysisPublicationDeferred) {
-          // Keep the previous dispatch links and attempt evidence. A normal retry would hit
-          // the same publication limit and can spend another extraction on an unusable result.
-          dispatches.update(d.id, { status: "failed", error });
-          rep.failed++;
-          continue;
-        }
         if (e instanceof ProviderOutageError) {
           // Every provider is refusing or cooling down: the post is not at fault, so it keeps its
           // attempt budget and stays pending, and the batch stops. The reason is phrased so the
@@ -311,6 +306,9 @@ export async function processPending(
           error,
           ...finishProcessingLineage(d, processingAttempt, "failed"),
           status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
+          // A failure for good remembers the version it failed under, so the stale sweep does
+          // not hand it back every sync until the pipeline changes.
+          ...(attempts >= MAX_ATTEMPTS ? { failedUnder: PIPELINE_VERSION, failedAt: now } : {}),
         });
         rep.failed++;
         // Stop the batch only on provider-level outages (rate limit, credits, auth, provider

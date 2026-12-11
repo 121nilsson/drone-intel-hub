@@ -2,10 +2,11 @@ import type { CatalogMutations } from "@/shared/contracts/catalog";
 import type { CatalogDeps } from "./shared";
 import { mergeDrones, unmergeDrone } from "./merge";
 import { removalImpact, removeDrone } from "./removal";
+import { restoreEntry } from "./retirement";
 import { declineRelation, linkSystems, reviewRelation, unlinkSystems } from "./relations";
 import { setOrigin } from "./origin";
 import { splitVariant } from "./split";
-import { markDistinct, setFlightProfile, setSystemClass } from "./classification";
+import { markDistinct, setFlightProfile, setScope, setSystemClass } from "./classification";
 import {
   addManualSpecClaim,
   moveSpecClaim,
@@ -18,6 +19,7 @@ import { withdrawSpecKey } from "./spec-keys";
 import {
   addAnalystAlias,
   moveAliasToSystem,
+  returnSetAsideAlias,
   reviewAliasClaim,
   undoAliasMoveFromSystem,
 } from "./aliases";
@@ -30,6 +32,7 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
   return {
     merge: (keepId, mergeId, reason) => mergeDrones(keepId, mergeId, d, reason),
     unmerge: (donorId) => unmergeDrone(donorId, d),
+    restoreEntry: (id) => restoreEntry(id, d),
     removalImpact: (id) => removalImpact(id, d),
     remove: (id) => removeDrone(id, d),
     addSpecClaim: (droneId, spec, existing) => addManualSpecClaim(droneId, spec, existing, d),
@@ -54,6 +57,7 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     undoMoveClaimToSystem: (droneId, specKey, claim, placement) =>
       undoSpecClaimToSystem(droneId, specKey, claim, d, undefined, placement),
     reviewAlias: (droneId, claimId, verdict) => reviewAliasClaim(droneId, claimId, verdict, d),
+    returnAlias: (droneId, claimId) => returnSetAsideAlias(droneId, claimId, d),
     addAlias: (droneId, alias) => addAnalystAlias(droneId, alias, d),
     withdrawSpecKey: (key) => withdrawSpecKey(key, d),
     moveAlias: (sourceDroneId, claimId, targetDroneId) =>
@@ -64,6 +68,7 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     reviewRelation: (droneId, claimId, verdict, notes) =>
       reviewRelation(droneId, claimId, verdict, d, notes),
     setSystemClass: (droneId, systemClass) => setSystemClass(droneId, systemClass, d),
+    setScope: (droneId, scope) => setScope(droneId, scope, d),
     setFlightProfile: (droneId, profile) => setFlightProfile(droneId, profile, d),
     declineRelation: (sourceId, targetId, kind) => declineRelation(sourceId, targetId, kind, d),
     markDistinct: (aId, bId) => markDistinct(aId, bId, d),

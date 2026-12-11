@@ -6,6 +6,7 @@ import { canonicalUnitFor } from "@/entities/normalization/units";
 import { activityFromStoredSpec, isActivitySpec, withActivity } from "./activity";
 import type { Drone, OriginAuto, SpecAttribute, SpecClaim } from "./types";
 import { cue } from "@/shared/lexicons";
+import { hasPoisonedBrief, withoutBrief } from "./brief-text";
 import { originFillAllowed, originFillHistory, originProposal } from "./origin-audit";
 
 /**
@@ -20,7 +21,7 @@ import { originFillAllowed, originFillHistory, originProposal } from "./origin-a
  */
 
 export type RepairKind =
-  "semantic" | "merged" | "financial" | "country" | "activity" | "speed" | "origin";
+  "semantic" | "merged" | "financial" | "country" | "activity" | "speed" | "origin" | "brief";
 
 const CRUISE = new RegExp(cue("cruiseSpeed"), "iu");
 
@@ -238,10 +239,15 @@ export function repairDrone(
     specs = regroup(specs);
   }
 
+  // A brief that stored "[object Object]" is not a brief: dropped, so the page shows the plain
+  // summary and the brief job sees the entry as missing one and writes it again.
+  const poisoned = hasPoisonedBrief(drone);
+  if (poisoned) changes.push({ kind: "brief", detail: "brief held [object Object]: dropped" });
+
   if (!changes.length) return { drone, financial, changes };
   return {
     drone: {
-      ...drone,
+      ...(poisoned ? withoutBrief(drone) : drone),
       origin,
       ...(originAuto ? { originAuto } : {}),
       operators,

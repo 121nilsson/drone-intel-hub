@@ -8,6 +8,8 @@ export {
   ORGANISATION,
   learnedNegativeKeys,
   notASystemName,
+  retiredNameKeys,
+  suppressedNameKeys,
 } from "@/entities/drone/queue-standing";
 
 /** True when any of the extraction's names is already a catalog name or alias. */

@@ -486,6 +486,55 @@ export interface FamilyClassAuto {
   peakEvidence?: number;
 }
 
+/** The marker of an entry the system retired (entities/drone/entry-retirement.ts). */
+export interface EntryRetiredAuto {
+  at: string;
+  /** The name rule that fired. */
+  rule: "organisation" | "generic";
+  /** The sentence the ledger and the Catalog page show. */
+  reason: string;
+  /** The name (and Cyrillic name) it was judged on. */
+  name: string;
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+  /** Set once the ledger has the event for an analyst's restore (the loop writes it). */
+  reversalRecorded?: boolean;
+  /** Times the system has withdrawn this decision (reapply.ts): the cool-down before it may return. */
+  flaps?: number;
+  peakEvidence?: number;
+}
+
+/**
+ * What an entry is in relation to the catalogue's subject. unmanned: an unmanned system of any
+ * domain (an interceptor drone included). counter_uas: a system that is not unmanned and that
+ * the reports describe as defending against air threats or drones. other: everything else.
+ * Unset means the system does not know yet.
+ */
+export type DroneScope = "unmanned" | "counter_uas" | "other";
+
+/**
+ * The marker of a scope the system set (entities/drone/scope-class.ts): what it rested on. A
+ * withdrawal clears the scope and keeps the marker with `revokedAt`, so the same evidence does not
+ * set it again (reapply.ts). A scope files nothing, so the withdrawal is the whole reversal.
+ */
+export interface ScopeAuto {
+  at: string;
+  scope: DroneScope;
+  /** Independent sources behind the scope it set. */
+  sources: number;
+  /** Independent sources behind each scope when it was set. */
+  counts: Record<DroneScope, number>;
+  quotes: { postId: string; passage: string }[];
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
+}
+
 export interface MergeReview {
   verdict: "rejected";
   at: string;
@@ -552,6 +601,24 @@ export interface AliasClaim {
   auto?: AliasAutoDecision;
   /** When the system last looked for support for this candidate and found too little. */
   autoCheckedAt?: string;
+  /** What that look found: the counts the standing (alias-standing.ts) and a return read. */
+  autoSupport?: { reports: number; equivalenceSources: number; rivalSources: number };
+  /**
+   * Set when the system set this candidate aside (alias-standing.ts): it cannot be approved as it
+   * stands, or has waited too long. It is not a verdict: `review` stays the analyst's, nothing
+   * counts it as a rejection, and the claim stays a candidate (it resolves nothing either way).
+   * `returnedAt` says it came back, by a later report, because its reason stopped holding, or by
+   * an analyst; the age clock then restarts from it.
+   */
+  setAside?: {
+    at: string;
+    standing: "descriptive" | "other_system" | "contested" | "awaiting_second_source";
+    reason: string;
+    /** Independent sources behind the alias when it was set aside: a later report beats this. */
+    equivalenceSources: number;
+    returnedAt?: string;
+    returnedBy?: "support" | "standing" | "analyst";
+  };
 }
 
 export interface AliasAutoDecision {
@@ -930,6 +997,22 @@ export interface Drone {
    * loop never touches an entry that has one.
    */
   classReview?: { systemClass: SystemClass | null; at: string; by: "analyst" };
+  /**
+   * Set when the system retired this entry because its name is not a system's name by today's
+   * rules (entities/drone/entry-retirement.ts). While in force, readers do not see the entry
+   * (`catalogueView`); nothing was moved or deleted, and clearing it brings everything back.
+   */
+  retiredAuto?: EntryRetiredAuto;
+  /** An analyst restored the entry: the retirement loop never retires it again. */
+  retireReview?: { verdict: "restored"; at: string; by: "analyst" };
+  /** What the entry is in relation to the catalogue's subject (see `DroneScope`); unset when not known. */
+  scope?: DroneScope;
+  /** Set when the system set `scope` (entities/drone/scope-class.ts). */
+  scopeAuto?: ScopeAuto;
+  /** The analyst's word on the scope, set whenever an analyst sets or clears it: the loop never touches an entry that has one. */
+  scopeReview?: { scope: DroneScope | null; at: string; by: "analyst" };
+  /** When the scope loop last read the reports for this entry and settled nothing, so it is not read again at once. */
+  scopeCheckedAt?: string;
   /**
    * Set only on an entry a reader built from a merge group (`catalogueView`); never stored. Every
    * write path refuses an entry that carries it, so a union cannot be saved over one document.

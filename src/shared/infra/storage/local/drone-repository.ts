@@ -144,6 +144,7 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
         })
       )
         return false;
+      if (f.scope?.length && !f.scope.includes(d.scope ?? "none")) return false;
       if (f.fiberOnly && !d.rf.some((r) => linkIsFiber(r))) return false;
       return true;
     });

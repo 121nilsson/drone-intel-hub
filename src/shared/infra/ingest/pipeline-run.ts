@@ -26,7 +26,7 @@ import {
   withNormalizedRf,
   readBy,
 } from "./pipeline-internal";
-import { collidesWithCatalog, learnedNegativeKeys, notASystemName } from "./pipeline-triage";
+import { collidesWithCatalog, notASystemName, suppressedNameKeys } from "./pipeline-triage";
 import { applyRelatedSystems, extractionForSystem } from "./pipeline-slice";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
 import { applyEvidenceBrake, brakeEvents } from "./evidence-brake";
@@ -258,7 +258,7 @@ export async function runTwoTier(
     },
     status: "pending",
   };
-  const suppressed = learnedNegativeKeys(d.candidates.list());
+  const suppressed = suppressedNameKeys(d.candidates.list(), d.drones.list());
   if (!extraction.matchId) {
     const inferredMatchId = findExistingSystemByIdentity(extraction, catalog);
     if (

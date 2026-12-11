@@ -1,6 +1,6 @@
 # Current state
 
-Last reviewed: 2026-12-10. This document describes what is **built and wired** in the repository
+Last reviewed: 2026-12-12. This document describes what is **built and wired** in the repository
 today. For planned work see [roadmap.md](./roadmap.md). For operator setup see [../README.md](../README.md).
 
 ---
@@ -112,6 +112,38 @@ merge-ready, kept apart or undecided. Merge-ready pairs go to the merge loop; un
 read by the duplicate jury (`src/shared/infra/identity/duplicate-jury.server.ts`, daily, switch
 `identity_duplicate_jury`).
 
+**Alias candidates** (`src/entities/drone/alias-standing.ts`, switch `alias_drain`): no candidate
+waits for a person. `identity:aliases` sets aside the ones that cannot resolve: a description
+("Shahed-type", "older Shaheds") or another system's name after 7 days, a candidate with too few
+independent sources or with sources tying it to another system as well after 30, once the loop
+has read the archive for it. Measured on 2026-12-11: 1,151 candidates, 855 waiting for a second
+source, 230 descriptions, 66 another system's name; the first run sets aside about 238. A
+set-aside claim stays a candidate, is no rejection, and returns on new support, when its reason
+stops holding, or from the dossier, which shows each candidate's standing and a collapsed "Set
+aside by the system" list. Not rendered in a browser and not run against a database when written.
+
+**Entries that are not systems** (`identity:retire`, daily 02:58, switch `identity_retire`,
+`src/entities/drone/entry-retirement.ts`): an entry whose name is an organisation or a class
+phrase of at most two words is retired reversibly: a marker that leaves it out of the reader's
+view, with its claims in place, its name suppressed for promotion, and a Restore action on the
+Catalog page and on its own dossier. On the catalogue of 2026-12-11 it retires one entry,
+"Droni". The learned-negative rule was measured and left out (about 270 hits, nearly all real
+systems), and the class-phrase rule stops at two words because "Naval Strike Missile" is a real
+system. Names such as "POWER" or "Contra" are not caught: no deterministic rule tells them from
+a system's name.
+
+**Scope** (`identity:scope`, hourly at :27, switch `identity_scope`,
+`src/entities/drone/scope-class.ts`): an entry is unmanned, counter-UAS or other, set by the
+system from descriptors the reports bind to its name, with a marker, a weekly recheck and a
+withdrawal. Measured read-only on 2026-12-11 with outlet-based independence: 125 unmanned, 62
+counter-UAS, 75 other, 1,038 of 1,300 not classed, because the gate wants two independent sources
+and a tightly bound phrase (Patriot: counter-UAS on 14 sources; F-16: other on 15; Orlan-10: none,
+one source). Forty random decisions per scope were read by eye: at most one wrong in 40. A wrong
+stored alias can still carry a wrong scope. The cap starts at one class a run and grows with the
+classes that survive, up to 40. The dossier shows the scope with who set it and from how many
+sources, and the Catalog page has a Scope filter; nothing is hidden by default. Not run against
+a database or rendered in a browser when written.
+
 **Post-sync automation** (`src/shared/infra/sources/fetch-posts.server.ts`):
 
 - Auto-triage (`auto-triage.ts`, rules in `src/entities/drone/queue-standing.ts`, switch
@@ -121,7 +153,16 @@ read by the duplicate jury (`src/shared/infra/identity/duplicate-jury.server.ts`
   with a reason. The Queue page shows the breakdown and what the system set aside.
 - Contradiction checks on disputed specs (`contradictions.ts`).
 - Re-analysis of stale / failed posts when `PIPELINE_VERSION` or prompt version changes
-  (`requeue.ts` and `retraction.ts`, re-exported by `auto-ingest.ts`).
+  (`requeue.ts` and `retraction.ts`, re-exported by `auto-ingest.ts`). A re-analysis is published
+  one entry at a time, whatever number of entries the post touches: new entries first, then the
+  entries that gain the new reading, the pure retractions last, so a failure midway leaves a
+  duplicate and never a gap. A failed write leaves the post queued, and the retry stages from
+  scratch and retracts by `sourceId` again, so it converges. No store writes several documents
+  in one transaction, so between a failure and its retry the entries can disagree. An analyst's
+  verdict on a claim the new reading does not reproduce on the same entry goes with the claim,
+  also when the claim moves to another entry. A post that failed for good records the version it
+  failed under (`failedUnder`, `failedAt`): the stale sweep leaves it for a week, then tries it
+  once more, and takes it at once when the pipeline version changes.
 - Re-analysis after a rule is quarantined: the posts behind the claims the rule shaped are set
   back to pending, so they are read again without it (see Claim lineage and self-repair).
 
@@ -207,6 +248,14 @@ verifier read, is unchanged.
 - **Log lines are timestamped:** every line the app writes carries an ISO-8601 UTC time
   (`src/lib/log-timestamp.ts`, installed by the `plugins/log-timestamp.ts` nitro plugin before the
   first line is written).
+- **Missed jobs are caught up:** Nitro fires a scheduled job only on its tick, so a job due while
+  the server was down or the machine asleep used to be lost. `plugins/catch-up.ts` runs, about
+  90 s after start and then every 30 minutes, each job whose latest tick (at least 30 minutes
+  old) is later than its last start in `task_runs`, or that never ran: one at a time, oldest
+  missed tick first. Only jobs that run every six hours or less often are caught up
+  (`src/shared/contracts/catch-up.ts`). It decides nothing and each job still reads its own
+  switch; the `[catch-up]` log line is the record, and the run itself is stored as an ordinary
+  scheduled run.
 - **Feed:** dispatch `analysis` metadata (engine, model, prompt version, escalation reasons) on
   `dispatches-page.tsx`.
 - **Sources:** live sync progress via polling `getSyncState`.

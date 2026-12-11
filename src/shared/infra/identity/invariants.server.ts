@@ -19,6 +19,8 @@ import { MAX_SPLITS_PER_RUN, SPLITS_ACTOR } from "@/shared/infra/identity/split-
 import { DUPLICATE_JURY_ACTOR } from "@/entities/drone/duplicate-jury";
 import { MAX_DISTINCT_PER_RUN } from "./duplicate-jury.server";
 import { FAMILIES_ACTOR, MAX_FAMILY_CLASSES_PER_RUN } from "./family-promotion.server";
+import { MAX_SCOPES_PER_RUN, SCOPE_ACTOR } from "./scope-promotion.server";
+import { MAX_RETIRE_PER_RUN, RETIRE_ACTOR } from "./retire-promotion.server";
 import { openBreakerIssue } from "./breaker-issue.server";
 import { decisionKey, decisionWithdrawal, type DecisionRef } from "./withdraw-decision.server";
 import { serverServices } from "@/shared/infra/server-services.server";
@@ -50,6 +52,8 @@ interface Category {
     | "merges"
     | "splits"
     | "families"
+    | "scope"
+    | "retire"
     | "origin"
     | "spec_keys"
     | "distinct";
@@ -106,6 +110,20 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     applied: "family_class_auto_applied",
     max: MAX_FAMILY_CLASSES_PER_RUN,
     refOf: (id) => ({ kind: "family", droneId: id }),
+  },
+  {
+    name: "scope",
+    loop: SCOPE_ACTOR,
+    applied: "scope_auto_applied",
+    max: MAX_SCOPES_PER_RUN,
+    refOf: (id) => ({ kind: "scope", droneId: id }),
+  },
+  {
+    name: "retire",
+    loop: RETIRE_ACTOR,
+    applied: "entry_auto_retired",
+    max: MAX_RETIRE_PER_RUN,
+    refOf: (id) => ({ kind: "retire", droneId: id }),
   },
   {
     name: "origin",

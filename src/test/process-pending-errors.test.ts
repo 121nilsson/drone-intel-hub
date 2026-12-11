@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { processPending } from "@/shared/infra/ingest/auto-ingest";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
 import type { DispatchRepository } from "@/shared/contracts/repository";
@@ -78,7 +78,7 @@ const deps = (tier1: IntelExtractor): PipelineDeps =>
   }) as PipelineDeps;
 
 describe("processPending error handling", () => {
-  it("keeps the previous candidates and dispatch links when a rerun expands to a second catalog entry", async () => {
+  it("publishes a rerun that moves a post from one catalog entry to another, and retries a failed write", async () => {
     localStorage.clear();
     const dispatch: RawDispatch = {
       ...row("rerun", "A drone report about fixture systems"),
@@ -146,11 +146,19 @@ describe("processPending error handling", () => {
         },
         1,
       );
+    // The write that retires the post's claim on the first entry fails: nothing is lost, the
+    // post stays queued as a reanalysis with its previous links, and it spends an attempt.
+    const put = vi
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .spyOn(drones as any, "editConfirmed")
+      .mockRejectedValueOnce(new Error("Injected write failure"));
     expect(await run(second)).toMatchObject({ failed: 1, processed: 0 });
+    expect(put).toHaveBeenCalled();
     await candidates.flush();
     expect(dispatch).toMatchObject({
-      status: "failed",
-      error: expect.stringMatching(/multiple catalog entries/i),
+      status: "pending",
+      error: expect.stringMatching(/Injected/),
+      attempts: 1,
       reanalyze: true,
       candidateIds: ["prior"],
       droneIds: ["first"],
@@ -159,13 +167,16 @@ describe("processPending error handling", () => {
     expect((await store.load("drones"))?.map(({ doc }) => doc)).toEqual([first, second]);
     expect((await store.load("candidates"))?.map(({ doc }) => doc)).toEqual([prior]);
 
-    dispatch.status = "pending";
-    expect(await run(first)).toMatchObject({ failed: 0, processed: 1 });
+    // The retry publishes to both entries: the claim leaves the first, and the post now files
+    // under the second.
+    expect(await run(second)).toMatchObject({ failed: 0, processed: 1 });
     await candidates.flush();
-    expect(dispatch).toMatchObject({ status: "processed", reanalyze: false, droneIds: ["first"] });
+    expect(dispatch).toMatchObject({ status: "processed", reanalyze: false, droneIds: ["second"] });
+    const drones2 = (await store.load("drones"))?.map(({ doc }) => doc) ?? [];
+    expect(drones2.find((d) => d.id === "first")?.specs).toEqual([]);
     const saved = (await store.load("candidates"))?.map(({ doc }) => doc) ?? [];
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({ dispatchId: dispatch.id, resolvedInto: "first" });
+    expect(saved[0]).toMatchObject({ dispatchId: dispatch.id, resolvedInto: "second" });
     expect(dispatch.candidateIds).toEqual([saved[0]!.id]);
   });
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aliasView } from "@/entities/drone/alias-claims";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import type { EchoPost } from "@/entities/source/echo-network";
@@ -132,7 +132,7 @@ describe("identity loops under the independence counting", () => {
     expect(r.independence).toMatch(/1 echo network\(s\)/);
     expect(r.applied).toEqual([]);
     expect((await env.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("candidate");
-    expect(env.events).toEqual([]);
+    expect(env.events.filter((e) => e.action !== "alias_set_aside")).toEqual([]);
   });
 
   it("withdraws an applied alias whose two witnesses turn out to be one network, with its ledger event", async () => {
@@ -172,7 +172,7 @@ describe("identity loops under the independence counting", () => {
     );
     const r = await runAliasPromotion({ now: NOW });
     expect(r.applied).toEqual([]);
-    expect(env.events).toEqual([]);
+    expect(env.events.filter((e) => e.action !== "alias_set_aside")).toEqual([]);
   });
 
   it("a failed echo snapshot still runs, on attribution alone, and says why in the summary", async () => {
@@ -209,7 +209,7 @@ describe("witnesses an identity gate sets aside", () => {
     expect(r.applied).toEqual([]);
     expect(r.independence).toMatch(/1 gap-only outlet\(s\) never a witness/);
     expect(r.independence).toMatch(/1 gap-only post\(s\) set aside/);
-    expect(env.events).toEqual([]);
+    expect(env.events.filter((e) => e.action !== "alias_set_aside")).toEqual([]);
   });
 
   it("a monitored outlet that also has gap-collected posts is not gap-only", async () => {
@@ -259,6 +259,6 @@ describe("witnesses an identity gate sets aside", () => {
     );
     const r = await runAliasPromotion({ now: NOW });
     expect(r.applied).toEqual([]);
-    expect(env.events).toEqual([]);
+    expect(env.events.filter((e) => e.action !== "alias_set_aside")).toEqual([]);
   });
 });

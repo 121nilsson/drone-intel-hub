@@ -57,7 +57,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "20 * * * *",
     label: "Alias identity",
     every: "hourly at :20",
-    does: "Approves a candidate alias when two independent sources tie it to the system and none to another, takes an approval back when the archive stops saying so (and re-reads the posts filed through it), at most five approvals a run. The same for variant relations (two independent sources say one system is a variant of another, none against), at most three a run. An analyst's verdict always outranks it.",
+    does: "Approves a candidate alias when two independent sources tie it to the system and none to another, takes an approval back when the archive stops saying so (and re-reads the posts filed through it), at most five approvals a run. The same for variant relations (two independent sources say one system is a variant of another, none against), at most three a run. With the alias_drain switch on it also sets aside the candidate aliases that cannot resolve (a description such as \"Shahed-type\" or another system's name after 7 days; one that fewer than two independent sources tie to the system, or that sources tie to another system as well, after 30), which comes back when a later report brings more independent sources or an analyst returns it, and writes one alias_set_aside ledger event for a run that did. A set-aside alias is not a rejection. An analyst's verdict always outranks it.",
     switch: "identity_autoapply",
   },
   {
@@ -101,6 +101,22 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_family",
   },
   {
+    name: "identity:retire",
+    cron: "58 2 * * *",
+    label: "Retire entries that are not systems",
+    every: "daily 02:58",
+    does: "Retires a catalogue entry whose name today's rules say is not a system (an organisation, unit or outlet name, or a bare class phrase such as \"Droni\") when no analyst has touched it, it is no seed or reference entry, no merge or variant link involves it, and no analyst restored it before. The entry is left out of every reader's catalogue but keeps every claim, and its name is kept out of the Queue so a report using it does not promote a twin. Rechecked daily: an entry whose name no longer fails, or that gained a protection, is restored. An analyst can restore any entry from the Catalog page and it is never retired again. At most one a run at first; the cap grows with the retirements that survived.",
+    switch: "identity_retire",
+  },
+  {
+    name: "identity:scope",
+    cron: "27 * * * *",
+    label: "Scope of entries",
+    every: "hourly :27",
+    does: 'Sets an entry\'s scope (unmanned, counter-UAS or other) when two independent sources describe it with a word bound to its name ("Shahed-136 drone", "Patriot air defense system", "Iskander-M ballistic missile") and its rival scopes have at most a quarter as many sources; the entries reported most recently come first, and nothing is set when the reports do not settle it. A scope in force is rechecked weekly and withdrawn when that stops holding. An analyst who sets or clears the scope owns it. The cap starts at 1 and grows with the scopes that survived.',
+    switch: "identity_scope",
+  },
+  {
     name: "identity:jury",
     cron: "40 5 * * *",
     label: "AI brake on identity decisions",
@@ -137,7 +153,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "10 * * * *",
     label: "Dossier briefs",
     every: "hourly at :10",
-    does: "Writes the AI brief of up to six entries whose brief is missing or whose facts changed since it was written, entries with reports in the last week first. An unchanged entry is never rewritten however old its brief is. A brief that does not parse is not stored and the previous one stays; an entry that changed while the model was reading is left for the next run. Derived text, not a decision about the catalogue: no ledger event, this task run is the record. Spends from its own daily token ceiling.",
+    does: "Writes the AI brief of up to 20 entries a run, stopping after 8 minutes or at its daily token ceiling (600k output tokens, about 140 briefs a day), whichever comes first. It takes entries whose brief is missing or whose facts changed since it was written, entries with reports in the last week first. An entry with nothing to brief (no claims, organisations, components, activity or report on the timeline) is not due, and a stored brief that holds the text [object Object] counts as missing. An unchanged entry is never rewritten however old its brief is. A brief that does not parse is not stored and the previous one stays; an entry that changed while the model was reading is left for the next run. Derived text, not a decision about the catalogue: no ledger event, this task run is the record. Spends from its own daily token ceiling.",
     switch: "brief_refresh",
   },
   {

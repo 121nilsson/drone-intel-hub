@@ -60,6 +60,14 @@ export interface RawDispatch {
    */
   pipelineVersion?: string;
   /**
+   * The PIPELINE_VERSION this post failed under for good (attempt budget spent). The stale sweep
+   * skips it until the version changes, so a post that cannot be read is not retried every sync.
+   * Cleared when the post is processed.
+   */
+  failedUnder?: string | undefined;
+  /** When that failure was recorded: the stale sweep tries the post once more a week later. */
+  failedAt?: string | undefined;
+  /**
    * Set while a re-analysis is queued: the next run replaces this post's earlier contribution
    * (its claims and still-pending candidates) instead of adding a second copy of it.
    */

@@ -280,14 +280,14 @@ export function DossierSummary({
       {ready && !briefGenerating && drone.llmSummaryGeneratedAt && drone.llmBrief && (
         <p className="font-mono text-xs text-muted-foreground">
           Brief generated <TimeAgo iso={drone.llmSummaryGeneratedAt} />
-          {status.state === "unchanged"
+          {!status.needsWork
             ? ", evidence unchanged since"
             : jobWrites
               ? ", evidence changed since; a new brief will be written within the hour"
               : ", evidence changed since"}
         </p>
       )}
-      {ready && jobWrites && svc.aiConfigured && !drone.llmBrief && (
+      {ready && jobWrites && svc.aiConfigured && !drone.llmBrief && status.needsWork && (
         <p className="font-mono text-xs text-muted-foreground">
           A brief will be written within the hour.
         </p>

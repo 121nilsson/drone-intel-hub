@@ -8,6 +8,7 @@ import {
 import { DEFAULT_SETTINGS } from "./settings-defaults";
 import type { Drone } from "@/entities/drone/types";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
+import { hasPoisonedBrief } from "@/entities/drone/brief-text";
 import { briefRequest, readBriefReply } from "@/shared/infra/dossier-brief";
 
 export type { ChatInput, ChatResult } from "./ai-proxy.server";
@@ -90,5 +91,8 @@ export const generateSystemSummary = createServerFn({ method: "POST" })
     // A reply that is not the object asked for falls back to the model's prose here; the server
     // job stores nothing in that case.
     const brief = readBriefReply(result.content);
+    // Prose that carries "[object Object]" or nothing at all is not a brief to store.
+    if (!brief.overview || hasPoisonedBrief({ llmBrief: brief, llmSummary: brief.overview }))
+      return { ok: false as const, error: "The model's reply was not a usable brief" };
     return { ok: true as const, summary: brief.overview, brief };
   });

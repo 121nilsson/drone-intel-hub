@@ -12,15 +12,6 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import type { CandidateRepository, DroneRepository } from "@/shared/contracts/repository";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
 
-export class ReanalysisPublicationDeferred extends Error {
-  constructor() {
-    super(
-      "Reanalysis needs to change multiple catalog entries. The original contributions were kept.",
-    );
-    this.name = "ReanalysisPublicationDeferred";
-  }
-}
-
 /**
  * Let extraction see the catalog without this post's prior contribution. Publish each
  * retraction with its replacement so a failed extraction keeps the original placements and reviews
@@ -58,7 +49,8 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
 
   type Replay = (fresh: Drone) => Drone;
   const baseline = new Map(original.list().map((drone) => [drone.id, drone]));
-  const staged = new Map<string, { doc: Drone; writes: Replay[]; isNew?: boolean }>();
+  type Staged = { doc: Drone; writes: Replay[]; isNew?: boolean };
+  const staged = new Map<string, Staged>();
   for (const before of baseline.values()) {
     const doc = retract(before);
     if (doc !== before) staged.set(doc.id, { doc, writes: [] });
@@ -90,46 +82,47 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
     search: original.search.bind(original),
   };
 
-  function assertPublishable() {
-    // Each entry can be saved conditionally, but the adapter cannot publish this whole rerun.
-    // Stop before the first write can retire an original occurrence on one of several entries.
-    if (staged.size > 1) throw new ReanalysisPublicationDeferred();
+  async function publish(id: string, entry: Staged) {
+    if (entry.isNew) {
+      if (original.confirmed) await original.confirmed.create(entry.doc);
+      else {
+        if (original.get(entry.doc.id))
+          throw new Error("The new system ID was taken during reanalysis.");
+        original.upsert(entry.doc);
+      }
+      return;
+    }
+    const apply = (fresh: Drone) => {
+      const reviews = heldReviews(fresh, mine);
+      const updated =
+        fresh === baseline.get(id)
+          ? entry.doc
+          : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
+      return restoreReviews(updated, reviews, mine);
+    };
+    if (original.confirmed) {
+      await original.confirmed.edit(id, apply);
+      return;
+    }
+    const fresh = original.get(id);
+    if (fresh) {
+      const next = apply(fresh);
+      if (next !== fresh) original.upsert(next, apply);
+    }
   }
+
+  // No store writes several documents at once, so a rerun is published one entry at a time and
+  // ordered so that a failure midway leaves a duplicate, never a gap: new entries first, then the
+  // entries that gain the new reading, and the pure retractions last. A failure throws; the post
+  // stays queued and the retry stages from scratch, retracting by sourceId again, so the entries
+  // already rewritten are retracted and rewritten the same way and no claim is counted twice.
+  const rank = (e: Staged) => (e.isNew ? 0 : e.writes.length > 0 ? 1 : 2);
 
   return {
     drones,
-    assertPublishable,
     async commit() {
-      assertPublishable();
-      const first = staged.entries().next();
-      if (first.done) return;
-      const [id, entry] = first.value;
-      if (entry.isNew) {
-        if (original.confirmed) await original.confirmed.create(entry.doc);
-        else {
-          if (original.get(entry.doc.id))
-            throw new Error("The new system ID was taken during reanalysis.");
-          original.upsert(entry.doc);
-        }
-        return;
-      }
-      const apply = (fresh: Drone) => {
-        const reviews = heldReviews(fresh, mine);
-        const updated =
-          fresh === baseline.get(id)
-            ? entry.doc
-            : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
-        return restoreReviews(updated, reviews, mine);
-      };
-      if (original.confirmed) {
-        await original.confirmed.edit(id, apply);
-        return;
-      }
-      const fresh = original.get(id);
-      if (fresh) {
-        const next = apply(fresh);
-        if (next !== fresh) original.upsert(next, apply);
-      }
+      const order = [...staged.entries()].sort(([, a], [, b]) => rank(a) - rank(b));
+      for (const [id, entry] of order) await publish(id, entry);
     },
   };
 }

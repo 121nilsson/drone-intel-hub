@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aliasView } from "@/entities/drone/alias-claims";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
@@ -133,7 +133,7 @@ describe("runAliasPromotion", () => {
     expect(saved.aliasClaims?.[0]?.autoCheckedAt).toBe(NOW.toISOString());
     const again = await runAliasPromotion({ now: new Date(NOW.getTime() + 3_600_000) });
     expect(again.checked).toBe(0);
-    expect(env.events).toEqual([]);
+    expect(env.events.filter((e) => e.action !== "alias_set_aside")).toEqual([]);
   });
 
   it("never touches a claim an analyst has ruled on", async () => {

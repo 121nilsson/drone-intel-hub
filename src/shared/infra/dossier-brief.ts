@@ -1,3 +1,4 @@
+import { hasBriefableEvidence, hasPoisonedBrief, NOT_TEXT } from "@/entities/drone/brief-text";
 import type { Drone } from "@/entities/drone/types";
 import { sanitizeText } from "@/shared/infra/json-sanitize";
 import { humanizeBriefItem, parseModelJson, stripPointerNotation } from "@/shared/infra/model-json";
@@ -49,12 +50,41 @@ export function briefRequest(drone: Drone): { system: string; prompt: string } {
   };
 }
 
+const OVERVIEW_MAX = 1500;
+const ITEM_MAX = 500;
+
+/**
+ * Text, read from text only. A string is taken as is. An object or array (a model that nested
+ * what it was asked to write flat) gives its string leaves joined, when that is bounded prose;
+ * anything else is not text and gives null. `String(object)` is never used: it wrote
+ * "[object Object]" into 22 stored briefs.
+ */
+function textOf(v: unknown, max: number): string | null {
+  let text: string;
+  if (typeof v === "string") text = v;
+  else if (typeof v === "number" && Number.isFinite(v)) text = String(v);
+  else if (v && typeof v === "object") {
+    const leaves: string[] = [];
+    const walk = (x: unknown, depth: number) => {
+      if (typeof x === "string") leaves.push(x.trim());
+      else if (depth < 4 && x && typeof x === "object")
+        for (const y of Object.values(x)) walk(y, depth + 1);
+    };
+    walk(v, 0);
+    text = leaves.filter(Boolean).join(" ");
+    if (text.length > max) return null;
+  } else return null;
+  return text.includes(NOT_TEXT) ? null : text;
+}
+
 /** List items an analyst reads; notation lines the model copied off the digest drop here. */
 const items = (v: unknown): string[] =>
   Array.isArray(v)
-    ? v
-        .map((x) => humanizeBriefItem(sanitizeText(String(x))))
-        .filter((x): x is string => Boolean(x))
+    ? v.flatMap((x) => {
+        const text = textOf(x, ITEM_MAX);
+        const item = text === null ? undefined : humanizeBriefItem(sanitizeText(text));
+        return item && !item.includes(NOT_TEXT) ? [item] : [];
+      })
     : [];
 
 /**
@@ -70,8 +100,11 @@ export function parseBriefReply(content: string): DossierBrief | null {
 function readObject(content: string): DossierBrief | null {
   const parsed = parseModelJson(content);
   if (!parsed) return null;
+  // An overview that is not text makes the reply unparsed, so the previous brief stays.
+  const overview = textOf(parsed["overview"] ?? "", OVERVIEW_MAX);
+  if (overview === null) return null;
   return {
-    overview: stripPointerNotation(sanitizeText(String(parsed["overview"] ?? "").trim())),
+    overview: stripPointerNotation(sanitizeText(overview.trim())),
     verified: items(parsed["verified"]),
     caveats: items(parsed["caveats"]),
     provenance: items(parsed["provenance"]),
@@ -104,7 +137,9 @@ export type BriefState =
   /** The facts the brief was written from have changed, or it is a parser failure. */
   | "changed"
   /** The same facts, so the same brief: rewriting it would be spend for nothing. */
-  | "unchanged";
+  | "unchanged"
+  /** Nothing a brief could say (no claims, reports, components, timeline or summary). */
+  | "empty";
 
 export interface BriefStatus {
   state: BriefState;
@@ -125,12 +160,16 @@ export function briefStatus(drone: Drone): BriefStatus {
     !!drone.llmBrief &&
     !drone.llmBrief.verified.length &&
     /^\s*(```|\{|\[)/.test(drone.llmBrief.overview);
-  const state: BriefState = !drone.llmSummary
-    ? "missing"
-    : drone.llmSummaryFingerprint !== fingerprint || blob
-      ? "changed"
-      : "unchanged";
-  return { state, fingerprint, needsWork: state !== "unchanged" };
+  // Nothing to brief: a brief about the header alone is filler (and a stored "[object Object]" on
+  // such an entry is dropped by the repair, not rewritten).
+  const state: BriefState = !hasBriefableEvidence(drone)
+    ? "empty"
+    : !drone.llmSummary || hasPoisonedBrief(drone)
+      ? "missing"
+      : drone.llmSummaryFingerprint !== fingerprint || blob
+        ? "changed"
+        : "unchanged";
+  return { state, fingerprint, needsWork: state === "missing" || state === "changed" };
 }
 
 /** The fields a finished brief sets on the stored entry. */

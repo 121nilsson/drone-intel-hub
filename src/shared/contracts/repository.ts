@@ -23,6 +23,8 @@ export interface CatalogFacets {
   propulsionIds?: string[];
   installationIds?: string[];
   protocols?: string[];
+  /** unmanned, counter_uas, other, or none (no scope known yet). */
+  scope?: ("unmanned" | "counter_uas" | "other" | "none")[];
   fiberOnly?: boolean;
 }
 

@@ -35,6 +35,7 @@ const FACET_PARAMS: { field: keyof CatalogFacets; param: string }[] = [
   { field: "propulsionIds", param: "fam" },
   { field: "installationIds", param: "inst" },
   { field: "protocols", param: "proto" },
+  { field: "scope", param: "scope" },
 ];
 const FIBER_PARAM = "fiber";
 
@@ -55,6 +56,7 @@ export const emptyFacets = (): Required<CatalogFacets> => ({
   protocols: [],
   ieeeBands: [],
   natoBands: [],
+  scope: [],
   fiberOnly: false,
 });
 

@@ -1,7 +1,9 @@
 import { autoRevokeAlias } from "@/entities/drone/alias-claims";
 import { withoutDistinctMark, isMarkedDistinct } from "@/entities/drone/duplicate-jury";
+import { withdrawRetirement } from "@/entities/drone/entry-retirement";
 import { withdrawFamilyClass } from "@/entities/drone/family-class";
 import { withdrawOriginFill } from "@/entities/drone/origin-audit";
+import { withdrawScope } from "@/entities/drone/scope-class";
 import { autoRevokeRelation } from "@/entities/drone/relation-auto";
 import { revokeKeyMapping } from "@/entities/drone/spec-key-healing";
 import type { Drone } from "@/entities/drone/types";
@@ -21,6 +23,8 @@ import { specKeyUnmappedEvent } from "@/shared/infra/identity/spec-key-healing.s
 import { splitUnappliedEvent, withdrawSplit } from "@/shared/infra/identity/split-promotion.server";
 import { distinctWithdrawnEvent } from "./distinct-events.server";
 import { familyUnappliedEvent } from "./family-promotion.server";
+import { scopeUnappliedEvent } from "./scope-promotion.server";
+import { entryRestoredEvent } from "./retire-promotion.server";
 
 /**
  * Taking back one autonomous decision through the loop that made it: the same withdrawal, the same
@@ -34,8 +38,10 @@ export type DecisionRef =
   | { kind: "alias" | "relation"; droneId: string; claimId: string }
   /** A "two systems" mark of the duplicate jury: the pair is `droneId` and `claimId`, either way round. */
   | { kind: "distinct"; droneId: string; claimId: string }
-  | { kind: "merge" | "origin" | "split" | "family"; droneId: string }
-  | { kind: "spec_key"; key: string };
+  | { kind: "merge" | "origin" | "split" | "family" | "retire"; droneId: string }
+  | { kind: "spec_key"; key: string }
+  /** A scope the system set: the withdrawal only clears it. */
+  | { kind: "scope"; droneId: string };
 
 export const decisionKey = (r: DecisionRef) =>
   r.kind === "spec_key"
@@ -185,6 +191,31 @@ export function decisionWithdrawal(
           drone: doc,
           actor: actor,
           reason: `${reason} (${doc.name} is no longer classed a family)`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "retire") {
+      const next = withdrawRetirement(doc, reason, at);
+      if (!next || !(await save(next))) return false;
+      await recordAutonomyEvent(
+        entryRestoredEvent({
+          drone: doc,
+          actor: actor,
+          actorKind: "system",
+          reason: `${reason} (${doc.name} is no longer retired)`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "scope") {
+      const next = withdrawScope(doc, reason, at);
+      if (!next || !(await save(next))) return false;
+      await recordAutonomyEvent(
+        scopeUnappliedEvent({
+          drone: doc,
+          actor: actor,
+          reason: `${reason} (${doc.name} is no longer scoped as ${doc.scope})`,
         }),
       );
       return true;

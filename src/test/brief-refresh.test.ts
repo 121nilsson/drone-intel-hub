@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
+import { repairDrone } from "@/entities/drone/repair";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
 import { AUTONOMY_SWITCH_NAMES } from "@/shared/infra/autonomy/switches.server";
@@ -166,6 +167,110 @@ describe("reading a reply", () => {
   });
 });
 
+describe("a reply whose fields are not text", () => {
+  const reply = (over: Record<string, unknown>) => JSON.stringify({ ...JSON.parse(GOOD), ...over });
+  const never = (b: unknown) => expect(JSON.stringify(b)).not.toContain("[object Object]");
+
+  it("reads an overview given as an object as its text, never as [object Object]", () => {
+    const b = parseBriefReply(
+      reply({ overview: { summary: "A loitering munition.", notes: "Built in Iran." } }),
+    );
+    expect(b?.overview).toBe("A loitering munition. Built in Iran.");
+    never(b);
+  });
+
+  it("rejects an overview object that holds no text, so the previous brief stays", () => {
+    for (const overview of [{}, { n: 1 }, [[], {}], { a: "x".repeat(2000) }]) {
+      expect(parseBriefReply(reply({ overview }))).toBeNull();
+    }
+    expect(parseBriefReply(reply({ overview: "[object Object]" }))).toBeNull();
+  });
+
+  it("reads list items that are objects as text and drops those that hold none", () => {
+    const b = parseBriefReply(
+      reply({
+        verified: [{ fact: "x reports a 100 km range" }, {}, "[object Object]", "Plain item"],
+        caveats: [{ a: 1 }],
+      }),
+    );
+    expect(b?.verified).toEqual(["x reports a 100 km range", "Plain item"]);
+    expect(b?.caveats).toEqual([]);
+    never(b);
+  });
+
+  it("is never produced by the page's prose fallback either", () => {
+    expect(readBriefReply('{"overview": {"a": "Prose."}}').overview).toBe("Prose.");
+  });
+});
+
+describe("a stored brief that holds [object Object]", () => {
+  const poisoned = (d: Drone): Drone => ({
+    ...withBrief(d, day(1)),
+    llmSummary: "[object Object]",
+    llmBrief: {
+      overview: "[object Object]",
+      verified: [],
+      caveats: [],
+      provenance: [],
+      nextChecks: [],
+    },
+  });
+
+  it("counts as missing, even though its fingerprint still matches", () => {
+    const good = withBrief(drone("a"), day(1));
+    expect(briefStatus(good).needsWork).toBe(false);
+    const bad = { ...good, llmBrief: { ...good.llmBrief!, verified: ["[object Object]"] } };
+    expect(briefStatus(bad)).toMatchObject({ state: "missing", needsWork: true });
+  });
+
+  it("is dropped by the catalogue repair, leaving the entry's other fields alone", () => {
+    const r = repairDrone(poisoned(drone("a")));
+    expect(r.changes.map((c) => c.kind)).toEqual(["brief"]);
+    expect(r.drone.llmBrief).toBeUndefined();
+    expect(r.drone.llmSummary).toBeUndefined();
+    expect(r.drone.llmSummaryFingerprint).toBeUndefined();
+    expect(r.drone.llmSummaryGeneratedAt).toBeUndefined();
+    expect(r.drone.specs).toEqual(drone("a").specs);
+    expect(repairDrone(r.drone).changes).toEqual([]);
+    expect(repairDrone(withBrief(drone("a"), day(1))).changes).toEqual([]);
+  });
+
+  it("is rewritten by the job without a person", async () => {
+    const s = await setup([poisoned(drone("a"))]);
+    const r = await runBriefRefresh({ now: NOW });
+    expect(r.due).toBe(1);
+    expect(r.written).toEqual(["a"]);
+    expect((await s.stored())[0]!.llmBrief?.overview).toBe("A loitering munition.");
+  });
+});
+
+describe("an entry with nothing to brief", () => {
+  const bare = (id: string) =>
+    drone(id, {
+      specs: [],
+      summary: "One article restated.",
+      evolution: [
+        { date: day(1), kind: "other", description: "Promoted from intake queue", source: "x" },
+        { date: day(1), kind: "other", description: "Merged intake: a post", source: "x" },
+      ],
+    } as Partial<Drone>);
+
+  it("is not due, so no tokens are spent on filler", async () => {
+    expect(briefStatus(bare("a"))).toMatchObject({ state: "empty", needsWork: false });
+    await setup([bare("a"), drone("b")]);
+    const r = await runBriefRefresh({ now: NOW });
+    expect(r.due).toBe(1);
+    expect(r.written).toEqual(["b"]);
+    expect(model.calls).toBe(1);
+  });
+
+  it("is due once a component or a claim is on it", () => {
+    const withPart = { ...bare("a"), components: [{ part: "engine" }] } as unknown as Drone;
+    expect(briefStatus(withPart).needsWork).toBe(true);
+    expect(briefStatus(drone("c")).needsWork).toBe(true);
+  });
+});
+
 describe("open next checks", () => {
   it("returns the brief's checks with the entry id, deduplicated", () => {
     const d = withBrief(drone("a"), day(1));
@@ -264,6 +369,25 @@ describe("the job", () => {
     }
     expect(s.puts).toEqual([]);
     expect((await s.stored())[0]!.llmBrief?.overview).toBe("Old overview.");
+  });
+
+  it("stops at its wall-clock budget before starting another call", async () => {
+    await setup([drone("a", {}, 1), drone("b", {}, 2), drone("c", {}, 3)]);
+    let t = 0;
+    // Every reading of the clock is four minutes later: the third call would start past 6 minutes.
+    const clock = () => (t += 4 * 60_000);
+    const r = await runBriefRefresh({ now: NOW, budgetMs: 6 * 60_000, clock });
+    expect(model.calls).toBe(1);
+    expect(r.written).toEqual(["a"]);
+    expect(r.reason).toMatch(/time budget/);
+  });
+
+  it("takes up to 20 entries a run by default", async () => {
+    await setup(Array.from({ length: 25 }, (_, i) => drone(`e${i}`, {}, i + 1)));
+    const r = await runBriefRefresh({ now: NOW });
+    expect(r.written).toHaveLength(20);
+    expect(r.due).toBe(25);
+    expect(r.reason).toMatch(/per-run cap/);
   });
 
   it("stops at its own daily ceiling", async () => {

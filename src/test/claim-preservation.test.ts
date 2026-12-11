@@ -571,34 +571,97 @@ describe("catalog claim preservation with committed writes", () => {
     ]);
   });
 
-  it("defers a two-document rerun before a first write can retire an unreproduced reviewed claim", async () => {
-    const old = claim("old", {
-      sourceId: "post",
-      review: { verdict: "confirmed", by: "analyst", at: AT },
-    });
-    const a = drone("first", [range(old)]);
-    const b = drone("second", [speed(claim("other"))]);
-    const { store, stored, drones } = await setup(a, b);
+  describe("a reanalysis that touches several entries", () => {
     const dispatch = {
       id: "post",
       sourceName: "Fixture",
       url: "https://example.com/post",
     } as RawDispatch;
-    const staged = stageReanalysis(dispatch, drones);
-    const replace = (fresh: Drone) => ({ ...fresh, specs: [...fresh.specs, speed(claim("new"))] });
-    staged.drones.upsert(replace(staged.drones.get(a.id)!), replace);
-    staged.drones.upsert(replace(staged.drones.get(b.id)!), replace);
-    // At the reviewed HEAD the first document would have committed before this fault.
-    const writes = vi.fn((doc: Drone) => {
-      if (doc.id === b.id) throw refusal;
+    const reviewed = { verdict: "confirmed", by: "analyst", at: AT } as const;
+    const mine = (id: string, fields: Partial<SpecClaim> = {}) =>
+      claim(id, { sourceId: "post", ...fields });
+    /** What the new reading adds to an entry: one claim from the post on its speed row. */
+    const gain = (fresh: Drone) => ({
+      ...fresh,
+      specs: [...fresh.specs.filter((s) => s.semantic !== "speed.max"), speed(mine("new"))],
     });
-    store.onPut = writes;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await expect(staged.commit()).rejects.toThrow(/multiple catalog entries/i);
-      expect(await stored(a.id)).toEqual(a);
-      expect(await stored(b.id)).toEqual(b);
-    }
-    expect(writes).not.toHaveBeenCalled();
+    const fromPost = (doc: Drone | undefined) =>
+      doc?.specs.flatMap((s) => s.claims.filter((c) => c.sourceId === "post").map((c) => c.id));
+
+    it("publishes to every entry it touched", async () => {
+      const a = drone("first", [speed(mine("old-a"))]);
+      const b = drone("second", [speed(mine("old-b"))]);
+      const { stored, drones } = await setup(a, b);
+      const staged = stageReanalysis(dispatch, drones);
+      staged.drones.upsert(gain(staged.drones.get(a.id)!), gain);
+      staged.drones.upsert(gain(staged.drones.get(b.id)!), gain);
+      await staged.commit();
+      expect(fromPost(await stored(a.id))).toEqual(["new"]);
+      expect(fromPost(await stored(b.id))).toEqual(["new"]);
+    });
+
+    it("takes a claim the new reading no longer supports off one entry while another gains its claim", async () => {
+      const a = drone("first", [speed(claim("other"))]);
+      const b = drone("second", [speed(mine("old-b"), claim("independent"))]);
+      const { stored, drones } = await setup(a, b);
+      const staged = stageReanalysis(dispatch, drones);
+      staged.drones.upsert(gain(staged.drones.get(a.id)!), gain);
+      await staged.commit();
+      expect(fromPost(await stored(a.id))).toEqual(["new"]);
+      expect(fromPost(await stored(b.id))).toEqual([]);
+      expect((await stored(b.id))?.specs[0]?.claims.map((c) => c.id)).toEqual(["independent"]);
+    });
+
+    it("writes a failed second entry again on retry without counting any claim twice", async () => {
+      const a = drone("first", [speed(mine("old-a"))]);
+      const b = drone("second", [speed(mine("old-b"), claim("independent"))]);
+      const { store, stored, drones } = await setup(a, b);
+      const rerun = () => {
+        const staged = stageReanalysis(dispatch, drones);
+        staged.drones.upsert(gain(staged.drones.get(a.id)!), gain);
+        return staged;
+      };
+      // The gaining entry is written first; the pure retraction of the other one then fails.
+      store.onPut = (doc) => {
+        if (doc.id === b.id) throw refusal;
+      };
+      await expect(rerun().commit()).rejects.toThrow(/Injected/);
+      expect(fromPost(await stored(a.id))).toEqual(["new"]);
+      // A gap is never left: the other entry still holds its original contribution.
+      expect(fromPost(await stored(b.id))).toEqual(["old-b"]);
+
+      store.onPut = undefined;
+      await rerun().commit();
+      expect(fromPost(await stored(a.id))).toEqual(["new"]);
+      expect(fromPost(await stored(b.id))).toEqual([]);
+      expect((await stored(b.id))?.specs[0]?.claims.map((c) => c.id)).toEqual(["independent"]);
+    });
+
+    it("keeps an analyst review on a claim the new reading reproduces", async () => {
+      const a = drone("first", [speed(mine("old-a", { review: reviewed }))]);
+      const b = drone("second", [speed(mine("old-b", { review: reviewed }))]);
+      const { store, stored, drones } = await setup(a, b);
+      const rerun = () => {
+        const staged = stageReanalysis(dispatch, drones);
+        staged.drones.upsert(gain(staged.drones.get(a.id)!), gain);
+        staged.drones.upsert(gain(staged.drones.get(b.id)!), gain);
+        return staged;
+      };
+      // The first attempt fails halfway; the review must survive both the write and the retry.
+      let failed = false;
+      store.onPut = (doc) => {
+        if (doc.id === b.id && !failed) {
+          failed = true;
+          throw refusal;
+        }
+      };
+      await expect(rerun().commit()).rejects.toThrow(/Injected/);
+      await rerun().commit();
+      for (const id of [a.id, b.id])
+        expect((await stored(id))?.specs[0]?.claims).toEqual([
+          expect.objectContaining({ id: "new", review: reviewed }),
+        ]);
+    });
   });
 
   it("recognizes a committed redirect when its acknowledgement is lost", async () => {

@@ -1,7 +1,7 @@
 import { sharePhoto, withinPhotoWindow } from "@/entities/media/phash";
 import { evidenceFrom, NEUTRAL_WEIGHT, outletKey } from "@/entities/source/outlet-record";
 import { designationRelation } from "./designation";
-import { canonicalId, catalogueView } from "./identity-group";
+import { canonicalId, catalogueView, retiredInForce } from "./identity-group";
 import { phoneticKey } from "./name-key";
 import type { Candidate, Drone } from "./types";
 
@@ -96,6 +96,33 @@ export function learnedNegativeKeys(candidates: readonly Candidate[]): Set<strin
   for (const [key, outlets] of autoDiscards)
     if (outlets.size >= LEARNED_NEGATIVE_REPEATS) suppressed.add(key);
   return suppressed;
+}
+
+/**
+ * The phonetic keys of the names of entries the system retired (entities/drone/entry-retirement.ts).
+ * A report using one is not a new system: it stays out of the catalogue the way a learned negative
+ * does, so retiring an entry does not let the next report promote a twin.
+ */
+export function retiredNameKeys(drones: readonly Drone[]): Set<string> {
+  const keys = new Set<string>();
+  for (const d of drones) {
+    if (!retiredInForce(d)) continue;
+    for (const name of [d.name, d.cyrillic]) {
+      const key = name ? phoneticKey(name) : "";
+      if (key.length >= 3) keys.add(key);
+    }
+  }
+  return keys;
+}
+
+/** Every name kept out of automatic promotion: the learned negatives and the retired entries' names. */
+export function suppressedNameKeys(
+  candidates: readonly Candidate[],
+  drones: readonly Drone[],
+): Set<string> {
+  const keys = learnedNegativeKeys(candidates);
+  for (const key of retiredNameKeys(drones)) keys.add(key);
+  return keys;
 }
 
 /** What keeps a new name (one with no catalogue match) out of corroboration. */
@@ -305,7 +332,7 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
   const view = catalogueView(ctx.drones);
   const visible = new Set(view.map((d) => d.id));
   const byId = new Map(ctx.drones.map((d) => [d.id, d]));
-  const suppressed = learnedNegativeKeys(ctx.candidates);
+  const suppressed = suppressedNameKeys(ctx.candidates, ctx.drones);
   const groups = corroborationGroups(ctx.candidates, suppressed, drain);
   // The page gives only its post states; the photos of a post are read from them.
   const photosOf: PhotoLookup | undefined =
