@@ -1,6 +1,7 @@
 /** Dossier section order: the section nav and the mobile jump menu both read it. */
 export const DOSSIER_SECTIONS = [
   { id: "specs", label: "Specifications" },
+  { id: "images", label: "Images" },
   { id: "aliases", label: "Aliases" },
   { id: "related", label: "Related intel" },
   { id: "rf", label: "RF spectrum" },

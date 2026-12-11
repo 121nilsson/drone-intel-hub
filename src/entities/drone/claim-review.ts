@@ -162,11 +162,33 @@ export const readerObjects = (c: SpecClaim): boolean =>
   c.extractionEngine !== "analyst" &&
   c.extractionEngine !== "reference";
 
+/** The quote is only in text a model read from an image of the post (verification `image_text`). */
+export const fromImage = (c: SpecClaim): boolean =>
+  !!c.verification?.checks.some((k) => k.kind === "image_text" && k.applicable);
+
+/**
+ * The image reader holds a vote for a figure read from an image: the vote is stamped, no analyst
+ * ruled on the claim, and `image_text` is the only check left uncertain - a figure whose unit,
+ * target or identity is also in doubt is not vouched for by a reader of letters.
+ */
+export const imageVouches = (c: SpecClaim): boolean =>
+  fromImage(c) &&
+  !!c.imageVote &&
+  !c.review &&
+  (c.verification?.checks ?? []).every(
+    (k) => !k.applicable || k.verdict !== "uncertain" || k.kind === "image_text",
+  );
+
 export function claimGrade(c: SpecClaim): ClaimGrade {
   if (c.review?.verdict === "confirmed") return "confirmed";
   if (c.autoCorrection?.applied && c.autoCorrection.kind === "unit") return "confirmed";
   if (c.verification?.state === "verified") return "confirmed";
-  if (c.verification?.state === "uncertain") return readerVouches(c) ? "confirmed" : "unconfirmed";
+  if (c.verification?.state === "uncertain") {
+    // The second reader reads `text` only, so it never confirms a figure a model's transcription
+    // alone carries: that takes the image reader's own vote.
+    if (fromImage(c)) return imageVouches(c) ? "confirmed" : "unconfirmed";
+    return readerVouches(c) ? "confirmed" : "unconfirmed";
+  }
   return "unchecked";
 }
 

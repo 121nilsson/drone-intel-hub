@@ -114,6 +114,9 @@ export interface SupportPost {
   outlet: string;
   text: string;
   contentHash?: string | undefined;
+  /** Perceptual hashes of the post's evidence images: a shared photo only ever merges witnesses. */
+  photos?: readonly string[] | undefined;
+  publishedAt?: string | null | undefined;
   /** Outlet keys the post attributes its content to; read from the text when a context is given. */
   origins?: readonly string[] | undefined;
   /** The archive row carries an injection flag / an analyst cleared it; read when a context is given. */
@@ -155,6 +158,8 @@ export function sourceCount(
   const voices: Voice[] = posts.map((p) => ({
     outlet: ctx ? outletKey(p.outlet) || foldName(p.outlet) || p.id : foldName(p.outlet) || p.id,
     contentHash: p.contentHash,
+    photos: p.photos,
+    publishedAt: p.publishedAt ?? undefined,
     origins: ctx ? (p.origins ?? attributedOrigins(p.text, p.outlet, ctx.resolver)) : p.origins,
     suspect:
       ctx && role === "witness"

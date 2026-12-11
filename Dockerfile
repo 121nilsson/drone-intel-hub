@@ -28,6 +28,8 @@ COPY --from=build /app/.output ./.output
 # /migrations at start, and the rule sandbox replays the checked-in git corpus.
 COPY --from=build /app/migrations ./migrations
 COPY --from=build /app/src/test/fixtures ./src/test/fixtures
+# Where stored images go; docker-compose mounts a named volume here.
+RUN mkdir -p /app/media
 ENV NODE_ENV=production PORT=3010
 EXPOSE 3010
 CMD ["node", ".output/server/index.mjs"]

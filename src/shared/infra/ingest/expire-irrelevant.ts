@@ -20,7 +20,9 @@ export function expireIrrelevantText(
   now = Date.now(),
 ): number {
   const expired = expiredIrrelevant(dispatches.list(), now);
-  for (const d of expired) dispatches.update(d.id, { text: "" });
+  // The images go with the text: nothing then refers to the stored bytes and the sweep takes them.
+  for (const d of expired)
+    dispatches.update(d.id, { text: "", media: undefined, imageText: undefined });
   return expired.length;
 }
 

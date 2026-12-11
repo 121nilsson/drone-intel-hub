@@ -1,5 +1,6 @@
 import { isNearDuplicate } from "@/entities/dispatch/simhash";
 import type { OriginResolver } from "@/entities/dispatch/attribution";
+import { sharePhoto, withinPhotoWindow } from "@/entities/media/phash";
 import { outletKey } from "@/entities/source/outlet-record";
 import { claimCounts, correctedPoint } from "./claim-review";
 import { rawPoint } from "./consensus";
@@ -17,6 +18,10 @@ export interface Voice {
    * outlet keys. A voice that relays another outlet, or two that relay one origin, are one witness.
    */
   origins?: readonly string[] | undefined;
+  /** Perceptual hashes of the post's evidence images; with `publishedAt`, a shared photo joins. */
+  photos?: readonly string[] | undefined;
+  /** When the post was published. A voice without a date never joins another on a photo. */
+  publishedAt?: string | undefined;
   /**
    * The post carries instruction-like text no analyst has cleared. Counted everywhere else, but an
    * identity gate never takes it as a witness.
@@ -54,18 +59,24 @@ const voiceOf = (claim: SpecClaim): Voice => ({
   outlet: outletOf(claim.source),
   contentHash: claim.lineage?.contentHash,
   origins: claim.lineage?.origins,
+  photos: claim.lineage?.photos,
+  publishedAt: claim.publishedAt,
 });
 
 /** Why two voices are one, or undefined when they are two. */
 type Why =
   | { kind: "outlet" }
   | { kind: "text" }
+  | { kind: "photo" }
   | { kind: "origin"; origin: string; both: boolean }
   | { kind: "network"; network: string };
 
 function whyOne(a: Voice, b: Voice, ctx: IndependenceContext | undefined): Why | undefined {
   if (a.outlet === b.outlet) return { kind: "outlet" };
   if (isNearDuplicate(a.contentHash ?? "", b.contentHash ?? "")) return { kind: "text" };
+  // A fresh photo reposted within days is one report; a file photo months apart is not.
+  if (sharePhoto(a.photos, b.photos) && withinPhotoWindow(a.publishedAt, b.publishedAt))
+    return { kind: "photo" };
   // One of them relays the other's outlet, or both relay a third.
   if (b.origins?.includes(a.outlet)) return { kind: "origin", origin: a.outlet, both: false };
   if (a.origins?.includes(b.outlet)) return { kind: "origin", origin: b.outlet, both: false };
@@ -158,11 +169,13 @@ export function explainVoiceGroups(
       ? "same outlet"
       : w.kind === "text"
         ? "same text"
-        : w.kind === "origin"
-          ? w.both
-            ? `both relay ${name(w.origin)}`
-            : `relays ${name(w.origin)}`
-          : "echo network";
+        : w.kind === "photo"
+          ? "same photo"
+          : w.kind === "origin"
+            ? w.both
+              ? `both relay ${name(w.origin)}`
+              : `relays ${name(w.origin)}`
+            : "echo network";
   return groups.map((members) => {
     const r = root(members[0]!);
     const why = new Set<string>();

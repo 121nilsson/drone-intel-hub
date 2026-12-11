@@ -1,0 +1,221 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { PhotoGroup } from "@/entities/media/gallery";
+import type { MediaAsset } from "@/entities/media/types";
+import { MediaLightbox, type LightboxItem } from "@/shared/ui/media/media-lightbox";
+
+const removeImage = vi.hoisted(() => vi.fn());
+vi.mock("@/shared/infra/media/media.functions", () => ({
+  fetchMediaAssets: vi.fn(),
+  fetchMediaStatus: vi.fn(),
+  removeImage,
+}));
+
+const A = "a".repeat(64);
+const item: LightboxItem = {
+  media: { url: "https://telesco.pe/a.jpg", kind: "photo", asset: A, width: 800, height: 600 },
+  dispatchId: "p1",
+  sourceName: "Channel",
+  at: "2026-12-02T10:00:00Z",
+  postUrl: "https://example.org/post/1",
+};
+const group: PhotoGroup = {
+  key: A,
+  asset: A,
+  firstSeen: { dispatchId: "p0", sourceName: "Earlier", at: "2026-12-01T08:00:00Z", url: "u" },
+  posts: [],
+  outlets: 3,
+};
+const asset = (withdrawn: boolean): MediaAsset =>
+  ({
+    id: A,
+    reading: {
+      kind: "system_photo",
+      graphic: false,
+      text: "ABC-12",
+      regions: [],
+      resembles: {
+        droneId: "d1",
+        name: "Shahed-136",
+        why: "shape",
+        ...(withdrawn ? { withdrawn: { at: "t", by: "m", reason: "wing differs" } } : {}),
+      },
+    },
+  }) as unknown as MediaAsset;
+
+beforeEach(() => removeImage.mockReset());
+afterEach(cleanup);
+
+describe("MediaLightbox", () => {
+  it("asks for confirmation before removing, then calls removeImage and hides the image", async () => {
+    removeImage.mockResolvedValue({ ok: true });
+    const onClose = vi.fn();
+    const onRemoved = vi.fn();
+    render(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={onClose}
+        blur={false}
+        onRemoved={onRemoved}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
+    expect(removeImage).not.toHaveBeenCalled();
+    expect(screen.getByText(/never stored again/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+    await waitFor(() => expect(removeImage).toHaveBeenCalledWith({ data: { id: A } }));
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith(A));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("does not remove when cancelled", () => {
+    render(<MediaLightbox items={[item]} index={0} onClose={() => {}} blur={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(removeImage).not.toHaveBeenCalled();
+  });
+
+  it("says first seen here, not first published, and counts outlets", () => {
+    render(
+      <MediaLightbox items={[item]} index={0} onClose={() => {}} groups={[group]} blur={false} />,
+    );
+    expect(screen.getByText("First seen here 2026-12-01 · Earlier")).toBeTruthy();
+    expect(screen.getByText("Carried by 3 outlets")).toBeTruthy();
+  });
+
+  it("shows the app's own copy and the original post only as a link", () => {
+    render(<MediaLightbox items={[item]} index={0} onClose={() => {}} blur={false} />);
+    const img = document.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe(`/media/${A}`);
+    expect(document.body.innerHTML).not.toContain("telesco.pe");
+    expect(screen.getByText("Open original post").closest("a")!.getAttribute("href")).toBe(
+      "https://example.org/post/1",
+    );
+  });
+
+  it("shows a resemblance as unconfirmed and strikes it when withdrawn", () => {
+    const { rerender } = render(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, asset(false)]])}
+      />,
+    );
+    const live = screen.getByText(/resembles Shahed-136 · unconfirmed/);
+    expect(live.className).not.toContain("line-through");
+    expect(screen.getByText("Text a model read in this image")).toBeTruthy();
+    rerender(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, asset(true)]])}
+      />,
+    );
+    expect(screen.getByText(/resembles Shahed-136 · unconfirmed/).className).toContain(
+      "line-through",
+    );
+    expect(screen.getByText(/wing differs/)).toBeTruthy();
+  });
+
+  it("says a second reader did not agree when the resemblance is withdrawn, and keeps the note", () => {
+    render(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, asset(true)]])}
+      />,
+    );
+    expect(screen.getByText(/A second reader did not agree: wing differs/)).toBeTruthy();
+    expect(screen.queryByText(/Second reader agrees/)).toBeNull();
+  });
+
+  it("says when a second reader agrees", () => {
+    const a = asset(false);
+    a.reading!.resembles!.reviewed = { at: "t", provider: "mistral", model: "m", agrees: true };
+    render(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, a]])}
+      />,
+    );
+    expect(screen.getByText("Second reader agrees")).toBeTruthy();
+  });
+
+  it("names the kind of picture in plain words and keeps the read text in a collapsed block", () => {
+    render(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, asset(false)]])}
+      />,
+    );
+    expect(screen.getByText(/photograph of a system/)).toBeTruthy();
+    const block = screen.getByText("Text a model read in this image").closest("details")!;
+    expect(block.hasAttribute("open")).toBe(false);
+  });
+
+  it("renders the text a model read as text, never as markup", () => {
+    const hostile = "<img src=x onerror=alert(1)>";
+    const a = asset(false);
+    a.reading!.text = hostile;
+    render(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, a]])}
+      />,
+    );
+    expect(screen.getByText(hostile)).toBeTruthy();
+    expect(document.querySelector("img[onerror]")).toBeNull();
+    expect(document.querySelectorAll("img")).toHaveLength(1);
+  });
+
+  it("says instruction-like text was not passed on", () => {
+    const a = asset(false);
+    a.reading!.injectionPatterns = ["ignore previous"];
+    render(
+      <MediaLightbox
+        items={[item]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, a]])}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "This text looks like an instruction to a model and was not passed on to the analysis.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows no note about text when the reading has none, and no link when the post is unknown", () => {
+    const a = asset(false);
+    a.reading!.text = "";
+    render(
+      <MediaLightbox
+        items={[{ ...item, postUrl: undefined }]}
+        index={0}
+        onClose={() => {}}
+        blur={false}
+        assets={new Map([[A, a]])}
+      />,
+    );
+    expect(screen.queryByText("Text a model read in this image")).toBeNull();
+    expect(screen.queryByText("Open original post")).toBeNull();
+  });
+});

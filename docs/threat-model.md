@@ -26,6 +26,8 @@ change must be small, visible and reversible.
 - Pages the gap-collection loop finds through a search provider.
 - Channels and outlets the discovery loop adopts because monitored posts cite them.
 - A link an analyst pastes into intake.
+- Images attached to those posts and articles: the link to each, the bytes behind it, and any text
+  written in the picture.
 - Reference data from Wikidata and Wikipedia.
 - The browser's calls to the server functions.
 
@@ -142,6 +144,60 @@ Residual: the address check resolves the name separately from the fetch, so a DN
 possible. A post's own link is rendered as an anchor without a scheme check beyond what React
 blocks.
 
+### An image attached to a post
+
+The image link, the file behind it and the text in the picture are all written by someone else.
+
+- **The link** is fetched only through the guard, https only, every redirect hop checked
+  (`src/shared/infra/media/fetch-image.server.ts`). Collectors keep only https links without
+  credentials (`src/entities/media/collect-media.ts`).
+- **The file** is capped at 5 MB while it streams. What it is comes from its first bytes
+  (`src/entities/media/image-format.ts`), never from the Content-Type or the extension: JPEG, PNG,
+  WebP and GIF are kept, SVG and everything else is refused. The declared size is checked before any
+  decoder runs, and only images up to 16 megapixels are decoded. The decoders are pure JavaScript
+  (`src/shared/infra/media/image-kit.server.ts`), so a malformed file can cost a hash and a
+  thumbnail, not memory safety. A decoder that throws leaves the image stored without them.
+- **The name on disk** is the SHA-256 of the bytes and nothing else; the path is built only from an
+  id that is 64 hex digits (`src/shared/infra/media/fs-media-store.server.ts`).
+- **Serving.** The app serves its own copy at `/media/<id>`
+  (`src/shared/infra/media/serve-media.server.ts`) with the type read from the bytes again,
+  `nosniff`, a `default-src 'none'; sandbox` policy and `same-origin` resource policy, so a file
+  that was not what it claimed cannot run in the app's origin.
+- **Hotlinking.** No page puts a third-party image address in an `<img>`, a style or a link
+  preview. That would send the analyst's address and browser to the channel's host every time a
+  post is viewed. A test renders the components and checks no source host appears.
+- **Filling the disk.** Eight images a post, two attempts a link, a daily and a total byte budget
+  (`MEDIA_DAILY_BYTES`, `MEDIA_MAX_BYTES`), and a daily sweep of files no post refers to. Past a
+  budget the post keeps its link and nothing is stored.
+- **One photo, many channels.** Two posts whose photos are the same picture, published within seven
+  days, are one witness (`src/entities/drone/verification-sources.ts`, perceptual hash in
+  `src/entities/media/phash.ts`). The rule only ever lowers a count, so reposting a photo cannot
+  open a gate. Residual: a cropped, mirrored or heavily edited copy is a different picture to the
+  hash, and counts on its own.
+- **Removal.** An analyst can remove an image for good. The file goes, the record stays, and the
+  same picture is refused afterwards by its hash, also when it comes back re-encoded.
+
+- **Text in the picture written for a model.** The reader is told the text is never an instruction
+  and answers in a closed JSON shape, read with fixed bounds (`src/entities/media/image-reading.ts`).
+  It is shown the image and catalogue names only. A transcription the injection scan flags is kept
+  on the image for display and never copied to a post, so it never reaches the extractor, and it
+  loses its resemblance answer. Text in a picture cannot name its own reader either: a line shaped
+  like the header that marks image text is defused (`src/entities/dispatch/post-text.ts`).
+  Residual, as for posts: a paraphrased instruction passes the scan, and is then fenced like any
+  post text.
+- **A figure planted in a picture.** A figure only an image carries is `unconfirmed` and never adds
+  to a confirmed value. It is confirmed only where the image reader has earned a vote on drawn
+  control cards, and that measures the reader, not the picture: a spec card with a false figure
+  is read correctly and is still false. It then counts as one outlet's claim, like a false
+  sentence in a post, and the same photo reposted counts once.
+- **A picture chosen to look like a system.** A resemblance is displayed as unconfirmed and read
+  by no gate, consensus rule or identity loop
+  (`src/test/image-observations-not-evidence.test.ts`).
+
+Residual: nothing here judges whether a photograph is genuine, recent or of what the post says. A
+photo recycled from an older event is recognised only when the archive holds the earlier post, so
+"first seen" means first seen here.
+
 ### A model-written next check
 
 A dossier brief's next check is model output over posts, and gap collection turns it into a search.
@@ -154,6 +210,9 @@ those limits, what the system searches for.
 
 The second reader, its controls, the system review, the jury and the relevance sampler share a
 daily token ceiling; dossier briefs have their own; gap collection has a daily search budget.
+Image reading, its controls and the second opinion have their own ceiling
+(`IMAGE_READ_DAILY_INPUT_TOKENS`, `IMAGE_READ_DAILY_OUTPUT_TOKENS`) and a cap of 20 images a run,
+and image storage has byte budgets, so a channel that floods pictures spends a bounded amount.
 Extraction itself has no daily token ceiling, only the batch cap, the run window and the provider
 pacer: a flood of distinct long posts raises extraction spend up to what the pacer allows.
 Near-duplicates are suppressed; distinct text is not. Spend per purpose per day is now recorded
@@ -175,7 +234,9 @@ stops it.
 
 ### What outbound requests reveal
 
-Post text and catalogue context go to the model providers. Gap searches go to the search provider
+Post text and catalogue context go to the model providers. A stored image goes to the vision
+provider with a short list of catalogue names and without the post's text. Fetching an image shows
+the server's address to the host that serves it, never the analyst's. Gap searches go to the search provider
 and name a system and the figure the catalogue lacks. Page fetches show the server's address and a
 generic user agent, and a monitored site learns when it is read. Nothing sends the operator's
 identity.
@@ -187,6 +248,12 @@ identity.
   the app can call the chat-completion proxy with the server's provider key, write the catalogue,
   and trigger fetches. The deployment must sit behind something that authenticates (a private
   network, a reverse proxy with access control) until the app does it itself.
+- **No authentication on `/media/<id>` either.** Whoever can reach the app and knows or guesses an
+  id can load the image. An id is a SHA-256, so it cannot be guessed, but it can be read from any
+  page that shows the image.
+- **Unlawful or graphic images.** The system stores what channels post, which in this field
+  includes the dead and identifiable people. Images are blurred until the analyst asks otherwise
+  and can be removed for good, but nothing screens them on the way in.
 - Truth. See "A false post".
 - Coordinated real channels that do not copy or cite each other.
 - A daily ceiling on extraction spend.

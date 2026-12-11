@@ -24,7 +24,12 @@ export const chatCompletion = createServerFn({ method: "POST" })
     if (!d?.model) throw new Error("Model required");
     return d;
   })
-  .handler(async ({ data }): Promise<ChatResult> => chatCompletionOnce(data));
+  .handler(async ({ data }): Promise<ChatResult> => {
+    // Images are sent by server loops only (visionCompletion). A browser caller cannot attach one.
+    const { images: _images, ...input } = data;
+    void _images;
+    return chatCompletionOnce(input);
+  });
 
 /**
  * Non-secret provider config resolved from the server environment (.env.local).

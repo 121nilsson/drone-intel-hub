@@ -130,6 +130,30 @@ Postgres leases are available (`004_dispatch_lease.sql`).
 
 ---
 
+## Images
+
+Built on 2026-12-11; the unit tests and both builds pass, and nothing has run against a real
+database or a vision model. `docs/image-evidence-plan.md` has the detail and the list of what was
+never run; `docs/architecture.md` ("Images") has the rules.
+
+- **Kept:** collectors keep the image links of Telegram posts, RSS items and articles; the sync
+  fetches the bytes through the fetch guard and stores each distinct picture once, under the
+  SHA-256 of its bytes, in the folder `MEDIA_DIR` (Docker: the `media` volume) with a row in
+  `media_assets` (`src/shared/infra/media/store-media.server.ts`). Switch `media_collection`.
+  Budgets: `MEDIA_DAILY_BYTES`, `MEDIA_MAX_BYTES`.
+- **Shown:** thumbnails in the feed, an Images panel in the dossier, a photo on a reported event,
+  an Images panel on the Operations page. Served only from `/media/<id>`; blurred by default.
+- **Counted once:** two posts with the same photo within seven days are one witness
+  (`src/entities/media/phash.ts`, `src/entities/drone/verification-sources.ts`).
+- **Read:** with `<PROVIDER>_VISION_MODEL` set, `media:read` has a vision model read stored images
+  hourly (`src/shared/infra/media/image-reading.server.ts`, switch `image_reading`). The text goes
+  on the post as `imageText`, apart from `text`. A figure only an image carries is `unconfirmed`
+  until the reader has earned a vote on its control cards (switch `image_reader_vote`).
+- **Described:** the reading's kind and resemblance are shown as unconfirmed and read by no gate;
+  `media:review` has a second provider check resemblances (switch `image_review`).
+- **Removed:** dropped posts' images after 14 days, unreferenced files nightly (`media:sweep`),
+  and any image an analyst removes, for good.
+
 ## Normalization
 
 Runs on the extraction write path (`normalizeExtraction` in `src/entities/normalization/apply.ts`,

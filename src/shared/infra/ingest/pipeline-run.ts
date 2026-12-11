@@ -38,6 +38,9 @@ export async function runTwoTier(
   d: PipelineDeps,
   context: AnalysisContext = {},
 ): Promise<PipelineResult> {
+  // `raw` is what the extractors and the evidence brake read (the joined post text when the post
+  // has image text). The candidate and the verifier keep the post's own words apart from it.
+  const own = context.ownText ?? raw;
   // Extractors match against the catalogue as readers see it: a merge group is one entry.
   const catalog = catalogueOf(d.drones);
   let tier: 1 | 2 = 1;
@@ -201,12 +204,14 @@ export async function runTwoTier(
   }
   const candidate: Candidate = {
     id: crypto.randomUUID(),
-    raw,
+    raw: own,
+    ...(context.imageText ? { imageText: context.imageText } : {}),
     source,
     ...(context.dispatchId ? { dispatchId: context.dispatchId } : {}),
     ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
     ...(context.contentHash ? { contentHash: context.contentHash } : {}),
     ...(context.origins?.length ? { origins: context.origins } : {}),
+    ...(context.photos?.length ? { photos: context.photos } : {}),
     ...(context.injectionSuspect ? { injectionSuspect: true } : {}),
     ...(context.contentHash !== undefined && context.hashProvenance !== undefined
       ? { hashProvenance: context.hashProvenance }
@@ -290,6 +295,7 @@ export async function runTwoTier(
                   contentHash: context.contentHash,
                   hashProvenance: context.hashProvenance,
                   origins: context.origins,
+                  photos: context.photos,
                   injectionSuspect: context.injectionSuspect,
                 }),
               }),
@@ -303,8 +309,10 @@ export async function runTwoTier(
           candidate,
         ),
         claimIdsOf(base),
-        raw,
+        own,
         catalogueOf(d.drones),
+        undefined,
+        context.imageText,
       );
     const merged = applyMerge(target);
     d.drones.upsert(merged, applyMerge);

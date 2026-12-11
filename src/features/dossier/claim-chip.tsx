@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { readerObjects } from "@/entities/drone/claim-review";
+import { fromImage, imageVouches, readerObjects } from "@/entities/drone/claim-review";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { ChipButton } from "@/shared/ui/primitives";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
@@ -79,6 +79,20 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
         </span>
       )}
       {verificationMark(claim.verification, Boolean(claim.review))}
+      {fromImage(claim) && (
+        <span
+          className="shrink-0 opacity-70"
+          title={
+            imageVouches(claim)
+              ? "A model read this figure in an image attached to the post. It is confirmed by the image reader's vote."
+              : "A model read this figure in an image attached to the post. It counts as unconfirmed until the image reader has earned a vote on its controls."
+          }
+        >
+          {imageVouches(claim)
+            ? "read in an image · confirmed by the image reader"
+            : "read in an image"}
+        </span>
+      )}
       <SourceProfileTag claim={claim} />
     </ChipButton>
   );

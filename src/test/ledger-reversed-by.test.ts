@@ -36,6 +36,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       alias_auto_unapplied: "alias_auto_applied",
       entailment_vote_unapplied: "entailment_vote_applied",
       entailment_objection_unapplied: "entailment_objection_applied",
+      image_vote_unapplied: "image_vote_applied",
       merge_auto_unapplied: "merge_auto_applied",
       split_auto_unapplied: "split_auto_applied",
       family_class_auto_unapplied: "family_class_auto_applied",

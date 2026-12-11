@@ -1,6 +1,13 @@
 import { mapWithConcurrency } from "./pool";
 import type { MonitoredSource, SourcePlatform } from "@/entities/source/types";
 import type { ExecutionProvenance, FetchedProvenance } from "@/entities/dispatch/types";
+import type { FetchedMedia, MediaKind } from "@/entities/media/types";
+import {
+  cleanMediaUrl,
+  dedupeMedia,
+  looksDecorative,
+  tagAttr,
+} from "@/entities/media/collect-media";
 
 type SourcePick = { platform: SourcePlatform; handle: string };
 import { getFilterForPlatform } from "./content-filters";
@@ -10,6 +17,8 @@ export interface FetchedPost {
   text: string;
   url: string;
   date?: string | undefined;
+  /** Image links the post carried, in document order. Links only: no bytes are fetched here. */
+  media?: FetchedMedia[];
   /** Adapter-declared provenance. Never asserts independent verification. */
   provenance?: FetchedProvenance;
 }
@@ -59,6 +68,26 @@ export function sourceHost(s: SourcePick): string {
   }
 }
 
+const TG_MEDIA_KIND: Record<string, MediaKind> = {
+  tgme_widget_message_photo_wrap: "photo",
+  tgme_widget_message_video_thumb: "video_thumb",
+  link_preview_image: "link_preview",
+};
+
+/** Pictures a Telegram message carries, in document order. The channel's avatar is an <img>, never read. */
+function telegramMedia(block: string): FetchedMedia[] {
+  const found: FetchedMedia[] = [];
+  for (const tag of block.match(/<(?:a|i)\b[^>]*>/g) ?? []) {
+    const cls = tag.match(/class="([^"]*)"/)?.[1]?.split(/\s+/) ?? [];
+    const token = cls.find((c) => c in TG_MEDIA_KIND);
+    if (!token) continue;
+    const raw = tag.match(/background-image:\s*url\(\s*(['"]?)([^'")]+)\1\s*\)/)?.[2];
+    const url = raw ? cleanMediaUrl(raw) : undefined;
+    if (url) found.push({ url, kind: TG_MEDIA_KIND[token]! });
+  }
+  return dedupeMedia(found);
+}
+
 function parseTelegram(html: string, chan: string): FetchedPost[] {
   const out: FetchedPost[] = [];
   const blocks = html.split('class="tgme_widget_message_wrap').slice(1);
@@ -67,10 +96,12 @@ function parseTelegram(html: string, chan: string): FetchedPost[] {
     const post = b.match(/data-post="([^"]+)"/)?.[1];
     const txt = b.match(/class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1];
     const date = b.match(/datetime="([^"]+)"/)?.[1];
-    if (!post || !txt) continue;
-    let text = decode(txt);
-    text = filter(text);
-    if (text.length < 20) continue;
+    const media = telegramMedia(b);
+    // A picture alone makes a post (a link preview does not: it is the linked page's picture).
+    const pictured = media.some((m) => m.kind === "photo" || m.kind === "video_thumb");
+    if (!post || (!txt && !pictured)) continue;
+    const text = txt ? filter(decode(txt)) : "";
+    if (text.length < 20 && !pictured) continue;
     // Language bias removed: the stage-2 DRONE_HINT gate (Cyrillic-aware) decides relevance;
     // this fetch-time English-only filter silently discarded Ukrainian-language posts. See prior
     // measurement: @DeepStateUA and @ssternenko collected zero due to this gate. The downstream
@@ -80,6 +111,7 @@ function parseTelegram(html: string, chan: string): FetchedPost[] {
       text,
       url: `https://t.me/${post}`,
       date,
+      ...(media.length ? { media } : {}),
       provenance: {
         adapterId: "telegram",
         ...(date !== undefined
@@ -107,51 +139,106 @@ function parseTelegram(html: string, chan: string): FetchedPost[] {
  */
 const RSS_ITEM_CHARS = 50_000;
 
+const IMAGE_PATH = /\.(?:jpe?g|png|webp)$/i;
+
+/** Pictures an RSS or Atom item points at: its attachments first, then images inside its markup. */
+function rssMedia(it: string, descRaw: string, link: string): FetchedMedia[] {
+  const found: FetchedMedia[] = [];
+  const base = /^https:/i.test(link) ? link : undefined;
+  const add = (
+    raw: string | undefined,
+    kind: MediaKind,
+    attrs?: Parameters<typeof looksDecorative>[1],
+  ) => {
+    const url = raw ? cleanMediaUrl(raw, base) : undefined;
+    if (url && !looksDecorative(url, attrs)) found.push({ url, kind });
+  };
+  for (const tag of it.match(/<enclosure\b[^>]*>/gi) ?? []) {
+    const type = tagAttr(tag, "type");
+    const url = tagAttr(tag, "url");
+    const isImage = type
+      ? /^image\//i.test(type)
+      : url !== undefined && IMAGE_PATH.test(url.split(/[?#]/)[0] ?? "");
+    if (isImage) add(url, "enclosure");
+  }
+  for (const tag of it.match(/<media:content\b[^>]*>/gi) ?? []) {
+    if (tagAttr(tag, "medium") === "image" || /^image\//i.test(tagAttr(tag, "type") ?? ""))
+      add(tagAttr(tag, "url"), "enclosure");
+  }
+  for (const tag of it.match(/<media:thumbnail\b[^>]*>/gi) ?? [])
+    add(tagAttr(tag, "url"), "enclosure");
+  // The markup is read before `decode` strips tags. Escaped markup (&lt;img ...&gt;) is common.
+  let markup = descRaw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  if (/&lt;\s*img\b/i.test(markup))
+    markup = markup
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, "&");
+  for (const tag of markup.match(/<img\b[^>]*>/gi) ?? []) {
+    const w = Number(tagAttr(tag, "width"));
+    const h = Number(tagAttr(tag, "height"));
+    add(tagAttr(tag, "src"), "inline", {
+      ...(Number.isFinite(w) && w > 0 ? { width: w } : {}),
+      ...(Number.isFinite(h) && h > 0 ? { height: h } : {}),
+      ...(tagAttr(tag, "class") !== undefined ? { cls: tagAttr(tag, "class")! } : {}),
+    });
+  }
+  return dedupeMedia(found);
+}
+
 function parseRss(xml: string, adapterId = "rss"): FetchedPost[] {
   const items = xml.split(/<item[\s>]|<entry[\s>]/).slice(1);
-  return items
-    .slice(0, 20)
-    .map((it) => {
-      const title = decode(it.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] ?? "");
-      const desc = decode(
-        it.match(
-          /<(?:description|summary|content:encoded|content)[^>]*>([\s\S]*?)<\/(?:description|summary|content:encoded|content)>/,
-        )?.[1] ?? "",
-      );
-      const link =
-        it.match(/<link[^>]*>([^<]+)<\/link>/)?.[1] ??
-        it.match(/<link[^>]*href="([^"]+)"/)?.[1] ??
-        "";
-      const guid = it.match(/<(?:guid|id)[^>]+>([^<]+)</)?.[1] ?? link ?? title;
-      // One regex over three element names, first match in document order. Capture WHICH element
-      // was selected: `updated` is not publication time, and A must not have to guess later.
-      const dateMatch = it.match(/<(pubDate|published|updated)>([^<]+)</);
-      const dateField = dateMatch?.[1];
-      const date = dateMatch?.[2];
-      const filter = getFilterForPlatform("RSS");
-      const filteredText = filter(`${title}. ${desc}`);
-      return {
-        id: `rss:${guid.trim()}`,
-        text: filteredText.slice(0, RSS_ITEM_CHARS),
-        url: link.trim(),
-        date,
-        provenance: {
-          adapterId,
-          ...(dateField !== undefined && date !== undefined
-            ? {
-                sourceTimestamp: {
-                  field: dateField,
-                  semantics:
-                    dateField === "updated" ? ("unknown" as const) : ("source_published" as const),
-                  originalValue: date,
-                  evidence: "declared" as const,
-                },
-              }
-            : {}),
-        },
-      };
-    })
-    .filter((p) => p.text.length > 40);
+  return (
+    items
+      .slice(0, 20)
+      .map((it) => {
+        const title = decode(it.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] ?? "");
+        const descRaw =
+          it.match(
+            /<(?:description|summary|content:encoded|content)[^>]*>([\s\S]*?)<\/(?:description|summary|content:encoded|content)>/,
+          )?.[1] ?? "";
+        const desc = decode(descRaw);
+        const link =
+          it.match(/<link[^>]*>([^<]+)<\/link>/)?.[1] ??
+          it.match(/<link[^>]*href="([^"]+)"/)?.[1] ??
+          "";
+        const guid = it.match(/<(?:guid|id)[^>]+>([^<]+)</)?.[1] ?? link ?? title;
+        // One regex over three element names, first match in document order. Capture WHICH element
+        // was selected: `updated` is not publication time, and A must not have to guess later.
+        const dateMatch = it.match(/<(pubDate|published|updated)>([^<]+)</);
+        const dateField = dateMatch?.[1];
+        const date = dateMatch?.[2];
+        const filter = getFilterForPlatform("RSS");
+        const filteredText = filter(`${title}. ${desc}`);
+        const media = rssMedia(it, descRaw, link.trim());
+        return {
+          id: `rss:${guid.trim()}`,
+          text: filteredText.slice(0, RSS_ITEM_CHARS),
+          url: link.trim(),
+          date,
+          ...(media.length ? { media } : {}),
+          provenance: {
+            adapterId,
+            ...(dateField !== undefined && date !== undefined
+              ? {
+                  sourceTimestamp: {
+                    field: dateField,
+                    semantics:
+                      dateField === "updated"
+                        ? ("unknown" as const)
+                        : ("source_published" as const),
+                    originalValue: date,
+                    evidence: "declared" as const,
+                  },
+                }
+              : {}),
+          },
+        };
+      })
+      // An attached picture keeps a short item (a caption-only post); inline images do not.
+      .filter((p) => p.text.length > 40 || (p.media ?? []).some((m) => m.kind === "enclosure"))
+  );
 }
 
 function parseWeb(html: string, url: string): FetchedPost[] {
@@ -238,17 +325,33 @@ async function getTextOnce(
 const capped = (text: string) =>
   text.length > MAX_ARTICLE_CHARS ? text.slice(0, MAX_ARTICLE_CHARS) : text;
 
+type ArticleBody = { text: string; media: FetchedMedia[] };
+type BodyExtractor = (html: string, url: string) => Promise<ArticleBody | null>;
+
+/** `article` (text and pictures) when given, else `articleText` as it always was; none: no extractor. */
+function bodyExtractor(opts: FetchOptions): BodyExtractor | undefined {
+  if (opts.article) return opts.article;
+  const textOnly = opts.articleText;
+  if (!textOnly) return undefined;
+  return async (html, url) => {
+    const text = await textOnly(html, url);
+    return text ? { text, media: [] } : null;
+  };
+}
+
+/** A body that is too short is chrome, and contributes neither text nor pictures. */
+const acceptBody = (b: ArticleBody | null): ArticleBody | null =>
+  b && b.text.length >= MIN_ARTICLE_CHARS ? { text: capped(b.text), media: b.media } : null;
+
+/** The post's own pictures first, then the article's. */
+const withBodyMedia = (post: FetchedPost, body: ArticleBody): FetchedMedia[] =>
+  dedupeMedia([...(post.media ?? []), ...body.media]);
+
 /** Fetch `url` and extract its article body, or null if either step fails. */
-async function articleAt(
-  url: string,
-  timeoutMs: number,
-  extract: NonNullable<FetchOptions["articleText"]>,
-  http?: HttpFetch,
-) {
+async function articleAt(url: string, timeoutMs: number, extract: BodyExtractor, http?: HttpFetch) {
   const r = await getText(url, timeoutMs, http);
   if (!r.ok) return null;
-  const body = await extract(r.body, url);
-  return body && body.length >= MIN_ARTICLE_CHARS ? capped(body) : null;
+  return acceptBody(await extract(r.body, url));
 }
 
 export interface FetchOptions {
@@ -260,6 +363,8 @@ export interface FetchOptions {
    * function - which is also why this is a parameter and not an import.
    */
   articleText?: (html: string, url: string) => Promise<string | null>;
+  /** Like `articleText`, and also the picture links of the article. Preferred when both are given. */
+  article?: (html: string, url: string) => Promise<ArticleBody | null>;
   /**
    * How a URL found inside fetched content (a feed item link, a link on an index page) is
    * requested. Those URLs are written by the feed, not by the operator: the server injects a
@@ -291,13 +396,20 @@ export interface FetchOptions {
  * Post ids stay the URL throughout, so re-collecting a source still dedupes on the external id.
  */
 async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Promise<FetchedPost[]> {
-  const extract = opts.articleText;
+  const extract = bodyExtractor(opts);
   const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
   if (extract) {
     // The page is already in hand: extracting here must not fetch it a second time.
-    const body = await extract(html, pageUrl);
-    if (body && body.length >= MIN_ARTICLE_CHARS)
-      return [{ id: `web:${pageUrl}`, text: capped(body), url: pageUrl }];
+    const body = acceptBody(await extract(html, pageUrl));
+    if (body)
+      return [
+        {
+          id: `web:${pageUrl}`,
+          text: body.text,
+          url: pageUrl,
+          ...(body.media.length ? { media: dedupeMedia(body.media) } : {}),
+        },
+      ];
   }
 
   const links = parseWeb(html, pageUrl);
@@ -313,7 +425,10 @@ async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Prom
     const settled = bodies[i];
     const body = settled?.status === "fulfilled" ? settled.value : null;
     // Degradation is per post: a failed or too-short body keeps the anchor text.
-    if (body) Object.assign(top[i]!, { text: body });
+    if (body) {
+      const media = withBodyMedia(top[i]!, body);
+      Object.assign(top[i]!, { text: body.text, ...(media.length ? { media } : {}) });
+    }
   }
   return links;
 }
@@ -321,7 +436,7 @@ async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Prom
 /** Follow the items that are only a teaser ("read more") to the article behind them. */
 async function rssPosts(xml: string, opts: FetchOptions): Promise<FetchedPost[]> {
   const posts = parseRss(xml);
-  const extract = opts.articleText;
+  const extract = bodyExtractor(opts);
   if (!extract) return posts;
   const follow = Math.min(opts.maxFollows ?? MAX_RSS_FOLLOWS, MAX_RSS_FOLLOWS);
   const teasers = posts.filter((p) => p.url && p.text.length < RSS_TEASER_CHARS).slice(0, follow);
@@ -335,8 +450,9 @@ async function rssPosts(xml: string, opts: FetchOptions): Promise<FetchedPost[]>
     const settled = bodies[i];
     const body = settled?.status === "fulfilled" ? settled.value : null;
     // Only the text is replaced: the `rss:` id and the URL keep dedupe and archive links stable.
-    if (body && body.length > teasers[i]!.text.length) {
-      Object.assign(teasers[i]!, { text: body });
+    if (body && body.text.length > teasers[i]!.text.length) {
+      const media = withBodyMedia(teasers[i]!, body);
+      Object.assign(teasers[i]!, { text: body.text, ...(media.length ? { media } : {}) });
     }
   }
   return posts;

@@ -42,6 +42,7 @@ interface CheckInput {
   confidence?: number;
   evidence?: string;
   sourceId?: string;
+  reader?: string;
   at: string;
 }
 
@@ -53,6 +54,7 @@ export const check = ({
   confidence,
   evidence,
   sourceId,
+  reader,
   at,
 }: CheckInput): VerificationCheck => ({
   id: kind,
@@ -63,6 +65,7 @@ export const check = ({
   ...(detail ? { detail } : {}),
   ...(evidence ? { evidence: evidence.slice(0, 500) } : {}),
   ...(sourceId ? { sourceId } : {}),
+  ...(reader ? { reader } : {}),
   verifierVersion: VERIFIER_VERSION,
   at,
 });

@@ -17,6 +17,7 @@ import {
   outletsOf,
   ownNameIndex,
   queueStandings,
+  type PhotoLookup,
   type PostState,
 } from "@/entities/drone/queue-standing";
 import { missingSystemNamed, type MissingSystem } from "@/entities/drone/recall";
@@ -183,6 +184,13 @@ export async function autoTriage(
   };
   if (drain && !opts.adjudicateSecond && opts.secondUnavailable)
     report.secondSkipped = opts.secondUnavailable;
+  // Two outlets that repost one photo are one witness for a new name (queue-standing.ts).
+  const photosOf: PhotoLookup | undefined = opts.posts
+    ? (c) => {
+        const s = c.dispatchId ? opts.posts!.state(c.dispatchId) : undefined;
+        return s?.photos?.length ? { photos: s.photos, publishedAt: s.publishedAt } : undefined;
+      }
+    : undefined;
   const pending = () => d.candidates.list().filter((c) => c.status === "pending");
   const resolveAuto = (c: Candidate) => d.candidates.update(c.id, { resolvedBy: "auto" });
   const targetOf = (c: Candidate) =>
@@ -264,7 +272,8 @@ export async function autoTriage(
     const suppressed = learnedNegativeKeys(all);
     const corroboratedIds = new Set<string>();
     for (const group of corroborationGroups(all, suppressed, true).values())
-      if (corroborated(group, opts.outletWeights)) for (const c of group) corroboratedIds.add(c.id);
+      if (corroborated(group, opts.outletWeights, photosOf))
+        for (const c of group) corroboratedIds.add(c.id);
     const index = ownNameIndex(catalogueOf(d.drones));
     for (const c of pending()) {
       if (corroboratedIds.has(c.id) || newNameBlock(c, suppressed)) continue;
@@ -401,7 +410,8 @@ export async function autoTriage(
 
   // 2. Corroboration.
   for (const [key, group] of grouped()) {
-    if (corroborated(group, opts.outletWeights)) resolveGroup(key, group, "triage:corroboration");
+    if (corroborated(group, opts.outletWeights, photosOf))
+      resolveGroup(key, group, "triage:corroboration");
   }
   // A reference the system did not build is a second witness: one outlet reporting a name the
   // reference lists as missing is enough. The same gates apply (a model reviewed it, confident,
@@ -423,6 +433,7 @@ export async function autoTriage(
     now,
     outletWeights: opts.outletWeights,
     posts: opts.posts ? (id) => opts.posts!.state(id) : undefined,
+    photosOf,
     secondReader: opts.secondUnavailable ? false : opts.adjudicateSecond ? true : undefined,
     drain,
   });

@@ -1,6 +1,8 @@
 import type { Drone, SpecClaim } from "@/entities/drone/types";
 import { attributedOrigins } from "@/entities/dispatch/attribution";
+import { imageTextOf } from "@/entities/dispatch/post-text";
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { evidencePhotos, MAX_MEDIA_PER_POST } from "@/entities/media/types";
 import type { ClaimTextResolver } from "@/entities/drone/verification";
 import { VERIFIER_VERSION, verifyDrone } from "@/entities/drone/verification";
 import type { DispatchRepository, DroneRepository } from "@/shared/contracts/repository";
@@ -22,6 +24,16 @@ export function dispatchTextResolver(dispatches: readonly RawDispatch[]): ClaimT
   const byId = new Map(dispatches.map((d) => [d.id, d]));
   // An emptied post (irrelevant, or a duplicate stub) has no text to check against: undefined.
   return (claim) => (claim.sourceId ? byId.get(claim.sourceId)?.text || undefined : undefined);
+}
+
+/**
+ * What a model read in a claim's own post images, apart from its text: the verifier reads it only
+ * when the post's own words do not carry the quote, and marks the claim `image_text`.
+ */
+export function dispatchImageTextResolver(dispatches: readonly RawDispatch[]): ClaimTextResolver {
+  const byId = new Map(dispatches.map((d) => [d.id, d]));
+  return (claim) =>
+    claim.sourceId ? imageTextOf(byId.get(claim.sourceId) ?? {}) || undefined : undefined;
 }
 
 /** The content hash of a claim's own post, from the post id stored on the claim. */
@@ -96,6 +108,41 @@ export function stampOrigins(
   return changed ? { ...drone, specs } : drone;
 }
 
+/** The evidence photos of a claim's own post, from the post id stored on the claim. */
+export function dispatchPhotosResolver(
+  dispatches: readonly RawDispatch[],
+): (claim: SpecClaim) => string[] | undefined {
+  const byId = new Map(dispatches.map((d) => [d.id, d]));
+  return (claim) => {
+    const photos = evidencePhotos(claim.sourceId ? byId.get(claim.sourceId)?.media : undefined);
+    return photos.length ? photos.slice(0, MAX_MEDIA_PER_POST) : undefined;
+  };
+}
+
+/**
+ * Give each claim the photos its post carries, where the claim has none yet: a post's images are
+ * fetched after it is analysed, so most claims are written before their photos are known. Only
+ * `lineage.photos` is written, and only where the post has an evidence image.
+ */
+export function stampPhotos(
+  drone: Drone,
+  photosFor: (claim: SpecClaim) => string[] | undefined,
+): Drone {
+  let changed = false;
+  const specs = drone.specs.map((spec) => {
+    let specChanged = false;
+    const claims = spec.claims.map((claim) => {
+      if (claim.lineage?.photos) return claim;
+      const photos = photosFor(claim);
+      if (!photos) return claim;
+      specChanged = changed = true;
+      return { ...claim, lineage: { ...claim.lineage, photos } };
+    });
+    return specChanged ? { ...spec, claims } : spec;
+  });
+  return changed ? { ...drone, specs } : drone;
+}
+
 /** The source string ingestion writes on a claim from an archived post (see auto-ingest). */
 const postSource = (d: RawDispatch) => `${d.sourceName} · ${d.url}`;
 
@@ -153,9 +200,10 @@ const checkedAgainstPost = (claim: SpecClaim) =>
  * never had the post loses nothing by being re-run, so it takes the current wording.
  */
 export const reverifiable =
-  (textFor: ClaimTextResolver) =>
+  (textFor: ClaimTextResolver, imageFor?: ClaimTextResolver) =>
   (claim: SpecClaim): boolean =>
-    needsVerification(claim) && (!checkedAgainstPost(claim) || !!textFor(claim));
+    needsVerification(claim) &&
+    (!checkedAgainstPost(claim) || !!textFor(claim) || !!imageFor?.(claim));
 
 export interface BackfillResult {
   /** The catalogue with verification applied, entries unchanged where nothing changed. */
@@ -182,23 +230,25 @@ export function backfillDrones(
   postFor: (claim: SpecClaim) => string | undefined = () => undefined,
   hashFor: (claim: SpecClaim) => string | undefined = () => undefined,
   originsFor: (claim: SpecClaim) => string[] | undefined = () => undefined,
+  photosFor: (claim: SpecClaim) => string[] | undefined = () => undefined,
+  imageFor?: ClaimTextResolver,
 ): BackfillResult {
   let checked = 0;
   let missingText = 0;
   const changed: Drone[] = [];
-  const shouldVerify = reverifiable(textFor);
+  const shouldVerify = reverifiable(textFor, imageFor);
   const next = drones.map((stored) => {
-    const drone = stampOrigins(
-      stampContentHashes(linkSourcePosts(stored, postFor), hashFor),
-      originsFor,
+    const drone = stampPhotos(
+      stampOrigins(stampContentHashes(linkSourcePosts(stored, postFor), hashFor), originsFor),
+      photosFor,
     );
     for (const spec of drone.specs)
       for (const claim of spec.claims) {
         if (!needsVerification(claim)) continue;
-        if (claim.sourceId && !textFor(claim)) missingText++;
+        if (claim.sourceId && !textFor(claim) && !imageFor?.(claim)) missingText++;
         if (shouldVerify(claim)) checked++;
       }
-    const verified = verifyDrone(drone, textFor, catalog, at, shouldVerify);
+    const verified = verifyDrone(drone, textFor, catalog, at, shouldVerify, imageFor);
     if (verified !== stored) changed.push(verified);
     return verified;
   });
@@ -226,18 +276,24 @@ export async function backfillCatalogue(deps: {
 }): Promise<BackfillResult> {
   const posts = deps.dispatches.list();
   const textFor = dispatchTextResolver(posts);
+  const imageFor = dispatchImageTextResolver(posts);
   const postFor = sourcePostLinker(posts);
   const hashFor = dispatchHashResolver(posts);
   const originsFor = dispatchOriginsResolver(posts);
+  const photosFor = dispatchPhotosResolver(posts);
   // Identity is judged against the catalogue as readers see it, so a merge group is one system.
   const catalog = catalogueOf(deps.drones);
   const replay = (fresh: Drone) =>
     verifyDrone(
-      stampOrigins(stampContentHashes(linkSourcePosts(fresh, postFor), hashFor), originsFor),
+      stampPhotos(
+        stampOrigins(stampContentHashes(linkSourcePosts(fresh, postFor), hashFor), originsFor),
+        photosFor,
+      ),
       textFor,
       catalog,
       undefined,
-      reverifiable(textFor),
+      reverifiable(textFor, imageFor),
+      imageFor,
     );
   const at = new Date().toISOString();
   const total: BackfillResult = { drones: [], changed: [], checked: 0, missingText: 0 };
@@ -252,7 +308,17 @@ export async function backfillCatalogue(deps: {
       const d = live.get(id);
       return d ? [d] : [];
     });
-    const part = backfillDrones(chunk, textFor, catalog, at, postFor, hashFor, originsFor);
+    const part = backfillDrones(
+      chunk,
+      textFor,
+      catalog,
+      at,
+      postFor,
+      hashFor,
+      originsFor,
+      photosFor,
+      imageFor,
+    );
     for (const drone of part.changed) deps.drones.upsert(drone, replay);
     total.drones.push(...part.drones);
     total.changed.push(...part.changed);

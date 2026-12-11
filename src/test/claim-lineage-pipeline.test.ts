@@ -91,6 +91,26 @@ describe("claim lineage through runTwoTier", () => {
     });
     expect(claim?.lineage?.pipelineVersion).toBeTruthy();
   });
+
+  it("carries the post's evidence photos onto the claim, and has no key when it has none", async () => {
+    setActiveRuleSnapshot(
+      compileRuleSnapshot(
+        [{ id: "cue-reach", kind: "add_cue", payload: { target: "range", terms: ["reach of"] } }],
+        3,
+      ),
+    );
+    const run = async (photos?: string[]) => {
+      const { deps, items } = memoryDeps([lancet]);
+      await runTwoTier("The Lancet-3 has a reach of 120 km.", "Outlet · https://o.example", deps, {
+        dispatchId: "post-1",
+        ...(photos ? { photos } : {}),
+      });
+      return items[0]!.specs.flatMap((s) => s.claims)[0]?.lineage;
+    };
+    expect((await run(["a5a5a5a5a5a5a5a5"]))?.photos).toEqual(["a5a5a5a5a5a5a5a5"]);
+    expect(await run()).toBeDefined();
+    expect("photos" in ((await run()) ?? {})).toBe(false);
+  });
 });
 
 describe("a system sliced out of a multi-system post", () => {

@@ -1,0 +1,180 @@
+import type { JSONValue } from "postgres";
+import type { ImageMime, ImageReading, MediaAsset } from "@/entities/media/types";
+import type { MediaRepo } from "@/shared/contracts/media-store";
+import { sanitizeJson } from "@/shared/infra/json-sanitize";
+import { db } from "@/shared/infra/postgres/db.server";
+
+interface Row {
+  id: string;
+  mime: ImageMime;
+  bytes: string | number;
+  width: number;
+  height: number;
+  phash: string | null;
+  thumb: boolean;
+  stored_at: Date;
+  first_dispatch_id: string;
+  removed_at: Date | null;
+  removed_by: "analyst" | "sweep" | null;
+  reading: ImageReading | null;
+  read_attempts: number;
+}
+
+const COLUMNS = `id, mime, bytes, width, height, phash, thumb, stored_at, first_dispatch_id,
+  removed_at, removed_by, reading, read_attempts`;
+
+const toAsset = (r: Row): MediaAsset => ({
+  id: r.id,
+  mime: r.mime,
+  bytes: Number(r.bytes),
+  width: r.width,
+  height: r.height,
+  ...(r.phash ? { phash: r.phash } : {}),
+  thumb: r.thumb,
+  storedAt: new Date(r.stored_at).toISOString(),
+  firstDispatchId: r.first_dispatch_id,
+  ...(r.removed_at && r.removed_by
+    ? { removed: { at: new Date(r.removed_at).toISOString(), by: r.removed_by } }
+    : {}),
+  ...(r.reading ? { reading: r.reading } : {}),
+  ...(r.read_attempts ? { readAttempts: r.read_attempts } : {}),
+});
+
+/** PostgreSQL adapter for MediaRepo (migrations/036). */
+export function createPostgresMediaRepo(): MediaRepo {
+  const sql = () => db();
+  return {
+    async get(id) {
+      const rows = await sql()<Row[]>`
+        select ${sql().unsafe(COLUMNS)} from media_assets where id = ${id}`;
+      return rows[0] ? toAsset(rows[0]) : null;
+    },
+
+    async getMany(ids) {
+      if (!ids.length) return [];
+      const rows = await sql()<Row[]>`
+        select ${sql().unsafe(COLUMNS)} from media_assets where id = any(${[...ids]})`;
+      return rows.map(toAsset);
+    },
+
+    async insert(a) {
+      await sql()`insert into media_assets
+          (id, mime, bytes, width, height, phash, thumb, stored_at, first_dispatch_id)
+        values (${a.id}, ${a.mime}, ${a.bytes}, ${a.width}, ${a.height}, ${a.phash ?? null},
+                ${a.thumb}, ${a.storedAt}, ${a.firstDispatchId})
+        on conflict (id) do nothing`;
+    },
+
+    async markRemoved(id, by, at) {
+      // An analyst's removal also drops the reading: nothing read from a removed image stays shown.
+      await sql()`update media_assets
+           set removed_at = ${at}, removed_by = ${by},
+               reading = case when ${by} = 'analyst' then null else reading end
+         where id = ${id}`;
+    },
+
+    async removedPhotos() {
+      const rows = await sql()<{ phash: string }[]>`
+        select phash from media_assets where removed_by = 'analyst' and phash is not null`;
+      return rows.map((r) => r.phash);
+    },
+
+    async restore(a) {
+      await sql()`update media_assets
+           set removed_at = null, removed_by = null, stored_at = ${a.storedAt},
+               mime = ${a.mime}, bytes = ${a.bytes}, width = ${a.width}, height = ${a.height},
+               phash = ${a.phash ?? null}, thumb = ${a.thumb}
+         where id = ${a.id} and removed_by = 'sweep'`;
+    },
+
+    async storedBytes() {
+      const [r] = await sql()<{ today: string | null; total: string | null }[]>`
+        select coalesce(sum(bytes) filter (
+                 where (stored_at at time zone 'UTC')::date = (now() at time zone 'UTC')::date), 0)
+                 as today,
+               coalesce(sum(bytes), 0) as total
+          from media_assets where removed_at is null`;
+      return { today: Number(r?.today ?? 0), total: Number(r?.total ?? 0) };
+    },
+
+    async stats(days) {
+      const [t] = await sql()<
+        { files: string; bytes: string; removed: string; read: string; unread: string }[]
+      >`select count(*) filter (where removed_at is null) as files,
+               coalesce(sum(bytes) filter (where removed_at is null), 0) as bytes,
+               count(*) filter (where removed_at is not null) as removed,
+               count(*) filter (where removed_at is null and reading is not null) as read,
+               count(*) filter (where removed_at is null and reading is null) as unread
+          from media_assets`;
+      const byDay = await sql()<{ day: string; files: string; bytes: string }[]>`
+        select to_char(stored_at at time zone 'UTC', 'YYYY-MM-DD') as day,
+               count(*) as files, coalesce(sum(bytes), 0) as bytes
+          from media_assets
+         where removed_at is null
+           and stored_at >= (now() at time zone 'UTC')::date - (${Math.max(1, days)}::int - 1)
+         group by 1 order by 1 desc`;
+      return {
+        files: Number(t?.files ?? 0),
+        bytes: Number(t?.bytes ?? 0),
+        removed: Number(t?.removed ?? 0),
+        read: Number(t?.read ?? 0),
+        unread: Number(t?.unread ?? 0),
+        byDay: byDay.map((d) => ({ day: d.day, files: Number(d.files), bytes: Number(d.bytes) })),
+      };
+    },
+
+    async orphans(before, limit) {
+      const rows = await sql()<{ id: string }[]>`
+        select a.id from media_assets a
+         where a.removed_at is null and a.stored_at < ${before}
+           and a.id not in (
+             select m->>'asset'
+               from dispatches d,
+                    jsonb_array_elements(
+                      case when jsonb_typeof(d.data->'media') = 'array'
+                           then d.data->'media' else '[]'::jsonb end) m
+              where m->>'asset' is not null)
+         order by a.stored_at
+         limit ${limit}`;
+      return rows.map((r) => r.id);
+    },
+
+    async unread(limit) {
+      const rows = await sql()<Row[]>`
+        select ${sql().unsafe(COLUMNS)} from media_assets
+         where reading is null and removed_at is null and read_attempts < 2
+         order by stored_at desc limit ${limit}`;
+      return rows.map(toAsset);
+    },
+
+    async setReading(id, reading) {
+      await sql()`update media_assets
+           set reading = ${sql().json(sanitizeJson(reading as unknown as JSONValue))},
+               read_at = ${reading.at}
+         where id = ${id}`;
+    },
+
+    async noteReadFailure(id) {
+      await sql()`update media_assets set read_attempts = read_attempts + 1 where id = ${id}`;
+    },
+
+    async withResemblance(limit) {
+      const rows = await sql()<Row[]>`
+        select ${sql().unsafe(COLUMNS)} from media_assets
+         where jsonb_typeof(reading->'resembles') = 'object'
+           and not (reading->'resembles' ? 'withdrawn')
+         order by read_at desc nulls last limit ${limit}`;
+      return rows.map(toAsset);
+    },
+
+    async resembling(droneId, limit) {
+      const rows = await sql()<Row[]>`
+        select ${sql().unsafe(COLUMNS)} from media_assets
+         where removed_at is null
+           and reading->'resembles'->>'droneId' = ${droneId}
+           and not (reading->'resembles' ? 'withdrawn')
+         order by read_at desc nulls last limit ${limit}`;
+      return rows.map(toAsset);
+    },
+  };
+}

@@ -58,6 +58,7 @@ const provenanceOf = (c: Candidate) => ({
   lineage: lineageOf(c.extraction, {
     ...(c.contentHash !== undefined ? { contentHash: c.contentHash } : {}),
     ...(c.origins?.length ? { origins: c.origins } : {}),
+    ...(c.photos?.length ? { photos: c.photos } : {}),
     ...(c.injectionSuspect ? { injectionSuspect: true } : {}),
     ...(c.contentHash !== undefined && c.hashProvenance !== undefined
       ? { hashProvenance: c.hashProvenance }
@@ -147,6 +148,8 @@ export function promote(
     NO_CLAIMS,
     c.raw,
     catalogueOf(d.drones),
+    undefined,
+    c.imageText,
   );
   d.drones.upsert(drone);
   // A promoted system often arrives alongside ones already catalogued ("Shahed-136 seen
@@ -221,6 +224,8 @@ export function mergeInto(
       knownClaimIds,
       c.raw,
       catalogueOf(d.drones),
+      undefined,
+      c.imageText,
     );
   };
   d.drones.upsert(applyMerge(target), applyMerge);

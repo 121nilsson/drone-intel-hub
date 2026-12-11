@@ -65,3 +65,12 @@ The deterministic verdict acts in consensus (`claimGrade`, `claimCounts`). The s
 where its true controls give it an objection vote, and "not found" never does. A new reader of consensus
 earns its say from machine evidence - controls, survival in the ledger, invariants - never from a
 person's sample, and the UI says what it acts on.
+
+The image reader is such a reader (`docs/image-evidence-plan.md`). A figure only an image carries
+has the verifier's `image_text` check and is `unconfirmed`; the image reader's vote
+(`entities/drone/image-vote.ts`, switch `image_reader_vote`) confirms it where drawn control cards
+have earned it for that script, provider and model (`entities/media/reader-controls.ts`), and only
+for text that reader itself read. The second reader never confirms such a claim. What a model says
+an image shows (`MediaAsset.reading`) is not evidence: no gate, consensus rule or identity loop may
+read it, and `src/test/image-observations-not-evidence.test.ts` fails when one does. Text read in
+an image stays in `RawDispatch.imageText`; only the readers that should see both call `postText`.

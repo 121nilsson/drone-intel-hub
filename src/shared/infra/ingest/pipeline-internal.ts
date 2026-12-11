@@ -1,4 +1,5 @@
 import type { DispatchHashLineage } from "@/entities/dispatch/types";
+import { MAX_MEDIA_PER_POST } from "@/entities/media/types";
 import type { ClaimLineage, Drone, Extraction, SystemExtraction } from "@/entities/drone/types";
 import { phoneticKey, phoneticText } from "@/entities/drone/name-key";
 import { linkVariant } from "@/entities/drone/merge-intelligence";
@@ -37,6 +38,7 @@ export function lineageOf(
     contentHash?: string | undefined;
     hashProvenance?: DispatchHashLineage | undefined;
     origins?: readonly string[] | undefined;
+    photos?: readonly string[] | undefined;
     injectionSuspect?: boolean | undefined;
   } = {},
 ): ClaimLineage {
@@ -57,6 +59,7 @@ export function lineageOf(
     ...(system?.matchedVia ? { matchedVia: system.matchedVia } : {}),
     ...(opts.contentHash ? { contentHash: opts.contentHash } : {}),
     ...(opts.origins?.length ? { origins: [...opts.origins] } : {}),
+    ...(opts.photos?.length ? { photos: opts.photos.slice(0, MAX_MEDIA_PER_POST) } : {}),
     ...(opts.injectionSuspect ? { injectionSuspect: true } : {}),
     ...(opts.contentHash !== undefined && opts.hashProvenance !== undefined
       ? { dispatchHash: opts.hashProvenance }

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { PageTitle } from "@/shared/ui/primitives";
 import { JobStatusPanel } from "@/shared/ui/job-status-panel";
 import { CostPanel } from "./cost-panel";
+import { MediaPanel } from "./media-panel";
 import { SourceHealthPanel } from "./source-health-panel";
 import { SwitchesPanel } from "./switches-panel";
 import { PageLinks } from "./explain";
@@ -23,6 +24,7 @@ export function OperationsPage() {
         <a href="#switches">Switches</a>
         <a href="#jobs">Jobs</a>
         <a href="#cost">Tokens and cost</a>
+        <a href="#images">Images</a>
         <a href="#source-health">Source fetch health</a>
         <Link to="/ledger">Ledger: what it decided →</Link>
         <Link to="/autonomy">Autonomy: how it is checked →</Link>
@@ -36,6 +38,9 @@ export function OperationsPage() {
       </div>
       <div id="cost" className="scroll-mt-20">
         <CostPanel />
+      </div>
+      <div id="images" className="scroll-mt-20">
+        <MediaPanel />
       </div>
       <div id="source-health" className="scroll-mt-20">
         <SourceHealthPanel />

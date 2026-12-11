@@ -16,6 +16,8 @@ import {
   getProviderBaseUrl,
   getProviderModel,
   getProviderTranslateModel,
+  getProviderVisionModel,
+  getVisionProviders,
   getTranslationModel,
   getTranslationProviders,
   getAvailableProviders,
@@ -54,6 +56,17 @@ export interface ChatInput {
    * TRANSLATION model (getProviderTranslateModel) rather than its tier model.
    */
   purpose?: AiPurpose;
+  /**
+   * Images sent with the prompt, for a vision model. Only `visionCompletion` sets it: the model
+   * is then each provider's own vision model, never a tier model. The bytes are third-party
+   * content; the caller has already checked their format and size.
+   */
+  images?: ChatImage[];
+}
+
+export interface ChatImage {
+  mime: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+  base64: string;
 }
 
 export type ChatResult =
@@ -460,6 +473,43 @@ export async function translateCompletion(d: {
     : callSingleProvider(adapt(input, first), first);
 }
 
+/**
+ * Ask a vision model about one or more images. The route is its own, like translation: only
+ * providers with `${NAME}_VISION_MODEL` set take part, each with that model, in priority order.
+ * `only` narrows it to the named providers (a second reader must be another one than the first).
+ * With no vision model configured nothing is called and the answer says which variable to set.
+ */
+export async function visionCompletion(d: {
+  system: string;
+  prompt: string;
+  images: ChatImage[];
+  json: boolean;
+  purpose: AiPurpose;
+  only?: readonly string[];
+}): Promise<ChatResult> {
+  const { only, ...rest } = d;
+  const providers = getVisionProviders().filter((p) => !only || only.includes(p.name));
+  const first = providers[0];
+  if (!first)
+    return {
+      ok: false,
+      error: only
+        ? `No vision model configured for ${only.join(", ")}`
+        : "No vision model configured: set <PROVIDER>_VISION_MODEL for a provider that has a key",
+      outage: false,
+    };
+  if (!d.images.length) return { ok: false, error: "No image to read", outage: false };
+  const input: ChatInput = { ...rest, model: getProviderVisionModel(first)! };
+  if (providers.length > 1) return callWithProviders(input, providers);
+  const result = await callSingleProvider(input, first);
+  return { ...result, provider: first.name };
+}
+
+/** The vision models configured, as "provider:model", for a task run's note and the reader's identity. */
+export function visionReaders(): { provider: string; model: string }[] {
+  return getVisionProviders().map((p) => ({ provider: p.name, model: getProviderVisionModel(p)! }));
+}
+
 /** Reasons of a non-decisive Cyrillic result: the language is a routing guess, so it is logged. */
 const CYRILLIC_GUESS_REASONS: ReadonlySet<string> = new Set([
   "cyrillic_undetermined",
@@ -560,7 +610,19 @@ async function callSingleProvider(
     model: d.model,
     messages: [
       { role: "system", content: d.system },
-      { role: "user", content: d.prompt },
+      {
+        role: "user",
+        // The OpenAI-compatible form for a picture: content parts, the image as a data URL.
+        content: d.images?.length
+          ? [
+              { type: "text", text: d.prompt },
+              ...d.images.map((i) => ({
+                type: "image_url",
+                image_url: { url: `data:${i.mime};base64,${i.base64}` },
+              })),
+            ]
+          : d.prompt,
+      },
     ],
     ...(d.json ? { response_format: { type: "json_object" } } : {}),
   });
@@ -735,7 +797,11 @@ async function callWithProviders(
   // The configured model belongs to the highest-priority provider; every other provider is asked
   // for its own model for this tier. Resolved once, so the cooldown check and the call agree.
   const ownModel = (p: AIProvider) =>
-    d.purpose === "translate" ? getProviderTranslateModel(p) : getProviderModel(p, d.tier);
+    d.images?.length
+      ? (getProviderVisionModel(p) ?? getProviderModel(p, d.tier))
+      : d.purpose === "translate"
+        ? getProviderTranslateModel(p)
+        : getProviderModel(p, d.tier);
   const modelFor = (p: AIProvider) => (p === providers[0] ? d.model || ownModel(p) : ownModel(p));
   const ready = providers.filter((p) => {
     const parked = cooling(p.name, modelFor(p));
