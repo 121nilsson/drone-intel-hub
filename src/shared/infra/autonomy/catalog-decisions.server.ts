@@ -1,5 +1,6 @@
 import type { TriageReport } from "@/shared/infra/ingest/auto-triage";
 import type { CatalogDecision } from "@/shared/infra/ingest/ingest-reports";
+import { repairLedgerEntry, type CatalogRepairReport } from "@/shared/infra/ingest/repair-catalog";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 
 /**
@@ -77,6 +78,33 @@ export async function recordQueueDrain(t: TriageReport): Promise<void> {
       handedBack: t.handedBack,
     },
     reason: `Queue: ${parts.join(", ")}`,
+    reversible: true,
+  });
+}
+
+/**
+ * One event for what the catalogue repair wrote in a sync (never for a preview): the counts per
+ * kind of change, the entries it touched, and in `before` the counterpart links and payload
+ * observations it took out, whole. Nothing is written for a run that changed nothing, which is
+ * every run once a rule has healed what it covers. Origin fills keep their own event each
+ * (`origin_auto_applied`), because each is an identity decision with a marker and a withdrawal.
+ *
+ * The way back is by hand and from this event: a counterpart link an analyst confirms is kept by
+ * the repair, and `CATALOG_REPAIR=preview` stops the repair from writing at all.
+ */
+export async function recordCatalogRepair(report: CatalogRepairReport): Promise<void> {
+  const entry = repairLedgerEntry(report);
+  if (!entry) return;
+  await recordAutonomyEvent({
+    action: "catalog_repaired",
+    actor: "catalog-repair",
+    actorKind: "system",
+    targetCollection: "drones",
+    targetId: "catalogue",
+    category: "catalog-repair",
+    before: entry.before,
+    after: entry.after,
+    reason: entry.reason,
     reversible: true,
   });
 }

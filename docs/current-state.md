@@ -258,6 +258,11 @@ spec semantics in `src/entities/drone/spec-engine.ts`).
 - A counterpart is a system reports name together with this one; the entry's own variant, parent or
   sibling is never one. `counterpartIdsFor` (`src/entities/drone/relations.ts`) leaves them out and
   the catalogue repair removes stored ones on both ends, keeping a link an analyst confirmed.
+- A sync whose catalogue repair wrote anything leaves one `catalog_repaired` ledger event
+  (`recordCatalogRepair`, `src/shared/infra/autonomy/catalog-decisions.server.ts`): the counts per
+  kind of change, the entries touched, and in `before` the counterpart links and payload
+  observations it took out, whole. A preview writes none, and origin fills keep their own event
+  each. The Briefing counts it under Corrections and the feed lists it as "Catalogue repaired".
 - A trailing Roman numeral (II to IX and XI to XX, never I, V or X alone) is its number when a name
   is matched to the catalogue's own names: the Queue's name match, the intake collision check and
   name resolution (`numeralKey` in `src/entities/drone/name-key.ts`). `phoneticKey` is unchanged,

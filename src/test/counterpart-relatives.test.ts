@@ -136,6 +136,12 @@ describe("the repair of counterparts held in storage", () => {
         .map((r) => r.targetSystemId),
     ).toEqual(["bayraktar"]);
     expect(rep.counterpartsRemoved).toBe(2 + 2 + 2);
+    // What was taken out is kept whole for the ledger event.
+    expect(rep.removed.counterparts).toEqual([
+      { droneId: "geran", name: by.get("geran")!.name, ids: ["geran-2", "geran-3"] },
+      { droneId: "geran-2", name: by.get("geran-2")!.name, ids: ["geran", "geran-3"] },
+      { droneId: "geran-3", name: by.get("geran-3")!.name, ids: ["geran", "geran-2"] },
+    ]);
     expect(rep.entries.some((e) => e.kind === "relations" && e.droneId === "geran")).toBe(true);
   });
 

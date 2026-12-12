@@ -184,6 +184,7 @@ export const RECORD_TITLES: Readonly<Record<string, string>> = {
   entry_auto_retired: "Entry retired",
   alias_auto_applied: "Alias approved",
   relation_auto_applied: "Variant relation approved",
+  catalog_repaired: "Catalogue repaired",
 };
 
 /** Withdrawals that are one claim's vote or correction: counted in the digest, not listed. */

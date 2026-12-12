@@ -5,10 +5,12 @@ import {
   familyIndex,
   withoutRelativeCounterparts,
 } from "@/entities/drone/relations";
+import { isWeaponCount } from "@/entities/drone/payload-kind";
 import type {
   Candidate,
   Drone,
   OriginAuto,
+  PayloadObservation,
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
@@ -48,6 +50,15 @@ export interface CatalogRepairReport {
   linksNarrowed: number;
   /** Counterpart links removed because they pointed at the entry's own variant, parent or sibling. */
   counterpartsRemoved: number;
+  /**
+   * What the repair took out of stored records and nothing else holds: the counterpart links and
+   * the payload observations, whole, so the ledger event can say what they were and a person can
+   * put one back.
+   */
+  removed: {
+    counterparts: Array<{ droneId: string; name: string; ids: string[] }>;
+    payloads: Array<{ droneId: string; name: string; observations: PayloadObservation[] }>;
+  };
   entries: RepairEntry[];
   /**
    * Origins filled from the reports and actually written (never in preview). The server caller
@@ -89,6 +100,7 @@ export function repairCatalog(
     procurementsAdded: 0,
     linksNarrowed: 0,
     counterpartsRemoved: 0,
+    removed: { counterparts: [], payloads: [] },
     entries: [],
     originFills: [],
   };
@@ -163,6 +175,12 @@ export function repairCatalog(
     if (!r.changes.length) continue;
     changed.add(drone.id);
     for (const c of r.changes) rep.entries.push({ droneId: drone.id, name: drone.name, ...c });
+    if (r.changes.some((c) => c.kind === "payloads"))
+      rep.removed.payloads.push({
+        droneId: drone.id,
+        name: drone.name,
+        observations: (drone.payloads ?? []).filter(isWeaponCount),
+      });
     for (const s of r.financial) file(drone, s);
     if (!apply) continue;
     drones.upsert({ ...r.drone, updatedAt: at }, (fresh) => {
@@ -194,6 +212,7 @@ export function repairCatalog(
       cleaned.set(drone.id, r.drone);
       changed.add(drone.id);
       rep.counterpartsRemoved += r.removed.length;
+      rep.removed.counterparts.push({ droneId: drone.id, name: drone.name, ids: r.removed });
       rep.entries.push({
         droneId: drone.id,
         name: drone.name,
@@ -259,4 +278,76 @@ export function repairCatalog(
     if (apply) procurements.update(next, (fresh) => narrowLinks(fresh, systemFor) ?? fresh);
   }
   return rep;
+}
+
+const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
+  semantic: "attribute(s) re-read with today's rules",
+  merged: "attribute(s) folded into their own",
+  financial: "deal figure(s) moved out of the specs",
+  country: "country spelling(s) normalised",
+  activity: "event count(s) moved out of the specs",
+  speed: "speed attribute(s) re-read",
+  origin: "origin change(s) or report origin(s) recorded",
+  brief: "broken brief(s) dropped",
+  propulsion: "propulsion famil(ies) filled from the written string",
+  sensors: "entr(ies) with sensors filed under their category",
+  payloads: "weapon count(s) dropped from payloads",
+  procurement: "deal(s) filed as procurement",
+  links: "deal link set(s) narrowed",
+  relations: "relation link(s) copied or counterpart link(s) removed",
+};
+
+/**
+ * The ledger's reading of one applied repair run: how many changes of each kind on how many
+ * entries, which entries, and in `before` what was taken out whole (counterpart links, payload
+ * observations), which is what a person needs to put one back. Undefined for a run that changed
+ * nothing. Pure; `recordCatalogRepair` writes it.
+ */
+export function repairLedgerEntry(rep: CatalogRepairReport):
+  | {
+      before: CatalogRepairReport["removed"];
+      after: {
+        entries: number;
+        byKind: Partial<Record<RepairEntry["kind"], number>>;
+        counterpartsRemoved: number;
+        payloadsDropped: number;
+        touched: Array<{ droneId: string; name: string; kinds: RepairEntry["kind"][] }>;
+      };
+      reason: string;
+    }
+  | undefined {
+  if (!rep.entries.length) return undefined;
+  const byKind: Partial<Record<RepairEntry["kind"], number>> = {};
+  const touched = new Map<
+    string,
+    { droneId: string; name: string; kinds: RepairEntry["kind"][] }
+  >();
+  for (const e of rep.entries) {
+    byKind[e.kind] = (byKind[e.kind] ?? 0) + 1;
+    if (!e.droneId) continue;
+    const t = touched.get(e.droneId) ?? { droneId: e.droneId, name: e.name, kinds: [] };
+    if (!t.kinds.includes(e.kind)) t.kinds.push(e.kind);
+    touched.set(e.droneId, t);
+  }
+  const payloadsDropped = rep.removed.payloads.reduce((n, p) => n + p.observations.length, 0);
+  const parts = (Object.keys(byKind) as RepairEntry["kind"][]).map(
+    (k) => `${byKind[k]} ${REPAIR_LABEL[k]}`,
+  );
+  const taken = [
+    rep.counterpartsRemoved
+      ? `${rep.counterpartsRemoved} counterpart link(s) to an entry's own variant, parent or sibling removed`
+      : "",
+    payloadsDropped ? `${payloadsDropped} payload observation(s) dropped` : "",
+  ].filter(Boolean);
+  return {
+    before: rep.removed,
+    after: {
+      entries: rep.drones,
+      byKind,
+      counterpartsRemoved: rep.counterpartsRemoved,
+      payloadsDropped,
+      touched: [...touched.values()],
+    },
+    reason: `Catalogue repair on ${rep.drones} entr${rep.drones === 1 ? "y" : "ies"}: ${parts.join(", ")}${taken.length ? `. Taken out: ${taken.join(", ")}` : ""}`,
+  };
 }

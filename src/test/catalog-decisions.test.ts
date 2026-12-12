@@ -2,9 +2,11 @@ import { afterEach, expect, it } from "vitest";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
 import {
   recordCatalogDecisions,
+  recordCatalogRepair,
   recordQueueDrain,
 } from "@/shared/infra/autonomy/catalog-decisions.server";
 import type { CatalogDecision } from "@/shared/infra/ingest/ingest-reports";
+import type { CatalogRepairReport } from "@/shared/infra/ingest/repair-catalog";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { setServerServices } from "@/shared/infra/server-services.server";
 
@@ -86,4 +88,62 @@ it("writes one event for what the Queue's rules set aside in a sync, and none fo
   expect(events[0]!.reason).toBe(
     "Queue: 412 set aside by age, 2 match(es) released as new names, 25 post(s) handed back for analysis",
   );
+});
+
+const noRepair: CatalogRepairReport = {
+  drones: 0,
+  procurementsAdded: 0,
+  linksNarrowed: 0,
+  counterpartsRemoved: 0,
+  removed: { counterparts: [], payloads: [] },
+  entries: [],
+  originFills: [],
+};
+
+it("writes one event for a repair run, with what it took out, and none when nothing changed", async () => {
+  const events: LedgerRecord[] = [];
+  setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) } });
+  await recordCatalogRepair(noRepair);
+  expect(events).toEqual([]);
+
+  const dropped = { name: "missile", quantity: 600, evidence: "600 Missiles" };
+  await recordCatalogRepair({
+    ...noRepair,
+    drones: 2,
+    counterpartsRemoved: 2,
+    removed: {
+      counterparts: [{ droneId: "geran", name: "Geran", ids: ["geran-2", "geran-3"] }],
+      payloads: [{ droneId: "geran", name: "Geran", observations: [dropped] }],
+    },
+    entries: [
+      { droneId: "geran", name: "Geran", kind: "relations", detail: "counterpart link removed" },
+      { droneId: "geran", name: "Geran", kind: "payloads", detail: "dropped" },
+      { droneId: "fp-1", name: "FP-1", kind: "propulsion", detail: "filled" },
+    ],
+  });
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({
+    action: "catalog_repaired",
+    actor: "catalog-repair",
+    targetCollection: "drones",
+    targetId: "catalogue",
+    // The links and the observation are in `before`, whole: that is the way back.
+    before: {
+      counterparts: [{ droneId: "geran", ids: ["geran-2", "geran-3"] }],
+      payloads: [{ droneId: "geran", observations: [dropped] }],
+    },
+    after: {
+      entries: 2,
+      byKind: { relations: 1, payloads: 1, propulsion: 1 },
+      counterpartsRemoved: 2,
+      payloadsDropped: 1,
+      touched: [
+        { droneId: "geran", name: "Geran", kinds: ["relations", "payloads"] },
+        { droneId: "fp-1", name: "FP-1", kinds: ["propulsion"] },
+      ],
+    },
+  });
+  expect(events[0]!.reason).toContain("Catalogue repair on 2 entries");
+  expect(events[0]!.reason).toContain("2 counterpart link(s)");
+  expect(events[0]!.reason).toContain("1 payload observation(s) dropped");
 });

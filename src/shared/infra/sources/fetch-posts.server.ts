@@ -82,6 +82,7 @@ import {
 } from "@/shared/infra/autonomy/ledger.server";
 import {
   recordCatalogDecisions,
+  recordCatalogRepair,
   recordQueueDrain,
 } from "@/shared/infra/autonomy/catalog-decisions.server";
 import { recordInjectionSuspects } from "@/shared/infra/ingest/injection-ledger.server";
@@ -594,6 +595,8 @@ export async function fetchAllSources(
           reason: originFillReason(fill.name, fill.auto),
           reversible: true,
         });
+      // What the repair wrote is on the record too: one event a run, with what it took out.
+      if (mode === "on") await recordCatalogRepair(repaired);
       if (repaired.entries.length)
         console.log(
           `[sources:sync] catalog repair${mode === "on" ? "" : " (preview, CATALOG_REPAIR=on applies)"}: ${repaired.drones} entr${repaired.drones === 1 ? "y" : "ies"}, ${repaired.procurementsAdded} procurement(s) filed, ${repaired.linksNarrowed} deal link set(s) narrowed`,
