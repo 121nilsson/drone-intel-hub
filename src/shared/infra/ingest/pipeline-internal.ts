@@ -4,6 +4,7 @@ import type { ClaimLineage, Drone, Extraction, SystemExtraction } from "@/entiti
 import { phoneticKey, phoneticText } from "@/entities/drone/name-key";
 import { linkVariant } from "@/entities/drone/merge-intelligence";
 import { mergeLinks, normalizeExtraction, toRFLink } from "@/entities/normalization/apply";
+import type { TaxonomyTerm } from "@/entities/normalization/taxonomy";
 import { getActiveRuleSnapshot } from "@/shared/contracts/rules";
 import { PIPELINE_VERSION } from "./pipeline-version";
 
@@ -74,10 +75,17 @@ export function annotate(extraction: Extraction, note: string): Extraction {
     : { ...extraction, rationale: note };
 }
 
-/** A parser bug must not burn a dispatch attempt. The raw extraction is kept when normalization throws. */
-export function applyNormalization(extraction: Extraction): ReturnType<typeof normalizeExtraction> {
+/**
+ * A parser bug must not burn a dispatch attempt. The raw extraction is kept when normalization throws.
+ * `terms` is the stored taxonomy (`PipelineDeps.taxonomies`); without it the seed terms are used, so
+ * an alias mapped on the Taxonomy page would never reach a new report.
+ */
+export function applyNormalization(
+  extraction: Extraction,
+  terms?: readonly TaxonomyTerm[],
+): ReturnType<typeof normalizeExtraction> {
   try {
-    return normalizeExtraction(extraction);
+    return normalizeExtraction(extraction, terms);
   } catch (err) {
     console.error("[normalize]", err);
     return { extraction, unknowns: [] };

@@ -1,4 +1,5 @@
 import { repairDrone, type RepairKind } from "@/entities/drone/repair";
+import type { TaxonomyTerm } from "@/entities/normalization/taxonomy";
 import { legacyRelationsToMigrate } from "@/entities/drone/system-hierarchy";
 import {
   analystCounterpartPairs,
@@ -90,6 +91,11 @@ export function repairCatalog(
      * category the breaker paused stops filling. Unset: no limit, for a preview or a script.
      */
     maxOriginFills?: number;
+    /**
+     * The stored taxonomy, so a propulsion alias mapped on the Taxonomy page fills the entries
+     * that already carry it. Unset: the seed terms.
+     */
+    terms?: readonly TaxonomyTerm[];
   } = {},
 ): CatalogRepairReport {
   const apply = opts.apply !== false;
@@ -162,6 +168,7 @@ export function repairCatalog(
       at,
       fillsLeft > 0,
       manufacturerOrigin(seeded, orgIndex),
+      opts.terms,
     );
     const changes = added
       ? [{ kind: "origin" as const, detail: `${added} report origin(s) recorded` }, ...r.changes]

@@ -246,7 +246,10 @@ spec semantics in `src/entities/drone/spec-engine.ts`).
 - Numeric units, currency strings, RF frequencies → IEEE/NATO bands (recomputed from MHz where
   possible).
 - Propulsion and installation → taxonomy ids (`taxonomy.ts`); unknown strings →
-  `taxonomy_candidates` for the Taxonomy page.
+  `taxonomy_candidates` for the Taxonomy page. Ingest and the catalogue repair read the stored
+  taxonomy (`PipelineDeps.taxonomies`, `repairCatalog`'s `terms`), so an alias mapped or a term
+  promoted there files the next report and fills a missing `propulsionId` on stored entries.
+  Nothing resolves a candidate on its own yet, and nothing ages one out.
 - Catalog facets use normalized ids (`local-repository.ts` search).
 - The catalogue repair brings stored categorical values to one form without rewriting what a report
   wrote (`src/entities/drone/category-repair.ts`): it fills a missing `propulsionId` from the raw

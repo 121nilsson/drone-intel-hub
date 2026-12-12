@@ -1,4 +1,5 @@
 import { countryCode, countryCodes } from "@/entities/normalization/country";
+import type { TaxonomyTerm } from "@/entities/normalization/taxonomy";
 import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalization/semantic";
 import { isDealFigure, isFinancialSpec } from "@/entities/procurement/routing";
 import { attributeSemantic, regroup, sameAttribute } from "./spec-engine";
@@ -146,6 +147,8 @@ export function repairDrone(
   fillOrigin = true,
   /** What the entry's manufacturer says its origin is, when no report does (origin-audit.ts). */
   manufacturerFill?: ManufacturerOrigin,
+  /** The stored taxonomy for the propulsion id; unset: the seed terms (category-repair.ts). */
+  terms?: readonly TaxonomyTerm[],
 ): DroneRepair {
   const changes: RepairChange[] = [];
   const financial: SpecAttribute[] = [];
@@ -321,7 +324,7 @@ export function repairDrone(
   if (poisoned) changes.push({ kind: "brief", detail: "brief held [object Object]: dropped" });
 
   // Propulsion id, sensor category and payload counts (category-repair.ts).
-  const categories = repairCategories(drone);
+  const categories = repairCategories(drone, terms);
   changes.push(...categories.changes);
 
   if (!changes.length) return { drone, financial, changes };

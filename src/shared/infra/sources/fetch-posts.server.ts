@@ -237,6 +237,7 @@ export async function fetchAllSources(
     drones,
     candidates,
     procurements,
+    taxonomies,
     taxonomyCandidates,
     ...(useRemote
       ? {
@@ -495,7 +496,7 @@ export async function fetchAllSources(
   const postById = new Map(dispatches.list().map((x) => [x.id, x]));
   const handedBack = new Set<string>();
   const triage = await autoTriage(
-    { drones, candidates },
+    { drones, candidates, taxonomies },
     {
       drain,
       reference,
@@ -555,6 +556,7 @@ export async function fetchAllSources(
     if (mode !== "off") {
       const repaired = repairCatalog(drones, procurements, {
         apply: mode === "on",
+        terms: taxonomies.terms(),
         dispatches,
         candidates,
         // Origin fills are a loop like the others: its cap grows with fills that survived, and a
