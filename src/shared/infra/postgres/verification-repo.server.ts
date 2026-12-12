@@ -72,9 +72,12 @@ export function createPostgresVerificationRepo(): VerificationRepo {
       });
     },
 
-    async askedClaimIds(entailmentVersion) {
-      const rows = await db()<{ claim_id: string }[]>`select claim_id from verifier_controls
-        where entailment_version = ${entailmentVersion}`;
+    async askedClaimIds(entailmentVersion, kind) {
+      const rows = kind
+        ? await db()<{ claim_id: string }[]>`select claim_id from verifier_controls
+            where entailment_version = ${entailmentVersion} and kind = ${kind}`
+        : await db()<{ claim_id: string }[]>`select claim_id from verifier_controls
+            where entailment_version = ${entailmentVersion}`;
       return rows.map((r) => r.claim_id);
     },
 
@@ -86,7 +89,7 @@ export function createPostgresVerificationRepo(): VerificationRepo {
             ${c.language}, ${c.sourceId}, ${c.trueValue},
             ${c.alteredValue}, ${c.askedDroneId}, ${c.verdict}, ${c.span}, ${c.provider},
             ${c.model}, ${c.entailmentVersion})
-          on conflict (claim_id, entailment_version) do nothing`;
+          on conflict (claim_id, entailment_version, kind) do nothing`;
     },
 
     async controlVerdicts(entailmentVersion) {

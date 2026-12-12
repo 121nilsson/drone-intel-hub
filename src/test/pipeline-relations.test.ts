@@ -157,14 +157,14 @@ describe("runTwoTier relation persistence", () => {
     expect(d.drones.get("gweepard")?.counterpartIds).toContain("shahed-136");
   });
 
-  it("persists a variantOf edge", async () => {
+  it("persists a variantOf edge as a variant, not as a counterpart", async () => {
     const d = deps([drone("shahed-136"), drone("shahed-236")], {
       matchId: "shahed-236",
       systems: [{ name: "Shahed-236", variantOf: "shahed-136" }],
     });
     await runTwoTier("report", SRC, d);
-    expect(d.drones.get("shahed-236")?.counterpartIds).toContain("shahed-136");
-    expect(d.drones.get("shahed-136")?.counterpartIds).toContain("shahed-236");
+    expect(d.drones.get("shahed-236")?.counterpartIds).not.toContain("shahed-136");
+    expect(d.drones.get("shahed-136")?.counterpartIds).not.toContain("shahed-236");
   });
 
   it("still merges specs when the extraction reports no systems", async () => {

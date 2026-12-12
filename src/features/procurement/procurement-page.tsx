@@ -4,6 +4,16 @@ import type { Procurement } from "@/entities/procurement/types";
 import { byNewestContract } from "@/entities/procurement/match";
 import { procurementSystemRefs } from "@/entities/procurement/presentation";
 import { groupSameDeal, isUnknown } from "@/entities/procurement/same-deal";
+import {
+  isProductionFigure,
+  presentAmount,
+  procurementSource,
+  splitBuyer,
+  supplierCountry,
+  supplierWitnesses,
+  type SupplierWitnesses,
+} from "@/entities/procurement/display";
+import { organisationIndex, type OrganisationIndex } from "@/entities/drone/organisation-country";
 import type { Drone } from "@/entities/drone/types";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { useProcurements } from "@/shared/infra/use-procurements";
@@ -11,7 +21,13 @@ import { ContractRow } from "@/shared/ui/contracts";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SearchInput } from "@/shared/ui/fields";
-import { ActiveFilters, FacetGroup, FilterLayout, type ActiveFilter } from "@/shared/ui/filters";
+import {
+  ActiveFilters,
+  FacetGroup,
+  FilterChip,
+  FilterLayout,
+  type ActiveFilter,
+} from "@/shared/ui/filters";
 import { SourceRef, SystemChip } from "@/shared/ui/links";
 import { useRememberedSearch } from "@/shared/ui/remembered";
 import { TimeAgo } from "@/shared/ui/time-ago";
@@ -29,7 +45,43 @@ const Unstated = ({ children }: { children: string }) => (
   <span className="italic text-muted-foreground/70">{children}</span>
 );
 
-function columns(drones: Drone[], reports: ReadonlyMap<string, number>): Column<Procurement>[] {
+/** Where the supplier is: the catalogue's reading, else the report's, never the buyer's own country. */
+function SupplierCountryCell({
+  c,
+  orgs,
+  witnesses,
+}: {
+  c: Procurement;
+  orgs: OrganisationIndex;
+  witnesses: SupplierWitnesses;
+}) {
+  const s = supplierCountry(c, orgs, witnesses);
+  if (!s) return <Unstated>Country unknown</Unstated>;
+  if (s.basis === "buyerOnly")
+    return (
+      <span
+        className="italic text-muted-foreground/70"
+        title={`The report gives ${s.country}, which is the buyer's country and nothing else supports it as the supplier's.`}
+      >
+        Country unconfirmed
+      </span>
+    );
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+      <CountryBadge code={s.country} />
+      <span className="text-muted-foreground/70" title={s.detail}>
+        {s.basis === "organisation" ? s.detail : "from the report"}
+      </span>
+    </span>
+  );
+}
+
+function columns(
+  drones: Drone[],
+  reports: ReadonlyMap<string, number>,
+  orgs: OrganisationIndex,
+  witnesses: SupplierWitnesses,
+): Column<Procurement>[] {
   return [
     {
       id: "company",
@@ -41,8 +93,13 @@ function columns(drones: Drone[], reports: ReadonlyMap<string, number>): Column<
             {isUnknown(c.company) ? <Unstated>Company not stated</Unstated> : c.company}
           </p>
           <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-            {c.country ? <CountryBadge code={c.country} /> : <Unstated>Country unknown</Unstated>}
+            <SupplierCountryCell c={c} orgs={orgs} witnesses={witnesses} />
           </p>
+          {isProductionFigure(c) && (
+            <Tag className="mt-1" title="A production rate or capacity, not a contract">
+              production figure
+            </Tag>
+          )}
           {(reports.get(c.id) ?? 1) > 1 && (
             <Tag className="mt-1" title="The same report and figure were read more than once">
               {reports.get(c.id)} reads
@@ -63,28 +120,39 @@ function columns(drones: Drone[], reports: ReadonlyMap<string, number>): Column<
       id: "buyer",
       header: "Buyer / programme",
       width: "15%",
-      cell: (c) => (
-        <>
-          <p className="break-words">
-            {isUnknown(c.customer) ? <Unstated>Buyer not stated</Unstated> : c.customer}
-          </p>
-          {c.program && (
-            <p className="mt-0.5 break-words text-xs text-muted-foreground">{c.program}</p>
-          )}
-        </>
-      ),
+      cell: (c) => {
+        const buyer = splitBuyer(c.customer);
+        return (
+          <>
+            <p className="break-words" title={c.customer}>
+              {isUnknown(c.customer) ? <Unstated>Buyer not stated</Unstated> : buyer.name}
+            </p>
+            {buyer.rest && !isUnknown(c.customer) && (
+              <p className="mt-0.5 break-words text-xs text-muted-foreground" title={c.customer}>
+                {buyer.rest}
+              </p>
+            )}
+            {c.program && (
+              <p className="mt-0.5 break-words text-xs text-muted-foreground">{c.program}</p>
+            )}
+          </>
+        );
+      },
     },
     {
       id: "amount",
       header: "Amount",
       width: "13%",
       className: "font-mono text-primary",
-      cell: (c) => (
-        <>
-          {c.amount ?? "—"}
-          {c.currency && <Tag className="ml-1.5 align-middle">{c.currency}</Tag>}
-        </>
-      ),
+      cell: (c) => {
+        const a = presentAmount(c);
+        return (
+          <>
+            {a.text || "—"}
+            {a.chip && <Tag className="ml-1.5 align-middle">{a.chip}</Tag>}
+          </>
+        );
+      },
     },
     {
       id: "announced",
@@ -119,7 +187,10 @@ function columns(drones: Drone[], reports: ReadonlyMap<string, number>): Column<
       id: "source",
       header: "Source",
       width: "16%",
-      cell: (c) => <SourceRef source={c.source} href={c.sourceUrl} className="max-w-full" />,
+      cell: (c) => {
+        const s = procurementSource(c);
+        return <SourceRef source={s.name} href={s.href} className="max-w-full" />;
+      },
     },
   ];
 }
@@ -137,15 +208,39 @@ export function ProcurementPage({
   const attached = useAttached();
   useRememberedSearch("procurement", url, setUrl);
   const state = useMemo(() => fromProcurementSearchParams(url), [url]);
-  const facets = useMemo(() => procurementFacets(procurements), [procurements]);
+  const orgs = useMemo(() => organisationIndex(drones), [drones]);
+  const witnesses = useMemo(() => supplierWitnesses(procurements), [procurements]);
+  // The facet and the filter read the country the row shows, so a chip and a row agree.
+  const countryOf = useMemo(
+    () => (p: Procurement) => {
+      const s = supplierCountry(p, orgs, witnesses);
+      return s && s.basis !== "buyerOnly" ? s.country : undefined;
+    },
+    [orgs, witnesses],
+  );
+  const facets = useMemo(
+    () => procurementFacets(procurements, countryOf),
+    [procurements, countryOf],
+  );
   const rows = useMemo(
-    () => filterProcurements(procurements, state).sort(byNewestContract),
-    [procurements, state],
+    () => filterProcurements(procurements, state, countryOf).sort(byNewestContract),
+    [procurements, state, countryOf],
+  );
+  // Production figures the current search would otherwise list: counted, off until asked for.
+  const productionCount = useMemo(
+    () =>
+      filterProcurements(procurements, { ...state, production: true }, countryOf).filter(
+        isProductionFigure,
+      ).length,
+    [procurements, state, countryOf],
   );
   // One row per deal: the same report and figure read twice is one contract, counted.
   const deals = useMemo(() => groupSameDeal(rows), [rows]);
   const reads = useMemo(() => new Map(deals.map((d) => [d.contract.id, d.reports])), [deals]);
-  const cols = useMemo(() => columns(drones, reads), [drones, reads]);
+  const cols = useMemo(
+    () => columns(drones, reads, orgs, witnesses),
+    [drones, reads, orgs, witnesses],
+  );
 
   const setState = (next: ProcurementState) => setUrl(toProcurementSearchParams(next));
   const toggle = (key: "countries" | "currencies" | "buyers", value: string) => {
@@ -157,7 +252,14 @@ export function ProcurementPage({
   };
   // Clearing filters keeps the search text: the box shows it, and it is cleared from there.
   const clearFilters = () =>
-    setState({ q: state.q, countries: [], currencies: [], buyers: [], system: "" });
+    setState({
+      q: state.q,
+      countries: [],
+      currencies: [],
+      buyers: [],
+      system: "",
+      production: state.production,
+    });
   const systemName = state.system
     ? (drones.find((d) => d.id === state.system)?.name ?? state.system)
     : "";
@@ -234,6 +336,19 @@ export function ProcurementPage({
           placeholder="Company, buyer, programme, system, amount…"
         />
         <ActiveFilters filters={active} onClearAll={clearFilters} />
+        {(productionCount > 0 || state.production) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterChip
+              pressed={state.production}
+              onClick={() => setState({ ...state, production: !state.production })}
+            >
+              Production figures ({productionCount})
+            </FilterChip>
+            <span className="text-xs text-muted-foreground">
+              Rates and capacities, not contracts: left out of the deals unless included.
+            </span>
+          </div>
+        )}
         <p className="font-mono text-xs text-muted-foreground" role="status">
           {deals.length} deal{deals.length === 1 ? "" : "s"}
           {deals.length !== rows.length && ` from ${rows.length} records`}
@@ -246,7 +361,14 @@ export function ProcurementPage({
                 <Btn
                   variant="link"
                   onClick={() =>
-                    setState({ q: "", countries: [], currencies: [], buyers: [], system: "" })
+                    setState({
+                      q: "",
+                      countries: [],
+                      currencies: [],
+                      buyers: [],
+                      system: "",
+                      production: false,
+                    })
                   }
                 >
                   Clear search and filters

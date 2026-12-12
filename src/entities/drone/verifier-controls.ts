@@ -341,3 +341,161 @@ export function wrongSystemFor(
         textHash(`${c.claim.id}|${a.id}`).localeCompare(textHash(`${c.claim.id}|${b.id}`)),
     )[0];
 }
+
+/** The tie order when two kinds have been asked equally often in a stratum. */
+export const CONTROL_KIND_ORDER: readonly ControlKind[] = ["altered", "wrong_system", "true"];
+
+/** The most decided answers a stratum is ever said to lack: a rate that never gets there stops here. */
+const NEED_CAP = 400;
+
+/**
+ * How many more decided answers a stratum needs before its bound is within the budget, if none of
+ * them is an error: at least STRATUM_MIN decided in all, and the one-sided bound at or under
+ * AUDIT_BUDGET. 0 once it is there. The bound only falls as answers are added, so it is searched
+ * for, not counted up to.
+ */
+export function decidedStillNeeded(decided: number, errors: number): number {
+  const there = (n: number) =>
+    decided + n >= STRATUM_MIN && errorRateUpperBound(decided + n, errors) <= AUDIT_BUDGET;
+  if (there(0)) return 0;
+  if (!there(NEED_CAP)) return NEED_CAP;
+  let lo = 0;
+  let hi = NEED_CAP;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (there(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/** Decided answers still lacking per kind, for each stratum that has any control. */
+export type ControlNeeds = ReadonlyMap<string, Record<ControlKind, number>>;
+
+/** The key a stratum has in ControlNeeds. */
+export const needKey = (family: string, language: string) => `${family}|${language}`;
+
+/**
+ * Per family and language, how far each kind's record is from a decision (decidedStillNeeded),
+ * measured as the strata themselves are: altered and wrong-system answers by their false supports,
+ * true answers by their false objections. A stratum with no control yet is not in the map; the
+ * caller treats it as needing the most (`decidedStillNeeded(0, 0)`).
+ */
+export function controlNeeds(rows: readonly ControlAnswer[]): ControlNeeds {
+  return new Map(
+    controlStrata(rows).map((s) => [
+      needKey(s.family, s.language),
+      {
+        altered: decidedStillNeeded(s.supported + s.unsupported, s.supported),
+        wrong_system: decidedStillNeeded(
+          s.wrongSystem.supported + s.wrongSystem.unsupported,
+          s.wrongSystem.supported,
+        ),
+        true: decidedStillNeeded(
+          s.trueControls.supported + s.trueControls.falseObjections,
+          s.trueControls.falseObjections,
+        ),
+      },
+    ]),
+  );
+}
+
+/** One control to ask: a claim, and the kind of question it is asked as. */
+export interface ControlDraw<C extends ControlCandidate = ControlCandidate> {
+  candidate: C;
+  kind: ControlKind;
+}
+
+/**
+ * Which controls to ask in one run. A verified claim may be asked once per kind (an altered
+ * figure, as it is, about another system), never twice as the same kind: each kind's record counts
+ * a claim at most once, so no rate is made of one claim read twice, and the three kinds are three
+ * different questions whose answers feed different tests. At most one control per post per run,
+ * and each pick takes the kind a claim's stratum has the fewest answers for among those it has
+ * not been asked, as before. What changes is the order: posts whose stratum is furthest from a
+ * decision on the kind they would be asked come first, provided the claims it has left can carry
+ * it there (a stratum with 3 verified claims cannot reach 59 answers and is drawn after one that
+ * can), and a stratum that already holds a decision (need 0) comes after every one that does not,
+ * so a run's slots go where an answer can still move a vote. `feasible` is asked lazily, in that order, because it reads the whole catalogue.
+ */
+export function planControls<C extends ControlCandidate>(input: {
+  candidates: readonly C[];
+  /** The claim ids already asked, per kind, for the current entailment version. */
+  asked: Readonly<Record<ControlKind, ReadonlySet<string>>>;
+  /** Answers per `family|language|kind` already stored. */
+  answered: ReadonlyMap<string, number>;
+  needs: ControlNeeds;
+  postAt: (sourceId: string) => number;
+  feasible: (c: C, kind: ControlKind) => boolean;
+  limit: number;
+}): ControlDraw<C>[] {
+  const { candidates, needs, postAt, feasible, limit } = input;
+  // Copies: the plan counts its own picks, and the caller's record is not its to change.
+  const asked: Record<ControlKind, Set<string>> = {
+    altered: new Set(input.asked.altered),
+    wrong_system: new Set(input.asked.wrong_system),
+    true: new Set(input.asked.true),
+  };
+  const answered = new Map(input.answered);
+  const count = (c: C, kind: ControlKind) => answered.get(`${c.family}|${c.language}|${kind}`) ?? 0;
+  const lacking = (c: C) => CONTROL_KIND_ORDER.filter((k) => !asked[k].has(c.claim.id));
+  const nothing = decidedStillNeeded(0, 0);
+  const needOf = (c: C, kind: ControlKind) =>
+    needs.get(needKey(c.family, c.language))?.[kind] ?? nothing;
+  const byPost = new Map<string, C[]>();
+  for (const c of candidates)
+    if (lacking(c).length)
+      byPost.set(c.claim.sourceId, [...(byPost.get(c.claim.sourceId) ?? []), c]);
+
+  const memo = new Map<string, boolean>();
+  const can = (c: C, kind: ControlKind) => {
+    const key = `${c.claim.id}|${kind}`;
+    let v = memo.get(key);
+    if (v === undefined) memo.set(key, (v = feasible(c, kind)));
+    return v;
+  };
+  const used = new Set<string>();
+  const drawn = new Map<string, number>();
+  const picks: ControlDraw<C>[] = [];
+  const slot = (c: C, kind: ControlKind) => `${c.family}|${c.language}|${kind}`;
+  while (picks.length < limit) {
+    // How many claims each stratum has left to draw as each kind, this run's posts included:
+    // a post drawn now is drawn again, as another kind, in a later run.
+    const supply = new Map<string, number>();
+    for (const list of byPost.values())
+      for (const c of list)
+        for (const k of lacking(c)) supply.set(slot(c, k), (supply.get(slot(c, k)) ?? 0) + 1);
+    // Every unused post's best claim by what it would be asked now; no catalogue reads yet. A
+    // stratum with nothing left to decide comes last; among the rest, one whose remaining claims
+    // can still carry it to a decision comes before one they cannot reach, and then the furthest
+    // first, counting what this run has already drawn for it.
+    const ranked = [...byPost.entries()]
+      .filter(([post]) => !used.has(post))
+      .flatMap(([post, list]) =>
+        list.map((c) => {
+          const kind = lacking(c).sort((a, b) => count(c, a) - count(c, b))[0]!;
+          const need = Math.max(0, needOf(c, kind) - (drawn.get(slot(c, kind)) ?? 0));
+          const reach = need > 0 && (supply.get(slot(c, kind)) ?? 0) >= need ? 2 : need > 0 ? 1 : 0;
+          return { post, c, need, reach };
+        }),
+      )
+      .sort((a, b) => b.reach - a.reach || b.need - a.need || postAt(b.post) - postAt(a.post));
+    let picked = false;
+    for (const { post, c } of ranked) {
+      if (used.has(post)) continue;
+      const kind = lacking(c)
+        .sort((a, b) => count(c, a) - count(c, b))
+        .find((k) => k === "true" || can(c, k));
+      if (!kind) continue;
+      used.add(post);
+      picks.push({ candidate: c, kind });
+      asked[kind].add(c.claim.id);
+      answered.set(slot(c, kind), count(c, kind) + 1);
+      drawn.set(slot(c, kind), (drawn.get(slot(c, kind)) ?? 0) + 1);
+      picked = true;
+      break;
+    }
+    if (!picked) break;
+  }
+  return picks;
+}

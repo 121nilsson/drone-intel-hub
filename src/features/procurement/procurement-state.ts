@@ -1,5 +1,6 @@
 import type { Procurement } from "@/entities/procurement/types";
 import { procurementHaystack } from "@/entities/procurement/presentation";
+import { isProductionFigure } from "@/entities/procurement/display";
 import { byFrequency } from "@/shared/ui/facets";
 
 /**
@@ -14,7 +15,12 @@ export interface ProcurementState {
   buyers: string[];
   /** A catalog id from a dossier's "View contracts" link, or a system name from a pasted URL. */
   system: string;
+  /** Include production rates and capacity figures, which are not deals and are left out. */
+  production: boolean;
 }
+
+/** The supplier's country as the page shows it (display.ts), so a facet and a row agree. */
+export type SupplierCountryOf = (procurement: Procurement) => string | undefined;
 
 export interface ProcurementFacets {
   countries: string[];
@@ -45,6 +51,8 @@ export function parseProcurementSearchParams(s: Record<string, unknown>): Record
     if (values.length) out[param] = join(values);
   }
   if (typeof s["system"] === "string" && s["system"].trim()) out["system"] = s["system"];
+  if (s["production"] === "1" || s["production"] === 1 || s["production"] === true)
+    out["production"] = "1";
   return out;
 }
 
@@ -55,6 +63,7 @@ export function fromProcurementSearchParams(p: Record<string, string>): Procurem
     currencies: csv(p["currency"]),
     buyers: csv(p["buyer"]),
     system: p["system"] ?? "",
+    production: p["production"] === "1",
   };
 }
 
@@ -66,19 +75,30 @@ export function toProcurementSearchParams(state: ProcurementState): Record<strin
   if (state.currencies.length) out["currency"] = join(state.currencies);
   if (state.buyers.length) out["buyer"] = join(state.buyers);
   if (state.system) out["system"] = state.system;
+  if (state.production) out["production"] = "1";
   return out;
 }
 
-export function procurementFacets(procurements: readonly Procurement[]): ProcurementFacets {
+export function procurementFacets(
+  procurements: readonly Procurement[],
+  countryOf: SupplierCountryOf = (p) => p.country,
+): ProcurementFacets {
   return {
-    countries: byFrequency(procurements.map((p) => p.country)),
+    countries: byFrequency(procurements.map((p) => countryOf(p) ?? "")),
     currencies: byFrequency(procurements.map((p) => p.currency)),
     buyers: byFrequency(procurements.map((p) => p.customer)),
   };
 }
 
-export function matchesProcurement(procurement: Procurement, state: ProcurementState): boolean {
-  if (state.countries.length && !state.countries.includes(procurement.country)) return false;
+export function matchesProcurement(
+  procurement: Procurement,
+  state: ProcurementState,
+  countryOf: SupplierCountryOf = (p) => p.country,
+): boolean {
+  // A production rate is not a deal: off unless asked for, and counted on the page.
+  if (!state.production && isProductionFigure(procurement)) return false;
+  if (state.countries.length && !state.countries.includes(countryOf(procurement) ?? ""))
+    return false;
   if (state.currencies.length && !state.currencies.includes(procurement.currency ?? ""))
     return false;
   if (state.buyers.length && !state.buyers.includes(procurement.customer ?? "")) return false;
@@ -100,6 +120,7 @@ export function matchesProcurement(procurement: Procurement, state: ProcurementS
 export function filterProcurements(
   procurements: readonly Procurement[],
   state: ProcurementState,
+  countryOf?: SupplierCountryOf,
 ): Procurement[] {
-  return procurements.filter((procurement) => matchesProcurement(procurement, state));
+  return procurements.filter((procurement) => matchesProcurement(procurement, state, countryOf));
 }

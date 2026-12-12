@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import {
+  buyerCountry,
+  isProductionFigure,
+  presentAmount,
+  procurementSource,
+  splitBuyer,
+  supplierCountry,
+  supplierWitnesses,
+} from "@/entities/procurement/display";
+import { filterProcurements } from "@/features/procurement/procurement-state";
+import { fromProcurementSearchParams } from "@/features/procurement/procurement-state";
+import type { Procurement } from "@/entities/procurement/types";
+
+const rec = (over: Partial<Procurement> = {}): Procurement => ({
+  id: "p",
+  company: "Acme",
+  country: "US",
+  source: "Outlet",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  ...over,
+});
+
+describe("production figures are not deals", () => {
+  const rate = rec({
+    company: "Unknown",
+    country: "RU",
+    amount: "around 2,000 to 2,700 per month",
+    notes: "Production rate: By mid-2025, Russian production of Geran-2s",
+  });
+  const deal = rec({
+    amount: "$464.8 million",
+    currency: "USD",
+    notes: "E-HEL production contract value: The company valued the deal at $464.8 million",
+  });
+
+  it("tells a rate or capacity from a contract, with money or a contract label deciding", () => {
+    expect(isProductionFigure(rate)).toBe(true);
+    expect(
+      isProductionFigure(
+        rec({
+          amount: "12 aircraft per year",
+          notes: "Production capacity: x",
+          customer: "Serbia",
+        }),
+      ),
+    ).toBe(true);
+    expect(isProductionFigure(deal)).toBe(false);
+    expect(
+      isProductionFigure(rec({ amount: "100 aircraft", notes: "Order quantity: 100 aircraft" })),
+    ).toBe(false);
+  });
+
+  it("is left out of the deals list unless asked for", () => {
+    const state = fromProcurementSearchParams({});
+    expect(filterProcurements([rate, deal], state)).toEqual([deal]);
+    expect(filterProcurements([rate, deal], { ...state, production: true })).toHaveLength(2);
+    expect(fromProcurementSearchParams({ production: "1" }).production).toBe(true);
+  });
+});
+
+describe("the supplier's country", () => {
+  const csg = rec({
+    company: "CSG (Czechoslovak Group)",
+    country: "EE",
+    customer: "Estonian Ministry of Defence (tender organiser); output also intended for others",
+  });
+
+  it("reads a buyer's country from its name", () => {
+    expect(buyerCountry(csg.customer)).toBe("EE");
+    expect(buyerCountry("U.S. Army Combat Capabilities Development Command")).toBe("US");
+    expect(buyerCountry("PT Len (Indonesian state-owned company)")).toBeUndefined();
+  });
+
+  it("is never the buyer's country unless another record of the company says it too", () => {
+    expect(supplierCountry(csg, undefined, supplierWitnesses([csg]))).toMatchObject({
+      basis: "buyerOnly",
+    });
+    const other = rec({ company: "Czechoslovak Group (CSG)", country: "CZ", customer: "US Army" });
+    const w = supplierWitnesses([csg, other]);
+    expect(supplierCountry(other, undefined, w)).toMatchObject({ country: "CZ", basis: "report" });
+    expect(supplierCountry(csg, undefined, w)?.basis).toBe("buyerOnly");
+  });
+
+  it("marks a guess that is not the buyer's as the report's", () => {
+    expect(supplierCountry(rec({ country: "CZ", customer: "Estonia" }))).toEqual({
+      country: "CZ",
+      basis: "report",
+    });
+  });
+});
+
+describe("the page cells", () => {
+  it("shows the currency once", () => {
+    expect(presentAmount({ amount: "$605.7 million USD", currency: "USD" })).toEqual({
+      text: "$605.7 million",
+    });
+    expect(presentAmount({ amount: "4000000000 USD", currency: "USD" })).toEqual({
+      text: "4000000000",
+      chip: "USD",
+    });
+    expect(presentAmount({ amount: "$100 million", currency: "USD" })).toEqual({
+      text: "$100 million",
+    });
+  });
+
+  it("puts the buyer's name first and folds the prose after it", () => {
+    const b = splitBuyer(
+      "Estonian Ministry of Defence (tender organiser); output also intended for other ammunition makers in Estonia and allied countries",
+    );
+    expect(b.name).toBe("Estonian Ministry of Defence");
+    expect(b.rest).toMatch(/^\(tender organiser\)/);
+    expect(splitBuyer("x".repeat(300)).name.length).toBeLessThanOrEqual(90);
+    expect(splitBuyer("U.S. Navy")).toEqual({ name: "U.S. Navy", rest: "" });
+  });
+
+  it("always names the outlet and never shows an address as text", () => {
+    expect(
+      procurementSource({ source: "EDR Magazine · https://www.edrmagazine.eu/a-b?x=1&#038;y=2" }),
+    ).toEqual({ name: "EDR Magazine", href: "https://www.edrmagazine.eu/a-b?x=1&y=2" });
+    expect(procurementSource({ source: "https://www.kyivpost.com/post/87146" })).toEqual({
+      name: "kyivpost.com",
+      href: "https://www.kyivpost.com/post/87146",
+    });
+    expect(procurementSource({ source: "Kyiv Post", sourceUrl: "https://k.example/a" })).toEqual({
+      name: "Kyiv Post",
+      href: "https://k.example/a",
+    });
+  });
+});

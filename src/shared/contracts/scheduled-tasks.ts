@@ -200,7 +200,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "25 * * * *",
     label: "Verifier controls",
     every: "hourly at :25",
-    does: 'Shows the second reader verified claims of three kinds and records its answers, within the same daily token ceiling: a figure changed to one its post does not contain, a claim asked about another system the post does not name (a "supported" on either is a false support), and the claim unaltered (a "contradicted" is a false objection). These rates, per attribute family and language, decide which votes the reader holds. Changes no claim itself.',
+    does: 'Shows the second reader verified claims of three kinds and records its answers, within the same daily token ceiling: a figure changed to one its post does not contain, a claim asked about another system the post does not name (a "supported" on either is a false support), and the claim unaltered (a "contradicted" is a false objection). These rates, per attribute family and language, decide which votes the reader holds. Asks up to twenty an hour, one per post; a claim may be asked once as each kind, never twice as the same kind, and the posts whose stratum is furthest from a decision come first. Changes no claim itself.',
     switch: "ai_verifier",
   },
   {
@@ -239,5 +239,13 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     every: "daily 04:40",
     does: "Chooses which configured provider and model extraction tries first, from each model's verified rate and cost per verified claim over 30 days (a challenger needs 200 verdict-carrying claims, a rate not worse and 15 % lower cost, or equal cost and a clearly better rate), through a model_route proposal. It only reorders the configured chain. Takes a route back when its pair leaves the chain or its rate drops more than 3 points; one change per tier per day, and a rest of 7 days after a withdrawal.",
     switch: "model_route",
+  },
+  {
+    name: "ops:notify",
+    cron: "2 * * * *",
+    label: "Notifications",
+    every: "hourly at :02",
+    does: "Tells the operator's webhook (NOTIFY_WEBHOOK_URL) what needs a person: a job that failed its last two runs or is overdue, a loop paused by its reversal rate, a daily token ceiling reached, a provider outage. Each alert is sent once, repeated at most once a day while it stands, and followed by a resolved message when it clears. At the first run after 06:00 UTC it also sends a digest of the last 24 hours: decisions counted per kind, every withdrawal, the alerts standing. Each send is a notification_sent ledger event, so a restart sends nothing twice; a failed send is retried next run. Changes no catalogue data. Without NOTIFY_WEBHOOK_URL the run is a skip; the Atom feed at /feed.xml works either way.",
+    switch: "notify",
   },
 ];

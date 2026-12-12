@@ -42,9 +42,12 @@ export function awaitingBrief(
 
 export function summaryView(s: SummaryState): SummaryView {
   if (s.hasBrief) return "brief";
+  // An English translation the entry already holds comes before the scraped text, whether or not a
+  // brief is on its way: the page then reads in English from the first paint, and the brief
+  // replaces it once there is one (one change of shape, not three).
+  if (s.translated) return "translated";
   if (!s.ready) return "plain";
   if (awaitingBrief(s)) return "generating";
-  if (s.translated) return "translated";
   if (s.translating) return "translating";
   return "plain";
 }

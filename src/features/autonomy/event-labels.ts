@@ -62,6 +62,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   image_reading_run: "Image reading run (a vision model read stored pictures)",
   image_text_added: "Text read in an image added to a post",
   image_reader_control_run: "Image reader controls run (drawn cards shown to the vision model)",
+  notification_sent: "Notification sent to the operator's webhook",
 };
 
 /** The groups the ledger page filters by, in the order it shows them. */
@@ -137,6 +138,7 @@ export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   image_reading_run: "Sources and collection",
   image_text_added: "Sources and collection",
   image_reader_control_run: "Sources and collection",
+  notification_sent: "Safety",
 };
 
 export function eventCategory(kind: string): EventCategory | undefined {

@@ -7,11 +7,7 @@ import {
   useServices,
   useAttached,
 } from "@/shared/infra/use-services";
-import {
-  queueStandings,
-  standingBreakdown,
-  type QueueStandingKind,
-} from "@/entities/drone/queue-standing";
+import { queueStandings, type QueueStandingKind } from "@/entities/drone/queue-standing";
 import { fetchSwitches } from "@/shared/infra/autonomy/switches.functions";
 import { QueueBreakdown } from "./queue-breakdown";
 import { SetAsideSection } from "./set-aside";
@@ -22,6 +18,7 @@ import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
 import { evidencePhotos } from "@/entities/media/types";
 import { CandidateRow } from "./candidate-row";
+import { groupByStanding } from "./queue-plan";
 import { groupUnresolvedFamilies, pageQueue } from "./intake-queue";
 import { INTAKE_PAGE_SIZE } from "./intake-search";
 
@@ -159,12 +156,15 @@ export function IntakePage({
       live = false;
     };
   }, []);
+  // One clock for the standings and for the dates the rows print.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the clock is re-read when the data changes
+  const now = useMemo(() => Date.now(), [candidates, dispatches, stored, drainOn]);
   const standings = useMemo(() => {
     const posts = new Map(dispatches.map((x) => [x.id, x]));
     return queueStandings({
       candidates,
       drones: stored,
-      now: Date.now(),
+      now,
       drain: drainOn !== false,
       posts: (id) => {
         const x = posts.get(id);
@@ -178,15 +178,17 @@ export function IntakePage({
         };
       },
     });
-  }, [candidates, dispatches, stored, drainOn]);
-  const breakdown = useMemo(() => standingBreakdown(standings), [standings]);
-  const [standingFilter, setStandingFilter] = useState<QueueStandingKind | null>(null);
+  }, [candidates, dispatches, stored, drainOn, now]);
+  const groups = useMemo(
+    () => groupByStanding(allPending, standings, now),
+    [allPending, standings, now],
+  );
+  // Closed to begin with: the page leads with what the system is waiting for, and only the group
+  // an analyst opens renders its candidates.
+  const [openStanding, setOpenStanding] = useState<QueueStandingKind | null>(null);
   const pending = useMemo(
-    () =>
-      standingFilter
-        ? allPending.filter((c) => standings.get(c.id)?.standing === standingFilter)
-        : allPending,
-    [allPending, standings, standingFilter],
+    () => groups.find((g) => g.standing === openStanding)?.candidates ?? [],
+    [groups, openStanding],
   );
 
   // Queue candidates that came from the same report are often the same base/variant family split
@@ -327,80 +329,80 @@ export function IntakePage({
         </p>
       </Panel>
       <div className="min-w-0 space-y-6">
-        <Panel
-          title={`Triage queue · ${
-            standingFilter ? `${pending.length} of ${allPending.length}` : pending.length
-          } candidates`}
-        >
+        <Panel title={`Waiting in the queue · ${allPending.length} candidates`}>
+          <p className="mb-3 text-xs text-muted-foreground">
+            The queue is worked by rules: each standing below says what resolves its candidates and
+            when. Open one to see them; decide a candidate yourself only to override.
+          </p>
           {drainOn === false && (
             <p className="mb-3 border border-accent/40 p-2 text-xs text-accent">
               The queue drain is switched off: nothing below is set aside automatically.
             </p>
           )}
           <QueueBreakdown
-            rows={breakdown}
-            total={allPending.length}
-            selected={standingFilter}
-            onSelect={(s) => {
-              setStandingFilter(s);
-              // A filtered list is shorter: start it from its first page.
+            groups={groups}
+            open={openStanding}
+            onToggle={(s) => {
+              setOpenStanding(s);
+              // Each group starts from its first page.
               if (page > 1) onPageChange(1);
             }}
-          />
-          {shown.families.length > 0 && (
-            <div className="mb-4 space-y-3">
-              <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                Unresolved variant families
-              </p>
-              {shown.families.map((family) => (
-                <div
-                  key={family.map((c) => c.id).join(":")}
-                  className="border border-accent/40 bg-background/50 p-3"
-                >
-                  <p className="font-mono text-xs text-accent">
-                    {familyNames(family).join(" / ")}
-                    {family.some((c) => (c.extraction.systems ?? []).some((s) => s.variantOf))
-                      ? " - resolve one as the base and one as its variant"
-                      : " - choose whether one is a variant of the other"}
-                  </p>
-                  <ul className="mt-3 space-y-3">
-                    {family.map((c) => (
-                      <CandidateRow key={c.id} c={c} {...standingProp(c.id)} />
+          >
+            {() => (
+              <>
+                {shown.families.length > 0 && (
+                  <div className="mb-4 space-y-3">
+                    <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                      Unresolved variant families
+                    </p>
+                    {shown.families.map((family) => (
+                      <div
+                        key={family.map((c) => c.id).join(":")}
+                        className="border border-accent/40 bg-background/50 p-3"
+                      >
+                        <p className="font-mono text-xs text-accent">
+                          {familyNames(family).join(" / ")}
+                          {family.some((c) => (c.extraction.systems ?? []).some((s) => s.variantOf))
+                            ? " - resolve one as the base and one as its variant"
+                            : " - choose whether one is a variant of the other"}
+                        </p>
+                        <ul className="mt-3 space-y-2">
+                          {family.map((c) => (
+                            <CandidateRow key={c.id} c={c} now={now} {...standingProp(c.id)} />
+                          ))}
+                        </ul>
+                      </div>
                     ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
-          <ul className="space-y-3">
-            {shown.singles.map((c) => (
-              <CandidateRow key={c.id} c={c} {...standingProp(c.id)} />
-            ))}
-          </ul>
-          {!pending.length && (
-            <p className="text-sm text-muted-foreground">
-              {standingFilter ? "Nothing waiting in this standing." : "Queue clear."}
-            </p>
-          )}
-          {/* One shared page across both lists, so a backlog of multi-system reports cannot push
-              the rest of the queue out of reach or make "Show 20 more" reveal up to 40. */}
-          {shown.hiddenRemaining > 0 && (
-            <div className="mt-4 flex items-center gap-3">
-              <Btn variant="ghost" onClick={() => onPageChange(page + 1)}>
-                Show {Math.min(INTAKE_PAGE_SIZE, shown.hiddenRemaining)} more
-              </Btn>
-              <span className="font-mono text-xs text-muted-foreground">
-                {shown.shownCount} of {queueItems} queue items · a family counts as one
-              </span>
-            </div>
-          )}
+                  </div>
+                )}
+                <ul className="space-y-2">
+                  {shown.singles.map((c) => (
+                    <CandidateRow key={c.id} c={c} now={now} {...standingProp(c.id)} />
+                  ))}
+                </ul>
+                {/* One shared page across both lists, so a backlog of multi-system reports cannot
+                    push the rest of the group out of reach. */}
+                {shown.hiddenRemaining > 0 && (
+                  <div className="mt-4 flex items-center gap-3">
+                    <Btn variant="ghost" onClick={() => onPageChange(page + 1)}>
+                      Show {Math.min(INTAKE_PAGE_SIZE, shown.hiddenRemaining)} more
+                    </Btn>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {shown.shownCount} of {queueItems} items · a family counts as one
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+          </QueueBreakdown>
+          {!allPending.length && <p className="text-sm text-muted-foreground">Queue clear.</p>}
         </Panel>
         <SetAsideSection candidates={candidates} />
         {resolved.length > 0 && (
           <Panel title="Resolved">
             <ul className="space-y-3">
               {resolved.slice(0, 10).map((c) => (
-                <CandidateRow key={c.id} c={c} />
+                <CandidateRow key={c.id} c={c} now={now} />
               ))}
             </ul>
           </Panel>

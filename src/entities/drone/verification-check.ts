@@ -31,8 +31,10 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * 19: also uncertain: a cost of use ("per shot") filed as a price, procurement, fleet-size and
  * deployment-duration figures, a value that is the tail of a sentence, a bare number for an
  * attribute with no unit, "should be" as a plan. 11 of the 23 audited wrong verified claims.
+ * 20: a system named only inside a longer name of the claim's own ("Viper" in "Viper Shield") is
+ * not a second system in the identity check; 153 claims were held uncertain for it.
  */
-export const VERIFIER_VERSION = "deterministic-19";
+export const VERIFIER_VERSION = "deterministic-20";
 
 interface CheckInput {
   kind: VerificationKind;

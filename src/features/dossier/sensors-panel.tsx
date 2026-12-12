@@ -1,5 +1,6 @@
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
 import { consensus } from "@/entities/drone/consensus";
+import { groupSensors } from "@/entities/drone/sensor-kind";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 
 export function SensorsPanel({
@@ -9,18 +10,37 @@ export function SensorsPanel({
   drone: Drone;
   sensorFacts: SpecAttribute[];
 }) {
+  // One row per kind of sensor: reports write the same one many ways, in several languages. The
+  // observations stay as written, folded under the row with their quotes.
+  const groups = groupSensors(d.sensors ?? []);
   return (
     <Panel id="sensors" title="Sensors & cameras" className="scroll-mt-28">
       <ul className="space-y-2 text-sm">
-        {(d.sensors ?? []).map((s, i) => (
-          <li key={`${s.name}-${i}`}>
-            <p>{s.name}</p>
-            <p className="font-mono text-xs text-muted-foreground">
-              {[s.category, s.model, s.manufacturer].filter(Boolean).join(" · ")}
-            </p>
-            {s.evidence && (
-              <p className="text-xs leading-relaxed text-muted-foreground">“{s.evidence}”</p>
-            )}
+        {groups.map((g) => (
+          <li key={g.kind}>
+            <details>
+              <summary className="cursor-pointer">
+                {g.label}
+                <span className="ml-2 font-mono text-xs text-muted-foreground">
+                  {g.reports} report{g.reports === 1 ? "" : "s"}
+                </span>
+              </summary>
+              <ul className="mt-1 space-y-2 border-l pl-3">
+                {g.observations.map((s, i) => (
+                  <li key={`${s.name}-${i}`}>
+                    <p>{s.name}</p>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {[s.model, s.manufacturer].filter(Boolean).join(" · ")}
+                    </p>
+                    {s.evidence && (
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        “{s.evidence}”
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
           </li>
         ))}
         {!d.sensors?.length && !sensorFacts.length && (

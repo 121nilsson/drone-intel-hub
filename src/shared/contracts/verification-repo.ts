@@ -87,9 +87,9 @@ export interface ControlVerdictRow {
 
 /** The record of verifier controls: measured, never written to the catalogue. */
 export interface VerifierControlRecords {
-  /** Claims that already have a control of any kind for this entailment version. */
-  askedClaimIds(entailmentVersion: string): Promise<string[]>;
-  /** Store one answered control; a claim has at most one, of any kind, per entailment version. */
+  /** Claims that already have a control for this entailment version, of `kind` or of any kind. */
+  askedClaimIds(entailmentVersion: string, kind?: ControlKind): Promise<string[]>;
+  /** Store one answered control; a claim has at most one of each kind per entailment version. */
   recordControl(control: ControlRecord): Promise<void>;
   /** The verdicts stored for this entailment version, with their strata. */
   controlVerdicts(entailmentVersion: string): Promise<ControlVerdictRow[]>;

@@ -5,8 +5,10 @@ import { DOMAINS } from "@/entities/drone/types";
 import type { Drone } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
-import { buildBriefing } from "@/features/briefing/briefing-data";
-import { NewClaim } from "@/features/briefing/briefing-data";
+import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
+import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
+import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
+import { summaryBasis } from "@/features/briefing/summary-basis";
 import {
   BRIEFING_SUMMARY_TTL_MS,
   readBriefingSummaryCache,
@@ -36,35 +38,33 @@ export function BriefingPage() {
   return <Briefing />;
 }
 
-function NewSpecClaimItem({ n, i }: { n: NewClaim; i: number }) {
-  const relatedIntel = useRelatedIntel(n.drone.id);
-  return (
-    <li key={i} className="text-sm">
-      <Link
-        to="/systems/$id"
-        params={{ id: n.drone.id }}
-        className="font-semibold hover:text-primary"
-      >
-        {n.drone.name}
-      </Link>{" "}
-      <span className="text-muted-foreground">{n.spec.label}:</span>{" "}
-      <span className="font-mono">{String(n.claim.value)}</span>
-      {n.disputed && (
-        <Tag tone="danger" className="ml-1.5 align-middle">
-          Disputed
-        </Tag>
-      )}
-      <p className="font-mono text-[11px] text-muted-foreground">
-        {n.claim.source.split(" · ")[0]}
+/**
+ * A count tile. With a destination it is a link and says so with an arrow; a tile whose number
+ * cannot be opened as a list is plain, so nothing that looks clickable is a dead end.
+ */
+function Tile({
+  label,
+  children,
+  open,
+}: {
+  label: string;
+  children: React.ReactNode;
+  open?: ((content: React.ReactNode) => React.ReactNode) | undefined;
+}) {
+  const body = (
+    <div className="p-4">
+      <p className="flex justify-between font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        {label}
+        {open && <span aria-hidden="true">→</span>}
       </p>
-      {relatedIntel && relatedIntel.edges.length > 0 && (
-        <div className="mt-1">
-          <RelatedChips edges={relatedIntel.edges} maxChips={2} />
-        </div>
-      )}
-    </li>
+      <p className="mt-2 font-mono text-3xl text-primary">{children}</p>
+    </div>
   );
+  return <Card interactive={!!open}>{open ? open(body) : body}</Card>;
 }
+
+const tileClass =
+  "block focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2";
 
 function NewSystemItem({ d }: { d: Drone }) {
   const relatedIntel = useRelatedIntel(d.id);
@@ -107,6 +107,10 @@ function Briefing() {
   );
   const [summaryAt, setSummaryAt] = useState<number | null>(
     () => readBriefingSummaryCache()?.generatedAt ?? null,
+  );
+  const basis = useMemo(
+    () => (summaryAt ? summaryBasis(summaryAt, dispatches, now) : null),
+    [summaryAt, dispatches, now],
   );
   const [summaryShared, setSummaryShared] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -195,39 +199,63 @@ function Briefing() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-4">
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            New systems
-          </p>
-          <p className="mt-2 font-mono text-3xl text-primary">
-            <Num>{brief.newSystems.length}</Num>
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Spec changes
-          </p>
-          <p className="mt-2 font-mono text-3xl text-primary">
-            <Num>{brief.newClaims.length}</Num>
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Reported systems
-          </p>
-          <p className="mt-2 font-mono text-3xl text-primary">
-            <Num>{brief.reported.length}</Num>
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Reports / outlets
-          </p>
-          <p className="mt-2 font-mono text-3xl text-primary">
-            <Num>{brief.reports}</Num>
-            <span className="text-base text-muted-foreground"> / {brief.outlets}</span>
-          </p>
-        </Card>
+        <Tile
+          label="New systems"
+          open={
+            brief.newSystems.length
+              ? (c) => (
+                  <a href="#new-systems" className={tileClass}>
+                    {c}
+                  </a>
+                )
+              : undefined
+          }
+        >
+          <Num>{brief.newSystems.length}</Num>
+        </Tile>
+        <Tile
+          label="Spec changes"
+          open={
+            brief.newClaims.length
+              ? (c) => (
+                  <a href="#new-claims" className={tileClass}>
+                    {c}
+                  </a>
+                )
+              : undefined
+          }
+        >
+          <Num>{brief.newClaims.length}</Num>
+        </Tile>
+        <Tile
+          label="Reported systems"
+          open={
+            brief.reported.length
+              ? (c) => (
+                  <Link to="/catalog" search={{ sort: "reported" }} className={tileClass}>
+                    {c}
+                  </Link>
+                )
+              : undefined
+          }
+        >
+          <Num>{brief.reported.length}</Num>
+        </Tile>
+        <Tile
+          label="Reports / outlets"
+          open={
+            brief.reports
+              ? (c) => (
+                  <Link to="/dispatches" className={tileClass}>
+                    {c}
+                  </Link>
+                )
+              : undefined
+          }
+        >
+          <Num>{brief.reports}</Num>
+          <span className="text-base text-muted-foreground"> / {brief.outlets}</span>
+        </Tile>
       </div>
 
       <Panel
@@ -278,6 +306,7 @@ function Briefing() {
             </Collapsible>
             {summaryAt && (
               <p className="mt-3 font-mono text-[11px] text-muted-foreground">
+                {basis && <span className="block text-foreground/80">{basis.text}</span>}
                 {summaryShared ? "Shared summary" : "Summary"} generated{" "}
                 {new Date(summaryAt).toLocaleString()} · cached until{" "}
                 {new Date(summaryAt + BRIEFING_SUMMARY_TTL_MS).toLocaleString()} (refreshes about
@@ -308,6 +337,8 @@ function Briefing() {
         ))}
       </div>
 
+      <AutonomyPanel since={now - WEEK_MS} />
+
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Latest reports" className="lg:col-span-2">
           <ul className="space-y-2.5">
@@ -334,18 +365,7 @@ function Briefing() {
             )}
           </ul>
         </Panel>
-        <Panel title="New spec claims">
-          <ul className="space-y-2">
-            {brief.newClaims.slice(0, 20).map((n, i) => (
-              <NewSpecClaimItem key={i} n={n} i={i} />
-            ))}
-            {!brief.newClaims.length && (
-              <li>
-                <EmptyNote>No new claims this week.</EmptyNote>
-              </li>
-            )}
-          </ul>
-        </Panel>
+        <NewClaimsPanel claims={brief.newClaims} />
       </div>
 
       <Panel
@@ -411,20 +431,19 @@ function Briefing() {
           </ul>
         </Panel>
         <Panel
+          id="new-systems"
           title="First seen in reporting"
+          right={
+            <span className="font-mono text-xs text-muted-foreground">
+              {brief.newSystems.length} this week
+            </span>
+          }
           contentClassName="max-h-[min(22rem,45vh)] overflow-y-auto"
         >
           <ul className="space-y-2">
-            {brief.newSystems.slice(0, 8).map((d) => (
+            {brief.newSystems.map((d) => (
               <NewSystemItem key={d.id} d={d} />
             ))}
-            {brief.newSystems.length > 8 && (
-              <li>
-                <Link to="/catalog" className="font-mono text-xs text-primary hover:underline">
-                  +{brief.newSystems.length - 8} more in catalog →
-                </Link>
-              </li>
-            )}
             {!brief.newSystems.length && (
               <li className="text-sm text-muted-foreground">None this week.</li>
             )}

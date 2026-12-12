@@ -70,6 +70,9 @@ export interface LedgerRepo {
    * timestamp are neither skipped nor repeated between pages.
    */
   page(query: LedgerPageQuery): Promise<LedgerPage>;
-  /** Event count per action over the whole table, optionally for one target (same match as `page`). */
-  countsByAction(target?: string): Promise<Record<string, number>>;
+  /**
+   * Event count per action over the whole table, optionally for one target (same match as `page`)
+   * and optionally only the events at or after `since` (an ISO time).
+   */
+  countsByAction(target?: string, since?: string): Promise<Record<string, number>>;
 }

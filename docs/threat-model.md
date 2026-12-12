@@ -241,6 +241,17 @@ and name a system and the figure the catalogue lacks. Page fetches show the serv
 generic user agent, and a monitored site learns when it is read. Nothing sends the operator's
 identity.
 
+The system also speaks on its own. `/feed.xml` is public like the rest of the app and carries
+ledger reasons, which can quote words taken from posts: every string is escaped as XML text, no
+CDATA section is used, and a test with `]]>`, `<script>` and `&` holds it
+(`src/entities/ops/atom.ts`). When the operator sets `NOTIFY_WEBHOOK_URL`, the hourly notifier
+sends alerts and a daily digest of catalogue facts and those reasons to that address
+(`src/shared/infra/notify/webhook.server.ts`): whoever holds the address reads them, so it should
+be a channel the operator trusts. It is an operator-configured endpoint and not fetched through the
+guard for third-party URLs, but it must be https (or http to localhost), has a 10 s limit, and a
+redirect is not followed, so a compromised endpoint cannot pass the facts on through one. The
+address may carry a secret and is never shown in the app, the feed or an error.
+
 ## Not solved here
 
 - **No authentication in front of the server functions.** `src/start.ts` attaches a Supabase
@@ -251,6 +262,8 @@ identity.
 - **No authentication on `/media/<id>` either.** Whoever can reach the app and knows or guesses an
   id can load the image. An id is a SHA-256, so it cannot be guessed, but it can be read from any
   page that shows the image.
+- **No authentication on `/feed.xml` either.** Whoever can reach the app can read what the system
+  decided and why.
 - **Unlawful or graphic images.** The system stores what channels post, which in this field
   includes the dead and identifiable people. Images are blurred until the analyst asks otherwise
   and can be removed for good, but nothing screens them on the way in.

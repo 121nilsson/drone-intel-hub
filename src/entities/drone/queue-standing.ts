@@ -2,7 +2,7 @@ import { sharePhoto, withinPhotoWindow } from "@/entities/media/phash";
 import { evidenceFrom, NEUTRAL_WEIGHT, outletKey } from "@/entities/source/outlet-record";
 import { designationRelation } from "./designation";
 import { canonicalId, catalogueView, retiredInForce } from "./identity-group";
-import { phoneticKey } from "./name-key";
+import { numeralKey, phoneticKey, trailingNumeral } from "./name-key";
 import type { Candidate, Drone } from "./types";
 
 /**
@@ -524,19 +524,24 @@ export function candidateClock(c: Candidate): number {
 }
 
 /**
- * The entry each name key belongs to by the entry's OWN name (`name` or `cyrillic`, never an
- * alias). A key two entries share maps to null: it names no single entry.
+ * The entry each name key (`numeralKey`) belongs to by the entry's OWN name (`name` or
+ * `cyrillic`, never an alias). A key two entries share maps to null: it names no single entry.
  */
 export function ownNameIndex(view: readonly Drone[]): Map<string, Drone | null> {
   const index = new Map<string, Drone | null>();
   for (const d of view) {
     const keys = new Set(
-      [d.name, d.cyrillic ?? ""].map((n) => phoneticKey(n)).filter((k) => k.length >= 3),
+      [d.name, d.cyrillic ?? ""].map((n) => numeralKey(n)).filter((k) => k.length >= 3),
     );
     for (const k of keys) index.set(k, index.has(k) ? null : d);
   }
   return index;
 }
+
+const asDigits = (n: string) => {
+  const t = trailingNumeral(n);
+  return t ? `${t.stem} ${t.number}` : n;
+};
 
 /**
  * The entry a new name has become the own name of: unmatched, never matched this way before,
@@ -549,12 +554,16 @@ export function nameMatchOf(
 ): Drone | undefined {
   const name = c.extraction.name?.trim();
   if (!name || c.extraction.matchId || c.nameMatchedAt) return undefined;
-  const key = phoneticKey(name);
+  // A trailing Roman numeral is its number here ("Geran IV" is "Geran-4"); numeralKey is not
+  // phoneticKey, so the merge gate and the duplicate suggestions do not see it.
+  const key = numeralKey(name);
   const entry = index.get(key);
   if (!entry) return undefined;
   const ok = [entry.name, entry.cyrillic ?? ""].some((n) => {
-    if (!n || phoneticKey(n) !== key) return false;
-    const rel = designationRelation(name, n);
+    if (!n || numeralKey(n) !== key) return false;
+    // The numeral read as digits here too, or the designation parser would call "Geran Mk IV" a
+    // block of Geran and "Geran-4" a model of it.
+    const rel = designationRelation(asDigits(name), asDigits(n));
     return rel === "same" || rel === "unrelated";
   });
   return ok ? entry : undefined;

@@ -11,8 +11,11 @@ import {
 } from "@/entities/drone/entailment";
 import {
   alteredControlValue,
+  CONTROL_KIND_ORDER,
   controlCandidates,
+  controlNeeds,
   controlStrata,
+  planControls,
   summarizeControls,
   summarizeTrueControls,
   summarizeWrongSystemControls,
@@ -46,15 +49,21 @@ import {
  *  - wrong system: a verified claim asked about another system the post does not name;
  *    "supported" is a false support of the identity kind.
  * Each pick takes the kind with the fewest answers in its own family and language, so the strata
- * fill evenly. A claim has at most one control per entailment version.
+ * fill evenly, and the posts whose stratum is furthest from a decision come first. A claim has at
+ * most one control of each kind per entailment version (migration 037): the same claim may be an
+ * altered, a true and a wrong-system control, never the same kind twice.
  *
  * Measured only. Nothing here writes to the catalogue, and nothing here reads the audit seed set
  * (verification_audit). The reader, its prompt, its provider order and its daily ceiling are the
  * second reader's own (entailment.server.ts), so a control costs what a real question costs.
  */
 
-/** Controls asked per hourly run: few enough that the ceiling is shared with the reader. */
-const CONTROLS_PER_RUN = 10;
+/**
+ * Controls asked per hourly run. A control costs about 3.5 thousand input tokens, so 20 an hour is
+ * under 2 million a day against a 5 million ceiling the reader shares; the run stops at the
+ * ceiling itself. It was 10, which a pool of one claim a run never reached.
+ */
+const CONTROLS_PER_RUN = 20;
 
 /** A candidate with its post, its kind and what the reader will be asked about. */
 interface ControlPick extends ControlCandidate {
@@ -65,9 +74,6 @@ interface ControlPick extends ControlCandidate {
   /** The system the question names: the claim's own, or another one for a wrong-system control. */
   asked: Drone;
 }
-
-/** The tie order when two kinds have been asked equally often in a stratum. */
-const KIND_ORDER: readonly ControlKind[] = ["altered", "wrong_system", "true"];
 
 /**
  * One hourly run: up to CONTROLS_PER_RUN controls, one per post, newest posts first. Returns at
@@ -88,12 +94,25 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
 
   const drones = new LocalDroneRepository();
   await drones.attach(await backend.documents());
-  const asked = new Set(await verification.askedClaimIds(ENTAILMENT_VERSION));
+  // Which claims already carry a control of each kind: a claim is drawn again only as a kind it
+  // has not been asked as.
+  const asked = {
+    altered: new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, "altered")),
+    wrong_system: new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, "wrong_system")),
+    true: new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, "true")),
+  };
+  const lacksAKind = (claimId: string) => CONTROL_KIND_ORDER.some((k) => !asked[k].has(claimId));
 
   // The language of a candidate reads its post, so the posts are loaded first: once to find the
   // posts the candidates come from, then the candidates again with those texts in hand.
   const all = drones.list();
-  const sourceIds = [...new Set(controlCandidates(all, asked).map((c) => c.claim.sourceId))];
+  const sourceIds = [
+    ...new Set(
+      controlCandidates(all, new Set())
+        .filter((c) => lacksAKind(c.claim.id))
+        .map((c) => c.claim.sourceId),
+    ),
+  ];
   const posts = new Map(
     sourceIds.length
       ? (await verification.postTexts(sourceIds)).flatMap((r) =>
@@ -103,41 +122,42 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   );
   const candidates = controlCandidates(
     all,
-    asked,
+    new Set(),
     new Map([...posts].map(([id, p]) => [id, p.text])),
-  ).filter((c) => posts.has(c.claim.sourceId));
+  ).filter((c) => posts.has(c.claim.sourceId) && lacksAKind(c.claim.id));
 
-  // At most one control per post, newest post first, of the kind its stratum has the fewest
-  // answers for. The first claim of a post that can be asked at all is the one asked.
+  // At most one control per post, of the kind its stratum has the fewest answers for among the
+  // kinds the claim has not been asked as, the strata furthest from a decision first.
+  const rows = await verification.controlVerdicts(ENTAILMENT_VERSION);
   const answered = new Map<string, number>();
-  for (const r of await verification.controlVerdicts(ENTAILMENT_VERSION)) {
+  for (const r of rows) {
     const k = `${r.family ?? ""}|${r.language ?? ""}|${r.kind ?? "altered"}`;
     answered.set(k, (answered.get(k) ?? 0) + 1);
   }
-  const byPost = new Map<string, ControlCandidate[]>();
-  for (const c of candidates)
-    byPost.set(c.claim.sourceId, [...(byPost.get(c.claim.sourceId) ?? []), c]);
-  const picks: ControlPick[] = [];
-  for (const postId of [...byPost.keys()].sort((a, b) => posts.get(b)!.at - posts.get(a)!.at)) {
-    if (picks.length >= CONTROLS_PER_RUN) break;
-    const post = posts.get(postId)!;
-    const c = byPost.get(postId)![0]!;
-    const count = (kind: ControlKind) => answered.get(`${c.family}|${c.language}|${kind}`) ?? 0;
-    const altered = alteredControlValue(c.spec, c.claim, post.text);
-    const other = wrongSystemFor(c, all, post.text);
-    const feasible = KIND_ORDER.filter(
-      (k) => k === "true" || (k === "altered" ? !!altered : !!other),
-    ).sort((a, b) => count(a) - count(b));
-    const kind = feasible[0]!;
-    answered.set(`${c.family}|${c.language}|${kind}`, count(kind) + 1);
-    picks.push({
+  const picks: ControlPick[] = planControls({
+    candidates,
+    asked,
+    answered,
+    needs: controlNeeds(rows),
+    postAt: (id) => posts.get(id)?.at ?? 0,
+    limit: CONTROLS_PER_RUN,
+    feasible: (c, kind) =>
+      kind === "altered"
+        ? !!alteredControlValue(c.spec, c.claim, posts.get(c.claim.sourceId)!.text)
+        : kind === "wrong_system"
+          ? !!wrongSystemFor(c, all, posts.get(c.claim.sourceId)!.text)
+          : true,
+  }).map(({ candidate: c, kind }) => {
+    const text = posts.get(c.claim.sourceId)!.text;
+    const altered = kind === "altered" ? alteredControlValue(c.spec, c.claim, text) : undefined;
+    return {
       ...c,
       kind,
-      post: { id: postId, text: post.text },
-      ...(kind === "altered" ? { altered } : {}),
-      asked: kind === "wrong_system" ? other! : c.drone,
-    });
-  }
+      post: { id: c.claim.sourceId, text },
+      ...(altered ? { altered } : {}),
+      asked: kind === "wrong_system" ? wrongSystemFor(c, all, text)! : c.drone,
+    };
+  });
 
   const counts = { asked: 0, supported: 0, unsupported: 0, uncertain: 0 };
   const kinds = byKind();

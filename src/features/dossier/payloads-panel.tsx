@@ -1,5 +1,6 @@
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
 import { consensus } from "@/entities/drone/consensus";
+import { groupPayloads } from "@/entities/drone/payload-kind";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 
 export function PayloadsPanel({
@@ -9,23 +10,41 @@ export function PayloadsPanel({
   drone: Drone;
   payloadFacts: SpecAttribute[];
 }) {
+  // One row per kind of payload; the observations stay as written, folded under the row.
+  const groups = groupPayloads(d.payloads ?? []);
   return (
     <Panel id="payloads" title="Payload configurations" className="scroll-mt-28">
       <ul className="space-y-2 text-sm">
-        {(d.payloads ?? []).map((p, i) => (
-          <li key={`${p.name}-${i}`}>
-            <p>
-              {p.name}
-              {p.quantity ? ` × ${p.quantity}` : ""}
-            </p>
-            <p className="font-mono text-xs text-muted-foreground">
-              {[p.category, p.weightKg ? `${p.weightKg} kg` : undefined]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            {p.evidence && (
-              <p className="text-xs leading-relaxed text-muted-foreground">“{p.evidence}”</p>
-            )}
+        {groups.map((g) => (
+          <li key={g.kind}>
+            <details>
+              <summary className="cursor-pointer">
+                {g.label}
+                <span className="ml-2 font-mono text-xs text-muted-foreground">
+                  {g.reports} report{g.reports === 1 ? "" : "s"}
+                </span>
+              </summary>
+              <ul className="mt-1 space-y-2 border-l pl-3">
+                {g.observations.map((p, i) => (
+                  <li key={`${p.name}-${i}`}>
+                    <p>
+                      {p.name}
+                      {p.quantity ? ` × ${p.quantity}` : ""}
+                    </p>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {[p.category, p.weightKg ? `${p.weightKg} kg` : undefined]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    {p.evidence && (
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        “{p.evidence}”
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
           </li>
         ))}
         {!d.payloads?.length && !payloadFacts.length && (

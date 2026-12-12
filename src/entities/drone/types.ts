@@ -370,6 +370,11 @@ export interface OriginAuto {
   reports: number;
   /** The outlets of those reports. */
   sources: string[];
+  /**
+   * Set when no report gave the country and it was read from the system's manufacturer instead
+   * (organisation-country.ts): the maker and the other systems it rested on. `reports` is 0.
+   */
+  basis?: { manufacturer: string; systems: Array<{ id: string; name: string }>; of: number };
   /** Set when the system took the fill back (invariants.server.ts): `previous` is restored. */
   revokedAt?: string;
   /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */

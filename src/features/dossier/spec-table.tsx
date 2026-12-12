@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { consensus } from "@/entities/drone/consensus";
+import { familyFigures, familyGroups } from "@/entities/drone/family-figures";
 import { groupSpecs } from "@/entities/drone/spec-groups";
 import { locateClaim, specIdentity } from "@/entities/drone/claim-review";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
@@ -7,6 +8,8 @@ import { ConfidenceTag, Tag } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { displayUnit } from "@/entities/normalization/units";
 import { ClaimChip } from "./claim-chip";
+import { rangeText } from "./family-figures-text";
+import { VariantLines } from "./family-figures-view";
 import { asOf, previously, stepSources, useConsensusOptions } from "./figure-change";
 import { OwnSideTag } from "./source-profile-tag";
 import { supportDetail } from "./source-profiles";
@@ -40,7 +43,65 @@ function liveSelection(drone: Drone, sel: ClaimSelection): ClaimSelection | null
   return found && specIdentity(found.spec) === specIdentity(sel.spec) ? found : null;
 }
 
-export function SpecTable({ drone }: { drone: Drone }) {
+/**
+ * The consensus table. A family (Geran) reports its variants' figures - a range and one line per
+ * variant - and keeps the figures filed on the family itself in a section of their own, with no
+ * consensus headline: the piston and the jet reported under one name are not one aircraft's speed.
+ * Any other entry, and a family none of whose variants holds a figure, gets the plain table.
+ */
+export function SpecTable({ drone, catalog = [] }: { drone: Drone; catalog?: readonly Drone[] }) {
+  const options = useConsensusOptions(drone);
+  const family = useMemo(() => familyFigures(drone, catalog, options), [drone, catalog, options]);
+  if (!family) return <OwnSpecTable drone={drone} />;
+  return (
+    <div className="space-y-6" data-testid="family-specs">
+      <section aria-label="Figures by variant">
+        <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+          By variant ({family.variants.map((v) => v.name).join(", ")})
+        </p>
+        {familyGroups(family).map((g) => (
+          <div key={g.id} className="mt-3">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+              {g.label}
+            </p>
+            <ul className="divide-y divide-border">
+              {g.attributes.map((a) => (
+                <li key={a.spec.key} className="py-2" data-testid={`family-spec-${a.spec.key}`}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-sm">{a.spec.label}</span>
+                    <span className="font-mono text-primary">
+                      {rangeText(a)}
+                      {a.range && (
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          across {a.lines.length} variants
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <VariantLines attribute={a} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+      {drone.specs.length > 0 && (
+        <section aria-label="Reported for the family as a whole">
+          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+            Reported for the family as a whole
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Posts that name the family and not one variant. These are reports, not a figure for any
+            one aircraft, so no consensus is shown.
+          </p>
+          <OwnSpecTable drone={drone} plain />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function OwnSpecTable({ drone, plain = false }: { drone: Drone; plain?: boolean }) {
   const [sel, setSel] = useState<ClaimSelection | null>(null);
   const options = useConsensusOptions(drone);
   // The sheet reads the selection from the live entry, so a verdict given in it shows at once
@@ -66,105 +127,126 @@ export function SpecTable({ drone }: { drone: Drone }) {
   );
   // Fixed widths: a source URL is a long unbroken string, and under auto layout it took every
   // pixel and crammed the value columns together.
-  const columns: Column<SpecAttribute>[] = [
-    {
-      id: "attribute",
-      header: "Attribute",
-      width: "52%",
-      cell: (s) => (
-        <>
-          {s.label}{" "}
-          {s.discoveredBy === "ai" && (
-            <Tag tone="accent" className="ml-1">
-              AI-discovered
-            </Tag>
-          )}
-          {chips(s)}
-        </>
-      ),
-    },
-    {
-      id: "consensus",
-      header: "Consensus",
-      width: "18%",
-      className: "font-mono text-primary",
-      cell: (s) => {
-        const c = cons(s);
-        return (
-          <>
-            {c.display}{" "}
-            {c.stepChange && (
-              <span className="block font-sans text-[11px] text-muted-foreground">
-                {asOf(c.stepChange)} · {previously(c.stepChange)}
-              </span>
-            )}
-            {c.disputed && (
-              <Tag tone="danger" className="ml-1">
-                Disputed
-              </Tag>
-            )}
-            {c.unconfirmed && (
-              <Tag tone="muted" className="ml-1" title="No check has confirmed this figure">
-                Unconfirmed
-              </Tag>
-            )}
-            <OwnSideTag support={c.support} />
-          </>
-        );
-      },
-    },
-    {
-      id: "spread",
-      header: "Spread",
-      width: "12%",
-      className: "font-mono text-xs text-muted-foreground",
-      cell: (s) => {
-        const c = cons(s);
-        const ranges = statedRanges(c);
-        return (
-          <>
-            {spread(c) || (ranges.length ? "" : "—")}
-            {/* What each source stated as a range or bound; the phone card shows the same lines. */}
-            {ranges.map((line) => (
-              <span key={line} className="block text-[11px] [overflow-wrap:anywhere]">
-                {line}
-              </span>
-            ))}
-          </>
-        );
-      },
-    },
-    {
-      id: "sources",
-      header: "Sources",
-      width: "9%",
-      className: "font-mono text-xs",
-      cell: (s) => {
-        const c = cons(s);
-        return (
-          <>
-            {c.sources}
-            {c.support && (
-              <span className="block text-[11px] text-muted-foreground">
-                {supportDetail(c.support)}
-              </span>
-            )}
-            {c.stepChange && (
-              <span className="block text-[11px] text-muted-foreground">
-                {stepSources(c.stepChange)}
-              </span>
-            )}
-          </>
-        );
-      },
-    },
-    {
-      id: "confidence",
-      header: "Conf.",
-      width: "9%",
-      cell: (s) => <ConfidenceTag level={cons(s).confidence} />,
-    },
-  ];
+  const columns: Column<SpecAttribute>[] = plain
+    ? [
+        {
+          id: "attribute",
+          header: "Attribute",
+          width: "85%",
+          cell: (s) => (
+            <>
+              {s.label}
+              {chips(s)}
+            </>
+          ),
+        },
+        {
+          id: "reports",
+          header: "Reports",
+          width: "15%",
+          className: "font-mono text-xs",
+          cell: (s) => s.claims.length,
+        },
+      ]
+    : [
+        {
+          id: "attribute",
+          header: "Attribute",
+          width: "52%",
+          cell: (s) => (
+            <>
+              {s.label}{" "}
+              {s.discoveredBy === "ai" && (
+                <Tag tone="accent" className="ml-1">
+                  AI-discovered
+                </Tag>
+              )}
+              {chips(s)}
+            </>
+          ),
+        },
+        {
+          id: "consensus",
+          header: "Consensus",
+          width: "18%",
+          className: "font-mono text-primary",
+          cell: (s) => {
+            const c = cons(s);
+            return (
+              <>
+                {c.display}{" "}
+                {c.stepChange && (
+                  <span className="block font-sans text-[11px] text-muted-foreground">
+                    {asOf(c.stepChange)} · {previously(c.stepChange)}
+                  </span>
+                )}
+                {c.disputed && (
+                  <Tag tone="danger" className="ml-1">
+                    Disputed
+                  </Tag>
+                )}
+                {c.unconfirmed && (
+                  <Tag tone="muted" className="ml-1" title="No check has confirmed this figure">
+                    Unconfirmed
+                  </Tag>
+                )}
+                <OwnSideTag support={c.support} />
+              </>
+            );
+          },
+        },
+        {
+          id: "spread",
+          header: "Spread",
+          width: "12%",
+          className: "font-mono text-xs text-muted-foreground",
+          cell: (s) => {
+            const c = cons(s);
+            const ranges = statedRanges(c);
+            return (
+              <>
+                {spread(c) || (ranges.length ? "" : "—")}
+                {/* What each source stated as a range or bound; the phone card shows the same lines. */}
+                {ranges.map((line) => (
+                  <span key={line} className="block text-[11px] [overflow-wrap:anywhere]">
+                    {line}
+                  </span>
+                ))}
+              </>
+            );
+          },
+        },
+        {
+          id: "sources",
+          header: "Sources",
+          width: "9%",
+          className: "font-mono text-xs",
+          cell: (s) => {
+            const c = cons(s);
+            return (
+              <>
+                {c.sources}
+                {c.support && (
+                  <span className="block text-[11px] text-muted-foreground">
+                    {supportDetail(c.support)}
+                  </span>
+                )}
+                {c.stepChange && (
+                  <span className="block text-[11px] text-muted-foreground">
+                    {stepSources(c.stepChange)}
+                  </span>
+                )}
+              </>
+            );
+          },
+        },
+        {
+          id: "confidence",
+          header: "Conf.",
+          width: "9%",
+          cell: (s) => <ConfidenceTag level={cons(s).confidence} />,
+        },
+      ];
   return (
     <>
       {sel && !live && (
@@ -180,6 +262,16 @@ export function SpecTable({ drone }: { drone: Drone }) {
         sections={groupSpecs(drone.specs).map((g) => ({ id: g.id, label: g.label, rows: g.specs }))}
         rowKey={(s) => rowKeys.get(s)!}
         card={(s) => {
+          if (plain)
+            return (
+              <div data-testid={`spec-${s.key}`}>
+                <p className="text-sm">{s.label}</p>
+                <p className="font-mono text-xs text-muted-foreground">
+                  {s.claims.length} report{s.claims.length === 1 ? "" : "s"}
+                </p>
+                {chips(s)}
+              </div>
+            );
           const c = cons(s);
           return (
             <div data-testid={`spec-${s.key}`}>

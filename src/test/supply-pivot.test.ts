@@ -69,10 +69,13 @@ describe("supplyPivot", () => {
 
   it("keeps the Unknown maker as its own bucket, last, never shared", () => {
     const p = supplyPivot([
-      drone("a", { origin: "UA", components: [part({ manufacturer: "Unknown" })] }),
-      drone("b", { origin: "RU", components: [part({ part: "Gimbal", manufacturer: "Unknown" })] }),
-      drone("c", { origin: "RU", components: [part({ manufacturer: "Rotax" })] }),
-      drone("d", { origin: "UA", components: [part({ manufacturer: "Rotax" })] }),
+      drone("a", { operators: ["UA"], components: [part({ manufacturer: "Unknown" })] }),
+      drone("b", {
+        operators: ["RU"],
+        components: [part({ part: "Gimbal", manufacturer: "Unknown" })],
+      }),
+      drone("c", { operators: ["RU"], components: [part({ manufacturer: "Rotax" })] }),
+      drone("d", { operators: ["UA"], components: [part({ manufacturer: "Rotax" })] }),
     ]);
     const last = p.makers[p.makers.length - 1]!;
     expect(last.unknown).toBe(true);
@@ -81,10 +84,10 @@ describe("supplyPivot", () => {
     expect(p.makers.find((m) => m.key === "rotax")!.sharedAcrossSides).toBe(true);
   });
 
-  it("flags a component in systems of two origins, not of one", () => {
+  it("flags a component used by a Russian-operated and a Ukrainian-operated system, not by one side", () => {
     const p = supplyPivot([
-      drone("a", { origin: "UA", components: [part()] }),
-      drone("b", { origin: "RU", components: [part()] }),
+      drone("a", { origin: "CN", operators: ["UA"], components: [part()] }),
+      drone("b", { origin: "CN", operators: ["RU"], components: [part()] }),
       drone("c", { origin: "UA", components: [part({ part: "Servo" })] }),
       drone("d", { origin: "UA", components: [part({ part: "Servo" })] }),
     ]);

@@ -227,13 +227,16 @@ export function DossierSummary({
     runBriefGeneration,
   ]);
 
+  // A stored translation is read from the entry itself, not from the state the effect fills after
+  // the first paint, so the page does not open on the scraped text and then switch.
+  const english = translated ?? (!generatedSummary && storageSummary ? storageSummary : null);
   const view = summaryView({
     hasBrief: Boolean(drone.llmBrief),
     ready,
     aiConfigured: svc.aiConfigured,
     briefNeedsWork: waitingOnPage,
     briefError,
-    translated,
+    translated: english,
     translating,
   });
 
@@ -241,7 +244,7 @@ export function DossierSummary({
     return (
       <div className="space-y-2">
         <Collapsible lines={BRIEF_LINES} className="max-w-3xl text-base leading-relaxed">
-          <p className="[overflow-wrap:anywhere]">{translated}</p>
+          <p className="[overflow-wrap:anywhere]">{english}</p>
         </Collapsible>
         <details className="font-mono text-xs text-muted-foreground">
           <summary className="cursor-pointer">
@@ -251,6 +254,11 @@ export function DossierSummary({
             {summary}
           </p>
         </details>
+        {(briefGenerating || (ready && holdTranslation)) && (
+          <p className="animate-pulse font-mono text-xs text-muted-foreground">
+            Generating intelligence summary...
+          </p>
+        )}
       </div>
     );
   }

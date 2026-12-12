@@ -115,7 +115,7 @@ export function DossierPage({ id }: { id: string }) {
         </div>
         <MergedEntries drone={d} />
         <div className="mt-4">
-          <KeyFigures drone={d} />
+          <KeyFigures drone={d} catalog={drones} />
         </div>
         <DossierSummary drone={d} svc={svc} />
         {d.reference && (
@@ -131,7 +131,7 @@ export function DossierPage({ id }: { id: string }) {
       <SectionNav label="Dossier sections" sections={DOSSIER_SECTIONS} />
       <div className="grid items-start gap-6 lg:grid-cols-3">
         <Panel id="specs" title="Consensus specifications" className="lg:col-span-2 scroll-mt-28">
-          <SpecTable drone={d} />
+          <SpecTable drone={d} catalog={drones} />
           <AddSpecForm droneId={d.id} droneName={d.name} specs={d.specs} />
         </Panel>
         <ImagesPanel drone={d} />

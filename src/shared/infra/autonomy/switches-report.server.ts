@@ -60,6 +60,26 @@ export function switchesReport(): SwitchesReport {
         "Opt-in metadata for analysis of rows already enrolled by dispatch capture. Only the value on enables it.",
       jobs: [],
     },
+    {
+      kind: "setting",
+      name: "notify_webhook",
+      env: "NOTIFY_WEBHOOK_URL",
+      value: isSet("NOTIFY_WEBHOOK_URL") ? "set" : "not set",
+      setExplicitly: isSet("NOTIFY_WEBHOOK_URL"),
+      description:
+        "Where alerts and the daily digest are sent. Only whether it is set is shown: the address may carry a secret.",
+      jobs: [],
+    },
+    {
+      kind: "setting",
+      name: "public_base_url",
+      env: "PUBLIC_BASE_URL",
+      value: isSet("PUBLIC_BASE_URL") ? "set" : "not set",
+      setExplicitly: isSet("PUBLIC_BASE_URL"),
+      description:
+        "The address links in the feed and in notifications are built on. Unset, the feed uses the address it was requested at and notifications carry paths only.",
+      jobs: [],
+    },
   ];
   return { switches, settings };
 }

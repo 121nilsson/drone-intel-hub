@@ -191,6 +191,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the system search the web for what it lacks: a key figure a recently reported entry has no value for, a next check its own brief lists, and a reference system no kept post ever named. At most 5 searches a run and GAP_DAILY_SEARCHES a day (default 40); a page is fetched only from a public https host, and is stored as an ordinary pending post only if it passes the relevance gate and names the system searched for. An outlet known only through such posts is not yet counted as an established witness for identity decisions. Every search is written to the ledger. Needs BRAVE_SEARCH_API_KEY or SEARXNG_URL; with neither the job reports a skip. Off searches and fetches nothing.",
   },
+  notify: {
+    env: "NOTIFY",
+    default: true,
+    description:
+      "Lets the system send what needs a person, and a daily digest of what it decided, to the webhook the operator set in NOTIFY_WEBHOOK_URL (https, or http to localhost; no redirect is followed). It changes no catalogue data and each send is written to the ledger. Without NOTIFY_WEBHOOK_URL nothing is sent whatever this says. Off sends nothing; the Atom feed at /feed.xml is unaffected.",
+  },
 } as const;
 
 export type AutonomySwitchName = keyof typeof AUTONOMY_SWITCHES;

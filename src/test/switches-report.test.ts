@@ -52,11 +52,15 @@ describe("switches report", () => {
     vi.stubEnv("CATALOG_REPAIR", "on");
     vi.stubEnv("DISPATCH_CAPTURE", "on");
     vi.stubEnv("DISPATCH_CLAIM_LINEAGE", "");
+    vi.stubEnv("NOTIFY_WEBHOOK_URL", "");
+    vi.stubEnv("PUBLIC_BASE_URL", "");
     const settings = switchesReport().settings;
     expect(settings.map((s) => [s.env, s.value, s.setExplicitly])).toEqual([
       ["CATALOG_REPAIR", "on", true],
       ["DISPATCH_CAPTURE", "on", true],
       ["DISPATCH_CLAIM_LINEAGE", "off", false],
+      ["NOTIFY_WEBHOOK_URL", "not set", false],
+      ["PUBLIC_BASE_URL", "not set", false],
     ]);
     vi.stubEnv("CATALOG_REPAIR", "");
     expect(switchesReport().settings[0]).toMatchObject({ value: "preview", setExplicitly: false });

@@ -6,7 +6,7 @@ import type { ChatTransport } from "./ai-proxy.server";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
 
 const PROCURE_SYS = `You are a defense procurement analyst. Extract contract and grant information from the report.
-Reply in json with keys: company (string), country (ISO2), amount (string|null), currency (string|null),
+Reply in json with keys: company (string), country (ISO2 of the country the company itself is from, never the buyer's or the post's), amount (string|null), currency (string|null),
 program (string|null), product (string|null), customer (string|null), announcedAt (string|null), notes (string|null).
 Only report information that appears in the text. If no procurement info is found, return null for all fields.
 ${UNTRUSTED_RULE}`;

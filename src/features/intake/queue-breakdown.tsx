@@ -1,47 +1,50 @@
-import { ChipButton } from "@/shared/ui/primitives";
+import type { ReactNode } from "react";
+import { Btn } from "@/shared/ui/primitives";
 import type { QueueStandingKind } from "@/entities/drone/queue-standing";
+import { nextLine, type StandingGroup } from "./queue-plan";
 
 /**
- * Why the pending candidates are still pending, as (standing, count). A click filters the queue to
- * one standing; a second click on it, or "All", clears the filter.
+ * What the system is waiting for, one block per standing, soonest first. Each states its count, its
+ * sentence and when the next ones resolve, and opens to its candidates. Only the open one renders
+ * them, so the page stays small however long the queue is.
  */
 export function QueueBreakdown({
-  rows,
-  total,
-  selected,
-  onSelect,
+  groups,
+  open,
+  onToggle,
+  children,
 }: {
-  rows: readonly { standing: QueueStandingKind; label: string; count: number }[];
-  total: number;
-  selected: QueueStandingKind | null;
-  onSelect: (standing: QueueStandingKind | null) => void;
+  groups: readonly StandingGroup[];
+  open: QueueStandingKind | null;
+  onToggle: (standing: QueueStandingKind | null) => void;
+  /** The candidates of the open group. */
+  children: (group: StandingGroup) => ReactNode;
 }) {
-  if (!rows.length) return null;
+  if (!groups.length) return null;
   return (
-    <div className="mb-4">
-      <p className="mb-1.5 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-        Why they are still here
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        <ChipButton
-          onClick={() => onSelect(null)}
-          title="Show every pending candidate"
-          dim={selected !== null}
-        >
-          {selected === null ? "● " : ""}All · {total}
-        </ChipButton>
-        {rows.map((r) => (
-          <ChipButton
-            key={r.standing}
-            onClick={() => onSelect(selected === r.standing ? null : r.standing)}
-            title={`Show only: ${r.label}`}
-            dim={selected !== null && selected !== r.standing}
-          >
-            {selected === r.standing ? "● " : ""}
-            {r.label} · {r.count}
-          </ChipButton>
-        ))}
-      </div>
-    </div>
+    <ul className="space-y-2">
+      {groups.map((g) => {
+        const isOpen = open === g.standing;
+        return (
+          <li key={g.standing} className="border border-border bg-background/50">
+            <Btn
+              variant="quiet"
+              aria-expanded={isOpen}
+              onClick={() => onToggle(isOpen ? null : g.standing)}
+              className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 p-3 font-sans"
+            >
+              <span className="font-mono text-xs" aria-hidden>
+                {isOpen ? "▾" : "▸"}
+              </span>
+              <span className="text-sm font-semibold text-foreground">{g.label}</span>
+              <span className="font-mono text-sm tabular-nums text-foreground">{g.count}</span>
+              <span className="ml-auto font-mono text-xs">{nextLine(g)}</span>
+              <span className="basis-full break-words text-xs">{g.resolves}</span>
+            </Btn>
+            {isOpen && <div className="border-t border-border p-3">{children(g)}</div>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

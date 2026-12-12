@@ -146,6 +146,17 @@ export interface SegmentStatus {
 const hits = (e: SpectrumEntry, s: SpectrumSegment) =>
   !!e.freqMHz && !!intersectBands(e.freqMHz, s.range);
 
+/**
+ * An anti-jam row (role "antijam": a CRPA, Kometa, "anti-jam" in the report, see `inferRole`)
+ * protects satellite navigation by definition, so it counts for the GNSS segment whether or not a
+ * frequency was recorded. In any other segment it counts only by a recorded frequency.
+ */
+function protects(e: SpectrumEntry, segment: SpectrumSegment): boolean {
+  if (e.kind !== "antijam") return false;
+  if (segment.id === "gnss" && !e.freqMHz) return true;
+  return hits(e, segment);
+}
+
 export function segmentStatus(entries: SpectrumEntry[]): SegmentStatus[] {
   return SPECTRUM_SEGMENTS.map((segment) => {
     const inSeg = entries.filter((e) => hits(e, segment));
@@ -167,7 +178,7 @@ export function segmentStatus(entries: SpectrumEntry[]): SegmentStatus[] {
       jammers,
       radars,
       detectors: inSeg.filter((e) => e.kind === "detector"),
-      protection: inSeg.filter((e) => e.kind === "antijam"),
+      protection: entries.filter((e) => protects(e, segment)),
       linkGaps,
       evasionGap: linkGaps.length > 0,
       jammerCoverage: coverage(jammers, segment.range),

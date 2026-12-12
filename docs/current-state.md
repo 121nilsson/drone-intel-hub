@@ -15,6 +15,7 @@ today. For planned work see [roadmap.md](./roadmap.md). For operator setup see [
 | Counterparts   | `/counterparts` | `src/features/counterparts/`  |
 | Spectrum       | `/spectrum`     | `src/features/spectrum/`      |
 | Supply chain   | `/supply`       | `src/features/supply-chain/`  |
+| Procurement    | `/procurement`  | `src/features/procurement/`   |
 | Evaluation     | `/evaluation`   | `src/features/evaluation/`    |
 | Autonomy       | `/autonomy`     | `src/features/autonomy/`      |
 | Ledger         | `/ledger`       | `src/features/autonomy/`      |
@@ -27,7 +28,49 @@ today. For planned work see [roadmap.md](./roadmap.md). For operator setup see [
 | Taxonomy       | `/taxonomy`     | `src/features/taxonomy/`      |
 | Settings       | `/settings`     | `src/features/settings/`      |
 
-Shell navigation and ⌘K search live in `src/shared/ui/app-shell.tsx`.
+Shell navigation and ⌘K search live in `src/shared/ui/app-shell.tsx`. `/feed.xml` is an Atom feed
+of alerts and decisions (see Observability).
+
+What the pages lead with since 2026-12-12:
+
+- **Briefing:** the tiles open what they count (new systems and spec changes scroll to their lists,
+  reported systems opens the Catalog sorted by last report, reports opens the Feed). The executive
+  summary says what it was written from (`src/features/briefing/summary-basis.ts`). "What the
+  system did on its own" counts the week's applied and taken-back decisions by plain category from
+  the ledger, each linked to `/ledger?kind=` (`src/features/briefing/autonomy-row.ts`). "New spec
+  claims" shows the unit, collapses a figure reported several times into one line with a count, and
+  leaves out rejected claims, event counts and money, saying how many
+  (`src/features/briefing/new-claims.ts`).
+- **Catalog:** the raw propulsion filter is gone; "Propulsion family" reads `propulsionId` and has
+  a "Not stated" choice. RF bands are shown readable and folded
+  (`src/entities/normalization/rf-band.ts`), with antennas, networks and tethers in their own
+  group. The headline figure is chosen by kind of system and shown with its state
+  (`src/entities/drone/headline-figure.ts`), and there is a Scope column. Nothing is hidden by
+  default.
+- **Queue:** leads with the standings, ordered by when they next resolve, each with its count,
+  sentence and date (`src/features/intake/queue-plan.ts`). A candidate is a compact row that opens
+  to its card; the manual actions sit behind one "Decide yourself" disclosure.
+- **Dossier:** sensors and payloads are grouped by a derived kind across English, Ukrainian and
+  Russian, with the observations and their quotes folded under each
+  (`src/entities/drone/sensor-kind.ts`, `src/entities/drone/payload-kind.ts`); nothing is merged in
+  storage. A family shows its variants' figures as a range plus one consensus line per variant
+  (`src/entities/drone/family-figures.ts`), and figures filed on the family itself are listed apart
+  without a consensus headline. Waiting alias candidates are folded into one line per standing
+  (`src/entities/drone/alias-groups.ts`).
+- **Supply chain:** an organisation shows a derived country with its basis ("from 27 of 30
+  systems", `src/entities/drone/organisation-country.ts`: stated on a link, else shared at 80 % by
+  at least three systems it makes). "Shared across sides" means a part or maker is used by a system
+  only Russia operates and one only Ukraine operates (`Drone.operators`); several origins alone are
+  a quiet "origins: ..." tag. The flag is only as good as `operators`: nine organisations carried
+  it on 2026-12-12 because a Western system lists RU as an operator.
+- **Procurement:** a production rate or capacity is not a deal and sits behind a counted
+  "Production figures" chip (`src/entities/procurement/display.ts`). The supplier's country is the
+  organisation's, else the report's and labelled so; one equal to the buyer's that nothing else
+  supports reads "Country unconfirmed".
+- **Spectrum:** an anti-jam row (role `antijam`) counts as GNSS protection with or without a
+  frequency; only rows with a frequency are drawn, and "Not on the chart" has one chip per system
+  (`src/features/spectrum/unplotted.ts`). On 2026-12-12 65 of the 98 stored RF rows had no
+  frequency, and the RF detectors lane is empty because no stored row says it is a detector.
 
 ---
 
@@ -205,6 +248,25 @@ spec semantics in `src/entities/drone/spec-engine.ts`).
 - Propulsion and installation → taxonomy ids (`taxonomy.ts`); unknown strings →
   `taxonomy_candidates` for the Taxonomy page.
 - Catalog facets use normalized ids (`local-repository.ts` search).
+- The catalogue repair brings stored categorical values to one form without rewriting what a report
+  wrote (`src/entities/drone/category-repair.ts`): it fills a missing `propulsionId` from the raw
+  string through a closed English, Ukrainian and Russian lexicon (a set id is never changed, since
+  nothing records who set it), files a sensor stored as "other" under the category its name gives,
+  and drops a payload observation that is a count of weapons fired or delivered (quantity above 10
+  and a bare "600 Missiles" quote, or a quote that says fired or launched and nothing about
+  carrying). On 2026-12-12 972 of 1,301 entries had the propulsion string "Unknown".
+- A counterpart is a system reports name together with this one; the entry's own variant, parent or
+  sibling is never one. `counterpartIdsFor` (`src/entities/drone/relations.ts`) leaves them out and
+  the catalogue repair removes stored ones on both ends, keeping a link an analyst confirmed.
+- A trailing Roman numeral (II to IX and XI to XX, never I, V or X alone) is its number when a name
+  is matched to the catalogue's own names: the Queue's name match, the intake collision check and
+  name resolution (`numeralKey` in `src/entities/drone/name-key.ts`). `phoneticKey` is unchanged,
+  so the merge gate and the duplicate suggestions do not see it.
+- An unknown origin no report gives a country for is read from the manufacturer when at least three
+  of its other systems share one country (`manufacturerOrigin` in
+  `src/entities/drone/origin-audit.ts`), with the same marker, cap, ledger event and withdrawal as
+  the report-based fill. On 2026-12-12 140 entries had origin "??": 82 with no origin report, 46
+  with one (the fill needs two) and 12 with reports that disagree; the manufacturer reason fills 9.
 
 Design background: [normalization.md](./normalization.md).
 
@@ -233,8 +295,8 @@ all (`detectLanguage`, entities/normalization/language.ts): NVIDIA's Riva-Transl
 system message as a language pair (`ru-en`, `uk-en`) and, given English and an instruction, answers
 in a language of its own choosing. The route sends the pair for Russian and Ukrainian and the plain
 instruction for other languages, which Riva follows. The dossier summary shows one thing at a time
-(`summaryView`): the scraped text with a status line while a brief is generated, then the brief,
-with a translation only when no brief is coming. A claim's value is shown as its reading
+(`summaryView`): the brief when there is one; before that the stored English translation, with the
+original behind a disclosure, and the scraped text only when the entry has no translation. A claim's value is shown as its reading
 (`cleanReading`: "up to 500 km", "approx. 46 km/h") with the stated phrase beside it, on the audit
 page, the provenance sheet and the claim timeline; the qualifier is read beside the figure
 (`qualifierBeforeFigure`). This is display only: what is stored, and what consensus and the
@@ -256,6 +318,14 @@ verifier read, is unchanged.
   (`src/shared/contracts/catch-up.ts`). It decides nothing and each job still reads its own
   switch; the `[catch-up]` log line is the record, and the run itself is stored as an ordinary
   scheduled run.
+- **Outbound channel:** `/feed.xml` is an Atom feed of the newest 100 alerts (a job whose last two
+  runs failed or that is overdue by more than two periods, a loop paused by its reversal rate, a
+  token ceiling reached, a provider outage) and decisions (new systems, merges, splits, families,
+  scope, retirements, aliases, relations, every withdrawal), each with its ledger reason
+  (`src/entities/ops/notable.ts`, `src/entities/ops/atom.ts`). `ops:notify` (hourly at :02, switch
+  `notify`) sends the alerts, a resolved message and one digest a day after 06:00 UTC to
+  `NOTIFY_WEBHOOK_URL` when it is set (`src/shared/infra/notify/notifier.server.ts`); each send is
+  a `notification_sent` ledger event. `PUBLIC_BASE_URL` sets the origin of the links.
 - **Feed:** dispatch `analysis` metadata (engine, model, prompt version, escalation reasons) on
   `dispatches-page.tsx`.
 - **Sources:** live sync progress via polling `getSyncState`.
@@ -376,7 +446,17 @@ since 2026-12-10 (see Consensus and verification).
   figure was changed to one the post does not contain. A "supported" is a false support, reported
   overall and per attribute family and language against the 5 % budget
   (`src/entities/drone/verifier-controls.ts`). It shares the second reader's token ceiling and
-  switch, never reads `verification_audit`, and writes nothing to the catalogue.
+  switch, never reads `verification_audit`, and writes nothing to the catalogue. A verified claim
+  may be asked once per kind per entailment version (altered, true, wrong system;
+  `migrations/037_verifier_control_per_kind.sql`), up to 20 an hour, strata furthest from a
+  decision first (`planControls`). Before that a claim was used up by the first kind it was drawn
+  for, and the job found no claim to control on 310 of 581 runs. The vote is limited by supply and
+  not by the loop: on 2026-12-12 only range, speed and dimension in English held it, and every
+  other stratum had fewer verified, unit-passing claims than the 59 clean answers a vote needs.
+- **A name inside the system's own longer name is not a second system** (verifier
+  `deterministic-20`, `src/entities/drone/verification-identity.ts`): "Viper" inside "Viper
+  Shield" or "Geran" inside "Geran-5" no longer makes the identity check uncertain. A simulated
+  run on 2026-12-12 moved about 110 claims from uncertain to verified.
 - **Verified share per prompt version** (`verificationByPromptVersion`,
   `src/entities/drone/verification-coverage.ts`).
 

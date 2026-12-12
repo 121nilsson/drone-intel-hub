@@ -3,7 +3,8 @@ import { aliasFold } from "./alias-policy";
 import { familyAutoInForce, familyClassGate } from "./family-class";
 import { canonicalId } from "./identity-group";
 import { phoneticKey } from "./name-key";
-import { originTally, UNKNOWN_ORIGIN } from "./origin-audit";
+import { manufacturerFillHolds, originTally, UNKNOWN_ORIGIN } from "./origin-audit";
+import { organisationIndex } from "./organisation-country";
 import { isRelationActive, lineage, relationProblem, storedEdges } from "./system-hierarchy";
 import type { Drone, SystemRelationClaim } from "./types";
 
@@ -266,6 +267,8 @@ export function catalogInvariants(stored: readonly Drone[], view: readonly Drone
     if (!code || code === UNKNOWN_ORIGIN || code === "-") continue;
     if (d.originReview?.origin && countryCode(d.originReview.origin) === code) continue;
     if (originTally(d).some((t) => t.country === code)) continue;
+    // A fill read from the manufacturer rests on the maker's systems, checked just below.
+    if (d.originAuto?.basis && !d.originAuto.revokedAt) continue;
     const fill = d.originAuto;
     const owner: Owner | undefined =
       fill && !fill.revokedAt && countryCode(fill.origin) === code
@@ -276,6 +279,21 @@ export function catalogInvariants(stored: readonly Drone[], view: readonly Drone
       targets: [d.id],
       detail: `${d.name} has origin ${code} and none of its ${d.originClaims.length} origin report(s) gives it`,
       ...(owner ? { owner } : {}),
+    });
+  }
+
+  // (e2) A country read from the manufacturer still has the basis it was read from: the maker's
+  // other systems share it, and no report gives another country.
+  const orgs = organisationIndex(stored);
+  for (const d of stored) {
+    const fill = d.originAuto;
+    if (!fill?.basis || fill.revokedAt || d.originReview?.origin) continue;
+    if (manufacturerFillHolds(d, orgs)) continue;
+    out.push({
+      invariant: "origin_unsupported",
+      targets: [d.id],
+      detail: `${d.name} has origin ${fill.origin} read from ${fill.basis.manufacturer}, whose other systems no longer support it`,
+      owner: { kind: "origin", droneId: d.id },
     });
   }
 

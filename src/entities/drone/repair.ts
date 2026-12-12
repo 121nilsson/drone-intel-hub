@@ -7,7 +7,17 @@ import { activityFromStoredSpec, isActivitySpec, withActivity } from "./activity
 import type { Drone, OriginAuto, SpecAttribute, SpecClaim } from "./types";
 import { cue } from "@/shared/lexicons";
 import { hasPoisonedBrief, withoutBrief } from "./brief-text";
-import { originFillAllowed, originFillHistory, originProposal } from "./origin-audit";
+import {
+  manufacturerFillAllowed,
+  originFillAllowed,
+  originFillHistory,
+  originProposal,
+  originTally,
+  ORIGIN_MIN_SUPPORT,
+  type ManufacturerOrigin,
+} from "./origin-audit";
+import { carriedHistory } from "./reapply";
+import { repairCategories } from "./category-repair";
 
 /**
  * Brings a stored entry up to the rules new reporting is read with. The ingest boundary only
@@ -21,7 +31,17 @@ import { originFillAllowed, originFillHistory, originProposal } from "./origin-a
  */
 
 export type RepairKind =
-  "semantic" | "merged" | "financial" | "country" | "activity" | "speed" | "origin" | "brief";
+  | "semantic"
+  | "merged"
+  | "financial"
+  | "country"
+  | "activity"
+  | "speed"
+  | "origin"
+  | "brief"
+  | "propulsion"
+  | "sensors"
+  | "payloads";
 
 const CRUISE = new RegExp(cue("cruiseSpeed"), "iu");
 
@@ -124,47 +144,103 @@ export function repairDrone(
   at: string = new Date().toISOString(),
   /** False when the origin loop's cap for this run is spent: the fill waits for the next run. */
   fillOrigin = true,
+  /** What the entry's manufacturer says its origin is, when no report does (origin-audit.ts). */
+  manufacturerFill?: ManufacturerOrigin,
 ): DroneRepair {
   const changes: RepairChange[] = [];
   const financial: SpecAttribute[] = [];
 
   // An unknown origin the reports agree on is filled, and a stored one no report gives is changed
   // when every report gives one other country; one they only partly contradict is proposed.
-  const proposed = originProposal(drone);
+  // A manufacturer-based fill still in force: reports that now give its country confirm it as a
+  // report-based fill, reports that give another replace it (the marker's `previous` is kept).
+  const byMaker =
+    drone.originAuto?.basis && !drone.originAuto.revokedAt && !drone.originReview?.origin
+      ? drone.originAuto
+      : undefined;
+  const tally = byMaker ? originTally(drone) : [];
+  const confirmed =
+    byMaker && tally.length === 1 && tally[0]!.count >= ORIGIN_MIN_SUPPORT
+      ? tally[0]!.country === countryCode(drone.origin)
+      : false;
+  const proposed =
+    originProposal(drone) ??
+    (confirmed
+      ? ({
+          kind: "fill",
+          country: tally[0]!.country,
+          support: tally[0]!.count,
+          total: tally[0]!.count,
+          tally,
+        } as const)
+      : undefined);
   const applies = (p: typeof proposed): p is NonNullable<typeof proposed> =>
     !!p && (p.kind === "fill" || !!p.auto);
   const fill =
     applies(proposed) && fillOrigin && originFillAllowed(drone, proposed, at)
       ? proposed
       : undefined;
-  const origin = fill ? fill.country : drone.origin ? countryCode(drone.origin) : drone.origin;
-  const originAuto: OriginAuto | undefined = fill
+  const byManufacturer =
+    !fill && fillOrigin && manufacturerFill && manufacturerFillAllowed(drone, manufacturerFill, at)
+      ? manufacturerFill
+      : undefined;
+  const origin = fill
+    ? fill.country
+    : byManufacturer
+      ? byManufacturer.country
+      : drone.origin
+        ? countryCode(drone.origin)
+        : drone.origin;
+  const originAuto: OriginAuto | undefined = byManufacturer
     ? {
         at,
         previous: drone.origin,
-        origin: fill.country,
-        reports: fill.support,
-        sources: [
-          ...new Set(
-            (drone.originClaims ?? [])
-              .filter((c) => countryCode(c.country) === fill.country)
-              .map((c) => c.source),
-          ),
-        ],
-        ...originFillHistory(drone, fill.country, fill.support),
+        origin: byManufacturer.country,
+        reports: 0,
+        sources: [],
+        basis: {
+          manufacturer: byManufacturer.manufacturer,
+          systems: byManufacturer.systems,
+          of: byManufacturer.of,
+        },
+        ...(drone.originAuto?.revokedAt && drone.originAuto.basis
+          ? carriedHistory(drone.originAuto, byManufacturer.systems.length)
+          : {}),
       }
-    : undefined;
+    : fill
+      ? {
+          at,
+          previous: byMaker ? byMaker.previous : drone.origin,
+          origin: fill.country,
+          reports: fill.support,
+          sources: [
+            ...new Set(
+              (drone.originClaims ?? [])
+                .filter((c) => countryCode(c.country) === fill.country)
+                .map((c) => c.source),
+            ),
+          ],
+          ...originFillHistory(drone, fill.country, fill.support),
+        }
+      : undefined;
   const stated = drone.operators ?? [];
   const operators = countryCodes(stated);
   const operatorsChanged =
     operators.length !== stated.length || operators.some((o, i) => o !== stated[i]);
-  if (fill)
+  if (byManufacturer)
+    changes.push({
+      kind: "origin",
+      detail: `origin ${drone.origin} → ${origin}: no report gives a country; ${byManufacturer.systems.length} of ${byManufacturer.of} other systems of ${byManufacturer.manufacturer} share it`,
+    });
+  else if (fill)
     changes.push({
       kind: "origin",
       detail:
-        fill.kind === "fill"
-          ? `origin ${drone.origin} → ${origin}: ${fill.support} report(s) agree, none disagree`
-          : `origin ${drone.origin} → ${origin}: ${fill.support} report(s) give it, none give ${drone.origin}`,
+        byMaker && fill.country === countryCode(drone.origin)
+          ? `origin ${origin}: ${fill.support} report(s) now give it, the manufacturer-based reading is confirmed`
+          : fill.kind === "fill"
+            ? `origin ${drone.origin} → ${origin}: ${fill.support} report(s) agree, none disagree`
+            : `origin ${drone.origin} → ${origin}: ${fill.support} report(s) give it, none give ${drone.origin}`,
     });
   else if (origin !== drone.origin)
     changes.push({ kind: "country", detail: `origin ${drone.origin} → ${origin}` });
@@ -244,6 +320,10 @@ export function repairDrone(
   const poisoned = hasPoisonedBrief(drone);
   if (poisoned) changes.push({ kind: "brief", detail: "brief held [object Object]: dropped" });
 
+  // Propulsion id, sensor category and payload counts (category-repair.ts).
+  const categories = repairCategories(drone);
+  changes.push(...categories.changes);
+
   if (!changes.length) return { drone, financial, changes };
   return {
     drone: {
@@ -253,6 +333,9 @@ export function repairDrone(
       operators,
       specs,
       ...(activity ? { activity } : {}),
+      ...(categories.propulsionId ? { propulsionId: categories.propulsionId } : {}),
+      ...(categories.sensors ? { sensors: categories.sensors } : {}),
+      ...(categories.payloads ? { payloads: categories.payloads } : {}),
     },
     financial,
     changes,

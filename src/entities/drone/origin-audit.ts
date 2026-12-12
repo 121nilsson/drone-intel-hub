@@ -1,6 +1,17 @@
 import { countryCode } from "@/entities/normalization/country";
+import {
+  ORG_FILL_MIN_SYSTEMS,
+  usableOrganisationName,
+  type OrganisationIndex,
+} from "./organisation-country";
 import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
-import type { Drone, Extraction, OriginClaim, OriginReview } from "./types";
+import {
+  organizationKey,
+  type Drone,
+  type Extraction,
+  type OriginClaim,
+  type OriginReview,
+} from "./types";
 
 /**
  * A system's country of origin is set once, when an entry is created, and nothing after that
@@ -12,6 +23,10 @@ import type { Drone, Extraction, OriginClaim, OriginReview } from "./types";
  *   is nothing to overrule and the reports are of one mind. The repair does that unattended.
  * - A stored origin no report gives, where every report gives one other country, is changed the
  *   same way: the stored value rests on nothing on record. An analyst's origin is never changed.
+ * - An unknown origin no report gives a country for is read from the system's manufacturer when
+ *   that organisation's other systems, at least three whose origin a report or an analyst gave,
+ *   share one country (`manufacturerOrigin`). It is marked with its basis, is replaced by a
+ *   report-based fill as soon as two reports agree, and is withdrawn when the basis stops holding.
  * - A stored origin most reports contradict, with some giving it, is only proposed and shown as
  *   disputed when both countries have support. Origin decides which side a system
  *   is on, a majority of model readings is not proof (Geran-2 is an Iranian design built in
@@ -170,7 +185,7 @@ export function withdrawOriginFill(drone: Drone, reason: string, at: string): Dr
       ...auto,
       ...withdrawal(
         auto,
-        auto.reports,
+        auto.basis ? auto.basis.systems.length : auto.reports,
         at,
         originTally(drone).find((t) => t.country === countryCode(auto.origin))?.count,
       ),
@@ -178,6 +193,87 @@ export function withdrawOriginFill(drone: Drone, reason: string, at: string): Dr
     },
     updatedAt: at,
   };
+}
+
+/** What a manufacturer-based fill rests on: the maker and the other systems that share a country. */
+export interface ManufacturerOrigin {
+  country: string;
+  manufacturer: string;
+  systems: Array<{ id: string; name: string }>;
+  /** Systems of the maker with a known origin, the agreeing ones among them. */
+  of: number;
+}
+
+/**
+ * The country the entry's manufacturer gives it, when nothing else can. Every condition: the origin
+ * is unknown, no report gives it any country (the report-based fill has nothing), no analyst
+ * decided it, it is not a merge donor, and the manufacturer is one organisation whose country rests
+ * on at least `ORG_FILL_MIN_SYSTEMS` other systems with an origin of their own (this entry never counts for itself,
+ * and a system whose origin was derived from a manufacturer is not evidence: no chains). A country
+ * a report stated on the maker's links that is another country blocks it.
+ */
+export function manufacturerOrigin(
+  drone: Drone,
+  index: OrganisationIndex,
+): ManufacturerOrigin | undefined {
+  if (known(drone.origin) || drone.mergedInto || drone.originReview) return undefined;
+  if (originTally(drone).length) return undefined;
+  if (!usableOrganisationName(drone.manufacturer)) return undefined;
+  const key = organizationKey(drone.manufacturer!);
+  const c = index.country(key, { exclude: drone.id, systemsOnly: true });
+  if (!c || c.agree < ORG_FILL_MIN_SYSTEMS) return undefined;
+  const stated = index.country(key);
+  if (stated?.basis === "stated" && stated.country !== c.country) return undefined;
+  return {
+    country: c.country,
+    manufacturer: drone.manufacturer!.trim(),
+    systems: c.systems,
+    of: c.of,
+  };
+}
+
+/** Whether a manufacturer-based fill still has its basis: false means it is to be withdrawn. */
+export function manufacturerFillHolds(drone: Drone, index: OrganisationIndex): boolean {
+  const auto = drone.originAuto;
+  if (!auto?.basis || auto.revokedAt) return true;
+  if (countryCode(auto.origin) !== countryCode(drone.origin)) return true;
+  if (drone.originReview?.origin) return true;
+  if (originTally(drone).some((t) => t.country !== countryCode(auto.origin))) return false;
+  if (!usableOrganisationName(drone.manufacturer)) return false;
+  const key = organizationKey(drone.manufacturer!);
+  const c = index.country(key, { exclude: drone.id, systemsOnly: true });
+  return !!c && c.country === countryCode(auto.origin) && c.agree >= ORG_FILL_MIN_SYSTEMS;
+}
+
+/**
+ * Whether the repair may fill from the manufacturer again after a withdrawal: the reapply rule
+ * (reapply.ts), counting systems as the evidence. A withdrawn report-based fill is not this reason's.
+ */
+export function manufacturerFillAllowed(
+  drone: Drone,
+  fill: ManufacturerOrigin,
+  at: string = new Date().toISOString(),
+): boolean {
+  const auto = drone.originAuto;
+  if (!auto?.revokedAt || !auto.basis) return true;
+  if (countryCode(auto.origin) !== fill.country) return true;
+  return reapplyCheck(auto, {
+    evidence: fill.systems.length,
+    stoodOn: auto.basis.systems.length,
+    at: Date.parse(at),
+  }).ok;
+}
+
+/** The ledger sentence for a fill: from reports, or from the maker's other systems. */
+export function originFillReason(name: string, auto: NonNullable<Drone["originAuto"]>): string {
+  if (auto.basis)
+    return `${name}: unknown origin read as ${auto.origin} from its manufacturer ${auto.basis.manufacturer}; no report gives a country, ${auto.basis.systems.length} of its ${auto.basis.of} other systems share it (${auto.basis.systems
+      .slice(0, 5)
+      .map((x) => x.name)
+      .join(", ")})`;
+  return auto.previous && auto.previous !== UNKNOWN_ORIGIN
+    ? `${name}: origin ${auto.previous} changed to ${auto.origin}; ${auto.reports} report(s) give it, none give ${auto.previous}`
+    : `${name}: unknown origin filled with ${auto.origin}; ${auto.reports} report(s) agree, none disagree`;
 }
 
 /**
@@ -191,7 +287,8 @@ export function originFillAllowed(
   at: string = new Date().toISOString(),
 ): boolean {
   const auto = drone.originAuto;
-  if (!auto?.revokedAt) return true;
+  // A withdrawn manufacturer-based fill is another reason: a report gives it a fresh start.
+  if (!auto?.revokedAt || auto.basis) return true;
   if (drone.originReview) return false;
   if (countryCode(auto.origin) !== proposal.country) return true;
   return reapplyCheck(auto, {

@@ -3,10 +3,12 @@ import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { consensus } from "@/entities/drone/consensus";
-import { groupSpecs, headlineSpec } from "@/entities/drone/spec-groups";
+import { groupSpecs } from "@/entities/drone/spec-groups";
+import { headlineFigure, type HeadlineFigure } from "@/entities/drone/headline-figure";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
+import { rfBandLabel } from "@/shared/ui/format";
 import { ieeeLabel } from "@/entities/normalization/bands";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
 import { effectiveIeeeBands, linkIsFiber } from "@/entities/normalization/rf";
@@ -40,6 +42,7 @@ import {
 } from "@/shared/ui/primitives";
 import { duplicateGroupStandings } from "@/entities/drone/duplicate-standing";
 import { applyReference } from "@/features/catalog/reference-import";
+import { bandChoices } from "@/features/catalog/band-choices";
 import { DuplicatesPanel } from "@/features/catalog/duplicates-panel";
 import { RetiredEntries } from "@/features/catalog/retired-entries";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
@@ -121,10 +124,23 @@ function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
   );
 }
 
-/** The system's defining figure as "Label: consensus" - reach, speed or payload, never a deal. */
-function headline(d: Drone): string {
-  const spec = headlineSpec(d.specs);
-  return spec ? `${spec.label}: ${consensus(spec).display}` : "—";
+/**
+ * The system's best figure for what kind of system it is (entities/drone/headline-figure.ts),
+ * with how firmly it stands: its source count, and "unconfirmed" or "disputed" when that is so.
+ */
+function Headline({ h }: { h: HeadlineFigure | undefined }) {
+  if (!h) return <span className="text-muted-foreground">—</span>;
+  const state = [
+    `${h.sources} source${h.sources === 1 ? "" : "s"}`,
+    ...(h.disputed ? ["disputed"] : []),
+    ...(h.unconfirmed ? ["unconfirmed"] : []),
+  ].join(" · ");
+  return (
+    <span>
+      {h.label}: {h.display}
+      <span className="ml-1.5 text-muted-foreground">{state}</span>
+    </span>
+  );
 }
 
 function SystemName({ d, series }: { d: Drone; series: number[] | undefined }) {
@@ -134,6 +150,14 @@ function SystemName({ d, series }: { d: Drone; series: number[] | undefined }) {
         {d.name}
       </Link>
       {d.cyrillic && <span className="font-mono text-xs text-muted-foreground">{d.cyrillic}</span>}
+      {d.systemClass === "family" && (
+        <span
+          className="font-mono text-2xs uppercase tracking-widest text-muted-foreground"
+          title="A family: the umbrella its variants point at"
+        >
+          family
+        </span>
+      )}
       {series?.some((v) => v > 0) && (
         <span title="Reports over the last 7 days">
           <Sparkline values={series} />
@@ -148,6 +172,9 @@ const VIEWS = ["compact", "cards"] as const;
 const SCOPE_OPTIONS = ["unmanned", "counter_uas", "other", "none"] as const;
 const scopeLabel = (v: string) =>
   v === "none" ? "Not classed" : (SCOPE_LABEL[v as DroneScope] ?? v);
+/** The compact table's cell: the scope's name, or a dash when the entry is not classed. */
+const scopeCell = (d: Drone) => (d.scope ? scopeLabel(d.scope) : "—");
+const familyLabel = (v: string) => (v === "none" ? "Not stated" : v);
 
 type Facets = CatalogState["facets"];
 type ListFacet = Exclude<keyof Facets, "fiberOnly">;
@@ -180,11 +207,13 @@ function activeFilters(f: Facets, setF: (next: Facets) => void): ActiveFilter[] 
     ),
     (v) => `operator ${v}`,
   );
-  list("bands", (v) => v);
+  list("bands", (v) => rfBandLabel(v));
   list("ieeeBands", (v) => ieeeLabel(v));
   list("natoBands", (v) => v);
+  // The raw propulsion group is gone from the sidebar; a link that still carries it filters, and
+  // its chip is here so it can be cleared.
   list("propulsion", (v) => v);
-  list("propulsionIds", (v) => v);
+  list("propulsionIds", (v) => familyLabel(v));
   list("installationIds", (v) => v);
   list("protocols", (v) => v);
   list(
@@ -251,10 +280,15 @@ export function CatalogPage({
       ) as Record<(typeof SCOPE_OPTIONS)[number], number>,
       origin: byFrequency(drones.map((d) => d.origin)),
       operators: byFrequency(drones.flatMap((d) => d.operators)),
-      bands: byFrequency(drones.flatMap((d) => d.rf.map((r) => r.band))),
-      propulsion: byFrequency(drones.map((d) => d.propulsion)),
+      bands: bandChoices(drones.flatMap((d) => d.rf.map((r) => r.band))),
       ieee: byFrequency(drones.flatMap((d) => d.rf.flatMap((r) => effectiveIeeeBands(r)))),
-      families: byFrequency(drones.map((d) => effectivePropulsionId(d))),
+      // "none" is an entry whose propulsion maps onto no family; it counts as a choice of its own.
+      families: byFrequency(drones.map((d) => effectivePropulsionId(d) ?? "none")),
+      familyCounts: drones.reduce<Record<string, number>>((m, d) => {
+        const id = effectivePropulsionId(d) ?? "none";
+        m[id] = (m[id] ?? 0) + 1;
+        return m;
+      }, {}),
       installations: byFrequency(drones.map((d) => effectiveInstallationId(d))),
     }),
     [drones],
@@ -305,6 +339,8 @@ export function CatalogPage({
     return list;
   }, [results, sort, lastReport]);
   const active = useMemo(() => activeFilters(f, setF), [f, setF]);
+  // One consensus pass per entry, not one per row render.
+  const headlines = useMemo(() => new Map(drones.map((d) => [d.id, headlineFigure(d)])), [drones]);
 
   async function importReference() {
     if (importingRef.current) return;
@@ -361,7 +397,14 @@ export function CatalogPage({
         header: "Headline figure",
         width: "36%",
         className: "font-mono text-xs [overflow-wrap:anywhere]",
-        cell: headline,
+        cell: (d) => <Headline h={headlines.get(d.id)} />,
+      },
+      {
+        id: "scope",
+        header: "Scope",
+        width: "6.5rem",
+        className: "whitespace-nowrap font-mono text-xs text-muted-foreground",
+        cell: scopeCell,
       },
       {
         id: "updated",
@@ -371,7 +414,7 @@ export function CatalogPage({
         cell: (d) => <TimeAgo iso={lastReport.get(d.id)} />,
       },
     ],
-    [reportSeries, lastReport],
+    [reportSeries, lastReport, headlines],
   );
 
   // The repositories fill asynchronously after SSR; until then every list reads empty, which
@@ -425,8 +468,14 @@ export function CatalogPage({
             />
             <FacetGroup
               label="RF band"
-              options={opts.bands}
-              value={f.bands}
+              options={opts.bands.bands}
+              value={f.bands.filter((v) => opts.bands.bands.includes(v))}
+              onToggle={toggleIn("bands")}
+            />
+            <FacetGroup
+              label="Antenna, network or tether"
+              options={opts.bands.notBands}
+              value={f.bands.filter((v) => opts.bands.notBands.includes(v))}
               onToggle={toggleIn("bands")}
             />
             <FacetGroup
@@ -438,16 +487,12 @@ export function CatalogPage({
               searchText={(o) => ieeeLabel(o)}
             />
             <FacetGroup
-              label="Propulsion"
-              options={opts.propulsion}
-              value={f.propulsion}
-              onToggle={toggleIn("propulsion")}
-            />
-            <FacetGroup
               label="Propulsion family"
               options={opts.families}
               value={f.propulsionIds}
               onToggle={toggleIn("propulsionIds")}
+              render={(o) => (o === "none" ? `Not stated ${opts.familyCounts[o] ?? 0}` : o)}
+              searchText={familyLabel}
             />
             <FacetGroup
               label="Installation"
@@ -551,9 +596,12 @@ export function CatalogPage({
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
                   <CountryBadge code={d.origin} />
-                  {headlineSpec(d.specs) && (
-                    <span className="text-foreground/80">{headline(d)}</span>
+                  {headlines.get(d.id) && (
+                    <span className="text-foreground/80">
+                      <Headline h={headlines.get(d.id)} />
+                    </span>
                   )}
+                  {d.scope && <span>{scopeCell(d)}</span>}
                 </div>
               </div>
             )}

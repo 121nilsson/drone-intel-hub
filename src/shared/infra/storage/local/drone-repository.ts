@@ -3,6 +3,7 @@ import { ensureClaimIds } from "@/entities/drone/claim-review";
 import { catalogueView, isVirtual } from "@/entities/drone/identity-group";
 import { ACTIVE_SEED_DRONES, SEED_DRONES } from "@/entities/drone/seed";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
+import { rfBandKey } from "@/entities/normalization/rf-band";
 import {
   detectProtocols,
   effectiveIeeeBands,
@@ -114,7 +115,11 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
       if (f.domains?.length && !f.domains.includes(d.domain)) return false;
       if (f.origin?.length && !f.origin.includes(d.origin)) return false;
       if (f.operators?.length && !d.operators.some((o) => f.operators!.includes(o))) return false;
-      if (f.bands?.length && !d.rf.some((r) => f.bands!.includes(r.band))) return false;
+      if (f.bands?.length) {
+        // Spellings that differ only in case or separators are one band ("2.4_GHz", "2.4 GHz").
+        const keys = f.bands.map(rfBandKey);
+        if (!d.rf.some((r) => keys.includes(rfBandKey(r.band)))) return false;
+      }
       if (f.propulsion?.length && !f.propulsion.includes(d.propulsion)) return false;
       if (
         f.ieeeBands?.length &&
@@ -128,7 +133,8 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
         return false;
       if (f.propulsionIds?.length) {
         const id = effectivePropulsionId(d);
-        if (!id || !f.propulsionIds.includes(id)) return false;
+        // "none" is the choice for an entry whose propulsion maps onto no family.
+        if (!f.propulsionIds.includes(id ?? "none")) return false;
       }
       if (f.installationIds?.length) {
         const id = effectiveInstallationId(d);

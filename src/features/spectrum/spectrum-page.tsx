@@ -6,7 +6,6 @@ import {
   radarSystems,
   segmentStatus,
   spectrumEntries,
-  unplottableEntries,
   type BandCoverage,
   type Exposure,
   type SegmentStatus,
@@ -17,6 +16,7 @@ import { Select } from "@/shared/ui/fields";
 import { Btn, Loading, PageTitle, Panel, Card, Eyebrow } from "@/shared/ui/primitives";
 import { useRelatedIntel, RelatedRail } from "@/shared/ui/intel-graph";
 import { SpectrumChart } from "./spectrum-chart";
+import { unplottedLabel, unplottedSystems } from "./unplotted";
 
 const EXPOSURE: Record<Exposure, { label: string; cls: string }> = {
   jammed: { label: "Jammed", cls: "border-destructive/60 bg-destructive/10 text-destructive" },
@@ -210,15 +210,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
   // GNSS is the band every airframe depends on, so its links and protection get their own view.
   const gnss = segments.find((s) => s.segment.id === "gnss");
   const gnssLinks = useMemo(() => entries.filter((e) => e.role === "gnss"), [entries]);
-  const unplottable = useMemo(() => {
-    const bySystem = new Map<string, { name: string; count: number }>();
-    for (const e of unplottableEntries(entries)) {
-      const prev = bySystem.get(e.systemId);
-      if (prev) prev.count += 1;
-      else bySystem.set(e.systemId, { name: e.system, count: 1 });
-    }
-    return [...bySystem.entries()];
-  }, [entries]);
+  const unplotted = useMemo(() => unplottedSystems(entries), [entries]);
   const fiber = useMemo(
     () => [...new Map(fiberEntries(entries).map((e) => [e.systemId, e.system])).entries()],
     [entries],
@@ -360,24 +352,23 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
         <p className="mt-2 text-xs text-muted-foreground">
           Spans are recorded frequency ranges on a log axis. Select a span to inspect its system.
         </p>
-        {unplottable.length > 0 && (
+        {unplotted.length > 0 && (
           <div className="mt-3 border-t border-border pt-2">
             <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-              Not on the chart · {unplottable.length} system
-              {unplottable.length === 1 ? "" : "s"} without a recorded frequency
+              Not on the chart · {unplotted.length} system
+              {unplotted.length === 1 ? "" : "s"} without a recorded frequency
             </p>
             <div className="mt-1 flex flex-wrap gap-1">
-              {unplottable.map(([id, { name, count }]) => (
+              {unplotted.map((u) => (
                 <Link
-                  key={id}
+                  key={u.systemId}
                   to="/systems/$id"
-                  params={{ id }}
+                  params={{ id: u.systemId }}
                   hash="#rf"
                   className="border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-primary"
                   title="Open the RF panel to fill in the frequency"
                 >
-                  {name}
-                  {count > 1 ? ` ×${count}` : ""}
+                  {unplottedLabel(u)}
                 </Link>
               ))}
             </div>

@@ -86,6 +86,60 @@ export function phoneticKey(s: string): string {
 }
 
 /**
+ * Roman numerals that cannot be mistaken for a letter or a word. I, V and X alone are left out
+ * on purpose: "Katran X" is a letter, not "Katran 10". Upper case only, since "vi" and "ii" are
+ * words and letters in lower case.
+ */
+const NUMERALS: Record<string, number> = {
+  II: 2,
+  III: 3,
+  IV: 4,
+  VI: 6,
+  VII: 7,
+  VIII: 8,
+  IX: 9,
+  XI: 11,
+  XII: 12,
+  XIII: 13,
+  XIV: 14,
+  XV: 15,
+  XVI: 16,
+  XVII: 17,
+  XVIII: 18,
+  XIX: 19,
+  XX: 20,
+};
+
+/** The last token, after a stem and a hyphen, a space or "Mk": "Geran IV", "Geran-Mk-IV". */
+const TRAILING_NUMERAL = new RegExp(
+  `^(.+?)(?:[\\s-]+(?:[Mm][Kk]\\.?[\\s-]*)?|[\\s-]*[Mm][Kk]\\.?[\\s-]*)(${Object.keys(NUMERALS).join("|")})$`,
+  "u",
+);
+
+/**
+ * A name that ends in one of those numerals as its last token, after a stem of at least three
+ * letters, read as the number: "Geran IV" is stem "Geran", number 4. Undefined for any other name.
+ */
+export function trailingNumeral(name: string): { stem: string; number: number } | undefined {
+  const m = TRAILING_NUMERAL.exec(name.trim());
+  if (!m) return undefined;
+  const stem = m[1]!;
+  if ((stem.match(/\p{L}/gu) ?? []).length < 3) return undefined;
+  return { stem, number: NUMERALS[m[2]!]! };
+}
+
+/**
+ * phoneticKey, with a trailing Roman numeral read as its digits, so "Geran IV" and "Geran-4" share
+ * a key. For matching a name against the catalogue's own names (the Queue's standings, intake
+ * collisions, resolving a detected name) and nowhere else: it is not phoneticKey, so the merge
+ * gate and the duplicate suggestions, which read phoneticKey, are untouched.
+ */
+export function numeralKey(name: string): string {
+  const t = trailingNumeral(name);
+  return phoneticKey(t ? `${t.stem} ${t.number}` : name);
+}
+
+/**
  * The folded form of the last text searched. A post is checked against every catalog name in a
  * row, so without this the same few kilobytes would be folded thousands of times per post.
  */

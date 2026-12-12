@@ -17,6 +17,7 @@ import { Route as CounterpartsRouteImport } from './routes/counterparts'
 import { Route as DispatchesRouteImport } from './routes/dispatches'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
 import { Route as FamiliesRouteImport } from './routes/families'
+import { Route as FeedDotxmlRouteImport } from './routes/feed[.]xml'
 import { Route as IntakeRouteImport } from './routes/intake'
 import { Route as LedgerRouteImport } from './routes/ledger'
 import { Route as OperationsRouteImport } from './routes/operations'
@@ -68,6 +69,11 @@ const EvaluationRoute = EvaluationRouteImport.update({
 const FamiliesRoute = FamiliesRouteImport.update({
   id: '/families',
   path: '/families',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeedDotxmlRoute = FeedDotxmlRouteImport.update({
+  id: '/feed.xml',
+  path: '/feed.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IntakeRoute = IntakeRouteImport.update({
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
+  '/feed.xml': typeof FeedDotxmlRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
   '/operations': typeof OperationsRoute
@@ -162,6 +169,7 @@ export interface FileRoutesByTo {
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
+  '/feed.xml': typeof FeedDotxmlRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
   '/operations': typeof OperationsRoute
@@ -185,6 +193,7 @@ export interface FileRoutesById {
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
+  '/feed.xml': typeof FeedDotxmlRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
   '/operations': typeof OperationsRoute
@@ -209,6 +218,7 @@ export interface FileRouteTypes {
     | '/dispatches'
     | '/evaluation'
     | '/families'
+    | '/feed.xml'
     | '/intake'
     | '/ledger'
     | '/operations'
@@ -231,6 +241,7 @@ export interface FileRouteTypes {
     | '/dispatches'
     | '/evaluation'
     | '/families'
+    | '/feed.xml'
     | '/intake'
     | '/ledger'
     | '/operations'
@@ -253,6 +264,7 @@ export interface FileRouteTypes {
     | '/dispatches'
     | '/evaluation'
     | '/families'
+    | '/feed.xml'
     | '/intake'
     | '/ledger'
     | '/operations'
@@ -276,6 +288,7 @@ export interface RootRouteChildren {
   DispatchesRoute: typeof DispatchesRoute
   EvaluationRoute: typeof EvaluationRoute
   FamiliesRoute: typeof FamiliesRoute
+  FeedDotxmlRoute: typeof FeedDotxmlRoute
   IntakeRoute: typeof IntakeRoute
   LedgerRoute: typeof LedgerRoute
   OperationsRoute: typeof OperationsRoute
@@ -346,6 +359,13 @@ declare module '@tanstack/react-router' {
       path: '/families'
       fullPath: '/families'
       preLoaderRoute: typeof FamiliesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/feed.xml': {
+      id: '/feed.xml'
+      path: '/feed.xml'
+      fullPath: '/feed.xml'
+      preLoaderRoute: typeof FeedDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/intake': {
@@ -444,6 +464,7 @@ const rootRouteChildren: RootRouteChildren = {
   DispatchesRoute: DispatchesRoute,
   EvaluationRoute: EvaluationRoute,
   FamiliesRoute: FamiliesRoute,
+  FeedDotxmlRoute: FeedDotxmlRoute,
   IntakeRoute: IntakeRoute,
   LedgerRoute: LedgerRoute,
   OperationsRoute: OperationsRoute,

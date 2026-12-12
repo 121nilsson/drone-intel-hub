@@ -1,5 +1,10 @@
 import { repairDrone, type RepairKind } from "@/entities/drone/repair";
 import { legacyRelationsToMigrate } from "@/entities/drone/system-hierarchy";
+import {
+  analystCounterpartPairs,
+  familyIndex,
+  withoutRelativeCounterparts,
+} from "@/entities/drone/relations";
 import type {
   Candidate,
   Drone,
@@ -7,7 +12,8 @@ import type {
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
-import { originFor, withOriginClaim } from "@/entities/drone/origin-audit";
+import { manufacturerOrigin, originFor, withOriginClaim } from "@/entities/drone/origin-audit";
+import { organisationIndex } from "@/entities/drone/organisation-country";
 import { narrowLinks } from "@/entities/procurement/linking";
 import { procurementsFromStoredSpec } from "@/entities/procurement/routing";
 import type {
@@ -40,6 +46,8 @@ export interface CatalogRepairReport {
   procurementsAdded: number;
   /** Procurement records whose system links were narrowed to the ones their text names. */
   linksNarrowed: number;
+  /** Counterpart links removed because they pointed at the entry's own variant, parent or sibling. */
+  counterpartsRemoved: number;
   entries: RepairEntry[];
   /**
    * Origins filled from the reports and actually written (never in preview). The server caller
@@ -80,6 +88,7 @@ export function repairCatalog(
     drones: 0,
     procurementsAdded: 0,
     linksNarrowed: 0,
+    counterpartsRemoved: 0,
     entries: [],
     originFills: [],
   };
@@ -129,10 +138,19 @@ export function repairCatalog(
     }
     return next;
   };
+  // The organisations' countries as the catalogue stood when the run began: an entry filled from
+  // its maker in this run is not evidence for the next one (origin-audit.ts, no chains).
+  const orgIndex = organisationIndex(drones.list());
   const repairOne = (drone: Drone) => {
     const seeded = withReportedOrigins(drone);
     const added = (seeded.originClaims?.length ?? 0) - (drone.originClaims?.length ?? 0);
-    const r = repairDrone(seeded, publishedFor, at, fillsLeft > 0);
+    const r = repairDrone(
+      seeded,
+      publishedFor,
+      at,
+      fillsLeft > 0,
+      manufacturerOrigin(seeded, orgIndex),
+    );
     const changes = added
       ? [{ kind: "origin" as const, detail: `${added} report origin(s) recorded` }, ...r.changes]
       : r.changes;
@@ -162,9 +180,44 @@ export function repairCatalog(
     }
   }
 
+  // A counterpart that is the entry's own variant, parent or sibling is no counterpart: the pipeline
+  // wrote one for every system a post named. Taken out before the legacy links are copied into
+  // typed relations, or the copy would carry the stale ones over; a link an analyst confirmed stays.
+  const cleaned = new Map<string, Drone>();
+  {
+    const all = drones.list();
+    const family = familyIndex(all);
+    const analystPairs = analystCounterpartPairs(all);
+    for (const drone of all) {
+      const r = withoutRelativeCounterparts(drone, family.relativesOf(drone.id), analystPairs, at);
+      if (!r.removed.length) continue;
+      cleaned.set(drone.id, r.drone);
+      changed.add(drone.id);
+      rep.counterpartsRemoved += r.removed.length;
+      rep.entries.push({
+        droneId: drone.id,
+        name: drone.name,
+        kind: "relations",
+        detail: `counterpart link removed, the entry's own variant, parent or sibling: ${r.removed.join(", ")}`,
+      });
+      if (!apply) continue;
+      drones.upsert(r.drone, (fresh) => {
+        const again = withoutRelativeCounterparts(
+          fresh,
+          familyIndex(drones.list()).relativesOf(fresh.id),
+          analystCounterpartPairs(drones.list()),
+          at,
+        );
+        return again.removed.length ? again.drone : fresh;
+      });
+    }
+  }
   // The legacy links, copied into typed relations; the legacy fields stay for the readers that
   // still use them, and system-hierarchy.ts reads both until they are retired.
-  for (const [droneId, add] of legacyRelationsToMigrate(drones.list(), at)) {
+  for (const [droneId, add] of legacyRelationsToMigrate(
+    drones.list().map((d) => cleaned.get(d.id) ?? d),
+    at,
+  )) {
     const drone = drones.get(droneId);
     if (!drone) continue;
     changed.add(droneId);

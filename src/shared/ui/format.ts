@@ -22,3 +22,17 @@ export const bytes = (n: number) =>
       : n >= 1e3
         ? `${Math.round(n / 1e3)} KB`
         : `${n} B`;
+
+// A stored RF band as a person writes it: "2.4_GHz" reads "2.4 GHz", "200_MHz_to_6_GHz" reads
+// "200 MHz to 6 GHz", "5 MHZ" reads "5 MHz". Only spacing and the unit's case change; the band is
+// never reinterpreted. Two spellings that differ only in case or separators share `rfBandKey`
+// (entities/normalization/rf-band.ts), which is what a list folds them by.
+const RF_UNIT: Record<string, string> = { hz: "Hz", khz: "kHz", mhz: "MHz", ghz: "GHz" };
+export const rfBandLabel = (raw: string) =>
+  raw
+    .replace(/_+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(\d)\s*(hz|khz|mhz|ghz)(?![\p{L}\p{N}])/giu, (_, n: string, u: string) => {
+      return `${n} ${RF_UNIT[u.toLowerCase()]}`;
+    });

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useDrones } from "@/shared/infra/use-services";
 import { supplyPivot, type PivotRow, type PivotSystem } from "@/entities/drone/supply-pivot";
+import { organisationBasis } from "@/entities/drone/organisation-country";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { FilterChip } from "@/shared/ui/filters";
@@ -35,6 +36,23 @@ function Countries({ codes }: { codes: string[] }) {
   );
 }
 
+/**
+ * An organisation's country: one a report stated, else the one its systems share, with what that
+ * rests on beside it. "origin unknown" only when the catalogue has nothing to read it from.
+ */
+function OrgCountry({ r }: { r: PivotRow }) {
+  if (r.country)
+    return (
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <CountryBadge code={r.country.country} />
+        <span className="font-mono text-xs text-muted-foreground">
+          {organisationBasis(r.country)}
+        </span>
+      </span>
+    );
+  return <Countries codes={r.originCountries} />;
+}
+
 function Systems({ systems, max = 6 }: { systems: PivotSystem[]; max?: number }) {
   return (
     <span className="flex flex-wrap gap-1">
@@ -48,12 +66,28 @@ function Systems({ systems, max = 6 }: { systems: PivotSystem[]; max?: number })
   );
 }
 
+/** What the flag rests on, so a reader can weigh it: how many systems each side operates. */
+function sidesTitle(r: PivotRow): string {
+  const of = (side: PivotSystem["side"]) => r.systems.filter((s) => s.side === side);
+  const names = (side: PivotSystem["side"]) =>
+    of(side)
+      .slice(0, 3)
+      .map((s) => s.name)
+      .join(", ");
+  return `Operated by Russia's side: ${of("RU").length} (${names("RU")}). Operated by Ukraine's side: ${of("UA").length} (${names("UA")}). A system both operate counts for neither.`;
+}
+
 function Signals({ r }: { r: PivotRow }) {
   return (
     <span className="flex flex-wrap gap-1">
       {r.sharedAcrossSides && (
-        <Tag tone="warning" title="Carried by systems of two or more origin countries">
+        <Tag tone="warning" title={sidesTitle(r)}>
           shared across sides
+        </Tag>
+      )}
+      {r.mixedOrigins.length > 0 && (
+        <Tag tone="muted" caps={false} title="Systems of more than one origin country carry it">
+          origins: {r.mixedOrigins.join(", ")}
         </Tag>
       )}
       {r.unknown && <Tag tone="muted">maker not stated</Tag>}
@@ -164,7 +198,7 @@ export function SupplyChainPage({
             {
               id: "origin",
               header: "Country",
-              cell: (r) => <Countries codes={r.originCountries} />,
+              cell: (r) => <OrgCountry r={r} />,
             },
             countCol,
             repCol,
@@ -204,7 +238,11 @@ export function SupplyChainPage({
         <Panel title={selected.label}>
           <div className="space-y-2 text-sm">
             <p className="flex flex-wrap items-center gap-2">
-              <Countries codes={selected.originCountries} />
+              {selected.kind === "organisation" ? (
+                <OrgCountry r={selected} />
+              ) : (
+                <Countries codes={selected.originCountries} />
+              )}
               <Signals r={selected} />
               <span className="font-mono text-xs text-muted-foreground">
                 {selected.systems.length} systems · reports: {reports(selected)}
@@ -215,6 +253,11 @@ export function SupplyChainPage({
                 <li key={s.id} className="flex flex-wrap items-center gap-2">
                   <SystemChip id={s.id} name={s.name} />
                   <CountryBadge code={s.origin} />
+                  {s.side !== "neither" && (
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {s.side === "both" ? "operated by RU and UA" : `operated by ${s.side}`}
+                    </span>
+                  )}
                   {s.roles && (
                     <span className="font-mono text-xs text-muted-foreground">
                       {s.roles.join(", ")}

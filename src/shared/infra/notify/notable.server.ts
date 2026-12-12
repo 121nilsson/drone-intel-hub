@@ -1,0 +1,139 @@
+import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
+import { WITHDRAWAL_OF, type AutonomyEventKind } from "@/shared/contracts/verification";
+import {
+  notableAlerts,
+  notableItems,
+  recordKinds,
+  type CeilingUse,
+  type JobHealth,
+  type NotableInput,
+  type NotableItem,
+  type PausedLoop,
+} from "@/entities/ops/notable";
+import { cronPeriodMs } from "@/shared/contracts/catch-up";
+import { readCeilings } from "@/shared/infra/autonomy/cost-report.server";
+import { loopCap } from "@/shared/infra/autonomy/loop-cap";
+import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { parseSyncCooldown } from "@/shared/infra/sync-state-read.server";
+
+/**
+ * Reads what `entities/ops/notable.ts` needs from the stores. Each reader fails on its own: a store
+ * that cannot be read leaves its alerts out (the Operations page says what is unreadable), it never
+ * hides the others and never raises an alert of its own.
+ */
+
+const RECORD_READ = 500;
+const CAP_EVENTS_READ = 2000;
+
+export const WITHDRAWAL_TABLE: Readonly<Record<string, string | undefined>> = WITHDRAWAL_OF;
+
+async function readJobs(): Promise<JobHealth[]> {
+  const rows = await serverServices().taskRuns.recent();
+  return SCHEDULED_TASKS.map((task) => {
+    const runs = rows
+      .filter((r) => r.task === task.name)
+      .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
+    let failedStreak = 0;
+    for (const r of runs) {
+      if (r.status === "skipped" || r.status === "running") continue;
+      if (r.status !== "failed") break;
+      failedStreak++;
+    }
+    const failed = runs.find((r) => r.status === "failed");
+    return {
+      name: task.name,
+      label: task.label,
+      periodMs: cronPeriodMs(task.cron),
+      ...(runs[0] ? { lastStartedAt: runs[0].startedAt.toISOString() } : {}),
+      failedStreak,
+      ...(failed ? { lastFailedAt: failed.startedAt.toISOString() } : {}),
+      ...(failed?.error ? { lastError: failed.error } : {}),
+    };
+  });
+}
+
+async function readPaused(now: Date): Promise<PausedLoop[]> {
+  const out: PausedLoop[] = [];
+  for (const c of BREAKER_CATEGORIES) {
+    const withdrawals = Object.entries(WITHDRAWAL_OF)
+      .filter(([, of]) => of === c.applied)
+      .map(([w]) => w);
+    const events = await serverServices().ledger.byActions(
+      [c.applied, ...withdrawals] as AutonomyEventKind[],
+      CAP_EVENTS_READ,
+    );
+    const cap = loopCap(events, now, { max: c.max });
+    if (cap.cap === 0) out.push({ category: c.name, reason: cap.reason });
+  }
+  return out;
+}
+
+async function readTokenCeilings(): Promise<CeilingUse[]> {
+  const sql = serverServices().backend.capabilities.sql;
+  const out: CeilingUse[] = [];
+  for (const c of await readCeilings(sql)) {
+    if (!c.tokens) continue;
+    out.push({
+      name: `${c.name} (input)`,
+      used: c.tokens.used.input,
+      ceiling: c.tokens.ceiling.input,
+      unit: "input tokens",
+    });
+    out.push({
+      name: `${c.name} (output)`,
+      used: c.tokens.used.output,
+      ceiling: c.tokens.ceiling.output,
+      unit: "output tokens",
+    });
+  }
+  return out;
+}
+
+async function tolerate<T>(what: string, read: () => Promise<T>, empty: T): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    console.error(`[notify] could not read ${what}`, e);
+    return empty;
+  }
+}
+
+export async function readNotableInput(now: Date): Promise<NotableInput> {
+  const services = serverServices();
+  const [events, jobs, paused, ceilings, cooldown] = await Promise.all([
+    tolerate(
+      "the ledger",
+      () =>
+        services.ledger.byActions(
+          recordKinds(WITHDRAWAL_TABLE) as AutonomyEventKind[],
+          RECORD_READ,
+        ),
+      [],
+    ),
+    tolerate("the job log", readJobs, []),
+    tolerate("the loop caps", () => readPaused(now), []),
+    tolerate("the ceilings", readTokenCeilings, []),
+    tolerate(
+      "the sync cooldown",
+      async () => parseSyncCooldown(await services.sourceSync.readCooldown()),
+      null,
+    ),
+  ]);
+  return {
+    now,
+    events,
+    jobs,
+    paused,
+    ceilings,
+    ...(cooldown ? { providerOutage: cooldown } : {}),
+  };
+}
+
+export async function readNotable(now = new Date(), limit = 100): Promise<NotableItem[]> {
+  return notableItems(await readNotableInput(now), WITHDRAWAL_TABLE, limit);
+}
+
+export async function readAlerts(now = new Date()): Promise<NotableItem[]> {
+  return notableAlerts(await readNotableInput(now));
+}

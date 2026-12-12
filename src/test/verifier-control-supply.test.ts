@@ -1,0 +1,379 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const hoisted = vi.hoisted(() => ({
+  recordAutonomyEvent: vi.fn(async () => {}),
+  chatCompletionOnce: vi.fn(),
+}));
+
+vi.mock("@/shared/infra/postgres/db.server", () => ({
+  dbConfigured: () => false,
+  db: () => {
+    throw new Error("the database driver must not be touched");
+  },
+}));
+vi.mock("@/shared/infra/autonomy/ledger.server", () => ({
+  recordAutonomyEvent: hoisted.recordAutonomyEvent,
+  recordVerificationRunEvent: vi.fn(async () => {}),
+}));
+vi.mock("@/shared/infra/ai-proxy.server", () => ({
+  chatCompletionOnce: hoisted.chatCompletionOnce,
+}));
+vi.mock("@/shared/infra/ai-providers", () => ({
+  getAvailableProviders: () => [{ name: "groq" }],
+  getProviderModel: () => "reader-model",
+}));
+
+import { ENTAILMENT_VERSION } from "@/entities/drone/entailment";
+import { stampReaderVotes } from "@/entities/drone/reader-vote";
+import type { Drone, SpecClaim } from "@/entities/drone/types";
+import {
+  controlCandidates,
+  controlNeeds,
+  controlStrata,
+  decidedStillNeeded,
+  planControls,
+  STRATUM_MIN,
+  type ControlAnswer,
+  type ControlCandidate,
+  type ControlKind,
+} from "@/entities/drone/verifier-controls";
+import { errorRateUpperBound, AUDIT_BUDGET } from "@/entities/drone/audit";
+import type { StorageBackend } from "@/shared/contracts/backend";
+import type { ServerDocumentStore } from "@/shared/contracts/store";
+import type {
+  ControlRecord,
+  PostTextRow,
+  VerificationRepo,
+} from "@/shared/contracts/verification-repo";
+import { setServerServices } from "@/shared/infra/server-services.server";
+import { runVerifierControls } from "@/shared/infra/verification/controls.server";
+
+const claim = (over: Record<string, unknown> = {}): SpecClaim =>
+  ({
+    id: "c1",
+    value: 40,
+    raw: "40 km",
+    source: "Reuters",
+    sourceId: "p1",
+    date: "2026-11-01",
+    evidence: "range of 40 km",
+    verification: { state: "verified", checks: [{ kind: "unit_dimension", verdict: "pass" }] },
+    ...over,
+  }) as unknown as SpecClaim;
+
+const system = (id: string, name: string, claims: SpecClaim[] = []): Drone =>
+  ({
+    id,
+    name,
+    aliases: [],
+    domain: "air",
+    specs: [{ key: "range", label: "Range", unit: "km", discoveredBy: "ai", claims }],
+  }) as unknown as Drone;
+
+const KINDS: ControlKind[] = ["altered", "wrong_system", "true"];
+const none = () => ({
+  altered: new Set<string>(),
+  wrong_system: new Set<string>(),
+  true: new Set<string>(),
+});
+
+/** One candidate per id, each on its own post, in the stratum `family|language`. */
+const candidate = (id: string, post = `post-${id}`, family = "range"): ControlCandidate => ({
+  drone: system("d", "D"),
+  spec: { key: family, label: family, unit: "km", discoveredBy: "ai", claims: [] },
+  claim: claim({ id, sourceId: post }) as ControlCandidate["claim"],
+  family,
+  language: "en",
+});
+
+const rows = (
+  n: number,
+  verdict: ControlAnswer["verdict"],
+  kind: ControlKind,
+  family = "range",
+): ControlAnswer[] => Array.from({ length: n }, () => ({ verdict, kind, family, language: "en" }));
+
+describe("how far a stratum is from a decision", () => {
+  it("needs STRATUM_MIN decided answers and a bound inside the budget, and nothing once it has them", () => {
+    const needed = decidedStillNeeded(0, 0);
+    // Zero errors in 59 is the first count whose 95 % bound is within 5 %: the budget is not eased.
+    expect(needed).toBeGreaterThanOrEqual(STRATUM_MIN);
+    expect(errorRateUpperBound(needed, 0)).toBeLessThanOrEqual(AUDIT_BUDGET);
+    expect(errorRateUpperBound(needed - 1, 0)).toBeGreaterThan(AUDIT_BUDGET);
+    expect(decidedStillNeeded(needed, 0)).toBe(0);
+    expect(decidedStillNeeded(95, 0)).toBe(0);
+  });
+
+  it("asks for more answers once an error is in the record, and never for fewer", () => {
+    const clean = decidedStillNeeded(30, 0);
+    const oneWrong = decidedStillNeeded(30, 1);
+    expect(oneWrong).toBeGreaterThan(clean);
+    expect(errorRateUpperBound(30 + oneWrong, 1)).toBeLessThanOrEqual(AUDIT_BUDGET);
+  });
+
+  it("measures each kind of one stratum on its own answers", () => {
+    const needs = controlNeeds([
+      ...rows(70, "contradicted", "altered"),
+      ...rows(5, "supported", "true"),
+    ]);
+    const n = needs.get("range|en")!;
+    expect(n.altered).toBe(0);
+    expect(n.true).toBe(decidedStillNeeded(5, 0));
+    expect(n.wrong_system).toBe(decidedStillNeeded(0, 0));
+  });
+});
+
+describe("which controls a run draws", () => {
+  const input = (candidates: ControlCandidate[], over = {}) => ({
+    candidates,
+    asked: none(),
+    answered: new Map<string, number>(),
+    needs: new Map(),
+    postAt: () => 0,
+    feasible: () => true,
+    limit: 50,
+    ...over,
+  });
+
+  it("draws a claim already asked as an altered figure again, as another kind", () => {
+    const asked = { ...none(), altered: new Set(["a"]) };
+    const [pick] = planControls(input([candidate("a")], { asked }));
+    expect(pick!.candidate.claim.id).toBe("a");
+    expect(pick!.kind).not.toBe("altered");
+  });
+
+  it("never draws a claim twice as the same kind, whatever else is asked", () => {
+    const asked = { altered: new Set(["a"]), wrong_system: new Set(["a"]), true: new Set(["a"]) };
+    expect(planControls(input([candidate("a")], { asked }))).toEqual([]);
+    // Over many runs a claim is drawn exactly once per kind: three kinds, three draws, then none.
+    const record = none();
+    const seen: string[] = [];
+    for (let run = 0; run < 5; run++) {
+      const picks = planControls(input([candidate("a")], { asked: record }));
+      for (const p of picks) {
+        seen.push(p.kind);
+        record[p.kind].add("a");
+      }
+    }
+    expect(seen.sort()).toEqual([...KINDS].sort());
+  });
+
+  it("takes at most one control per post and stops at the limit", () => {
+    const sameDay = [candidate("a", "p1"), candidate("b", "p1"), candidate("c", "p2")];
+    expect(
+      planControls(input(sameDay))
+        .map((p) => p.candidate.claim.sourceId)
+        .sort(),
+    ).toEqual(["p1", "p2"]);
+    const many = Array.from({ length: 30 }, (_, i) => candidate(`m${i}`));
+    expect(planControls(input(many, { limit: 20 }))).toHaveLength(20);
+  });
+
+  it("asks a kind that cannot be built for a claim as the next kind it can", () => {
+    const picks = planControls(
+      input([candidate("a")], {
+        feasible: (_c: unknown, kind: ControlKind) => kind === "true",
+      }),
+    );
+    expect(picks.map((p) => p.kind)).toEqual(["true"]);
+  });
+
+  const many = (family: string, n: number) =>
+    Array.from({ length: n }, (_, i) => candidate(`${family}-${i}`, `p-${family}-${i}`, family));
+  const needs = () =>
+    controlNeeds([
+      ...rows(80, "contradicted", "altered", "decided"),
+      ...rows(80, "supported", "true", "decided"),
+      ...rows(80, "contradicted", "wrong_system", "decided"),
+      ...rows(30, "contradicted", "altered", "midway"),
+      ...rows(30, "supported", "true", "midway"),
+      ...rows(30, "contradicted", "wrong_system", "midway"),
+    ]);
+  const pool = () => [
+    ...many("decided", 5),
+    ...many("midway", 40),
+    ...many("empty", 70),
+    // Three verified claims can never carry a stratum to a decision.
+    ...many("dust", 3),
+  ];
+
+  it("starts with the stratum furthest from a decision that its claims can still carry there", () => {
+    const [first] = planControls(input(pool(), { needs: needs(), limit: 1 }));
+    expect(first!.candidate.family).toBe("empty");
+  });
+
+  it("draws a stratum that cannot be carried to a decision after the ones that can, and one that already holds it last", () => {
+    const order = planControls(input(pool(), { needs: needs(), limit: 500 })).map(
+      (p) => p.candidate.family,
+    );
+    // A run's first slots go to strata an answer can still move.
+    expect(order.slice(0, 40)).not.toContain("dust");
+    expect(order.slice(0, 40)).not.toContain("decided");
+    // Every stratum that holds a decision is drawn after every one that does not.
+    expect(order.indexOf("decided")).toBeGreaterThan(order.lastIndexOf("dust"));
+    expect(order.indexOf("decided")).toBeGreaterThan(order.lastIndexOf("empty"));
+    expect(order.indexOf("decided")).toBeGreaterThan(order.lastIndexOf("midway"));
+  });
+
+  it("counts what the run has drawn, so two equally distant strata share the slots", () => {
+    const picks = planControls(input([...many("a", 70), ...many("b", 70)], { limit: 10 }));
+    const share = picks.filter((p) => p.candidate.family === "a").length;
+    expect(Math.abs(share - (picks.length - share))).toBeLessThanOrEqual(2);
+  });
+
+  it("is given only claims a control may be built from", () => {
+    const unverified = system("u", "U", [
+      claim({ verification: { state: "uncertain", checks: [] } }),
+    ]);
+    expect(controlCandidates([unverified], new Set())).toEqual([]);
+  });
+});
+
+describe("a reused claim does not buy a vote", () => {
+  const vote = (answers: ControlAnswer[]) => controlStrata(answers)[0]!.votes;
+
+  it("keeps a stratum over budget without its vote however clean the other kinds are", () => {
+    // 3 false supports of 40 altered answers: over budget. The same claims, asked again as true
+    // and wrong-system controls, answer cleanly; those rows are other kinds' evidence only.
+    const answers = [
+      ...rows(3, "supported", "altered"),
+      ...rows(37, "contradicted", "altered"),
+      ...rows(80, "supported", "true"),
+      ...rows(80, "contradicted", "wrong_system"),
+    ];
+    const v = vote(answers);
+    expect(v.support).toBe(false);
+    expect(v.supportWhy).toContain("over budget");
+    // The true controls are clean and earn the objection vote: each kind is judged on its own.
+    expect(v.objection).toBe(true);
+  });
+
+  it("takes the support vote away when the claims' wrong-system answers run over budget", () => {
+    const answers = [
+      ...rows(100, "contradicted", "altered"),
+      ...rows(STRATUM_MIN - 3, "contradicted", "wrong_system"),
+      ...rows(3, "supported", "wrong_system"),
+    ];
+    expect(vote(answers).support).toBe(false);
+  });
+
+  it("does not stamp a vote on a claim in a stratum that lost it", () => {
+    const strata = controlStrata([
+      ...rows(3, "supported", "altered"),
+      ...rows(37, "contradicted", "altered"),
+    ]);
+    const drone = system("d", "D", [
+      claim({
+        id: "u1",
+        verification: { state: "uncertain", checks: [] },
+        entailment: {
+          verdict: "supported",
+          independence: "checked",
+          version: ENTAILMENT_VERSION,
+          stratum: { family: "range", language: "en" },
+        },
+      }),
+    ]);
+    const { drone: out } = stampReaderVotes(drone, strata, true);
+    expect(out.specs[0]!.claims[0]!.entailment?.vote).toBeFalsy();
+  });
+});
+
+describe("the hourly job, with a claim that was already an altered control", () => {
+  const POST = "The Lancet-3 has a range of 40 km, says the maker. The Orlan-10 is slower.";
+  const post = (): PostTextRow => ({
+    id: "p1",
+    text: POST,
+    created_at: new Date("2026-11-01T10:00:00Z"),
+  });
+  const backend = (drones: Drone[]): StorageBackend => ({
+    kind: "postgres",
+    capabilities: { revisions: true, sql: true },
+    serverStorage: true,
+    documents: async () =>
+      ({
+        load: async (c: string) => (c === "drones" ? drones.map((doc) => ({ doc, rev: 0 })) : null),
+        seed: async () => {},
+        put: async () => 1,
+        remove: async () => {},
+      }) as unknown as ServerDocumentStore,
+    archiveCounts: async () => null,
+  });
+  const repo = (seed: ControlRecord[]) => {
+    const controls = [...seed];
+    const r: VerificationRepo = {
+      postsForVerification: async () => [],
+      postTexts: async (ids) => [post()].filter((p) => ids.includes(p.id)),
+      postsMentioning: async () => [],
+      askedClaimIds: async (v, kind) =>
+        controls
+          .filter((c) => c.entailmentVersion === v && (!kind || c.kind === kind))
+          .map((c) => c.claimId),
+      recordControl: async (c) => {
+        if (!controls.some((x) => x.claimId === c.claimId && x.kind === c.kind)) controls.push(c);
+      },
+      controlVerdicts: async (v) =>
+        controls
+          .filter((c) => c.entailmentVersion === v)
+          .map(({ kind, verdict, family, language }) => ({ kind, verdict, family, language })),
+      usedToday: async () => ({ input: 0, output: 0 }),
+      recordUsage: async () => {},
+      emptyExpiredIrrelevantText: async () => 0,
+    };
+    return { r, controls };
+  };
+  const asked = (kind: ControlKind): ControlRecord => ({
+    kind,
+    claimId: "c1",
+    droneId: "lancet-3",
+    specKey: "range",
+    family: "range",
+    language: "en",
+    sourceId: "p1",
+    trueValue: "40 km",
+    alteredValue: "160 km",
+    askedDroneId: null,
+    verdict: "contradicted",
+    span: null,
+    provider: "groq",
+    model: "reader-model",
+    entailmentVersion: ENTAILMENT_VERSION,
+  });
+  const drones = () => [
+    system("lancet-3", "Lancet-3", [claim()]),
+    system("orlan-10", "Orlan-10"),
+    system("shahed-136", "Shahed-136"),
+  ];
+
+  beforeEach(() => {
+    vi.stubEnv("AI_VERIFIER", "on");
+    hoisted.chatCompletionOnce.mockResolvedValue({
+      ok: true,
+      content: JSON.stringify({ answers: [{ ref: "1", verdict: "supported", span: "40 km" }] }),
+      usage: { input: 100, output: 10 },
+    });
+  });
+  afterEach(() => {
+    setServerServices(null);
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  it("asks it again as a kind it has not been, and says there is nothing left once all three are", async () => {
+    const fake = repo([asked("altered")]);
+    setServerServices({ backend: backend(drones()), verification: fake.r });
+
+    const first = await runVerifierControls();
+    expect(first).toMatchObject({ ran: true, asked: 1 });
+    expect(first.byKind.altered).toBe(0);
+
+    // The post is one post: a second run in the same hour may ask the last kind.
+    const second = await runVerifierControls();
+    expect(second).toMatchObject({ ran: true, asked: 1 });
+    expect(fake.controls.map((c) => c.kind).sort()).toEqual(["altered", "true", "wrong_system"]);
+
+    const third = await runVerifierControls();
+    expect(third).toMatchObject({ ran: true, asked: 0, reason: "no claim to control" });
+    expect(fake.controls).toHaveLength(3);
+  });
+});

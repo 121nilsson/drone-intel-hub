@@ -1,4 +1,10 @@
+import { countryCode } from "@/entities/normalization/country";
 import { catalogueView } from "./identity-group";
+import {
+  organisationIndex,
+  type OrganisationCountry,
+  type OrganisationIndex,
+} from "./organisation-country";
 import { type Drone, type OrganizationRole, organizationKey } from "./types";
 
 /**
@@ -17,6 +23,24 @@ export interface PivotSystem {
   origin: string;
   /** Organisations only: the roles this organisation has for this system. */
   roles?: OrganizationRole[];
+  /** Which side of the war operates it: RU, UA, both, or neither (never "none" for a stated one). */
+  side: WarSide;
+}
+
+/**
+ * The two sides the model knows: `Drone.operators` holds the battlefield operator's country, and
+ * nothing in the catalogue defines belligerents or alignment beyond these two codes (a search of
+ * entities and features found none), so a side is exactly RU or UA. Other operators are no side.
+ */
+export const WAR_SIDES = ["RU", "UA"] as const;
+export type WarSide = "RU" | "UA" | "both" | "neither";
+
+/** A system's side from its operators: operated by both counts for neither side alone. */
+export function warSide(operators: readonly string[] | undefined): WarSide {
+  const codes = new Set((operators ?? []).map((o) => countryCode(o)));
+  const ru = codes.has("RU");
+  const ua = codes.has("UA");
+  return ru && ua ? "both" : ru ? "RU" : ua ? "UA" : "neither";
 }
 
 export interface PivotRow {
@@ -37,8 +61,15 @@ export interface PivotRow {
   reportCount: number | null;
   /** Organisations: the union of roles over its systems. */
   roles: OrganizationRole[];
-  /** Appears in systems of two or more known origin countries. */
+  /**
+   * Used by both sides of the war: at least one system only Russia's side operates and at least
+   * one only Ukraine's side operates. A system both operate counts for neither.
+   */
   sharedAcrossSides: boolean;
+  /** Systems of two or more known origin countries, said quietly: it is not a sides finding. */
+  mixedOrigins: string[];
+  /** Organisations: where it is, with what that rests on (organisation-country.ts). */
+  country?: OrganisationCountry;
   /** The schema's "Unknown" maker: a bucket of not-knowing, never a shared maker. */
   unknown: boolean;
 }
@@ -110,14 +141,21 @@ function touch(
   const l = label.trim();
   if (l) a.labels.set(l, (a.labels.get(l) ?? 0) + 1);
   if (!a.systems.has(sys.id))
-    a.systems.set(sys.id, { id: sys.id, name: sys.name, origin: sys.origin });
+    a.systems.set(sys.id, {
+      id: sys.id,
+      name: sys.name,
+      origin: sys.origin,
+      side: warSide(sys.operators),
+    });
   return a;
 }
 
-function finish(a: Acc): PivotRow {
+function finish(a: Acc, orgs?: OrganisationIndex): PivotRow {
   const label = [...a.labels].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0];
   const systems = [...a.systems.values()].sort((x, y) => x.name.localeCompare(y.name));
-  const sides = new Set(systems.map((s) => s.origin).filter((o) => !noOrigin(o)));
+  const origins = [...new Set(systems.map((s) => s.origin).filter((o) => !noOrigin(o)))].sort();
+  const bothSides = systems.some((s) => s.side === "RU") && systems.some((s) => s.side === "UA");
+  const country = a.kind === "organisation" ? orgs?.country(a.key) : undefined;
   const unknown = a.key === UNKNOWN_KEY && a.kind !== "component";
   return {
     kind: a.kind,
@@ -130,7 +168,9 @@ function finish(a: Acc): PivotRow {
     originCountries: [...a.countries].filter((c) => !noOrigin(c)).sort(),
     reportCount: a.evidence.size ? a.evidence.size : null,
     roles: [...a.roles].sort(),
-    sharedAcrossSides: !unknown && sides.size >= 2,
+    sharedAcrossSides: !unknown && bothSides,
+    mixedOrigins: !unknown && origins.length >= 2 ? origins : [],
+    ...(country ? { country } : {}),
     unknown,
   };
 }
@@ -204,7 +244,8 @@ export function supplyPivot(raw: readonly Drone[]): SupplyPivot {
     }
   }
 
-  const out = (m: Map<string, Acc>) => [...m.values()].map(finish).sort(order);
+  const index = organisationIndex(drones);
+  const out = (m: Map<string, Acc>) => [...m.values()].map((a) => finish(a, index)).sort(order);
   return { components: out(components), makers: out(makers), organisations: out(orgs) };
 }
 

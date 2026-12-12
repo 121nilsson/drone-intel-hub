@@ -96,15 +96,20 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
     postsForVerification: async () => [],
     postTexts: async (ids) => posts.filter((p) => ids.includes(p.id)),
     postsMentioning: async () => [],
-    askedClaimIds: async (version) => {
+    askedClaimIds: async (version, kind) => {
       asked.push(version);
-      return controls.filter((c) => c.entailmentVersion === version).map((c) => c.claimId);
+      return controls
+        .filter((c) => c.entailmentVersion === version && (!kind || c.kind === kind))
+        .map((c) => c.claimId);
     },
-    // on conflict (claim_id, entailment_version) do nothing
+    // on conflict (claim_id, entailment_version, kind) do nothing
     recordControl: async (c) => {
       if (
         !controls.some(
-          (x) => x.claimId === c.claimId && x.entailmentVersion === c.entailmentVersion,
+          (x) =>
+            x.claimId === c.claimId &&
+            x.kind === c.kind &&
+            x.entailmentVersion === c.entailmentVersion,
         )
       )
         controls.push(c);
@@ -169,10 +174,14 @@ describe("verifier controls over the VerificationRepo port", () => {
     expect(hoisted.recordAutonomyEvent).toHaveBeenCalledTimes(1);
     expect(hoisted.db).not.toHaveBeenCalled();
 
-    // The same claim is not asked twice at one entailment version.
+    // The same claim is not asked twice as the same kind at one entailment version: it is asked
+    // again as a kind it has not been (this catalogue has no other system for a wrong-system
+    // control), and then there is nothing left to control.
+    expect(await runVerifierControls()).toMatchObject({ ran: true, asked: 1 });
+    expect(fake.controls.map((c) => c.kind).sort()).toEqual(["altered", "true"]);
     const again = await runVerifierControls();
     expect(again).toMatchObject({ ran: true, asked: 0, reason: "no claim to control" });
-    expect(fake.asked).toEqual([ENTAILMENT_VERSION, ENTAILMENT_VERSION]);
+    expect(new Set(fake.asked)).toEqual(new Set([ENTAILMENT_VERSION]));
   });
 
   it("stops at the daily ceiling the ledger reports, before it calls a reader", async () => {

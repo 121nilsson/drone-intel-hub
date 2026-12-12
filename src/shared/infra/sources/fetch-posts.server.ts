@@ -38,7 +38,7 @@ import {
   expireIrrelevantTextInStore,
 } from "@/shared/infra/ingest/expire-irrelevant";
 import { refreshLearnedHints } from "@/shared/infra/ingest/relevance-hints.server";
-import { UNKNOWN_ORIGIN } from "@/entities/drone/origin-audit";
+import { originFillReason } from "@/entities/drone/origin-audit";
 import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { serverServices } from "../server-services.server";
@@ -586,13 +586,12 @@ export async function fetchAllSources(
             origin: fill.auto.origin,
             reports: fill.auto.reports,
             sources: fill.auto.sources,
+            // A country read from the maker says which maker and which systems it rested on.
+            ...(fill.auto.basis ? { basis: fill.auto.basis } : {}),
             // A fill that returns after a withdrawal says so (reapply.ts).
             ...(fill.auto.flaps ? { reapplied: true, flaps: fill.auto.flaps } : {}),
           },
-          reason:
-            fill.auto.previous && fill.auto.previous !== UNKNOWN_ORIGIN
-              ? `${fill.name}: origin ${fill.auto.previous} changed to ${fill.auto.origin}; ${fill.auto.reports} report(s) give it, none give ${fill.auto.previous}`
-              : `${fill.name}: unknown origin filled with ${fill.auto.origin}; ${fill.auto.reports} report(s) agree, none disagree`,
+          reason: originFillReason(fill.name, fill.auto),
           reversible: true,
         });
       if (repaired.entries.length)

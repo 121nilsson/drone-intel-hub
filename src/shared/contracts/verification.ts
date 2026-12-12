@@ -186,6 +186,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "image_reading_run",
   "image_text_added",
   "image_reader_control_run",
+  "notification_sent",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 

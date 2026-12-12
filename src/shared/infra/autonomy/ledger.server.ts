@@ -123,8 +123,11 @@ export async function readLedgerPage(req: LedgerPageRequest): Promise<LedgerPage
   });
 }
 
-export async function readLedgerCounts(target?: string): Promise<Record<string, number>> {
-  return await serverServices().ledger.countsByAction(target || undefined);
+export async function readLedgerCounts(
+  target?: string,
+  since?: string,
+): Promise<Record<string, number>> {
+  return await serverServices().ledger.countsByAction(target || undefined, since || undefined);
 }
 
 export async function listAutonomyEvents(limit = 100): Promise<AutonomyEvent[]> {

@@ -16,10 +16,13 @@ export interface CatalogFacets {
   domains?: Domain[];
   origin?: string[];
   operators?: string[];
+  /** Matched by `rfBandKey`: spellings that differ only in case or separators are one band. */
   bands?: string[];
+  /** Raw propulsion text. Still read from a URL; the catalog page no longer offers it as a group. */
   propulsion?: string[];
   ieeeBands?: string[];
   natoBands?: string[];
+  /** A family id, or "none" for an entry whose propulsion maps onto no family. */
   propulsionIds?: string[];
   installationIds?: string[];
   protocols?: string[];

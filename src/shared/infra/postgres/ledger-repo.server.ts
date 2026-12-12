@@ -137,13 +137,14 @@ export function createPostgresLedgerRepo(): LedgerRepo {
       };
     },
 
-    async countsByAction(target) {
+    async countsByAction(target, since) {
       const rows = await db()<{ action: string; n: string }[]>`
       select action, count(*)::text as n
         from autonomy_events
-       where ${target ?? null}::text is null
+       where (${target ?? null}::text is null
           or target_id = ${target ?? null}::text
-          or left(target_id, length(${target ?? null}::text) + 1) = ${target ?? null}::text || '/'
+          or left(target_id, length(${target ?? null}::text) + 1) = ${target ?? null}::text || '/')
+         and (${since ?? null}::timestamptz is null or at >= ${since ?? null}::timestamptz)
        group by action`;
       return Object.fromEntries(rows.map((r) => [r.action, Number(r.n)]));
     },

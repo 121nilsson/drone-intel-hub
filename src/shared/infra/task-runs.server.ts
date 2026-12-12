@@ -417,6 +417,16 @@ export const recallOutcome = (r: {
   };
 };
 
+/** A failed send is an alert on the job's own row: the operator is not being told what they should be. */
+export const notifyOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  failed: string[];
+}): TaskOutcome => ({
+  status: !r.ran ? "skipped" : r.failed.length ? "alert" : "ok",
+  summary: r.reason,
+});
+
 export const shadowOutcome = (r: {
   ran: boolean;
   reason: string;

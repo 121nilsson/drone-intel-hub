@@ -22,6 +22,14 @@ export function checkLedgerTarget(d: unknown): { target?: string } {
   return target ? { target } : {};
 }
 
+/** The start of a window the Briefing counts over: an ISO time, nothing else is accepted. */
+export function checkLedgerWindow(d: unknown): { since: string } {
+  const since = shortString(obj(d)["since"], 40);
+  const t = since ? Date.parse(since) : NaN;
+  if (!since || !Number.isFinite(t)) throw new Error("since must be an ISO time");
+  return { since: new Date(t).toISOString() };
+}
+
 export function checkLedgerPage(d: unknown): LedgerPageInput {
   const o = obj(d);
   const raw = Array.isArray(o["actions"]) ? o["actions"] : [];

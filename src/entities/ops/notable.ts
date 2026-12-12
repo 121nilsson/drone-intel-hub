@@ -1,0 +1,278 @@
+/**
+ * What is worth telling a person, from what the system already records. Pure: the infra layer reads
+ * the ledger, the job log, the loop caps and the cost ceilings and hands them over in the plain
+ * shapes below, so this module imports nothing.
+ *
+ * Two classes. An alert says a person is needed or a loop has stopped. The record says what the
+ * system decided, each from its ledger event with its reason. A reason can carry words taken from
+ * a post, which is third-party text: it is data here, never markup (the feed escapes it) and never
+ * part of a title.
+ */
+
+/** The ledger columns this module reads. `AutonomyEvent` is assignable to it. */
+export interface NotableEvent {
+  id: string;
+  at: string;
+  action: string;
+  targetCollection?: string;
+  targetId: string;
+  reason?: string;
+  reversedBy?: string;
+}
+
+export interface JobHealth {
+  name: string;
+  label: string;
+  /** The shortest gap between two ticks of its schedule. */
+  periodMs: number;
+  /** The newest start, whatever came of it. Absent: never ran, so it cannot be late. */
+  lastStartedAt?: string;
+  /** Runs that failed, newest first and uninterrupted by a good run (skips and runs under way do not count). */
+  failedStreak: number;
+  lastFailedAt?: string;
+  lastError?: string;
+}
+
+export interface PausedLoop {
+  category: string;
+  reason: string;
+}
+
+export interface CeilingUse {
+  name: string;
+  used: number;
+  ceiling: number;
+  unit: string;
+}
+
+export interface NotableInput {
+  now: Date;
+  events: readonly NotableEvent[];
+  jobs: readonly JobHealth[];
+  paused: readonly PausedLoop[];
+  ceilings: readonly CeilingUse[];
+  /** Set while the sync is backing off after a provider-level outage (rate limit, credits, auth, down). */
+  providerOutage?: { until: string; level: number };
+}
+
+export type NotableClass = "alert" | "record";
+
+export interface NotableItem {
+  /** Stable: the same thing keeps the same id, so a reader or the notifier sees it once. */
+  id: string;
+  /** What the notifier tracks across runs; alerts only (an alert id is its key). */
+  key: string;
+  class: NotableClass;
+  /** ISO time: when the thing happened, or for an alert, when the evidence arose. */
+  at: string;
+  title: string;
+  summary: string;
+  /** A path in the app, starting with "/". */
+  link: string;
+  /** The ledger kind of a record item. */
+  action?: string;
+}
+
+/** A job is late when its newest start is older than this many of its own periods. */
+export const OVERDUE_PERIODS = 2;
+export const FAILED_STREAK_ALERT = 2;
+
+const SUMMARY_MAX = 300;
+
+const clip = (s: string, max = SUMMARY_MAX) => {
+  const one = s.replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+};
+
+const minutes = (ms: number) => {
+  const m = Math.round(ms / 60_000);
+  if (m < 120) return `${m} min`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h` : `${Math.round(h / 24)} days`;
+};
+
+export function jobAlerts(jobs: readonly JobHealth[], now: Date): NotableItem[] {
+  const out: NotableItem[] = [];
+  for (const j of jobs) {
+    if (j.failedStreak >= FAILED_STREAK_ALERT) {
+      out.push({
+        id: `alert:job-failing:${j.name}`,
+        key: `alert:job-failing:${j.name}`,
+        class: "alert",
+        at: j.lastFailedAt ?? now.toISOString(),
+        title: `Job failing: ${j.label}`,
+        summary: clip(
+          `${j.name} has failed its last ${j.failedStreak} runs${j.lastError ? `; the last said: ${j.lastError}` : ""}.`,
+        ),
+        link: "/operations#jobs",
+      });
+    }
+    if (j.lastStartedAt) {
+      const age = now.getTime() - Date.parse(j.lastStartedAt);
+      if (Number.isFinite(age) && age > OVERDUE_PERIODS * j.periodMs) {
+        out.push({
+          id: `alert:job-overdue:${j.name}`,
+          key: `alert:job-overdue:${j.name}`,
+          class: "alert",
+          at: new Date(Date.parse(j.lastStartedAt) + j.periodMs).toISOString(),
+          title: `Job overdue: ${j.label}`,
+          summary: clip(
+            `${j.name} last started ${minutes(age)} ago; it runs every ${minutes(j.periodMs)}.`,
+          ),
+          link: "/operations#jobs",
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export function notableAlerts(input: NotableInput): NotableItem[] {
+  const now = input.now.toISOString();
+  const out = jobAlerts(input.jobs, input.now);
+  for (const p of input.paused) {
+    out.push({
+      id: `alert:loop-paused:${p.category}`,
+      key: `alert:loop-paused:${p.category}`,
+      class: "alert",
+      at: now,
+      title: `Loop paused: ${p.category}`,
+      summary: clip(
+        `The ${p.category} loop applies nothing: ${p.reason}. What it applied in the last day was taken back.`,
+      ),
+      link: "/ledger",
+    });
+  }
+  for (const c of input.ceilings) {
+    if (c.ceiling > 0 && c.used >= c.ceiling) {
+      out.push({
+        id: `alert:ceiling:${c.name}`,
+        key: `alert:ceiling:${c.name}`,
+        class: "alert",
+        at: now,
+        title: `Daily ceiling reached: ${c.name}`,
+        summary: clip(
+          `${c.used} of ${c.ceiling} ${c.unit} used today; the work it pays for waits for the next UTC day.`,
+        ),
+        link: "/operations#cost",
+      });
+    }
+  }
+  if (input.providerOutage && Date.parse(input.providerOutage.until) > input.now.getTime()) {
+    out.push({
+      id: "alert:provider-outage",
+      key: "alert:provider-outage",
+      class: "alert",
+      at: now,
+      title: "Providers failing",
+      summary: clip(
+        `The last sync stopped on a provider outage (rate limit, credits, auth or down) and is backing off until ${input.providerOutage.until.slice(0, 16).replace("T", " ")} UTC; ${input.providerOutage.level} run(s) in a row.`,
+      ),
+      link: "/operations",
+    });
+  }
+  return out;
+}
+
+/** Applied kinds that are told as decisions, with the sentence that names them. */
+export const RECORD_TITLES: Readonly<Record<string, string>> = {
+  candidate_auto_promoted: "New system added",
+  merge_auto_applied: "Entries merged",
+  split_auto_applied: "Variant split off",
+  family_class_auto_applied: "Entry classed a family",
+  scope_auto_applied: "Entry scoped",
+  entry_auto_retired: "Entry retired",
+  alias_auto_applied: "Alias approved",
+  relation_auto_applied: "Variant relation approved",
+};
+
+/** Withdrawals that are one claim's vote or correction: counted in the digest, not listed. */
+const PER_CLAIM_WITHDRAWALS = new Set([
+  "entailment_vote_unapplied",
+  "entailment_objection_unapplied",
+  "image_vote_unapplied",
+  "correction_unapplied",
+  "spec_key_unmapped",
+]);
+
+/** The kinds the feed lists, given the ledger's withdrawal table. */
+export function recordKinds(withdrawalOf: Readonly<Record<string, string | undefined>>): string[] {
+  const withdrawals = Object.keys(withdrawalOf).filter((k) => !PER_CLAIM_WITHDRAWALS.has(k));
+  return [...Object.keys(RECORD_TITLES), ...withdrawals];
+}
+
+const WITHDRAWAL_WORDS: Readonly<Record<string, string>> = {
+  alias_auto_unapplied: "Alias approval withdrawn",
+  relation_auto_unapplied: "Variant relation withdrawn",
+  merge_auto_unapplied: "Merge withdrawn",
+  split_auto_unapplied: "Split withdrawn",
+  family_class_auto_unapplied: "Family class withdrawn",
+  scope_auto_unapplied: "Scope withdrawn",
+  entry_auto_restored: "Retired entry restored",
+  origin_auto_unapplied: "Automatic origin withdrawn",
+  source_discovery_withdrawn: "Discovered source withdrawn",
+  relevance_hint_withdrawn: "Relevance hint withdrawn",
+  model_route_unapplied: "Model route withdrawn",
+  duplicate_distinct_withdrawn: "Two-systems mark withdrawn",
+};
+
+export function recordTitle(action: string): string {
+  return (
+    RECORD_TITLES[action] ??
+    WITHDRAWAL_WORDS[action] ??
+    action.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
+  );
+}
+
+/** Where a decision is read in the app: the system's page, or the ledger filtered to its kind. */
+export function recordLink(e: NotableEvent): string {
+  if (e.targetCollection === "drones" && e.targetId && e.targetId !== "catalogue") {
+    const id = e.targetId.split("/")[0]!;
+    if (id) return `/systems/${encodeURIComponent(id)}`;
+  }
+  return `/ledger?kind=${encodeURIComponent(e.action)}`;
+}
+
+/** One ledger event as a record item, or undefined when its kind is not told. */
+export function recordItem(e: NotableEvent, kinds: ReadonlySet<string>): NotableItem | undefined {
+  if (!kinds.has(e.action)) return undefined;
+  return {
+    id: `event:${e.id}`,
+    key: `event:${e.id}`,
+    class: "record",
+    at: e.at,
+    title: recordTitle(e.action),
+    summary: clip(e.reason ?? "No reason was recorded."),
+    link: recordLink(e),
+    action: e.action,
+  };
+}
+
+export function notableRecords(
+  events: readonly NotableEvent[],
+  withdrawalOf: Readonly<Record<string, string | undefined>>,
+): NotableItem[] {
+  const kinds = new Set(recordKinds(withdrawalOf));
+  const out: NotableItem[] = [];
+  for (const e of events) {
+    const item = recordItem(e, kinds);
+    if (item) out.push(item);
+  }
+  return out;
+}
+
+/** Newest first, capped; alerts and the record together. */
+export function notableItems(
+  input: NotableInput,
+  withdrawalOf: Readonly<Record<string, string | undefined>>,
+  limit = 100,
+): NotableItem[] {
+  return [...notableAlerts(input), ...notableRecords(input.events, withdrawalOf)]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, limit);
+}
+
+/** The title as a feed shows it: an alert is marked, a record is not. */
+export function feedTitle(item: NotableItem): string {
+  return item.class === "alert" ? `[ALERT] ${item.title}` : item.title;
+}

@@ -112,7 +112,7 @@ describe("the PostgreSQL verification adapter", () => {
     expect(await repo.usedToday(["verifier"])).toEqual({ input: 0, output: 0 });
   });
 
-  it("stores a control once per claim and entailment version", async () => {
+  it("stores a control once per claim, kind and entailment version", async () => {
     const repo = createPostgresVerificationRepo();
 
     await repo.recordControl({
@@ -133,6 +133,8 @@ describe("the PostgreSQL verification adapter", () => {
       entailmentVersion: "entailment-6",
     });
 
-    expect(hoisted.log[0]!.sql).toContain("on conflict (claim_id, entailment_version) do nothing");
+    expect(hoisted.log[0]!.sql).toContain(
+      "on conflict (claim_id, entailment_version, kind) do nothing",
+    );
   });
 });

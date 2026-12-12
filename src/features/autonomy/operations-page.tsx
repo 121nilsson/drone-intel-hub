@@ -3,6 +3,7 @@ import { PageTitle } from "@/shared/ui/primitives";
 import { JobStatusPanel } from "@/shared/ui/job-status-panel";
 import { CostPanel } from "./cost-panel";
 import { MediaPanel } from "./media-panel";
+import { NotifyLine } from "./notify-line";
 import { SourceHealthPanel } from "./source-health-panel";
 import { SwitchesPanel } from "./switches-panel";
 import { PageLinks } from "./explain";
@@ -29,6 +30,8 @@ export function OperationsPage() {
         <Link to="/ledger">Ledger: what it decided →</Link>
         <Link to="/autonomy">Autonomy: how it is checked →</Link>
       </PageLinks>
+
+      <NotifyLine />
 
       <div id="switches" className="scroll-mt-20">
         <SwitchesPanel />

@@ -245,17 +245,27 @@ describe("the system a wrong-system control asks about", () => {
   });
 });
 
-/** An in-memory repo applying the unique (claim_id, entailment_version) of the table. */
+/** An in-memory repo applying the unique (claim_id, entailment_version, kind) of the table. */
 function fakeRepo(posts: PostTextRow[], seed: ControlRecord[] = []) {
   const controls: ControlRecord[] = [...seed];
   const repo: VerificationRepo = {
     postsForVerification: async () => [],
     postTexts: async (ids) => posts.filter((p) => ids.includes(p.id)),
     postsMentioning: async () => [],
-    askedClaimIds: async (v) =>
-      controls.filter((c) => c.entailmentVersion === v).map((c) => c.claimId),
+    askedClaimIds: async (v, kind) =>
+      controls
+        .filter((c) => c.entailmentVersion === v && (!kind || c.kind === kind))
+        .map((c) => c.claimId),
     recordControl: async (c) => {
-      if (!controls.some((x) => x.claimId === c.claimId)) controls.push(c);
+      if (
+        !controls.some(
+          (x) =>
+            x.claimId === c.claimId &&
+            x.kind === c.kind &&
+            x.entailmentVersion === c.entailmentVersion,
+        )
+      )
+        controls.push(c);
     },
     controlVerdicts: async (v) =>
       controls

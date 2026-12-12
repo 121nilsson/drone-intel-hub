@@ -60,8 +60,27 @@ const term = (
   ...(parentId ? { parentId } : {}),
 });
 
+/**
+ * The propulsion lexicon: what a report calls a power plant, in English, Ukrainian and Russian,
+ * folded to the entry it names. Case, hyphens and punctuation do not matter (aliasAppears), and an
+ * alias ending in `*` is a stem for an inflected word ("твердопаливн*"). A string that names no
+ * power plant ("Unknown", a manufacturer, a chassis) matches nothing and stays as written.
+ */
 export const PROPULSION_TERMS: TaxonomyTerm[] = [
-  term("propulsion", "electric", "Electric", ["bldc", "battery", "brushed", "electric motor"]),
+  term("propulsion", "electric", "Electric", [
+    "bldc",
+    "battery",
+    "batteries",
+    "brushed",
+    "electric motor",
+    "electric*",
+    "evtol",
+    "електр*",
+    "электр*",
+    "акумулятор*",
+    "аккумулятор*",
+    "батаре*",
+  ]),
   term("propulsion", "piston", "Piston", [
     "2-stroke",
     "4-stroke",
@@ -71,16 +90,82 @@ export const PROPULSION_TERMS: TaxonomyTerm[] = [
     "mado",
     "ice",
     "piston engine",
+    "internal combustion",
+    "combustion engine",
+    "petrol",
+    "gasoline",
+    "diesel",
+    "поршнев*",
+    "двс",
+    "двотакт*",
+    "двухтакт*",
+    "бензин*",
+    "дизел*",
+    "внутрішнього згоряння",
+    "внутреннего сгорания",
   ]),
-  term("propulsion", "turbojet", "Turbojet", ["turbo jet", "jet engine", "micro turbojet"]),
-  term("propulsion", "turbofan", "Turbofan", ["turbo fan"]),
-  term("propulsion", "turboprop", "Turboprop", ["turbo prop"]),
-  term("propulsion", "rocket", "Rocket", ["rocket-assist", "rocket assist"]),
-  term("propulsion", "hybrid", "Hybrid", ["hybrid-electric"]),
-  term("propulsion", "waterjet", "Waterjet", ["water jet"]),
+  term("propulsion", "turbojet", "Turbojet", [
+    "turbo jet",
+    "jet engine",
+    "micro turbojet",
+    "jet",
+    "jet powered",
+    "reactive",
+    "турбореактив*",
+    "реактивн*",
+    "мікротурбін*",
+    "микротурбин*",
+  ]),
+  term("propulsion", "turbofan", "Turbofan", ["turbo fan", "турбовентилятор*"]),
+  term("propulsion", "turboprop", "Turboprop", ["turbo prop", "турбогвинтов*", "турбовинтов*"]),
+  term("propulsion", "turboshaft", "Turboshaft", [
+    "turbo shaft",
+    "microturboshaft",
+    "turbine",
+    "турбовал*",
+  ]),
+  term("propulsion", "ramjet", "Ramjet", ["scramjet", "прямоточн*"]),
+  term("propulsion", "rocket", "Rocket", [
+    "rocket-assist",
+    "rocket assist",
+    "solid fuel",
+    "rocket motor",
+    "rocket booster",
+    "твердопаливн*",
+    "твердотопливн*",
+    "ракетн*",
+    "прискорювач*",
+    "ускорител*",
+  ]),
+  term("propulsion", "hybrid", "Hybrid", ["hybrid-electric", "гібридн*", "гибридн*"]),
+  term("propulsion", "waterjet", "Waterjet", [
+    "water jet*",
+    "hydrojet*",
+    "pumpjet*",
+    "водомет*",
+    "водометн*",
+  ]),
   term("propulsion", "outboard", "Outboard", ["outboard motor"]),
   term("propulsion", "unpowered-glide", "Unpowered glide", ["glider", "unpowered"]),
 ];
+
+/**
+ * When a report names two power plants and one of them is the system around the other, the
+ * system wins: "hybrid (electric + internal combustion)" is a hybrid, a scramjet's rocket booster
+ * leaves a ramjet. Two that nothing ranks stay ambiguous ("jet and rocket").
+ */
+const PROPULSION_OVER: Readonly<Record<string, readonly string[]>> = {
+  hybrid: ["electric", "piston", "turbojet", "turboprop", "turbofan"],
+  ramjet: ["rocket", "turbojet"],
+  turboshaft: ["turbojet"],
+  waterjet: ["electric", "piston", "turbojet"],
+};
+
+/**
+ * Strings that carry a power-plant word but do not name the vehicle's propulsion: an airframe
+ * ("business jet-based"), a missile part ("thermal battery"), a structure ("hybrid structure").
+ */
+const NOT_PROPULSION = ["business jet", "commercial jet", "thermal battery", "hybrid structure"];
 
 /** How the vehicle is installed. Separate from the propulsion family so "electric" and "tracked" both stay filterable. */
 export const INSTALLATION_TERMS: TaxonomyTerm[] = [
@@ -134,13 +219,16 @@ function escapeRegExp(s: string): string {
 
 /** Match an alias even when spaces or hyphens differ ("Express LRS" / "ExpressLRS"). */
 function aliasAppears(raw: string, alias: string): boolean {
+  // A trailing "*" makes the last word a stem: "\u0442\u0432\u0435\u0440\u0434\u043e\u043f\u0430\u043b\u0438\u0432\u043d*" reads "\u0442\u0432\u0435\u0440\u0434\u043e\u043f\u0430\u043b\u0438\u0432\u043d\u0438\u0439".
+  const stem = alias.trim().endsWith("*");
   const parts = alias
     .trim()
     .split(/[^a-z0-9\u0400-\u04ff]+/i)
     .filter((p) => p.length > 0);
   if (!parts.length) return false;
   const body = parts.map(escapeRegExp).join("[^a-z0-9\\u0400-\\u04ff]*");
-  return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, "iu").test(raw);
+  const end = stem ? "" : "(?![\\p{L}\\p{N}])";
+  return new RegExp(`(?<![\\p{L}\\p{N}])${body}${end}`, "iu").test(raw);
 }
 
 function active(terms: readonly TaxonomyTerm[], taxonomy: string): TaxonomyTerm[] {
@@ -162,6 +250,13 @@ export function matchTerms(
   return ids.filter((id) => !ids.some((other) => other !== id && other.startsWith(`${id}-`)));
 }
 
+function propulsionMatches(text: string, terms: readonly TaxonomyTerm[]): string[] {
+  const low = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+  if (NOT_PROPULSION.some((p) => low.includes(p))) return [];
+  const ids = matchTerms(text, "propulsion", terms);
+  return ids.filter((id) => !ids.some((o) => PROPULSION_OVER[o]?.includes(id)));
+}
+
 /**
  * Resolve one raw label to a single canonical id.
  * Two different ids → no winner. No match → no canonical id (the caller records a candidate).
@@ -171,6 +266,14 @@ export function effectivePropulsionId(
   terms: readonly TaxonomyTerm[] = SEEDED_TERMS,
 ): string | undefined {
   return d.propulsionId ?? resolveTerm(d.propulsion, "propulsion", terms).canonicalId;
+}
+
+/** The propulsion entry a raw string names, or nothing: "Unknown" and a manufacturer's name name none. */
+export function propulsionIdFor(
+  raw: string | undefined,
+  terms: readonly TaxonomyTerm[] = SEEDED_TERMS,
+): string | undefined {
+  return raw ? resolveTerm(raw, "propulsion", terms).canonicalId : undefined;
 }
 
 export function effectiveInstallationId(
@@ -190,7 +293,8 @@ export function resolveTerm(
 ): TermResolution {
   const text = raw.trim();
   if (!text) return { confidence: 0 };
-  const ids = matchTerms(text, taxonomy, terms);
+  const ids =
+    taxonomy === "propulsion" ? propulsionMatches(text, terms) : matchTerms(text, taxonomy, terms);
   if (ids.length === 1) {
     const only = ids[0]!;
     const exact = active(terms, taxonomy).some((t) => {

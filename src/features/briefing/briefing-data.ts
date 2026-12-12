@@ -86,7 +86,7 @@ function isReferenceClaim(c: SpecClaim): boolean {
 }
 
 /** When a post was reported, falling back to when it was collected. */
-function postDate(d: RawDispatch): string {
+export function postDate(d: RawDispatch): string {
   return d.publishedAt ?? d.processedAt ?? d.createdAt;
 }
 

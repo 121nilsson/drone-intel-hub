@@ -39,13 +39,40 @@ function distinctivelyNamed(passage: string, catalog: readonly Drone[]): Drone[]
   return found;
 }
 
+/**
+ * Whether the only way a passage names `other` is inside a longer name of this system: "Viper"
+ * inside "Viper Shield", "Geran" inside "Geran-5", "Scout" inside "K3 SCOUT". That sentence names
+ * this system and nothing else; counting the shorter entry as a second system held 153 claims
+ * uncertain for a doubt that was not there. An entry that answers to the same name as this one,
+ * or whose name is also found outside every such occurrence, is still another system.
+ */
+function onlyInsideOwnName(passage: string, other: Drone, self: Drone): boolean {
+  const lower = passage.toLowerCase();
+  const own = catalogNames(self)
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean);
+  const named = catalogNames(other).filter((n) => distinctive(n) && mentionsName(passage, n));
+  if (!named.length) return false;
+  const containing = (n: string) => {
+    const short = n.trim().toLowerCase();
+    return own.filter((o) => o.length > short.length && o.includes(short));
+  };
+  if (!named.every((n) => containing(n).length)) return false;
+  let masked = lower;
+  for (const o of [...new Set(named.flatMap(containing))].sort((x, y) => y.length - x.length))
+    masked = masked.split(o).join(" ");
+  return !named.some((n) => mentionsName(masked, n));
+}
+
 /** Whether a passage names this system, and which other distinctive catalog system it names. */
 function naming(passage: string, drone: Drone, catalog: readonly Drone[]): Naming {
   // A claim stored on a merged-away entry, or on one that took others in, answers to the whole
   // group: the catalogue holds that group as one entry under the kept id.
   const self = catalog.find((d) => d.id === drone.id || d.viewOf?.includes(drone.id)) ?? drone;
   const own = catalogNames(self).some((name) => mentionsName(passage, name));
-  const other = distinctivelyNamed(passage, catalog).find((d) => d.id !== self.id);
+  const other = distinctivelyNamed(passage, catalog).find(
+    (d) => d.id !== self.id && !onlyInsideOwnName(passage, d, self),
+  );
   return other ? { own, other } : { own };
 }
 

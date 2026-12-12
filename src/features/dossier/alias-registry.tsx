@@ -13,6 +13,7 @@ import {
   isSetAside,
   type AliasStanding,
 } from "@/entities/drone/alias-standing";
+import { groupAliasCandidates } from "@/entities/drone/alias-groups";
 import { isDisputed } from "@/entities/drone/reapply";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import { VariantSplitPanel } from "./variant-split-panel";
@@ -256,6 +257,8 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
   const [error, setError] = useState<string | null>(null);
 
   const [showSetAside, setShowSetAside] = useState(false);
+  // Which groups of waiting candidates are opened; all are folded until asked for.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   const [now] = useState(() => Date.now());
   const verified = claims.filter((c) => c.status === "verified");
   const candidates = claims.filter((c) => c.status === "candidate" && !isSetAside(c));
@@ -266,6 +269,11 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
   const standings = useMemo(
     () => aliasStandings(drone, aliasNameIndex(catalog), { now }),
     [drone, catalog, now],
+  );
+
+  const groups = useMemo(
+    () => groupAliasCandidates(candidates, standings, now),
+    [candidates, standings, now],
   );
 
   // Other entries, few and sorted: the whole move picker and the conflict names read from it.
@@ -342,22 +350,64 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
                 {counts.setAside > 0 ? ` · ${counts.setAside} set aside by the system` : ""}
               </p>
             )}
-            <ul className="divide-y divide-border font-mono text-sm">
-              {[...candidates, ...verified].map((claim) => (
-                <AliasRow
-                  key={claim.id}
-                  drone={drone}
-                  claim={claim}
-                  targets={others}
-                  conflictNames={conflictNames(claim)}
-                  family={isFamily(claim)}
-                  standing={standings.get(claim.id)}
-                  onSetVerdict={setVerdict}
-                  onMove={move}
-                  onUndoMove={undo}
-                />
-              ))}
-            </ul>
+            {verified.length > 0 && (
+              <ul className="divide-y divide-border font-mono text-sm">
+                {verified.map((claim) => (
+                  <AliasRow
+                    key={claim.id}
+                    drone={drone}
+                    claim={claim}
+                    targets={others}
+                    conflictNames={conflictNames(claim)}
+                    family={isFamily(claim)}
+                    onSetVerdict={setVerdict}
+                    onMove={move}
+                    onUndoMove={undo}
+                  />
+                ))}
+              </ul>
+            )}
+            {groups.map((g) => {
+              const open = openGroups.has(g.standing);
+              return (
+                <div key={g.standing} data-testid={`alias-group-${g.standing}`}>
+                  <Btn
+                    size="sm"
+                    variant="quiet"
+                    className="-ml-2 h-auto whitespace-normal text-left"
+                    aria-expanded={open}
+                    onClick={() =>
+                      setOpenGroups((prev) => {
+                        const next = new Set(prev);
+                        if (!next.delete(g.standing)) next.add(g.standing);
+                        return next;
+                      })
+                    }
+                  >
+                    {g.sentence}{" "}
+                    <span className="text-muted-foreground">{open ? "Hide" : "Show"}</span>
+                  </Btn>
+                  {open && (
+                    <ul className="mt-2 divide-y divide-border font-mono text-sm">
+                      {g.claims.map((claim) => (
+                        <AliasRow
+                          key={claim.id}
+                          drone={drone}
+                          claim={claim}
+                          targets={others}
+                          conflictNames={conflictNames(claim)}
+                          family={isFamily(claim)}
+                          standing={standings.get(claim.id)}
+                          onSetVerdict={setVerdict}
+                          onMove={move}
+                          onUndoMove={undo}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
             {setAside.length > 0 && (
               <div>
                 <Btn

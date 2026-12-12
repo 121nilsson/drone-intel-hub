@@ -1,11 +1,13 @@
 import { useMemo } from "react";
 import { consensus } from "@/entities/drone/consensus";
+import { familyFigures, familyHeadlines } from "@/entities/drone/family-figures";
 import { topSpecs } from "@/entities/drone/spec-groups";
 import type { Drone } from "@/entities/drone/types";
 import { useDispatches } from "@/shared/infra/use-services";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { asOf, previously, stepSources, useConsensusOptions } from "./figure-change";
 import { OwnSideTag } from "./source-profile-tag";
+import { lineState, rangeText } from "./family-figures-text";
 import { supportDetail } from "./source-profiles";
 
 function Figure({
@@ -45,7 +47,7 @@ function Figure({
  * the price when one is known, and how much reporting stands behind it. Every figure here is also
  * in the specification table below; this only lifts the ones a reader looks for first.
  */
-export function KeyFigures({ drone }: { drone: Drone }) {
+export function KeyFigures({ drone, catalog = [] }: { drone: Drone; catalog?: readonly Drone[] }) {
   const dispatches = useDispatches();
   const reporting = useMemo(() => {
     let count = 0;
@@ -59,8 +61,11 @@ export function KeyFigures({ drone }: { drone: Drone }) {
     return { count, last };
   }, [dispatches, drone.id]);
   const options = useConsensusOptions(drone);
-  const figures = topSpecs(drone.specs, 4);
-  const cost = drone.specs.find((s) => s.key === "unit_cost");
+  // A family reports its variants' figures; the figures filed on the family itself stay in the
+  // table, under their own heading, and are not lifted here as one aircraft's.
+  const family = useMemo(() => familyFigures(drone, catalog, options), [drone, catalog, options]);
+  const figures = family ? [] : topSpecs(drone.specs, 4);
+  const cost = family ? undefined : drone.specs.find((s) => s.key === "unit_cost");
   const sources = new Set(drone.specs.flatMap((s) => s.claims.map((c) => c.source))).size;
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" data-testid="key-figures">
@@ -88,6 +93,29 @@ export function KeyFigures({ drone }: { drone: Drone }) {
           </Figure>
         );
       })}
+      {family &&
+        familyHeadlines(family, 4).map((a) => (
+          <div
+            key={a.spec.key}
+            className="min-w-0 border border-border bg-card/60 px-3 py-2"
+            data-testid={`family-figure-${a.spec.key}`}
+          >
+            <p className="truncate font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+              {a.spec.label} · by variant
+            </p>
+            <p className="truncate font-mono text-lg text-primary">{rangeText(a)}</p>
+            <ul className="text-xs text-muted-foreground">
+              {a.lines.slice(0, 4).map((l) => (
+                <li key={l.id} className="truncate" title={`${l.name}: ${lineState(l)}`}>
+                  {l.name} {l.consensus.display}
+                  {l.consensus.disputed ? " · disputed" : ""}
+                  {l.consensus.unconfirmed ? " · unconfirmed" : ""}
+                </li>
+              ))}
+              {a.lines.length > 4 && <li>+{a.lines.length - 4} more variants</li>}
+            </ul>
+          </div>
+        ))}
       {cost && (
         <Figure
           label="Unit cost"

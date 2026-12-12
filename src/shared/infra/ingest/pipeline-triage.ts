@@ -1,4 +1,5 @@
 import type { Drone, Extraction } from "@/entities/drone/types";
+import { numeralKey, trailingNumeral } from "@/entities/drone/name-key";
 import { collisionKey } from "./pipeline-internal";
 
 // The name gates live with the queue's standings (entities/drone/queue-standing.ts), so the page
@@ -20,5 +21,23 @@ export function collidesWithCatalog(e: Extraction, catalog: Drone[]): boolean {
     if (d.cyrillic) known.add(collisionKey(d.cyrillic));
     for (const a of d.aliases) known.add(collisionKey(a));
   }
-  return [e.name ?? "", ...e.aliases].some((n) => n.trim() && known.has(collisionKey(n)));
+  // A trailing Roman numeral is its number: "Geran IV" is already the catalogue's "Geran-4". The
+  // own names only, as in the Queue's standings (queue-standing.ts nameMatchOf).
+  // Only where one of the two names ends in such a numeral: for every other name numeralKey is
+  // phoneticKey, which folds more than collisionKey and would widen this check.
+  const own = new Set<string>();
+  const ownWithNumeral = new Set<string>();
+  for (const d of catalog)
+    for (const n of [d.name, d.cyrillic ?? ""]) {
+      if (!n) continue;
+      own.add(numeralKey(n));
+      if (trailingNumeral(n)) ownWithNumeral.add(numeralKey(n));
+    }
+  const numeralMatch = (n: string) => {
+    const key = numeralKey(n);
+    return key.length >= 3 && (ownWithNumeral.has(key) || (!!trailingNumeral(n) && own.has(key)));
+  };
+  return [e.name ?? "", ...e.aliases].some(
+    (n) => n.trim() && (known.has(collisionKey(n)) || numeralMatch(n)),
+  );
 }
