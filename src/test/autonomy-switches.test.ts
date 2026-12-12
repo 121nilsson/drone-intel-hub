@@ -99,6 +99,8 @@ describe("autonomy switch definitions", () => {
       "source_probe",
       "spec_key_healing",
       "spec_key_review",
+      "taxonomy_drain",
+      "taxonomy_healing",
     ]);
     for (const name of AUTONOMY_SWITCH_NAMES) {
       const s = AUTONOMY_SWITCHES[name];
@@ -141,6 +143,7 @@ describe("scheduled jobs and their switches", () => {
       "sources:relevance",
       "sources:sync",
       "spec-keys:review",
+      "taxonomy:review",
       "verification:ai",
       "verification:controls",
     ]);

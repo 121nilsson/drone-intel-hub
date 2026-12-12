@@ -248,8 +248,22 @@ spec semantics in `src/entities/drone/spec-engine.ts`).
 - Propulsion and installation → taxonomy ids (`taxonomy.ts`); unknown strings →
   `taxonomy_candidates` for the Taxonomy page. Ingest and the catalogue repair read the stored
   taxonomy (`PipelineDeps.taxonomies`, `repairCatalog`'s `terms`), so an alias mapped or a term
-  promoted there files the next report and fills a missing `propulsionId` on stored entries.
-  Nothing resolves a candidate on its own yet, and nothing ages one out.
+  promoted there files the next report and fills a missing `propulsionId` on stored entries. A
+  string that states no power plant ("not specified", "невідомо") is never a candidate.
+- The taxonomy loop (`taxonomy:review`, hourly; `src/entities/drone/taxonomy-healing.ts`,
+  `src/shared/infra/taxonomy/taxonomy-healing.server.ts`) maps a propulsion candidate onto an
+  existing term when two independent sources write a word of that term within 40 characters of
+  the string and no source writes another there, with no model involved. The string becomes an
+  alias the loop owns (`StoredTaxonomyTerm.autoAliases`), entries carrying it get the missing
+  `propulsionId`, and the candidate keeps what the mapping rested on (`TaxonomyCandidate.auto`).
+  Rechecked weekly and withdrawn when the reports stop saying so (the alias out, the filled ids
+  cleared). Switch `taxonomy_healing`; ledger `taxonomy_alias_applied` / `_withdrawn`; cap from the
+  loop's own ledger. An analyst's Undo on the Taxonomy page vetoes that term for the string, and
+  the next run writes the withdrawal. With `taxonomy_drain` it also settles candidates the
+  lexicon now resolves and sets aside ones that state no power plant, are only a generic word, or
+  that one outlet used for 30 days (`taxonomy_candidates_settled`); a second outlet brings one
+  back, and the page can return any. The loop never makes a new term, and installation
+  candidates are left to an analyst.
 - Catalog facets use normalized ids (`local-repository.ts` search).
 - The catalogue repair brings stored categorical values to one form without rewriting what a report
   wrote (`src/entities/drone/category-repair.ts`): it fills a missing `propulsionId` from the raw

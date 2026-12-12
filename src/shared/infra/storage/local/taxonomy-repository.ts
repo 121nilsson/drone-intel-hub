@@ -46,6 +46,15 @@ export class LocalTaxonomyRepository
     return taxonomy ? this.items.filter((t) => t.taxonomy === taxonomy) : this.items;
   }
 
+  change(id: string, change: (fresh: StoredTaxonomyTerm) => StoredTaxonomyTerm) {
+    const current = this.items.find((t) => t.id === id);
+    if (!current) return;
+    const next = change(current);
+    if (next === current) return;
+    this.items = this.items.map((t) => (t.id === id ? next : t));
+    this.save(next, change);
+  }
+
   upsertTerm(term: StoredTaxonomyTerm) {
     const i = this.items.findIndex((t) => t.id === term.id);
     this.items =

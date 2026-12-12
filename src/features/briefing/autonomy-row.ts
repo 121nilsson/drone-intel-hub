@@ -42,8 +42,19 @@ export const AUTONOMY_CATEGORIES: readonly AutonomyCategory[] = [
   {
     id: "corrections",
     label: "Corrections",
-    applied: ["correction_applied", "origin_auto_applied", "spec_key_mapped", "catalog_repaired"],
-    takenBack: ["correction_unapplied", "origin_auto_unapplied", "spec_key_unmapped"],
+    applied: [
+      "correction_applied",
+      "origin_auto_applied",
+      "spec_key_mapped",
+      "taxonomy_alias_applied",
+      "catalog_repaired",
+    ],
+    takenBack: [
+      "correction_unapplied",
+      "origin_auto_unapplied",
+      "spec_key_unmapped",
+      "taxonomy_alias_withdrawn",
+    ],
   },
   {
     id: "retired",

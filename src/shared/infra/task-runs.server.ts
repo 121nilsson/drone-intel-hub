@@ -296,6 +296,22 @@ export const scopeOutcome = (r: {
     : r.reason,
 });
 
+export const taxonomyOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  mapped: string[];
+  withdrawn: string[];
+  settled: string[];
+  setAside: string[];
+  independence?: string;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} looked at, ${r.mapped.length} mapped, ${r.withdrawn.length} withdrawn, ${r.settled.length} settled by the lexicon, ${r.setAside.length} set aside (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
+    : r.reason,
+});
+
 export const relevanceOutcome = (r: {
   ran: boolean;
   reason: string;

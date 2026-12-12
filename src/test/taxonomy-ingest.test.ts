@@ -92,6 +92,7 @@ describe("the pipeline reads the stored taxonomy", () => {
           return {} as never;
         },
         resolve: () => {},
+        change: () => {},
       },
       ...(terms ? { taxonomies: { terms: () => terms.map((t) => ({ ...t, id: "" })) } } : {}),
       tier1: extractor,

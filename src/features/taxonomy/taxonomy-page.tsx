@@ -11,6 +11,8 @@ import { Input, SearchInput, Select } from "@/shared/ui/fields";
 import { SourceRef } from "@/shared/ui/links";
 import { splitSourceLabel } from "@/shared/ui/source-label";
 import { Btn, EmptyState, Loading, PageTitle, Panel } from "@/shared/ui/primitives";
+import { isOpenCandidate } from "@/entities/drone/taxonomy-healing";
+import { AutoMappedPanel, SetAsidePanel } from "./taxonomy-auto-panels";
 
 const taxonomyLabel = (taxonomy: string) =>
   TAXONOMY_GUIDANCE[taxonomy as keyof typeof TAXONOMY_GUIDANCE]?.label ?? taxonomy;
@@ -160,7 +162,7 @@ export function TaxonomyPage() {
   const [alias, setAlias] = useState("");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<"score" | "occurrences" | "term">("score");
-  const openAll = candidates.filter((c) => c.status === "candidate");
+  const openAll = candidates.filter(isOpenCandidate);
   const open = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = q
@@ -229,7 +231,7 @@ export function TaxonomyPage() {
 
   return (
     <div className="space-y-6">
-      <PageTitle subtitle="Unknown propulsion and installation terms stay candidates until you map or promote them. Nothing here becomes canonical on its own.">
+      <PageTitle subtitle="Unknown propulsion and installation terms are candidates. The system maps a propulsion string onto an existing term when the reports settle it, and sets aside what cannot resolve; it never makes a new term. Map, promote or reject the rest yourself.">
         Taxonomy
       </PageTitle>
       <Panel title="Canonical taxonomies">
@@ -381,6 +383,8 @@ export function TaxonomyPage() {
           })}
         </ul>
       </Panel>
+      <AutoMappedPanel candidates={candidates} terms={terms} />
+      <SetAsidePanel candidates={candidates} />
       <Panel title="Aliases">
         <p className="mb-3 text-xs text-muted-foreground">
           Aliases mean: "next time this raw phrase appears, resolve it to the canonical term." Use
