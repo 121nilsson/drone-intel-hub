@@ -69,7 +69,18 @@ const strataColumns: readonly Column<ProbeStratum>[] = [
 ];
 
 const RESULT_TONE = { wrong: "danger", missed: "warning", ok: "success" } as const;
-const KIND_LABEL = { identity: "system", figure: "figure", forbid: "must not yield" } as const;
+const KIND_LABEL = {
+  identity: "system",
+  figure: "figure",
+  forbid: "must not yield",
+  distractor: "not another system's",
+} as const;
+
+/** A git fixture's id, shortened; a variant keeps its kind ("…~unit") visible. */
+const postLabel = (id: string) => {
+  const [base, variant] = id.split("~");
+  return variant ? `${base!.slice(0, 8)}~${variant}` : id.slice(0, 12);
+};
 
 const problemColumns: readonly Column<ProbeRow>[] = [
   {
@@ -83,7 +94,7 @@ const problemColumns: readonly Column<ProbeRow>[] = [
     header: "Post",
     cell: (r) => (
       <span className="font-mono text-xs" title={r.fixtureId}>
-        {r.fixtureId.slice(0, 12)}
+        {postLabel(r.fixtureId)}
       </span>
     ),
   },
@@ -225,9 +236,15 @@ export function ProbePanel() {
           </p>
           <p>
             Against what: the git corpus (eval-corpus.json and eval-mismatches.json), written and
-            checked by hand. Each post brings checks of three kinds: the system it names, each
-            figure it states, and figures it must not yield. Fixtures the system harvested from its
-            own agreeing readers are left out, since they are not an independent answer.
+            checked by hand, and variants of its posts whose answer follows from the change alone,
+            with no model asked (shown as post~kind): a figure rewritten in another unit (km to
+            miles, kg to lb, km/h to mph, m to ft; English posts), the sentence carrying a figure
+            cut (that figure must then not be produced), and a sentence added that gives another
+            system&apos;s figure for the same attribute (it must not land on the post&apos;s
+            system). Each post brings checks of four kinds: the system it names, each figure it
+            states, figures it must not yield, and the added figure that is not its own. Fixtures
+            the system harvested from its own agreeing readers are left out, since they are not an
+            independent answer, and the corpus export (scripts/eval-export.mjs) leaves them out too.
           </p>
           <p>
             Results: ok; missed (not produced, which loses a fact); wrong (a forbidden figure

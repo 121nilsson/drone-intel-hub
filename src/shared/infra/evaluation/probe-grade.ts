@@ -47,7 +47,10 @@ function filedAs(c: Candidate, outcome: ProbeOutcome): string | undefined {
   return c.extraction.name ?? undefined;
 }
 
-export function gradeProbe(fx: EvalFixture, outcome: ProbeOutcome): ProbeCheck[] {
+export function gradeProbe(
+  fx: EvalFixture & { forbidOnTarget?: { semantic: string; value: number; unit?: string }[] },
+  outcome: ProbeOutcome,
+): ProbeCheck[] {
   const checks: ProbeCheck[] = [];
   const cands = outcome.candidates;
   const specsOf = new Map(cands.map((c) => [c, comparableSpecs(c.extraction)]));
@@ -158,6 +161,22 @@ export function gradeProbe(fx: EvalFixture, outcome: ProbeOutcome): ProbeCheck[]
       ...(sameKey ? { got: showNorm(sameKey) } : {}),
       result: "missed",
       ...(sameKey ? { detail: "another value under the same key" } : {}),
+    });
+  }
+
+  // Another system's figure added to the post (a distractor): it belongs to that system, and on
+  // the post's own system it is a false fact. On the other system, or nowhere, it is fine.
+  for (const f of fx.forbidOnTarget ?? []) {
+    const hit = onRight.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, f));
+    checks.push({
+      kind: "distractor",
+      family: attributeFamily(f.semantic),
+      semantic: f.semantic,
+      expected: `not ${f.semantic} = ${showFigure(f)} on this system`,
+      ...(hit
+        ? { got: showNorm(hit), detail: "another system's figure filed under this one" }
+        : {}),
+      result: hit ? "wrong" : "ok",
     });
   }
 
