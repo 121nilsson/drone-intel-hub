@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import type { Candidate, Extraction, ExtractedSpec } from "@/entities/drone/types";
+import type { EvalFixture } from "@/shared/infra/evaluation/evaluation-types";
+import { gradeProbe, probeRoute } from "@/shared/infra/evaluation/probe-grade";
+
+const spec = (key: string, value: number, unit: string): ExtractedSpec => ({
+  key,
+  label: key,
+  value,
+  unit,
+  evidence: `${value} ${unit}`,
+});
+
+const cand = (e: Partial<Extraction>): Candidate =>
+  ({
+    id: crypto.randomUUID(),
+    raw: "",
+    source: "test",
+    createdAt: "",
+    tier: 1,
+    status: "pending",
+    quality: { confidence: 1, specCount: 0, evidenceSpecCount: 0, systemNames: [], risks: [] },
+    extraction: {
+      aliases: [],
+      operators: [],
+      specs: [],
+      rfBands: [],
+      confidence: 0.9,
+      rationale: "",
+      ...e,
+    },
+  }) as Candidate;
+
+const entries: Record<string, string[]> = {
+  "shahed-136": ["Shahed-136", "Geran-2"],
+  "lancet-3": ["Lancet-3"],
+};
+const entryNames = (id: string) => entries[id] ?? [];
+
+const fx = (f: Partial<EvalFixture>): EvalFixture => ({
+  id: "fx",
+  source: "test",
+  text: "",
+  expect: [],
+  ...f,
+});
+
+describe("grading a known-answer probe", () => {
+  it("passes a post filed under the system it names, with its figure on that system", () => {
+    const checks = gradeProbe(
+      fx({
+        expectNames: ["Geran-2"],
+        expect: [{ semantic: "range.max", value: 2500, unit: "km" }],
+      }),
+      {
+        candidates: [
+          cand({ name: "Geran-2", matchId: "shahed-136", specs: [spec("range", 2500, "km")] }),
+        ],
+        entryNames,
+      },
+    );
+    expect(checks.map((c) => [c.kind, c.result])).toEqual([
+      ["identity", "ok"],
+      ["figure", "ok"],
+    ]);
+    expect(checks[0]!.got).toBe("Shahed-136");
+    expect(checks[1]!.family).toBe("range");
+  });
+
+  it("calls a post matched to an entry that does not answer to its name wrong, and its figures with it", () => {
+    const checks = gradeProbe(
+      fx({
+        expectNames: ["Geran-2"],
+        expect: [{ semantic: "range.max", value: 2500, unit: "km" }],
+      }),
+      {
+        candidates: [
+          cand({ name: "Geran-2", matchId: "lancet-3", specs: [spec("range", 2500, "km")] }),
+        ],
+        entryNames,
+      },
+    );
+    expect(checks.map((c) => [c.kind, c.result])).toEqual([
+      ["identity", "wrong"],
+      ["figure", "wrong"],
+    ]);
+    expect(checks[0]!.detail).toContain("Lancet-3");
+    expect(checks[1]!.detail).toContain("Lancet-3");
+  });
+
+  it("calls a figure that lands on another system in the same post wrong, not found", () => {
+    const checks = gradeProbe(
+      fx({
+        expectNames: ["Shahed-136"],
+        expect: [{ semantic: "range.max", value: 2500, unit: "km" }],
+      }),
+      {
+        candidates: [
+          cand({ name: "Shahed-136", matchId: "shahed-136" }),
+          cand({ name: "Lancet-3", matchId: "lancet-3", specs: [spec("range", 2500, "km")] }),
+        ],
+        entryNames,
+      },
+    );
+    expect(checks.find((c) => c.kind === "figure")).toMatchObject({
+      result: "wrong",
+      got: "2500 km",
+      detail: "produced, but on Lancet-3",
+    });
+  });
+
+  it("counts a figure on an unnamed candidate as found: nothing is filed under a wrong name", () => {
+    const checks = gradeProbe(
+      fx({
+        expectNames: ["Shahed-136"],
+        expect: [{ semantic: "range.max", value: 2500, unit: "km" }],
+      }),
+      { candidates: [cand({ specs: [spec("range", 2500, "km")] })], entryNames },
+    );
+    expect(checks.map((c) => [c.kind, c.result])).toEqual([
+      ["identity", "missed"],
+      ["figure", "ok"],
+    ]);
+  });
+
+  it("reports a missed figure, with the other value it read under the same key", () => {
+    const checks = gradeProbe(
+      fx({ expect: [{ semantic: "range.max", value: 2500, unit: "km" }] }),
+      {
+        candidates: [cand({ name: "X", specs: [spec("range", 1800, "km")] })],
+        entryNames,
+      },
+    );
+    expect(checks).toEqual([
+      expect.objectContaining({
+        kind: "figure",
+        result: "missed",
+        got: "1800 km",
+        detail: "another value under the same key",
+      }),
+    ]);
+  });
+
+  it("calls a forbidden figure wrong wherever it is produced, and its absence ok", () => {
+    const forbid = [{ semantic: "range.max", value: 5.5, unit: "km" }];
+    const produced = gradeProbe(fx({ forbid }), {
+      candidates: [cand({ name: "X" }), cand({ name: "Y", specs: [spec("range", 5.5, "km")] })],
+      entryNames,
+    });
+    expect(produced).toEqual([
+      expect.objectContaining({ kind: "forbid", result: "wrong", got: "5.5 km" }),
+    ]);
+    const absent = gradeProbe(fx({ forbid }), { candidates: [cand({ name: "X" })], entryNames });
+    expect(absent[0]!.result).toBe("ok");
+  });
+
+  it("names the route by the models that answered, and a heuristic-only run as heuristic", () => {
+    expect(probeRoute(undefined)).toBe("heuristic");
+    expect(
+      probeRoute({
+        aliases: [],
+        operators: [],
+        specs: [],
+        rfBands: [],
+        confidence: 1,
+        rationale: "",
+        metadata: { schemaVersion: 1, engine: "combined", analyzedAt: "" },
+      }),
+    ).toBe("heuristic");
+    expect(
+      probeRoute({
+        aliases: [],
+        operators: [],
+        specs: [],
+        rfBands: [],
+        confidence: 1,
+        rationale: "",
+        metadata: {
+          schemaVersion: 1,
+          engine: "combined",
+          models: ["deepseek-v4.1-flash", "glm-5.3-flash", "deepseek-v4.1-flash"],
+          analyzedAt: "",
+        },
+      }),
+    ).toBe("deepseek-v4.1-flash + glm-5.3-flash");
+  });
+});

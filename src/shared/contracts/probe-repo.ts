@@ -1,0 +1,43 @@
+/**
+ * Known-answer probes (evaluation:probes): the checks one probe produced, as stored in
+ * `probe_results` (migration 039). Measurement only; nothing in the catalogue reads them.
+ */
+
+export type ProbeCheckKind = "identity" | "figure" | "forbid";
+export type ProbeResult = "ok" | "missed" | "wrong";
+
+export interface ProbeCheck {
+  kind: ProbeCheckKind;
+  /** attributeFamily of the semantic key; "identity" for an identity check. */
+  family: string;
+  semantic?: string;
+  expected: string;
+  got?: string;
+  result: ProbeResult;
+  detail?: string;
+}
+
+/** One stored check, with the probe it came from. */
+export interface ProbeRow extends ProbeCheck {
+  runId: string;
+  probedAt: string;
+  fixtureId: string;
+  fixtureKind: "positive" | "negative";
+  /** textLanguage of the post: en, uk, ru, other. */
+  language: string;
+  /** The model route the probe ran on (probeRoute). */
+  route: string;
+  /** What the pipeline would have done with the post: auto-merged, auto-promoted, queued, … */
+  outcome: string;
+}
+
+/** Port for the probe results. Methods throw on a storage failure. */
+export interface ProbeRepo {
+  record(rows: readonly ProbeRow[]): Promise<void>;
+  /** Every row probed in the last `days` days, newest first. */
+  since(days: number): Promise<ProbeRow[]>;
+  /** When each fixture was last probed, for picking the ones probed longest ago. */
+  lastProbed(): Promise<Map<string, string>>;
+  /** Delete rows older than `days`; returns how many. */
+  prune(days: number): Promise<number>;
+}

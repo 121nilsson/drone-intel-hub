@@ -1,0 +1,269 @@
+import fs from "node:fs";
+import path from "node:path";
+import { textLanguage } from "@/entities/drone/audit";
+import type { Candidate, Drone } from "@/entities/drone/types";
+import {
+  SEEDED_TERMS,
+  storedTerm,
+  type StoredTaxonomyTerm,
+} from "@/entities/normalization/taxonomy";
+import { ProviderOutageError } from "@/shared/contracts/ai";
+import type { ProbeRow } from "@/shared/contracts/probe-repo";
+import { chatCompletionOnce, type ChatTransport } from "@/shared/infra/ai-proxy.server";
+import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
+import {
+  serverExtraction,
+  type ServerExtraction,
+} from "@/shared/infra/ingest/server-extraction.server";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { CHARS_PER_TOKEN, OUTPUT_RESERVE } from "@/shared/infra/verification/entailment.server";
+import type { EvalFixture } from "./evaluation-types";
+import { gradeProbe, probeRoute } from "./probe-grade";
+import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
+
+/**
+ * Known-answer probes (evaluation:probes): posts whose answer is known before the pipeline reads
+ * them, run once a day through the production chain - the same extractors, model route, prompt,
+ * normalization with the stored taxonomy, evidence brake and matching against the catalogue - and
+ * graded (probe-grade.ts). This is the measurement of the whole chain that does not grade itself:
+ * the answer comes from the git corpus, never from the system's own output.
+ *
+ * Read-only by construction. The pipeline runs against a snapshot of the catalogue with a
+ * per-probe overlay that is thrown away (probe-snapshot.ts); no taxonomy-candidate or procurement
+ * repository is handed to it. Only `probe_results` and the token count are written.
+ *
+ * The probes are the git corpus (src/test/fixtures/eval-corpus.json, positive, and
+ * eval-mismatches.json, figures that must not be produced). Harvested fixtures are left out: two
+ * readers agreeing is not an independent answer. Nothing that learns reads these results.
+ */
+
+export const PROBE_PURPOSE = "probe";
+/** Results are kept this long; the summary reads 30 days. */
+export const PROBE_RETENTION_DAYS = 90;
+/** A run stops starting new probes after this long; a reasoning model can take a minute a post. */
+export const PROBE_RUN_MS = 20 * 60_000;
+/** The catalogue shortlist and system prompt sent with every post, roughly, in tokens. */
+const PROMPT_OVERHEAD_TOKENS = 2_000;
+const PROMPT_CHARS = 30_000;
+
+function positiveFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw.replace(/_/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+/** Posts probed per run, read at call time. */
+export const probesPerRun = () => positiveFromEnv("PROBES_PER_RUN", 30);
+
+/**
+ * The probes' own daily ceiling, apart from the second reader's: probes late in the day are not
+ * starved by the readers, and they cannot starve them. About 30 posts at ~3k tokens in fit the
+ * input; the output is set for a reasoning model's thinking.
+ */
+export const probeCeiling = () => ({
+  input: positiveFromEnv("PROBE_DAILY_INPUT_TOKENS", 150_000),
+  output: positiveFromEnv("PROBE_DAILY_OUTPUT_TOKENS", 80_000),
+});
+
+export const probeUsageToday = () => serverServices().verification.usedToday([PROBE_PURPOSE]);
+
+export interface ProbeFixture extends EvalFixture {
+  kind: "positive" | "negative";
+}
+
+const CORPUS_FILES = [
+  { file: "src/test/fixtures/eval-corpus.json", kind: "positive" as const },
+  { file: "src/test/fixtures/eval-mismatches.json", kind: "negative" as const },
+];
+
+/** The git corpus. A missing or unreadable file contributes nothing. */
+export function loadProbeFixtures(root = process.cwd()): ProbeFixture[] {
+  return CORPUS_FILES.flatMap(({ file, kind }) => {
+    const full = path.resolve(root, file);
+    if (!fs.existsSync(full)) return [];
+    try {
+      const arr = JSON.parse(fs.readFileSync(full, "utf8")) as EvalFixture[];
+      return arr
+        .filter((fx) => fx.text?.trim())
+        .filter((fx) => fx.expect.length || fx.forbid?.length || fx.expectNames?.length)
+        .map((fx) => ({ ...fx, kind }));
+    } catch (e) {
+      console.error(`[evaluation:probes] could not read ${file}`, e);
+      return [];
+    }
+  });
+}
+
+/** Never-probed first, then the ones probed longest ago; ties by id so a run is reproducible. */
+export function pickProbes(
+  fixtures: readonly ProbeFixture[],
+  lastProbed: ReadonlyMap<string, string>,
+  n: number,
+): ProbeFixture[] {
+  return [...fixtures]
+    .sort((a, b) => {
+      const la = lastProbed.get(a.id) ?? "";
+      const lb = lastProbed.get(b.id) ?? "";
+      return la.localeCompare(lb) || a.id.localeCompare(b.id);
+    })
+    .slice(0, n);
+}
+
+/** The stored taxonomy as normalization reads it, without attaching a repository (which may seed). */
+function readOnlyTerms(stored: readonly StoredTaxonomyTerm[] | null) {
+  const byId = new Map(SEEDED_TERMS.map((t) => storedTerm(t)).map((t) => [t.id, t] as const));
+  for (const t of stored ?? []) byId.set(t.id, t);
+  const all = [...byId.values()];
+  return {
+    terms: (taxonomy?: string) => (taxonomy ? all.filter((t) => t.taxonomy === taxonomy) : all),
+  };
+}
+
+export interface ProbeRunReport {
+  ran: boolean;
+  reason: string;
+  probed: number;
+  checks: number;
+  wrong: number;
+  missed: number;
+  /** Probes the pipeline threw on (other than an outage); their checks are not recorded. */
+  failed: number;
+  routes: string[];
+}
+
+/**
+ * Labels and counts the probes' own model calls: they go out as "probe" in the spend report and
+ * against the probes' ceiling, never as extraction.
+ */
+function probeTransport(): ChatTransport {
+  return async (input) => {
+    const r = await chatCompletionOnce({ ...input, purpose: PROBE_PURPOSE });
+    const estimate = {
+      input: Math.ceil(((input.system?.length ?? 0) + input.prompt.length) / CHARS_PER_TOKEN),
+      output: r.ok ? Math.ceil(r.content.length / CHARS_PER_TOKEN) : 0,
+    };
+    try {
+      await serverServices().verification.recordUsage(
+        PROBE_PURPOSE,
+        r.ok && r.usage ? r.usage : estimate,
+      );
+    } catch (e) {
+      console.error("[evaluation:probes] could not count tokens", e);
+    }
+    return r;
+  };
+}
+
+export async function runProbes(
+  opts: {
+    limit?: number;
+    /** Tests inject extractors; production builds the sync's own. */
+    extraction?: ServerExtraction;
+    fixtures?: ProbeFixture[];
+    clock?: () => number;
+  } = {},
+): Promise<ProbeRunReport> {
+  const services = serverServices();
+  const report: ProbeRunReport = {
+    ran: false,
+    reason: "",
+    probed: 0,
+    checks: 0,
+    wrong: 0,
+    missed: 0,
+    failed: 0,
+    routes: [],
+  };
+  if (!services.backend.capabilities.sql) return { ...report, reason: "no database configured" };
+  const clock = opts.clock ?? Date.now;
+  const startedAt = clock();
+  const fixtures = opts.fixtures ?? loadProbeFixtures();
+  if (!fixtures.length) return { ...report, reason: "no fixtures in the git corpus" };
+
+  const chosen = pickProbes(
+    fixtures,
+    await services.probes.lastProbed(),
+    opts.limit ?? probesPerRun(),
+  );
+  const store = await services.backend.documents();
+  const [droneDocs, candidateDocs, termDocs] = await Promise.all([
+    store.load("drones"),
+    store.load("candidates"),
+    store.load("taxonomies"),
+  ]);
+  const baseDrones: Drone[] = (droneDocs ?? []).map((r) => r.doc);
+  const baseCandidates: Candidate[] = (candidateDocs ?? []).map((r) => r.doc);
+  const taxonomies = readOnlyTerms((termDocs ?? []).map((r) => r.doc));
+  const extraction = opts.extraction ?? (await serverExtraction(probeTransport()));
+  const ceiling = probeCeiling();
+  const runId = crypto.randomUUID();
+  const rows: ProbeRow[] = [];
+  const routes = new Set<string>();
+  report.ran = true;
+  report.reason = `probed ${chosen.length}`;
+
+  for (const fx of chosen) {
+    if (clock() - startedAt >= PROBE_RUN_MS) {
+      report.reason = `stopped after ${Math.round(PROBE_RUN_MS / 60_000)} minutes`;
+      break;
+    }
+    const used = await probeUsageToday();
+    const estimate =
+      Math.ceil(Math.min(fx.text.length, PROMPT_CHARS) / CHARS_PER_TOKEN) + PROMPT_OVERHEAD_TOKENS;
+    if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output) {
+      report.reason = "daily token ceiling reached";
+      break;
+    }
+    const drones = snapshotDrones(baseDrones);
+    const candidates = snapshotCandidates(baseCandidates);
+    // No taxonomyCandidates, procurements or procurementExtractor: a probe records nothing.
+    const { procurementExtractor: _unused, ...extractors } = extraction;
+    void _unused;
+    const deps: PipelineDeps = { ...extractors, drones, candidates, taxonomies };
+    let result: Awaited<ReturnType<typeof runTwoTier>>;
+    try {
+      result = await runTwoTier(fx.text, fx.source, deps);
+    } catch (e) {
+      if (e instanceof ProviderOutageError) {
+        report.reason = `provider outage: ${e.message}`;
+        break;
+      }
+      report.failed++;
+      console.error(`[evaluation:probes] probe ${fx.id} failed`, e);
+      continue;
+    }
+    const cands = [result.candidate, ...(result.relatedCandidates ?? [])];
+    const checks = gradeProbe(fx, {
+      candidates: cands,
+      entryNames: (id) => {
+        const e = drones.get(id);
+        return e ? [e.name, ...e.aliases, ...(e.cyrillic ? [e.cyrillic] : [])] : [];
+      },
+    });
+    const route = probeRoute(result.candidate.extraction);
+    routes.add(route);
+    const probedAt = new Date(clock()).toISOString();
+    for (const c of checks) {
+      rows.push({
+        ...c,
+        runId,
+        probedAt,
+        fixtureId: fx.id,
+        fixtureKind: fx.kind,
+        language: textLanguage(fx.text),
+        route,
+        outcome: result.kind,
+      });
+    }
+    report.probed++;
+  }
+
+  if (rows.length) await services.probes.record(rows);
+  await services.probes.prune(PROBE_RETENTION_DAYS);
+  report.checks = rows.length;
+  report.wrong = rows.filter((r) => r.result === "wrong").length;
+  report.missed = rows.filter((r) => r.result === "missed").length;
+  report.routes = [...routes];
+  return report;
+}
