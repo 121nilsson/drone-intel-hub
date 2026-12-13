@@ -116,8 +116,17 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
     },
     controlVerdicts: async (version) =>
       controls
-        .filter((c) => c.entailmentVersion === version)
-        .map(({ kind, verdict, family, language }) => ({ kind, verdict, family, language })),
+        .filter((c) => c.entailmentVersion === version && c.kind !== "challenger_true")
+        .map(({ kind, verdict, family, language }) => ({
+          kind: kind as Exclude<typeof kind, "challenger_true">,
+          verdict,
+          family,
+          language,
+        })),
+    challengerVerdicts: async (version) =>
+      controls
+        .filter((c) => c.entailmentVersion === version && c.kind === "challenger_true")
+        .map(({ verdict, family, language, model }) => ({ verdict, family, language, model })),
     usedToday: async () => spent,
     recordUsage: async (purpose, used) => {
       usage.push([purpose, used]);

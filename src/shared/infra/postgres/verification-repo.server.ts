@@ -1,4 +1,5 @@
 import type { ImageText } from "@/entities/dispatch/types";
+import type { ChallengerControlRow } from "@/entities/drone/challenger";
 import type {
   ControlRecord,
   ControlVerdictRow,
@@ -95,7 +96,13 @@ export function createPostgresVerificationRepo(): VerificationRepo {
     async controlVerdicts(entailmentVersion) {
       return await db()<ControlVerdictRow[]>`
         select kind, verdict, family, language from verifier_controls
-         where entailment_version = ${entailmentVersion}`;
+         where entailment_version = ${entailmentVersion} and kind <> 'challenger_true'`;
+    },
+
+    async challengerVerdicts(entailmentVersion) {
+      return await db()<ChallengerControlRow[]>`
+        select verdict, family, language, model from verifier_controls
+         where entailment_version = ${entailmentVersion} and kind = 'challenger_true'`;
     },
 
     async usedToday(purposes) {

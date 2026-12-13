@@ -217,6 +217,29 @@ export interface ClaimEntailment {
    * "contradicted" uses it (`readerObjects` in claim-review.ts).
    */
   objection?: boolean;
+  /**
+   * Who gave the objection its weight: the reader's own true controls ("reader"), or a challenger
+   * that read the same post blind and contradicted the claim too, with its own controls earned
+   * ("challenger", entities/drone/challenger.ts). Absent with no objection.
+   */
+  objectionBy?: "reader" | "challenger";
+  /**
+   * A third reading, asked only when the reader contradicted an uncertain claim and holds no
+   * objection of its own: a model of another family than the reader and every extractor, shown
+   * the same question blind (never the reader's answer). It decides nothing on its own.
+   */
+  challenge?: ClaimChallenge;
+}
+
+export interface ClaimChallenge {
+  verdict: EntailmentVerdict;
+  /** The passage the challenger gave, only when it is in the post. */
+  span?: string;
+  provider: string;
+  model: string;
+  at: string;
+  /** The reading it challenged: a later reading of a changed claim leaves this challenge stale. */
+  claimFingerprint?: string;
 }
 
 export type VerificationVerdict = "pass" | "fail" | "uncertain";

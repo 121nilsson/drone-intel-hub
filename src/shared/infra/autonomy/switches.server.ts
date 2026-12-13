@@ -149,6 +149,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       'Lets the second reader act on claims the deterministic checks left uncertain, per attribute family and language, where its injected controls earn it: a "supported" confirms the claim where altered-figure and wrong-system controls keep false supports within 5 %, and a "contradicted" that quotes the post takes the claim out of the count (it stays shown) where true controls keep false objections within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote and objection back on the next run. Every vote that changes a claim\'s grade is written to the ledger.',
   },
+  ai_challenger: {
+    env: "AI_CHALLENGER",
+    default: true,
+    description:
+      "Lets a challenger settle the second reader's contradictions that its own controls do not back. When the reader contradicts a claim the checks left uncertain, quoting the post, but holds no objection in that stratum, a model of another family than the reader and every extractor reads the same question blind. Only when it contradicts the claim too, quoting the post, and its own true controls in the stratum keep false objections within 5 %, is the claim taken out of the count (it stays shown). It never confirms a claim. Re-stamped every verification:ai run; at most 15 posts and 10 of its own controls an hour, under the readers' daily token ceiling. Every objection it backs is written to the ledger. Off reads nothing, and the objections it backed are taken back on the next run.",
+  },
   image_review: {
     env: "IMAGE_REVIEW",
     default: true,

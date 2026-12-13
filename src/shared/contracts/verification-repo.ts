@@ -1,6 +1,10 @@
 import type { StoredEntailmentVerdict } from "@/entities/drone/types";
 import type { ImageText } from "@/entities/dispatch/types";
 import type { ControlKind } from "@/entities/drone/verifier-controls";
+import type { ChallengerControlRow } from "@/entities/drone/challenger";
+
+/** A reader control's kind, or the challenger's own true control (challenger.ts). */
+export type StoredControlKind = ControlKind | "challenger_true";
 
 /**
  * Storage the server-side verification jobs (deterministic run, second reader, verifier controls)
@@ -57,8 +61,8 @@ export interface VerificationPosts {
 
 /** One control the second reader answered (migrations/025, kind from 032). */
 export interface ControlRecord {
-  /** Which known answer the control carries; see verifier-controls.ts. */
-  kind: ControlKind;
+  /** Which known answer the control carries; see verifier-controls.ts and challenger.ts. */
+  kind: StoredControlKind;
   claimId: string;
   droneId: string;
   specKey: string;
@@ -88,11 +92,13 @@ export interface ControlVerdictRow {
 /** The record of verifier controls: measured, never written to the catalogue. */
 export interface VerifierControlRecords {
   /** Claims that already have a control for this entailment version, of `kind` or of any kind. */
-  askedClaimIds(entailmentVersion: string, kind?: ControlKind): Promise<string[]>;
+  askedClaimIds(entailmentVersion: string, kind?: StoredControlKind): Promise<string[]>;
   /** Store one answered control; a claim has at most one of each kind per entailment version. */
   recordControl(control: ControlRecord): Promise<void>;
-  /** The verdicts stored for this entailment version, with their strata. */
+  /** The second reader's verdicts stored for this entailment version, with their strata. */
   controlVerdicts(entailmentVersion: string): Promise<ControlVerdictRow[]>;
+  /** The challenger's true controls for this entailment version, with the model that answered. */
+  challengerVerdicts(entailmentVersion: string): Promise<ChallengerControlRow[]>;
 }
 
 /** Tokens spent on the AI verifier today, per purpose. */

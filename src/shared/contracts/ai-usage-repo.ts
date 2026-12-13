@@ -29,6 +29,7 @@ export const AI_PURPOSES = [
   "image_controls",
   "image_review",
   "probe",
+  "challenge",
 ] as const;
 export type AiPurpose = (typeof AI_PURPOSES)[number];
 
