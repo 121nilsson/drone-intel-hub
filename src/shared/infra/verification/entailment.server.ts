@@ -1,3 +1,4 @@
+import { challengerStrata } from "@/entities/drone/challenger";
 import { parseModelJson } from "@/shared/infra/model-json";
 import {
   ENTAILMENT_VERSION,
@@ -379,18 +380,31 @@ async function appendAuditHistory(
  * it changed, and record each claim whose grade moved. Best effort: a failure leaves the votes as
  * they were, which the next run corrects.
  */
-async function stampVotes(drones: LocalDroneRepository): Promise<void> {
+export async function stampVotes(drones: LocalDroneRepository): Promise<void> {
   try {
     const enabled = autonomySwitchEnabled("ai_verifier_vote");
     const strata = enabled
       ? controlStrata(await serverServices().verification.controlVerdicts(ENTAILMENT_VERSION))
       : [];
+    // The challenger's standing, per model family, from its own true controls (challenger.ts).
+    const challengerOn = autonomySwitchEnabled("ai_challenger");
+    const challenger = {
+      enabled: challengerOn,
+      strata: challengerOn
+        ? challengerStrata(
+            await serverServices().verification.challengerVerdicts(ENTAILMENT_VERSION),
+          )
+        : new Map(),
+    };
     const changes: ReturnType<typeof stampReaderVotes>["changes"] = [];
     for (const d of drones.list()) {
-      const stamped = stampReaderVotes(d, strata, enabled);
+      const stamped = stampReaderVotes(d, strata, enabled, challenger);
       if (stamped.drone === d) continue;
       changes.push(...stamped.changes);
-      drones.upsert(stamped.drone, (fresh) => stampReaderVotes(fresh, strata, enabled).drone);
+      drones.upsert(
+        stamped.drone,
+        (fresh) => stampReaderVotes(fresh, strata, enabled, challenger).drone,
+      );
     }
     await drones.flush();
     for (const c of changes) {
@@ -406,10 +420,16 @@ async function stampVotes(drones: LocalDroneRepository): Promise<void> {
               targetId: `${c.droneId}/${c.specKey}/${c.claimId}`,
               category: `${c.stratum.family}:${c.stratum.language}`,
               before: { counted: applied, source: c.source },
-              after: { counted: !applied, ...(c.span ? { span: c.span } : {}) },
+              after: {
+                counted: !applied,
+                ...(c.span ? { span: c.span } : {}),
+                ...(c.by ? { by: c.by } : {}),
+              },
               reason: applied
-                ? `${c.droneName}: the second reader contradicted the claim, quoting the post, and its true controls in ${where} are within budget; the claim is shown but no longer counted`
-                : `${c.droneName}: the second reader's objection in ${where} was taken back (true controls over budget or too few, or AI_VERIFIER_VOTE=off); the claim counts again`,
+                ? c.by === "challenger"
+                  ? `${c.droneName}: the second reader contradicted the claim, quoting the post, and a challenger of another model family read it blind and contradicted it too; the challenger's true controls in ${where} are within budget; the claim is shown but no longer counted`
+                  : `${c.droneName}: the second reader contradicted the claim, quoting the post, and its true controls in ${where} are within budget; the claim is shown but no longer counted`
+                : `${c.droneName}: the objection in ${where} was taken back (the controls behind it over budget or too few, the challenge stale, or a switch off); the claim counts again`,
               reversible: true,
             }
           : {

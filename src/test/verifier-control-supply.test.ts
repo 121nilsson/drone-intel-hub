@@ -314,8 +314,14 @@ describe("the hourly job, with a claim that was already an altered control", () 
       },
       controlVerdicts: async (v) =>
         controls
-          .filter((c) => c.entailmentVersion === v)
-          .map(({ kind, verdict, family, language }) => ({ kind, verdict, family, language })),
+          .filter((c) => c.entailmentVersion === v && c.kind !== "challenger_true")
+          .map(({ kind, verdict, family, language }) => ({
+            kind: kind as Exclude<typeof kind, "challenger_true">,
+            verdict,
+            family,
+            language,
+          })),
+      challengerVerdicts: async () => [],
       usedToday: async () => ({ input: 0, output: 0 }),
       recordUsage: async () => {},
       emptyExpiredIrrelevantText: async () => 0,

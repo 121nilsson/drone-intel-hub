@@ -10,6 +10,8 @@ import { SecondReaderPanel } from "./second-reader-panel";
 import { VerifierControlsPanel } from "./verifier-controls-panel";
 import { PromptVersionPanel } from "./prompt-version-panel";
 import { ProbePanel } from "./probe-panel";
+import { ChallengerPanel } from "./challenger-panel";
+import { FinderPanel } from "./finder-panel";
 import { Explain, PageLinks } from "./explain";
 import type { VerificationRunReport } from "@/shared/contracts/verification";
 
@@ -78,7 +80,9 @@ export function AutonomyPage() {
         <a href="#verification">Verification</a>
         <a href="#second-reader">Second reader</a>
         <a href="#controls">Controls</a>
+        <a href="#challenger">Challenger</a>
         <a href="#known-answers">Known answers</a>
+        <a href="#finders">Who found the errors</a>
         <a href="#prompt-versions">Prompt versions</a>
         <a href="#exceptions">Claims to look at ({view.exceptionCount})</a>
         <Link to="/ledger">Ledger: what it decided →</Link>
@@ -172,8 +176,16 @@ export function AutonomyPage() {
         <VerifierControlsPanel />
       </div>
 
+      <div id="challenger" className="scroll-mt-20">
+        <ChallengerPanel />
+      </div>
+
       <div id="known-answers" className="scroll-mt-20">
         <ProbePanel />
+      </div>
+
+      <div id="finders" className="scroll-mt-20">
+        <FinderPanel />
       </div>
 
       <div id="prompt-versions" className="scroll-mt-20">

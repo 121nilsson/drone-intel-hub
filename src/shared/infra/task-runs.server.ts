@@ -100,6 +100,20 @@ export const probeOutcome = (r: {
     : r.reason,
 });
 
+export const challengerOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  posts: number;
+  claims: number;
+  contradicted: number;
+  controls: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.posts} posts, ${r.claims} claims challenged (${r.contradicted} contradicted), ${r.controls} controls; ${r.reason}`
+    : r.reason,
+});
+
 /** A heartbeat not sent because the server is unhealthy is something a person should look at. */
 export const heartbeatOutcome = (r: { pinged: boolean; reason: string }): TaskOutcome => ({
   status: r.pinged ? "ok" : "alert",

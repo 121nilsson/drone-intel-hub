@@ -68,6 +68,7 @@ describe("autonomy switch reading", () => {
 describe("autonomy switch definitions", () => {
   it("defines every switch with its variable, default on and a description", () => {
     expect([...AUTONOMY_SWITCH_NAMES].sort()).toEqual([
+      "ai_challenger",
       "ai_verifier",
       "ai_verifier_vote",
       "alias_drain",
@@ -145,6 +146,7 @@ describe("scheduled jobs and their switches", () => {
       "spec-keys:review",
       "taxonomy:review",
       "verification:ai",
+      "verification:challenge",
       "verification:controls",
     ]);
     for (const t of switched)

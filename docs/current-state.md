@@ -374,7 +374,14 @@ verifier read, is unchanged.
 - **Autonomy (`/autonomy`):** how claims are checked and how well: deterministic verification
   coverage (verified / uncertain / rejected / not yet checked), the second reader, its injected
   controls, the verified share per prompt version and the claims worth a look (ten shown, the rest
-  on request). The deterministic verdict acts in consensus (see below); the second reader votes
+  on request), and "Who found the errors" (`src/features/autonomy/finder-panel.tsx`,
+  `src/shared/infra/autonomy/finders.ts`): every decision kind a withdrawal can take back, made in
+  the last 30 days, and of those the ones taken back by who found the error - read from the
+  withdrawal's actor and reason (`finderOf`), so it covers the whole ledger: the loop's own
+  recheck, the invariants, the breaker, the AI brake, another check, an analyst, a known-answer
+  probe or an outside reference. Only the last three count as independent, with a one-sided bound
+  on that rate; no probe or outside reference takes anything back yet. Measurement only. The
+  deterministic verdict acts in consensus (see below); the second reader votes
   where its injected controls earn it. The controls and the prompt-version panel read through the
   `AutonomyInsights` contract (`src/shared/contracts/autonomy-insights.ts`). Each panel's long
   explanation is closed until asked for (`src/features/autonomy/explain.tsx`).
@@ -530,7 +537,16 @@ The heuristic is scored against what the catalogue has judged, not just what the
   disagreement bound is the audit's own Clopper-Pearson bound. Reporting only, read-only on
   `verification_audit`: nothing that learns imports it (plan §3, principle 7).
 - The second reader (`SpecClaim.entailment`) votes on "supported" where its injected controls earn
-  it (see Consensus and verification); the challenger is not built.
+  it (see Consensus and verification). The challenger (`verification:challenge`, hourly at :40,
+  switch `ai_challenger`; `src/entities/drone/challenger.ts`,
+  `src/shared/infra/verification/challenger.server.ts`) settles the reader's contradictions its own
+  controls do not back: a model of another family than the reader and every extractor reads the
+  same question blind (up to 15 posts an hour), and answers up to 10 true controls of its own an
+  hour (`verifier_controls.kind = challenger_true`, migration 040). Its "contradicted" with a
+  passage in the post takes the uncertain claim out of the count only where its own true
+  controls keep false objections within 5 % in the stratum (`stampReaderVotes`,
+  `objectionBy: "challenger"`); anything else changes nothing, and it never confirms a claim. Shown
+  on the Autonomy page ("Challenger").
 - **Known-answer probes (since 2026-12-13):** `evaluation:probes` (daily 02:50, no switch, changes
   no catalogue data) runs up to `PROBES_PER_RUN` (30) posts of the git corpus
   (`src/test/fixtures/eval-corpus.json` positive, `eval-mismatches.json` negative; harvested

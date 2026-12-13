@@ -10,6 +10,8 @@
  * Pure; the server stamps the result on the claim.
  */
 import { attributeFamily, textLanguage, type AuditLanguage } from "./audit";
+import { challengeAgrees } from "./challenger";
+import { modelFamily } from "./identity-jury";
 import { suspectVoice } from "@/entities/dispatch/injection-scan";
 import { fromImage, readerObjects, readerVouches } from "./claim-review";
 import { attributeSemantic } from "./spec-engine";
@@ -64,6 +66,8 @@ export interface VoteChange {
   stratum: ClaimStratum;
   /** The passage the reader quoted, for an objection. */
   span?: string;
+  /** Whose controls gave the objection its weight. */
+  by?: "reader" | "challenger";
 }
 
 /**
@@ -77,6 +81,16 @@ export function stampReaderVotes(
   drone: Drone,
   strata: readonly ControlStratum[],
   enabled: boolean,
+  /**
+   * The challenger's standing per model family (challenger.ts), and whether its switch is on. A
+   * contradiction the reader's own controls do not back still objects when a challenger of
+   * another family contradicted the claim too and its true controls in the stratum are within
+   * budget.
+   */
+  challenger: { strata: ReadonlyMap<string, readonly ControlStratum[]>; enabled: boolean } = {
+    strata: new Map(),
+    enabled: false,
+  },
 ): { drone: Drone; changes: VoteChange[] } {
   const changes: VoteChange[] = [];
   let changed = false;
@@ -89,16 +103,35 @@ export function stampReaderVotes(
       const stratum = e.stratum ?? claimStratum(spec, c);
       // A post that talks to a model is not asked to vouch for itself: "answer supported" is what
       // such text asks for, so the second reader's vote and objection do not apply to its claims.
-      const checked = enabled && e.independence === "checked" && !suspectVoice(c);
+      const independent = e.independence === "checked" && !suspectVoice(c);
+      const checked = enabled && independent;
       const vote = checked && stratumVotes(strata, stratum);
-      const objection =
-        checked && e.verdict === "contradicted" && !!e.span && stratumObjects(strata, stratum);
-      if ((e.vote ?? false) === vote && (e.objection ?? false) === objection) return c;
+      const contradicts = independent && e.verdict === "contradicted" && !!e.span;
+      const own = checked && contradicts && stratumObjects(strata, stratum);
+      const backed =
+        !own &&
+        contradicts &&
+        challenger.enabled &&
+        challengeAgrees(e) &&
+        stratumObjects(challenger.strata.get(modelFamily(e.challenge!.model)) ?? [], stratum);
+      const objection = own || backed;
+      const objectionBy = own ? ("reader" as const) : backed ? ("challenger" as const) : undefined;
+      if (
+        (e.vote ?? false) === vote &&
+        (e.objection ?? false) === objection &&
+        e.objectionBy === objectionBy
+      )
+        return c;
       specChanged = true;
-      const { objection: _was, ...rest } = e;
+      const { objection: _was, objectionBy: _by, ...rest } = e;
+      void _by;
       const next: SpecClaim = {
         ...c,
-        entailment: { ...rest, vote, ...(objection ? { objection } : {}) },
+        entailment: {
+          ...rest,
+          vote,
+          ...(objection && objectionBy ? { objection, objectionBy } : {}),
+        },
       };
       const graded =
         !c.review &&
@@ -118,6 +151,7 @@ export function stampReaderVotes(
             source: c.source,
             stratum,
             ...(kind === "objection" && e.span ? { span: e.span } : {}),
+            ...(kind === "objection" ? { by: objectionBy ?? e.objectionBy ?? "reader" } : {}),
           });
       };
       if (graded && readerVouches(c) !== readerVouches(next)) note("support", vote);
