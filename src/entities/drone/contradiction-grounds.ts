@@ -1,8 +1,8 @@
 import { toleranceFor } from "@/entities/normalization/core-registry";
-import { outletKey } from "@/entities/source/outlet-record";
 import { claimGrade, readerObjects } from "./claim-review";
 import { rawPoint } from "./consensus";
 import { attributeSemantic } from "./spec-engine";
+import { clusterObservations } from "./verification-sources";
 import type { SpecAttribute, SpecClaim } from "./types";
 
 /**
@@ -19,8 +19,9 @@ import type { SpecAttribute, SpecClaim } from "./types";
  *
  * The second reader's bare verdicts are not a ground: it counts only where its controls earned it
  * a vote or an objection, the same rule consensus follows (reader-vote.ts).
- *  - sources: at least two independent outlets give the picked figure and only the set-aside
- *    report's own outlet gives its figure.
+ *  - sources: at least two independent observations give the picked figure and only the set-aside
+ *    report's own gives its figure. An observation is what verification-sources.ts groups as one
+ *    voice: one outlet, or posts that are reposts or near-duplicates of each other.
  *
  * Where none holds, both reports are faithful to their own sources and the honest outcome is an
  * unresolved dispute, shown as such: entailment cannot say which spec sheet is right. Outlet
@@ -34,7 +35,7 @@ export const GROUND_TEXT: Record<ContradictionGround, string> = {
   reader: "the second reader contradicted it with an earned objection",
   confirmed: "the picked report is confirmed and this one is not",
   sources:
-    "two or more independent outlets give the picked figure and only this report's gives its own",
+    "two or more independent sources give the picked figure and only this report's own source gives its figure",
 };
 
 const FAILING = new Set([
@@ -57,9 +58,17 @@ export function sameFigure(spec: SpecAttribute, a: SpecClaim, b: SpecClaim): boo
   return Math.abs(pa.value - pb.value) < Math.max(tol.rel * base, tol.abs, 1e-9);
 }
 
-/** Distinct outlets among the claims stating the same figure as `c`. */
-function outletsFor(spec: SpecAttribute, c: SpecClaim, among: readonly SpecClaim[]): Set<string> {
-  return new Set(among.filter((o) => sameFigure(spec, c, o)).map((o) => outletKey(o.source)));
+/** The observations (independent voices) among `among` that state the same figure as `c`. */
+function observationsFor(
+  spec: SpecAttribute,
+  c: SpecClaim,
+  groups: readonly (readonly SpecClaim[])[],
+): Set<number> {
+  const out = new Set<number>();
+  groups.forEach((g, i) => {
+    if (g.some((o) => sameFigure(spec, c, o))) out.add(i);
+  });
+  return out;
 }
 
 /** Why `other` may be set aside in favour of `picked`, or undefined: the dispute stays open. */
@@ -80,10 +89,11 @@ export function groundAgainst(
     return "checks";
   if (readerObjects(other)) return "reader";
   if (claimGrade(picked) === "confirmed" && claimGrade(other) !== "confirmed") return "confirmed";
-  const forPicked = outletsFor(spec, picked, among);
-  const forOther = outletsFor(spec, other, among);
-  if (forPicked.size >= 2 && forOther.size === 1 && !forPicked.has(outletKey(other.source)))
-    return "sources";
+  const groups = clusterObservations(among);
+  const forPicked = observationsFor(spec, picked, groups);
+  const forOther = observationsFor(spec, other, groups);
+  const ownGroup = groups.findIndex((g) => g.includes(other));
+  if (forPicked.size >= 2 && forOther.size === 1 && !forPicked.has(ownGroup)) return "sources";
   return undefined;
 }
 
@@ -121,4 +131,29 @@ export function groundAudit(
         out.set(key, a);
       }
   return out;
+}
+
+/**
+ * The machine evidence the grounds read, per claim in order: its grade, its verification state and
+ * failing checks, and whether the reader objects. A dispute left open is asked again when this
+ * changes. Outlets are not in it: a new report re-opens a dispute anyway (needsCheck).
+ */
+export function groundsKey(spec: SpecAttribute): string {
+  const parts = spec.claims.map((c) =>
+    [
+      claimGrade(c),
+      c.verification?.state ?? "",
+      (c.verification?.checks ?? [])
+        .filter((k) => k.applicable && k.verdict === "fail" && FAILING.has(k.kind))
+        .map((k) => k.kind)
+        .sort()
+        .join("+"),
+      readerObjects(c) ? "o" : "",
+      c.review?.verdict ?? "",
+    ].join(":"),
+  );
+  let h = 0x811c9dc5;
+  const text = parts.join("|");
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return `${spec.claims.length}-${h.toString(16).padStart(8, "0")}`;
 }

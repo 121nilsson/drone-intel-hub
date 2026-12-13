@@ -47,7 +47,7 @@ export function AnalystReviewPanel({ drones }: { drones: readonly Drone[] }) {
         Every review is scored as ground truth: rule sandboxes, shadow scoring and this page's
         evaluation all score the heuristic against it, and it is replayed as a regression test. The
         contradiction check sets a report aside only on machine evidence (a failed check, an earned
-        objection, a confirmed pick, or independent outlets); the list below shows how each ground
+        objection, a confirmed pick, or independent sources); the list below shows how each ground
         has fared against reviews, and nothing reads it to act.
       </p>
       {audit.length > 0 && (

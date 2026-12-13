@@ -3,8 +3,12 @@
  * `probe_results` (migration 039). Measurement only; nothing in the catalogue reads them.
  */
 
-export type ProbeCheckKind = "identity" | "figure" | "forbid" | "distractor";
-export type ProbeResult = "ok" | "missed" | "wrong";
+/**
+ * `error`: the pipeline threw on the post (not an outage), so nothing was graded. Recorded so the
+ * post counts as probed and is not picked first again every night; never part of a tally.
+ */
+export type ProbeCheckKind = "identity" | "figure" | "forbid" | "distractor" | "error";
+export type ProbeResult = "ok" | "missed" | "wrong" | "error";
 
 export interface ProbeCheck {
   kind: ProbeCheckKind;

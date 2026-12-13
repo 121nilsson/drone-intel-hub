@@ -257,6 +257,22 @@ export async function runProbes(
       }
       report.failed++;
       console.error(`[evaluation:probes] probe ${fx.id} failed`, e);
+      // Recorded as probed, so a post the chain cannot read does not take a slot first every
+      // night; the tally leaves such a row out (probe-strata.ts).
+      rows.push({
+        kind: "error",
+        family: "error",
+        expected: "the chain reads the post",
+        result: "error",
+        detail: String((e as Error)?.message ?? e).slice(0, 300),
+        runId,
+        probedAt: new Date(clock()).toISOString(),
+        fixtureId: fx.id,
+        fixtureKind: fx.kind,
+        language: textLanguage(fx.text),
+        route: "none",
+        outcome: "failed",
+      });
       continue;
     }
     const cands = [result.candidate, ...(result.relatedCandidates ?? [])];
@@ -287,7 +303,7 @@ export async function runProbes(
 
   if (rows.length) await services.probes.record(rows);
   await services.probes.prune(PROBE_RETENTION_DAYS);
-  report.checks = rows.length;
+  report.checks = rows.filter((r) => r.kind !== "error").length;
   report.wrong = rows.filter((r) => r.result === "wrong").length;
   report.missed = rows.filter((r) => r.result === "missed").length;
   report.routes = [...routes];

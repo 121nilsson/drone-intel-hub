@@ -5,7 +5,7 @@ import {
   pickStands,
   sameFigure,
 } from "@/entities/drone/contradiction-grounds";
-import { adjudicateContradictions } from "@/shared/infra/ingest/contradictions";
+import { adjudicateContradictions, needsCheck } from "@/shared/infra/ingest/contradictions";
 import type {
   ClaimEntailment,
   ClaimVerification,
@@ -137,11 +137,18 @@ describe("contradiction grounds", () => {
     const other = km(90, "Rybar");
     const among = [picked, twz, other];
     expect(groundAgainst(spec(among), picked, other, among)).toBe("sources");
-    // The same outlet twice is one outlet.
+    // The same outlet twice is one source.
     const again = km(40, "Militarnyi · Telegram");
     expect(groundAgainst(spec([picked, again, other]), picked, other, [picked, again, other])).toBe(
       undefined,
     );
+    // A repost of the same post under another outlet is one source too.
+    const hashed = (c: SpecClaim): SpecClaim => ({
+      ...c,
+      lineage: { contentHash: "a1b2c3d4e5f60718" },
+    });
+    const repost = [hashed(picked), hashed(km(40, "Repost channel")), other];
+    expect(groundAgainst(spec(repost), repost[0]!, other, repost)).toBeUndefined();
   });
 
   it("never sets aside a report an analyst confirmed", () => {
@@ -214,7 +221,7 @@ describe("adjudicateContradictions without analyst decisions", () => {
       "outlier",
     ]);
     expect(claims[2]!.adjudication).toMatchObject({ ground: "sources" });
-    expect(claims[2]!.adjudication?.reason).toContain("independent outlets");
+    expect(claims[2]!.adjudication?.reason).toContain("independent sources");
   });
 
   it("records nothing when one report among several has no ground", async () => {
@@ -237,6 +244,59 @@ describe("adjudicateContradictions without analyst decisions", () => {
       km(140, "Kyiv Post"),
     ]);
     expect(rep).toMatchObject({ checked: 1, outliers: 0, unresolved: 1 });
+  });
+});
+
+describe("a dispute left open for want of a ground", () => {
+  it("is asked again when the evidence moves, and not before", async () => {
+    const ds = [
+      drone("lancet-3", [
+        spec([
+          km(40, "Militarnyi"),
+          km(40, "TWZ"),
+          km(200, "Rybar"),
+          km(200, "Defense Express", { verification: verification("uncertain") }),
+        ]),
+      ]),
+    ];
+    const repo = {
+      list: () => ds,
+      get: (id: string) => ds.find((d) => d.id === id),
+      upsert: (d: Drone) => {
+        ds[ds.findIndex((x) => x.id === d.id)] = d;
+      },
+      remove: () => {},
+      search: () => ds,
+    } as DroneRepository;
+    let asked = 0;
+    const run = (at: number) =>
+      adjudicateContradictions(repo, {
+        adjudicate: async () => {
+          asked++;
+          return { supported: 0, confidence: 0.9 };
+        },
+        now: Date.parse(AT) + at,
+      });
+    expect(await run(1000)).toMatchObject({ checked: 1, unresolved: 1 });
+    const open = ds[0]!.specs[0]!;
+    expect(open.contradictionGroundsKey).toBeDefined();
+    expect(needsCheck(open)).toBe(false);
+    expect((await run(2000)).checked).toBe(0);
+
+    // The checks now reject one of the two figures it lacked a ground against.
+    const claims = open.claims.map((c, i) =>
+      i >= 2 ? { ...c, verification: verification("rejected") } : c,
+    );
+    ds[0] = { ...ds[0]!, specs: [{ ...open, claims }] };
+    // Consensus no longer counts the rejected reports, so it is not even disputed.
+    expect(needsCheck(ds[0]!.specs[0]!)).toBe(false);
+    // One rejected, one still standing: disputed, and the evidence moved.
+    const partly = open.claims.map((c, i) =>
+      i === 2 ? { ...c, verification: verification("uncertain", "value_in_quote") } : c,
+    );
+    ds[0] = { ...ds[0]!, specs: [{ ...open, claims: partly }] };
+    expect(needsCheck(ds[0]!.specs[0]!)).toBe(true);
+    expect(asked).toBe(1);
   });
 });
 

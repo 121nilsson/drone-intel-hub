@@ -346,7 +346,9 @@ once when it starts after that time was missed (the machine was asleep). Dumps g
 next to `docker-compose.yml`, outside every Docker volume, so `docker compose down -v` or a broken
 volume does not take them along; the newest `BACKUP_KEEP` (default 14) are kept, and always the
 newest one that restored. Each dump is restored into a scratch database and compared table by
-table. `./backups/media` mirrors the stored images. The runs, and whether each restored, are on the
+table. `./backups/media` mirrors the stored images; an image the app deleted is moved to
+`./backups/media-removed` and kept 30 days (`BACKUP_MEDIA_REMOVED_DAYS`), and while the media volume
+holds under half of what the mirror does (an emptied volume) nothing leaves the mirror. The runs, and whether each restored, are on the
 Operations page; a failed run, a dump that did not restore and no dump for 36 hours are alerts in
 the feed and the webhook. The script and its commands are in `scripts/backup/backup.sh`.
 

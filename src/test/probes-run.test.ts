@@ -149,6 +149,27 @@ describe("known-answer probes", () => {
     expect(r.probed).toBe(0);
   });
 
+  it("record a post the chain failed on as probed, without a check, so it does not go first again", async () => {
+    const { recorded } = fakes();
+    const bug: IntelExtractor = {
+      tier: 1,
+      label: "bug",
+      extract: async () => {
+        throw new Error("parser bug");
+      },
+    };
+    const broken = { ...heuristicExtraction(bug), tier1: bug, heuristic: bug, fallback: bug };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await runProbes({ extraction: broken, fixtures: fixtures.slice(0, 2) });
+    expect(r.failed).toBe(2);
+    expect(r.checks).toBe(0);
+    expect(recorded.map((x) => [x.kind, x.result])).toEqual([
+      ["error", "error"],
+      ["error", "error"],
+    ]);
+    expect(recorded[0]!.detail).toContain("parser bug");
+  });
+
   it("stop starting probes after the run's time budget", async () => {
     fakes();
     let t = 0;

@@ -215,6 +215,17 @@ describe("the challenger's weight", () => {
     ).toBeUndefined();
   });
 
+  it("is taken back with the second reader's own switch, since the objection is the reader's", () => {
+    const backed = stampOne(claim({ entailment: challenged() }));
+    expect(backed.entailment!.objectionBy).toBe("challenger");
+    const off = stampReaderVotes(drone(spec(backed)), readerUnearned, false, {
+      strata: glmEarned,
+      enabled: true,
+    }).drone.specs[0]!.claims[0]!;
+    expect(off.entailment!.objection).toBeUndefined();
+    expect(claimCounts(off)).toBe(true);
+  });
+
   it("is reported to the ledger as the challenger's, and taken back when its record drifts", () => {
     const d = drone(spec(claim({ entailment: challenged() })));
     const first = stampReaderVotes(d, readerUnearned, true, { strata: glmEarned, enabled: true });

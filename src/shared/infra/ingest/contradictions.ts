@@ -2,6 +2,7 @@ import { consensus, rawPoint } from "@/entities/drone/consensus";
 import {
   GROUND_TEXT,
   groundAgainst,
+  groundsKey,
   pickStands,
   sameFigure,
   type ContradictionGround,
@@ -20,7 +21,7 @@ import type { DroneRepository } from "@/shared/contracts/repository";
  * stays whole. The "supported" claim is marked as the one the check backed, a report stating the
  * same figure is marked supported with it, and every other report is marked an outlier only with
  * a ground of its own (contradiction-grounds.ts: a failed check, an earned objection, a confirmed
- * pick against an unconfirmed report, or two independent outlets against one). One report without a ground leaves the whole dispute unresolved, which is the
+ * pick against an unconfirmed report, or two independent sources against one). One report without a ground leaves the whole dispute unresolved, which is the
  * honest outcome when both reports are faithful to their sources (plan §7.3). The bar no longer
  * moves with analysts' reviews: nothing here reads a person's verdict but to leave the claims a
  * person rejected out of the question.
@@ -51,6 +52,9 @@ export function needsCheck(s: SpecAttribute): boolean {
   if (s.claims.length < 2 || !consensus(s).disputed) return false;
   const checkedAt = s.contradictionCheckedAt ? Date.parse(s.contradictionCheckedAt) : Number.NaN;
   if (!Number.isFinite(checkedAt)) return true;
+  // A pick left open for want of a ground is asked again once the evidence it lacked has moved.
+  if (s.contradictionGroundsKey !== undefined && s.contradictionGroundsKey !== groundsKey(s))
+    return true;
   return s.claims.some((c) => Date.parse(c.date) > checkedAt);
 }
 
@@ -133,9 +137,18 @@ export async function adjudicateContradictions(
       if (picked !== undefined) rep.unresolved++;
       // Asked, not answered: the one-shot marker still applies, so an undecidable disagreement
       // is not re-asked on every run.
+      // A pick that wanted a ground keeps the evidence it was weighed on, so the dispute is asked
+      // again when that evidence moves; one the model could not make is not.
+      const { contradictionGroundsKey: _was, ...rest } = spec;
+      void _was;
+      const next: SpecAttribute = {
+        ...rest,
+        contradictionCheckedAt: at,
+        ...(picked !== undefined ? { contradictionGroundsKey: groundsKey(spec) } : {}),
+      };
       drones.upsert({
         ...drone,
-        specs: drone.specs.map((s) => (s === spec ? { ...s, contradictionCheckedAt: at } : s)),
+        specs: drone.specs.map((s) => (s === spec ? next : s)),
         updatedAt: at,
       });
       continue;
@@ -156,10 +169,12 @@ export async function adjudicateContradictions(
       };
     });
     rep.outliers += claims.filter((c) => c.adjudication?.verdict === "outlier").length;
+    const { contradictionGroundsKey: _settled, ...settled } = spec;
+    void _settled;
     drones.upsert({
       ...drone,
       specs: drone.specs.map((s) =>
-        s === spec ? { ...s, claims, contradictionCheckedAt: at } : s,
+        s === spec ? { ...settled, claims, contradictionCheckedAt: at } : s,
       ),
       updatedAt: at,
     });
