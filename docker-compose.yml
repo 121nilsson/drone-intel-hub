@@ -24,6 +24,17 @@ services:
   app:
     build: .
     restart: unless-stopped
+    # The server is not PID 1, so the healthcheck can kill a hung server and Docker restarts it.
+    init: true
+    # A hung server (no answer three checks in a row, older than 5 minutes) is killed by
+    # scripts/healthcheck.mjs and comes back by the restart policy; a 503 (database down) only
+    # marks it unhealthy. `docker compose ps` shows the state.
+    healthcheck:
+      test: ["CMD", "node", "scripts/healthcheck.mjs"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 120s
     env_file:
       - .env
       - path: .env.local
@@ -41,6 +52,39 @@ services:
     volumes:
       # Image bytes. A named volume, like pgdata: it survives rebuilds and `docker compose down`.
       - media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Nightly pg_dump of the database plus a mirror of the images, into ./backups on the host, so a
+  # broken volume or a `docker compose down -v` loses at most a day. Each dump is restored into a
+  # scratch database to prove it restores; runs are listed on the Operations page. Settings:
+  # BACKUP_AT (HH:MM UTC, default 03:40), BACKUP_KEEP (dumps kept, default 14). One-off commands,
+  # e.g. `docker compose run --rm backup now`, are listed at the top of scripts/backup/backup.sh.
+  backup:
+    image: postgres:18.6
+    restart: unless-stopped
+    # The script is mounted, not built in; line endings are stripped first in case a Windows
+    # checkout turned them into CRLF.
+    entrypoint:
+      - bash
+      - -c
+      - tr -d '\r' < /backup/backup.sh > /tmp/backup.sh && exec bash /tmp/backup.sh "$$@"
+      - backup
+    command: ["loop"]
+    environment:
+      PGHOST: db
+      PGUSER: droneint
+      PGPASSWORD: ${POSTGRES_PASSWORD:-droneint}
+      PGDATABASE: droneint
+      BACKUP_AT: ${BACKUP_AT:-03:40}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./scripts/backup:/backup:ro
+      # BACKUP_HOST_DIR moves the dumps to another disk or a synced folder (OneDrive, Dropbox).
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+      # Read by every run; written only by `restore-media`.
+      - media:/media
     depends_on:
       db:
         condition: service_healthy

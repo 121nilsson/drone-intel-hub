@@ -1,6 +1,6 @@
 # Current state
 
-Last reviewed: 2026-12-12. This document describes what is **built and wired** in the repository
+Last reviewed: 2026-12-13. This document describes what is **built and wired** in the repository
 today. For planned work see [roadmap.md](./roadmap.md). For operator setup see [../README.md](../README.md).
 
 ---
@@ -347,7 +347,25 @@ verifier read, is unchanged.
   (`src/entities/ops/notable.ts`, `src/entities/ops/atom.ts`). `ops:notify` (hourly at :02, switch
   `notify`) sends the alerts, a resolved message and one digest a day after 06:00 UTC to
   `NOTIFY_WEBHOOK_URL` when it is set (`src/shared/infra/notify/notifier.server.ts`); each send is
-  a `notification_sent` ledger event. `PUBLIC_BASE_URL` sets the origin of the links.
+  a `notification_sent` ledger event. `PUBLIC_BASE_URL` sets the origin of the links. Backup
+  alerts come from `backup_runs` (`src/entities/ops/backup.ts`): a failed or interrupted run, a
+  newest dump that did not restore, no dump for 36 hours; none while no run was ever recorded.
+- **Backups (since 2026-12-13):** the `backup` service in `docker-compose.yml` runs
+  `scripts/backup/backup.sh` on the postgres image: a nightly `pg_dump` at `BACKUP_AT` (UTC,
+  default 03:40, caught up at start when missed) into `./backups` on the host (`BACKUP_HOST_DIR`
+  moves it to another disk or a synced folder), a restore of each dump into a scratch database
+  compared table by table (`ok` only when every table is there and every table that held rows
+  still does), the newest `BACKUP_KEEP` dumps kept plus the newest that restored, and a mirror of
+  the stored images in `./backups/media`. Each run is a `backup_runs` row
+  (`migrations/038_backup_runs.sql`) written by the script with psql; the app only reads it
+  (`OpsRepo`, `src/shared/contracts/ops-repo.ts`). Restore and one-off commands are in the script's
+  header. Tested against PostgreSQL 16 outside Docker when written; not yet run in Docker.
+- **Health:** `/health` answers 200, or 503 when the database does not answer `select 1` within
+  3 s (`src/shared/infra/ops/health.server.ts`). Docker's healthcheck (`scripts/healthcheck.mjs`,
+  `init: true`) kills a server that gives no answer three checks in a row and has run for over five
+  minutes, so the restart policy brings it back; a 503 only marks the container unhealthy.
+  `ops:heartbeat` (every 10 min, no switch, changes nothing) pings `HEARTBEAT_URL` while healthy, so
+  an outside watcher alerts when the machine or the app is down; unset, it records no run.
 - **Feed:** dispatch `analysis` metadata (engine, model, prompt version, escalation reasons) on
   `dispatches-page.tsx`.
 - **Sources:** live sync progress via polling `getSyncState`.
@@ -366,7 +384,9 @@ verifier read, is unchanged.
   whether the environment set them (`src/shared/infra/autonomy/switches.functions.ts`), every
   scheduled job with its last run and its switch, tokens per day and purpose with the model that did
   the work and every daily ceiling with what is used (`src/features/autonomy/cost-panel.tsx`), and
-  the sources whose fetches are failing, quiet or unsteady. Read-only: a switch is changed in the
+  the sources whose fetches are failing, quiet or unsteady, and "Backups and health": the server
+  and database state, the newest dump and the newest that restored, the image mirror and the last
+  20 backup runs (`src/features/autonomy/backup-panel.tsx`). Read-only: a switch is changed in the
   environment.
 - **Audit (`/audit`):** an optional human spot check of `verified` claims (migrations 019/020/026); since 2026-12-10 no loop waits for it — the formal
   evaluation (200 claims drawn once in proportion to language strata, one exact analysis against
@@ -530,7 +550,7 @@ On-demand Wikipedia/Wikidata catalog import from the Catalog page (`src/shared/i
 
 ## Schema
 
-Authoritative SQL: `migrations/001_init.sql`–`030_catalog_actions.sql` (see README PostgreSQL table). `drizzle/` is not used at
+Authoritative SQL: `migrations/001_init.sql`–`038_backup_runs.sql` (see README PostgreSQL table). `drizzle/` is not used at
 application runtime.
 
 ## Consensus and verification

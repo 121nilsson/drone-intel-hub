@@ -81,6 +81,12 @@ export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => 
   summary: r.reason,
 });
 
+/** A heartbeat not sent because the server is unhealthy is something a person should look at. */
+export const heartbeatOutcome = (r: { pinged: boolean; reason: string }): TaskOutcome => ({
+  status: r.pinged ? "ok" : "alert",
+  summary: r.reason,
+});
+
 export const reviewOutcome = (r: {
   ran: boolean;
   reason: string;

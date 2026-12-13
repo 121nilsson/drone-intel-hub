@@ -256,4 +256,11 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     does: "Tells the operator's webhook (NOTIFY_WEBHOOK_URL) what needs a person: a job that failed its last two runs or is overdue, a loop paused by its reversal rate, a daily token ceiling reached, a provider outage. Each alert is sent once, repeated at most once a day while it stands, and followed by a resolved message when it clears. At the first run after 06:00 UTC it also sends a digest of the last 24 hours: decisions counted per kind, every withdrawal, the alerts standing. Each send is a notification_sent ledger event, so a restart sends nothing twice; a failed send is retried next run. Changes no catalogue data. Without NOTIFY_WEBHOOK_URL the run is a skip; the Atom feed at /feed.xml works either way.",
     switch: "notify",
   },
+  {
+    name: "ops:heartbeat",
+    cron: "*/10 * * * *",
+    label: "Heartbeat",
+    every: "every 10 min",
+    does: "Pings the operator's outside watcher (HEARTBEAT_URL, for example a healthchecks.io check) while the server answers and its database answers within 3 s. The watcher alerts when the pings stop, which is the one alarm that still arrives when the machine, Docker or the app is down. An unhealthy server sends no ping and records the run as an alert. Without HEARTBEAT_URL the job does nothing and records no run. Changes no data; the address is never shown.",
+  },
 ];

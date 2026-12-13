@@ -47,3 +47,6 @@ dist-ssr
 
 # Agent worktrees (Claude Code creates one per delegated task).
 .claude/worktrees/
+
+# Database dumps and the image mirror written by the backup service (docker-compose.yml)
+/backups/

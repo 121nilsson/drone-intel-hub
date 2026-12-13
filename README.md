@@ -339,6 +339,36 @@ docker compose up -d --build
 - **Roll back:** `git checkout <commit>` and the same command.
 - **Logs:** `docker compose logs -f app`.
 
+### Backups and health
+
+The `backup` service dumps the database every night at `BACKUP_AT` (UTC, default 03:40), and at
+once when it starts after that time was missed (the machine was asleep). Dumps go to `./backups`
+next to `docker-compose.yml`, outside every Docker volume, so `docker compose down -v` or a broken
+volume does not take them along; the newest `BACKUP_KEEP` (default 14) are kept, and always the
+newest one that restored. Each dump is restored into a scratch database and compared table by
+table. `./backups/media` mirrors the stored images. The runs, and whether each restored, are on the
+Operations page; a failed run, a dump that did not restore and no dump for 36 hours are alerts in
+the feed and the webhook. The script and its commands are in `scripts/backup/backup.sh`.
+
+```bash
+docker compose run --rm backup now      # back up at once
+docker compose run --rm backup list     # what is kept, and how each run went
+docker compose stop app                 # restore: stop the app first
+docker compose run --rm backup restore droneint-20261213T034000Z.dump
+docker compose start app
+docker compose run --rm backup restore-media   # copy the image mirror back (adds, never deletes)
+```
+
+A restore check needs room for a second copy of the database for a minute or two. `./backups` is
+on the same disk as the database: set `BACKUP_HOST_DIR` to a folder on another disk or a synced
+folder (OneDrive, Dropbox) for a copy that survives that disk.
+
+Docker asks `/health` every 30 seconds (`scripts/healthcheck.mjs`). A server that gives no answer
+three times in a row, and has run for more than five minutes, is killed so Docker starts it again; a
+server that answers but cannot reach its database is reported unhealthy (`docker compose ps`) and
+left running. Set `HEARTBEAT_URL` to an outside watcher, such as a healthchecks.io check, for an
+alarm that still arrives when the whole machine is down.
+
 ## Optional: release evidence tooling
 
 Not needed to run the app. `npm run build:image -- <tag>` and `npm run release:image -- <tag>` build
@@ -564,11 +594,13 @@ at runtime). Applied in order on a fresh volume:
 | `027_audit_integrity.sql`                 | Sample-unit keys, retry rule, answer log     |
 | `028_audit_not_null.sql`                  | Audit classification mandatory               |
 
-To start from an empty database, drop the volume: `docker compose down -v`.
+To start from an empty database, drop the volume: `docker compose down -v`. That deletes the
+database and the stored images; the dumps in `./backups` are kept.
 
 ### Running a migration manually
 
-Migrations only run automatically on a fresh volume. To apply a new one to an existing database,
+The app applies pending migrations when it starts (`plugins/migrate.ts`), so this is not needed
+for an update. To apply one by hand, for example to a database the app does not start against,
 pipe the file into `psql`:
 
 ```bash
@@ -587,7 +619,6 @@ Get-Content migrations/007_source_endpoints.sql -Raw |
 - The scripts use `create table/index if not exists`, so re-running one is safe.
 - `-T` disables TTY allocation, which piping stdin through `docker compose exec` requires.
 
-A database created before a migration existed needs it applied by hand. Posts stored before
-`006_dispatch_content_hash.sql` have no fingerprint; they are fingerprinted when first read, so no
-backfill is needed. Without the lease columns from `004_dispatch_lease.sql`, claiming silently
+Posts stored before `006_dispatch_content_hash.sql` have no fingerprint; they are fingerprinted
+when first read, so no backfill is needed. Without the lease columns from `004_dispatch_lease.sql`, claiming silently
 falls back to plain reads, which allows double processing.

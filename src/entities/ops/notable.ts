@@ -1,13 +1,15 @@
 /**
  * What is worth telling a person, from what the system already records. Pure: the infra layer reads
- * the ledger, the job log, the loop caps and the cost ceilings and hands them over in the plain
- * shapes below, so this module imports nothing.
+ * the ledger, the job log, the loop caps, the cost ceilings and the backup runs and hands them over
+ * in the plain shapes below, so this module imports nothing outside entities/ops.
  *
  * Two classes. An alert says a person is needed or a loop has stopped. The record says what the
  * system decided, each from its ledger event with its reason. A reason can carry words taken from
  * a post, which is third-party text: it is data here, never markup (the feed escapes it) and never
  * part of a title.
  */
+
+import { BACKUP_OVERDUE_MS, backupStanding, type BackupRun } from "./backup";
 
 /** The ledger columns this module reads. `AutonomyEvent` is assignable to it. */
 export interface NotableEvent {
@@ -53,6 +55,8 @@ export interface NotableInput {
   ceilings: readonly CeilingUse[];
   /** Set while the sync is backing off after a provider-level outage (rate limit, credits, auth, down). */
   providerOutage?: { until: string; level: number };
+  /** What the backup service recorded (`backup_runs`), newest first. Absent: not read. */
+  backups?: readonly BackupRun[];
 }
 
 export type NotableClass = "alert" | "record";
@@ -127,9 +131,62 @@ export function jobAlerts(jobs: readonly JobHealth[], now: Date): NotableItem[] 
   return out;
 }
 
+/**
+ * A failed or interrupted last run, a last dump that did not restore, and no dump for 36 hours.
+ * Nothing while the backup service has never written a row: a `npm run dev` without it is not an
+ * alarm, and the Operations page says that no backup has run.
+ */
+export function backupAlerts(runs: readonly BackupRun[], now: Date): NotableItem[] {
+  if (runs.length === 0) return [];
+  const s = backupStanding(runs, now);
+  const out: NotableItem[] = [];
+  const link = "/operations#backups";
+  if (s.state === "failed" && s.lastFinished) {
+    out.push({
+      id: "alert:backup-failed",
+      key: "alert:backup-failed",
+      class: "alert",
+      at: s.lastFinished.finishedAt ?? s.lastFinished.startedAt,
+      title: "Backup failed",
+      summary: clip(s.sentence),
+      link,
+    });
+  }
+  if (s.state === "unverified" && s.lastFinished) {
+    out.push({
+      id: "alert:backup-unverified",
+      key: "alert:backup-unverified",
+      class: "alert",
+      at: s.lastFinished.finishedAt ?? s.lastFinished.startedAt,
+      title: "Backup did not restore",
+      summary: clip(s.sentence),
+      link,
+    });
+  }
+  if (s.overdue) {
+    out.push({
+      id: "alert:backup-overdue",
+      key: "alert:backup-overdue",
+      class: "alert",
+      at: s.lastDump
+        ? new Date(Date.parse(s.lastDump.startedAt) + BACKUP_OVERDUE_MS).toISOString()
+        : now.toISOString(),
+      title: "Backup overdue",
+      summary: clip(
+        s.lastDump
+          ? `No database dump for ${minutes(now.getTime() - Date.parse(s.lastDump.startedAt))}; one is expected every night. Is the backup service running?`
+          : "The backup service has run but no dump exists.",
+      ),
+      link,
+    });
+  }
+  return out;
+}
+
 export function notableAlerts(input: NotableInput): NotableItem[] {
   const now = input.now.toISOString();
   const out = jobAlerts(input.jobs, input.now);
+  out.push(...backupAlerts(input.backups ?? [], input.now));
   for (const p of input.paused) {
     out.push({
       id: `alert:loop-paused:${p.category}`,

@@ -51,6 +51,9 @@ import { nullModelRouteRepo } from "@/shared/infra/null-repos/modelRoutes";
 import type { MediaRepo } from "@/shared/contracts/media-store";
 import { createPostgresMediaRepo } from "@/shared/infra/postgres/media-repo.server";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
+import type { OpsRepo } from "@/shared/contracts/ops-repo";
+import { createPostgresOpsRepo } from "@/shared/infra/postgres/ops-repo.server";
+import { nullOpsRepo } from "@/shared/infra/null-repos/ops";
 import type { WebSearch } from "@/shared/contracts/web-search";
 import { createWebSearch } from "@/shared/infra/search/select.server";
 
@@ -85,6 +88,8 @@ export interface ServerServices {
   modelRoutes: ModelRouteRepo;
   /** What is recorded about each stored image; the bytes are in shared/infra/media. */
   media: MediaRepo;
+  /** Database ping and the backup service's run log. */
+  ops: OpsRepo;
   /** The web search provider the environment selects; the null adapter when none is set. */
   webSearch: WebSearch;
 }
@@ -111,6 +116,7 @@ function build(kind: BackendKind): ServerServices {
         seedAudit: createPostgresSeedAuditReader(),
         modelRoutes: createPostgresModelRouteRepo(),
         media: createPostgresMediaRepo(),
+        ops: createPostgresOpsRepo(),
         webSearch: createWebSearch(),
       }
     : {
@@ -132,6 +138,7 @@ function build(kind: BackendKind): ServerServices {
         seedAudit: nullSeedAuditReader,
         modelRoutes: nullModelRouteRepo,
         media: nullMediaRepo,
+        ops: nullOpsRepo,
         webSearch: createWebSearch(),
       };
 }

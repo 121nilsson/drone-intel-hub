@@ -13,6 +13,7 @@ import {
 import { cronPeriodMs } from "@/shared/contracts/catch-up";
 import { readCeilings } from "@/shared/infra/autonomy/cost-report.server";
 import { loopCap } from "@/shared/infra/autonomy/loop-cap";
+import { heartbeatUrl } from "@/shared/infra/ops/env.server";
 import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { parseSyncCooldown } from "@/shared/infra/sync-state-read.server";
@@ -24,13 +25,18 @@ import { parseSyncCooldown } from "@/shared/infra/sync-state-read.server";
  */
 
 const RECORD_READ = 500;
+/** Enough backup runs to find the newest dump that restored, a fortnight of nightly runs back. */
+const BACKUP_RUNS_READ = 30;
 const CAP_EVENTS_READ = 2000;
 
 export const WITHDRAWAL_TABLE: Readonly<Record<string, string | undefined>> = WITHDRAWAL_OF;
 
+/** Jobs that record no run when unset, so an old run is not read as a late one. */
+const jobConfigured = (name: string) => name !== "ops:heartbeat" || !!heartbeatUrl();
+
 async function readJobs(): Promise<JobHealth[]> {
   const rows = await serverServices().taskRuns.recent();
-  return SCHEDULED_TASKS.map((task) => {
+  return SCHEDULED_TASKS.filter((t) => jobConfigured(t.name)).map((task) => {
     const runs = rows
       .filter((r) => r.task === task.name)
       .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
@@ -101,7 +107,7 @@ async function tolerate<T>(what: string, read: () => Promise<T>, empty: T): Prom
 
 export async function readNotableInput(now: Date): Promise<NotableInput> {
   const services = serverServices();
-  const [events, jobs, paused, ceilings, cooldown] = await Promise.all([
+  const [events, jobs, paused, ceilings, cooldown, backups] = await Promise.all([
     tolerate(
       "the ledger",
       () =>
@@ -119,6 +125,7 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
       async () => parseSyncCooldown(await services.sourceSync.readCooldown()),
       null,
     ),
+    tolerate("the backup runs", () => services.ops.backupRuns(BACKUP_RUNS_READ), null),
   ]);
   return {
     now,
@@ -127,6 +134,7 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
     paused,
     ceilings,
     ...(cooldown ? { providerOutage: cooldown } : {}),
+    ...(backups ? { backups } : {}),
   };
 }
 
