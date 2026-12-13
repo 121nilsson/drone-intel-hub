@@ -503,12 +503,15 @@ export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => ({
     : r.reason,
 });
 
-/** The verifier controls: wrong claims shown to the reader, and how often it called them supported. */
+/**
+ * The verifier controls: what was asked by kind, and how many answers were wrong. A "supported" is
+ * right on a true claim, so the errors are counted by kind and not read off the verdicts.
+ */
 export const controlsOutcome = (r: VerifierControlRun): TaskOutcome => ({
   status: r.ran && r.asked > 0 ? "ok" : "skipped",
   summary:
     r.ran && r.asked > 0
-      ? `${r.asked} control(s): ${r.supported} supported (false support), ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`
+      ? `${r.asked} control(s): ${r.byKind.altered} altered, ${r.byKind.true} true, ${r.byKind.wrong_system} wrong system; ${r.falseSupports} false support(s), ${r.falseObjections} false objection(s); answers: ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`
       : r.reason,
 });
 

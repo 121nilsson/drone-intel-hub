@@ -80,7 +80,14 @@ interface ControlPick extends ControlCandidate {
  * once, with the reason, when the switch is off or there is no database.
  */
 export async function runVerifierControls(): Promise<VerifierControlRun> {
-  const empty = { asked: 0, supported: 0, unsupported: 0, uncertain: 0 };
+  const empty = {
+    asked: 0,
+    supported: 0,
+    unsupported: 0,
+    uncertain: 0,
+    falseSupports: 0,
+    falseObjections: 0,
+  };
   const byKind = (): Record<ControlKind, number> => ({ altered: 0, true: 0, wrong_system: 0 });
   const tokens = { input: 0, output: 0 };
   const { backend, verification } = serverServices();
@@ -159,7 +166,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
     };
   });
 
-  const counts = { asked: 0, supported: 0, unsupported: 0, uncertain: 0 };
+  const counts = { ...empty };
   const kinds = byKind();
   // Picks every reader failed on: nothing is stored for them, and the run says how many.
   let noAnswer = 0;
@@ -232,6 +239,11 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
               ? "unsupported"
               : "uncertain"
         ]++;
+        // What the answer is worth depends on the kind: a "supported" is right on a true claim
+        // and a false support on the other two.
+        if (pick.kind === "true") {
+          if (answer.verdict === "contradicted") counts.falseObjections++;
+        } else if (answer.verdict === "supported") counts.falseSupports++;
         answered = true;
         break;
       }

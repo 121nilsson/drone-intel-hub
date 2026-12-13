@@ -450,6 +450,10 @@ export interface VerifierControlRun {
   supported: number;
   unsupported: number;
   uncertain: number;
+  /** A "supported" on an altered figure or on a system the post does not name. */
+  falseSupports: number;
+  /** A "contradicted" on a true claim shown as it is. */
+  falseObjections: number;
   /** How many of the answered controls were of each kind. */
   byKind: Record<ControlKind, number>;
   tokens: { input: number; output: number };
