@@ -52,6 +52,9 @@ import type { MediaRepo } from "@/shared/contracts/media-store";
 import { createPostgresMediaRepo } from "@/shared/infra/postgres/media-repo.server";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
 import type { OpsRepo } from "@/shared/contracts/ops-repo";
+import type { ProbeRepo } from "@/shared/contracts/probe-repo";
+import { createPostgresProbeRepo } from "@/shared/infra/postgres/probe-repo.server";
+import { nullProbeRepo } from "@/shared/infra/null-repos/probes";
 import { createPostgresOpsRepo } from "@/shared/infra/postgres/ops-repo.server";
 import { nullOpsRepo } from "@/shared/infra/null-repos/ops";
 import type { WebSearch } from "@/shared/contracts/web-search";
@@ -90,6 +93,8 @@ export interface ServerServices {
   media: MediaRepo;
   /** Database ping and the backup service's run log. */
   ops: OpsRepo;
+  /** Known-answer probe results (evaluation:probes). */
+  probes: ProbeRepo;
   /** The web search provider the environment selects; the null adapter when none is set. */
   webSearch: WebSearch;
 }
@@ -117,6 +122,7 @@ function build(kind: BackendKind): ServerServices {
         modelRoutes: createPostgresModelRouteRepo(),
         media: createPostgresMediaRepo(),
         ops: createPostgresOpsRepo(),
+        probes: createPostgresProbeRepo(),
         webSearch: createWebSearch(),
       }
     : {
@@ -139,6 +145,7 @@ function build(kind: BackendKind): ServerServices {
         modelRoutes: nullModelRouteRepo,
         media: nullMediaRepo,
         ops: nullOpsRepo,
+        probes: nullProbeRepo,
         webSearch: createWebSearch(),
       };
 }

@@ -7,6 +7,7 @@ import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
 import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
 import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
+import { KnownAnswersLine } from "@/features/briefing/known-answers-line";
 import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
 import { summaryBasis } from "@/features/briefing/summary-basis";
 import {
@@ -338,6 +339,7 @@ function Briefing() {
       </div>
 
       <AutonomyPanel since={now - WEEK_MS} />
+      <KnownAnswersLine />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Latest reports" className="lg:col-span-2">

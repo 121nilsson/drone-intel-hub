@@ -81,6 +81,25 @@ export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => 
   summary: r.reason,
 });
 
+/**
+ * A probe run is ok when it graded posts; wrong checks are the measurement, shown on the Autonomy
+ * page, not a fault of the job. Every probe throwing is.
+ */
+export const probeOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  probed: number;
+  checks: number;
+  wrong: number;
+  missed: number;
+  failed: number;
+}): TaskOutcome => ({
+  status: !r.ran ? "skipped" : r.failed && !r.probed ? "alert" : "ok",
+  summary: r.ran
+    ? `${r.probed} posts, ${r.checks} checks: ${r.wrong} wrong, ${r.missed} missed${r.failed ? `, ${r.failed} failed` : ""}; ${r.reason}`
+    : r.reason,
+});
+
 /** A heartbeat not sent because the server is unhealthy is something a person should look at. */
 export const heartbeatOutcome = (r: { pinged: boolean; reason: string }): TaskOutcome => ({
   status: r.pinged ? "ok" : "alert",

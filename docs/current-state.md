@@ -529,6 +529,27 @@ The heuristic is scored against what the catalogue has judged, not just what the
   `verification_audit`: nothing that learns imports it (plan §3, principle 7).
 - The second reader (`SpecClaim.entailment`) votes on "supported" where its injected controls earn
   it (see Consensus and verification); the challenger is not built.
+- **Known-answer probes (since 2026-12-13):** `evaluation:probes` (daily 02:50, no switch, changes
+  no catalogue data) runs up to `PROBES_PER_RUN` (30) posts of the git corpus
+  (`src/test/fixtures/eval-corpus.json` positive, `eval-mismatches.json` negative; harvested
+  fixtures are left out) through the production chain: `runTwoTier` with the sync's own
+  extractors, thresholds and model route (`serverExtraction`,
+  `src/shared/infra/ingest/server-extraction.server.ts`, which `fetchAllSources` now uses too),
+  the stored taxonomy, the evidence brake and matching against a snapshot of the catalogue. The
+  pipeline writes into a per-probe overlay that is thrown away
+  (`src/shared/infra/evaluation/probe-snapshot.ts`); no taxonomy-candidate or procurement
+  repository is passed, so only `probe_results` (migration 039) and the token count are written.
+  `gradeProbe` (`probe-grade.ts`) decides each check ok, missed or wrong: the system the post
+  names (wrong when filed under an entry that does not answer to it), each stated figure (wrong
+  when it lands on another system) and each figure that must not be produced. `summarizeProbes`
+  (`probe-strata.ts`) counts each check once, at its latest reading in 30 days, per attribute
+  family × language × model route, with the audit's one-sided bound on the wrong rate against
+  the 5 % budget; misses are shown, not bounded. Calls go out with purpose `probe` against their
+  own daily ceiling (`PROBE_DAILY_INPUT_TOKENS` 150k, `PROBE_DAILY_OUTPUT_TOKENS` 80k), apart from
+  the readers'. Shown on the Autonomy page ("Known answers through the chain") and as one line on
+  the Briefing. Measurement only: no loop reads the results yet. Not built: probes from the audit
+  seed set, mutated probes (unit changes, distractors, removals, aliases) and tying the results
+  to model routes and categories.
 
 ---
 
@@ -550,7 +571,7 @@ On-demand Wikipedia/Wikidata catalog import from the Catalog page (`src/shared/i
 
 ## Schema
 
-Authoritative SQL: `migrations/001_init.sql`–`038_backup_runs.sql` (see README PostgreSQL table). `drizzle/` is not used at
+Authoritative SQL: `migrations/001_init.sql`–`039_probe_results.sql` (see README PostgreSQL table). `drizzle/` is not used at
 application runtime.
 
 ## Consensus and verification

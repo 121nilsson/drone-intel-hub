@@ -1,0 +1,188 @@
+import { attributeFamily } from "@/entities/drone/audit";
+import { phoneticKey } from "@/entities/drone/name-key";
+import type { Candidate, Extraction } from "@/entities/drone/types";
+import { comparableSpecs, type Norm } from "./compare";
+import type { ProbeCheck } from "@/shared/contracts/probe-repo";
+import type { EvalFixture } from "./evaluation-types";
+import { specMatches } from "./fixture-check";
+
+/**
+ * Grading of one known-answer probe (probes.server.ts): what the production chain would have
+ * stored for a post whose answer is known, against that answer. Pure.
+ *
+ * Three kinds of check, each decided as ok, missed or wrong:
+ *  - identity: the system the post names. Wrong when the post is filed under another entry.
+ *  - figure: a figure the post states, on the system it belongs to. Wrong when it lands on another
+ *    system, missed when it is not produced at all.
+ *  - forbid: a figure the post must not yield (a known bad reading). Wrong when it is produced.
+ * A miss loses a fact; a wrong check files a false one, which is what the bound is set on.
+ */
+
+/** What the pipeline would have stored: the primary candidate first, then the related ones. */
+export interface ProbeOutcome {
+  candidates: readonly Candidate[];
+  /** The names an existing catalogue entry answers to (name and aliases). */
+  entryNames: (id: string) => readonly string[];
+}
+
+const keysOf = (names: readonly (string | undefined)[]) =>
+  new Set(names.filter((n): n is string => !!n?.trim()).map(phoneticKey));
+
+function candidateNames(e: Extraction): string[] {
+  return [e.name, ...(e.aliases ?? []), ...(e.systems ?? []).map((s) => s.name)].filter(
+    (n): n is string => !!n?.trim(),
+  );
+}
+
+const showFigure = (w: { value?: number | string; unit?: string }) =>
+  w.value === undefined ? "any value" : `${w.value}${w.unit ? ` ${w.unit}` : ""}`;
+
+const showNorm = (g: Norm) =>
+  `${g.canonical ?? g.value}${(g.canonicalUnit ?? g.unit) ? ` ${g.canonicalUnit ?? g.unit}` : ""}`;
+
+/** Who a candidate is filed as: its matched entry's name, else its own. */
+function filedAs(c: Candidate, outcome: ProbeOutcome): string | undefined {
+  const id = c.extraction.matchId;
+  if (id) return outcome.entryNames(id)[0] ?? id;
+  return c.extraction.name ?? undefined;
+}
+
+export function gradeProbe(fx: EvalFixture, outcome: ProbeOutcome): ProbeCheck[] {
+  const checks: ProbeCheck[] = [];
+  const cands = outcome.candidates;
+  const specsOf = new Map(cands.map((c) => [c, comparableSpecs(c.extraction)]));
+  const expectedKeys = keysOf(fx.expectNames ?? []);
+
+  // Per candidate: does it stand for the expected system, for another one, or for none named?
+  type Standing = "expected" | "other" | "unnamed";
+  const standing = new Map<Candidate, Standing>();
+  for (const c of cands) {
+    if (!expectedKeys.size) {
+      standing.set(c, "expected");
+      continue;
+    }
+    const own = keysOf(candidateNames(c.extraction));
+    const matched = c.extraction.matchId
+      ? keysOf(outcome.entryNames(c.extraction.matchId))
+      : undefined;
+    const names = [...expectedKeys].some((k) => own.has(k) || matched?.has(k));
+    // A match on an entry that does not answer to the expected name files it under that entry,
+    // whatever the candidate itself calls the system.
+    if (matched && ![...expectedKeys].some((k) => matched.has(k))) standing.set(c, "other");
+    else if (names) standing.set(c, "expected");
+    else if (!c.extraction.matchId && !c.extraction.name) standing.set(c, "unnamed");
+    else standing.set(c, "other");
+  }
+
+  for (const name of fx.expectNames ?? []) {
+    const k = phoneticKey(name);
+    const naming = cands.filter((c) => {
+      const own = keysOf(candidateNames(c.extraction));
+      const matched = c.extraction.matchId
+        ? keysOf(outcome.entryNames(c.extraction.matchId))
+        : null;
+      return own.has(k) || !!matched?.has(k);
+    });
+    const right = naming.find((c) => standing.get(c) === "expected");
+    const misfiled = naming.find((c) => standing.get(c) === "other");
+    const primary = cands[0];
+    if (right) {
+      checks.push({
+        kind: "identity",
+        family: "identity",
+        expected: name,
+        got: filedAs(right, outcome) ?? name,
+        result: "ok",
+      });
+    } else if (misfiled) {
+      const under = filedAs(misfiled, outcome);
+      checks.push({
+        kind: "identity",
+        family: "identity",
+        expected: name,
+        ...(under ? { got: under } : {}),
+        result: "wrong",
+        detail: `named, but filed under ${under ?? "another entry"}`,
+      });
+    } else {
+      const got = primary ? filedAs(primary, outcome) : undefined;
+      checks.push({
+        kind: "identity",
+        family: "identity",
+        expected: name,
+        ...(got ? { got } : {}),
+        result: "missed",
+        detail: got ? "the post was read as another system" : "no system was identified",
+      });
+    }
+  }
+
+  const onRight = cands.filter((c) => standing.get(c) !== "other");
+  const onOther = cands.filter((c) => standing.get(c) === "other");
+  for (const e of fx.expect) {
+    const family = attributeFamily(e.semantic);
+    const expected = `${e.semantic} = ${showFigure(e)}`;
+    const hit = onRight.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, e));
+    if (hit) {
+      checks.push({
+        kind: "figure",
+        family,
+        semantic: e.semantic,
+        expected,
+        got: showNorm(hit),
+        result: "ok",
+      });
+      continue;
+    }
+    const elsewhere = onOther.find((c) => specsOf.get(c)!.some((g) => specMatches(g, e)));
+    if (elsewhere) {
+      const under = filedAs(elsewhere, outcome);
+      const got = specsOf.get(elsewhere)!.find((g) => specMatches(g, e))!;
+      checks.push({
+        kind: "figure",
+        family,
+        semantic: e.semantic,
+        expected,
+        got: showNorm(got),
+        result: "wrong",
+        detail: `produced, but on ${under ?? "another system"}`,
+      });
+      continue;
+    }
+    const sameKey = onRight.flatMap((c) => specsOf.get(c)!).find((g) => g.semantic === e.semantic);
+    checks.push({
+      kind: "figure",
+      family,
+      semantic: e.semantic,
+      expected,
+      ...(sameKey ? { got: showNorm(sameKey) } : {}),
+      result: "missed",
+      ...(sameKey ? { detail: "another value under the same key" } : {}),
+    });
+  }
+
+  for (const f of fx.forbid ?? []) {
+    const hit = cands.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, f));
+    checks.push({
+      kind: "forbid",
+      family: attributeFamily(f.semantic),
+      semantic: f.semantic,
+      expected: `no ${f.semantic} = ${showFigure(f)}`,
+      ...(hit ? { got: showNorm(hit) } : {}),
+      result: hit ? "wrong" : "ok",
+    });
+  }
+  return checks;
+}
+
+/**
+ * The model route a probe ran on: "heuristic" when no model answered, else the models in the
+ * order they answered. The stratum a probe's checks are counted in, beside family and language.
+ */
+export function probeRoute(e: Extraction | undefined): string {
+  const m = e?.metadata;
+  if (!m || m.engine === "heuristic") return "heuristic";
+  // Two heuristic passes combine to "combined" with no model named: still no model read it.
+  const models = m.models?.length ? m.models : m.model ? [m.model] : [];
+  return models.length ? [...new Set(models)].join(" + ") : "heuristic";
+}

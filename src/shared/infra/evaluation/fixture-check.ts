@@ -3,13 +3,29 @@ import { phoneticKey } from "@/entities/drone/name-key";
 import type { Drone } from "@/entities/drone/types";
 import type { IntelExtractor } from "@/shared/contracts/ai";
 import type { EvalFixture, EvalMismatch } from "./evaluation-types";
-import { comparableSpecs, numbersClose } from "./compare";
+import { comparableSpecs, numbersClose, type Norm } from "./compare";
 import { namesOf } from "./identity";
 
 /**
  * Replays fixtures against a fresh heuristic run, and turns known bad outputs and agreements into
  * the fixture corpus that eval-corpus.test.ts keeps replaying.
  */
+
+/** Whether a produced figure is the one a fixture states (or forbids). Value absent: any value. */
+export function specMatches(
+  g: Norm,
+  want: { semantic: string; value?: number | string; unit?: string },
+): boolean {
+  if (g.semantic !== want.semantic) return false;
+  if (want.value === undefined) return true;
+  if (typeof want.value === "number")
+    return (
+      g.canonical !== undefined &&
+      numbersClose(g.canonical, want.value) &&
+      (g.canonicalUnit ?? "") === (want.unit ?? "")
+    );
+  return String(g.value).toLowerCase() === String(want.value).toLowerCase();
+}
 
 /** Checks one fixture against a fresh heuristic run; returns failing expectations. Pure. */
 export async function checkFixture(
@@ -19,32 +35,8 @@ export async function checkFixture(
 ) {
   const heur = normalizeExtraction(await heuristic.extract(fx.text, catalog)).extraction;
   const got = comparableSpecs(heur);
-  const missing = fx.expect.filter(
-    (e) =>
-      !got.some((g) => {
-        if (g.semantic !== e.semantic) return false;
-        if (typeof e.value === "number")
-          return (
-            g.canonical !== undefined &&
-            numbersClose(g.canonical, e.value) &&
-            (g.canonicalUnit ?? "") === (e.unit ?? "")
-          );
-        return String(g.value).toLowerCase() === String(e.value).toLowerCase();
-      }),
-  );
-  const forbidden = (fx.forbid ?? []).filter((f) =>
-    got.some((g) => {
-      if (g.semantic !== f.semantic) return false;
-      if (f.value === undefined) return true;
-      if (typeof f.value === "number")
-        return (
-          g.canonical !== undefined &&
-          numbersClose(g.canonical, f.value) &&
-          (g.canonicalUnit ?? "") === (f.unit ?? "")
-        );
-      return String(g.value).toLowerCase() === String(f.value).toLowerCase();
-    }),
-  );
+  const missing = fx.expect.filter((e) => !got.some((g) => specMatches(g, e)));
+  const forbidden = (fx.forbid ?? []).filter((f) => got.some((g) => specMatches(g, f)));
   const names = namesOf(heur);
   const missingNames = (fx.expectNames ?? []).filter((n) => !names.includes(phoneticKey(n)));
   return { missing, missingNames, forbidden };

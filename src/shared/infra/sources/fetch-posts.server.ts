@@ -1,5 +1,4 @@
 import { chatCompletionOnce, providerRpm, visionReaders } from "../ai-proxy.server";
-import { HeuristicExtractor } from "../heuristic-ai";
 import {
   LocalCandidateRepository,
   LocalDispatchRepository,
@@ -10,14 +9,12 @@ import {
   LocalTaxonomyRepository,
 } from "../storage/local-repository";
 import {
-  OpenAICompatibleExtractor,
   openAICompatibleAdjudicator,
   openAIContradictionAdjudicator,
 } from "../openai-compatible-ai";
 import { autoTriage, triageSummary } from "@/shared/infra/ingest/auto-triage";
 import { secondAdjudicator } from "@/shared/infra/ingest/second-adjudicator.server";
 import type { RecallRepo } from "@/shared/contracts/recall-repo";
-import { openAIProcurementExtractor } from "../procurement-extractor";
 import { evidencePhotos } from "@/entities/media/types";
 import { outletWeights } from "@/entities/source/outlet-record";
 import { weightInputs } from "@/entities/source/outlet-accuracy";
@@ -42,9 +39,8 @@ import { originFillReason } from "@/entities/drone/origin-audit";
 import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { serverServices } from "../server-services.server";
+import { serverExtraction, serverModelConfig } from "../ingest/server-extraction.server";
 import { serverBuildIdentity } from "../build-identity.server";
-import { DEFAULT_SETTINGS } from "../settings-defaults";
-import { readProviderEnvConfig } from "../provider-env.server";
 import {
   QUEUE_ROW,
   collectSource,
@@ -215,54 +211,16 @@ export async function fetchAllSources(
     taxonomyCandidates.attach(store),
   ]);
 
-  // Any provider with a key enables AI, and the models are the ones the chain sends first - the
-  // same resolution the Settings page and the browser use (see readProviderEnvConfig).
-  const env = await readProviderEnvConfig();
-  const useRemote = env.hasKey;
-  const cfg = {
-    ...DEFAULT_SETTINGS,
-    baseUrl: env.baseUrl ?? DEFAULT_SETTINGS.baseUrl,
-    tier1Model: env.tier1Model ?? DEFAULT_SETTINGS.tier1Model,
-    tier2Model: env.tier2Model ?? DEFAULT_SETTINGS.tier2Model,
-    apiKey: "",
-  };
-
-  // Call the transport directly: the cron tick has no Start request context, so routing
-  // through the chatCompletion server function would throw.
-  // Refresh dynamic heuristic rules (never throws; falls back to static lexicons).
-  const { getOrRefreshRuleSnapshot } =
-    await import("@/shared/infra/heuristics/rule-registry.server");
-  await getOrRefreshRuleSnapshot();
+  // The extractors, gates and thresholds live in one place, which the known-answer probes share.
+  const model = await serverModelConfig();
+  const { useRemote, cfg } = model;
   const deps = {
     drones,
     candidates,
     procurements,
     taxonomies,
     taxonomyCandidates,
-    ...(useRemote
-      ? {
-          procurementExtractor: openAIProcurementExtractor(
-            { baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.tier2Model },
-            chatCompletionOnce,
-          ),
-        }
-      : {}),
-    tier1: useRemote
-      ? new OpenAICompatibleExtractor(1, cfg, chatCompletionOnce)
-      : new HeuristicExtractor(1),
-    tier2: useRemote
-      ? new OpenAICompatibleExtractor(2, cfg, chatCompletionOnce)
-      : new HeuristicExtractor(2),
-    heuristic: new HeuristicExtractor(1),
-    fallback: new HeuristicExtractor(1),
-    heuristicFirst: DEFAULT_SETTINGS.heuristicFirst,
-    // A provider outage leaves the post pending for the next tick instead of recording a
-    // heuristic-only result as final.
-    deferOnOutage: true,
-    escalationThreshold: DEFAULT_SETTINGS.escalationThreshold,
-    autoMergeThreshold: DEFAULT_SETTINGS.autoMergeThreshold,
-    autoPromoteThreshold: DEFAULT_SETTINGS.autoPromoteThreshold,
-    autoDiscardThreshold: DEFAULT_SETTINGS.autoDiscardThreshold,
+    ...(await serverExtraction(chatCompletionOnce, model)),
   };
 
   // Stage 1: collect every source into the dispatch queue (network only).

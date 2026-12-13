@@ -324,6 +324,22 @@ export async function readCeilings(sql: boolean): Promise<CostCeiling[]> {
     ),
     ceilingOf(
       {
+        id: "probe",
+        name: "Known-answer probes",
+        stops:
+          "No further probe is run until tomorrow; the pipeline and the readers are not affected.",
+        counted: "Tokens (estimated where a provider reports none), UTC day, probes only",
+      },
+      sql
+        ? async () => {
+            const { probeCeiling, probeUsageToday } =
+              await import("@/shared/infra/evaluation/probes.server");
+            return { tokens: { used: await probeUsageToday(), ceiling: probeCeiling() } };
+          }
+        : noDb,
+    ),
+    ceilingOf(
+      {
         id: "image_read",
         name: "Image reading",
         stops:

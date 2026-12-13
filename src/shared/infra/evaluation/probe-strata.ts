@@ -1,0 +1,185 @@
+import { AUDIT_BUDGET, errorRateUpperBound } from "@/entities/drone/audit";
+import {
+  decidedStillNeeded,
+  overBudgetReason,
+  STRATUM_MIN,
+} from "@/entities/drone/verifier-controls";
+import type { ProbeRow } from "@/shared/contracts/probe-repo";
+
+/**
+ * What the known-answer probes say, per stratum (attribute family × language × model route).
+ * Pure: the server reads the rows and the panel shows the result.
+ *
+ * Each check counts once, at its latest reading: probing the same post again with the same model
+ * mostly repeats the answer, so counting every repeat would shrink the bound without new evidence.
+ * The bound is the one-sided 95 % upper bound on how often a check comes out wrong (a false
+ * figure stored, a figure or a post filed under the wrong system), against the same 5 % budget
+ * the second reader's controls use. Misses are counted and shown, but carry no budget: a missed
+ * figure loses a fact and files nothing false.
+ */
+
+export const PROBE_WINDOW_DAYS = 30;
+export const PROBE_TREND_DAYS = 7;
+
+export type ProbeStatus = "within" | "over" | "too_few";
+
+export interface ProbeTally {
+  checks: number;
+  ok: number;
+  missed: number;
+  wrong: number;
+  /** Figure checks and how many were found on the right system: the share of facts kept. */
+  figures: number;
+  figuresFound: number;
+  /** One-sided 95 % upper bound on the wrong rate. */
+  bound: number;
+  status: ProbeStatus;
+  /**
+   * Over budget only for want of checks: the rate itself is within it (0 wrong of 30 still bounds
+   * at 9.5 %). Such a stratum has not erred; it is shown as "within so far", never as failing.
+   */
+  short: boolean;
+  /** Checks still needed, at the present wrong count, before the bound can fall under the budget. */
+  stillNeeded: number;
+}
+
+export interface ProbeStratum extends ProbeTally {
+  family: string;
+  language: string;
+  route: string;
+}
+
+export interface ProbeSummary {
+  windowDays: number;
+  /** Distinct posts behind the checks. */
+  posts: number;
+  total: ProbeTally;
+  /** The same tally as it stood PROBE_TREND_DAYS ago, when there was one. */
+  previous?: ProbeTally;
+  strata: ProbeStratum[];
+  lastProbedAt?: string;
+}
+
+const checkKey = (r: ProbeRow) => `${r.fixtureId}|${r.kind}|${r.semantic ?? ""}|${r.expected}`;
+
+/** The latest reading of each check probed in the window ending at `asOf`. */
+export function latestChecks(
+  rows: readonly ProbeRow[],
+  asOf: Date,
+  windowDays = PROBE_WINDOW_DAYS,
+): ProbeRow[] {
+  const end = asOf.getTime();
+  const start = end - windowDays * 86_400_000;
+  const latest = new Map<string, ProbeRow>();
+  for (const r of rows) {
+    const t = Date.parse(r.probedAt);
+    if (t > end || t < start) continue;
+    const k = checkKey(r);
+    const seen = latest.get(k);
+    if (!seen || Date.parse(seen.probedAt) < t) latest.set(k, r);
+  }
+  return [...latest.values()];
+}
+
+export function tally(rows: readonly ProbeRow[]): ProbeTally {
+  const checks = rows.length;
+  const wrong = rows.filter((r) => r.result === "wrong").length;
+  const missed = rows.filter((r) => r.result === "missed").length;
+  const figures = rows.filter((r) => r.kind === "figure");
+  const bound = errorRateUpperBound(checks, wrong);
+  const status: ProbeStatus =
+    checks < STRATUM_MIN ? "too_few" : bound > AUDIT_BUDGET ? "over" : "within";
+  return {
+    checks,
+    ok: checks - wrong - missed,
+    missed,
+    wrong,
+    figures: figures.length,
+    figuresFound: figures.filter((r) => r.result === "ok").length,
+    bound,
+    status,
+    short: status === "over" && overBudgetReason(checks, wrong).kind === "short",
+    stillNeeded: decidedStillNeeded(checks, wrong),
+  };
+}
+
+const STATUS_ORDER: Record<ProbeStatus, number> = { over: 0, within: 1, too_few: 2 };
+const order = (t: ProbeTally) => (t.status === "over" && t.short ? 1 : STATUS_ORDER[t.status]);
+
+export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSummary {
+  const current = latestChecks(rows, now);
+  const before = latestChecks(rows, new Date(now.getTime() - PROBE_TREND_DAYS * 86_400_000));
+  const groups = new Map<string, ProbeRow[]>();
+  for (const r of current) {
+    const k = `${r.family}|${r.language}|${r.route}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  const strata = [...groups.values()]
+    .map((g) => ({
+      family: g[0]!.family,
+      language: g[0]!.language,
+      route: g[0]!.route,
+      ...tally(g),
+    }))
+    .sort(
+      (a, b) =>
+        order(a) - order(b) ||
+        b.wrong - a.wrong ||
+        b.checks - a.checks ||
+        a.family.localeCompare(b.family),
+    );
+  const last = rows.reduce<string | undefined>(
+    (m, r) => (!m || r.probedAt > m ? r.probedAt : m),
+    undefined,
+  );
+  return {
+    windowDays: PROBE_WINDOW_DAYS,
+    posts: new Set(current.map((r) => r.fixtureId)).size,
+    total: tally(current),
+    ...(before.length ? { previous: tally(before) } : {}),
+    strata,
+    ...(last ? { lastProbedAt: last } : {}),
+  };
+}
+
+/** What the Autonomy page's "Known answers through the chain" panel and the Briefing read. */
+export interface ProbeReport {
+  summary: ProbeSummary;
+  /** The latest reading of each check that did not come out ok, newest first. */
+  problems: ProbeRow[];
+  /** The probes' own token ceiling today; absent without a database. */
+  tokens?: { used: { input: number; output: number }; ceiling: { input: number; output: number } };
+}
+
+/** The checks to show under the table: wrong ones first, then misses, newest first. */
+export function probeProblems(rows: readonly ProbeRow[], now: Date, limit = 25): ProbeRow[] {
+  const rank = (r: ProbeRow) => (r.result === "wrong" ? 0 : 1);
+  return latestChecks(rows, now)
+    .filter((r) => r.result !== "ok")
+    .sort((a, b) => rank(a) - rank(b) || b.probedAt.localeCompare(a.probedAt))
+    .slice(0, limit);
+}
+
+/** The one-line reading for the Briefing and the Autonomy page header. */
+export function probeSentence(s: ProbeSummary): string {
+  const t = s.total;
+  if (t.checks === 0) return "No known-answer probe has run yet.";
+  const found = t.figures
+    ? `${Math.round((t.figuresFound / t.figures) * 100)} % of stated figures found`
+    : null;
+  const wrong =
+    t.status === "too_few"
+      ? `${t.wrong} wrong of ${t.checks} checks (too few to bound)`
+      : t.short
+        ? `${t.wrong} wrong of ${t.checks} checks (within budget so far; ${t.stillNeeded} more needed to show it)`
+        : `${t.wrong} wrong of ${t.checks} checks (bound ${(t.bound * 100).toFixed(1)} %, budget ${AUDIT_BUDGET * 100} %)`;
+  const over = s.strata.filter((x) => x.status === "over" && !x.short).length;
+  return [
+    `Known answers, last ${s.windowDays} days, ${s.posts} posts: ${wrong}`,
+    found,
+    over ? `${over} ${over === 1 ? "stratum" : "strata"} over budget` : null,
+  ]
+    .filter(Boolean)
+    .join("; ")
+    .concat(".");
+}
