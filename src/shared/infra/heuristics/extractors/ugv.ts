@@ -5,7 +5,10 @@ import { type AddSpec, measureCue } from "./common";
 export function extractUgv(raw: string, add: AddSpec) {
   measureCue(raw, add, {
     cue: cue("ugvLoad"),
-    units: [[unit("kg"), "kg"]],
+    units: [
+      [unit("kg"), "kg"],
+      [unit("lb"), "lb"],
+    ],
     key: "payload",
     label: "Payload capacity",
     gap: 20,

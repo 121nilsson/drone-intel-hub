@@ -50,7 +50,10 @@ export const en: Lexicon = {
   units: {
     km: ["km", "kilometers?", "kilometres?"],
     m: ["m", "meters?", "metres?"],
-    kg: ["kg", "lb", "lbs?"],
+    kg: ["kg", "kilograms?", "kilos?"],
+    lb: ["lbs?", "pounds?"],
+    // Not "miles per hour" (mph) and not "nautical miles" (nmi, matched first as the longer unit).
+    miles: ["(?<!nautical\\s)miles?(?!\\s*per\\s*hour)", "mi"],
     hours: ["hours?", "hrs?", "h"],
     minutes: ["minutes?", "mins?", "min"],
     kmh: ["km\\/h", "kph", "kilomet(?:er|re)s? (?:per|an) hour"],

@@ -17,12 +17,21 @@ interface Target {
 }
 
 const km = (): Array<[string, string]> => [[unit("km"), "km"]];
-const kg = (): Array<[string, string]> => [[unit("kg"), "kg"]];
+const kg = (): Array<[string, string]> => [
+  [unit("kg"), "kg"],
+  [unit("lb"), "lb"],
+];
+/** A range as reports write it; normalization converts nautical and statute miles to km. */
+const distanceRange = (): Array<[string, string]> => [
+  ...km(),
+  [unit("nmi"), "nmi"],
+  [unit("miles"), "mi"],
+];
 const m = (): Array<[string, string]> => [[unit("m"), "m"]];
 const dist = (): Array<[string, string]> => [...km(), ...m()];
 
 const TARGETS: Record<CueTarget, () => Target> = {
-  range: () => ({ key: "range", label: "Range", units: km(), notAfter: ENVELOPE }),
+  range: () => ({ key: "range", label: "Range", units: distanceRange(), notAfter: ENVELOPE }),
   speed: () => ({
     key: "speed",
     label: "Speed",
