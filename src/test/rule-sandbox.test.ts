@@ -213,3 +213,31 @@ describe("hypothesis miner", () => {
     expect(["strike", "radius"]).toContain((cue?.payload["terms"] as string[])[0]);
   });
 });
+
+describe("the sandbox queue", () => {
+  it("sandboxes the rules that have waited longest, and counts what is left", async () => {
+    const { sandboxWaiting } = await import("@/shared/infra/evaluation/rule-sandbox-mine.server");
+    const asked: string[] = [];
+    const waiting = ["old-1", "old-2", "old-3", "new-1", "new-2"];
+    const r = await sandboxWaiting(
+      waiting,
+      async (id) => {
+        asked.push(id);
+        // A rule the sandbox could not run still uses its turn.
+        return id === "old-2" ? {} : { result: { passed: id !== "old-3" } };
+      },
+      3,
+    );
+    expect(asked).toEqual(["old-1", "old-2", "old-3"]);
+    expect(r).toEqual({ sandboxed: 3, passed: 1, waiting: 2 });
+  });
+
+  it("does nothing when no rule waits", async () => {
+    const { sandboxWaiting } = await import("@/shared/infra/evaluation/rule-sandbox-mine.server");
+    expect(await sandboxWaiting([], async () => ({}))).toEqual({
+      sandboxed: 0,
+      passed: 0,
+      waiting: 0,
+    });
+  });
+});

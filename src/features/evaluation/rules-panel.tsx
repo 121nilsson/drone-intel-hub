@@ -270,7 +270,7 @@ export function RulesPanel() {
                     act("Hypotheses", async () => {
                       const r = await triggerMineRules();
                       if (!r.ran) throw new Error(r.reason);
-                      return `${r.mined} hypotheses, ${r.proposed} new, ${r.passed}/${r.sandboxed} passed the sandbox · ${r.parserDefects} parser defects`;
+                      return `${r.mined} hypotheses, ${r.proposed} new, ${r.passed}/${r.sandboxed} passed the sandbox, ${r.waiting} waiting for it · ${r.parserDefects} parser defects`;
                     })
                   }
                 >

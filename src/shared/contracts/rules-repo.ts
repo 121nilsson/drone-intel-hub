@@ -76,6 +76,8 @@ export interface RuleReader {
   /** The newest rule-set version (0 before the first). */
   rulesVersion(): Promise<number>;
   ruleIds(): Promise<string[]>;
+  /** Generated rules still `candidate` (proposed, not yet through the sandbox), oldest first. */
+  waitingCandidates(limit: number): Promise<string[]>;
   ruleTarget(id: string): Promise<RuleTarget | null>;
   /** Shadow rules, oldest first. */
   shadowRules(): Promise<ShadowRuleRow[]>;

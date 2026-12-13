@@ -21,6 +21,9 @@ export const nullRulesRepo: RulesRepo = {
   async ruleIds() {
     return [];
   },
+  async waitingCandidates() {
+    return [];
+  },
   async ruleTarget() {
     return null;
   },

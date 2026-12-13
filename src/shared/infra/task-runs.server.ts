@@ -523,7 +523,14 @@ export const rulesOutcome = (r: {
     breaker: { tripped: boolean; reasons: string[] };
     quarantined: string[];
   };
-  mine: { ran: boolean; reason: string; proposed: number; passed: number; sandboxed: number };
+  mine: {
+    ran: boolean;
+    reason: string;
+    proposed: number;
+    passed: number;
+    sandboxed: number;
+    waiting?: number;
+  };
   probation?: string[];
 }): TaskOutcome => {
   const { supervise: s, mine: m } = r;
@@ -534,7 +541,7 @@ export const rulesOutcome = (r: {
       ? `supervision ok, ${s.quarantined.length} quarantined${probed}`
       : `supervision skipped: ${s.reason}`;
   const mined = m.ran
-    ? `${m.proposed} proposed, ${m.passed}/${m.sandboxed} passed sandbox`
+    ? `${m.proposed} proposed, ${m.passed}/${m.sandboxed} passed sandbox${m.waiting ? `, ${m.waiting} waiting for it` : ""}`
     : `mining skipped: ${m.reason}`;
   return {
     status: s.breaker.tripped || s.quarantined.length ? "alert" : s.ran || m.ran ? "ok" : "skipped",

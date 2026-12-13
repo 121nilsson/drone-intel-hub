@@ -36,7 +36,7 @@ export default defineTask({
       `[evaluation:rules] supervise ${sup.ran ? "ran" : "skipped"} - ${sup.reason}: breaker ${sup.breaker.tripped ? `TRIPPED (${sup.breaker.reasons.join("; ")})` : `ok over ${sup.breaker.checked} recent`}, ${sup.audited} audited, ${sup.quarantined.length} quarantined, ${probation.length} on probation`,
     );
     console.log(
-      `[evaluation:rules] ${res.ran ? "ran" : "skipped"} - ${res.reason}: ${res.proposed} proposed, ${res.passed}/${res.sandboxed} passed sandbox, ${res.parserDefects} parser defects`,
+      `[evaluation:rules] ${res.ran ? "ran" : "skipped"} - ${res.reason}: ${res.proposed} proposed, ${res.passed}/${res.sandboxed} passed sandbox, ${res.waiting} waiting, ${res.parserDefects} parser defects`,
     );
     return { result: `${sup.reason}; ${res.reason}` };
   },

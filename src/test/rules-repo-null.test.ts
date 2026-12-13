@@ -60,7 +60,7 @@ describe("rules without a SQL database", () => {
       requeued: [],
       skipped: "switched off or no database",
     });
-    const none = { mined: 0, proposed: 0, sandboxed: 0, passed: 0, parserDefects: 0 };
+    const none = { mined: 0, proposed: 0, sandboxed: 0, passed: 0, waiting: 0, parserDefects: 0 };
     expect(await mineAndSandbox()).toEqual({
       ran: false,
       reason: "no database configured",

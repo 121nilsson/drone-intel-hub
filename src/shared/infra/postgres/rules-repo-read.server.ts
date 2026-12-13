@@ -26,6 +26,14 @@ export function createPostgresRuleReader(): RuleReader {
       return (await db()`select id from dynamic_rules`).map((r) => r["id"] as string);
     },
 
+    async waitingCandidates(limit) {
+      const rows = await db()`
+        select id from dynamic_rules
+         where status = 'candidate' and origin = 'autonomous_sandbox'
+         order by created_at, id limit ${limit}`;
+      return rows.map((r) => r["id"] as string);
+    },
+
     async ruleTarget(id) {
       const [row] =
         await db()`select id, kind, payload, target_key from dynamic_rules where id = ${id}`;
