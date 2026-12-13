@@ -10,3 +10,6 @@ media
 .env.*
 !.env.example
 !.env.local.example
+
+# Database dumps and the image mirror written by the backup service
+backups

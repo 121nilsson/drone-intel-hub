@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { OperationsPage } from "@/features/autonomy/operations-page";
 
 const desc =
-  "Whether the engine is running: which loops are switched on, when each job last ran, what the AI work costs and which sources fail to fetch.";
+  "Whether the engine is running: which loops are switched on, when each job last ran, what the AI work costs, which sources fail to fetch and whether the backups restore.";
 
 export const Route = createFileRoute("/operations")({
   head: () => ({

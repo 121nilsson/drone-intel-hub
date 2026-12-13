@@ -35,10 +35,11 @@ Verified open work as of October 2026; the autonomy plan table was last checked 
 
 ## UX and operations
 
-| Priority | Item                      | Notes                                                                                                                                                                        |
-| -------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Medium   | Feed → dossier deep links | Done for the dossier and the queue link. The merge/promote outcome itself is still only inside the collapsed analysis panel.                                                 |
-| Low      | Undo for removal          | A merge is a redirect and is undone with Unmerge (`svc.catalog.unmerge`), and a split has its own undo. Removing an entry still cannot be undone - only a Queue discard can. |
+| Priority | Item                      | Notes                                                                                                                                                                                                                |
+| -------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Medium   | Feed → dossier deep links | Done for the dossier and the queue link. The merge/promote outcome itself is still only inside the collapsed analysis panel.                                                                                         |
+| Medium   | Backups off the machine   | Built 2026-12-13: nightly dump, restore check, image mirror (docs/current-state.md, Observability). The dumps stay on the host's disk unless the operator sets `BACKUP_HOST_DIR` to another disk or a synced folder. |
+| Low      | Undo for removal          | A merge is a redirect and is undone with Unmerge (`svc.catalog.unmerge`), and a split has its own undo. Removing an entry still cannot be undone - only a Queue discard can.                                         |
 
 ---
 
