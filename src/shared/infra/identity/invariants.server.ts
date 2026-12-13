@@ -21,6 +21,10 @@ import { MAX_DISTINCT_PER_RUN } from "./duplicate-jury.server";
 import { FAMILIES_ACTOR, MAX_FAMILY_CLASSES_PER_RUN } from "./family-promotion.server";
 import { MAX_SCOPES_PER_RUN, SCOPE_ACTOR } from "./scope-promotion.server";
 import { MAX_RETIRE_PER_RUN, RETIRE_ACTOR } from "./retire-promotion.server";
+import {
+  MAX_TAXONOMY_MAPPINGS_PER_RUN,
+  TAXONOMY_ACTOR,
+} from "@/shared/infra/taxonomy/taxonomy-healing.server";
 import { openBreakerIssue } from "./breaker-issue.server";
 import { decisionKey, decisionWithdrawal, type DecisionRef } from "./withdraw-decision.server";
 import { serverServices } from "@/shared/infra/server-services.server";
@@ -56,7 +60,8 @@ interface Category {
     | "retire"
     | "origin"
     | "spec_keys"
-    | "distinct";
+    | "distinct"
+    | "taxonomy";
   loop: string;
   applied: AutonomyEventKind;
   max: number;
@@ -148,6 +153,15 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     applied: "spec_key_mapped",
     max: MAX_KEYS_PER_RUN,
     refOf: (key) => ({ kind: "spec_key", key }),
+  },
+  {
+    // Propulsion strings mapped onto a term (taxonomy-healing.server.ts): the target id is the
+    // taxonomy candidate's, and the withdrawal takes the alias out and clears what it filled.
+    name: "taxonomy",
+    loop: TAXONOMY_ACTOR,
+    applied: "taxonomy_alias_applied",
+    max: MAX_TAXONOMY_MAPPINGS_PER_RUN,
+    refOf: (candidateId) => ({ kind: "taxonomy", candidateId }),
   },
 ];
 

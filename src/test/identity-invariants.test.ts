@@ -9,6 +9,13 @@ import { runInvariantsAndBreaker } from "@/shared/infra/identity/invariants.serv
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
+import { withAutoAlias } from "@/entities/drone/taxonomy-healing";
+import {
+  SEEDED_TERMS,
+  storedTerm,
+  termId,
+  type TaxonomyCandidate,
+} from "@/entities/normalization/taxonomy";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
 const HOUR = 3_600_000;
@@ -136,6 +143,7 @@ async function setup(drones: Drone[], ledgerSeed: AutonomyEvent[] = []) {
     ledger: ledger.repo,
   });
   return {
+    store,
     events: ledger.events,
     writes,
     stored: async (id: string) =>
@@ -455,5 +463,88 @@ describe("the breaker for spec keys", () => {
       targetId: "max range",
       actor: "identity:invariants",
     });
+  });
+});
+
+describe("the breaker for the taxonomy loop", () => {
+  const RAW = "Hirth 3503";
+  const mapped = (id: string, at: string): TaxonomyCandidate => ({
+    id,
+    taxonomy: "propulsion",
+    rawTerm: id === "propulsion/hirth-3503" ? RAW : `old ${id}`,
+    status: "mapped",
+    resolvedCanonicalId: "piston",
+    occurrences: 3,
+    firstSeen: at,
+    lastSeen: at,
+    sources: [],
+    auto: { at, target: "piston", sources: 2, quotes: [], checkedAt: at },
+  });
+  const event = (id: string, target: string, at: string, reversedBy?: string): AutonomyEvent => ({
+    id,
+    at,
+    action: "taxonomy_alias_applied",
+    actor: "taxonomy:review",
+    actorKind: "system",
+    targetCollection: "taxonomy_candidates",
+    targetId: target,
+    reversible: true,
+    ...(reversedBy ? { reversedBy } : {}),
+  });
+
+  it("takes a paused loop's last-day mapping back: alias out, filled id cleared, event linked", async () => {
+    const seed = [
+      event("t1", "old-1", ago(90 * HOUR), "w1"),
+      event("t2", "old-2", ago(80 * HOUR), "w2"),
+      event("t3", "old-3", ago(70 * HOUR), "w3"),
+      event("t4", "old-4", ago(60 * HOUR), "w4"),
+      event("t5", "propulsion/hirth-3503", ago(2 * HOUR)),
+    ];
+    const env = await setup(
+      [
+        drone("bird", "Bird", { propulsion: "Hirth 3503 engine", propulsionId: "piston" }),
+        drone("other", "Other", { propulsion: "electric motor", propulsionId: "electric" }),
+      ],
+      seed,
+    );
+    await env.store.seed(
+      "taxonomies",
+      SEEDED_TERMS.map((t) => storedTerm(t)).map((t) =>
+        t.id === termId("propulsion", "piston") ? withAutoAlias(t, RAW) : t,
+      ),
+    );
+    await env.store.seed("taxonomy_candidates", [mapped("propulsion/hirth-3503", ago(2 * HOUR))]);
+
+    const r = await runInvariantsAndBreaker({ now: NOW });
+    expect(r.paused).toEqual(["taxonomy"]);
+    expect(r.withdrawn).toEqual(["taxonomy:propulsion/hirth-3503"]);
+
+    const terms = ((await env.store.load("taxonomies")) ?? []).map((x) => x.doc);
+    const piston = terms.find((t) => t.id === termId("propulsion", "piston"))!;
+    expect(piston.aliases).not.toContain(RAW);
+    const cand = ((await env.store.load("taxonomy_candidates")) ?? [])[0]!.doc;
+    expect(cand.status).toBe("candidate");
+    expect(cand.auto?.revokedBy).toBe("loop");
+    expect((await env.stored("bird")).propulsionId).toBeUndefined();
+    expect((await env.stored("other")).propulsionId).toBe("electric");
+
+    const withdrawal = env.events.find((e) => e.action === "taxonomy_alias_withdrawn")!;
+    expect(withdrawal).toMatchObject({
+      actor: "identity:invariants",
+      targetId: "propulsion/hirth-3503",
+    });
+    expect(withdrawal.reason).toMatch(/^breaker: /);
+    expect(seed[4]!.reversedBy).toBe(withdrawal.id);
+  });
+
+  it("leaves a mapping alone while the loop's cap is above zero", async () => {
+    const env = await setup(
+      [drone("bird", "Bird", { propulsion: "Hirth 3503 engine", propulsionId: "piston" })],
+      [event("t5", "propulsion/hirth-3503", ago(2 * HOUR))],
+    );
+    await env.store.seed("taxonomy_candidates", [mapped("propulsion/hirth-3503", ago(2 * HOUR))]);
+    const r = await runInvariantsAndBreaker({ now: NOW });
+    expect(r.paused).toEqual([]);
+    expect((await env.stored("bird")).propulsionId).toBe("piston");
   });
 });

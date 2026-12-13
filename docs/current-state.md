@@ -258,8 +258,10 @@ spec semantics in `src/entities/drone/spec-engine.ts`).
   `propulsionId`, and the candidate keeps what the mapping rested on (`TaxonomyCandidate.auto`).
   Rechecked weekly and withdrawn when the reports stop saying so (the alias out, the filled ids
   cleared). Switch `taxonomy_healing`; ledger `taxonomy_alias_applied` / `_withdrawn`; cap from the
-  loop's own ledger. An analyst's Undo on the Taxonomy page vetoes that term for the string, and
-  the next run writes the withdrawal. With `taxonomy_drain` it also settles candidates the
+  loop's own ledger, and in the nightly breaker (`identity:invariants`, category `taxonomy`): when
+  its reversals pause it, the mappings it made in the last day are withdrawn the same way
+  (`withdrawTaxonomyMapping`). An analyst's Undo on the Taxonomy page vetoes that term for the
+  string, and the next run writes the withdrawal. With `taxonomy_drain` it also settles candidates the
   lexicon now resolves and sets aside ones that state no power plant, are only a generic word, or
   that one outlet used for 30 days (`taxonomy_candidates_settled`); a second outlet brings one
   back, and the page can return any. The loop never makes a new term, and installation

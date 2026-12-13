@@ -21,6 +21,7 @@ import {
 import { relationUnappliedEvent } from "@/shared/infra/identity/relation-promotion.server";
 import { specKeyUnmappedEvent } from "@/shared/infra/identity/spec-key-healing.server";
 import { splitUnappliedEvent, withdrawSplit } from "@/shared/infra/identity/split-promotion.server";
+import { withdrawTaxonomyMapping } from "@/shared/infra/taxonomy/taxonomy-healing.server";
 import { distinctWithdrawnEvent } from "./distinct-events.server";
 import { familyUnappliedEvent } from "./family-promotion.server";
 import { scopeUnappliedEvent } from "./scope-promotion.server";
@@ -41,12 +42,16 @@ export type DecisionRef =
   | { kind: "merge" | "origin" | "split" | "family" | "retire"; droneId: string }
   | { kind: "spec_key"; key: string }
   /** A scope the system set: the withdrawal only clears it. */
-  | { kind: "scope"; droneId: string };
+  | { kind: "scope"; droneId: string }
+  /** A propulsion string the taxonomy loop mapped onto a term: the taxonomy candidate's id. */
+  | { kind: "taxonomy"; candidateId: string };
 
 export const decisionKey = (r: DecisionRef) =>
   r.kind === "spec_key"
     ? `spec_key:${r.key}`
-    : `${r.kind}:${r.droneId}${"claimId" in r ? `/${r.claimId}` : ""}`;
+    : r.kind === "taxonomy"
+      ? `taxonomy:${r.candidateId}`
+      : `${r.kind}:${r.droneId}${"claimId" in r ? `/${r.claimId}` : ""}`;
 
 /**
  * A withdrawer over the stored documents this run read (`rows`, updated as it writes). Call
@@ -81,6 +86,16 @@ export function decisionWithdrawal(
    * written then.
    */
   const withdraw = async (ref: DecisionRef, reason: string): Promise<boolean> => {
+    if (ref.kind === "taxonomy")
+      return await withdrawTaxonomyMapping(
+        documents,
+        [...rows.values()].map((r) => r.doc),
+        save,
+        ref.candidateId,
+        reason,
+        at,
+        actor,
+      );
     if (ref.kind === "spec_key") {
       let semantic: string | undefined;
       let touched = 0;
