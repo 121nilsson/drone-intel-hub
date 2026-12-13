@@ -555,8 +555,12 @@ The heuristic is scored against what the catalogue has judged, not just what the
   post's language (a `distractor` check: wrong when that figure lands on the post's own system).
   A figure qualifies only when the post states it once with its unit. `scripts/eval-export.mjs`
   exports only fixtures read from git or decided by a person, never ones the system approved
-  itself. Not built: probes from the audit seed set, alias variants, and tying the results to
-  model routes and categories.
+  itself. The audit seed set's answered claims are probes too (`seedProbeFixtures` in
+  `seed-agreement.server.ts`, still the only reader of the seed rows; `fixture_kind = seed`, one
+  probe per post, a "yes" figure expected, a "no" figure forbidden, "cannot tell" left out, no
+  system check); `src/test/seed-audit-isolation.test.ts` pins that only the probes take them and
+  only the probes and their report read `probe_results`. Not built: alias variants, and tying the
+  results to model routes and categories.
 
 ---
 

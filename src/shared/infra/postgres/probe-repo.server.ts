@@ -23,7 +23,9 @@ const toRow = (r: Row): ProbeRow => ({
   probedAt: r.probed_at.toISOString(),
   fixtureId: r.fixture_id,
   fixtureKind:
-    r.fixture_kind === "negative" || r.fixture_kind === "mutation" ? r.fixture_kind : "positive",
+    r.fixture_kind === "negative" || r.fixture_kind === "mutation" || r.fixture_kind === "seed"
+      ? r.fixture_kind
+      : "positive",
   language: r.language,
   route: r.route,
   outcome: r.outcome,
