@@ -1,91 +1,43 @@
 import { consensus, rawPoint } from "@/entities/drone/consensus";
-import { attributeSemantic } from "@/entities/drone/spec-engine";
+import {
+  GROUND_TEXT,
+  groundAgainst,
+  pickStands,
+  sameFigure,
+  type ContradictionGround,
+} from "@/entities/drone/contradiction-grounds";
 import type { Drone, SpecAttribute } from "@/entities/drone/types";
 import { ProviderOutageError, type ContradictionAdjudicator } from "@/shared/contracts/ai";
 import type { DroneRepository } from "@/shared/contracts/repository";
-import { tallyBy, trustState, type TrustState } from "./earned-trust";
-
-export {
-  DISTRUST_AGREEMENT,
-  DISTRUST_MIN_REVIEWS,
-  TRUST_AGREEMENT,
-  TRUST_MIN_REVIEWS,
-} from "./earned-trust";
 
 /**
  * Contested figures, settled by the deep model instead of a reader. consensus() already flags a
  * spec as disputed when its sources materially disagree; this asks, once per disputed spec,
  * which of the reports behind the disagreement is best supported - and records the answer on
- * the claims themselves.
+ * the claims themselves, but only where the machine's own evidence backs it.
  *
  * A verdict never deletes or rewrites a claim: the report said what it said, and provenance
- * stays whole. The "supported" claim is marked as the one the check backed, the others as
- * outliers, so a reader sees the disagreement has been adjudicated rather than hidden. When the
- * model cannot tell the reports apart, no claim is marked - an unresolved disagreement is the
- * honest outcome, not a coin flip.
+ * stays whole. The "supported" claim is marked as the one the check backed, a report stating the
+ * same figure is marked supported with it, and every other report is marked an outlier only with
+ * a ground of its own (contradiction-grounds.ts: a failed check, an earned objection, a confirmed
+ * pick against an unconfirmed report, or two independent outlets against one). One report without a ground leaves the whole dispute unresolved, which is the
+ * honest outcome when both reports are faithful to their sources (plan §7.3). The bar no longer
+ * moves with analysts' reviews: nothing here reads a person's verdict but to leave the claims a
+ * person rejected out of the question.
  */
 
 /** Specs checked per run, so this cannot eat the triage budget. */
 export const MAX_CONTRADICTION_CHECKS = 10;
-/** Below this the model's pick is not recorded, until analysts move the bar (checkTrust). */
+/** Below this the model's pick is not considered at all. */
 export const CONTRADICTION_CONFIDENCE = 0.7;
-
-/**
- * The check earns autonomy per spec family from analysts (earned-trust.ts): where reviewed claims
- * agree with its verdicts, it may act on a less certain pick; where they disagree often, it must
- * be more certain. A family nobody has reviewed keeps the default bar.
- */
-export const EARNED_CONFIDENCE = 0.6;
-export const DISTRUSTED_CONFIDENCE = 0.9;
-const BAR: Record<TrustState, number> = {
-  earned: EARNED_CONFIDENCE,
-  default: CONTRADICTION_CONFIDENCE,
-  distrusted: DISTRUSTED_CONFIDENCE,
-};
-
-export interface CheckTrust {
-  /** Reviewed claims whose verdict matched the check's: rejected outlier, confirmed supported. */
-  agreed: number;
-  disagreed: number;
-  state: TrustState;
-  /** The confidence a verdict in this family needs to be recorded. */
-  bar: number;
-}
-
-/** "range.max" -> "range": the measurement family a trust record is kept for. */
-export function specFamily(s: SpecAttribute): string {
-  return attributeSemantic(s).split(".")[0]!;
-}
-
-/** How often analysts agreed with the check, per spec family, from the claims both judged. */
-export function checkTrust(drones: readonly Drone[]): Map<string, CheckTrust> {
-  const judged = drones.flatMap((d) => d.specs.flatMap((s) => s.claims.map((c) => ({ s, c }))));
-  const tally = tallyBy(judged, ({ s, c }) =>
-    c.review && c.adjudication
-      ? {
-          category: specFamily(s),
-          agreed: (c.adjudication.verdict === "outlier") === (c.review.verdict === "rejected"),
-        }
-      : null,
-  );
-  return new Map(
-    [...tally].map(([family, t]) => {
-      const state = trustState(t);
-      return [family, { ...t, state, bar: BAR[state] }];
-    }),
-  );
-}
-
-/** The confidence a verdict on this spec needs, given the family's record. */
-export function confidenceBar(s: SpecAttribute, trust: ReadonlyMap<string, CheckTrust>): number {
-  return trust.get(specFamily(s))?.bar ?? CONTRADICTION_CONFIDENCE;
-}
 
 export interface ContradictionReport {
   /** Specs the check actually asked about. */
   checked: number;
   /** Claims marked as an outlier. */
   outliers: number;
+  /** Specs the model picked a report for, left open because a report had no ground against it. */
+  unresolved: number;
   /** Why the check stopped early, when it did. */
   stopReason?: string;
 }
@@ -110,12 +62,11 @@ export async function adjudicateContradictions(
   drones: DroneRepository,
   opts: { adjudicate?: ContradictionAdjudicator; max?: number; now?: number } = {},
 ): Promise<ContradictionReport> {
-  const rep: ContradictionReport = { checked: 0, outliers: 0 };
+  const rep: ContradictionReport = { checked: 0, outliers: 0, unresolved: 0 };
   if (!opts.adjudicate) return rep;
   const now = opts.now ?? Date.now();
   const max = opts.max ?? MAX_CONTRADICTION_CHECKS;
   const all = drones.list();
-  const trust = checkTrust(all);
   const queue = all.flatMap((d) => disputedSpecs(d).map((spec) => ({ drone: d, spec })));
   for (const { drone, spec } of queue.slice(0, max)) {
     // A claim an analyst rejected is settled. Offering it as a candidate would let the check
@@ -155,11 +106,31 @@ export async function adjudicateContradictions(
     }
     rep.checked++;
     const at = new Date(now).toISOString();
-    const decided =
-      verdict.confidence >= confidenceBar(spec, trust) &&
+    const picked =
+      verdict.confidence >= CONTRADICTION_CONFIDENCE &&
       verdict.supported >= 0 &&
-      verdict.supported < asked.length;
-    if (!decided) {
+      verdict.supported < asked.length
+        ? asked[verdict.supported]!
+        : undefined;
+    // Each report the pick would set aside needs a ground of its own; one without leaves the
+    // dispute open. A report stating the picked figure stands with it.
+    const askedClaims = asked.map((i) => spec.claims[i]!);
+    const grounds = new Map<number, ContradictionGround | "same">();
+    let open = picked === undefined || !pickStands(spec.claims[picked]!);
+    if (!open)
+      for (const i of asked) {
+        if (i === picked) continue;
+        const pc = spec.claims[picked!]!;
+        const c = spec.claims[i]!;
+        const g = sameFigure(spec, pc, c) ? "same" : groundAgainst(spec, pc, c, askedClaims);
+        if (!g) {
+          open = true;
+          break;
+        }
+        grounds.set(i, g);
+      }
+    if (open) {
+      if (picked !== undefined) rep.unresolved++;
       // Asked, not answered: the one-shot marker still applies, so an undecidable disagreement
       // is not re-asked on every run.
       drones.upsert({
@@ -169,20 +140,21 @@ export async function adjudicateContradictions(
       });
       continue;
     }
-    const supported = asked[verdict.supported];
-    const claims = spec.claims.map((c, i) =>
-      asked.includes(i)
-        ? {
-            ...c,
-            adjudication: {
-              verdict: i === supported ? ("supported" as const) : ("outlier" as const),
-              confidence: verdict.confidence,
-              at,
-              ...(i === supported && verdict.reason ? { reason: verdict.reason } : {}),
-            },
-          }
-        : c,
-    );
+    const claims = spec.claims.map((c, i) => {
+      if (!asked.includes(i)) return c;
+      const g = grounds.get(i);
+      const backed = i === picked || g === "same";
+      return {
+        ...c,
+        adjudication: {
+          verdict: backed ? ("supported" as const) : ("outlier" as const),
+          confidence: verdict.confidence,
+          at,
+          ...(i === picked && verdict.reason ? { reason: verdict.reason } : {}),
+          ...(!backed && g ? { ground: g, reason: `set aside: ${GROUND_TEXT[g]}` } : {}),
+        },
+      };
+    });
     rep.outliers += claims.filter((c) => c.adjudication?.verdict === "outlier").length;
     drones.upsert({
       ...drone,

@@ -126,12 +126,18 @@ describe("adjudicateContradictions", () => {
       now: NOW,
       adjudicate: verdict(0, 0.9, "stated plainly about this system"),
     });
-    expect(rep).toMatchObject({ checked: 1, outliers: 2 });
+    expect(rep).toMatchObject({ checked: 1, outliers: 1, unresolved: 0 });
 
     const claims = all()[0]!.specs[0]!.claims;
-    // Nothing removed or rewritten: provenance stays whole, the verdict rides along.
+    // Nothing removed or rewritten: provenance stays whole, the verdict rides along. TWZ states
+    // the picked figure and stands with it; Rybar is the one outlet against two.
     expect(claims.map((c) => c.value)).toEqual([40, 40, 90]);
-    expect(claims.map((c) => c.adjudication?.verdict)).toEqual(["supported", "outlier", "outlier"]);
+    expect(claims.map((c) => c.adjudication?.verdict)).toEqual([
+      "supported",
+      "supported",
+      "outlier",
+    ]);
+    expect(claims[2]!.adjudication?.ground).toBe("sources");
     expect(claims[0]!.adjudication?.reason).toBe("stated plainly about this system");
     expect(all()[0]!.specs[0]!.contradictionCheckedAt).toBe(iso(NOW));
   });

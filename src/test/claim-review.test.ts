@@ -351,8 +351,9 @@ describe("the contradiction check after an analyst rejected a claim", () => {
     await adjudicateContradictions(drones, { adjudicate, now: Date.parse(AT) });
     expect(offered).toEqual(["Militarnyi", "TWZ", "Rybar"]);
     const claims = all()[0]!.specs[0]!.claims;
+    // Militarnyi states the picked figure and stands with it; Rybar is one outlet against two.
     expect(claims.map((c) => c.adjudication?.verdict)).toEqual([
-      "outlier",
+      "supported",
       undefined,
       "supported",
       "outlier",

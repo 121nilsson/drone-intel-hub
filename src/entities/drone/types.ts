@@ -121,6 +121,11 @@ export interface SpecClaim {
     confidence: number;
     at: string;
     reason?: string;
+    /**
+     * For an outlier: the machine evidence that set it aside (contradiction-grounds.ts). A pick
+     * without one is never recorded. Absent on verdicts written before grounds were required.
+     */
+    ground?: "checks" | "reader" | "confirmed" | "sources";
   };
   /**
    * An analyst's verdict on this claim, which outranks the contradiction check. Kept apart from
