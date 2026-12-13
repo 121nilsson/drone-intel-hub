@@ -182,7 +182,7 @@ This reference feeds:
 - shadow scoring (`shadowStep`)
 - contradiction adjudication
 
-**As built (2026-11-04):** evaluation, mining, shadow scoring and the sandbox fixtures read `verifiedReference`. Contradiction adjudication does not: its confidence bar still comes from analyst decisions (`checkTrust` in `src/shared/infra/ingest/contradictions.ts`). That switch is part of the §7.3 rework and lands with Phase 3, not Phase 2.
+**As built (2026-11-04):** evaluation, mining, shadow scoring and the sandbox fixtures read `verifiedReference`. Contradiction adjudication does not: its confidence bar still comes from analyst decisions (`checkTrust` in `src/shared/infra/ingest/contradictions.ts`). That switch is part of the §7.3 rework and lands with Phase 3, not Phase 2. **Built 2026-12-13:** the bar is gone; a pick is recorded only on machine grounds (`contradiction-grounds.ts`), otherwise the dispute stays open.
 
 Until coverage is high, mix references explicitly and report coverage next to every score. A 95% precision number on 5% verified coverage is not evidence.
 

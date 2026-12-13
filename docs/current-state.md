@@ -194,7 +194,7 @@ a database or rendered in a browser when written.
   adjudication by the deep model and once more by a model of another family, promotion on a
   reference the catalogue lacks, hand-back of posts no model read, learned negatives, and age-out
   with a reason. The Queue page shows the breakdown and what the system set aside.
-- Contradiction checks on disputed specs (`contradictions.ts`).
+- Contradiction checks on disputed specs (`contradictions.ts`): the model's pick sets a report aside only on a machine ground of its own (`entities/drone/contradiction-grounds.ts`); without one the dispute stays open. No analyst verdict moves its bar.
 - Re-analysis of stale / failed posts when `PIPELINE_VERSION` or prompt version changes
   (`requeue.ts` and `retraction.ts`, re-exported by `auto-ingest.ts`). A re-analysis is published
   one entry at a time, whatever number of entries the post touches: new entries first, then the

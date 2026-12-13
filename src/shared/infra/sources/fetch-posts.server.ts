@@ -612,7 +612,7 @@ export async function fetchAllSources(
   );
   if (contradictions.checked)
     console.log(
-      `[sources:sync] contradictions: ${contradictions.checked} spec(s) checked, ${contradictions.outliers} claim(s) marked outlier${contradictions.stopReason ? ` (stopped: ${contradictions.stopReason})` : ""}`,
+      `[sources:sync] contradictions: ${contradictions.checked} spec(s) checked, ${contradictions.outliers} claim(s) marked outlier, ${contradictions.unresolved} left open for want of a ground${contradictions.stopReason ? ` (stopped: ${contradictions.stopReason})` : ""}`,
     );
   await report?.({
     phase: "done",

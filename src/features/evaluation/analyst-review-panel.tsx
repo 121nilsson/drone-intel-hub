@@ -1,13 +1,7 @@
 import { pct } from "@/shared/ui/format";
 import { useMemo } from "react";
 import type { ClaimIssue, Drone } from "@/entities/drone/types";
-import {
-  DISTRUST_AGREEMENT,
-  DISTRUST_MIN_REVIEWS,
-  TRUST_AGREEMENT,
-  TRUST_MIN_REVIEWS,
-  checkTrust,
-} from "@/shared/infra/ingest/contradictions";
+import { GROUND_TEXT, groundAudit } from "@/entities/drone/contradiction-grounds";
 import { ListRow, Panel, Tag } from "@/shared/ui/primitives";
 
 function tally(drones: readonly Drone[]) {
@@ -32,16 +26,13 @@ const ISSUE_COUNT: Record<ClaimIssue, string> = {
 };
 
 /**
- * What analysts' claim verdicts have taught the automation: how many there are, and how far
- * each spec family's contradiction check has earned (or lost) the right to act on its own.
+ * What analysts' claim verdicts have taught the automation, and how the contradiction check's
+ * grounds hold up against them. The audit is a spot check: the check's bar no longer moves with it.
  */
 export function AnalystReviewPanel({ drones }: { drones: readonly Drone[] }) {
   const t = useMemo(() => tally(drones), [drones]);
-  const trust = useMemo(
-    () =>
-      [...checkTrust(drones)].sort(
-        ([, a], [, b]) => b.agreed + b.disagreed - (a.agreed + a.disagreed),
-      ),
+  const audit = useMemo(
+    () => [...groundAudit(drones)].sort(([, a], [, b]) => b.outliers - a.outliers),
     [drones],
   );
   const total = t.confirmed + t.value + t.unit + t.system + t.attribute;
@@ -55,31 +46,22 @@ export function AnalystReviewPanel({ drones }: { drones: readonly Drone[] }) {
       <p className="mt-2 text-xs text-muted-foreground">
         Every review is scored as ground truth: rule sandboxes, shadow scoring and this page's
         evaluation all score the heuristic against it, and it is replayed as a regression test. The
-        contradiction check earns autonomy per spec family: with at least {TRUST_MIN_REVIEWS}{" "}
-        reviews and {pct(TRUST_AGREEMENT)} agreement it may act on less certain picks; below{" "}
-        {pct(DISTRUST_AGREEMENT)} over {DISTRUST_MIN_REVIEWS} it must be more certain.
+        contradiction check sets a report aside only on machine evidence (a failed check, an earned
+        objection, a confirmed pick, or independent outlets); the list below shows how each ground
+        has fared against reviews, and nothing reads it to act.
       </p>
-      {trust.length > 0 && (
+      {audit.length > 0 && (
         <ul className="mt-3 divide-y divide-border border-t border-border">
-          {trust.map(([family, v]) => {
-            const n = v.agreed + v.disagreed;
+          {audit.map(([ground, a]) => {
+            const n = a.agreed + a.disagreed;
             return (
               <ListRow
-                key={family}
-                title={<span className="font-mono">{family}</span>}
-                subtitle={`${n} reviewed check verdict${n === 1 ? "" : "s"} · ${pct(n ? v.agreed / n : 0)} agreed`}
+                key={ground}
+                title={ground === "none" ? "before grounds were required" : GROUND_TEXT[ground]}
+                subtitle={`${a.outliers} set aside · ${n} reviewed${n ? ` · ${pct(a.agreed / n)} agreed` : ""}`}
                 meta={
-                  <Tag
-                    tone={
-                      v.state === "earned"
-                        ? "success"
-                        : v.state === "distrusted"
-                          ? "danger"
-                          : "muted"
-                    }
-                    mono
-                  >
-                    {v.state} · bar {v.bar}
+                  <Tag tone={a.disagreed > 0 ? "danger" : "muted"} mono>
+                    {ground}
                   </Tag>
                 }
               />

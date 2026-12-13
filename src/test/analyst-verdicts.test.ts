@@ -9,13 +9,6 @@ import {
   comparableSpecs,
   verifiedReference,
 } from "@/shared/infra/evaluation/evaluation";
-import {
-  CONTRADICTION_CONFIDENCE,
-  EARNED_CONFIDENCE,
-  TRUST_MIN_REVIEWS,
-  adjudicateContradictions,
-  checkTrust,
-} from "@/shared/infra/ingest/contradictions";
 import type { IntelExtractor } from "@/shared/contracts/ai";
 import type { DroneRepository } from "@/shared/contracts/repository";
 import type {
@@ -184,57 +177,6 @@ describe("analystFixtures", () => {
     const fixed = await analystCorpus([c], catalog, reads());
     expect(fixed.positive).toEqual([]);
     expect(fixed.negative).toEqual([expect.objectContaining({ status: "approved" })]);
-  });
-});
-
-describe("contradiction-check trust", () => {
-  const judged = (agree: boolean, i: number): SpecClaim =>
-    km(40 + i, {
-      source: `outlet-${i}`,
-      adjudication: { verdict: "outlier", confidence: 0.9, at: AT },
-      review: agree ? rejected("value") : confirmed,
-    });
-
-  it("is earned per family from analysts agreeing with the check", () => {
-    const agreeing = Array.from({ length: TRUST_MIN_REVIEWS }, (_, i) => judged(true, i));
-    expect(checkTrust([drone("a", agreeing)]).get("range")).toMatchObject({
-      state: "earned",
-      bar: EARNED_CONFIDENCE,
-    });
-    expect(checkTrust([drone("a", agreeing.slice(1))]).get("range")!.state).toBe("default");
-    const split = Array.from({ length: 10 }, (_, i) => judged(i % 2 === 0, i));
-    expect(checkTrust([drone("a", split)]).get("range")!.state).toBe("distrusted");
-  });
-
-  it("lets an earned family record a less certain pick", async () => {
-    const history = drone(
-      "history",
-      Array.from({ length: TRUST_MIN_REVIEWS }, (_, i) => judged(true, i)),
-    );
-    const contested = drone("lancet-3", [
-      km(40, { source: "a" }),
-      km(40, { source: "b" }),
-      km(90, { source: "c" }),
-    ]);
-    const confidence = (EARNED_CONFIDENCE + CONTRADICTION_CONFIDENCE) / 2;
-    const run = async (catalog: Drone[]) => {
-      const ds = catalog.map((d) => structuredClone(d));
-      const repo = {
-        list: () => ds,
-        get: (id: string) => ds.find((d) => d.id === id),
-        upsert: (d: Drone) => {
-          ds[ds.findIndex((x) => x.id === d.id)] = d;
-        },
-        remove: () => {},
-        search: () => ds,
-      } as DroneRepository;
-      return adjudicateContradictions(repo, {
-        adjudicate: async () => ({ supported: 0, confidence }),
-        now: Date.parse(AT) + 1000,
-      });
-    };
-    expect((await run([contested])).outliers).toBe(0);
-    expect((await run([contested, history])).outliers).toBe(2);
   });
 });
 
