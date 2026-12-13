@@ -3,7 +3,7 @@
  * `probe_results` (migration 039). Measurement only; nothing in the catalogue reads them.
  */
 
-export type ProbeCheckKind = "identity" | "figure" | "forbid";
+export type ProbeCheckKind = "identity" | "figure" | "forbid" | "distractor";
 export type ProbeResult = "ok" | "missed" | "wrong";
 
 export interface ProbeCheck {
@@ -22,7 +22,8 @@ export interface ProbeRow extends ProbeCheck {
   runId: string;
   probedAt: string;
   fixtureId: string;
-  fixtureKind: "positive" | "negative";
+  /** A git fixture as written, or a variant of a positive one (probe-mutations.ts). */
+  fixtureKind: "positive" | "negative" | "mutation";
   /** textLanguage of the post: en, uk, ru, other. */
   language: string;
   /** The model route the probe ran on (probeRoute). */

@@ -90,9 +90,13 @@ afterEach(() => setServerServices(null));
 const fixtures = loadProbeFixtures();
 
 describe("known-answer probes", () => {
-  it("read the whole git corpus, positive and negative", () => {
+  it("read the whole git corpus, positive and negative, and the variants of the positive posts", () => {
     expect(fixtures.filter((f) => f.kind === "positive").length).toBeGreaterThan(50);
     expect(fixtures.filter((f) => f.kind === "negative").length).toBeGreaterThan(20);
+    const kinds = new Set(
+      fixtures.filter((f) => f.kind === "mutation").map((f) => f.mutation?.kind),
+    );
+    expect([...kinds].sort()).toEqual(["distractor", "removal", "unit"]);
   });
 
   it("probe the posts probed longest ago first, never-probed before all", () => {

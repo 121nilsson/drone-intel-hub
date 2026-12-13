@@ -547,9 +547,16 @@ The heuristic is scored against what the catalogue has judged, not just what the
   the 5 % budget; misses are shown, not bounded. Calls go out with purpose `probe` against their
   own daily ceiling (`PROBE_DAILY_INPUT_TOKENS` 150k, `PROBE_DAILY_OUTPUT_TOKENS` 80k), apart from
   the readers'. Shown on the Autonomy page ("Known answers through the chain") and as one line on
-  the Briefing. Measurement only: no loop reads the results yet. Not built: probes from the audit
-  seed set, mutated probes (unit changes, distractors, removals, aliases) and tying the results
-  to model routes and categories.
+  the Briefing. Measurement only: no loop reads the results yet. Variants of the positive posts
+  (`probe-mutations.ts`, fixture id `<id>~unit|removal|distractor`, `fixture_kind = mutation`) are
+  made without a model: one figure rewritten in another unit (English posts; the answer in
+  canonical units is unchanged), the sentence carrying one figure cut (that figure becomes a
+  forbid), and a sentence with another system's figure for the same attribute appended in the
+  post's language (a `distractor` check: wrong when that figure lands on the post's own system).
+  A figure qualifies only when the post states it once with its unit. `scripts/eval-export.mjs`
+  exports only fixtures read from git or decided by a person, never ones the system approved
+  itself. Not built: probes from the audit seed set, alias variants, and tying the results to
+  model routes and categories.
 
 ---
 

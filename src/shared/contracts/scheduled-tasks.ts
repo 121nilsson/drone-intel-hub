@@ -245,7 +245,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "50 2 * * *",
     label: "Known answers",
     every: "daily 02:50",
-    does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily token ceiling, apart from the readers'. Measures only: nothing reads the results yet but the Autonomy page.",
+    does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names; and variants of its posts made without a model: a figure in another unit, a figure's sentence cut, another system's figure added) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily token ceiling, apart from the readers'. Measures only: nothing reads the results yet but the Autonomy page.",
   },
   {
     name: "evaluation:routes",
