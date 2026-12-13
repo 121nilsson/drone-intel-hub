@@ -530,7 +530,16 @@ The heuristic is scored against what the catalogue has judged, not just what the
   disagreement bound is the audit's own Clopper-Pearson bound. Reporting only, read-only on
   `verification_audit`: nothing that learns imports it (plan §3, principle 7).
 - The second reader (`SpecClaim.entailment`) votes on "supported" where its injected controls earn
-  it (see Consensus and verification); the challenger is not built.
+  it (see Consensus and verification). The challenger (`verification:challenge`, hourly at :40,
+  switch `ai_challenger`; `src/entities/drone/challenger.ts`,
+  `src/shared/infra/verification/challenger.server.ts`) settles the reader's contradictions its own
+  controls do not back: a model of another family than the reader and every extractor reads the
+  same question blind (up to 15 posts an hour), and answers up to 10 true controls of its own an
+  hour (`verifier_controls.kind = challenger_true`, migration 040). Its "contradicted" with a
+  passage in the post takes the uncertain claim out of the count only where its own true
+  controls keep false objections within 5 % in the stratum (`stampReaderVotes`,
+  `objectionBy: "challenger"`); anything else changes nothing, and it never confirms a claim. Shown
+  on the Autonomy page ("Challenger").
 - **Known-answer probes (since 2026-12-13):** `evaluation:probes` (daily 02:50, no switch, changes
   no catalogue data) runs up to `PROBES_PER_RUN` (30) posts of the git corpus
   (`src/test/fixtures/eval-corpus.json` positive, `eval-mismatches.json` negative; harvested

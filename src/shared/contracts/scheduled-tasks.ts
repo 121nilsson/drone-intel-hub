@@ -204,6 +204,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "ai_verifier",
   },
   {
+    name: "verification:challenge",
+    cron: "40 * * * *",
+    label: "Challenger",
+    every: "hourly at :40",
+    does: "Settles the second reader's contradictions its own controls do not back: up to 15 posts an hour where the reader contradicted an uncertain claim, quoting the post, without an objection of its own, are read blind by a model of another family than the reader and every extractor. When it contradicts too, quoting the post, and its own true controls in the stratum keep false objections within 5 %, the claim is taken out of the count (shown, not hidden); anything else changes nothing, and it never confirms a claim. Also answers up to 10 true controls of its own an hour. Under the readers' daily token ceiling.",
+    switch: "ai_challenger",
+  },
+  {
     name: "verification:controls",
     cron: "25 * * * *",
     label: "Verifier controls",

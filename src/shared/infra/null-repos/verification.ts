@@ -18,6 +18,7 @@ export const nullVerificationRepo: VerificationRepo = {
   recordControl: noDatabase,
   // verifierControlsStatus: no database means an empty record.
   controlVerdicts: async () => [],
+  challengerVerdicts: async () => [],
   // tokenUsageToday: no database means nothing spent.
   usedToday: async () => ({ input: 0, output: 0 }),
   recordUsage: noDatabase,
