@@ -60,6 +60,21 @@ describe("the audit seed set stays out of the learning loops", () => {
     expect(users).toEqual([]);
   });
 
+  it("hands the seed claims to the known-answer probes only, whose results nothing else reads", () => {
+    const seedProbeUsers = sources
+      .filter((s) => s.file !== SEED_MEASUREMENT && /seedProbeFixtures/.test(s.text))
+      .map((s) => s.file);
+    expect(seedProbeUsers).toEqual(["shared/infra/evaluation/probes.server.ts"]);
+    const resultReaders = sources
+      .filter((s) => /serverServices\(\)\.probes\b|services\.probes\b/.test(s.text))
+      .map((s) => s.file)
+      .sort();
+    expect(resultReaders).toEqual([
+      "shared/infra/evaluation/probes-report.server.ts",
+      "shared/infra/evaluation/probes.server.ts",
+    ]);
+  });
+
   it("finds the seed measurement, so the checks above are not vacuous", () => {
     const measurement = sources.find((s) => s.file === SEED_MEASUREMENT);
     expect(measurement?.text).toMatch(/seedAudit\.seedAuditRows\(/);

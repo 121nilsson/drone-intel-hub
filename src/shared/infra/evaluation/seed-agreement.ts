@@ -4,7 +4,7 @@ import { normalizeQuantityLoose } from "@/entities/normalization/units";
 import { AUDIT_CONFIDENCE, errorRateUpperBound } from "@/entities/drone/audit";
 import type { Drone } from "@/entities/drone/types";
 import type { IntelExtractor } from "@/shared/contracts/ai";
-import { comparableSpecs, numbersClose, type Norm } from "./evaluation";
+import { comparableSpecs, numbersClose, type EvalFixture, type Norm } from "./evaluation";
 
 /**
  * The heuristic scored against the frozen seed set (plan §9 Phase 2, §1).
@@ -165,6 +165,55 @@ export async function scoreSeedAnswers(
   out.agreement = out.scored ? (out.found + out.avoided) / out.scored : 0;
   out.upperBound = out.scored ? errorRateUpperBound(out.scored, out.errors, AUDIT_CONFIDENCE) : 1;
   return out;
+}
+
+/** A short stable id for a post, so a seed probe keeps its id from run to run. */
+function postKey(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * The answered seed claims as known-answer probes (evaluation:probes): one fixture per post, a
+ * "yes" claim's figure expected, a "no" claim's figure forbidden, "cannot tell" left out as the
+ * audit leaves it out. Only the source's own reading is expected (the catalogue's conversion in
+ * "40 kn (≈ 74.08 km/h)" is the same figure in canonical units); every reading of a "no" claim is
+ * forbidden. No system name is checked: the audit asked about the figure, not the identity. Pure.
+ */
+export function seedFixtures(rows: readonly SeedAnswerRow[]): EvalFixture[] {
+  const byPost = new Map<string, EvalFixture>();
+  const key = (e: SeedExpectation) => `${e.semantic}|${e.value}|${e.unit ?? ""}`;
+  for (const row of rows) {
+    if (row.answer === "cannot_tell" || !row.postText?.trim()) continue;
+    const id = `seed-${postKey(row.postText)}`;
+    const fx = byPost.get(id) ?? {
+      id,
+      source: "audit seed set",
+      text: row.postText,
+      expect: [],
+      forbid: [],
+    };
+    const readings = seedExpectations(row);
+    if (row.answer === "yes") {
+      const e = readings[0];
+      if (e && !fx.expect.some((x) => key(x) === key(e))) fx.expect.push(e);
+    } else {
+      for (const e of readings)
+        if (!fx.forbid!.some((x) => key(x as SeedExpectation) === key(e))) fx.forbid!.push(e);
+    }
+    byPost.set(id, fx);
+  }
+  // A figure a person said is in the post and another said is not cancels out: neither is kept.
+  return [...byPost.values()].map((fx) => {
+    const forbidden = new Set(fx.forbid!.map((f) => key(f as SeedExpectation)));
+    const expected = new Set(fx.expect.map(key));
+    return {
+      ...fx,
+      expect: fx.expect.filter((e) => !forbidden.has(key(e))),
+      forbid: fx.forbid!.filter((f) => !expected.has(key(f as SeedExpectation))),
+    };
+  });
 }
 
 /** A post through the heuristic, as the scorer reads it. Failing reads return null. */

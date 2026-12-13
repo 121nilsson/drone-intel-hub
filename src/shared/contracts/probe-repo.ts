@@ -22,8 +22,11 @@ export interface ProbeRow extends ProbeCheck {
   runId: string;
   probedAt: string;
   fixtureId: string;
-  /** A git fixture as written, or a variant of a positive one (probe-mutations.ts). */
-  fixtureKind: "positive" | "negative" | "mutation";
+  /**
+   * A git fixture as written, a variant of a positive one (probe-mutations.ts), or a post from the
+   * audit seed set with the claims a person answered.
+   */
+  fixtureKind: "positive" | "negative" | "mutation" | "seed";
   /** textLanguage of the post: en, uk, ru, other. */
   language: string;
   /** The model route the probe ran on (probeRoute). */

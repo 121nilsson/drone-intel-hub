@@ -70,7 +70,24 @@ export const probeCeiling = () => ({
 export const probeUsageToday = () => serverServices().verification.usedToday([PROBE_PURPOSE]);
 
 export interface ProbeFixture extends ProbeVariant {
-  kind: "positive" | "negative" | "mutation";
+  kind: "positive" | "negative" | "mutation" | "seed";
+}
+
+/**
+ * The audit seed set's answered claims, read through the seed measurement, the one module that
+ * may read the seed rows (seed-audit-isolation.test.ts). The probes measure and decide nothing;
+ * nothing that learns reads their results. A failed read leaves the seed probes out of this run.
+ */
+async function seedProbes(): Promise<ProbeFixture[]> {
+  try {
+    const { seedProbeFixtures } = await import("./seed-agreement.server");
+    return (await seedProbeFixtures())
+      .filter((fx) => fx.expect.length || fx.forbid?.length)
+      .map((fx) => ({ ...fx, kind: "seed" as const }));
+  } catch (e) {
+    console.error("[evaluation:probes] could not read the seed set; probing without it", e);
+    return [];
+  }
 }
 
 const CORPUS_FILES = [
@@ -187,7 +204,7 @@ export async function runProbes(
   if (!services.backend.capabilities.sql) return { ...report, reason: "no database configured" };
   const clock = opts.clock ?? Date.now;
   const startedAt = clock();
-  const fixtures = opts.fixtures ?? loadProbeFixtures();
+  const fixtures = opts.fixtures ?? [...loadProbeFixtures(), ...(await seedProbes())];
   if (!fixtures.length) return { ...report, reason: "no fixtures in the git corpus" };
 
   const chosen = pickProbes(
