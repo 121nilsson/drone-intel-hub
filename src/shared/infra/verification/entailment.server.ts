@@ -64,8 +64,8 @@ function positiveFromEnv(name: string, fallback: number): number {
 
 /** Plan §14, set by the project owner. Overridable for a self-hosted model with no such cost. */
 export const CEILING = {
-  input: positiveFromEnv("VERIFIER_DAILY_INPUT_TOKENS", 5_000_000),
-  output: positiveFromEnv("VERIFIER_DAILY_OUTPUT_TOKENS", 500_000),
+  input: positiveFromEnv("VERIFIER_DAILY_INPUT_TOKENS", 8_000_000),
+  output: positiveFromEnv("VERIFIER_DAILY_OUTPUT_TOKENS", 800_000),
 };
 /**
  * The purposes the ceiling covers: the reader now, the challenger when it exists, the verifier
