@@ -126,17 +126,20 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
   },
   {
     name: "identity:jury",
-    cron: "40 5 * * *",
+    // Early in the UTC day on purpose: the readers' token ceiling is counted per UTC day, and by
+    // 05:40 the hourly readers had spent it, so the brake read nothing (2026-12-13).
+    cron: "40 0 * * *",
     label: "AI brake on identity decisions",
-    every: "daily 05:40",
+    every: "daily 00:40",
     does: "Two AI readers from different model families each read, blind, up to ten applied identity decisions (cautioned merges first, then a daily draw) and ten hard controls whose answer is known (numbered siblings, entries an analyst marked different, aliases and merges an analyst confirmed). A reader votes only once its control error is under 10 % at 95 % confidence. When both voting readers say a decision was wrong, each quoting the reports, it is withdrawn through its loop's own withdrawal and counts as a reversal. It never lets a loop act. Spends from the verifier's daily token ceiling.",
     switch: "identity_jury",
   },
   {
     name: "identity:duplicates",
-    cron: "26 6 * * *",
+    // After the brake, and early in the UTC day for the same reason.
+    cron: "26 1 * * *",
     label: "Duplicate jury",
-    every: "daily 06:26",
+    every: "daily 01:26",
     does: 'Two AI readers from different model families each read, blind, up to five possible-duplicate pairs the deterministic gate could not decide (the pair not read for 30 days, or with new reports since), but only once both have earned a vote on the hard controls; until then it asks controls and decides nothing. Both saying "same", each quoting a report that names both entries, merges the pair through the merge gate (a hard block still refuses; at most one such merge a run, under the merge loop\'s earned-trust cap). Both saying "different" marks the pair as two systems on both entries. Anything else changes nothing. A mark is withdrawn when an analyst merges the pair or the gate gains a strong reason, and the AI brake and the invariants can withdraw both kinds. An analyst\'s decision is never touched.',
     switch: "identity_duplicate_jury",
   },

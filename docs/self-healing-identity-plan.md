@@ -264,7 +264,7 @@ is withdrawn and counts as a reversal. Any other answer changes nothing.
 **Built in step 9.**
 
 - **Readers.** `src/shared/infra/identity/jury.server.ts` (switch `identity_jury`, job
-  `identity:jury` daily at 05:40). The two readers are `JURY_READERS`
+  `identity:jury` daily at 00:40 UTC, while the day's token ceiling is fresh). The two readers are `JURY_READERS`
   (`provider:model,provider:model`), else deeprelay's tier-1 and tier-2 models (DeepSeek v4.1
   Flash and GLM 5.3 Flash). The run refuses two readers of one model family (`modelFamily`). Each
   call is pinned to its provider and model (`ask` from the second reader), so a failure is a
