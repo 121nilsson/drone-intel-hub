@@ -4,7 +4,7 @@ import { parseMoney, parseMoneyRange } from "./currency";
 import { normalizeDate } from "./dates";
 import { normalizeRF, intersectBands, type NormalizedRFLink, type NormalizedRFRole } from "./rf";
 import { canonicalUnitForSemantic, semanticKeyFor } from "./semantic";
-import { resolveTerm, SEEDED_TERMS, type TaxonomyTerm } from "./taxonomy";
+import { notStated, resolveTerm, SEEDED_TERMS, type TaxonomyTerm } from "./taxonomy";
 import { normalizeQuantityLoose, rebaseQuantity } from "./units";
 
 export interface UnknownTerm {
@@ -137,9 +137,11 @@ function classify(
   terms: readonly TaxonomyTerm[],
 ): { id?: string; unknown?: UnknownTerm } {
   const text = raw?.trim() ?? "";
-  if (!text || /^unknown$/i.test(text)) return {};
+  if (!text) return {};
   const hit = resolveTerm(text, taxonomy, terms);
   if (hit.canonicalId) return { id: hit.canonicalId };
+  // "Unknown (likely electric)" resolved above; what is left that names no power plant is no term.
+  if (notStated(text)) return {};
   if (taxonomy === "propulsion") return { unknown: { taxonomy, rawTerm: text } };
   if (hit.ambiguous) return { unknown: { taxonomy, rawTerm: text } };
   return {};

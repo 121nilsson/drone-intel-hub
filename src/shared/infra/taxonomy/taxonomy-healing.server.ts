@@ -1,0 +1,340 @@
+import type { SupportPost } from "@/entities/drone/alias-support";
+import {
+  autoMappingInForce,
+  clearedPropulsion,
+  dueForLook,
+  filledPropulsion,
+  isOpenCandidate,
+  mappingHolds,
+  setAsideCandidate,
+  setAsideReason,
+  TAXONOMY_AUTO_CATEGORY,
+  TAXONOMY_RECHECK_MS,
+  taxonomyGate,
+  termsWithout,
+  termUse,
+  withAutoAlias,
+  withAutoMapping,
+  withdrawnMapping,
+  withoutAutoAlias,
+  type TermUse,
+} from "@/entities/drone/taxonomy-healing";
+import type { Drone } from "@/entities/drone/types";
+import {
+  resolveTerm,
+  termId,
+  type StoredTaxonomyTerm,
+  type TaxonomyCandidate,
+  type TaxonomySetAsideReason,
+} from "@/entities/normalization/taxonomy";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { loadIndependence } from "@/shared/infra/identity/independence.server";
+import { serverServices } from "@/shared/infra/server-services.server";
+import {
+  LocalDroneRepository,
+  LocalTaxonomyCandidateRepository,
+  LocalTaxonomyRepository,
+} from "@/shared/infra/storage/local-repository";
+
+/**
+ * The taxonomy loop (entities/drone/taxonomy-healing.ts): maps a propulsion string the lexicon
+ * does not know onto an existing term when the reports settle it, takes the mapping back when they
+ * stop, and sets aside the candidates that cannot resolve on their own.
+ *
+ * The same four things as for aliases: a switch (`taxonomy_healing`, and `taxonomy_drain` for the
+ * setting aside), a deterministic gate that reads the reports and never a model, a marker on the
+ * candidate and the term with a ledger event and a way back (the alias out, the filled ids
+ * cleared), and a cap per run from the loop's own ledger. An analyst's undo on the Taxonomy page
+ * vetoes the term for the string; the page cannot write the ledger, so this loop writes the
+ * withdrawal on its next run and counts it as a reversal.
+ */
+
+export const MAX_TAXONOMY_MAPPINGS_PER_RUN = 10;
+export const MAX_TAXONOMY_LOOKS_PER_RUN = 40;
+export const POSTS_PER_TERM = 200;
+export const TAXONOMY_ACTOR = "taxonomy:review";
+
+export interface TaxonomyHealingReport {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  mapped: string[];
+  withdrawn: string[];
+  /** Open candidates the lexicon now resolves (an alias added since they were recorded). */
+  settled: string[];
+  setAside: string[];
+  /** What the independence counting knew this run. */
+  independence?: string;
+}
+
+const skipped = (reason: string): TaxonomyHealingReport => ({
+  ran: false,
+  reason,
+  checked: 0,
+  mapped: [],
+  withdrawn: [],
+  settled: [],
+  setAside: [],
+});
+
+type EventInput = Parameters<typeof recordAutonomyEvent>[0];
+
+function withdrawnEvent(
+  c: TaxonomyCandidate,
+  reason: string,
+  by: "loop" | "analyst",
+  cleared: string[],
+): EventInput {
+  return {
+    action: "taxonomy_alias_withdrawn",
+    actor: by === "analyst" ? "analyst:taxonomy" : TAXONOMY_ACTOR,
+    actorKind: by === "analyst" ? "analyst" : "system",
+    targetCollection: "taxonomy_candidates",
+    targetId: c.id,
+    category: TAXONOMY_AUTO_CATEGORY,
+    before: { rawTerm: c.rawTerm, target: c.auto?.target ?? null },
+    after: { target: null, clearedEntries: cleared },
+    reason,
+    reversible: true,
+  };
+}
+
+export async function runTaxonomyHealing(
+  opts: { now?: Date; maxApply?: number; maxLooks?: number } = {},
+): Promise<TaxonomyHealingReport> {
+  const services = serverServices();
+  const healing = autonomySwitchEnabled("taxonomy_healing");
+  const drain = autonomySwitchEnabled("taxonomy_drain");
+  if (!healing && !drain) return skipped("switched off");
+  if (!services.backend.capabilities.sql) return skipped("no database configured");
+  const now = opts.now ?? new Date();
+  const at = now.toISOString();
+  const maxLooks = opts.maxLooks ?? MAX_TAXONOMY_LOOKS_PER_RUN;
+
+  const documents = await services.backend.documents();
+  const terms = new LocalTaxonomyRepository();
+  const candidates = new LocalTaxonomyCandidateRepository();
+  const drones = new LocalDroneRepository();
+  await Promise.all([
+    terms.attach(documents),
+    candidates.attach(documents),
+    drones.attach(documents),
+  ]);
+  const failures: string[] = [];
+  const offs = [terms, candidates, drones].map((r) => r.onStorageError((m) => failures.push(m)));
+
+  const report: TaxonomyHealingReport = { ...skipped("ok"), ran: true };
+  const events: EventInput[] = [];
+  // Read at the end of the run: the note counts what the counting set aside.
+  let independenceNote: (() => string) | undefined;
+
+  /** Clear the ids only the alias gave; returns the entries touched. */
+  const clearFilled = (raw: string, target: string, without: readonly StoredTaxonomyTerm[]) => {
+    const touched: string[] = [];
+    for (const d of drones.list()) {
+      const next = clearedPropulsion(d, raw, target, without);
+      if (!next) continue;
+      drones.upsert(
+        next,
+        (fresh: Drone) => clearedPropulsion(fresh, raw, target, without) ?? fresh,
+      );
+      touched.push(d.id);
+    }
+    return touched;
+  };
+
+  try {
+    if (healing) {
+      const cap =
+        opts.maxApply ??
+        (
+          await readLoopCap(
+            TAXONOMY_ACTOR,
+            ["taxonomy_alias_applied"],
+            MAX_TAXONOMY_MAPPINGS_PER_RUN,
+            now,
+          )
+        ).cap;
+      const independence = await loadIndependence(documents, now);
+      independenceNote = () => independence.note;
+      const readUse = async (c: TaxonomyCandidate, against: readonly StoredTaxonomyTerm[]) => {
+        const seen = new Map<string, SupportPost>();
+        for (const r of await services.verification.postsMentioning(c.rawTerm, POSTS_PER_TERM))
+          seen.set(r.id, {
+            id: r.id,
+            outlet: r.sourceName ?? "",
+            text: r.text,
+            ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+            ...(r.photos?.length ? { photos: r.photos } : {}),
+            ...(r.publishedAt ? { publishedAt: r.publishedAt } : {}),
+            ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
+            ...(r.injectionCleared ? { injectionCleared: true } : {}),
+          });
+        return termUse(c.rawTerm, c.taxonomy, [...seen.values()], against, independence.ctx);
+      };
+
+      // 1. An analyst's undo the ledger has not heard of: the ids the mapping filled are cleared
+      // (the page already took the alias out) and the withdrawal is written, as a reversal.
+      for (const c of candidates.list()) {
+        const auto = c.auto;
+        if (!auto?.revokedAt || auto.revokedBy !== "analyst" || auto.recorded) continue;
+        const cleared = clearFilled(c.rawTerm, auto.target, terms.terms());
+        candidates.change(c.id, (fresh) =>
+          fresh.auto ? { ...fresh, auto: { ...fresh.auto, recorded: true } } : fresh,
+        );
+        report.withdrawn.push(c.id);
+        events.push(
+          withdrawnEvent(
+            c,
+            `an analyst undid "${c.rawTerm}" → ${auto.target}; ${cleared.length} entr${cleared.length === 1 ? "y" : "ies"} cleared`,
+            "analyst",
+            cleared,
+          ),
+        );
+      }
+
+      // 2. Recheck the mappings in force, first, so a withdrawal is never starved by new mappings.
+      for (const c of candidates.list()) {
+        if (report.checked >= maxLooks) break;
+        if (!autoMappingInForce(c)) continue;
+        const last = c.auto?.checkedAt ?? c.auto?.at;
+        if (last && now.getTime() - Date.parse(last) < TAXONOMY_RECHECK_MS) continue;
+        const target = c.auto!.target;
+        // The reports are read as if the alias were not there: the gate asks what they say now.
+        const without = termsWithout(terms.terms(), c.rawTerm, target);
+        report.checked++;
+        const verdict = mappingHolds(c, await readUse(c, without));
+        if (verdict.holds) {
+          candidates.change(c.id, (fresh) =>
+            fresh.auto ? { ...fresh, auto: { ...fresh.auto, checkedAt: at } } : fresh,
+          );
+          continue;
+        }
+        terms.change(termId("propulsion", target), (fresh) => withoutAutoAlias(fresh, c.rawTerm));
+        const cleared = clearFilled(c.rawTerm, target, without);
+        candidates.change(c.id, (fresh) => withdrawnMapping(fresh, at, verdict.why, "loop"));
+        report.withdrawn.push(c.id);
+        events.push(
+          withdrawnEvent(
+            c,
+            `"${c.rawTerm}" is no longer mapped to ${target}: ${verdict.why}; ${cleared.length} entr${cleared.length === 1 ? "y" : "ies"} cleared`,
+            "loop",
+            cleared,
+          ),
+        );
+      }
+
+      // 3. Map what the gate passes, the strings the most outlets use first.
+      const open = candidates
+        .list()
+        .filter(
+          (c) =>
+            isOpenCandidate(c) &&
+            taxonomyGate(c, undefined).blocks.length === 0 &&
+            dueForLook(c, now.getTime()) &&
+            // The lexicon already files it: step 4 settles it, there is nothing to map.
+            !resolveTerm(c.rawTerm, c.taxonomy, terms.terms()).canonicalId,
+        )
+        .sort((a, b) => b.occurrences - a.occurrences || b.lastSeen.localeCompare(a.lastSeen));
+      for (const c of open) {
+        if (report.checked >= maxLooks || report.mapped.length >= cap) break;
+        report.checked++;
+        const use: TermUse = await readUse(c, terms.terms());
+        const gate = taxonomyGate(c, use);
+        if (!gate.pass || !gate.target) {
+          candidates.change(c.id, (fresh) => ({ ...fresh, checkedAt: at }));
+          continue;
+        }
+        const target = gate.target;
+        const id = termId("propulsion", target);
+        if (!terms.terms().some((t) => t.id === id)) continue;
+        terms.change(id, (fresh) => withAutoAlias(fresh, c.rawTerm));
+        const filled: string[] = [];
+        for (const d of drones.list()) {
+          const next = filledPropulsion(d, c.rawTerm, target, terms.terms());
+          if (!next) continue;
+          drones.upsert(
+            next,
+            (fresh: Drone) => filledPropulsion(fresh, c.rawTerm, target, terms.terms()) ?? fresh,
+          );
+          filled.push(d.id);
+        }
+        candidates.change(c.id, (fresh) => withAutoMapping(fresh, target, use, at));
+        report.mapped.push(c.id);
+        events.push({
+          action: "taxonomy_alias_applied",
+          actor: TAXONOMY_ACTOR,
+          actorKind: "system",
+          targetCollection: "taxonomy_candidates",
+          targetId: c.id,
+          category: TAXONOMY_AUTO_CATEGORY,
+          before: { rawTerm: c.rawTerm, target: null },
+          after: {
+            target,
+            sources: use.sources[target] ?? 0,
+            filledEntries: filled,
+            quotes: use.quotes.filter((q) => q.target === target).slice(0, 3),
+          },
+          reason: `"${c.rawTerm}" is ${target}: ${gate.reasons.join("; ")}; ${filled.length} entr${filled.length === 1 ? "y" : "ies"} filled`,
+          reversible: true,
+        });
+      }
+    }
+
+    // 4. Settle what the lexicon now files, and set aside what cannot resolve on its own.
+    if (drain) {
+      const reasons: Partial<Record<TaxonomySetAsideReason, number>> = {};
+      for (const c of candidates.list()) {
+        if (!isOpenCandidate(c)) continue;
+        const resolved = resolveTerm(c.rawTerm, c.taxonomy, terms.terms()).canonicalId;
+        if (resolved) {
+          candidates.change(c.id, (fresh) =>
+            isOpenCandidate(fresh)
+              ? { ...fresh, status: "mapped", resolvedCanonicalId: resolved }
+              : fresh,
+          );
+          report.settled.push(c.id);
+          continue;
+        }
+        const reason = setAsideReason(c, now.getTime());
+        if (!reason) continue;
+        candidates.change(c.id, (fresh) =>
+          isOpenCandidate(fresh) ? setAsideCandidate(fresh, reason, at) : fresh,
+        );
+        reasons[reason] = (reasons[reason] ?? 0) + 1;
+        report.setAside.push(c.id);
+      }
+      if (report.settled.length || report.setAside.length)
+        events.push({
+          action: "taxonomy_candidates_settled",
+          actor: TAXONOMY_ACTOR,
+          actorKind: "system",
+          targetCollection: "taxonomy_candidates",
+          targetId: "taxonomy",
+          category: TAXONOMY_AUTO_CATEGORY,
+          after: { settled: report.settled, setAside: report.setAside, reasons },
+          reason: `${report.settled.length} settled by the lexicon, ${report.setAside.length} set aside (${Object.entries(
+            reasons,
+          )
+            .map(([r, n]) => `${n} ${r.replace("_", " ")}`)
+            .join(", ")})`,
+          reversible: true,
+        });
+    }
+
+    await Promise.all([terms.flush(), candidates.flush(), drones.flush()]);
+    if (independenceNote) report.independence = independenceNote();
+    if (failures.length) {
+      // A write that did not land must not be told as done: the ledger stays silent on this run.
+      report.ran = false;
+      report.reason = `${failures.length} write(s) failed: ${failures.slice(0, 3).join("; ")}`;
+      return report;
+    }
+    for (const e of events) await recordAutonomyEvent(e);
+    return report;
+  } finally {
+    offs.forEach((off) => off());
+  }
+}

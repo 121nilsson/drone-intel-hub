@@ -185,6 +185,18 @@ export const AUTONOMY_SWITCHES = {
     description:
       'Lets the alias loop set aside the candidate aliases that cannot resolve on their own, so they stop waiting for a person: a phrase that is a description (a name with qualifier words, such as "Shahed-type" or "older Shaheds") or another system\'s name at 7 days; one that fewer than two independent sources tie to the system, or that sources tie to another system as well, at 30 days. A set-aside alias stays a candidate, resolves nothing, never counts as an analyst\'s rejection or towards distrust, comes back by itself when a later report brings more independent sources (or its reason stops holding), and an analyst can return it from the dossier. It never approves anything: approval stays with the evidence gate. One ledger event a run that set something aside. Off sets nothing aside and returns nothing.',
   },
+  taxonomy_healing: {
+    env: "TAXONOMY_HEALING",
+    default: true,
+    description:
+      'Lets the taxonomy loop map a propulsion string the lexicon does not know onto an existing term when two independent sources write a word of that term right next to it ("Hirth 3503 two-stroke engine") and no source writes another term there. The string becomes an alias of the term, entries carrying it get the missing propulsion id, and nothing else changes; the loop never makes a new term. Rechecked weekly and withdrawn when the reports stop saying so: the alias goes and the ids it filled are cleared. An analyst who undoes a mapping on the Taxonomy page keeps that term from the string for good. Every mapping and withdrawal is written to the ledger; the cap starts at 1 and grows with the mappings that survived. Off maps nothing and withdraws nothing.',
+  },
+  taxonomy_drain: {
+    env: "TAXONOMY_DRAIN",
+    default: true,
+    description:
+      'Lets the taxonomy loop set aside the candidates that cannot resolve on their own, so the Taxonomy page lists only what is still open: a string that states no power plant ("not specified", "невідомо") or only a generic word ("engine") at once, one only a single outlet ever used at 30 days. A set-aside candidate is not a rejection: it resolves nothing, comes back by itself when a second outlet uses the string, and an analyst can return it from the page. It also settles a candidate the lexicon now resolves (an alias added since). One ledger event a run that changed something. Off sets nothing aside.',
+  },
   gap_collection: {
     env: "GAP_COLLECTION",
     default: true,

@@ -5,7 +5,11 @@ import type { VerifierControlsStatus } from "@/shared/contracts/verification";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { pct, pctPrecise } from "@/shared/ui/format";
 import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
-import type { ControlStratum } from "@/entities/drone/verifier-controls";
+import {
+  decidedStillNeeded,
+  overBudgetReason,
+  type ControlStratum,
+} from "@/entities/drone/verifier-controls";
 import { Stat } from "./stat";
 import { Explain } from "./explain";
 
@@ -26,8 +30,35 @@ const STATUS: Record<
   too_few: { label: "Too few to say", tone: "muted" },
 };
 
-/** One rate as "errors of decided (bound)", with its status when the stratum is not within. */
+/**
+ * One rate as "errors of decided", with what it means. A bound is shown only where it says
+ * something: with nothing decided there is no rate, under the minimum a percentage would read as
+ * a verdict on a handful of answers, and a clean record whose bound is still over the budget only
+ * lacks answers - "0 of 22 · Over budget" read as a reader that errs.
+ */
 function rate(errors: number, decided: number, bound: number, status: ControlStratum["status"]) {
+  if (decided === 0) return <span className="text-muted-foreground">none decided yet</span>;
+  if (status === "too_few")
+    return (
+      <span title={STATUS.too_few.label}>
+        {errors} of {decided}
+        <span className="text-muted-foreground">
+          {" "}
+          · {STATUS.too_few.label}, {decidedStillNeeded(decided, errors)} more needed
+        </span>
+      </span>
+    );
+  const over = status === "over" ? overBudgetReason(decided, errors) : null;
+  if (over?.kind === "short")
+    return (
+      <span title={`bound ${pctPrecise(bound)}`}>
+        {errors} of {decided}
+        <span className="text-muted-foreground">
+          {" "}
+          · within budget so far, {over.more} more needed to show it
+        </span>
+      </span>
+    );
   return (
     <span title={STATUS[status].label}>
       {errors} of {decided} ({pctPrecise(bound)})

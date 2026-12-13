@@ -1,4 +1,5 @@
 import type { TaxonomyCandidate } from "@/entities/normalization/taxonomy";
+import { returnedCandidate } from "@/entities/drone/taxonomy-healing";
 import type { TaxonomyCandidateRepository, TaxonomySourceRef } from "@/shared/contracts/taxonomy";
 import { CachedRepository } from "./cached-repository";
 
@@ -27,12 +28,14 @@ export class LocalTaxonomyCandidateRepository
     // observation is not counted twice, which is what makes this safe to replay after a conflict.
     const apply = (base: TaxonomyCandidate): TaxonomyCandidate => {
       if (base.sources.some((s) => (s.sourceId ?? s.source) === sourceKey)) return base;
-      return {
+      const next = {
         ...base,
         occurrences: base.occurrences + 1,
         lastSeen: now,
         sources: [...base.sources, { ...source, seenAt: now }],
       };
+      // Set aside because only one outlet used it: a second outlet is what it was waiting for.
+      return next.setAside?.reason === "single_source" ? returnedCandidate(next) : next;
     };
     const existing = this.items.find((c) => c.id === id);
     if (existing) {
@@ -55,6 +58,15 @@ export class LocalTaxonomyCandidateRepository
     this.items = [created, ...this.items];
     this.save(created, apply);
     return created;
+  }
+
+  change(id: string, change: (fresh: TaxonomyCandidate) => TaxonomyCandidate) {
+    const current = this.items.find((c) => c.id === id);
+    if (!current) return;
+    const next = change(current);
+    if (next === current) return;
+    this.items = this.items.map((c) => (c.id === id ? next : c));
+    this.save(next, change);
   }
 
   resolve(id: string, to: "mapped" | "promoted" | "rejected", target?: string) {

@@ -68,11 +68,11 @@ const provenanceOf = (c: Candidate) => ({
 
 export function promote(
   c: Candidate,
-  d: Pick<PipelineDeps, "drones" | "candidates">,
+  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies">,
   nameOverride?: string,
   application: "processing" | "later_resolution" = "later_resolution",
 ): Drone {
-  const e = applyNormalization(c.extraction).extraction;
+  const e = applyNormalization(c.extraction, d.taxonomies?.terms()).extraction;
   const name =
     nameOverride?.trim() ||
     e.name ||
@@ -183,11 +183,11 @@ export function promote(
 export function mergeInto(
   c: Candidate,
   droneId: string,
-  d: Pick<PipelineDeps, "drones" | "candidates">,
+  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies">,
 ) {
   const target = storedEntry(d.drones, droneId);
   if (!target) return;
-  const extracted = applyNormalization(c.extraction).extraction;
+  const extracted = applyNormalization(c.extraction, d.taxonomies?.terms()).extraction;
   const applyMerge = (base: Drone): Drone => {
     // Read from `base`, not from the caller's `target`: a replay after a conflict is handed the
     // stored copy, which may carry a claim another writer just added. That claim came from a

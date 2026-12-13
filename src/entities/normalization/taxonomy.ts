@@ -3,7 +3,36 @@ export interface StoredTaxonomyTerm extends TaxonomyTerm {
   id: string;
   updatedAt?: string;
   updatedBy?: string;
+  /**
+   * Aliases the taxonomy loop added (entities/drone/taxonomy-healing.ts), so its recheck and an
+   * analyst's undo can take exactly those back. An alias an analyst added is never listed here.
+   */
+  autoAliases?: string[];
 }
+
+/** What an automatic mapping of a candidate rested on, kept on the candidate (taxonomy-healing.ts). */
+export interface TaxonomyAuto {
+  at: string;
+  /** The canonical id the raw term was mapped onto. */
+  target: string;
+  /** Independent sources whose sentences with the raw term name the target and nothing else. */
+  sources: number;
+  quotes: Array<{ postId: string; passage: string }>;
+  /** When the loop last found the mapping still holding. */
+  checkedAt?: string;
+  /** Set when it was taken back, by the loop's recheck or an analyst's undo. */
+  revokedAt?: string;
+  revokedReason?: string;
+  revokedBy?: "loop" | "analyst";
+  /**
+   * An analyst's undo is made on the page, which cannot write the ledger; the loop writes its
+   * withdrawal event on its next run, clears the ids the mapping filled, and sets this.
+   */
+  recorded?: boolean;
+}
+
+/** Why the drain set a candidate aside (taxonomy-healing.ts). */
+export type TaxonomySetAsideReason = "not_stated" | "generic" | "single_source";
 
 export interface TaxonomyCandidate {
   id: string;
@@ -15,6 +44,18 @@ export interface TaxonomyCandidate {
   firstSeen: string;
   lastSeen: string;
   sources: Array<{ sourceId?: string; source: string; droneId?: string; seenAt: string }>;
+  /** Mapped by the taxonomy loop: what it rested on, and whether it was taken back. */
+  auto?: TaxonomyAuto;
+  /**
+   * Set aside by the drain. Not a rejection: the candidate resolves nothing while it is set aside,
+   * comes back when a report from another outlet uses the string ("single_source"), and an analyst
+   * can return it at any time.
+   */
+  setAside?: { at: string; reason: TaxonomySetAsideReason };
+  /** Terms an analyst took an automatic mapping of this string away from: never mapped there again. */
+  vetoed?: string[];
+  /** When the loop last read the archive for it and found nothing settled. */
+  checkedAt?: string;
 }
 
 export function termId(taxonomy: string, canonicalId: string) {
@@ -217,18 +258,42 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Match an alias even when spaces or hyphens differ ("Express LRS" / "ExpressLRS"). */
-function aliasAppears(raw: string, alias: string): boolean {
+/**
+ * What a report writes when it gives no power plant at all. Not a term, so it is never a candidate
+ * (apply.ts) and the drain sets stored ones aside.
+ */
+const NOT_STATED =
+  /^(?:unknown\b.*|n\/?a|none|-+|\?+|not (?:specified|stated|mentioned|given|disclosed|known|reported)|unspecified|undisclosed|не указан\S*|не уточн\S*|не вказан\S*|невідом\S*|неизвест\S*)$/iu;
+
+export const notStated = (raw: string): boolean =>
+  NOT_STATED.test(raw.trim().replace(/[.()]/g, ""));
+
+/** Whether `alias` appears in `raw` the way a lexicon alias does (aliasAppears). */
+export const termAppears = (raw: string, alias: string): boolean => aliasAppears(raw, alias);
+
+/** Where `alias` appears in `raw`, as [start, end) ranges, matched the way aliasAppears matches. */
+export function termRanges(raw: string, alias: string): Array<[number, number]> {
+  const pattern = aliasPattern(alias, "giu");
+  if (!pattern) return [];
+  return [...raw.matchAll(pattern)].map((m) => [m.index, m.index + m[0].length]);
+}
+
+function aliasPattern(alias: string, flags: string): RegExp | null {
   // A trailing "*" makes the last word a stem: "\u0442\u0432\u0435\u0440\u0434\u043e\u043f\u0430\u043b\u0438\u0432\u043d*" reads "\u0442\u0432\u0435\u0440\u0434\u043e\u043f\u0430\u043b\u0438\u0432\u043d\u0438\u0439".
   const stem = alias.trim().endsWith("*");
   const parts = alias
     .trim()
     .split(/[^a-z0-9\u0400-\u04ff]+/i)
     .filter((p) => p.length > 0);
-  if (!parts.length) return false;
+  if (!parts.length) return null;
   const body = parts.map(escapeRegExp).join("[^a-z0-9\\u0400-\\u04ff]*");
   const end = stem ? "" : "(?![\\p{L}\\p{N}])";
-  return new RegExp(`(?<![\\p{L}\\p{N}])${body}${end}`, "iu").test(raw);
+  return new RegExp(`(?<![\\p{L}\\p{N}])${body}${end}`, flags);
+}
+
+/** Match an alias even when spaces or hyphens differ ("Express LRS" / "ExpressLRS"). */
+function aliasAppears(raw: string, alias: string): boolean {
+  return aliasPattern(alias, "iu")?.test(raw) ?? false;
 }
 
 function active(terms: readonly TaxonomyTerm[], taxonomy: string): TaxonomyTerm[] {

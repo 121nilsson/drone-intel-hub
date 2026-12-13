@@ -195,6 +195,28 @@ const statusOf = (decided: number, bound: number): StratumStatus =>
 const percent = (n: number) => `${(n * 100).toFixed(1)} %`;
 
 /**
+ * Why a stratum's bound is over the budget. "rate": its own error rate is over the budget, so the
+ * reader errs too often. "short": the rate is within the budget but the stratum has too few
+ * decided answers for the bound to show it - 0 of 22 is a reader that has not erred, not one that
+ * errs - and `more` clean answers would bring it there (decidedStillNeeded). The status and the
+ * vote are the same either way; only what the page and the reason say differs.
+ */
+export function overBudgetReason(
+  decided: number,
+  errors: number,
+): { kind: "rate" } | { kind: "short"; more: number } {
+  if (decided === 0 || errors / decided > AUDIT_BUDGET) return { kind: "rate" };
+  return { kind: "short", more: decidedStillNeeded(decided, errors) };
+}
+
+const overWhy = (what: string, decided: number, errors: number, bound: number): string => {
+  const reason = overBudgetReason(decided, errors);
+  return reason.kind === "short"
+    ? `${errors} ${what}s in ${decided} decided controls, within budget so far, but ${reason.more} more are needed before the bound (${percent(bound)}) is under ${percent(AUDIT_BUDGET)}`
+    : `${what} bound ${percent(bound)} is over budget`;
+};
+
+/**
  * Which votes a stratum holds. Support needs the altered-figure bound within budget and, once the
  * stratum has STRATUM_MIN decided wrong-system controls, theirs too; before that the support vote
  * is not held back for lack of that data. Objection needs STRATUM_MIN decided true controls with
@@ -212,9 +234,19 @@ function votesOf(
   if (altered.status === "too_few")
     supportWhy = `only ${decidedAltered} decided altered-figure controls, ${STRATUM_MIN} needed`;
   else if (altered.status === "over")
-    supportWhy = `altered-figure false-support bound ${percent(altered.falseSupportBound)} is over budget`;
+    supportWhy = overWhy(
+      "altered-figure false support",
+      decidedAltered,
+      altered.supported,
+      altered.falseSupportBound,
+    );
   else if (wrong.status === "over")
-    supportWhy = `wrong-system false-support bound ${percent(wrong.falseSupportBound)} is over budget`;
+    supportWhy = overWhy(
+      "wrong-system false support",
+      decidedWrong,
+      wrong.supported,
+      wrong.falseSupportBound,
+    );
   else if (wrong.status === "too_few")
     supportWhy = `altered-figure bound within budget; ${decidedWrong} of ${STRATUM_MIN} wrong-system controls decided, so the vote is not held back yet`;
   else supportWhy = "altered-figure and wrong-system bounds within budget";
@@ -222,7 +254,7 @@ function votesOf(
     right.status === "too_few"
       ? `only ${decidedRight} decided true controls, ${STRATUM_MIN} needed`
       : right.status === "over"
-        ? `false-objection bound ${percent(right.falseObjectionBound)} is over budget`
+        ? overWhy("false objection", decidedRight, right.falseObjections, right.falseObjectionBound)
         : "false-objection bound within budget";
   return {
     support: altered.status === "within" && wrong.status !== "over",

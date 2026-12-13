@@ -1,4 +1,4 @@
-import { propulsionIdFor } from "@/entities/normalization/taxonomy";
+import { propulsionIdFor, type TaxonomyTerm } from "@/entities/normalization/taxonomy";
 import { isWeaponCount } from "./payload-kind";
 import { sensorCategoryFor } from "./sensor-kind";
 import type { Drone, PayloadObservation, SensorObservation } from "./types";
@@ -19,12 +19,13 @@ export interface CategoryRepair {
   changes: Array<{ kind: "propulsion" | "sensors" | "payloads"; detail: string }>;
 }
 
-export function repairCategories(drone: Drone): CategoryRepair {
+/** `terms` is the stored taxonomy, so an alias mapped on the Taxonomy page fills a missing id. */
+export function repairCategories(drone: Drone, terms?: readonly TaxonomyTerm[]): CategoryRepair {
   const changes: CategoryRepair["changes"] = [];
   const out: CategoryRepair = { changes };
 
   if (!drone.propulsionId) {
-    const id = propulsionIdFor(drone.propulsion);
+    const id = propulsionIdFor(drone.propulsion, terms);
     if (id) {
       out.propulsionId = id;
       changes.push({

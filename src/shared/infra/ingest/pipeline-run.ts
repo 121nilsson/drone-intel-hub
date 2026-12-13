@@ -143,7 +143,7 @@ export async function runTwoTier(
     // One system: its events are the extraction's, the way its specs already are.
     extraction = { ...extraction, events: fullExtraction.systemExtractions[0].events };
   }
-  const normalized = applyNormalization(extraction);
+  const normalized = applyNormalization(extraction, d.taxonomies?.terms());
   extraction = normalized.extraction;
   // Deal figures leave the drone specs here and become procurement records.
   {

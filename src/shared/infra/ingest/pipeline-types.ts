@@ -17,7 +17,7 @@ import type {
   DroneRepository,
   ProcurementRepository,
 } from "@/shared/contracts/repository";
-import type { TaxonomyCandidateRepository } from "@/shared/contracts/taxonomy";
+import type { TaxonomyCandidateRepository, TaxonomyRepository } from "@/shared/contracts/taxonomy";
 
 export interface PipelineDeps {
   tier1: IntelExtractor;
@@ -42,6 +42,11 @@ export interface PipelineDeps {
   candidates: CandidateRepository;
   /** When set, unknown propulsion terms are queued for an analyst. Absent in tests and older callers. */
   taxonomyCandidates?: TaxonomyCandidateRepository;
+  /**
+   * The stored taxonomy (seed terms plus every alias mapped or term promoted on the Taxonomy page).
+   * Normalization reads it, so a mapping reaches the next report. Absent: the seed terms only.
+   */
+  taxonomies?: Pick<TaxonomyRepository, "terms">;
   /** Receives contract/deal figures routed out of drone specs. Absent in tests and older callers. */
   procurements?: ProcurementRepository;
   /**

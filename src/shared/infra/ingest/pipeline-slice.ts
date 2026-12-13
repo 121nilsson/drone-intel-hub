@@ -100,7 +100,10 @@ export function applyRelatedSystems(
       (!primaryMatch && primaryName && slice.name.toLowerCase() === primaryName)
     )
       continue;
-    const extraction = applyNormalization(extractionForSystem(all, slice, notes)).extraction;
+    const extraction = applyNormalization(
+      extractionForSystem(all, slice, notes),
+      d.taxonomies?.terms(),
+    ).extraction;
     const candidate: Candidate = {
       id: crypto.randomUUID(),
       raw: primary.candidate.raw,
