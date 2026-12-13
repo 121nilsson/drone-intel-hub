@@ -21,6 +21,11 @@ import {
 } from "@/entities/drone/taxonomy-healing";
 import type { Drone } from "@/entities/drone/types";
 import {
+  DocumentConflictError,
+  type CollectionMap,
+  type ServerDocumentStore,
+} from "@/shared/contracts/store";
+import {
   resolveTerm,
   termId,
   type StoredTaxonomyTerm,
@@ -86,10 +91,11 @@ function withdrawnEvent(
   reason: string,
   by: "loop" | "analyst",
   cleared: string[],
+  actor: string = by === "analyst" ? "analyst:taxonomy" : TAXONOMY_ACTOR,
 ): EventInput {
   return {
     action: "taxonomy_alias_withdrawn",
-    actor: by === "analyst" ? "analyst:taxonomy" : TAXONOMY_ACTOR,
+    actor,
     actorKind: by === "analyst" ? "analyst" : "system",
     targetCollection: "taxonomy_candidates",
     targetId: c.id,
@@ -337,4 +343,72 @@ export async function runTaxonomyHealing(
   } finally {
     offs.forEach((off) => off());
   }
+}
+
+/**
+ * Take one mapping in force back, for the nightly breaker (identity/invariants.server.ts) when the
+ * loop's own reversal rate pauses it: the same withdrawal as the loop's recheck - the alias out of
+ * the term, the propulsion ids only that alias gave cleared, the candidate marked withdrawn - and
+ * the same ledger event kind, which marks the applied event reversed. Written at the revisions
+ * read here; false when the mapping is no longer in force or a document moved on. `save` writes a
+ * catalogue entry through the caller's own rows, so the breaker's view of the catalogue stays one.
+ */
+export async function withdrawTaxonomyMapping(
+  documents: ServerDocumentStore,
+  drones: readonly Drone[],
+  save: (doc: Drone) => Promise<boolean>,
+  candidateId: string,
+  reason: string,
+  at: string,
+  actor: string,
+): Promise<boolean> {
+  const [candidateRows, termRows] = await Promise.all([
+    documents.load("taxonomy_candidates"),
+    documents.load("taxonomies"),
+  ]);
+  const row = (candidateRows ?? []).find((r) => r.doc.id === candidateId);
+  const c = row?.doc;
+  if (!row || !c || !autoMappingInForce(c)) return false;
+  const target = c.auto!.target;
+  const termRow = (termRows ?? []).find((r) => r.doc.id === termId("propulsion", target));
+  const put = async <C extends "taxonomies" | "taxonomy_candidates">(
+    collection: C,
+    doc: CollectionMap[C],
+    rev: number,
+  ): Promise<boolean> => {
+    try {
+      await documents.put(collection, doc, rev);
+      return true;
+    } catch (e) {
+      if (e instanceof DocumentConflictError) return false;
+      throw e;
+    }
+  };
+  // The candidate first: once it says withdrawn, the loop's recheck will not act on it again.
+  if (!(await put("taxonomy_candidates", withdrawnMapping(c, at, reason, "loop"), row.rev)))
+    return false;
+  if (termRow) {
+    const next = withoutAutoAlias(termRow.doc, c.rawTerm);
+    if (next !== termRow.doc) await put("taxonomies", next, termRow.rev);
+  }
+  const without = termsWithout(
+    (termRows ?? []).map((r) => r.doc),
+    c.rawTerm,
+    target,
+  );
+  const cleared: string[] = [];
+  for (const d of drones) {
+    const next = clearedPropulsion(d, c.rawTerm, target, without);
+    if (next && (await save(next))) cleared.push(d.id);
+  }
+  await recordAutonomyEvent(
+    withdrawnEvent(
+      c,
+      `${reason} ("${c.rawTerm}" is no longer mapped to ${target}; ${cleared.length} entr${cleared.length === 1 ? "y" : "ies"} cleared)`,
+      "loop",
+      cleared,
+      actor,
+    ),
+  );
+  return true;
 }
