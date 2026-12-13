@@ -176,12 +176,12 @@ export function VerifierControlsPanel() {
             objection).
           </p>
           <p>
-            In a family and language where altered-figure and wrong-system false supports are within
-            budget, the reader&apos;s &quot;supported&quot; confirms an uncertain claim
-            (wrong-system data is not required until a stratum has 20 decided answers of that kind);
-            where false objections are within budget, its &quot;contradicted&quot;, quoting the
-            post, takes an uncertain claim out of the count. The claim stays shown. Elsewhere it is
-            only measured.
+            In a family and language where altered-figure false supports are within budget, the
+            reader&apos;s &quot;supported&quot; confirms an uncertain claim, unless 20 or more
+            decided wrong-system controls show it erring more often than the budget allows (a clean
+            wrong-system record that is still short takes no vote away); where false objections are
+            within budget, its &quot;contradicted&quot;, quoting the post, takes an uncertain claim
+            out of the count. The claim stays shown. Elsewhere it is only measured.
           </p>
         </Explain>
       </div>

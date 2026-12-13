@@ -164,6 +164,32 @@ describe("what a stratum earns from its controls", () => {
     expect(s!.votes.supportWhy).toContain("not held back yet");
   });
 
+  it("keeps the support vote through a clean wrong-system record that is too short for its bound", () => {
+    // The live case of 2026-12-12: no error in 38 wrong-system controls put the bound at 7.6 %,
+    // and three strata with no error of any kind lost a vote that 19 such controls had left alone.
+    for (const n of [STRATUM_MIN - 1, STRATUM_MIN, 38, 58, 59]) {
+      const [s] = controlStrata([...altered(100), ...rows(n, "not_found", "wrong_system")]);
+      expect(s!.votes.support, `${n} clean wrong-system controls`).toBe(true);
+    }
+    const [short] = controlStrata([...altered(100), ...rows(38, "not_found", "wrong_system")]);
+    expect(short!.wrongSystem.status).toBe("over");
+    expect(short!.votes.supportWhy).toContain("so the vote is not held back");
+    expect(short!.votes.supportWhy).toContain("21 more");
+  });
+
+  it("takes the support vote away when the wrong-system record's own error rate is over budget", () => {
+    const at = (errors: number, clean: number) =>
+      controlStrata([
+        ...altered(100),
+        ...rows(errors, "supported", "wrong_system"),
+        ...rows(clean, "not_found", "wrong_system"),
+      ])[0]!.votes;
+    // 1 in 40 is within the 5 % budget; 3 in 40 is not.
+    expect(at(1, 39).support).toBe(true);
+    expect(at(3, 37).support).toBe(false);
+    expect(at(3, 37).supportWhy).toContain("wrong-system false support bound");
+  });
+
   it("keeps the support vote with wrong-system controls within budget", () => {
     const [s] = controlStrata([...altered(100), ...rows(100, "contradicted", "wrong_system")]);
     expect(s!.votes.support).toBe(true);

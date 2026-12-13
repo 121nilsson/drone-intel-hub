@@ -3,7 +3,7 @@
  * 2026-12-10). The reader earns its votes from the injected controls (verifier-controls.ts), not
  * from a person, per attribute family and language:
  *  - support: with STRATUM_MIN decided altered-figure controls and a false-support bound within the
- *    low budget (and, once the stratum has that many wrong-system controls, theirs too), a
+ *    low budget (and no wrong-system record of that many whose own error rate is over it), a
  *    "supported" confirms a claim the deterministic checks left uncertain;
  *  - objection: with STRATUM_MIN decided true controls and a false-objection bound within the same
  *    budget, a "contradicted" that quotes the post takes an uncertain claim out of the count.

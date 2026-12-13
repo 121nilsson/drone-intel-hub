@@ -147,7 +147,7 @@ export const AUTONOMY_SWITCHES = {
     env: "AI_VERIFIER_VOTE",
     default: true,
     description:
-      'Lets the second reader act on claims the deterministic checks left uncertain, per attribute family and language, where its injected controls earn it: a "supported" confirms the claim where altered-figure and wrong-system controls keep false supports within 5 %, and a "contradicted" that quotes the post takes the claim out of the count (it stays shown) where true controls keep false objections within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote and objection back on the next run. Every vote that changes a claim\'s grade is written to the ledger.',
+      'Lets the second reader act on claims the deterministic checks left uncertain, per attribute family and language, where its injected controls earn it: a "supported" confirms the claim where altered-figure controls keep false supports within 5 % and wrong-system controls do not show more than that, and a "contradicted" that quotes the post takes the claim out of the count (it stays shown) where true controls keep false objections within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote and objection back on the next run. Every vote that changes a claim\'s grade is written to the ledger.',
   },
   ai_challenger: {
     env: "AI_CHALLENGER",
