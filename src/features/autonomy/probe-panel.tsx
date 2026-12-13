@@ -61,19 +61,31 @@ const strataColumns: readonly Column<ProbeStratum>[] = [
   { id: "family", header: "Family", cell: (s) => s.family },
   { id: "language", header: "Language", cell: (s) => s.language, className: "font-mono" },
   { id: "route", header: "Model route", cell: (s) => s.route, className: "font-mono text-xs" },
-  { id: "checks", header: "Checks", cell: (s) => s.checks, align: "right", className: "font-mono" },
+  {
+    id: "checks",
+    header: "Checks (independent)",
+    cell: (s) => `${s.checks} (${s.units})`,
+    align: "right",
+    className: "font-mono",
+  },
   { id: "wrong", header: "Wrong", cell: wrongCell, className: "font-mono" },
   { id: "missed", header: "Missed", cell: (s) => s.missed, align: "right", className: "font-mono" },
   { id: "found", header: "Figures found", cell: found, className: "font-mono" },
   { id: "status", header: "Status", cell: statusTag },
 ];
 
-const RESULT_TONE = { wrong: "danger", missed: "warning", ok: "success" } as const;
+const RESULT_TONE = {
+  wrong: "danger",
+  missed: "warning",
+  ok: "success",
+  error: "muted",
+} as const;
 const KIND_LABEL = {
   identity: "system",
   figure: "figure",
   forbid: "must not yield",
   distractor: "not another system's",
+  error: "the pipeline failed",
 } as const;
 
 /** A git fixture's id, shortened; a variant keeps its kind ("…~unit") visible. */
@@ -167,10 +179,10 @@ export function ProbePanel() {
                   value={`${s.total.wrong} of ${s.total.checks}`}
                   hint={
                     s.total.status === "too_few"
-                      ? `too few checks to bound; ${s.total.stillNeeded} more needed`
+                      ? `too few to bound; ${s.total.stillNeeded} more independent checks needed`
                       : s.total.short
-                        ? `within ${budget} so far; ${s.total.stillNeeded} more checks needed to show it`
-                        : `95 % upper bound ${pctPrecise(s.total.bound)}, budget ${budget}${trend(s.total, s.previous) ? ` · ${trend(s.total, s.previous)}` : ""}`
+                        ? `within ${budget} so far; ${s.total.stillNeeded} more independent checks needed to show it`
+                        : `${s.total.units} independent (a post and its variants count once); 95 % upper bound ${pctPrecise(s.total.bound)}, budget ${budget}${trend(s.total, s.previous) ? ` · ${trend(s.total, s.previous)}` : ""}`
                   }
                 />
                 <Stat

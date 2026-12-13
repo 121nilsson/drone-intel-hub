@@ -108,8 +108,11 @@ export function stampReaderVotes(
       const vote = checked && stratumVotes(strata, stratum);
       const contradicts = independent && e.verdict === "contradicted" && !!e.span;
       const own = checked && contradicts && stratumObjects(strata, stratum);
+      // The reader's own switch governs the challenger's backing too: it is still the reader's
+      // "contradicted" that takes the claim out of the count, and off takes every objection back.
       const backed =
         !own &&
+        checked &&
         contradicts &&
         challenger.enabled &&
         challengeAgrees(e) &&

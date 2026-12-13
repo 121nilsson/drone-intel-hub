@@ -16,6 +16,12 @@ import type { ProbeRow } from "@/shared/contracts/probe-repo";
  * figure stored, a figure or a post filed under the wrong system), against the same 5 % budget
  * the second reader's controls use. Misses are counted and shown, but carry no budget: a missed
  * figure loses a fact and files nothing false.
+ *
+ * The bound counts independent units, not checks: a variant of a post (post~unit, post~removal,
+ * post~distractor) asks largely the same question of the same text, so a check and the same check
+ * on the post's variants are one unit, wrong when any of them is. Counting them apart would
+ * narrow the bound on evidence that is not new. A probe the chain failed on (kind "error") is not
+ * a check and is left out of every tally.
  */
 
 export const PROBE_WINDOW_DAYS = 30;
@@ -25,6 +31,10 @@ export type ProbeStatus = "within" | "over" | "too_few";
 
 export interface ProbeTally {
   checks: number;
+  /** Independent units behind the checks (a post and its variants asking the same): the bound's n. */
+  units: number;
+  /** Units with a wrong check. */
+  wrongUnits: number;
   ok: number;
   missed: number;
   wrong: number;
@@ -39,7 +49,7 @@ export interface ProbeTally {
    * at 9.5 %). Such a stratum has not erred; it is shown as "within so far", never as failing.
    */
   short: boolean;
-  /** Checks still needed, at the present wrong count, before the bound can fall under the budget. */
+  /** Units still needed, at the present wrong count, before the bound can fall under the budget. */
   stillNeeded: number;
 }
 
@@ -81,16 +91,32 @@ export function latestChecks(
   return [...latest.values()];
 }
 
-export function tally(rows: readonly ProbeRow[]): ProbeTally {
+/** The post a fixture is, or is a variant of ("post~unit" is "post"). */
+export const basePost = (fixtureId: string) => fixtureId.split("~")[0]!;
+
+const isCheck = (r: ProbeRow) => r.kind !== "error";
+
+const unitKey = (r: ProbeRow) =>
+  `${basePost(r.fixtureId)}|${r.kind}|${r.semantic ?? ""}|${r.expected}`;
+
+export function tally(all: readonly ProbeRow[]): ProbeTally {
+  const rows = all.filter(isCheck);
   const checks = rows.length;
   const wrong = rows.filter((r) => r.result === "wrong").length;
   const missed = rows.filter((r) => r.result === "missed").length;
   const figures = rows.filter((r) => r.kind === "figure");
-  const bound = errorRateUpperBound(checks, wrong);
+  const unitWrong = new Map<string, boolean>();
+  for (const r of rows)
+    unitWrong.set(unitKey(r), (unitWrong.get(unitKey(r)) ?? false) || r.result === "wrong");
+  const units = unitWrong.size;
+  const wrongUnits = [...unitWrong.values()].filter(Boolean).length;
+  const bound = errorRateUpperBound(units, wrongUnits);
   const status: ProbeStatus =
-    checks < STRATUM_MIN ? "too_few" : bound > AUDIT_BUDGET ? "over" : "within";
+    units < STRATUM_MIN ? "too_few" : bound > AUDIT_BUDGET ? "over" : "within";
   return {
     checks,
+    units,
+    wrongUnits,
     ok: checks - wrong - missed,
     missed,
     wrong,
@@ -98,8 +124,8 @@ export function tally(rows: readonly ProbeRow[]): ProbeTally {
     figuresFound: figures.filter((r) => r.result === "ok").length,
     bound,
     status,
-    short: status === "over" && overBudgetReason(checks, wrong).kind === "short",
-    stillNeeded: decidedStillNeeded(checks, wrong),
+    short: status === "over" && overBudgetReason(units, wrongUnits).kind === "short",
+    stillNeeded: decidedStillNeeded(units, wrongUnits),
   };
 }
 
@@ -110,7 +136,7 @@ export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSumm
   const current = latestChecks(rows, now);
   const before = latestChecks(rows, new Date(now.getTime() - PROBE_TREND_DAYS * 86_400_000));
   const groups = new Map<string, ProbeRow[]>();
-  for (const r of current) {
+  for (const r of current.filter(isCheck)) {
     const k = `${r.family}|${r.language}|${r.route}`;
     groups.set(k, [...(groups.get(k) ?? []), r]);
   }
@@ -134,7 +160,7 @@ export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSumm
   );
   return {
     windowDays: PROBE_WINDOW_DAYS,
-    posts: new Set(current.map((r) => r.fixtureId)).size,
+    posts: new Set(current.filter(isCheck).map((r) => r.fixtureId)).size,
     total: tally(current),
     ...(before.length ? { previous: tally(before) } : {}),
     strata,
@@ -151,11 +177,17 @@ export interface ProbeReport {
   tokens?: { used: { input: number; output: number }; ceiling: { input: number; output: number } };
 }
 
-/** The checks to show under the table: wrong ones first, then misses, newest first. */
+/** The checks to show under the table: wrong ones first, then failed probes, then misses, newest first. */
 export function probeProblems(rows: readonly ProbeRow[], now: Date, limit = 25): ProbeRow[] {
-  const rank = (r: ProbeRow) => (r.result === "wrong" ? 0 : 1);
-  return latestChecks(rows, now)
+  const rank = (r: ProbeRow) => (r.result === "wrong" ? 0 : r.result === "error" ? 1 : 2);
+  const latest = latestChecks(rows, now);
+  // A failure is shown only while it is the post's latest reading.
+  const lastRead = new Map<string, string>();
+  for (const r of latest)
+    if ((lastRead.get(r.fixtureId) ?? "") < r.probedAt) lastRead.set(r.fixtureId, r.probedAt);
+  return latest
     .filter((r) => r.result !== "ok")
+    .filter((r) => r.kind !== "error" || lastRead.get(r.fixtureId) === r.probedAt)
     .sort((a, b) => rank(a) - rank(b) || b.probedAt.localeCompare(a.probedAt))
     .slice(0, limit);
 }
@@ -171,8 +203,8 @@ export function probeSentence(s: ProbeSummary): string {
     t.status === "too_few"
       ? `${t.wrong} wrong of ${t.checks} checks (too few to bound)`
       : t.short
-        ? `${t.wrong} wrong of ${t.checks} checks (within budget so far; ${t.stillNeeded} more needed to show it)`
-        : `${t.wrong} wrong of ${t.checks} checks (bound ${(t.bound * 100).toFixed(1)} %, budget ${AUDIT_BUDGET * 100} %)`;
+        ? `${t.wrong} wrong of ${t.checks} checks (within budget so far; ${t.stillNeeded} more independent needed to show it)`
+        : `${t.wrong} wrong of ${t.checks} checks, ${t.units} independent (bound ${(t.bound * 100).toFixed(1)} %, budget ${AUDIT_BUDGET * 100} %)`;
   const over = s.strata.filter((x) => x.status === "over" && !x.short).length;
   return [
     `Known answers, last ${s.windowDays} days, ${s.posts} posts: ${wrong}`,

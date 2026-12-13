@@ -740,6 +740,13 @@ export interface SpecAttribute {
    * claim dated after it re-opens the question, otherwise the spec is not asked again.
    */
   contradictionCheckedAt?: string;
+  /**
+   * Set when the model picked a report but a report it would set aside had no ground of its own
+   * (contradiction-grounds.ts): the machine evidence the grounds read, as it stood then. When it
+   * changes (a claim is verified or rejected, the reader earns an objection) the dispute is asked
+   * again, though no new report arrived.
+   */
+  contradictionGroundsKey?: string;
 }
 
 export type RFRole =

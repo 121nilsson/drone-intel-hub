@@ -14,7 +14,8 @@
 #                          docker compose run --rm backup restore-media
 #
 # Each run dumps with pg_dump, restores the dump into a scratch database and compares the tables,
-# keeps the newest BACKUP_KEEP dumps (and always the newest one that restored), mirrors the images,
+# keeps the newest BACKUP_KEEP dumps (and always the newest one that restored), mirrors the images
+# (an image the app deleted is moved to media-removed/ for 30 days; an emptied volume removes none),
 # and writes one row to backup_runs, which the Operations page and the backup alerts read. The
 # dumps live in ./backups on the host, outside every Docker volume.
 set -uo pipefail
@@ -22,6 +23,9 @@ set -uo pipefail
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 MEDIA_SRC="${MEDIA_SRC:-/media}"
 MEDIA_MIRROR="${BACKUP_DIR}/media"
+# Images the app deleted, moved out of the mirror and kept this many days before they go.
+MEDIA_REMOVED="${BACKUP_DIR}/media-removed"
+MEDIA_REMOVED_DAYS="${BACKUP_MEDIA_REMOVED_DAYS:-30}"
 BACKUP_AT="${BACKUP_AT:-03:40}"
 BACKUP_KEEP="${BACKUP_KEEP:-14}"
 BACKUP_POLL_S="${BACKUP_POLL_S:-600}"
@@ -136,23 +140,40 @@ mirror_media() {
   MEDIA_FILES="" MEDIA_BYTES=""
   [ -d "$MEDIA_SRC" ] || return 0
   mkdir -p "$MEDIA_MIRROR"
-  local copied=0 removed=0 f
+  local copied=0 removed=0 present=0 mirrored=0 f day
   # Files are named by their SHA-256 and never change, so a file already in the mirror is current.
   # Half-written temp files (*.tmp) are skipped.
   while IFS= read -r -d '' f; do
+    present=$((present + 1))
     if [ ! -e "$MEDIA_MIRROR/$f" ]; then
       mkdir -p "$MEDIA_MIRROR/$(dirname "$f")"
       cp -p "$MEDIA_SRC/$f" "$MEDIA_MIRROR/$f" && copied=$((copied + 1))
     fi
   done < <(cd "$MEDIA_SRC" && find . -type f ! -name '*.tmp' -print0)
-  # An image the app deleted (an analyst's removal, the daily sweep) leaves the mirror too.
-  while IFS= read -r -d '' f; do
-    [ -e "$MEDIA_SRC/$f" ] || { rm -f "$MEDIA_MIRROR/$f" && removed=$((removed + 1)); }
-  done < <(cd "$MEDIA_MIRROR" && find . -type f -print0)
+  mirrored="$(cd "$MEDIA_MIRROR" && find . -type f | wc -l | tr -d ' ')"
+  # An image the app deleted (an analyst's removal, the daily sweep) leaves the mirror too - but
+  # never all at once. An empty or mostly empty media volume is what the mirror exists for (a
+  # `docker compose down -v`, a lost disk), so then nothing is taken out of it. What does leave
+  # is moved aside into media-removed/<day> and kept MEDIA_REMOVED_DAYS before it is deleted.
+  if [ "$mirrored" -gt 0 ] && { [ "$present" -eq 0 ] || [ $((present * 2)) -lt "$mirrored" ]; }; then
+    log "images: the media volume holds ${present} files against ${mirrored} in the mirror; nothing is removed from the mirror"
+  else
+    day="$(date -u +%Y%m%d)"
+    while IFS= read -r -d '' f; do
+      if [ ! -e "$MEDIA_SRC/$f" ]; then
+        mkdir -p "$MEDIA_REMOVED/$day/$(dirname "$f")"
+        mv "$MEDIA_MIRROR/$f" "$MEDIA_REMOVED/$day/$f" && removed=$((removed + 1))
+      fi
+    done < <(cd "$MEDIA_MIRROR" && find . -type f -print0)
+  fi
   find "$MEDIA_MIRROR" -mindepth 1 -type d -empty -delete 2>/dev/null
+  if [ -d "$MEDIA_REMOVED" ]; then
+    find "$MEDIA_REMOVED" -mindepth 1 -maxdepth 1 -type d -mtime "+${MEDIA_REMOVED_DAYS}" \
+      -exec rm -rf {} + 2>/dev/null
+  fi
   MEDIA_FILES="$(find "$MEDIA_MIRROR" -type f | wc -l | tr -d ' ')"
   MEDIA_BYTES="$(du -sb "$MEDIA_MIRROR" | cut -f1)"
-  log "images: ${copied} copied, ${removed} removed, ${MEDIA_FILES} in the mirror"
+  log "images: ${copied} copied, ${removed} moved aside, ${MEDIA_FILES} in the mirror"
 }
 
 # Keep the newest BACKUP_KEEP dumps, and the newest one that passed its restore check wherever it is.

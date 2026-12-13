@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import {
   latestChecks,
+  probeProblems,
   probeSentence,
   summarizeProbes,
   tally,
@@ -94,5 +95,53 @@ describe("a clean record that is only short of checks", () => {
     expect(s.total.short).toBe(true);
     expect(probeSentence(s)).toContain("within budget so far");
     expect(probeSentence(s)).not.toContain("over budget");
+  });
+});
+
+describe("independent units behind the bound", () => {
+  it("counts a check and the same check on the post's variants once, wrong when any is", () => {
+    const posts = Array.from({ length: 20 }, (_, i) => `post-${i}`);
+    const rows = posts.flatMap((p) => [
+      row({ fixtureId: p }),
+      row({ fixtureId: `${p}~unit` }),
+      row({ fixtureId: `${p}~distractor` }),
+    ]);
+    rows[1] = { ...rows[1]!, result: "wrong" };
+    const t = tally(rows);
+    expect(t.checks).toBe(60);
+    expect(t.units).toBe(20);
+    expect(t.wrongUnits).toBe(1);
+    // Twenty units with one wrong is over budget; sixty separate checks would have bounded lower.
+    expect(t.bound).toBeGreaterThan(
+      tally(rows.map((r, i) => ({ ...r, fixtureId: `x-${i}` }))).bound,
+    );
+  });
+
+  it("says too few while the independent units are under twenty, however many checks", () => {
+    const rows = Array.from({ length: 10 }, (_, i) => [
+      row({ fixtureId: `p-${i}` }),
+      row({ fixtureId: `p-${i}~unit` }),
+      row({ fixtureId: `p-${i}~removal` }),
+    ]).flat();
+    expect(tally(rows)).toMatchObject({ checks: 30, units: 10, status: "too_few" });
+  });
+
+  it("leaves a probe the chain failed on out of every tally, and shows it while it is the latest", () => {
+    const failed = row({
+      fixtureId: "broken",
+      kind: "error",
+      family: "error",
+      result: "error",
+      expected: "the chain reads the post",
+      probedAt: daysAgo(2),
+    });
+    const s = summarizeProbes([failed, row({ fixtureId: "fine" })], NOW);
+    expect(s.total.checks).toBe(1);
+    expect(s.posts).toBe(1);
+    expect(s.strata.map((x) => x.family)).toEqual(["range"]);
+    expect(probeProblems([failed], NOW).map((r) => r.kind)).toEqual(["error"]);
+    // Once the post reads again, the old failure is not shown.
+    const later = row({ fixtureId: "broken", probedAt: daysAgo(1) });
+    expect(probeProblems([failed, later], NOW)).toEqual([]);
   });
 });

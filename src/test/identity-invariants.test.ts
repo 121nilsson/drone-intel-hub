@@ -10,6 +10,8 @@ import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 import { withAutoAlias } from "@/entities/drone/taxonomy-healing";
+import { withdrawTaxonomyMapping } from "@/shared/infra/taxonomy/taxonomy-healing.server";
+import { DocumentConflictError } from "@/shared/contracts/store";
 import {
   SEEDED_TERMS,
   storedTerm,
@@ -535,6 +537,80 @@ describe("the breaker for the taxonomy loop", () => {
     });
     expect(withdrawal.reason).toMatch(/^breaker: /);
     expect(seed[4]!.reversedBy).toBe(withdrawal.id);
+  });
+
+  it("reloads and reapplies when another writer moved the term, so the alias never stays", async () => {
+    const env = await setup([
+      drone("bird", "Bird", { propulsion: "Hirth 3503 engine", propulsionId: "piston" }),
+    ]);
+    await env.store.seed(
+      "taxonomies",
+      SEEDED_TERMS.map((t) => storedTerm(t)).map((t) =>
+        t.id === termId("propulsion", "piston") ? withAutoAlias(t, RAW) : t,
+      ),
+    );
+    await env.store.seed("taxonomy_candidates", [mapped("propulsion/hirth-3503", ago(2 * HOUR))]);
+    // The first write to the term loses a race with another writer.
+    const put = env.store.put.bind(env.store);
+    let raced = false;
+    Object.assign(env.store, {
+      put: async (c: string, doc: unknown, rev: number | null) => {
+        if (c === "taxonomies" && !raced) {
+          raced = true;
+          throw new DocumentConflictError(c as "taxonomies", (doc as { id: string }).id);
+        }
+        return (put as (...a: unknown[]) => Promise<number>)(c, doc, rev);
+      },
+    });
+    const ok = await withdrawTaxonomyMapping(
+      env.store as unknown as ServerDocumentStore,
+      [await env.stored("bird")],
+      async () => true,
+      "propulsion/hirth-3503",
+      "breaker: test",
+      NOW.toISOString(),
+      "identity:invariants",
+    );
+    expect(raced).toBe(true);
+    expect(ok).toBe(true);
+    const terms = ((await env.store.load("taxonomies")) ?? []).map((x) => x.doc);
+    expect(terms.find((t) => t.id === termId("propulsion", "piston"))!.aliases).not.toContain(RAW);
+    const cand = ((await env.store.load("taxonomy_candidates")) ?? [])[0]!.doc;
+    expect(cand.auto?.revokedBy).toBe("loop");
+  });
+
+  it("leaves the candidate in force when the term cannot be written, so the next run retries", async () => {
+    const env = await setup([]);
+    await env.store.seed(
+      "taxonomies",
+      SEEDED_TERMS.map((t) => storedTerm(t)).map((t) =>
+        t.id === termId("propulsion", "piston") ? withAutoAlias(t, RAW) : t,
+      ),
+    );
+    await env.store.seed("taxonomy_candidates", [mapped("propulsion/hirth-3503", ago(2 * HOUR))]);
+    const put = env.store.put.bind(env.store);
+    Object.assign(env.store, {
+      put: async (c: string, doc: unknown, rev: number | null) => {
+        if (c === "taxonomies")
+          throw new DocumentConflictError(c as "taxonomies", (doc as { id: string }).id);
+        return (put as (...a: unknown[]) => Promise<number>)(c, doc, rev);
+      },
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(
+      await withdrawTaxonomyMapping(
+        env.store as unknown as ServerDocumentStore,
+        [],
+        async () => true,
+        "propulsion/hirth-3503",
+        "breaker: test",
+        NOW.toISOString(),
+        "identity:invariants",
+      ),
+    ).toBe(false);
+    const cand = ((await env.store.load("taxonomy_candidates")) ?? [])[0]!.doc;
+    expect(cand.auto?.revokedBy).toBeUndefined();
+    expect(env.events.some((e) => e.action === "taxonomy_alias_withdrawn")).toBe(false);
   });
 
   it("leaves a mapping alone while the loop's cap is above zero", async () => {
