@@ -169,7 +169,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "30 3 * * *",
     label: "Image sweep",
     every: "daily 03:30",
-    does: "Deletes the stored bytes of pictures no post refers to any more (the post expired, or a repost was folded into the first post), once they are a day old, and keeps the record so the list of what was stored stays whole. A picture an analyst removed is never touched here and is never stored again. Counts files on disk that have no record and leaves them alone. Writes one ledger heartbeat per run.",
+    does: "First puts the posts right: a post that holds one picture in several sizes keeps the largest, and a picture an analyst removed is taken off every post that still carries it, in any size. Then deletes the stored bytes of pictures no post refers to any more (the post expired, a repost was folded into the first post, or the post kept another size), once they are a day old, and keeps the record so the list of what was stored stays whole. An analyst's removal mark is never changed here and the picture is never stored again. Counts files on disk that have no record and leaves them alone. Writes one ledger heartbeat per run.",
     switch: "media_collection",
   },
   {

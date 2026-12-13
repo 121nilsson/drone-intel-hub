@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Drone } from "@/entities/drone/types";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { MediaAsset } from "@/entities/media/types";
@@ -23,8 +23,9 @@ const post = {
   droneIds: ["d1"],
   media: [{ url: "u", kind: "photo", asset: A, width: 800, height: 600, phash: "0".repeat(16) }],
 } as unknown as RawDispatch;
+const more = vi.hoisted(() => ({ posts: [] as unknown[] }));
 vi.mock("@/shared/infra/use-services", () => ({
-  useDispatches: () => [post],
+  useDispatches: () => [post, ...more.posts],
   useServices: () => ({ drones: { list: () => [] } }),
 }));
 
@@ -54,10 +55,31 @@ const asset = (id: string, r: object): MediaAsset =>
 const drone = { id: "d1", name: "Shahed-136" } as Drone;
 
 beforeEach(() => {
+  more.posts = [];
   fetchMediaAssets.mockReset().mockResolvedValue([]);
   fetchResemblances.mockReset().mockResolvedValue([]);
 });
 afterEach(cleanup);
+
+describe("ImagesPanel", () => {
+  it("opens the picture a tile shows when it is clicked", () => {
+    // The tile once asked for the place of an object the list did not hold, and the page crashed.
+    more.posts = [
+      {
+        ...post,
+        id: "p2",
+        sourceName: "Other",
+        createdAt: "2026-12-01T10:00:00Z",
+        media: [{ ...post.media![0]!, asset: "c".repeat(64) }],
+      },
+    ];
+    render(<ImagesPanel drone={drone} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Image from Other" }));
+    expect(screen.getByText("Image 2 of 2")).toBeTruthy();
+    expect(screen.getByText("Other", { selector: "dd" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove image" })).toBeTruthy();
+  });
+});
 
 describe("ImagesPanel resemblance", () => {
   it("lists a picture no post carries under an unconfirmed heading, with the reader's reason", async () => {

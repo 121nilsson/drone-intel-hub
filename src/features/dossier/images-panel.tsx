@@ -115,7 +115,8 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
                   blur={blur}
                   asset={assets.get(g.asset)}
                   size="aspect-square w-full"
-                  onOpen={() => setOpen(items.indexOf(item))}
+                  // `itemOf` builds a new object each call, so the place is found by the asset.
+                  onOpen={() => setOpen(items.findIndex((x) => x.media.asset === g.asset))}
                 />
                 <p className="text-xs text-muted-foreground">
                   First seen here {g.firstSeen.at.slice(0, 10)} · {g.firstSeen.sourceName}

@@ -61,7 +61,14 @@ function Reading({ asset }: { asset: MediaAsset }) {
   );
 }
 
-function Remove({ asset, onRemoved }: { asset: string; onRemoved: () => void }) {
+function Remove({
+  asset,
+  onRemoved,
+}: {
+  asset: string;
+  /** Every asset that went: the picture's other stored sizes go with it. */
+  onRemoved: (removed: readonly string[]) => void;
+}) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +77,7 @@ function Remove({ asset, onRemoved }: { asset: string; onRemoved: () => void }) 
     setError(null);
     try {
       const res = await removeImage({ data: { id: asset } });
-      if (res.ok) onRemoved();
+      if (res.ok) onRemoved(res.removed);
       else setError(res.reason);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -86,7 +93,10 @@ function Remove({ asset, onRemoved }: { asset: string; onRemoved: () => void }) 
     );
   return (
     <div className="space-y-2 border border-destructive/50 p-2 text-xs">
-      <p>The stored copy is deleted and this image is never stored again.</p>
+      <p>
+        This picture is deleted in every size stored, taken off every post that carries it, and
+        never stored again.
+      </p>
       <div className="flex gap-2">
         <Btn size="sm" variant="danger" disabled={busy} onClick={go}>
           Delete for good
@@ -123,7 +133,8 @@ export function MediaLightbox({
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const list = items.filter((it) => !gone.has(it.media.asset!));
   if (list.length === 0) return null;
-  const i = Math.min(at, list.length - 1);
+  // An index outside the list (a caller that could not place the picture) opens the first.
+  const i = Math.max(0, Math.min(at, list.length - 1));
   const it = list[i]!;
   const m = it.media;
   const asset = assets?.get(m.asset!);
@@ -229,10 +240,11 @@ export function MediaLightbox({
             <Remove
               key={m.asset}
               asset={m.asset!}
-              onRemoved={() => {
-                setGone(new Set([...gone, m.asset!]));
-                onRemoved?.(m.asset!);
-                if (list.length === 1) onClose();
+              onRemoved={(removed) => {
+                const next = new Set([...gone, ...removed]);
+                setGone(next);
+                for (const a of removed) onRemoved?.(a);
+                if (items.every((x) => next.has(x.media.asset!))) onClose();
               }}
             />
           </div>

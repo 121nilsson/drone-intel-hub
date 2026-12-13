@@ -58,8 +58,10 @@ posts, it reads the text in them, and it says what they show. The first needs no
 5. **Clean up.** An irrelevant post loses its images when it loses its text, after 14 days. A file
    no post refers to is deleted by `media:sweep` every night
    (`src/shared/infra/media/sweep.server.ts`). An analyst can remove an image for good from the
-   image viewer: the file goes, the record stays, and the same picture is refused afterwards, also
-   re-encoded.
+   image viewer: every stored size of the picture goes, every post that carried one says
+   "removed" in its place, the record stays, and the same picture is refused afterwards, also
+   re-encoded. A site that offers one picture in several sizes gets one of them fetched
+   (`src/entities/media/same-picture.ts`), and the sweep leaves a stored post one size too.
 
 ## Step 2: read the text in the image
 

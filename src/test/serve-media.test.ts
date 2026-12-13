@@ -117,7 +117,7 @@ describe("media server functions", () => {
   it("removeImage marks removed, deletes the bytes and writes one image_removed event", async () => {
     records.set(ID, asset(ID));
     await store.put(ID, "original", png);
-    expect(await removeImageAsset(ID)).toEqual({ ok: true });
+    expect(await removeImageAsset(ID)).toEqual({ ok: true, removed: [ID], posts: 0 });
     expect(records.get(ID)?.removed?.by).toBe("analyst");
     expect(await store.get(ID, "original")).toBeNull();
     expect(events).toHaveLength(1);

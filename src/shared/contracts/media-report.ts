@@ -40,7 +40,11 @@ export const MAX_ASSET_LOOKUP = 200;
 export const MAX_RESEMBLING = 24;
 export const MAX_RESEMBLING_IDS = 20;
 
-/** `removeImage`: the bytes are deleted and the image is never stored again. */
-export type RemoveImageResult = { ok: true } | { ok: false; reason: string };
+/**
+ * `removeImage`: the picture is deleted in every size stored, taken off every post that carries it
+ * and never stored again. `removed` is every asset that went, `posts` how many posts carried one.
+ */
+export type RemoveImageResult =
+  { ok: true; removed: string[]; posts: number } | { ok: false; reason: string };
 
 export type { MediaAsset, MediaStats };

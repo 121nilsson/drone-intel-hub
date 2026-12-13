@@ -1,3 +1,4 @@
+import { collapseSizeVariants } from "./same-picture";
 import { MAX_MEDIA_PER_POST, type FetchedMedia } from "./types";
 
 /** Longest image link kept. A longer one is a data blob or a tracking tail, not a picture. */
@@ -34,17 +35,12 @@ export function cleanMediaUrl(raw: string, base?: string): string | undefined {
   return out.length > MAX_URL_CHARS ? undefined : out;
 }
 
-/** First occurrence of each URL wins; at most `max` are kept. */
+/**
+ * One item per picture, in the order first seen, at most `max`. A link repeated is one item, and so
+ * are links to one picture in several sizes (`collapseSizeVariants`): only one size is fetched.
+ */
 export function dedupeMedia(items: FetchedMedia[], max = MAX_MEDIA_PER_POST): FetchedMedia[] {
-  const seen = new Set<string>();
-  const out: FetchedMedia[] = [];
-  for (const m of items) {
-    if (seen.has(m.url)) continue;
-    seen.add(m.url);
-    out.push(m);
-    if (out.length >= max) break;
-  }
-  return out;
+  return collapseSizeVariants(items).slice(0, max);
 }
 
 /** One attribute's value from a tag's markup, matched as a whole name (`src` is not `data-src`). */

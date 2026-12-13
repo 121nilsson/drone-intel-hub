@@ -7,6 +7,7 @@ import {
   type MediaPhase,
 } from "@/entities/media/media-step";
 import { samePhoto } from "@/entities/media/phash";
+import { foldSamePicture } from "@/entities/media/same-picture";
 import type { DispatchMedia, MediaAsset, MediaFetchError } from "@/entities/media/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -223,7 +224,13 @@ export async function storePendingMedia(
     }
     patches.set(t.post.id, items);
   });
-  for (const [id, items] of patches) dispatches.update(id, { media: items });
+  // Two links of one post that turned out to be one picture (the hash says so once the bytes are
+  // in hand) leave one item; the other's bytes are unreferenced and go with the sweep.
+  const postOf = new Map(tasks.map((t) => [t.post.id, t.post]));
+  for (const [id, items] of patches) {
+    const fold = foldSamePicture({ media: items, imageText: postOf.get(id)?.imageText });
+    dispatches.update(id, fold ? fold.patch : { media: items });
+  }
 
   if (opts.phase === "before_analysis") {
     // Oldest first: of three reposts the second folds into the first, the third into the first too.

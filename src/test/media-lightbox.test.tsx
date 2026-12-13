@@ -48,7 +48,7 @@ afterEach(cleanup);
 
 describe("MediaLightbox", () => {
   it("asks for confirmation before removing, then calls removeImage and hides the image", async () => {
-    removeImage.mockResolvedValue({ ok: true });
+    removeImage.mockResolvedValue({ ok: true, removed: [A], posts: 1 });
     const onClose = vi.fn();
     const onRemoved = vi.fn();
     render(
@@ -67,6 +67,33 @@ describe("MediaLightbox", () => {
     await waitFor(() => expect(removeImage).toHaveBeenCalledWith({ data: { id: A } }));
     await waitFor(() => expect(onRemoved).toHaveBeenCalledWith(A));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("hides every stored size of the picture the removal took, and closes when none is left", async () => {
+    const B = "b".repeat(64);
+    removeImage.mockResolvedValue({ ok: true, removed: [A, B], posts: 3 });
+    const onClose = vi.fn();
+    const onRemoved = vi.fn();
+    const other = { ...item, media: { ...item.media, asset: B } };
+    render(
+      <MediaLightbox
+        items={[item, other]}
+        index={0}
+        onClose={onClose}
+        blur={false}
+        onRemoved={onRemoved}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith(B));
+    expect(onRemoved).toHaveBeenCalledWith(A);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("opens the first picture when the caller's index is outside the list", () => {
+    render(<MediaLightbox items={[item]} index={-1} onClose={() => {}} blur={false} />);
+    expect(screen.getByText("Image 1 of 1")).toBeTruthy();
   });
 
   it("does not remove when cancelled", () => {

@@ -1,4 +1,6 @@
-import { isAssetId } from "@/entities/media/types";
+import { samePhoto } from "@/entities/media/phash";
+import { unlinkImages } from "@/entities/media/same-picture";
+import { isAssetId, type DispatchMedia } from "@/entities/media/types";
 import {
   MAX_ASSET_LOOKUP,
   MAX_RESEMBLING,
@@ -72,18 +74,36 @@ export async function lookupAssets(ids: readonly string[]): Promise<MediaAsset[]
   return await serverServices().media.getMany([...new Set(ids)]);
 }
 
-/** Nothing read from a removed image stays in a post's text. */
-async function dropImageText(asset: string): Promise<void> {
+/**
+ * Takes a removed picture off the posts: every item that is this asset or, by its hash, the same
+ * photo in other bytes (another size, a re-encoded copy) says "removed" from now on, and nothing a
+ * model read in it stays in a post's text. Returns the assets that went with it and the posts touched.
+ */
+async function unlinkFromPosts(
+  id: string,
+  phash: string | undefined,
+): Promise<{ assets: string[]; posts: number; flush: () => Promise<void> }> {
   const services = serverServices();
-  if (!services.backend.capabilities.sql) return;
+  const assets = new Set([id]);
+  if (!services.backend.capabilities.sql) return { assets: [id], posts: 0, flush: async () => {} };
   const dispatches = new LocalDispatchRepository();
   await dispatches.attach(await services.backend.documents());
+  const gone = (m: DispatchMedia) => m.asset === id || samePhoto(m.phash, phash);
+  let posts = 0;
+  for (const d of dispatches.list()) {
+    const cut = unlinkImages(d, gone);
+    if (!cut) continue;
+    for (const a of cut.assets) assets.add(a);
+    dispatches.update(d.id, cut.patch);
+    posts++;
+  }
+  // Text filed under one of these assets on a post that no longer lists the picture goes too.
   for (const d of dispatches.list())
-    if (d.imageText?.some((e) => e.asset === asset)) {
-      const rest = d.imageText.filter((e) => e.asset !== asset);
+    if (d.imageText?.some((e) => assets.has(e.asset))) {
+      const rest = d.imageText.filter((e) => !assets.has(e.asset));
       dispatches.update(d.id, { imageText: rest.length ? rest : undefined });
     }
-  await dispatches.flush();
+  return { assets: [...assets], posts, flush: () => dispatches.flush() };
 }
 
 /** Pictures a model says resemble one of these entries (a merged entry answers to several), newest first. */
@@ -97,15 +117,25 @@ export async function resemblingAssets(droneIds: readonly string[]): Promise<Med
     .slice(0, MAX_RESEMBLING);
 }
 
-/** An analyst's removal: the bytes go, the record stays so the image is never stored again. */
+/**
+ * An analyst's removal is of the picture, not of one file: every stored size of it goes, every post
+ * that carried one says "removed" in its place, and the records stay so none is stored again. The
+ * records are marked before the posts are written, so a copy is never served in between; a post
+ * the write misses is put right by the sweep.
+ */
 export async function removeImageAsset(id: string): Promise<RemoveImageResult> {
   if (!isAssetId(id)) return { ok: false, reason: "not an asset id" };
   const media = serverServices().media;
   const existing = await media.get(id);
   if (!existing) return { ok: false, reason: "no such image" };
-  await media.markRemoved(id, "analyst", new Date().toISOString());
-  await mediaStore().remove(id);
-  await dropImageText(id);
+  const at = new Date().toISOString();
+  const linked = await unlinkFromPosts(id, existing.phash);
+  for (const a of linked.assets) {
+    await media.markRemoved(a, "analyst", at);
+    await mediaStore().remove(a);
+  }
+  await linked.flush();
+  const others = linked.assets.filter((a) => a !== id);
   await recordAutonomyEvent({
     action: "image_removed",
     actor: "analyst",
@@ -113,7 +143,8 @@ export async function removeImageAsset(id: string): Promise<RemoveImageResult> {
     targetCollection: "media",
     targetId: id,
     reversible: false,
-    reason: "removed by an analyst; not stored again",
+    after: { removed: linked.assets, posts: linked.posts },
+    reason: `removed by an analyst; not stored again${others.length ? `; ${others.length} other stored size(s) of the same picture went with it` : ""}`,
   });
-  return { ok: true };
+  return { ok: true, removed: linked.assets, posts: linked.posts };
 }

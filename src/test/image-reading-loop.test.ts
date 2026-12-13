@@ -368,11 +368,15 @@ describe("analyst removal", () => {
     await setup([a, b]);
     vision.reply = (n) => plate(n === 1 ? "FIRST 11111111" : "SECOND 22222222");
     await runImageReading({ now: NOW });
-    expect(await removeImageAsset(ID[0]!)).toEqual({ ok: true });
+    expect(await removeImageAsset(ID[0]!)).toEqual({ ok: true, removed: [ID[0]], posts: 2 });
     for (const p of [a, b]) {
       const s = await stored(p.id);
       expect((s.imageText ?? []).some((e) => e.asset === ID[0])).toBe(false);
+      // The post keeps the link and says why it shows no picture; no page asks for the copy again.
+      expect((s.media ?? []).some((m) => m.asset === ID[0])).toBe(false);
+      expect(s.media![0]).toMatchObject({ error: "removed" });
     }
+    expect((await stored(b.id)).media![1]!.asset).toBe(ID[1]);
     expect((await stored(b.id)).imageText).toHaveLength(1);
     expect((await stored(a.id)).imageText ?? []).toHaveLength(0);
   });
