@@ -32,6 +32,9 @@ export const uk: Lexicon = {
     knots: ["вузл[а-яіїєґ]*", "вузол"],
     nmi: ["морськ[а-яіїєґ]*\\s+мил[а-яіїєґ]*"],
     mph: [],
+    lb: ["фунт[а-яіїєґ]*"],
+    // A bare "миль" is ambiguous with nautical miles in these sources; only nmi is read.
+    miles: [],
     mach: ["мах[а-яіїєґ]*"],
     days: ["діб", "доб(?:а|у|и|і)?", "дн(?:ів|я|ю|і)"],
   },

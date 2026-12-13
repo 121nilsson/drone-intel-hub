@@ -38,6 +38,13 @@ export interface Lexicon {
     nmi: string[];
     /** Speed in miles per hour. */
     mph: string[];
+    /**
+     * Mass in pounds. Its own unit: read as "kg" the figure kept its number and lost its unit, so
+     * "4.41 lb" was stored as 4.41 kg (found by the known-answer probes, 2026-12-13).
+     */
+    lb: string[];
+    /** Distance in statute miles; nautical miles are `nmi`. */
+    miles: string[];
     /** Speed as a Mach number ("2.5 Mach", "2,5 Махов"). */
     mach: string[];
     /** Endurance in days ("3 days", "3 діб"). */
