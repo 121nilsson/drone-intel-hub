@@ -43,7 +43,12 @@ export function extractUav(raw: string, add: AddSpec) {
   });
   measureCue(raw, add, {
     cue: cue("range"),
-    units: [[unit("km"), "km"]],
+    // Nautical before statute: "nautical miles" must not be read as miles.
+    units: [
+      [unit("km"), "km"],
+      [unit("nmi"), "nmi"],
+      [unit("miles"), "mi"],
+    ],
     key: "range",
     label: "Range",
     notAfter: ENVELOPE,

@@ -36,6 +36,9 @@ export const sv: Lexicon = {
     knots: ["knop(?:ar)?"],
     nmi: ["nautiska\\s+mil"],
     mph: [],
+    lb: [],
+    // "mil" is a Scandinavian mile (10 km), never a statute mile.
+    miles: [],
     mach: ["mach"],
     days: ["dygn", "dag(?:ar)?"],
   },

@@ -22,7 +22,11 @@ const DIMENSIONS: Array<[keyof Lexicon["cues"], string, string]> = [
 ];
 
 export function extractStructure(raw: string, add: AddSpec) {
-  const kg: Array<[string, string]> = [[unit("kg"), "kg"]];
+  // Pounds stay pounds: normalization converts them; read as "kg" they kept the number only.
+  const kg: Array<[string, string]> = [
+    [unit("kg"), "kg"],
+    [unit("lb"), "lb"],
+  ];
   for (const [cueKey, key, label] of WEIGHTS)
     measureCue(raw, add, { cue: cue(cueKey), units: kg, key, label, gap: 20 });
 
