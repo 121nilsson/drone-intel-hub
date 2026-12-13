@@ -374,7 +374,14 @@ verifier read, is unchanged.
 - **Autonomy (`/autonomy`):** how claims are checked and how well: deterministic verification
   coverage (verified / uncertain / rejected / not yet checked), the second reader, its injected
   controls, the verified share per prompt version and the claims worth a look (ten shown, the rest
-  on request). The deterministic verdict acts in consensus (see below); the second reader votes
+  on request), and "Who found the errors" (`src/features/autonomy/finder-panel.tsx`,
+  `src/shared/infra/autonomy/finders.ts`): every decision kind a withdrawal can take back, made in
+  the last 30 days, and of those the ones taken back by who found the error - read from the
+  withdrawal's actor and reason (`finderOf`), so it covers the whole ledger: the loop's own
+  recheck, the invariants, the breaker, the AI brake, another check, an analyst, a known-answer
+  probe or an outside reference. Only the last three count as independent, with a one-sided bound
+  on that rate; no probe or outside reference takes anything back yet. Measurement only. The
+  deterministic verdict acts in consensus (see below); the second reader votes
   where its injected controls earn it. The controls and the prompt-version panel read through the
   `AutonomyInsights` contract (`src/shared/contracts/autonomy-insights.ts`). Each panel's long
   explanation is closed until asked for (`src/features/autonomy/explain.tsx`).
