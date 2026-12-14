@@ -21,7 +21,7 @@ import { nullSourceLogRepo } from "@/shared/infra/null-repos/sourceLog";
 import { nullSourceSyncRepo } from "@/shared/infra/null-repos/sourceSync";
 import { nullBriefingRepo } from "@/shared/infra/null-repos/briefing";
 import { listAutonomyEvents, recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
-import { listTaskStatus, recordTaskRun } from "@/shared/infra/task-runs.server";
+import { invariantsOutcome, listTaskStatus, recordTaskRun } from "@/shared/infra/task-runs.server";
 import { readSyncState } from "@/shared/infra/sync-state-read.server";
 import { listSourceFetchHealth, recordSourceFetch } from "@/shared/infra/sources/fetch-log.server";
 import { runAutoSync } from "@/shared/infra/sources/source-sync.server";
@@ -135,11 +135,31 @@ describe("ledger over its port", () => {
 });
 
 describe("task runs over their port", () => {
-  it("prunes, begins and finishes a run, passing the result through", async () => {
+  it("reports catalogue findings separately from a pause caused by reversals", () => {
+    const report = {
+      ran: true,
+      reason: "ok",
+      violations: { alias_one_group: 12, origin_unsupported: 6, relation_problem: 4, other: 0 },
+      withdrawn: [],
+      reportOnly: 22,
+      paused: ["spec_keys"],
+    };
+    const outcome = invariantsOutcome(report);
+    expect(outcome.status).toBe("alert");
+    expect(outcome.summary).toContain(
+      "12 alias_one_group, 6 origin_unsupported, 4 relation_problem",
+    );
+    expect(outcome.summary).not.toContain("0 other");
+    expect(outcome.summary).toContain("Reversal rate paused spec_keys.");
+    expect(invariantsOutcome({ ...report, paused: [] }).status).toBe("ok");
+  });
+
+  it("maintains history, begins and finishes a run, passing the result through", async () => {
     const calls: string[] = [];
     const repo: TaskRunRepo = {
-      prune: vi.fn(async (days) => {
-        calls.push(`prune:${days}`);
+      ...nullTaskRunRepo,
+      maintain: vi.fn(async (days, silentMs) => {
+        calls.push(`maintain:${days}:${silentMs}`);
       }),
       begin: vi.fn(async (task, trigger) => {
         calls.push(`begin:${task}:${trigger}`);
@@ -158,13 +178,13 @@ describe("task runs over their port", () => {
       () => ({ status: "ok", summary: "s".repeat(900) }),
     );
     expect(result).toBe(42);
-    expect(calls).toEqual(["prune:30", "begin:t:manual", "finish:7:ok"]);
+    expect(calls).toEqual(["maintain:30:3600000", "begin:t:manual", "finish:7:ok"]);
     expect((repo.finish as ReturnType<typeof vi.fn>).mock.calls[0]![1].summary).toHaveLength(500);
   });
 
   it("records a failure and rethrows it", async () => {
     const repo: TaskRunRepo = {
-      prune: async () => {},
+      ...nullTaskRunRepo,
       begin: async () => 1,
       finish: vi.fn(async () => {}),
       recent: async () => [],
@@ -184,6 +204,69 @@ describe("task runs over their port", () => {
       1,
       expect.objectContaining({ status: "failed", error: "boom", summary: null }),
     );
+  });
+
+  it.each(["ok", "failed"])("keeps a long job alive until it ends (%s)", async (status) => {
+    vi.useFakeTimers();
+    try {
+      const heartbeat = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(null);
+      const finish = vi.fn(async () => {});
+      setServerServices({
+        taskRuns: {
+          ...nullTaskRunRepo,
+          maintain: vi.fn().mockRejectedValue(new Error("maintenance outage")),
+          begin: async () => 42,
+          heartbeat,
+          finish,
+        },
+      });
+      const result = recordTaskRun(
+        "t",
+        "schedule",
+        async () => {
+          await vi.advanceTimersByTimeAsync(80 * 60_000);
+          if (status === "failed") throw new Error("job failed");
+          return 123;
+        },
+        () => ({ status: "ok", summary: "done" }),
+      );
+      if (status === "failed") await expect(result).rejects.toThrow("job failed");
+      else await expect(result).resolves.toBe(123);
+      expect(finish).toHaveBeenCalledWith(42, expect.objectContaining({ status }));
+      expect(heartbeat).toHaveBeenCalledWith(42);
+      expect(heartbeat).toHaveBeenCalledTimes(16);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(heartbeat).toHaveBeenCalledTimes(16);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("distinguishes a live long run from silent and already interrupted runs", async () => {
+    const now = new Date("2026-01-01T02:00:00Z");
+    const task = (await listTaskStatus(now))[0]!.name;
+    const row: TaskRunRow = {
+      task,
+      trigger: "schedule",
+      startedAt: new Date("2026-01-01T00:00:00Z"),
+      durationMs: null,
+      status: "running",
+      summary: null,
+      error: null,
+    };
+    const rows: TaskRunRow[] = [
+      { ...row, heartbeatAt: new Date("2026-01-01T01:58:00Z") },
+      { ...row, heartbeatAt: new Date("2026-01-01T01:00:00Z") },
+      { ...row, heartbeatAt: new Date("2026-01-01T00:59:59Z") },
+      row,
+      { ...row, status: "interrupted" },
+    ];
+    setServerServices({ taskRuns: { ...nullTaskRunRepo, recent: async () => rows } });
+    const status = (await listTaskStatus(now))[0]!;
+    expect(status.last?.status).toBe("running");
+    expect(status.lastWorked?.status).toBe("interrupted");
+    expect(status.recentFailures).toBe(3);
+    expect(status.recentMs).toEqual([]);
   });
 
   it("builds the status from stored rows, and from none through the null adapter", async () => {

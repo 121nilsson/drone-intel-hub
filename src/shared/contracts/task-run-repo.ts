@@ -7,6 +7,7 @@ export interface TaskRunRow {
   task: string;
   trigger: TaskTrigger;
   startedAt: Date;
+  heartbeatAt?: Date;
   durationMs: number | null;
   status: TaskRunStatus;
   summary: string | null;
@@ -23,8 +24,10 @@ export interface TaskRunFinish {
 
 /** Port for the task-run log. Methods throw on a storage failure; callers log and carry on. */
 export interface TaskRunRepo {
-  /** Drop runs that started more than `days` days ago. */
-  prune(days: number): Promise<void>;
+  /** Close silent runs and prune completed history. */
+  maintain(days: number, silentMs: number): Promise<void>;
+  /** Renew only an open run, never a finished one. */
+  heartbeat(id: number): Promise<void>;
   /** Record that a run started; the id is undefined when nothing was recorded. */
   begin(task: string, trigger: TaskTrigger): Promise<number | undefined>;
   /** Record how a started run ended. */

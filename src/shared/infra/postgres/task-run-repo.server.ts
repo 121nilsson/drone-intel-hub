@@ -5,6 +5,7 @@ interface Row {
   task: string;
   trigger: TaskRunRow["trigger"];
   started_at: Date;
+  heartbeat_at: Date | null;
   duration_ms: number | null;
   status: TaskRunRow["status"];
   summary: string | null;
@@ -14,8 +15,21 @@ interface Row {
 /** PostgreSQL adapter for TaskRunRepo. */
 export function createPostgresTaskRunRepo(): TaskRunRepo {
   return {
-    async prune(days) {
-      await db()`delete from task_runs where started_at < now() - make_interval(days => ${days})`;
+    async maintain(days, silentMs) {
+      // finished_at records when the interruption was detected. Its duration is unknown.
+      await db()`
+        update task_runs
+           set status = 'interrupted', finished_at = now(),
+               error = 'No heartbeat or finish recorded before the timeout. End time unknown.'
+         where status = 'running' and finished_at is null
+           and coalesce(heartbeat_at, started_at) < now() - ${silentMs} * interval '1 millisecond'`;
+      await db()`delete from task_runs
+        where status <> 'running' and started_at < now() - make_interval(days => ${days})`;
+    },
+
+    async heartbeat(id) {
+      await db()`update task_runs set heartbeat_at = now()
+        where id = ${id} and status = 'running' and finished_at is null`;
     },
 
     async begin(task, trigger) {
@@ -25,16 +39,17 @@ export function createPostgresTaskRunRepo(): TaskRunRepo {
     },
 
     async finish(id, outcome) {
+      // An actual outcome can supersede an inferred interruption after a storage outage.
       await db()`
       update task_runs
          set finished_at = now(), duration_ms = ${outcome.durationMs}, status = ${outcome.status},
              summary = ${outcome.summary}, error = ${outcome.error}
-       where id = ${id}`;
+       where id = ${id} and status in ('running', 'interrupted')`;
     },
 
     async recent() {
       const rows = await db()<Row[]>`
-        select task, trigger, started_at, duration_ms, status, summary, error from (
+        select task, trigger, started_at, heartbeat_at, duration_ms, status, summary, error from (
           select *, row_number() over (partition by task order by started_at desc) as n,
                     row_number() over (partition by task, status = 'skipped' order by started_at desc) as w
             from task_runs) r
@@ -44,6 +59,7 @@ export function createPostgresTaskRunRepo(): TaskRunRepo {
         task: r.task,
         trigger: r.trigger,
         startedAt: r.started_at,
+        ...(r.heartbeat_at ? { heartbeatAt: r.heartbeat_at } : {}),
         durationMs: r.duration_ms,
         status: r.status,
         summary: r.summary,

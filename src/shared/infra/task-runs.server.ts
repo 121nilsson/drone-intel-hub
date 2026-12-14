@@ -48,7 +48,8 @@ export interface TaskStatus {
 
 /** Rows older than this are dropped as new runs are recorded; the sync alone writes 144 a day. */
 const KEEP_DAYS = 30;
-/** A run with no finish after this long was cut off (a restart mid-run) rather than still going. */
+/** Long syncs can take over an hour. Only silence counts towards the timeout. */
+const HEARTBEAT_MS = 5 * 60_000;
 const INTERRUPTED_AFTER_MS = 60 * 60_000;
 
 /**
@@ -64,6 +65,7 @@ export async function recordTaskRun<T>(
 ): Promise<T> {
   const id = await start(task, trigger);
   const started = Date.now();
+  const timer = id === undefined ? undefined : keepAlive(id);
   try {
     const result = await run();
     const o = outcome(result);
@@ -72,7 +74,26 @@ export async function recordTaskRun<T>(
   } catch (e) {
     await finish(id, Date.now() - started, "failed", undefined, (e as Error)?.message ?? String(e));
     throw e;
+  } finally {
+    clearInterval(timer);
   }
+}
+
+function keepAlive(id: number) {
+  let pending = false;
+  const timer = setInterval(async () => {
+    if (pending) return;
+    pending = true;
+    try {
+      await serverServices().taskRuns.heartbeat(id);
+    } catch (e) {
+      console.error("[task-runs] could not record heartbeat", e);
+    } finally {
+      pending = false;
+    }
+  }, HEARTBEAT_MS);
+  timer.unref?.();
+  return timer;
 }
 
 /** The usual outcome of a job that reports `{ ran, reason }`. */
@@ -431,15 +452,27 @@ export const routesOutcome = (r: {
 export const invariantsOutcome = (r: {
   ran: boolean;
   reason: string;
+  violations: Record<string, number>;
   withdrawn: string[];
   reportOnly: number;
   paused: string[];
-}): TaskOutcome => ({
-  status: r.ran ? (r.paused.length ? "alert" : "ok") : "skipped",
-  summary: r.ran
-    ? `${r.withdrawn.length} withdrawn, ${r.reportOnly} report-only${r.paused.length ? `, paused: ${r.paused.join(", ")}` : ""}`
-    : r.reason,
-});
+}): TaskOutcome => {
+  if (!r.ran) return { status: "skipped", summary: r.reason };
+  const findings = Object.entries(r.violations)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${kind}`);
+  const breaker = r.paused.length
+    ? `Reversal rate paused ${r.paused.join(", ")}.`
+    : "No categories paused.";
+  return {
+    status: r.paused.length ? "alert" : "ok",
+    summary: [
+      findings.length ? `Invariants found ${findings.join(", ")}.` : "No invariant violations.",
+      `${r.reportOnly} report-only. ${r.withdrawn.length} decisions withdrawn in total.`,
+      breaker,
+    ].join(" "),
+  };
+};
 
 /** A health check that found a regression ran fine, and still needs a person. */
 export const healthOutcome = (r: {
@@ -551,9 +584,12 @@ export const rulesOutcome = (r: {
 
 async function start(task: string, trigger: TaskTrigger): Promise<number | undefined> {
   try {
-    const runs = serverServices().taskRuns;
-    await runs.prune(KEEP_DAYS);
-    return await runs.begin(task, trigger);
+    await serverServices().taskRuns.maintain(KEEP_DAYS, INTERRUPTED_AFTER_MS);
+  } catch (e) {
+    console.error("[task-runs] could not maintain run history", e);
+  }
+  try {
+    return await serverServices().taskRuns.begin(task, trigger);
   } catch (e) {
     console.error(`[task-runs] could not record start of ${task}`, e);
     return undefined;
@@ -581,9 +617,9 @@ async function finish(
 }
 
 function toRun(r: TaskRunRow, now: number): TaskRun {
-  const started = r.startedAt.getTime();
+  const lastSeen = (r.heartbeatAt ?? r.startedAt).getTime();
   const status =
-    r.status === "running" && now - started > INTERRUPTED_AFTER_MS ? "interrupted" : r.status;
+    r.status === "running" && now - lastSeen > INTERRUPTED_AFTER_MS ? "interrupted" : r.status;
   return {
     trigger: r.trigger,
     startedAt: r.startedAt.toISOString(),
