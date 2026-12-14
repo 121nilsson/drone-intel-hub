@@ -84,6 +84,8 @@ export interface SpecClaim {
   /** RawDispatch id when this claim came from ingestion. */
   sourceId?: string;
   evidence?: string;
+  /** Verbatim sentence or heading from the source that establishes the system context. */
+  contextAnchor?: string;
   extractionConfidence?: number;
   extractionEngine?: string;
   /** The model that served the last AI pass over the post. */
@@ -1082,6 +1084,8 @@ export interface ExtractedSpec {
   canonicalUnit?: string;
   /** Verbatim clause supporting this observation. */
   evidence?: string;
+  /** Verbatim sentence or heading from the source that establishes the system context. */
+  contextAnchor?: string;
   /**
    * Who stands behind the claim after an AI pass judged the heuristic's observations: "both"
    * (the AI restated it), "heuristic" (the AI was shown it and dropped it), "ai" (AI only).

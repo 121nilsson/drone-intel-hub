@@ -93,6 +93,7 @@ export const ExtractedSpecSchema = z.preprocess(
     semantic: optionalText,
     raw: optionalText,
     evidence: lenient(z.string().trim().min(1).max(1_000)),
+    contextAnchor: lenient(z.string().trim().min(1).max(1_000)),
   }),
 );
 

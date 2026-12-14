@@ -99,6 +99,7 @@ function claimFor(
     ...(ref?.sourceId ? { sourceId: ref.sourceId } : {}),
     ...(ref?.publishedAt ? { publishedAt: ref.publishedAt } : {}),
     ...(evidence ? { evidence } : {}),
+    ...(spec.contextAnchor ? { contextAnchor: spec.contextAnchor } : {}),
     ...(ref?.extractionConfidence !== undefined
       ? { extractionConfidence: ref.extractionConfidence }
       : {}),

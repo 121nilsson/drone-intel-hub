@@ -33,8 +33,10 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * attribute with no unit, "should be" as a plan. 11 of the 23 audited wrong verified claims.
  * 20: a system named only inside a longer name of the claim's own ("Viper" in "Viper Shield") is
  * not a second system in the identity check; 153 claims were held uncertain for it.
+ * 21: multi-sentence anaphora, bullet/table header resolution, passive/spec continuation phrases,
+ * and optional contextAnchor support in the identity check.
  */
-export const VERIFIER_VERSION = "deterministic-20";
+export const VERIFIER_VERSION = "deterministic-21";
 
 interface CheckInput {
   kind: VerificationKind;

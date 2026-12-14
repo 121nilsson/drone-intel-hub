@@ -66,11 +66,34 @@ export const sentencesOf = (text: string) =>
 /** The longest run of consecutive sentences a quote is looked for in (a spec list over lines). */
 const MAX_WINDOW = 4;
 
-/** A passage of the post that carries the quote, and the folded sentence right before it. */
+/** Preceding sentences kept for prose anaphora, and upper bounds for short bullet/table lines. */
+const MIN_PRECEDING = 4;
+const MAX_PRECEDING = 8;
+const MAX_PRECEDING_CHARS = 300;
+
+/** A passage of the post that carries the quote, and its preceding context sentences/lines. */
 export interface PassageWithContext {
   passage: string;
   /** Absent when the passage opens the post. */
   before?: string;
+  /**
+   * Preceding sentences or header/list lines before the passage, in document order (the last
+   * element equals `before`). Preserves at least the preceding 4 sentences, and up to 8 short
+   * lines within 300 characters so bullet lists and tables keep their enclosing header.
+   */
+  precedingSentences?: string[];
+}
+
+function precedingWindow(parts: readonly string[], index: number): string[] {
+  const out: string[] = [];
+  let chars = 0;
+  for (let j = index - 1; j >= 0 && out.length < MAX_PRECEDING; j--) {
+    const s = parts[j]!;
+    if (out.length >= MIN_PRECEDING && chars >= MAX_PRECEDING_CHARS) break;
+    out.push(s);
+    chars += s.length;
+  }
+  return out.reverse();
 }
 
 /**
@@ -87,8 +110,13 @@ export function evidencePassagesWithContext(text: string, quote: string): Passag
     const found: PassageWithContext[] = [];
     for (let i = 0; i + size <= parts.length; i++) {
       const window = parts.slice(i, i + size).join(" ");
-      if (window.includes(needle))
-        found.push({ passage: window, ...(i > 0 ? { before: parts[i - 1] } : {}) });
+      if (window.includes(needle)) {
+        const precedingSentences = precedingWindow(parts, i);
+        found.push({
+          passage: window,
+          ...(i > 0 ? { before: parts[i - 1], precedingSentences } : {}),
+        });
+      }
     }
     if (found.length) return found;
   }
