@@ -1,3 +1,4 @@
+import { fetchAttemptReport, fetchModelTariffs } from "./ai-metering.functions";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   AIProviderSettings,
@@ -337,6 +338,9 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       aiKeyFromEnv: envCfg?.hasKey === true,
       aiFromEnv,
       providerEnv: envCfg,
+      modelTariffs: fetchModelTariffs,
+      attemptReport: (data: import("@/shared/contracts/ai-attempts").AttemptWindow) =>
+        fetchAttemptReport({ data }),
       tier1: remote ? new OpenAICompatibleExtractor(1, resolved) : new HeuristicExtractor(1),
       tier2: remote ? new OpenAICompatibleExtractor(2, resolved) : new HeuristicExtractor(2),
       heuristic: new HeuristicExtractor(1),

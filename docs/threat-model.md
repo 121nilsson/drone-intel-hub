@@ -270,3 +270,12 @@ address may carry a secret and is never shown in the app, the feed or an error.
 - Truth. See "A false post".
 - Coordinated real channels that do not copy or cite each other.
 - A daily ceiling on extraction spend.
+
+## AI attempt reporting
+
+The provider can omit or misstate usage and return a different model name. The proxy uses its
+outbound provider and model ID for factors. The reported name is diagnostic only. Store bounded
+model identifiers, recognized purposes, attempt outcomes and counts. Keep prompts, response
+bodies, credentials and error details out of attempt records. Caller-key attempts are marked
+external in the performance report. Caller-selected purposes and models are descriptive data.
+The report is local and best effort. Direct scripts and traffic outside the proxy are absent.

@@ -1,3 +1,4 @@
+import { ModelTariffs } from "./model-tariffs";
 import type { ReactNode } from "react";
 import { useServices } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
@@ -298,6 +299,7 @@ export function SettingsPage() {
         </Panel>
       </div>
       <ProviderRouting env={providerEnv} />
+      <ModelTariffs />
       <ModelRoutePanel />
     </div>
   );
