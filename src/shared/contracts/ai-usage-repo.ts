@@ -1,3 +1,4 @@
+import type { AiAttempt, AttemptWindow, AttemptSummary, AccountWindow } from "./ai-attempts";
 /**
  * Every completed call through the server-side AI proxy, counted per UTC day, purpose, provider and
  * model (migrations/031). It measures spend; it is not the daily ceiling, which keeps its own
@@ -61,6 +62,9 @@ export interface AiUsageRow {
 }
 
 export interface AiUsageRepo {
+  /** SQL implementations write both projections in one statement. */
+  recordAttempt?(attempt: AiAttempt): Promise<void>;
+  performance?(window: AttemptWindow, accounts: AccountWindow[]): Promise<AttemptSummary[]>;
   /** Add one call to its row. Throws on a storage failure; the proxy's recorder catches it. */
   record(call: AiUsageRecord): Promise<void>;
   /** Rows of the last `days` UTC days including today, oldest first. */

@@ -1,3 +1,4 @@
+import { performance, recordAttempt } from "./ai-attempts.server";
 import type { AiUsageRepo, AiUsageRow } from "@/shared/contracts/ai-usage-repo";
 import { db } from "@/shared/infra/postgres/db.server";
 
@@ -15,6 +16,8 @@ interface Row {
 /** PostgreSQL adapter for AiUsageRepo (migrations/031). Days are UTC, whatever the server's zone. */
 export function createPostgresAiUsageRepo(): AiUsageRepo {
   return {
+    recordAttempt,
+    performance,
     async record(call) {
       const metered = call.input !== null && call.output !== null;
       await db()`insert into ai_usage_by_purpose

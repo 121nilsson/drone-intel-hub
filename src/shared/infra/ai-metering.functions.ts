@@ -1,0 +1,26 @@
+import { createServerFn } from "@tanstack/react-start";
+import type { AttemptWindow, AttemptReport, ModelTariff } from "@/shared/contracts/ai-attempts";
+
+export const fetchModelTariffs = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ModelTariff[]> => {
+    const { tariffInventory } = await import("./ai-tariffs.server");
+    return tariffInventory();
+  },
+);
+
+export const fetchAttemptReport = createServerFn({ method: "GET" })
+  .validator((window: AttemptWindow) => {
+    if (!["today", "week", "30d"].includes(window)) throw new Error("Invalid period");
+    return window;
+  })
+  .handler(async ({ data }): Promise<AttemptReport> => {
+    const { serverServices } = await import("./server-services.server");
+    const { accountFor, accountWindow } = await import("./ai-tariffs.server");
+    const { getEnabledProviders } = await import("./ai-providers");
+    const accounts = [...new Set(getEnabledProviders().map((p) => accountFor(p.name)))].map(
+      accountWindow,
+    );
+    const repo = serverServices().aiUsage;
+    if (!repo.performance) return { available: false, rows: [], accounts };
+    return { available: true, rows: await repo.performance(data, accounts), accounts };
+  });

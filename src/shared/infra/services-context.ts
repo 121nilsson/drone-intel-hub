@@ -1,3 +1,4 @@
+import type { AttemptReport, AttemptWindow, ModelTariff } from "@/shared/contracts/ai-attempts";
 import { createContext } from "react";
 import type {
   AIProviderSettings,
@@ -31,6 +32,8 @@ export interface SeedSnapshots {
 }
 
 export interface Services {
+  modelTariffs: () => Promise<ModelTariff[]>;
+  attemptReport: (window: AttemptWindow) => Promise<AttemptReport>;
   /**
    * What the server rendered: the repositories' contents before anything is attached. A component
    * hydrating after the store has attached must still start from this, or its first client render

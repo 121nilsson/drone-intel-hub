@@ -25,7 +25,7 @@ import {
   type AIProvider,
 } from "./ai-providers";
 import { parseModelJson } from "./model-json";
-import { recordAiCall } from "./ai-usage.server";
+import { startAttempt } from "./ai-usage.server";
 import { routedChain } from "./model-route.server";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { detectLanguageWithEvidence } from "@/entities/normalization/language";
@@ -568,7 +568,7 @@ function providerKindLabel(status: number): string {
 async function callSingleProvider(
   d: ChatInput,
   provider?: AIProvider,
-  opts: { fallThrough?: boolean } = {},
+  opts: { fallThrough?: boolean; fallback?: boolean; serverKey?: boolean } = {},
 ): Promise<ChatResult> {
   const actualProvider =
     provider ??
@@ -642,6 +642,12 @@ async function callSingleProvider(
     if (owed) await sleep(owed);
     await pace(name);
 
+    const meter = startAttempt(
+      d,
+      name,
+      attempt ? "retry" : opts.fallback ? "fallback" : "first",
+      !!callerKey && !opts.serverKey,
+    );
     let res: Response;
     try {
       res = await fetch(`${baseUrl}/chat/completions`, {
@@ -656,6 +662,7 @@ async function callSingleProvider(
       // Transport-level failure (DNS, TLS, socket reset, timeout): the document is not at fault,
       // and the error message can echo the URL, so it is not surfaced verbatim.
       error = transportError(e);
+      meter.finish(error === "Provider timeout" ? "timeout" : "transport");
       lastFailure = `transport: ${error}`;
       if (error === "Provider timeout") {
         const streak = (consecutiveTimeouts.get(mk) ?? 0) + 1;
@@ -682,26 +689,42 @@ async function callSingleProvider(
 
     // Read once: the body is needed for the success path, and the error path deliberately
     // ignores it (see below).
-    const text = await res.text();
+    const text = await res.text().catch((e: unknown) => {
+      meter.finish(transportError(e) === "Provider timeout" ? "timeout" : "transport");
+      throw e;
+    });
+    meter.stop();
     if (res.ok) {
       type Message = { content?: string | null; reasoning_content?: string | null };
       let msg: Message | undefined;
+      let reported: unknown, rawInput: unknown, rawOutput: unknown;
+      const finish = (ok: boolean) =>
+        meter.finish(ok ? "success" : "unusable", reported, rawInput, rawOutput);
       let usage: { input: number; output: number } | undefined;
       try {
         const reply = JSON.parse(text) as {
+          model?: unknown;
           choices?: { message?: Message }[];
           usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
         };
+        reported = reply.model;
+        rawInput = reply.usage?.prompt_tokens;
+        rawOutput = reply.usage?.completion_tokens;
         msg = reply.choices?.[0]?.message;
+        if (
+          (msg?.content != null && typeof msg.content !== "string") ||
+          (msg?.reasoning_content != null && typeof msg.reasoning_content !== "string")
+        ) {
+          finish(false);
+          return unusable("Invalid provider response");
+        }
         const input = Number(reply.usage?.prompt_tokens);
         const output = Number(reply.usage?.completion_tokens);
         if (Number.isFinite(input) && Number.isFinite(output)) usage = { input, output };
       } catch {
-        void recordAiCall({ purpose: d.purpose, provider: name, model: d.model });
+        finish(false);
         return unusable("Invalid provider response");
       }
-      // Counted before the reply is judged usable: an unusable 200 was still paid for.
-      void recordAiCall({ purpose: d.purpose, provider: name, model: d.model, usage });
       const content = msg?.content ?? "";
       if (d.json) {
         // A 200 with no recoverable JSON object is a failure, so the chain moves on rather than
@@ -710,6 +733,7 @@ async function callSingleProvider(
         const parsed =
           parseModelJson(content) ??
           (content.trim() ? undefined : parseModelJson(msg?.reasoning_content ?? ""));
+        finish(!!parsed);
         if (!parsed) return unusable("Invalid provider response (no JSON object)");
         return {
           ok: true,
@@ -719,6 +743,7 @@ async function callSingleProvider(
         };
       }
       const out = content.trim() ? content : (msg?.reasoning_content ?? "");
+      finish(!!out.trim());
       if (!out.trim()) return unusable("Invalid provider response (empty)");
       return { ok: true, content: out, model: d.model, ...(usage ? { usage } : {}) };
     }
@@ -726,6 +751,22 @@ async function callSingleProvider(
     // The provider's own explanation is the part that says WHY, so it is kept - but only
     // `error.message`, only scrubbed, and only length-capped (see scrubDetail). Without it a
     // chain failure reads as "bad request (400)" and tells the operator nothing.
+    // Some upstreams attach usage even to an HTTP error. The legacy reply counter
+    // excludes these attempts, but measured tokens still belong to this model.
+    let failure:
+      | { model?: unknown; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } }
+      | undefined;
+    try {
+      failure = JSON.parse(text);
+    } catch {
+      // Plain text errors have no usage envelope.
+    }
+    meter.finish(
+      "http",
+      failure?.model,
+      failure?.usage?.prompt_tokens,
+      failure?.usage?.completion_tokens,
+    );
     const said = detailFrom(text);
     error = statusError(res.status, res.statusText);
     const hint = failureHint(res.status);
@@ -834,7 +875,11 @@ async function callWithProviders(
     const hasNext = index < ready.length - 1;
 
     try {
-      const result = await callSingleProvider(providerInput, provider, { fallThrough: hasNext });
+      const result = await callSingleProvider(providerInput, provider, {
+        fallThrough: hasNext,
+        fallback: index > 0,
+        serverKey: !!apiKey,
+      });
       if (result.ok) return { ...result, provider: provider.name };
       lastError = result.error;
       if (!result.outage) allOutage = false;
