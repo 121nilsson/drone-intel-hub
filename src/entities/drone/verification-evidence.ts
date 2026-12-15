@@ -82,6 +82,8 @@ export interface PassageWithContext {
    * lines within 300 characters so bullet lists and tables keep their enclosing header.
    */
   precedingSentences?: string[];
+  /** True when earlier sentences exist in the post before `precedingSentences`. */
+  windowTruncated?: true;
 }
 
 function precedingWindow(parts: readonly string[], index: number): string[] {
@@ -115,6 +117,7 @@ export function evidencePassagesWithContext(text: string, quote: string): Passag
         found.push({
           passage: window,
           ...(i > 0 ? { before: parts[i - 1], precedingSentences } : {}),
+          ...(precedingSentences.length < i ? { windowTruncated: true as const } : {}),
         });
       }
     }

@@ -10,7 +10,7 @@ import type {
 } from "@/entities/drone/types";
 import { verifyClaim, VERIFIER_VERSION } from "@/entities/drone/verification";
 import { evidencePassagesWithContext } from "@/entities/drone/verification-evidence";
-import { identityCheck } from "@/entities/drone/verification-identity";
+import { diagnoseIdentity, identityCheck } from "@/entities/drone/verification-identity";
 import { ExtractedSpecSchema } from "@/shared/contracts/extraction.schema";
 
 const AT = "2026-12-14T12:00:00.000Z";
@@ -294,5 +294,52 @@ describe("anaphora and multi-sentence identity resolution", () => {
 
   it("bumps VERIFIER_VERSION so historical claims are re-verified", () => {
     expect(VERIFIER_VERSION).not.toBe("deterministic-20");
+  });
+
+  it("reports antecedent path, resolved system, context, and block reasons via diagnoseIdentity", () => {
+    const shahed = drone("shahed", "Shahed-136", []);
+    const lancet = drone("lancet", "Lancet-3", []);
+
+    // Pure antecedent resolution
+    const chainText =
+      "Iran unveiled the Shahed-136 loitering munition. It uses a pusher engine. It has a range of 2,500 km.";
+    const chainClaim = point(2_500, "km", { evidence: "It has a range of 2,500 km." });
+    const okDiag = diagnoseIdentity(shahed, chainClaim, chainText, [shahed], AT);
+    expect(okDiag.check.verdict).toBe("pass");
+    expect(okDiag.resolutionPath).toBe("antecedent");
+    expect(okDiag.resolvedSystem).toBe("Shahed-136");
+    expect(okDiag.steps).toBe(2);
+    expect(okDiag.precedingContext).toEqual([
+      "iran unveiled the shahed-136 loitering munition.",
+      "it uses a pusher engine.",
+    ]);
+    expect(okDiag.hasContextAnchor).toBe(false);
+
+    // Blocked by competitor
+    const compText = "The Lancet-3 is a tactical UAV. It carries 3 kg. It has a range of 40 km.";
+    const compClaim = point(40, "km", { evidence: "It has a range of 40 km." });
+    expect(
+      diagnoseIdentity(shahed, compClaim, compText, [shahed, lancet], AT).blockReasons,
+    ).toEqual(["competitor"]);
+
+    // Blocked by distance limit (> 4 prose sentences)
+    const longText = [
+      "The Shahed-136 is a loitering munition.",
+      "It uses a piston engine.",
+      "It carries a 50 kg warhead.",
+      "It flies at 185 km/h.",
+      "It operates at 4,000 m.",
+      "It has a range of 2,500 km.",
+    ].join(" ");
+    expect(diagnoseIdentity(shahed, chainClaim, longText, [shahed], AT).blockReasons).toEqual([
+      "distance_limit",
+    ]);
+
+    // Blocked by disqualifying discourse shift
+    const shiftText =
+      "The Shahed-136 was launched. Another drone was tested separately. It has a range of 40 km.";
+    expect(diagnoseIdentity(shahed, compClaim, shiftText, [shahed], AT).blockReasons).toEqual([
+      "disqualifying_shift",
+    ]);
   });
 });

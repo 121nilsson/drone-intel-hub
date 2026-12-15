@@ -61,9 +61,27 @@ function isWalkableIntermediate(sentence: string): boolean {
   return ATTRIBUTE_OPENER.test(sentence) || MEASUREMENT.test(sentence);
 }
 
+export type AntecedentBlockReason =
+  | "not_continuation"
+  | "no_preceding"
+  | "competitor"
+  | "disqualifying_shift"
+  | "non_walkable"
+  | "distance_limit";
+
 type AntecedentResult =
-  | { resolved: true; steps: number }
-  | { resolved: false; blockedBy?: { other: Drone; own: boolean; steps: number } };
+  | {
+      resolved: true;
+      steps: number;
+      matchedSentence: string;
+      matchedName: string;
+      precedingContext: string[];
+    }
+  | {
+      resolved: false;
+      reason: AntecedentBlockReason;
+      blockedBy?: { other: Drone; own: boolean; steps: number };
+    };
 
 /**
  * Walk backwards from a continuation passage through preceding sentences/lines to find an
@@ -75,23 +93,37 @@ function resolveAntecedent(
   drone: Drone,
   catalog: readonly Drone[],
 ): AntecedentResult {
-  if (!isContinuation(p.passage)) return { resolved: false };
+  if (!isContinuation(p.passage)) return { resolved: false, reason: "not_continuation" };
   const preceding = p.precedingSentences ?? (p.before !== undefined ? [p.before] : []);
-  if (!preceding.length) return { resolved: false };
+  if (!preceding.length) return { resolved: false, reason: "no_preceding" };
 
   let listMode = isListOrTableLine(p.passage);
   for (let idx = preceding.length - 1, steps = 1; idx >= 0; idx--, steps++) {
     const prev = preceding[idx]!;
     if (isListOrTableLine(prev)) listMode = true;
     const maxSteps = listMode ? MAX_LIST_STEPS : MAX_PROSE_STEPS;
-    if (steps > maxSteps) break;
+    if (steps > maxSteps) return { resolved: false, reason: "distance_limit" };
 
     const n = naming(prev, drone, catalog);
-    if (n.own && !n.other) return { resolved: true, steps };
-    if (n.other) return { resolved: false, blockedBy: { other: n.other, own: n.own, steps } };
-    if (!isWalkableIntermediate(prev)) break;
+    if (n.own && !n.other) {
+      return {
+        resolved: true,
+        steps,
+        matchedSentence: prev,
+        matchedName: matchedSystemName(prev, drone, catalog),
+        precedingContext: preceding.slice(idx),
+      };
+    }
+    if (n.other)
+      return {
+        resolved: false,
+        reason: "competitor",
+        blockedBy: { other: n.other, own: n.own, steps },
+      };
+    if (DISQUALIFYING_SHIFT.test(prev)) return { resolved: false, reason: "disqualifying_shift" };
+    if (!isWalkableIntermediate(prev)) return { resolved: false, reason: "non_walkable" };
   }
-  return { resolved: false };
+  return { resolved: false, reason: p.windowTruncated ? "distance_limit" : "no_preceding" };
 }
 
 type Naming = { own: boolean; other?: Drone };
@@ -155,28 +187,31 @@ function naming(passage: string, drone: Drone, catalog: readonly Drone[]): Namin
   return other ? { own, other } : { own };
 }
 
-/**
- * Does the passage this figure came from name the system it is filed under (plan §4.6)?
- *
- * Anchored to the evidence sentence, not the post: in a post about several systems the drone's
- * own name appears somewhere almost by definition, so a whole-post match would pass exactly the
- * misattribution this check exists to catch. When the sentence names no system the verdict is
- * uncertain - including for a post about one system only, since such a post can still carry a
- * sentence about something it never names. Uncertain is applicable, so it keeps the claim from
- * reading as verified; that lowers the verified share, and the lower number is the honest one.
- *
- * The one exception is an "It ..." sentence, which is about the system the sentence before it
- * names: that earns a pass when the sentence before names this system and no other.
- */
-export function identityCheck(
+function matchedSystemName(passage: string, drone: Drone, catalog: readonly Drone[]): string {
+  const self = catalog.find((d) => d.id === drone.id || d.viewOf?.includes(drone.id)) ?? drone;
+  return catalogNames(self).find((name) => mentionsName(passage, name)) ?? self.name;
+}
+
+export interface IdentityDiagnosis {
+  check: VerificationCheck;
+  resolutionPath?: "direct" | "context_anchor" | "antecedent";
+  resolvedSystem?: string;
+  precedingContext?: string[];
+  steps?: number;
+  hasContextAnchor: boolean;
+  blockReasons: AntecedentBlockReason[];
+}
+
+function evaluateIdentity(
   drone: Drone,
   claim: SpecClaim,
   text: string | undefined,
   catalog: readonly Drone[],
   at: string,
-): VerificationCheck {
+): IdentityDiagnosis {
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const sourceId = claim.sourceId ? { sourceId: claim.sourceId } : {};
+  const hasContextAnchor = Boolean(claim.contextAnchor?.trim());
   // Without the post, the quote is the only passage there is; a bare fragment then names nothing,
   // and the evidence check has already made the claim uncertain for want of a source.
   const found = text
@@ -186,13 +221,17 @@ export function identityCheck(
       : [];
   const passages = found.map((p) => p.passage);
   if (!passages.length && !text)
-    return check({
-      kind: "identity",
-      verdict: "uncertain",
-      applicable: false,
-      detail: "no evidence text to check identity against",
-      at,
-    });
+    return {
+      check: check({
+        kind: "identity",
+        verdict: "uncertain",
+        applicable: false,
+        detail: "no evidence text to check identity against",
+        at,
+      }),
+      hasContextAnchor,
+      blockReasons: [],
+    };
 
   // A sentence that names this system and another ("Unlike the Shahed-136, the Lancet-3 has a
   // range of 40 km") is ambiguous, not a pass: which of the two the figure belongs to is the
@@ -201,39 +240,55 @@ export function identityCheck(
   const own = named.some((n) => n.own);
   const other = named.find((n) => n.other)?.other;
   const evidence = passages.join(" … ");
-  if (own && !other)
-    return check({
-      kind: "identity",
-      verdict: "pass",
-      applicable: true,
-      confidence: 0.8,
-      detail: "the evidence sentence names this system",
-      evidence,
-      ...sourceId,
-      at,
-    });
+  if (own && !other) {
+    const firstMatch = passages.find((p) => naming(p, drone, catalog).own) ?? passages[0]!;
+    return {
+      check: check({
+        kind: "identity",
+        verdict: "pass",
+        applicable: true,
+        confidence: 0.8,
+        detail: "the evidence sentence names this system",
+        evidence,
+        ...sourceId,
+        at,
+      }),
+      resolutionPath: "direct",
+      resolvedSystem: matchedSystemName(firstMatch, drone, catalog),
+      hasContextAnchor,
+      blockReasons: [],
+    };
+  }
   if (other && !own)
-    return check({
-      kind: "identity",
-      verdict: "fail",
-      applicable: true,
-      confidence: 0.7,
-      detail: `the evidence sentence names ${other.name}, not ${drone.name}`,
-      evidence,
-      ...sourceId,
-      at,
-    });
+    return {
+      check: check({
+        kind: "identity",
+        verdict: "fail",
+        applicable: true,
+        confidence: 0.7,
+        detail: `the evidence sentence names ${other.name}, not ${drone.name}`,
+        evidence,
+        ...sourceId,
+        at,
+      }),
+      hasContextAnchor,
+      blockReasons: [],
+    };
   if (own && other)
-    return check({
-      kind: "identity",
-      verdict: "uncertain",
-      applicable: true,
-      confidence: 0.3,
-      detail: `the evidence names both ${drone.name} and ${other.name}`,
-      evidence,
-      ...sourceId,
-      at,
-    });
+    return {
+      check: check({
+        kind: "identity",
+        verdict: "uncertain",
+        applicable: true,
+        confidence: 0.3,
+        detail: `the evidence names both ${drone.name} and ${other.name}`,
+        evidence,
+        ...sourceId,
+        at,
+      }),
+      hasContextAnchor,
+      blockReasons: [],
+    };
 
   // The sentence names no system. First check a verbatim context anchor carried by the claim if
   // it occurs in the post and unambiguously names this system.
@@ -242,17 +297,24 @@ export function identityCheck(
     anchorText && text && fold(text).includes(fold(anchorText))
       ? naming(fold(anchorText), drone, catalog)
       : undefined;
-  if (anchorNaming?.own && !anchorNaming.other)
-    return check({
-      kind: "identity",
-      verdict: "pass",
-      applicable: true,
-      confidence: 0.75,
-      detail: "the context anchor in the post names this system",
-      evidence,
-      ...sourceId,
-      at,
-    });
+  if (anchorNaming?.own && !anchorNaming.other && anchorText)
+    return {
+      check: check({
+        kind: "identity",
+        verdict: "pass",
+        applicable: true,
+        confidence: 0.75,
+        detail: "the context anchor in the post names this system",
+        evidence,
+        ...sourceId,
+        at,
+      }),
+      resolutionPath: "context_anchor",
+      resolvedSystem: matchedSystemName(fold(anchorText), drone, catalog),
+      precedingContext: [fold(anchorText)],
+      hasContextAnchor,
+      blockReasons: [],
+    };
 
   // Otherwise, trace a continuation sentence (pronoun, passive/spec line, bullet/table item)
   // backwards to an antecedent sentence or heading that names this system and no other. Every
@@ -261,27 +323,41 @@ export function identityCheck(
     anchorNaming?.other && !anchorNaming.own
       ? []
       : found.map((p) => resolveAntecedent(p, drone, catalog));
+  const blockReasons = resolutions.flatMap((r) => (!r.resolved ? [r.reason] : []));
   if (found.length && resolutions.length === found.length && resolutions.every((r) => r.resolved)) {
-    const maxSteps = Math.max(...resolutions.map((r) => (r.resolved ? r.steps : 0)));
-    return check({
-      kind: "identity",
-      verdict: "pass",
-      applicable: true,
-      confidence: 0.6,
-      detail:
-        maxSteps === 1
-          ? "the sentence before names this system and this one continues it"
-          : `the antecedent sentence ${maxSteps} steps prior names this system`,
-      evidence,
-      ...sourceId,
-      at,
-    });
+    const resolved = resolutions as Extract<AntecedentResult, { resolved: true }>[];
+    const maxSteps = Math.max(...resolved.map((r) => r.steps));
+    const deepest = resolved.find((r) => r.steps === maxSteps) ?? resolved[0]!;
+    return {
+      check: check({
+        kind: "identity",
+        verdict: "pass",
+        applicable: true,
+        confidence: 0.6,
+        detail:
+          maxSteps === 1
+            ? "the sentence before names this system and this one continues it"
+            : `the antecedent sentence ${maxSteps} steps prior names this system`,
+        evidence,
+        ...sourceId,
+        at,
+      }),
+      resolutionPath: "antecedent",
+      resolvedSystem: deepest.matchedName,
+      precedingContext: deepest.precedingContext,
+      steps: maxSteps,
+      hasContextAnchor,
+      blockReasons: [],
+    };
   }
 
   // Still uncertain, never a pass: an antecedent or context anchor may name another system.
   const blocked = resolutions.find(
-    (r): r is { resolved: false; blockedBy: { other: Drone; own: boolean; steps: number } } =>
-      !r.resolved && r.blockedBy !== undefined,
+    (
+      r,
+    ): r is Extract<AntecedentResult, { resolved: false }> & {
+      blockedBy: { other: Drone; own: boolean; steps: number };
+    } => !r.resolved && r.blockedBy !== undefined,
   )?.blockedBy;
   const post: Naming = text ? naming(fold(text), drone, catalog) : { own: false };
   const blockedDetail = blocked
@@ -293,20 +369,62 @@ export function identityCheck(
           blocked.own ? `${drone.name} and ${blocked.other.name}` : blocked.other.name
         }`
     : undefined;
-  return check({
-    kind: "identity",
-    verdict: "uncertain",
-    applicable: true,
-    confidence: post.own ? 0.5 : 0.2,
-    detail:
-      blockedDetail ??
-      (post.own
-        ? "the evidence sentence names no system; the post names this one"
-        : post.other
-          ? `the evidence sentence names no system; the post names ${post.other.name}`
-          : "the evidence sentence names no system"),
-    ...(evidence ? { evidence } : {}),
-    ...sourceId,
-    at,
-  });
+  return {
+    check: check({
+      kind: "identity",
+      verdict: "uncertain",
+      applicable: true,
+      confidence: post.own ? 0.5 : 0.2,
+      detail:
+        blockedDetail ??
+        (post.own
+          ? "the evidence sentence names no system; the post names this one"
+          : post.other
+            ? `the evidence sentence names no system; the post names ${post.other.name}`
+            : "the evidence sentence names no system"),
+      ...(evidence ? { evidence } : {}),
+      ...sourceId,
+      at,
+    }),
+    hasContextAnchor,
+    blockReasons: anchorNaming?.other && !anchorNaming.own ? ["competitor"] : blockReasons,
+  };
+}
+
+/**
+ * Diagnostic counterpart to `identityCheck` for dry-run shadow evaluation: returns the check
+ * plus resolution path, matched antecedent system, traversed context window, and block reasons.
+ */
+export function diagnoseIdentity(
+  drone: Drone,
+  claim: SpecClaim,
+  text: string | undefined,
+  catalog: readonly Drone[],
+  at: string,
+): IdentityDiagnosis {
+  return evaluateIdentity(drone, claim, text, catalog, at);
+}
+
+/**
+ * Does the passage this figure came from name the system it is filed under (plan §4.6)?
+ *
+ * Anchored to the evidence sentence, not the post: in a post about several systems the drone's
+ * own name appears somewhere almost by definition, so a whole-post match would pass exactly the
+ * misattribution this check exists to catch. When the sentence names no system the verdict is
+ * uncertain - including for a post about one system only, since such a post can still carry a
+ * sentence about something it never names. Uncertain is applicable, so it keeps the claim from
+ * reading as verified; that lowers the verified share, and the lower number is the honest one.
+ *
+ * The one exception is an "It ..." sentence or continuation chain, which traces back to the
+ * sentence or heading that names the system: that earns a pass when the antecedent names this
+ * system and no other.
+ */
+export function identityCheck(
+  drone: Drone,
+  claim: SpecClaim,
+  text: string | undefined,
+  catalog: readonly Drone[],
+  at: string,
+): VerificationCheck {
+  return evaluateIdentity(drone, claim, text, catalog, at).check;
 }
