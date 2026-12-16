@@ -139,11 +139,12 @@ export function createPostgresMediaRepo(): MediaRepo {
       return rows.map((r) => r.id);
     },
 
-    async unhashed(mimes, limit) {
+    async unhashed(mimes, maxPixels, limit) {
       if (!mimes.length) return [];
       const rows = await sql()<Row[]>`
         select ${sql().unsafe(COLUMNS)} from media_assets
          where phash is null and removed_at is null and mime = any(${[...mimes]})
+           and width::bigint * height <= ${maxPixels}
          order by stored_at desc
          limit ${limit}`;
       return rows.map(toAsset);
