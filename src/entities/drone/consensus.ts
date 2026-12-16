@@ -442,24 +442,25 @@ function supersedes(a: SpecClaim, b: SpecClaim): boolean {
  */
 export function consensus(spec: SpecAttribute, opts: ConsensusOptions = {}): Consensus {
   const trace: Trace = { observations: [], clusters: [] };
-  let c = aggregate(spec, undefined, trace);
+  // Both regimes use the same eligibility checks and original claim indices.
+  const { counted, unconfirmed, left } = countedClaims(spec);
+  const usable = counted.filter(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
+  const heldBack = counted.length - usable.length;
+  let c = aggregate(spec, usable, heldBack, trace);
   let backing = trace.clusters;
   // A dispute between an earlier and a later regime is a change: the later one speaks.
   const step = c.disputed ? stepChangeOf(spec, trace, opts) : undefined;
   if (step) {
     const later: Trace = { observations: [], clusters: [] };
-    c = { ...aggregate(spec, step.exclude, later), stepChange: step.change };
+    c = { ...aggregate(spec, usable, heldBack, later, step.exclude), stepChange: step.change };
     backing = later.clusters;
   }
   if (opts.interestOf) c = { ...c, support: supportOf(backing, opts.interestOf) };
-  const { unconfirmed, left } = countedClaims(spec);
   const flags: Pick<Consensus, "unconfirmed" | "unconfirmedClaims"> = {
     ...(unconfirmed ? { unconfirmed: true } : {}),
     ...(left > 0 ? { unconfirmedClaims: left } : {}),
   };
   if (c.heldBack !== undefined) return { ...c, ...flags };
-  const counted = countedClaims(spec).counted.map(({ claim }) => claim);
-  const heldBack = counted.filter((claim) => !feedsNumbers(unitStanding(spec, claim))).length;
   return heldBack > 0 ? { ...c, heldBack, ...flags } : { ...c, ...flags };
 }
 
@@ -561,8 +562,10 @@ const medianOfValues = (values: readonly number[]) =>
 
 function aggregate(
   spec: SpecAttribute,
+  usable: ReturnType<typeof countedClaims>["counted"],
+  heldBack: number,
+  trace: Trace,
   exclude?: ReadonlySet<SpecClaim>,
-  trace?: Trace,
 ): Consensus {
   // An adjudicated "outlier" or an analyst-rejected claim stays on the record (the report said
   // what it said) but no longer feeds the aggregate: one rejected figure must not drag the
@@ -573,11 +576,8 @@ function aggregate(
   // Nor is a figure whose unit nothing evidences ("105" under a kg attribute): it is held back and
   // counted in `heldBack`, so a reader sees "unit unknown" instead of a number that may be off by
   // a factor of 2.2 (unit-policy.ts).
-  const { counted } = countedClaims(spec);
-  const usable = counted.filter(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
-  const heldBack = counted.length - usable.length;
   // `exclude` is the earlier regime of a step change: on record, not part of the current figure.
-  const kept = usable.filter(({ claim }) => !exclude?.has(claim));
+  const kept = exclude ? usable.filter(({ claim }) => !exclude.has(claim)) : usable;
   if (kept.length === 0 && heldBack > 0)
     return {
       display: "unit unknown",
@@ -595,7 +595,7 @@ function aggregate(
     return { claim, index: indexOf.get(claim)!, cluster };
   });
   const sources = observed.length;
-  if (trace) trace.clusters = observed.map((o) => o.cluster);
+  trace.clusters = observed.map((o) => o.cluster);
   const readings: Reading[] = observed.flatMap(({ claim, index }) => {
     // A corrected reading is already in the spec's unit (rawPoint is what it was derived from).
     const fixed = correctedPoint(claim);
@@ -612,7 +612,7 @@ function aggregate(
     (readings.length < observed.length || new Set(readings.map((r) => r.m.unit ?? "")).size > 1);
   const readable = unreadablePrices ? [] : readings;
   // Only a spec whose every source could be read is a candidate for a step change.
-  if (trace && !unreadablePrices && readings.length === observed.length)
+  if (!unreadablePrices && readings.length === observed.length)
     trace.observations = readings.map((reading) => ({
       reading,
       cluster: observed.find((o) => o.claim === reading.claim)!.cluster,

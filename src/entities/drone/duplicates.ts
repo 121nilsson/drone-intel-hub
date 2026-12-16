@@ -99,21 +99,27 @@ export function duplicateGroups(drones: readonly Drone[]): DuplicateGroup[] {
       .split(/[^\p{L}\p{N}]+/u)
       .filter(Boolean);
   const names = drones.map((d) => tokens(d.name));
-  for (let i = 0; i < drones.length; i++)
-    for (let j = 0; j < drones.length; j++) {
-      const short = names[i]!;
-      const long = names[j]!;
-      if (i === j || long.length !== short.length + 1) continue;
-      if (short.join("").length < 4 && !short.some((t) => /\d/.test(t))) continue;
-      const extra =
-        long.slice(0, -1).join(" ") === short.join(" ")
-          ? long[long.length - 1]!
-          : long.slice(1).join(" ") === short.join(" ")
-            ? long[0]!
-            : undefined;
-      if (extra && /^\p{L}{5,}$/u.test(extra))
-        union(i, j, `"${drones[j]!.name}" is "${drones[i]!.name}" with the word "${extra}" added`);
-    }
+  // Keep the original short-name then long-name order. A distinct pair can block a
+  // later union through either group, so joining as we discover long names would differ.
+  const extensions = new Map<string, { j: number; extra: string }[]>();
+  const index = (key: string, j: number, extra: string) => {
+    if (!/^\p{L}{5,}$/u.test(extra)) return;
+    const bucket = extensions.get(key);
+    if (bucket) bucket.push({ j, extra });
+    else extensions.set(key, [{ j, extra }]);
+  };
+  names.forEach((long, j) => {
+    if (long.length < 2) return;
+    const prefix = long.slice(0, -1).join(" ");
+    const suffix = long.slice(1).join(" ");
+    index(prefix, j, long[long.length - 1]!);
+    if (suffix !== prefix) index(suffix, j, long[0]!);
+  });
+  names.forEach((short, i) => {
+    if (short.join("").length < 4 && !short.some((t) => /\d/.test(t))) return;
+    for (const { j, extra } of extensions.get(short.join(" ")) ?? [])
+      union(i, j, `"${drones[j]!.name}" is "${drones[i]!.name}" with the word "${extra}" added`);
+  });
 
   // The same name in bare singular and plural grew its own card once ("Patriots" sat next to
   // "Patriot" and collected its own procurements). Bridged only after the map is complete, so

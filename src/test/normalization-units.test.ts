@@ -9,6 +9,16 @@ import {
 const LOAD = { semantic: "maneuver.load_factor_max" };
 
 describe("normalizeQuantity", () => {
+  it("restarts suffix searches across repeated calls, leading units and context changes", () => {
+    for (let i = 0; i < 3; i++) {
+      expect(normalizeQuantity(" 70 nautical miles. ")?.unit).toBe("nmi");
+      expect(normalizeQuantity("kg 12")?.value).toBe(12);
+      expect(normalizeQuantity("12 g", LOAD)?.unit).toBe("g_load");
+      expect(normalizeQuantity("12 g")?.unit).toBe("g");
+      expect(normalizeQuantity("12 kg unknown")).toBeUndefined();
+    }
+  });
+
   it("converts distance, speed, mass, and duration into canonical units", () => {
     const miles = normalizeQuantity("80 miles");
     expect(miles?.value).toBe(80);
