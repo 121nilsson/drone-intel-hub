@@ -292,6 +292,53 @@ describe("anaphora and multi-sentence identity resolution", () => {
     );
   });
 
+  describe("a context anchor that does not lead to the passage", () => {
+    const shahed = drone("shahed", "Shahed-136", []);
+    const lancet = drone("lancet", "Lancet-3", []);
+    const anchored = point(40, "km", {
+      evidence: "The range is about 40 km.",
+      contextAnchor: "Shahed-136 Technical Overview",
+    });
+
+    it("passes when only neutral sentences stand between them", () => {
+      const text = [
+        "Shahed-136 Technical Overview",
+        "Introductory notes.",
+        "The range is about 40 km.",
+      ].join("\n");
+      expect(identityCheck(shahed, anchored, text, [shahed, lancet], AT)).toMatchObject({
+        verdict: "pass",
+      });
+    });
+
+    it("does not pass across a sentence naming another system", () => {
+      const text = [
+        "Shahed-136 Technical Overview",
+        "The Lancet-3 was shown at the same exhibition.",
+        "The range is about 40 km.",
+      ].join("\n");
+      expect(identityCheck(shahed, anchored, text, [shahed, lancet], AT).verdict).toBe("uncertain");
+    });
+
+    it("does not pass when the anchor comes after the figure", () => {
+      const text = [
+        "Introductory notes.",
+        "The range is about 40 km.",
+        "Shahed-136 Technical Overview",
+      ].join("\n");
+      expect(identityCheck(shahed, anchored, text, [shahed], AT).verdict).toBe("uncertain");
+    });
+
+    it("does not pass across a subject shift", () => {
+      const text = [
+        "Shahed-136 Technical Overview",
+        "Another drone was tested separately.",
+        "The range is about 40 km.",
+      ].join("\n");
+      expect(identityCheck(shahed, anchored, text, [shahed], AT).verdict).toBe("uncertain");
+    });
+  });
+
   it("bumps VERIFIER_VERSION so historical claims are re-verified", () => {
     expect(VERIFIER_VERSION).not.toBe("deterministic-20");
   });

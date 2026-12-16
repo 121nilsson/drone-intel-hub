@@ -216,7 +216,7 @@ configuration step 2 chose:
   passed, outside both benchmark sets and never from audit items, chosen for the failure classes
   step 0 found. The prompt grows, so its tokens count in the cost.
 
-Each change bumps the prompt version (`drone-osint-v9`) and its hash; lineage records it, and the
+Each change bumps the prompt version (now `drone-osint-v10`) and its hash; lineage records it, and the
 Autonomy page's verified share per prompt version compares the two prompts on live data after the
 switch.
 

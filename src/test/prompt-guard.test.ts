@@ -15,8 +15,16 @@ describe("extraction prompt identity", () => {
   // edit that forgets either one fails this test, rather than silently mislabelling claims.
   it("pins the prompt version and hash", () => {
     expect({ version: EXTRACTION_PROMPT_VERSION, hash: EXTRACTION_PROMPT_HASH }).toEqual({
-      version: "drone-osint-v9",
-      hash: "1schdtn",
+      version: "drone-osint-v10",
+      hash: "s4s2s1",
     });
+  });
+
+  // The verifier's identity check resolves a figure whose sentence names no system through the
+  // claim's contextAnchor; the extractor never filled one before v10 (0 of 3,933 stored claims).
+  it("asks for a context anchor and for figures kept on the system they describe", () => {
+    expect(prompt.system).toContain("contextAnchor");
+    expect(prompt.system).toMatch(/never to the platform carrying it/);
+    expect(prompt.system).toMatch(/not a particular variant's/);
   });
 });

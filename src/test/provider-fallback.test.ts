@@ -14,6 +14,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * for a second and a half per call. ai-providers.ts reads its own environment per call, which is
  * why the keys below can still be controlled per test.
  */
+// The route loop explores a fixed share of extraction calls, picked by a hash of the prompt text
+// (model-route-order.ts). Which call explores is noise here: an extraction prompt edit moved one
+// test's call into the exploration bucket, so another provider was asked first. Exploration has
+// its own tests (model-route-proxy.test.ts); this file is about the configured chain.
+vi.mock("@/shared/infra/model-route-order", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/infra/model-route-order")>()),
+  exploresThis: () => false,
+}));
+
 process.env["PROVIDER_RPM"] = "0";
 process.env["PROVIDER_TIMEOUT_MS"] = "0";
 const { chatCompletionOnce, resetProviderState } = await import("@/shared/infra/ai-proxy.server");

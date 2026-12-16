@@ -126,6 +126,29 @@ function resolveAntecedent(
   return { resolved: false, reason: p.windowTruncated ? "distance_limit" : "no_preceding" };
 }
 
+/**
+ * Whether a context anchor stands in the passage's preceding window with nothing between them
+ * that names another catalog system or shifts the subject. Anywhere in the post was not enough:
+ * a heading at the top would vouch for a figure paragraphs later under another system's name,
+ * which the antecedent walk below refuses. `anchor` is folded, like the sentences.
+ */
+function anchorLeadsTo(
+  p: PassageWithContext,
+  anchor: string,
+  drone: Drone,
+  catalog: readonly Drone[],
+): boolean {
+  const preceding = p.precedingSentences ?? (p.before !== undefined ? [p.before] : []);
+  for (let idx = preceding.length - 1; idx >= 0; idx--) {
+    const s = preceding[idx]!;
+    // An anchor quoted across a line break holds this sentence whole; a short fragment does not
+    // count as the anchor.
+    if (s.includes(anchor) || (s.length >= 8 && anchor.includes(s))) return true;
+    if (naming(s, drone, catalog).other || DISQUALIFYING_SHIFT.test(s)) return false;
+  }
+  return false;
+}
+
 type Naming = { own: boolean; other?: Drone };
 
 /**
@@ -290,14 +313,21 @@ function evaluateIdentity(
       blockReasons: [],
     };
 
-  // The sentence names no system. First check a verbatim context anchor carried by the claim if
-  // it occurs in the post and unambiguously names this system.
+  // The sentence names no system. First check a verbatim context anchor carried by the claim: it
+  // must occur in the post, name this system and no other, and stand before every passage that
+  // carries the quote with nothing between that names another system or shifts the subject.
   const anchorText = claim.contextAnchor?.trim();
   const anchorNaming =
     anchorText && text && fold(text).includes(fold(anchorText))
       ? naming(fold(anchorText), drone, catalog)
       : undefined;
-  if (anchorNaming?.own && !anchorNaming.other && anchorText)
+  if (
+    anchorNaming?.own &&
+    !anchorNaming.other &&
+    anchorText &&
+    found.length &&
+    found.every((p) => anchorLeadsTo(p, fold(anchorText), drone, catalog))
+  )
     return {
       check: check({
         kind: "identity",
