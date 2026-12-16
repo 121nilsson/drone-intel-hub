@@ -1,9 +1,11 @@
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { DispatchMedia, MediaAsset } from "@/entities/media/types";
 import type { MediaStore } from "@/shared/contracts/media-store";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
+import { analyseImage } from "@/shared/infra/media/image-kit.server";
 import { setMediaStore } from "@/shared/infra/media/select.server";
 import { runMediaSweep, type SweepPosts } from "@/shared/infra/media/sweep.server";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -27,6 +29,9 @@ const asset = (
 });
 
 let files: Set<string>;
+let originals: Map<string, Uint8Array>;
+let thumbs: Set<string>;
+let fingerprints: Map<string, { phash: string; thumb: boolean }>;
 let records: Map<string, MediaAsset & { ref: boolean }>;
 let removedBy: [string, string][];
 let events: { action: string; after?: unknown }[];
@@ -53,6 +58,9 @@ const item = (asset: string, width: number, over: Partial<DispatchMedia> = {}): 
 
 beforeEach(() => {
   files = new Set();
+  originals = new Map();
+  thumbs = new Set();
+  fingerprints = new Map();
   records = new Map();
   removedBy = [];
   events = [];
@@ -60,8 +68,8 @@ beforeEach(() => {
   flushed = 0;
   const store: MediaStore = {
     available: true,
-    put: async () => {},
-    get: async () => null,
+    put: async (id, variant) => void (variant === "thumb" && thumbs.add(id)),
+    get: async (id, variant) => (variant === "original" ? (originals.get(id) ?? null) : null),
     remove: async (id) => void files.delete(id),
     list: async () => [...files],
   };
@@ -77,6 +85,11 @@ beforeEach(() => {
         [...records.values()].flatMap((a) =>
           a.removed?.by === "analyst" && a.phash ? [a.phash] : [],
         ),
+      unhashed: async (mimes, limit) =>
+        [...records.values()]
+          .filter((a) => !a.phash && !a.removed && mimes.includes(a.mime))
+          .slice(0, limit),
+      setFingerprint: async (id, phash, thumb) => void fingerprints.set(id, { phash, thumb }),
       // Same contract as the SQL: unreferenced, stored before the cut, bytes still present.
       orphans: async (before) =>
         [...records.values()]
@@ -150,6 +163,7 @@ describe("runMediaSweep", () => {
       leftovers: 0,
       unlinked: 0,
       folded: 0,
+      hashed: 0,
     });
     expect(flushed).toBe(0);
   });
@@ -199,3 +213,92 @@ describe("runMediaSweep", () => {
     expect(stored[2]!.media!.map((m) => m.asset ?? m.error)).toEqual(["removed", hex("f")]);
   });
 });
+
+/** One photograph as an outlet's CDN serves it: WebP, at the width asked for. */
+async function webp(width: number): Promise<Uint8Array> {
+  const w = 1400;
+  const h = 933;
+  const px = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 3;
+      px[i] = Math.round(128 + 100 * Math.sin(x / 61) * Math.cos(y / 47));
+      px[i + 1] = (x * 255) / w;
+      px[i + 2] = (y * 255) / h;
+    }
+  const img = sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 3 } });
+  return new Uint8Array(await img.resize(width).webp({ quality: 80 }).toBuffer());
+}
+
+describe("runMediaSweep hashing files stored before their format was decoded", () => {
+  const webpAsset = (id: string, width: number) => ({
+    ...asset(id, 48, true),
+    mime: "image/webp" as const,
+    width,
+    height: Math.round(width * 0.666),
+  });
+
+  it("hashes a stored WebP, writes its thumbnail and puts the hash on every post carrying it", async () => {
+    records.set(hex("a"), webpAsset(hex("a"), 1400));
+    originals.set(hex("a"), await webp(1400));
+    stored = [
+      post("blog", [item(hex("a"), 1400)]),
+      post("die", [item(hex("a"), 1400)]),
+      post("other", [item(hex("b"), 800, { phash: "79565c6b698965e7" })]),
+    ];
+    const r = await runMediaSweep({ now: NOW, posts });
+    expect(r.hashed).toBe(1);
+    const fp = fingerprints.get(hex("a"));
+    expect(fp?.phash).toMatch(/^[0-9a-f]{16}$/);
+    expect(fp?.thumb).toBe(true);
+    expect(thumbs.has(hex("a"))).toBe(true);
+    expect(stored.slice(0, 2).map((d) => d.media![0]!.phash)).toEqual([fp!.phash, fp!.phash]);
+    expect(stored[2]!.media![0]!.phash).toBe("79565c6b698965e7");
+    expect(flushed).toBe(1);
+  });
+
+  it("folds a post that carried one WebP picture in two sizes, once both have a hash", async () => {
+    records.set(hex("a"), webpAsset(hex("a"), 1400));
+    records.set(hex("b"), webpAsset(hex("b"), 1000));
+    originals.set(hex("a"), await webp(1400));
+    originals.set(hex("b"), await webp(1000));
+    stored = [post("p", [item(hex("b"), 1000), item(hex("a"), 1400)])];
+    const r = await runMediaSweep({ now: NOW, posts });
+    expect(r).toMatchObject({ hashed: 2, folded: 1 });
+    expect(stored[0]!.media!.map((m) => m.asset)).toEqual([hex("a")]);
+  });
+
+  it("takes a WebP copy of a photo an analyst removed off the post once it has a hash", async () => {
+    const removedHash = await hashOf(await webp(1400));
+    records.set(hex("r"), {
+      ...asset(hex("r"), 48, true),
+      phash: removedHash,
+      removed: { at: "2026-12-10T00:00:00.000Z", by: "analyst" },
+    });
+    records.set(hex("b"), webpAsset(hex("b"), 1000));
+    originals.set(hex("b"), await webp(1000));
+    stored = [post("p", [item(hex("b"), 1000)])];
+    const r = await runMediaSweep({ now: NOW, posts });
+    expect(r).toMatchObject({ hashed: 1, unlinked: 1 });
+    expect(stored[0]!.media![0]!.error).toBe("removed");
+  });
+
+  it("leaves a file it cannot decode unhashed and the posts untouched", async () => {
+    records.set(hex("a"), webpAsset(hex("a"), 1400));
+    const bad = (await webp(1400)).slice(0, 200);
+    for (let i = 40; i < bad.length; i++) bad[i] = 0xaa;
+    originals.set(hex("a"), bad);
+    stored = [post("p", [item(hex("a"), 1400)])];
+    const r = await runMediaSweep({ now: NOW, posts });
+    expect(r.hashed).toBe(0);
+    expect(fingerprints.size).toBe(0);
+    expect(stored[0]!.media![0]!.phash).toBeUndefined();
+    expect(flushed).toBe(0);
+  });
+});
+
+async function hashOf(b: Uint8Array): Promise<string> {
+  const r = await analyseImage(b);
+  if ("error" in r || !r.phash) throw new Error("no hash");
+  return r.phash;
+}

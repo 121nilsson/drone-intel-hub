@@ -23,6 +23,10 @@ export const nullMediaRepo: MediaRepo = {
   async orphans() {
     return [];
   },
+  async unhashed() {
+    return [];
+  },
+  async setFingerprint() {},
   async unread() {
     return [];
   },

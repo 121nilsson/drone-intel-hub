@@ -238,8 +238,7 @@ never run; `docs/architecture.md` ("Images") has the rules.
 - **Removed:** dropped posts' images after 14 days, unreferenced files nightly (`media:sweep`),
   and any image an analyst removes, for good. A removal is of the picture: every stored size of it
   goes (same bytes, or the same photo by its hash), and every post that carried one says "removed"
-  in its place. A picture in a format that is not decoded (WebP) has no hash, so only the same
-  bytes are that picture.
+  in its place. A picture too large to decode has no hash, so only the same bytes are that picture.
 - **One size:** links that differ only in the size they ask for are one item at collection
   (`src/entities/media/same-picture.ts`), a post that holds one picture twice keeps the largest,
   and `media:sweep` puts stored posts right the same way before it deletes.

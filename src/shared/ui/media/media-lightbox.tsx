@@ -20,6 +20,26 @@ export interface LightboxItem {
   postUrl?: string | undefined;
 }
 
+/** The other posts that carried the photo, oldest first, each behind a link the person clicks. */
+function AlsoPublished({ group }: { group: PhotoGroup }) {
+  const others = group.posts.filter((p) => p.dispatchId !== group.firstSeen.dispatchId);
+  if (others.length === 0) return null;
+  return (
+    <div className="space-y-0.5 pt-1">
+      <p className="text-muted-foreground">Also published by</p>
+      <ul className="space-y-0.5">
+        {others.map((p) => (
+          <li key={p.dispatchId}>
+            <ExternalSourceLink href={p.url} className="font-mono">
+              {p.at.slice(0, 10)} · {p.sourceName}
+            </ExternalSourceLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /**
  * What a model says the picture is. All of it is a say-so: the resemblance is "unconfirmed", a
  * second reader's disagreement is shown and not hidden, and the text a model read is third-party
@@ -227,7 +247,9 @@ export function MediaLightbox({
               </p>
               <p className="text-muted-foreground">
                 Carried by {group.outlets} {group.outlets === 1 ? "outlet" : "outlets"}
+                {group.versions > 1 && ` · ${group.versions} versions`}
               </p>
+              <AlsoPublished group={group} />
             </div>
           )}
           {asset && <Reading asset={asset} />}

@@ -106,7 +106,7 @@ const usableHash = (m: DispatchMedia) => !!m.phash && !isFlatHash(m.phash);
 
 /**
  * Two stored items of one post are one picture: the same bytes, or hashes `samePhoto` calls one
- * photo. The link decides only where a hash cannot (a format that is not decoded, a flat picture).
+ * photo. The link decides only where a hash cannot (a picture too large to decode, a flat one).
  */
 function sameStored(a: DispatchMedia, b: DispatchMedia): boolean {
   if (a.asset === b.asset) return true;
