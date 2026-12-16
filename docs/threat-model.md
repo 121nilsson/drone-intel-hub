@@ -154,9 +154,14 @@ The image link, the file behind it and the text in the picture are all written b
 - **The file** is capped at 5 MB while it streams. What it is comes from its first bytes
   (`src/entities/media/image-format.ts`), never from the Content-Type or the extension: JPEG, PNG,
   WebP and GIF are kept, SVG and everything else is refused. The declared size is checked before any
-  decoder runs, and only images up to 16 megapixels are decoded. The decoders are pure JavaScript
-  (`src/shared/infra/media/image-kit.server.ts`), so a malformed file can cost a hash and a
-  thumbnail, not memory safety. A decoder that throws leaves the image stored without them.
+  decoder runs, and only images up to 16 megapixels are decoded. JPEG and PNG decoders are pure
+  JavaScript (`src/shared/infra/media/image-kit.server.ts`), so a malformed file of those can cost
+  a hash and a thumbnail, not memory safety. WebP and GIF are decoded by libvips through `sharp`,
+  native code: the version is pinned, only the first frame is read, and `limitInputPixels` refuses
+  a frame larger than the cap even when the header lied. A memory-safety bug in libvips's WebP or
+  GIF reader is therefore reachable by any outlet; that is the accepted cost of matching the quarter
+  of stored photos that are WebP, and the reason JPEG and PNG stay on the JavaScript decoders. A
+  decoder that throws leaves the image stored without a hash or thumbnail.
 - **The name on disk** is the SHA-256 of the bytes and nothing else; the path is built only from an
   id that is 64 hex digits (`src/shared/infra/media/fs-media-store.server.ts`).
 - **Serving.** The app serves its own copy at `/media/<id>`

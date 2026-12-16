@@ -127,7 +127,7 @@ export async function runImageReview(
     // The entry is gone or merged away: there is nothing to ask the second reader to confirm.
     if (!candidates.length) continue;
     const bytes = await store.get(asset.id, "original");
-    const image = bytes ? imageForModel(bytes) : null;
+    const image = bytes ? await imageForModel(bytes) : null;
     if (!image) continue;
 
     // A reader other than the one that made the reading; an old reading with no provider is

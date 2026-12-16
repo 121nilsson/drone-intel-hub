@@ -213,7 +213,7 @@ export async function runImageReading(
       }
 
       const bytes = await store.get(item.asset, "original");
-      const model = bytes ? imageForModel(bytes) : null;
+      const model = bytes ? await imageForModel(bytes) : null;
       if (!model) {
         await media.noteReadFailure(item.asset);
         report.failed++;

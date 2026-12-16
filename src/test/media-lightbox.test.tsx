@@ -19,12 +19,15 @@ const item: LightboxItem = {
   at: "2026-12-02T10:00:00Z",
   postUrl: "https://example.org/post/1",
 };
+const earlier = { dispatchId: "p0", sourceName: "Earlier", at: "2026-12-01T08:00:00Z", url: "u" };
 const group: PhotoGroup = {
   key: A,
   asset: A,
-  firstSeen: { dispatchId: "p0", sourceName: "Earlier", at: "2026-12-01T08:00:00Z", url: "u" },
+  shownIn: earlier,
+  firstSeen: earlier,
   posts: [],
   outlets: 3,
+  versions: 1,
 };
 const asset = (withdrawn: boolean): MediaAsset =>
   ({
@@ -109,6 +112,24 @@ describe("MediaLightbox", () => {
     );
     expect(screen.getByText("First seen here 2026-12-01 · Earlier")).toBeTruthy();
     expect(screen.getByText("Carried by 3 outlets")).toBeTruthy();
+  });
+
+  it("lists the other posts that carried the photo, and its versions", () => {
+    const later = {
+      dispatchId: "p1",
+      sourceName: "Defence Blog (RSS)",
+      at: "2026-12-16T09:34:54Z",
+      url: "https://defence-blog.com/?p=105263",
+    };
+    const shared = { ...group, posts: [earlier, later], outlets: 2, versions: 2 };
+    render(
+      <MediaLightbox items={[item]} index={0} onClose={() => {}} groups={[shared]} blur={false} />,
+    );
+    expect(screen.getByText("Carried by 2 outlets · 2 versions")).toBeTruthy();
+    expect(screen.getByText("Also published by")).toBeTruthy();
+    const link = screen.getByText("2026-12-16 · Defence Blog (RSS)").closest("a");
+    expect(link?.getAttribute("href")).toBe(later.url);
+    expect(screen.queryByText("2026-12-01 · Earlier")).toBeNull();
   });
 
   it("shows the app's own copy and the original post only as a link", () => {

@@ -1,12 +1,13 @@
 import { samePhoto } from "@/entities/media/phash";
 import { foldSamePicture, unlinkImages } from "@/entities/media/same-picture";
-import type { DispatchMedia } from "@/entities/media/types";
-import type { MediaRepo } from "@/shared/contracts/media-store";
+import type { DispatchMedia, ImageMime } from "@/entities/media/types";
+import type { MediaRepo, MediaStore } from "@/shared/contracts/media-store";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDispatchRepository } from "@/shared/infra/storage/local-repository";
+import { analyseImage } from "./image-kit.server";
 import { mediaStore } from "./select.server";
 
 /** An asset younger than this is never taken: the post that will refer to it may still be written. */
@@ -14,6 +15,14 @@ const GRACE_MS = 24 * 3_600_000;
 /** Assets deleted in one run. */
 const MAX_REMOVED_PER_RUN = 500;
 const CHUNK = 200;
+/**
+ * Formats stored before the app decoded them, so their files have no perceptual hash: every such
+ * photo was its own tile however many outlets carried it. A run hashes this many of them, newest
+ * first, within this much time; a file that cannot be decoded is asked again next run.
+ */
+const LATE_DECODED: readonly ImageMime[] = ["image/webp", "image/gif"];
+const MAX_HASHED_PER_RUN = 250;
+const HASH_BUDGET_MS = 60_000;
 
 export interface SweepReport {
   ran: boolean;
@@ -28,6 +37,8 @@ export interface SweepReport {
   unlinked: number;
   /** Items taken off posts because the post held the same picture in another size. */
   folded: number;
+  /** Stored files given the perceptual hash their format had no decoder for when they came in. */
+  hashed: number;
 }
 
 /** The posts the sweep puts right. `flush` is the repository's; a test's list has none. */
@@ -44,7 +55,46 @@ const skipped = (reason: string): SweepReport => ({
   leftovers: 0,
   unlinked: 0,
   folded: 0,
+  hashed: 0,
 });
+
+/**
+ * Hashes stored files whose format had no decoder when they came in, from the bytes on disk; a
+ * thumbnail is written where there was none. Returns the hash of each asset that got one, which
+ * `tidyPosts` copies onto the posts' items, where the gallery, the fold and the removal check read it.
+ */
+async function hashBacklog(media: MediaRepo, store: MediaStore): Promise<Map<string, string>> {
+  const hashed = new Map<string, string>();
+  const started = performance.now();
+  for (const a of await media.unhashed(LATE_DECODED, MAX_HASHED_PER_RUN)) {
+    if (performance.now() - started > HASH_BUDGET_MS) break;
+    const bytes = await store.get(a.id, "original");
+    if (!bytes) continue;
+    const analysis = await analyseImage(bytes);
+    if ("error" in analysis || !analysis.phash) continue;
+    const thumb = a.thumb || !!analysis.thumb;
+    if (!a.thumb && analysis.thumb) await store.put(a.id, "thumb", analysis.thumb);
+    await media.setFingerprint(a.id, analysis.phash, thumb);
+    hashed.set(a.id, analysis.phash);
+  }
+  return hashed;
+}
+
+/** The items with the hash `hashed` holds for their asset, or null when none was missing one. */
+function withHashes(
+  media: readonly DispatchMedia[] | undefined,
+  hashed: ReadonlyMap<string, string>,
+): DispatchMedia[] | null {
+  if (!media || hashed.size === 0) return null;
+  let changed = false;
+  const next = media.map((m) => {
+    const phash = m.asset && !m.phash ? hashed.get(m.asset) : undefined;
+    if (!phash) return m;
+    changed = true;
+    return { ...m, phash };
+  });
+  return changed ? next : null;
+}
 
 /**
  * Puts the posts right before any bytes are deleted. An item whose picture an analyst removed (the
@@ -56,6 +106,7 @@ const skipped = (reason: string): SweepReport => ({
 async function tidyPosts(
   posts: SweepPosts,
   media: MediaRepo,
+  hashed: ReadonlyMap<string, string>,
 ): Promise<{ unlinked: number; folded: number }> {
   const all = posts.list();
   const referenced = new Set<string>();
@@ -70,15 +121,20 @@ async function tidyPosts(
     removed.has(m.asset!) || hashes.some((h) => samePhoto(h, m.phash));
   let unlinked = 0;
   let folded = 0;
+  let filledAny = false;
   for (const d of all) {
-    const cut = unlinkImages(d, gone);
-    const fold = foldSamePicture(cut ? { ...d, ...cut.patch } : d);
-    if (!cut && !fold) continue;
+    // A hash found tonight goes on first, so the removal check and the fold below see it.
+    const filled = withHashes(d.media, hashed);
+    const base = filled ? { ...d, media: filled } : d;
+    const cut = unlinkImages(base, gone);
+    const fold = foldSamePicture(cut ? { ...base, ...cut.patch } : base);
+    if (!filled && !cut && !fold) continue;
+    filledAny ||= !!filled;
     unlinked += cut?.assets.length ?? 0;
     folded += fold?.dropped ?? 0;
-    posts.update(d.id, { ...cut?.patch, ...fold?.patch });
+    posts.update(d.id, { ...(filled ? { media: filled } : {}), ...cut?.patch, ...fold?.patch });
   }
-  if (unlinked || folded) await posts.flush?.();
+  if (unlinked || folded || filledAny) await posts.flush?.();
   return { unlinked, folded };
 }
 
@@ -105,7 +161,9 @@ export async function runMediaSweep(
   const now = opts.now ?? Date.now();
   const at = new Date(now).toISOString();
 
-  const { unlinked, folded } = await tidyPosts(opts.posts ?? (await openPosts()), media);
+  const hashes = await hashBacklog(media, store);
+  const hashed = hashes.size;
+  const { unlinked, folded } = await tidyPosts(opts.posts ?? (await openPosts()), media, hashes);
 
   const ids = await media.orphans(new Date(now - GRACE_MS).toISOString(), MAX_REMOVED_PER_RUN);
   const records = new Map((await media.getMany(ids)).map((a) => [a.id, a]));
@@ -137,13 +195,14 @@ export async function runMediaSweep(
 
   const report: SweepReport = {
     ran: true,
-    reason: `${removed} unreferenced image(s) deleted, ${leftovers} left-over file(s) of removed images deleted, ${unrecorded} file(s) without a record; ${folded} extra size(s) of one picture and ${unlinked} removed picture(s) taken off posts`,
+    reason: `${removed} unreferenced image(s) deleted, ${leftovers} left-over file(s) of removed images deleted, ${unrecorded} file(s) without a record; ${folded} extra size(s) of one picture and ${unlinked} removed picture(s) taken off posts; ${hashed} stored image(s) hashed`,
     removed,
     bytes,
     unrecorded,
     leftovers,
     unlinked,
     folded,
+    hashed,
   };
   await recordAutonomyEvent({
     action: "media_sweep_run",
@@ -152,7 +211,7 @@ export async function runMediaSweep(
     targetCollection: "media",
     targetId: "images",
     verdict: removed || unlinked || folded ? "removed" : "kept",
-    after: { removed, bytes, unrecorded, leftovers, unlinked, folded },
+    after: { removed, bytes, unrecorded, leftovers, unlinked, folded, hashed },
     reason: report.reason,
     reversible: false,
   });

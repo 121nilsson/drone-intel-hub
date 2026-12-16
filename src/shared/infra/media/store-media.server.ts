@@ -121,7 +121,7 @@ export async function storePendingMedia(
   const keep = async (
     id: string,
     bytes: Uint8Array,
-    analysis: Exclude<ReturnType<typeof analyseImage>, { error: unknown }>,
+    analysis: Exclude<Awaited<ReturnType<typeof analyseImage>>, { error: unknown }>,
     postId: string,
   ): Promise<"stored" | "reused" | "removed"> => {
     const existing = await media.get(id);
@@ -156,7 +156,7 @@ export async function storePendingMedia(
     }
     const got = await fetchImage(item.url);
     if (!got.ok) return { kind: "error", error: got.error, attempt: true };
-    const analysis = analyseImage(got.bytes);
+    const analysis = await analyseImage(got.bytes);
     if ("error" in analysis) return { kind: "error", error: analysis.error, attempt: true };
     const size = got.bytes.byteLength;
     const id = createHash("sha256").update(got.bytes).digest("hex");

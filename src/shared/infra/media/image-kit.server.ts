@@ -1,13 +1,17 @@
 import { decode as decodeJpeg, encode as encodeJpeg } from "jpeg-js";
 import { PNG } from "pngjs";
+import sharp from "sharp";
 import { readImageHeader, type ImageHeader } from "@/entities/media/image-format";
 import { perceptualHash } from "@/entities/media/phash";
 import { MAX_MEDIA_PIXELS, MIN_MEDIA_SIDE, type ImageMime } from "@/entities/media/types";
 
 /**
- * Pure-JavaScript image handling for bytes someone else wrote. The declared size is read from the
- * header and refused before a decoder runs; a decoder that throws costs the file its hash and
- * thumbnail, never the caller its result.
+ * Image handling for bytes someone else wrote. The declared size is read from the header and
+ * refused before a decoder runs; a decoder that throws costs the file its hash and thumbnail,
+ * never the caller its result. JPEG and PNG are decoded in pure JavaScript. WebP and GIF have no
+ * such decoder, and a quarter of the stored files are WebP (outlets serve it behind ".jpg" links),
+ * so they go to libvips through sharp, capped at the same pixel count, first frame only. Without a
+ * hash a WebP photo was its own tile on every outlet that carried it.
  */
 
 export interface ImageAnalysis {
@@ -35,10 +39,37 @@ interface Pixels {
   height: number;
 }
 
-/** Decodes JPEG or PNG to opaque RGBA, or null (other format, corrupt body, decoder limit hit). */
-function decodePixels(bytes: Uint8Array, header: ImageHeader): Pixels | null {
+/**
+ * WebP or GIF (first frame) to opaque RGBA through libvips, transparency on white as for PNG, or
+ * null. `limitInputPixels` makes libvips refuse a frame larger than a header that lied about it.
+ */
+async function decodeNative(bytes: Uint8Array): Promise<Pixels | null> {
+  try {
+    const { data, info } = await sharp(bytes, {
+      limitInputPixels: MAX_DECODE_PIXELS,
+      pages: 1,
+      failOn: "error",
+    })
+      .flatten({ background: "#ffffff" })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    if (info.channels !== 4 || info.width * info.height > MAX_DECODE_PIXELS) return null;
+    return {
+      data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+      width: info.width,
+      height: info.height,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Decodes to opaque RGBA, or null (corrupt body, decoder limit hit). */
+async function decodePixels(bytes: Uint8Array, header: ImageHeader): Promise<Pixels | null> {
   const mime: ImageMime = header.mime;
   if (header.width * header.height > MAX_DECODE_PIXELS) return null;
+  if (mime === "image/webp" || mime === "image/gif") return decodeNative(bytes);
   try {
     if (mime === "image/jpeg") {
       const img = decodeJpeg(bytes, {
@@ -128,14 +159,16 @@ function shrunkJpeg(
   return new Uint8Array(encodeJpeg({ data, width: w, height: h }, quality).data);
 }
 
-/** Format and size from the bytes; decode (JPEG, PNG only) for the hash and a JPEG thumbnail. */
-export function analyseImage(bytes: Uint8Array): ImageAnalysis | { error: ImageRefusal } {
+/** Format and size from the bytes; decode for the hash and a JPEG thumbnail. */
+export async function analyseImage(
+  bytes: Uint8Array,
+): Promise<ImageAnalysis | { error: ImageRefusal }> {
   const header = readImageHeader(bytes);
   if (!header) return { error: "not_image" };
   if (header.width * header.height > MAX_MEDIA_PIXELS) return { error: "too_many_pixels" };
   if (header.width < MIN_MEDIA_SIDE || header.height < MIN_MEDIA_SIDE)
     return { error: "too_small" };
-  const pixels = decodePixels(bytes, header);
+  const pixels = await decodePixels(bytes, header);
   if (!pixels) return { header };
   const out: ImageAnalysis = { header };
   const phash = perceptualHash(pixels.data, pixels.width, pixels.height);
@@ -150,13 +183,13 @@ export function analyseImage(bytes: Uint8Array): ImageAnalysis | { error: ImageR
 }
 
 /** A JPEG no larger than `maxSide` on its long edge, for a vision model; else the original or null. */
-export function imageForModel(
+export async function imageForModel(
   bytes: Uint8Array,
   maxSide: number = MODEL_SIDE,
-): { mime: ImageMime; bytes: Uint8Array } | null {
+): Promise<{ mime: ImageMime; bytes: Uint8Array } | null> {
   const header = readImageHeader(bytes);
   if (!header || header.width * header.height > MAX_MEDIA_PIXELS) return null;
-  const pixels = decodePixels(bytes, header);
+  const pixels = await decodePixels(bytes, header);
   if (pixels) {
     try {
       const small = shrunkJpeg(pixels, maxSide, MODEL_QUALITY);

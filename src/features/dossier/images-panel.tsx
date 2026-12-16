@@ -56,18 +56,18 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
   const [open, setOpen] = useState<number | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
 
-  // The image record of each group's lead asset, from the post that first carried it.
+  // The image record of the copy each group shows, from the post that carried it.
   const itemOf = useMemo(() => {
     const byPost = new Map(posts.map((d) => [d.id, d]));
     return (g: PhotoGroup): LightboxItem | undefined => {
-      const d = byPost.get(g.firstSeen.dispatchId);
+      const d = byPost.get(g.shownIn.dispatchId);
       const media = d?.media?.find((m: DispatchMedia) => m.asset === g.asset && isEvidence(m));
       return d && media
         ? {
             media,
             dispatchId: d.id,
             sourceName: d.sourceName,
-            at: g.firstSeen.at,
+            at: g.shownIn.at,
             postUrl: d.url,
           }
         : undefined;
@@ -123,6 +123,7 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
                 </p>
                 <p className="font-mono text-2xs text-muted-foreground">
                   {g.outlets} {g.outlets === 1 ? "outlet" : "outlets"}
+                  {g.versions > 1 && ` · ${g.versions} versions`}
                 </p>
                 <ResemblanceNote asset={assets.get(g.asset)} ids={ids} />
               </li>

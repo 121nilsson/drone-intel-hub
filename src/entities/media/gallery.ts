@@ -24,25 +24,33 @@ export interface PhotoPost {
 }
 
 export interface PhotoGroup {
+  /** Stable across renders: the asset of the first post that carried the photo. */
   key: string;
+  /** The copy shown: the largest the posts carry, which need not be the first seen. */
   asset: string;
   phash?: string;
+  /** The post that carried the copy shown. */
+  shownIn: PhotoPost;
   /** The first post THIS system saw it in: not the first publication anywhere. */
   firstSeen: PhotoPost;
   posts: PhotoPost[];
   /** Distinct source names among the posts. */
   outlets: number;
+  /** Distinct stored files of the photo (other sizes or encodings). */
+  versions: number;
 }
 
 const postTime = (d: RawDispatch) => d.publishedAt ?? d.createdAt;
 
 /**
- * Every evidence image of the given posts, one group per photo: the same asset, or hashes that
- * `samePhoto` calls one photo (a flat hash never does, so it groups only by asset). A duplicate
- * stub counts as a post that carried the photo.
+ * Every evidence image of the given posts, one group per photo: the same asset, or a hash that
+ * `samePhoto` calls the group's first photo (a flat hash never does, so it groups only by asset).
+ * A picture joins a group by matching its first member, not any member, so a run of pictures that
+ * each differ a little from the last never chains two different photos into one. A duplicate stub
+ * counts as a post that carried the photo.
  */
 export function groupPhotos(dispatches: readonly RawDispatch[]): PhotoGroup[] {
-  type Item = { asset: string; phash?: string; post: PhotoPost };
+  type Item = { asset: string; phash?: string; area: number; post: PhotoPost };
   const items: Item[] = [];
   for (const d of dispatches)
     for (const m of d.media ?? [])
@@ -50,47 +58,39 @@ export function groupPhotos(dispatches: readonly RawDispatch[]): PhotoGroup[] {
         items.push({
           asset: m.asset!,
           ...(m.phash ? { phash: m.phash } : {}),
+          area: (m.width ?? 0) * (m.height ?? 0),
           post: { dispatchId: d.id, sourceName: d.sourceName, at: postTime(d), url: d.url },
         });
+  // Oldest first, so each group's first member, the one others are matched against, is the
+  // earliest copy.
+  items.sort((a, b) => a.post.at.localeCompare(b.post.at));
 
-  const parent = items.map((_, i) => i);
-  const find = (i: number): number => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i]!]!;
-      i = parent[i]!;
-    }
-    return i;
-  };
-  const union = (a: number, b: number) => {
-    const [x, y] = [find(a), find(b)];
-    if (x !== y) parent[Math.max(x, y)] = Math.min(x, y);
-  };
-  for (let i = 0; i < items.length; i++)
-    for (let j = i + 1; j < items.length; j++)
-      if (items[i]!.asset === items[j]!.asset || samePhoto(items[i]!.phash, items[j]!.phash))
-        union(i, j);
+  const buckets: Item[][] = [];
+  for (const it of items) {
+    const home = buckets.find(
+      (g) => g.some((m) => m.asset === it.asset) || samePhoto(g[0]!.phash, it.phash),
+    );
+    if (home) home.push(it);
+    else buckets.push([it]);
+  }
 
-  const buckets = new Map<number, Item[]>();
-  items.forEach((it, i) => {
-    const r = find(i);
-    buckets.set(r, [...(buckets.get(r) ?? []), it]);
-  });
-
-  const groups: PhotoGroup[] = [];
-  for (const members of buckets.values()) {
-    const sorted = [...members].sort((a, b) => a.post.at.localeCompare(b.post.at));
-    const first = sorted[0]!;
+  const groups: PhotoGroup[] = buckets.map((members) => {
+    const first = members[0]!;
+    // The largest copy is shown; of equal sizes, the earliest.
+    const shown = members.reduce((best, m) => (m.area > best.area ? m : best));
     // One entry per post: a post carrying the photo twice is still one post.
-    const posts = [...new Map(sorted.map((m) => [m.post.dispatchId, m.post])).values()];
-    groups.push({
+    const posts = [...new Map(members.map((m) => [m.post.dispatchId, m.post])).values()];
+    return {
       key: first.asset,
-      asset: first.asset,
+      asset: shown.asset,
       ...(first.phash ? { phash: first.phash } : {}),
+      shownIn: shown.post,
       firstSeen: first.post,
       posts,
       outlets: new Set(posts.map((p) => p.sourceName)).size,
-    });
-  }
+      versions: new Set(members.map((m) => m.asset)).size,
+    };
+  });
   return groups.sort((a, b) => b.firstSeen.at.localeCompare(a.firstSeen.at));
 }
 

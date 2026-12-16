@@ -69,6 +69,41 @@ describe("groupPhotos", () => {
     expect(g).toHaveLength(2);
   });
 
+  it("never chains two different photos through a picture between them", () => {
+    // Each differs from the one before by 4 bits; the last differs from the first by 8.
+    const g = groupPhotos([
+      post("a", "A", "2026-12-01T00:00:00Z", [pic(sha("a"), "f0f0f0f0f0f0f0f0")]),
+      post("b", "B", "2026-12-02T00:00:00Z", [pic(sha("b"), "f0f0f0f0f0f0f0ff")]),
+      post("c", "C", "2026-12-03T00:00:00Z", [pic(sha("c"), "f0f0f0f0f0f0ffff")]),
+    ]);
+    expect(g.map((x) => x.posts.map((p) => p.dispatchId))).toEqual([["c"], ["a", "b"]]);
+  });
+
+  it("shows the largest copy and keeps the earliest post as first seen", () => {
+    const small = { ...pic(sha("a"), HASH_A), width: 1000, height: 667 };
+    const large = { ...pic(sha("b"), HASH_A), width: 1400, height: 933 };
+    const [g] = groupPhotos([
+      post("blog", "Defence Blog", "2026-12-16T09:34:54Z", [large]),
+      post("die", "Defence Industry Europe", "2026-12-15T22:39:27Z", [small]),
+    ]);
+    expect(g).toMatchObject({
+      key: sha("a"),
+      asset: sha("b"),
+      shownIn: { dispatchId: "blog" },
+      firstSeen: { dispatchId: "die" },
+      outlets: 2,
+      versions: 2,
+    });
+  });
+
+  it("counts one version when every post carried the same file", () => {
+    const [g] = groupPhotos([
+      post("one", "A", "2026-12-01T00:00:00Z", [pic(sha("c"), HASH_A)]),
+      post("two", "B", "2026-12-02T00:00:00Z", [pic(sha("c"), HASH_A)]),
+    ]);
+    expect(g!.versions).toBe(1);
+  });
+
   it("leaves out images that are not evidence", () => {
     const small: DispatchMedia = { ...pic(sha("a")), width: 100, height: 100 };
     const preview: DispatchMedia = { ...pic(sha("b")), kind: "link_preview" };

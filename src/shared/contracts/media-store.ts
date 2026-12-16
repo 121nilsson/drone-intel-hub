@@ -1,4 +1,4 @@
-import type { ImageReading, MediaAsset } from "@/entities/media/types";
+import type { ImageMime, ImageReading, MediaAsset } from "@/entities/media/types";
 
 /**
  * Where image bytes live, and what is recorded about them. Two ports: the bytes (`MediaStore`, a
@@ -66,6 +66,13 @@ export interface MediaRepo {
    * is read from the posts themselves (`media[].asset`), so there is no counter to drift.
    */
   orphans(before: string, limit: number): Promise<string[]>;
+  /**
+   * Stored assets of these formats with no perceptual hash, newest first: files kept before the
+   * app could decode their format, which the sweep hashes from the bytes it already holds.
+   */
+  unhashed(mimes: readonly ImageMime[], limit: number): Promise<MediaAsset[]>;
+  /** Records a hash computed after the bytes were stored, and whether a thumbnail now exists. */
+  setFingerprint(id: string, phash: string, thumb: boolean): Promise<void>;
   /** Stored assets no model has read, fewer than two failed attempts, newest first. */
   unread(limit: number): Promise<MediaAsset[]>;
   setReading(id: string, reading: ImageReading): Promise<void>;

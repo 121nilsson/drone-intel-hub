@@ -148,8 +148,7 @@ The plan left four questions open. These are the defaults that were built; each 
 
 - A component marking read in an image does not feed the supply pivot.
 - A resemblance is not used to look for reports. It is displayed and nothing else.
-- Video, EXIF, geolocation, faces. WebP and GIF are stored and shown but get no perceptual hash
-  and no thumbnail, so they are not matched as the same photo.
+- Video, EXIF, geolocation, faces. An animated GIF is hashed by its first frame only.
 - Images from Bluesky and X.
 - A Telegram image link that has expired by the time the sync fetches it is not looked up again.
 

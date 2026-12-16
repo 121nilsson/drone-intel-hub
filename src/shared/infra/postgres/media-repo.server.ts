@@ -139,6 +139,20 @@ export function createPostgresMediaRepo(): MediaRepo {
       return rows.map((r) => r.id);
     },
 
+    async unhashed(mimes, limit) {
+      if (!mimes.length) return [];
+      const rows = await sql()<Row[]>`
+        select ${sql().unsafe(COLUMNS)} from media_assets
+         where phash is null and removed_at is null and mime = any(${[...mimes]})
+         order by stored_at desc
+         limit ${limit}`;
+      return rows.map(toAsset);
+    },
+
+    async setFingerprint(id, phash, thumb) {
+      await sql()`update media_assets set phash = ${phash}, thumb = ${thumb} where id = ${id}`;
+    },
+
     async unread(limit) {
       const rows = await sql()<Row[]>`
         select ${sql().unsafe(COLUMNS)} from media_assets
