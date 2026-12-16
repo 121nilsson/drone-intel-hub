@@ -35,8 +35,12 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * not a second system in the identity check; 153 claims were held uncertain for it.
  * 21: multi-sentence anaphora, bullet/table header resolution, passive/spec continuation phrases,
  * and optional contextAnchor support in the identity check.
+ * 22: a contextAnchor counts only when it stands before the quoted passage with no sentence between
+ * that names another system or shifts the subject, as the antecedent walk requires; before, any
+ * sentence of the post naming the system passed, wherever it stood. The extractor now supplies
+ * anchors (extraction prompt v10), so the looser rule would have passed figures of other systems.
  */
-export const VERIFIER_VERSION = "deterministic-21";
+export const VERIFIER_VERSION = "deterministic-22";
 
 interface CheckInput {
   kind: VerificationKind;
