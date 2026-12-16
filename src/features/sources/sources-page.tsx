@@ -9,7 +9,7 @@ import { fetchSourcePosts } from "@/shared/infra/sources/source-fetch.functions"
 import { FETCH_CONCURRENCY, sourceHost } from "@/shared/infra/sources/fetch-posts";
 import { mapWithConcurrency } from "@/shared/infra/sources/pool";
 import { healthAfterFetch, isCollectable } from "@/entities/source/health";
-import { getSyncState, type SyncState } from "@/shared/infra/sources/source-sync.functions";
+import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
 import { getStoreStatus } from "@/shared/infra/storage/store.functions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/shared/ui/fields";
@@ -23,6 +23,7 @@ import {
   type WorkProgress,
 } from "@/shared/infra/ingest/auto-ingest";
 import { isLive } from "./sources-work";
+import { useSourceSyncState } from "./use-source-sync-state";
 import { yieldBySourceOf } from "./sources-yield";
 import { SourceRow } from "./source-row";
 import { AddSourceForm, type SourceDraft } from "./source-add-form";
@@ -50,7 +51,7 @@ export function SourcesPage() {
   const [work, setWork] = useState<WorkProgress | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
-  const [syncState, setSyncState] = useState<SyncState | null>(null);
+  const [syncState, setSyncState] = useSourceSyncState(stateFn);
   const [postgres, setPostgres] = useState(false);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("watchlist");
@@ -168,30 +169,13 @@ export function SourcesPage() {
     } catch {
       /* the poll retries */
     }
-  }, [collectOne, stateFn]);
+  }, [collectOne, stateFn, setSyncState]);
 
   useEffect(() => {
     getStoreStatus()
       .then((s) => setPostgres(s.postgres))
       .catch(() => setPostgres(false));
   }, []);
-
-  useEffect(() => {
-    let stop = false;
-    const tick = () => {
-      stateFn()
-        .then((st) => {
-          if (!stop) setSyncState(st);
-        })
-        .catch(() => {});
-    };
-    tick();
-    const id = setInterval(tick, 3000);
-    return () => {
-      stop = true;
-      clearInterval(id);
-    };
-  }, [stateFn]);
 
   // While the server run is live and this tab is idle, refresh caches so pending counts move.
   // At most every 10s. Skip the snapshot if this tab started writing during the load.

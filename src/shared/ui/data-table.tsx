@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export interface Column<T> {
@@ -73,6 +73,30 @@ function RowCard<T>({ columns, row }: { columns: readonly Column<T>[]; row: T })
   );
 }
 
+// Tailwind md starts at 48rem. SSR and the first hydration render agree on a scrollable
+// table. Client-only mounts can read the viewport immediately without building both trees.
+function usePhoneCards(enabled: boolean) {
+  const media = useMemo(
+    () =>
+      enabled && typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(width < 48rem)")
+        : null,
+    [enabled],
+  );
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      media?.addEventListener("change", notify);
+      return () => media?.removeEventListener("change", notify);
+    },
+    [media],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => media?.matches ?? false,
+    () => false,
+  );
+}
+
 /**
  * A table on wide screens and a list of cards below md: a phone gets one readable card per row
  * instead of a table it has to scroll sideways. Pages describe columns and may draw their own
@@ -114,101 +138,95 @@ export function DataTable<T>({
 }) {
   const fixed = columns.some((c) => c.width);
   const groups = sections ?? [{ id: "", label: "", rows }];
-  const drawCard =
-    card ?? (cards ? (row: T) => <RowCard columns={columns} row={row} /> : undefined);
-  return (
-    <>
-      {drawCard && (
-        <ul
-          className={cn("md:hidden", bare ? "divide-y divide-border" : "space-y-2")}
-          aria-label={label}
-          data-testid={cardTestId}
-        >
-          {groups.map((g) => [
-            g.label && (
-              <li key={`h-${g.id}`} className="pb-1 pt-4 first:pt-0">
-                <SectionLabel>{g.label}</SectionLabel>
-              </li>
-            ),
-            ...g.rows.map((row) => (
-              <li
-                key={rowKey(row)}
-                className={cn(
-                  "min-w-0 [overflow-wrap:anywhere]",
-                  bare ? "py-3 first:pt-0" : "border border-border bg-card/80 p-3",
-                )}
-              >
-                {drawCard(row)}
-              </li>
-            )),
-          ])}
-        </ul>
-      )}
-      <div
-        className={cn(
-          "overflow-x-auto",
-          !bare && "border border-border bg-card/80",
-          drawCard && "hidden md:block",
-        )}
+  const phone = usePhoneCards(cards);
+  if (phone) {
+    const drawCard = card ?? ((row: T) => <RowCard columns={columns} row={row} />);
+    return (
+      <ul
+        className={bare ? "divide-y divide-border" : "space-y-2"}
+        aria-label={label}
+        data-testid={cardTestId}
       >
-        <table
-          className={cn(
-            "w-full border-collapse text-sm",
-            fixed && "table-fixed",
-            // Bare tables align with the panel's own padding instead of indenting the edges.
-            bare && "[&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0",
-          )}
-          style={minWidth ? { minWidth } : undefined}
-          aria-label={label}
-          data-testid={testId}
-        >
-          {fixed && (
-            <colgroup>
-              {columns.map((c) => (
-                <col key={c.id} style={c.width ? { width: c.width } : undefined} />
-              ))}
-            </colgroup>
-          )}
-          <thead>
-            <tr className="border-b border-border text-left">
-              {columns.map((c) => (
-                <HeaderCell key={c.id} c={c} />
-              ))}
-            </tr>
-          </thead>
-          {groups.map((g) => (
-            <tbody key={g.id} className="divide-y divide-border">
-              {g.label && (
-                <tr>
-                  <th
-                    colSpan={columns.length}
-                    scope="colgroup"
-                    className="px-3 pb-1 pt-5 text-left font-normal"
-                  >
-                    <SectionLabel>{g.label}</SectionLabel>
-                  </th>
-                </tr>
+        {groups.map((g) => [
+          g.label && (
+            <li key={`h-${g.id}`} className="pb-1 pt-4 first:pt-0">
+              <SectionLabel>{g.label}</SectionLabel>
+            </li>
+          ),
+          ...g.rows.map((row) => (
+            <li
+              key={rowKey(row)}
+              className={cn(
+                "min-w-0 [overflow-wrap:anywhere]",
+                bare ? "py-3 first:pt-0" : "border border-border bg-card/80 p-3",
               )}
-              {g.rows.map((row) => (
-                <tr key={rowKey(row)} className="align-top transition-colors hover:bg-secondary/40">
-                  {columns.map((c) => (
-                    <td
-                      key={c.id}
-                      className={cn(
-                        "min-w-0 px-3 py-2.5",
-                        c.align === "right" && "text-right",
-                        c.className,
-                      )}
-                    >
-                      {c.cell(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
-      </div>
-    </>
+            >
+              {drawCard(row)}
+            </li>
+          )),
+        ])}
+      </ul>
+    );
+  }
+  return (
+    <div className={cn("overflow-x-auto", !bare && "border border-border bg-card/80")}>
+      <table
+        className={cn(
+          "w-full border-collapse text-sm",
+          fixed && "table-fixed",
+          // Bare tables align with the panel's own padding instead of indenting the edges.
+          bare && "[&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0",
+        )}
+        style={minWidth ? { minWidth } : undefined}
+        aria-label={label}
+        data-testid={testId}
+      >
+        {fixed && (
+          <colgroup>
+            {columns.map((c) => (
+              <col key={c.id} style={c.width ? { width: c.width } : undefined} />
+            ))}
+          </colgroup>
+        )}
+        <thead>
+          <tr className="border-b border-border text-left">
+            {columns.map((c) => (
+              <HeaderCell key={c.id} c={c} />
+            ))}
+          </tr>
+        </thead>
+        {groups.map((g) => (
+          <tbody key={g.id} className="divide-y divide-border">
+            {g.label && (
+              <tr>
+                <th
+                  colSpan={columns.length}
+                  scope="colgroup"
+                  className="px-3 pb-1 pt-5 text-left font-normal"
+                >
+                  <SectionLabel>{g.label}</SectionLabel>
+                </th>
+              </tr>
+            )}
+            {g.rows.map((row) => (
+              <tr key={rowKey(row)} className="align-top transition-colors hover:bg-secondary/40">
+                {columns.map((c) => (
+                  <td
+                    key={c.id}
+                    className={cn(
+                      "min-w-0 px-3 py-2.5",
+                      c.align === "right" && "text-right",
+                      c.className,
+                    )}
+                  >
+                    {c.cell(row)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
   );
 }

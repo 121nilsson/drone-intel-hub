@@ -78,8 +78,7 @@ const renderWith = (providerEnv: ProviderEnvConfig | null) => {
   return render(<SettingsPage />);
 };
 
-// The providers are a table on a desktop and a list of cards on a phone; both are in the document,
-// so a query that means "the row" is scoped to the table.
+// Scope provider assertions to the desktop table, excluding the routing summary.
 const providerTable = () => within(screen.getByRole("table", { name: "Providers" }));
 
 describe("Settings: provider routing panel", () => {

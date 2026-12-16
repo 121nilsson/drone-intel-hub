@@ -1,9 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { DataTable } from "@/shared/ui/data-table";
 import { MobileDrawer } from "@/shared/ui/mobile-drawer";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+function viewport(phone: boolean) {
+  const listeners = new Set<() => void>();
+  const media = {
+    matches: phone,
+    addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+    removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+  };
+  vi.spyOn(window, "matchMedia").mockReturnValue(media as unknown as MediaQueryList);
+  return {
+    listeners,
+    resize(matches: boolean) {
+      act(() => {
+        media.matches = matches;
+        listeners.forEach((fn) => fn());
+      });
+    },
+  };
+}
 
 describe("DataTable without a card of its own", () => {
   const columns = [
@@ -13,6 +36,7 @@ describe("DataTable without a card of its own", () => {
   const rows = [{ name: "groq", model: "gpt-oss-120b" }];
 
   it("turns each row into a card: the first column as title, the rest as label and value", () => {
+    viewport(true);
     render(
       <DataTable
         label="Providers"
@@ -23,12 +47,14 @@ describe("DataTable without a card of its own", () => {
       />,
     );
     const cards = within(screen.getByTestId("cards"));
+    expect(screen.queryByRole("table")).toBeNull();
     expect(cards.getByText("groq")).toBeInTheDocument();
     expect(cards.getByText("Model")).toBeInTheDocument();
     expect(cards.getByText("gpt-oss-120b")).toBeInTheDocument();
   });
 
   it("keeps only the table when cards are switched off", () => {
+    const { listeners } = viewport(true);
     render(
       <DataTable
         label="Providers"
@@ -40,7 +66,56 @@ describe("DataTable without a card of its own", () => {
       />,
     );
     expect(screen.queryByTestId("cards")).toBeNull();
+    expect(listeners.size).toBe(0);
     expect(screen.getByRole("table", { name: "Providers" })).toBeInTheDocument();
+  });
+
+  it("runs each cell once per layout and releases the breakpoint listener", () => {
+    const { resize, listeners } = viewport(false);
+    const cell = vi.fn((row: (typeof rows)[number]) => row.name);
+    const { unmount } = render(
+      <DataTable
+        label="Providers"
+        columns={[{ id: "n", header: "Name", cell }]}
+        rows={rows}
+        rowKey={(row) => row.name}
+      />,
+    );
+    expect(cell).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(1);
+    resize(true);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByRole("list")).toHaveTextContent("groq");
+    expect(cell).toHaveBeenCalledTimes(2);
+    resize(false);
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.getByRole("table")).toHaveTextContent("groq");
+    expect(cell).toHaveBeenCalledTimes(3);
+    unmount();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("hydrates a single server table on a phone before switching to custom cards", () => {
+    viewport(true);
+    const view = (
+      <DataTable
+        label="Providers"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.name}
+        card={(row) => <span>Phone {row.name}</span>}
+      />
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(view);
+    expect(within(container).getByRole("table")).toBeInTheDocument();
+    expect(container.querySelector("ul")).toBeNull();
+    const onRecoverableError = vi.fn();
+    render(view, { container, hydrate: true, onRecoverableError });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(within(container).queryByRole("table")).toBeNull();
+    expect(within(container).getByRole("list")).toHaveTextContent("Phone groq");
   });
 });
 

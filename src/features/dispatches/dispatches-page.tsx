@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ExternalSourceLink, SystemChip } from "@/shared/ui/links";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { storedImages } from "@/entities/media/gallery";
 import type { MediaAsset } from "@/entities/media/types";
 import {
@@ -20,7 +20,7 @@ import {
   useAttached,
 } from "@/shared/infra/use-services";
 import type { DispatchStatus } from "@/entities/dispatch/types";
-import { getSyncState, type SyncState } from "@/shared/infra/sources/source-sync.functions";
+import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
 import { fetchDispatchCounts } from "@/shared/infra/storage/store.functions";
 import { savedPostsLine, type ArchiveCounts } from "@/features/dispatches/saved-posts-line";
 import { Input, Select } from "@/shared/ui/fields";
@@ -95,9 +95,9 @@ function pictureSource(d: RawDispatch, byId: Map<string, RawDispatch>): RawDispa
   return canonical && storedImages(canonical).length > 0 ? canonical : d;
 }
 
-function DispatchItem({
+const DispatchItem = memo(function DispatchItem({
   d,
-  workingId,
+  working,
   eventSizes,
   byId,
   svc,
@@ -105,7 +105,7 @@ function DispatchItem({
   assets,
 }: {
   d: RawDispatch;
-  workingId: string | undefined;
+  working: boolean;
   eventSizes: Map<string, number>;
   byId: Map<string, RawDispatch>;
   svc: ReturnType<typeof useServices>;
@@ -131,7 +131,7 @@ function DispatchItem({
         >
           {d.status}
         </Tag>
-        {workingId === d.id && <Tag tone="primary">working</Tag>}
+        {working && <Tag tone="primary">working</Tag>}
         {d.mediaLed && <Tag tone="accent">Media-led</Tag>}
         {isSuspectPost(d) && (
           <Tag
@@ -224,7 +224,7 @@ function DispatchItem({
       </div>
     </Card>
   );
-}
+});
 
 export function DispatchesPage({
   url,
@@ -255,14 +255,16 @@ export function DispatchesPage({
     setLimit(20);
   };
   const [limit, setLimit] = useState(20);
-  const [syncState, setSyncState] = useState<SyncState | null>(null);
+  const [workingId, setWorkingId] = useState<string>();
   const [archive, setArchive] = useState<ArchiveCounts | null>(null);
 
   useEffect(() => {
     let stop = false;
     const tick = () =>
       stateFn()
-        .then((s) => !stop && setSyncState(s))
+        .then(({ progress }) => {
+          if (!stop) setWorkingId(progress?.phase === "analysing" ? progress.currentId : undefined);
+        })
         .catch(() => {});
     tick();
     const id = setInterval(tick, 5000);
@@ -314,8 +316,8 @@ export function DispatchesPage({
       ),
     [drones],
   );
+  const needle = useDeferredValue(q.trim().toLowerCase());
   const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
     return dispatches.filter(
       (d) =>
         (status === "all" || d.status === status) &&
@@ -330,11 +332,9 @@ export function DispatchesPage({
           d.id.toLowerCase().includes(needle) ||
           (d.droneIds ?? []).some((id) => systemNames.get(id)?.includes(needle))),
     );
-  }, [dispatches, status, sourceId, flagged, q, systemNames]);
-  const shown = filtered.slice(0, limit);
+  }, [dispatches, status, sourceId, flagged, needle, systemNames]);
+  const shown = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
   const [blur] = useImageBlur();
-  const remote = syncState?.progress;
-  const workingId = remote?.phase === "analysing" ? remote.currentId : undefined;
   const byId = useMemo(() => new Map(dispatches.map((d) => [d.id, d])), [dispatches]);
   // One lookup for the rows on screen, not one per row.
   const shownAssetIds = useMemo(
@@ -442,7 +442,7 @@ export function DispatchesPage({
             <DispatchItem
               key={d.id}
               d={d}
-              workingId={workingId}
+              working={workingId === d.id}
               eventSizes={eventSizes}
               byId={byId}
               svc={svc}
