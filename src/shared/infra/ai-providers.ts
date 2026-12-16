@@ -77,7 +77,7 @@ export const BUILTIN_PROVIDERS: AIProvider[] = [
     name: "nvidia",
     baseUrl: "https://integrate.api.nvidia.com/v1",
     apiKeyEnv: "NVIDIA_API_KEY",
-    defaultModel: "nvidia/nemotron-3-super-120b-a12b",
+    defaultModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     translateModel: "nvidia/riva-translate-4b-instruct-v2",
     priority: 10,
     enabled: true,

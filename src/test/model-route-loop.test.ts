@@ -6,9 +6,14 @@ import { WITHDRAWAL_OF } from "@/shared/contracts/verification";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { runModelRouting } from "@/shared/infra/autonomy/model-route-loop.server";
 import { resetModelRoutes } from "@/shared/infra/model-route.server";
+import { BUILTIN_PROVIDERS } from "@/shared/infra/ai-providers";
 
 const NOW = new Date("2026-12-11T04:40:00Z");
-const NVIDIA = { provider: "nvidia", model: "nvidia/nemotron-3-super-120b-a12b" };
+// The shipped default, so the test follows the provider when NVIDIA retires a model.
+const NVIDIA = {
+  provider: "nvidia",
+  model: BUILTIN_PROVIDERS.find((p) => p.name === "nvidia")!.defaultModel,
+};
 const GROQ = { provider: "groq", model: "openai/gpt-oss-20b" };
 const DAY = 86_400_000;
 

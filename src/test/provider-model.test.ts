@@ -111,7 +111,7 @@ describe("provider chain resolution", () => {
     );
     const models = chain.map((p) => getProviderModel(p, "tier1"));
     expect(models).toEqual([
-      "nvidia/nemotron-3-super-120b-a12b",
+      chain[0]!.defaultModel,
       "openai/gpt-oss-20b",
       "openrouter/free",
       "ministral-14b-2512",
