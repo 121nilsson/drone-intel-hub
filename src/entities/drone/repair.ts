@@ -95,6 +95,11 @@ const analystOwned = (s: SpecAttribute) =>
 function resolved(s: SpecAttribute): SpecAttribute {
   // A semantic never stored is resolved on every read already (attributeSemantic).
   if (!s.semantic || s.semantic === s.key) return s;
+  // A mapping the spec-key loop wrote is the loop's to keep or take back: the rules do not know
+  // the key, so re-reading it here dropped the mapping, regroup then stored the key as its own
+  // semantic, and the loop's recheck withdrew it for claims "in another unit" (7 of its first 10
+  // withdrawals). When the rules learn the key, the recheck takes the mapping back with an event.
+  if (s.semanticAuto) return s;
   const fresh = semanticKeyFor(s.key, s.label);
   if (fresh === s.semantic) return s;
   const next: SpecAttribute = { ...s };

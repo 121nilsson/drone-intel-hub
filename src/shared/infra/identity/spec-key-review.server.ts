@@ -88,6 +88,22 @@ async function readLedger(): Promise<Ledgered> {
     2000,
   );
   const out: Ledgered = { asked: new Map(), votes: [], answered: new Set(), events };
+  // A key whose newest mapping event is a withdrawal, with no review since, is asked again: the
+  // reading was taken back on the data of its day (or, before the repair kept loop mappings, by
+  // mistake), and is otherwise only asked again when the key gains claims.
+  const askedSince = new Set<string>();
+  const settled = new Set<string>();
+  const reask = new Set<string>();
+  for (const e of events) {
+    if (e.action === "spec_keys_reviewed") {
+      const after = (e.after ?? {}) as { asked?: Record<string, number> };
+      for (const k of Object.keys(after.asked ?? {})) askedSince.add(k);
+      continue;
+    }
+    if (settled.has(e.targetId)) continue;
+    settled.add(e.targetId);
+    if (e.action === "spec_key_unmapped" && !askedSince.has(e.targetId)) reask.add(e.targetId);
+  }
   for (const e of events) {
     if (e.action !== "spec_keys_reviewed") continue;
     const after = (e.after ?? {}) as {
@@ -101,6 +117,7 @@ async function readLedger(): Promise<Ledgered> {
       out.votes.push({ key, semantic: v.semantic, by: v.by });
     for (const k of Object.keys(after.confirmed ?? {})) out.answered.add(k);
   }
+  for (const k of reask) out.asked.delete(k);
   return out;
 }
 

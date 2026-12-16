@@ -204,6 +204,25 @@ describe("runSpecKeyReview", () => {
     expect(model.calls).toBe(0);
   });
 
+  it("asks once more about a key whose mapping was withdrawn after it was asked", async () => {
+    const reviewed = {
+      action: "spec_keys_reviewed",
+      targetId: "catalogue",
+      after: { asked: { service_mass: 2 } },
+    };
+    const withdrawn = { action: "spec_key_unmapped", targetId: "service_mass" };
+    // Newest first: the withdrawal came after the review that asked.
+    await setup([known, odd()], [withdrawn, reviewed]);
+    expect(await runSpecKeyReview()).toMatchObject({ ran: true, mapped: ["service_mass"] });
+    expect(model.calls).toBe(1);
+
+    // Asked again since the withdrawal: not again at the same size.
+    model.calls = 0;
+    await setup([known, odd()], [reviewed, withdrawn, reviewed]);
+    expect(await runSpecKeyReview()).toMatchObject({ ran: true, reason: "nothing due" });
+    expect(model.calls).toBe(0);
+  });
+
   it("stops asking when its own mappings keep being withdrawn", async () => {
     const bad = Array.from({ length: 10 }, (_, i) => ({
       action: "spec_key_unmapped",
