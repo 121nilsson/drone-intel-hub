@@ -181,12 +181,26 @@ The conventions that keep the next change small.
 
 The server proxy times each physical send after pacing through the complete response body.
 `src/shared/infra/ai-usage.server.ts` snapshots the provider and sent model's factors and
-records attempts asynchronously. Settings shows the source of each factor. Operations groups
+records uncapped attempts asynchronously. Settings shows the source of each factor. Operations groups
 attempts by sent model, purpose, tier, input band and attempt kind. P50 and P95 use successful
 durations. Provider cooldowns and RPM remain per process.
 
 `migrations/042_ai_attempts.sql` stores the detailed observations. The PostgreSQL adapter writes
-one row per attempt and updates the daily completed-reply projection only on a fresh insert.
+one row per attempt and updates the daily completed-reply projection once on completion.
 It expires details older than 30 days on subsequent writes. The two reports overlap. Never add
-their totals. A failed write can leave a gap. The weekly quota and reset settings describe reports
-only. They do not change outbound requests, enforce balances or choose models.
+their totals. A failed write can leave a gap.
+
+Configured limits require `migrations/043_ai_budget.sql`. The proxy locks the account row
+before dispatch, checks raw provider caps and the weighted account allowance in both directions,
+and inserts a provisional attempt in the same transaction. Settlement replaces estimates with
+measured counts. Missing counts retain the estimate. The first incomplete week uses a conservative
+opening balance until reset. Each new UTC budget day divides remaining spendable quota over
+the days left. The proxy skips unaffordable candidates without changing stored model preferences.
+The hourly notification task also checks for replenishment when no requests are arriving.
+Queue retries use the earlier of the usual backoff and the first reported budget reset.
+For an optional adjustment, call the server-only `correctBudget` in
+`src/shared/infra/ai-budget.server.ts` with a provider and a correction containing a unique
+`id`, the current `weekStart` in ISO UTC with milliseconds, a `reason` and signed weighted
+`change: { input, output }` in whole units. A positive change adds capacity. Use a new ID
+with `change: { undo: originalId }` to reverse it during that week. The account lock covers
+the ledger entry and the recalculation of today's allowance.

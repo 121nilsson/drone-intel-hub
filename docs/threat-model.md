@@ -269,7 +269,10 @@ address may carry a secret and is never shown in the app, the feed or an error.
   and can be removed for good, but nothing screens them on the way in.
 - Truth. See "A false post".
 - Coordinated real channels that do not copy or cite each other.
-- A daily ceiling on extraction spend.
+- A guaranteed ceiling on provider spend. Optional proxy limits use estimated input and a
+  historical output reserve. Long replies can exceed both the reserve and the safety margin.
+  External traffic is invisible and there is no provider balance sync. Capped routes defer
+  when the budget store is unavailable. An unsettled send keeps its provisional debit.
 
 ## AI attempt reporting
 

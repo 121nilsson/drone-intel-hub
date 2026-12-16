@@ -1,3 +1,5 @@
+import { budgetPolicy } from "./ai-budget.server";
+import type { BudgetPolicy } from "@/entities/ops/ai-budget";
 import { attemptBand } from "@/entities/ops/ai-metering";
 import type { AiAttempt, AttemptOutcome } from "@/shared/contracts/ai-attempts";
 import { tariffFor } from "./ai-tariffs.server";
@@ -6,8 +8,8 @@ import { AI_PURPOSES, UNLABELLED } from "@/shared/contracts/ai-usage-repo";
 /**
  * The one accounting point for AI spend: the proxy calls this once for each physical send.
  *
- * Best effort by design. A call is already paid for when this runs, so a storage failure is logged
- * once and dropped, and the caller does not wait for the write. The store is loaded on demand so
+ * Capped calls require a durable debit before dispatch and await settlement. If settlement
+ * fails, the debit remains. Uncapped observation stays best effort. The store is loaded on demand so
  * the proxy, which browser-facing server functions import, does not pull the database in at load.
  */
 
@@ -25,16 +27,64 @@ function safeId(value: unknown) {
   return typeof value === "string" && /^[a-zA-Z0-9._:/@+-]{1,200}$/.test(value) ? value : null;
 }
 
-export function startAttempt(
-  d: { purpose?: unknown; model: string; tier?: string; system: string; prompt: string },
+export async function startAttempt(
+  d: {
+    purpose?: unknown;
+    model: string;
+    tier?: string;
+    system: string;
+    prompt: string;
+    images?: readonly unknown[];
+  },
   provider: string,
   kind: AiAttempt["kind"],
   callerFunded: boolean,
 ) {
   const id = crypto.randomUUID();
-  const sentAt = new Date().toISOString();
+  let sentAt = new Date().toISOString();
   const model = safeId(d.model) ?? "unknown";
   const { input: inputFactor, output: outputFactor, ...tariff } = tariffFor(provider, model);
+  const characters = (d.system?.length ?? 0) + (d.prompt?.length ?? 0);
+  const proposed = {
+    id,
+    sentAt,
+    kind,
+    callerFunded,
+    provider,
+    model,
+    tier: d.tier === "tier1" || d.tier === "tier2" ? d.tier : null,
+    purpose: purposeLabel(d.purpose),
+    band: attemptBand(characters),
+    inputFactor,
+    outputFactor,
+    ...tariff,
+  } satisfies import("@/shared/contracts/ai-budget").ProposedAttempt;
+  let policy: BudgetPolicy | null = null;
+  if (!callerFunded) {
+    try {
+      policy = budgetPolicy(provider);
+    } catch {
+      return { blocked: true as const, reason: "Invalid budget configuration for " + provider };
+    }
+    if (policy) {
+      try {
+        const { serverServices } = await import("./server-services.server");
+        const budget = serverServices().aiUsage.budget;
+        if (!budget) throw new Error("Missing budget store");
+        const input = Math.ceil(characters / 4) + 16 + (d.images?.length ?? 0) * 1500;
+        const decision = await budget.admit(policy, proposed, input);
+        if (!decision.allowed)
+          return {
+            blocked: true as const,
+            retryAt: decision.retryAt,
+            reason: `AI budget deferred: ${decision.scope} ${decision.direction}, retry at ${decision.retryAt}`,
+          };
+        sentAt = decision.sentAt;
+      } catch {
+        return { blocked: true as const, reason: "AI budget storage unavailable for " + provider };
+      }
+    }
+  }
   const start = performance.now();
   let elapsed: number | undefined;
   const stop = () => {
@@ -49,35 +99,31 @@ export function startAttempt(
     stop();
     const count = (n: unknown) =>
       typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
-    void recordAiCall({
-      id,
-      sentAt,
-      kind,
-      callerFunded,
-      provider,
-      model,
-      reportedModel: safeId(reported),
-      tier: d.tier === "tier1" || d.tier === "tier2" ? d.tier : null,
-      purpose: purposeLabel(d.purpose),
-      band: attemptBand((d.system?.length ?? 0) + (d.prompt?.length ?? 0)),
-      durationMs: elapsed!,
-      outcome,
-      input: count(input),
-      output: count(output),
-      inputFactor,
-      outputFactor,
-      ...tariff,
-    });
+    const write = recordAiCall(
+      {
+        ...proposed,
+        sentAt,
+        reportedModel: safeId(reported),
+        durationMs: elapsed!,
+        outcome,
+        input: count(input),
+        output: count(output),
+      },
+      policy,
+    );
+    return policy ? write : undefined;
   };
-  return { stop, finish };
+  return { blocked: false as const, stop, finish };
 }
 
-async function recordAiCall(call: AiAttempt): Promise<void> {
+async function recordAiCall(call: AiAttempt, policy: BudgetPolicy | null): Promise<void> {
   try {
     const { serverServices } = await import("@/shared/infra/server-services.server");
     const { aiUsage } = serverServices();
-    if (aiUsage.recordAttempt) await aiUsage.recordAttempt(call);
-    else if (call.outcome === "success" || call.outcome === "unusable") {
+    if (aiUsage.recordAttempt) {
+      await aiUsage.recordAttempt(call);
+      if (policy) await aiUsage.budget?.status(policy);
+    } else if (call.outcome === "success" || call.outcome === "unusable") {
       const { purpose, provider, model, input, output } = call;
       await aiUsage.record({ purpose, provider, model, input, output });
     }

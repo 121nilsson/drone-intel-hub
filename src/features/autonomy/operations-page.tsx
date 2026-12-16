@@ -1,3 +1,4 @@
+import { BudgetPanel } from "./budget-panel";
 import { AttemptPanel } from "./attempt-panel";
 import { Link } from "@tanstack/react-router";
 import { PageTitle } from "@/shared/ui/primitives";
@@ -46,6 +47,7 @@ export function OperationsPage() {
       <div id="cost" className="scroll-mt-20">
         <CostPanel />
       </div>
+      <BudgetPanel />
       <AttemptPanel />
       <div id="images" className="scroll-mt-20">
         <MediaPanel />

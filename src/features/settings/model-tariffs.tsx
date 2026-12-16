@@ -52,7 +52,7 @@ export function ModelTariffs() {
     <Panel title="Model token multipliers">
       <p className="mb-3 text-xs text-muted-foreground">
         Each provider prices its own model IDs. Missing factors use 1×. Free accounts still record
-        raw usage. These settings measure consumption only.
+        raw usage. Configured limits apply to server-funded calls.
       </p>
       {rows ? (
         <DataTable

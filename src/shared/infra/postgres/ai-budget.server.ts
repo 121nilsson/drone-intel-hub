@@ -1,0 +1,214 @@
+import {
+  budgetPeriod,
+  dailyBalance,
+  directions,
+  reserveOutput,
+  type BudgetPolicy,
+  type BudgetStatus,
+  type Direction,
+} from "@/entities/ops/ai-budget";
+import type {
+  Admission,
+  BudgetCorrection,
+  BudgetRepo,
+  ProposedAttempt,
+} from "@/shared/contracts/ai-budget";
+import type { TransactionSql as Tx } from "postgres";
+import { db } from "./db.server";
+
+interface State {
+  input_untracked: string | null;
+  output_untracked: string | null;
+  tracking_since: Date;
+  day_start: Date | null;
+  input_allowance: string | null;
+  output_allowance: string | null;
+  input_paused: boolean;
+  output_paused: boolean;
+}
+
+async function balance(sql: Tx, p: BudgetPolicy): Promise<BudgetStatus> {
+  await sql`insert into ai_budget_state(account) values (${p.account}) on conflict do nothing`;
+  const [state] = await sql<
+    State[]
+  >`select * from ai_budget_state where account=${p.account} for update`;
+  if (!state) throw new Error("Missing budget state");
+  const [clock] = await sql<{ instant: Date }[]>`select clock_timestamp() as instant`;
+  const period = budgetPeriod(clock!.instant.getTime(), p.resetMinute);
+  const day = new Date(period.day),
+    week = new Date(period.week);
+  // Preserve the initial coverage marker after attempt details expire.
+  const [history] = await sql<
+    { first: Date | null }[]
+  >`select min(sent_at) as first from ai_attempts
+    where account=${p.account} and not caller_funded`;
+  const since = Math.min(state.tracking_since.getTime(), history?.first?.getTime() ?? Infinity);
+  const estimated = since > period.week;
+  const [row] = await sql`select
+    coalesce(sum(coalesce(input,reserved_input)*input_factor) filter(where sent_at < ${day}),0) as previous_input,
+    coalesce(sum(coalesce(output,reserved_output)*output_factor) filter(where sent_at < ${day}),0) as previous_output,
+    coalesce(sum(coalesce(input,reserved_input)*input_factor) filter(where sent_at >= ${day}),0) as today_input,
+    coalesce(sum(coalesce(output,reserved_output)*output_factor) filter(where sent_at >= ${day}),0) as today_output,
+    coalesce(sum(coalesce(input,reserved_input)) filter(where sent_at >= ${day} and provider=${p.provider}),0) as raw_input,
+    coalesce(sum(coalesce(output,reserved_output)) filter(where sent_at >= ${day} and provider=${p.provider}),0) as raw_output,
+    count(*) filter(where input is null or output is null)::int as incomplete
+    from ai_attempts where account=${p.account} and sent_at>=${week} and not caller_funded`;
+  const [offset] = await sql`select coalesce(sum((after->>'input')::numeric),0) as input,
+    coalesce(sum((after->>'output')::numeric),0) as output from autonomy_events
+    where target_collection='ai_budget_state' and target_id=${p.account}
+    and action='ai_budget_corrected' and correlation_id=${week.toISOString()}`;
+  const limit = (dir: Direction) => {
+    const usage = {
+      prior: Number(row!["previous_" + dir]),
+      today: Number(row!["today_" + dir]),
+      raw: Number(row!["raw_" + dir]),
+    };
+    const gap = state[dir === "input" ? "input_untracked" : "output_untracked"];
+    const daily = dailyBalance(
+      p.weekly[dir],
+      p.reservePercent,
+      period.daysLeft,
+      usage,
+      estimated,
+      gap === null ? null : Number(gap),
+      Number(offset![dir]),
+    );
+    const frozen = state[dir === "input" ? "input_allowance" : "output_allowance"];
+    if (daily && state.day_start?.getTime() === period.day && frozen !== null) {
+      daily.allowance = Number(frozen);
+      daily.remaining = Math.min(daily.weeklyRemaining, Math.max(0, daily.allowance - usage.today));
+    }
+    const raw = p.daily[dir];
+    return { daily, rawRemaining: raw === null ? null : Math.max(0, raw - usage.raw) };
+  };
+  const limits = { input: limit("input"), output: limit("output") };
+  const paused = {
+    input: limits.input.daily?.remaining === 0,
+    output: limits.output.daily?.remaining === 0,
+  };
+  for (const direction of directions) {
+    const was = state[direction === "input" ? "input_paused" : "output_paused"];
+    if (paused[direction] === was) continue;
+    const action = was ? "ai_budget_resumed" : "ai_budget_deferred";
+    const reason = was
+      ? "Capacity available"
+      : limits[direction].daily?.weeklyRemaining === 0
+        ? "Weekly allowance exhausted"
+        : "Daily allowance exhausted";
+    await sql`insert into autonomy_events(action,actor,actor_kind,target_collection,target_id,before,after,reason)
+      values(${action},'ai-budget','system','ai_budget_state',${p.account + ":" + direction},
+       ${sql.json({ paused: was })},${sql.json({ paused: !was, periodStart: day.toISOString(), nextReset: new Date(limits[direction].daily?.weeklyRemaining === 0 ? period.nextWeek : period.nextDay).toISOString() })},${reason})`;
+  }
+  await sql`update ai_budget_state set tracking_since=${new Date(since)},day_start=${day},
+    input_untracked=${limits.input.daily?.untracked ?? null},output_untracked=${limits.output.daily?.untracked ?? null},
+    input_allowance=${limits.input.daily?.allowance ?? null},output_allowance=${limits.output.daily?.allowance ?? null},
+    input_paused=${paused.input},output_paused=${paused.output} where account=${p.account}`;
+  return {
+    provider: p.provider,
+    account: p.account,
+    estimated,
+    incomplete: Number(row!["incomplete"]),
+    limits,
+    nextDay: new Date(period.nextDay).toISOString(),
+    nextWeek: new Date(period.nextWeek).toISOString(),
+  };
+}
+
+async function admit(
+  sql: Tx,
+  p: BudgetPolicy,
+  a: ProposedAttempt,
+  input: number,
+): Promise<Admission> {
+  const current = await balance(sql, p);
+  const [sample] = await sql<
+    { n: number; p95: string | null }[]
+  >`select count(*)::int as n,percentile_disc(0.95) within group(order by output) as p95
+    from ai_attempts where provider=${a.provider} and model=${a.model} and purpose=${a.purpose}
+      and tier is not distinct from ${a.tier}::text and output is not null and not caller_funded
+      and sent_at>=clock_timestamp()-interval '30 days'`;
+  const output = reserveOutput(sample!.n, sample!.p95 === null ? null : Number(sample!.p95));
+  const raw = { input, output };
+  for (const direction of directions) {
+    const { daily, rawRemaining } = current.limits[direction];
+    if (rawRemaining !== null && raw[direction] > rawRemaining)
+      return { allowed: false, direction, scope: "provider", retryAt: current.nextDay };
+    const weighted = raw[direction] * (direction === "input" ? a.inputFactor : a.outputFactor);
+    if (daily && weighted > daily.remaining)
+      return {
+        allowed: false,
+        direction,
+        scope: "account",
+        retryAt: weighted > daily.weeklyRemaining ? current.nextWeek : current.nextDay,
+      };
+  }
+  const [inserted] = await sql<{ sent_at: Date }[]>`insert into ai_attempts
+    (id,sent_at,provider,account,caller_funded,model,purpose,tier,band,kind,outcome,duration_ms,
+      reserved_input,reserved_output,input_factor,output_factor,input_source,output_source)
+    select ${a.id},clock_timestamp(),${a.provider},${p.account},false,${a.model},${a.purpose},${a.tier},${a.band},${a.kind},'pending',0,
+      ${input},${output},${a.inputFactor},${a.outputFactor},${a.inputSource},${a.outputSource}
+    where clock_timestamp()<${current.nextDay}::timestamptz on conflict do nothing returning sent_at`;
+  if (!inserted) throw new Error("Duplicate attempt or period changed");
+  await balance(sql, p);
+  return { allowed: true, sentAt: inserted.sent_at.toISOString() };
+}
+
+async function correct(sql: Tx, p: BudgetPolicy, c: BudgetCorrection) {
+  const prior = await balance(sql, p); // account lock also serializes undo and replay
+  const week = new Date(Date.parse(prior.nextWeek) - 7 * 86400000).toISOString();
+  if (c.weekStart !== week || !/^[\w-]{1,100}$/.test(c.id) || !c.reason.trim())
+    throw new Error("Invalid correction or inactive budget week");
+  const id = "budget:" + c.id;
+  type Delta = { input: number; output: number; undo?: string };
+  const [duplicate] = await sql<
+    { target_id: string; correlation_id: string; after: Delta; reason: string }[]
+  >`select target_id,correlation_id,after,reason from autonomy_events where id=${id}`;
+  if (duplicate) {
+    const same =
+      "undo" in c.change
+        ? duplicate.after.undo === c.change.undo
+        : !duplicate.after.undo &&
+          duplicate.after.input === c.change.input &&
+          duplicate.after.output === c.change.output;
+    if (
+      !same ||
+      duplicate.target_id !== p.account ||
+      duplicate.correlation_id !== week ||
+      duplicate.reason !== c.reason
+    )
+      throw new Error("Correction ID reused");
+    return prior;
+  }
+  let delta;
+  if ("undo" in c.change) {
+    const [original] = await sql<
+      { after: Delta }[]
+    >`select after from autonomy_events where id=${"budget:" + c.change.undo}
+      and action='ai_budget_corrected' and target_id=${p.account} and correlation_id=${week}
+      and reversed_by is null and not (after ? 'undo') for update`;
+    if (!original) throw new Error("No active correction to reverse");
+    delta = { input: -original.after.input, output: -original.after.output, undo: c.change.undo };
+  } else delta = c.change;
+  for (const dir of directions)
+    if (!Number.isSafeInteger(delta[dir]) || (delta[dir] && !prior.limits[dir].daily))
+      throw new Error("Expected whole weighted units on a capped direction");
+  const before = {
+    input: prior.limits.input.daily?.weeklyRemaining ?? null,
+    output: prior.limits.output.daily?.weeklyRemaining ?? null,
+  };
+  await sql`insert into autonomy_events(id,at,action,actor,actor_kind,target_collection,target_id,correlation_id,reason,before,after)
+    values(${id},clock_timestamp(),'ai_budget_corrected','operator','analyst','ai_budget_state',${p.account},${week},
+      ${c.reason},${sql.json(before)},${sql.json(delta)})`;
+  if ("undo" in c.change)
+    await sql`update autonomy_events set reversed_by=${id} where id=${"budget:" + c.change.undo}`;
+  await sql`update ai_budget_state set day_start=null where account=${p.account}`;
+  const result = await balance(sql, p);
+  if (result.nextWeek !== prior.nextWeek) throw new Error("Budget week changed");
+  return result;
+}
+
+export const postgresBudget: BudgetRepo = {
+  correct: async (policy, change) => db().begin((sql) => correct(sql, policy, change)),
+  status: async (policy) => db().begin((sql) => balance(sql, policy)),
+  admit: async (policy, attempt, input) => db().begin((sql) => admit(sql, policy, attempt, input)),
+};

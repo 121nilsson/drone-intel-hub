@@ -96,6 +96,7 @@ export type ChatResult =
        * document is not at fault. False for a timeout, a rejected request or an unusable reply.
        */
       outage?: boolean;
+      budgetRetryAt?: string;
     };
 
 /** Injectable transport so callers choose the RPC bridge (browser) or direct (server task). */
@@ -642,12 +643,20 @@ async function callSingleProvider(
     if (owed) await sleep(owed);
     await pace(name);
 
-    const meter = startAttempt(
+    const meter = await startAttempt(
       d,
       name,
       attempt ? "retry" : opts.fallback ? "fallback" : "first",
       !!callerKey && !opts.serverKey,
     );
+    if (meter.blocked)
+      return {
+        ok: false,
+        provider: name,
+        outage: true,
+        ...(meter.retryAt ? { budgetRetryAt: meter.retryAt } : {}),
+        error: meter.reason,
+      };
     let res: Response;
     try {
       res = await fetch(`${baseUrl}/chat/completions`, {
@@ -662,7 +671,7 @@ async function callSingleProvider(
       // Transport-level failure (DNS, TLS, socket reset, timeout): the document is not at fault,
       // and the error message can echo the URL, so it is not surfaced verbatim.
       error = transportError(e);
-      meter.finish(error === "Provider timeout" ? "timeout" : "transport");
+      await meter.finish(error === "Provider timeout" ? "timeout" : "transport");
       lastFailure = `transport: ${error}`;
       if (error === "Provider timeout") {
         const streak = (consecutiveTimeouts.get(mk) ?? 0) + 1;
@@ -689,8 +698,8 @@ async function callSingleProvider(
 
     // Read once: the body is needed for the success path, and the error path deliberately
     // ignores it (see below).
-    const text = await res.text().catch((e: unknown) => {
-      meter.finish(transportError(e) === "Provider timeout" ? "timeout" : "transport");
+    const text = await res.text().catch(async (e: unknown) => {
+      await meter.finish(transportError(e) === "Provider timeout" ? "timeout" : "transport");
       throw e;
     });
     meter.stop();
@@ -715,14 +724,14 @@ async function callSingleProvider(
           (msg?.content != null && typeof msg.content !== "string") ||
           (msg?.reasoning_content != null && typeof msg.reasoning_content !== "string")
         ) {
-          finish(false);
+          await finish(false);
           return unusable("Invalid provider response");
         }
         const input = Number(reply.usage?.prompt_tokens);
         const output = Number(reply.usage?.completion_tokens);
         if (Number.isFinite(input) && Number.isFinite(output)) usage = { input, output };
       } catch {
-        finish(false);
+        await finish(false);
         return unusable("Invalid provider response");
       }
       const content = msg?.content ?? "";
@@ -733,7 +742,7 @@ async function callSingleProvider(
         const parsed =
           parseModelJson(content) ??
           (content.trim() ? undefined : parseModelJson(msg?.reasoning_content ?? ""));
-        finish(!!parsed);
+        await finish(!!parsed);
         if (!parsed) return unusable("Invalid provider response (no JSON object)");
         return {
           ok: true,
@@ -743,7 +752,7 @@ async function callSingleProvider(
         };
       }
       const out = content.trim() ? content : (msg?.reasoning_content ?? "");
-      finish(!!out.trim());
+      await finish(!!out.trim());
       if (!out.trim()) return unusable("Invalid provider response (empty)");
       return { ok: true, content: out, model: d.model, ...(usage ? { usage } : {}) };
     }
@@ -761,7 +770,7 @@ async function callSingleProvider(
     } catch {
       // Plain text errors have no usage envelope.
     }
-    meter.finish(
+    await meter.finish(
       "http",
       failure?.model,
       failure?.usage?.prompt_tokens,
@@ -834,6 +843,7 @@ async function callWithProviders(
   const skipped: string[] = [];
   let lastError = "All providers failed";
   let allOutage = true;
+  let budgetRetryAt: string | undefined;
 
   // The configured model belongs to the highest-priority provider; every other provider is asked
   // for its own model for this tier. Resolved once, so the cooldown check and the call agree.
@@ -881,6 +891,8 @@ async function callWithProviders(
         serverKey: !!apiKey,
       });
       if (result.ok) return { ...result, provider: provider.name };
+      if (result.budgetRetryAt && (!budgetRetryAt || result.budgetRetryAt < budgetRetryAt))
+        budgetRetryAt = result.budgetRetryAt;
       lastError = result.error;
       if (!result.outage) allOutage = false;
     } catch (e) {
@@ -911,5 +923,6 @@ async function callWithProviders(
     error: `All providers ${allOutage ? "unavailable" : "failed"}. Last error: ${lastError}. Tried: ${used.join(", ")}.${coolingNote}`,
     provider: ready.map((p) => p.name).join(", "),
     outage: allOutage,
+    ...(budgetRetryAt && allOutage ? { budgetRetryAt } : {}),
   };
 }

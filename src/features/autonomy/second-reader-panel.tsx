@@ -1,3 +1,4 @@
+import { BudgetPanel } from "./budget-panel";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
@@ -128,22 +129,23 @@ export function SecondReaderPanel() {
       ) : (
         <CardGrid cols={3} className="mt-4">
           <Stat
-            label="Read"
+            label="Catalogue readings"
             value={`${read}`}
             hint={`${counts.supported} supported · ${counts.unsupported} unsupported · ${counts.uncertain} uncertain · ${counts.objected} objected, not counted`}
           />
           <Stat
-            label="Tokens today"
+            label="Shared input today"
             value={usage ? `${k(usage.input)} / ${k(usage.ceiling.input)}` : "—"}
-            hint="input, against the daily ceiling"
+            hint="Raw tokens for verification, controls, identity, jury and relevance"
           />
           <Stat
-            label="Output today"
+            label="Shared output today"
             value={usage ? `${k(usage.output)} / ${k(usage.ceiling.output)}` : "—"}
             hint="a reasoning model's thinking counts here"
           />
         </CardGrid>
       )}
+      <BudgetPanel />
     </Panel>
   );
 }

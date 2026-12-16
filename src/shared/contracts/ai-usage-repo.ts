@@ -1,3 +1,4 @@
+import type { BudgetRepo } from "./ai-budget";
 import type { AiAttempt, AttemptWindow, AttemptSummary, AccountWindow } from "./ai-attempts";
 /**
  * Every completed call through the server-side AI proxy, counted per UTC day, purpose, provider and
@@ -62,6 +63,7 @@ export interface AiUsageRow {
 }
 
 export interface AiUsageRepo {
+  budget?: BudgetRepo;
   /** SQL implementations write both projections in one statement. */
   recordAttempt?(attempt: AiAttempt): Promise<void>;
   performance?(window: AttemptWindow, accounts: AccountWindow[]): Promise<AttemptSummary[]>;

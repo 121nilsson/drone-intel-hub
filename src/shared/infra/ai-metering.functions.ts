@@ -24,3 +24,7 @@ export const fetchAttemptReport = createServerFn({ method: "GET" })
     if (!repo.performance) return { available: false, rows: [], accounts };
     return { available: true, rows: await repo.performance(data, accounts), accounts };
   });
+export const fetchBudgetSummary = createServerFn({ method: "GET" }).handler(async () => {
+  const { budgetSummary } = await import("./ai-budget.server");
+  return budgetSummary();
+});
