@@ -15,6 +15,7 @@ import {
 } from "@/entities/drone/spec-key-healing";
 import { withdrawSpecKey } from "@/shared/infra/catalog/spec-keys";
 import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
+import { repairDrone } from "@/entities/drone/repair";
 import { attributeSemantic, regroup, sameAttribute } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
@@ -223,6 +224,31 @@ describe("scoped keys", () => {
     const reason = failingKeyMappings([stale]);
     expect(reason[0]).toMatchObject({ key: "gross_weight_loaded" });
     expect(reason[0]!.reason).toContain("no known key");
+  });
+
+  it("survives the catalogue repair and a regroup, so the recheck does not withdraw it", () => {
+    // Found on the real catalogue: the repair re-read the semantic with rules that do not know
+    // the key, regroup then stored the key as its own semantic, and the recheck took the mapping
+    // back for claims "in another unit" that agreed when it was made.
+    const ranges = drone("r", [spec("range", [claim("km")])]);
+    const byModel = applyKeyMapping(
+      drone("m", [spec("range_land", [claim("km"), claim("km")], { label: "Range (land)" })]),
+      "range_land",
+      "range.max",
+      { at: "t", variantOf: "range.max", claims: 2, entries: 1, scope: "land", by: "reader" },
+    )!;
+    const bySpelling = applyKeyMapping(
+      scoped([claim("kg"), claim("kg")]),
+      "gross_weight_loaded",
+      "weight.total",
+      auto,
+    )!;
+    for (const mapped of [byModel, bySpelling]) {
+      const repaired = repairDrone(mapped).drone;
+      const after = { ...repaired, specs: regroup(repaired.specs) };
+      expect(after.specs[0]).toMatchObject({ semantic: mapped.specs[0]!.semantic });
+      expect(failingKeyMappings([known, ranges, after])).toEqual([]);
+    }
   });
 });
 
