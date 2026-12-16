@@ -95,11 +95,6 @@ export interface QuantityContext {
   semantic?: string;
 }
 
-function unitsFor(ctx?: QuantityContext): readonly UnitDef[] {
-  // The load factor goes first so it wins a tie with mass "g" at the same position.
-  return ctx?.semantic?.startsWith(LOAD_FACTOR_CONTEXT) ? [LOAD_FACTOR_UNIT, ...UNITS] : UNITS;
-}
-
 /** The token-addressed load factor; any other token goes through the global list. */
 function tokenUnit(token: string): UnitDef | undefined {
   return token === LOAD_FACTOR_UNIT.token ? LOAD_FACTOR_UNIT : undefined;
@@ -399,20 +394,32 @@ const UNITS: UnitDef[] = [
   },
 ];
 
+// The load factor goes first so it wins a tie with mass "g" at the same position.
+const LOAD_UNITS = [LOAD_FACTOR_UNIT, ...UNITS];
+function suffixMatcher(def: UnitDef) {
+  const { source, flags } = def.pattern;
+  return { def, re: new RegExp(source, flags.includes("g") ? flags : `${flags}g`) };
+}
+const SUFFIXES = UNITS.map(suffixMatcher);
+const LOAD_SUFFIXES = [suffixMatcher(LOAD_FACTOR_UNIT), ...SUFFIXES];
+
+/** normalizeQuantity has already trimmed the input. */
 function findUnit(
   text: string,
-  units: readonly UnitDef[] = UNITS,
+  suffixes: typeof SUFFIXES,
 ): { def: UnitDef; index: number } | undefined {
   let best: { def: UnitDef; index: number } | undefined;
-  for (const def of units) {
-    const flags = def.pattern.flags.includes("g") ? def.pattern.flags : `${def.pattern.flags}g`;
-    const re = new RegExp(def.pattern.source, flags);
-    for (const m of text.matchAll(re)) {
-      const index = m.index ?? 0;
-      const end = index + m[0].length;
-      if (end !== text.trimEnd().length && !/^\s*$/.test(text.slice(end))) continue;
+  for (const { def, re } of suffixes) {
+    // exec avoids matchAll's per-call clone. Always restart after an earlier suffix match.
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      if (!m[0].length) break;
+      if (re.lastIndex !== text.length) continue;
+      const index = m.index;
       // Among matches that consume the suffix, the earliest start is the longest unit ("nautical miles" over "miles").
       if (!best || index < best.index) best = { def, index };
+      break;
     }
   }
   return best;
@@ -516,10 +523,10 @@ export function normalizeQuantity(
     .replace(/[.,;:)]+$/g, "")
     .trim();
   if (!text) return undefined;
-  const units = unitsFor(ctx);
-  const found = findUnit(text, units);
+  const load = ctx?.semantic?.startsWith(LOAD_FACTOR_CONTEXT);
+  const found = findUnit(text, load ? LOAD_SUFFIXES : SUFFIXES);
   // A unit before its number is read the same way, with the number taken from what follows.
-  const leading = found ? undefined : findLeadingUnit(text, units);
+  const leading = found ? undefined : findLeadingUnit(text, load ? LOAD_UNITS : UNITS);
   const def = found?.def ?? leading?.def;
   if (!def) return undefined;
   const numeric = (found ? text.slice(0, found.index) : leading!.rest).trim();
