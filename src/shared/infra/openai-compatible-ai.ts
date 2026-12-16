@@ -120,7 +120,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
           ? "\nThink carefully about ambiguous aliases and transliterations before matching."
           : ""),
       // The observations are quotes lifted from the same post, so they are fenced like it.
-      prompt: `Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
+      prompt: `${keyHint(catalog)}Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
         context
           ? untrusted(
               JSON.stringify(context, (key, value: unknown) =>
