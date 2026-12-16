@@ -1,3 +1,4 @@
+import type { AttemptTotals, LatencyComparison, quotaCost } from "@/entities/ops/route-performance";
 import type { Attribution, CostPerVerified, YieldTier } from "@/entities/drone/model-yield";
 
 /** What the Settings page shows about extraction model routing (model-route-loop.server.ts). */
@@ -13,6 +14,13 @@ export interface RouteCandidateRow {
   cost: CostPerVerified | null;
   /** The pair the tier tries first now. */
   first: boolean;
+  configured: boolean;
+  verified: number;
+  totals?: AttemptTotals;
+  quota?: NonNullable<ReturnType<typeof quotaCost>>;
+  timing: LatencyComparison["candidate"] | null;
+  firstSamples: number;
+  reason: string;
 }
 
 export interface RouteTierRow {

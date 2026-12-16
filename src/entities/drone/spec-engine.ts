@@ -105,6 +105,11 @@ function claimFor(
       : {}),
     ...(ref?.extractionEngine ? { extractionEngine: ref.extractionEngine } : {}),
     ...(ref?.model ? { model: ref.model } : {}),
+    ...(spec.producer
+      ? { producer: spec.producer }
+      : spec.provenance === "heuristic"
+        ? { producer: null }
+        : {}),
     ...lineageFor(spec, ref),
   };
 }

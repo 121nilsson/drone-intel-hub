@@ -1,3 +1,4 @@
+import type { RouteAttempt } from "@/entities/ops/route-performance";
 import { postgresBudget } from "./ai-budget.server";
 import { performance, recordAttempt } from "./ai-attempts.server";
 import type { AiUsageRepo, AiUsageRow } from "@/shared/contracts/ai-usage-repo";
@@ -20,6 +21,15 @@ export function createPostgresAiUsageRepo(): AiUsageRepo {
     budget: postgresBudget,
     recordAttempt,
     performance,
+    async routeAttempts(start, end) {
+      return db()<RouteAttempt[]>`select provider,model,account,tier,kind,band,outcome,
+        duration_ms as "durationMs",extract(epoch from sent_at)::float8*1000 as at,
+        coalesce(reported_model<>model,false) as mismatch,input::float8,output::float8,
+        weighted_input::float8 as "weightedInput",weighted_output::float8 as "weightedOutput"
+        from ai_attempts where sent_at>=${start} and sent_at<=${end}
+        and not caller_funded and outcome<>'pending' and tier in ('tier1','tier2')
+        and purpose=('extraction_'||tier)`;
+    },
     async record(call) {
       const metered = call.input !== null && call.output !== null;
       await db()`insert into ai_usage_by_purpose

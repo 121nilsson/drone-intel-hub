@@ -1,4 +1,9 @@
+import { measuredPair, recheckLatency } from "./route-performance.server";
+import { latencyComparison, type RouteAttempt } from "@/entities/ops/route-performance";
+import { automaticCandidate } from "../ai-budget.server";
 import {
+  MIN_VERDICT_CLAIMS,
+  windowStartMs,
   decideRoute,
   describeEvidence,
   countVerdicts,
@@ -65,30 +70,55 @@ const skipped = (reason: string): ModelRouteRunReport => ({
 });
 
 interface Evidence {
+  attempts: RouteAttempt[] | undefined;
   claims: YieldClaim[];
   usage: AiUsageRow[];
   routes: Map<RouteTier, ModelRoute>;
 }
 
-async function gather(): Promise<Evidence> {
+async function gather(now: Date): Promise<Evidence> {
   const services = serverServices();
   const drones = ((await (await services.backend.documents()).load("drones")) ?? []).map(
     (r) => r.doc as Drone,
   );
+  const attempts = await services.aiUsage.routeAttempts?.(
+    new Date(windowStartMs(now, YIELD_WINDOW_DAYS)),
+    now,
+  );
+  // A legacy model name cannot identify a producer observed in more than one tier or provider.
+  const owner = new Map<string, string>();
+  for (const a of attempts ?? []) {
+    const key = a.provider + "/" + a.tier;
+    owner.set(a.model, owner.has(a.model) && owner.get(a.model) !== key ? "ambiguous" : key);
+  }
   const claims: YieldClaim[] = [];
   for (const d of drones)
     for (const spec of d.specs)
       for (const c of spec.claims)
-        claims.push({ model: c.model, models: c.models, verification: c.verification });
+        claims.push({
+          producer:
+            c.producer === undefined && c.model && owner.get(c.model) === "ambiguous"
+              ? null
+              : c.producer,
+          model: c.model,
+          models: c.models,
+          verification: c.verification,
+        });
   return {
     claims,
-    usage: await services.aiUsage.since(YIELD_WINDOW_DAYS),
+    attempts,
+    usage: services.aiUsage.routeAttempts ? [] : await services.aiUsage.since(YIELD_WINDOW_DAYS),
     routes: new Map((await services.modelRoutes.all()).map((r) => [r.tier, r])),
   };
 }
 
-const evidenceFor = (tier: RouteTier, e: Evidence, candidates: ModelPair[], now: Date): TierYield =>
-  tierYield({ tier, claims: e.claims, candidates, usage: e.usage, prices: aiPrices(), now });
+function evidenceFor(tier: RouteTier, e: Evidence, candidates: ModelPair[], now: Date): TierYield {
+  const prices = aiPrices();
+  const result = tierYield({ tier, claims: e.claims, candidates, usage: e.usage, prices, now });
+  const rows = e.attempts;
+  if (rows) result.pairs = result.pairs.map((pair) => measuredPair(pair, rows, prices));
+  return result;
+}
 
 /** The newest ledger event of a tier's route, applied or withdrawn. */
 const lastRouteEvent = (events: readonly AutonomyEvent[], tier: RouteTier) =>
@@ -101,7 +131,7 @@ export async function runModelRouting(opts: { now?: Date } = {}): Promise<ModelR
   const now = opts.now ?? new Date();
   const report: ModelRouteRunReport = { ...skipped("ok"), ran: true };
 
-  const evidence = await gather();
+  const evidence = await gather(now);
   const providers = getAvailableProviders();
   // Without its history the loop does not change a tier: "once a day" cannot be kept blind.
   let events: AutonomyEvent[] | null = null;
@@ -117,19 +147,23 @@ export async function runModelRouting(opts: { now?: Date } = {}): Promise<ModelR
 
     // 1. Recheck what is in force first, so a withdrawal is never starved by a new route.
     if (route) {
-      const own = countVerdicts(
-        tier,
-        evidence.claims,
-        [{ provider: route.provider, model: route.model }],
-        Date.parse(route.appliedAt),
-      );
-      const k = [...own.counts.values()][0]!;
+      const own = countVerdicts(tier, evidence.claims, candidates, Date.parse(route.appliedAt));
+      const k = own.counts.get(route.provider + "\n" + route.model) ?? {
+        verified: 0,
+        uncertain: 0,
+        rejected: 0,
+      };
       const n = k.verified + k.uncertain + k.rejected;
-      const reason = routeWithdrawal({
-        inChain: routeInChain(route, tier, providers),
-        recordedRate: route.basis?.incumbent?.rate ?? null,
-        sinceStart: { n, rate: n ? k.verified / n : null },
-      });
+      const reason = !automaticCandidate(route)
+        ? "the pair is no longer eligible for automatic selection"
+        : (routeWithdrawal({
+            inChain: routeInChain(route, tier, providers),
+            recordedRate: route.basis?.incumbent?.rate ?? null,
+            sinceStart: { n, rate: n ? k.verified / n : null },
+          }) ??
+          (route.basis?.rule === "faster" && route.previous && evidence.attempts
+            ? recheckLatency(evidence.attempts, tier, route.previous, route, route.appliedAt)
+            : null));
       if (reason) {
         await withdrawModelRoute(route, reason);
         report.withdrawn.push(`${tier}: ${reason}`);
@@ -146,7 +180,7 @@ export async function runModelRouting(opts: { now?: Date } = {}): Promise<ModelR
     if (!incumbent) continue;
     const decision = decideRoute(
       incumbent,
-      pairs.filter((p) => p !== incumbent),
+      pairs.filter((p) => p !== incumbent && automaticCandidate(p)),
     );
     if (!decision) continue;
 
@@ -171,6 +205,13 @@ export async function runModelRouting(opts: { now?: Date } = {}): Promise<ModelR
     const basis: ModelRouteBasis = {
       windowDays: YIELD_WINDOW_DAYS,
       rule: decision.rule,
+      priorOrder: [
+        firstPair,
+        ...candidates.filter(
+          (p) => p.model !== firstPair.model || p.provider !== firstPair.provider,
+        ),
+      ],
+      ...(decision.comparison ? { comparison: decision.comparison } : {}),
       challenger: evidenceSummary(c),
       incumbent: evidenceSummary(incumbent),
     };
@@ -179,7 +220,7 @@ export async function runModelRouting(opts: { now?: Date } = {}): Promise<ModelR
         kind: "model_route",
         target: tier,
         payload: { tier, provider: c.provider, model: c.model },
-        rationale: `${decision.rule === "cheaper" ? "Cheaper" : "Clearly better at the same cost"}: ${describeEvidence(basis.challenger)}; replaces ${describeEvidence(basis.incumbent)}.`,
+        rationale: `${decision.rule === "cheaper" ? "Cheaper" : decision.rule === "faster" ? "Faster at comparable cost" : "Clearly better at the same cost"}: ${describeEvidence(basis.challenger)}; replaces ${describeEvidence(basis.incumbent)}.`,
         evidence: [
           {
             candidateId: `${tier}:${c.provider}/${c.model}`,
@@ -244,26 +285,54 @@ export async function modelRouteReport(now = new Date()): Promise<ModelRouteRepo
   };
   const services = serverServices();
   if (!services.backend.capabilities.sql) return { ...base, tiers: [] };
-  const evidence = await gather();
+  const evidence = await gather(now);
   const providers = getAvailableProviders();
   const tiers = ROUTE_TIERS.map((tier) => {
     const candidates = configuredPairs(tier, providers);
     const stored = evidence.routes.get(tier);
-    const route = enabled && stored && routeInChain(stored, tier, providers) ? stored : undefined;
+    const route =
+      enabled && stored && automaticCandidate(stored) && routeInChain(stored, tier, providers)
+        ? stored
+        : undefined;
     const y = evidenceFor(tier, evidence, candidates, now);
     const first = route ? { provider: route.provider, model: route.model } : candidates[0];
+    const incumbent = y.pairs.find(
+      (p) => first?.provider === p.provider && first.model === p.model,
+    );
     return {
       tier,
-      candidates: y.pairs.map((p) => ({
-        provider: p.provider,
-        model: p.model,
-        n: p.n,
-        rate: p.rate,
-        lower: p.lower,
-        upper: p.upper,
-        cost: p.cost,
-        first: !!first && first.provider === p.provider && first.model === p.model,
-      })),
+      candidates: y.pairs.map((p, index) => {
+        const eligible = automaticCandidate(p);
+        const timing = latencyComparison(incumbent?.timings ?? [], p.timings ?? []);
+        const decision = incumbent && eligible ? decideRoute(incumbent, [p]) : null;
+        return {
+          configured: index === 0,
+          verified: p.verified,
+          ...(p.totals ? { totals: p.totals } : {}),
+          ...(p.quota ? { quota: p.quota } : {}),
+          timing: timing?.candidate ?? null,
+          firstSamples: p.timings?.filter((t) => t.outcome === "success").length ?? 0,
+          reason: !enabled
+            ? "Routing off"
+            : !eligible
+              ? "Automatic selection disabled by tariff"
+              : p === incumbent
+                ? "Current first"
+                : !p.cost
+                  ? "Missing cost evidence"
+                  : !incumbent || p.n < MIN_VERDICT_CLAIMS || incumbent.n < MIN_VERDICT_CLAIMS
+                    ? "Waiting for verdicts"
+                    : (decision?.rule ?? "Quality, cost or timing criteria not met"),
+          provider: p.provider,
+          model: p.model,
+          n: p.n,
+          rate: p.rate,
+          lower: p.lower,
+          upper: p.upper,
+          cost: p.cost,
+          first: !!first && first.provider === p.provider && first.model === p.model,
+        };
+      }),
       why: route
         ? `chosen ${route.appliedAt.slice(0, 10)}: ${describeEvidence(route.basis.challenger)}; replaced ${describeEvidence(route.basis.incumbent)}`
         : "configured",

@@ -14,9 +14,11 @@ import { Panel, Tag } from "@/shared/ui/primitives";
 const cost = (c: RouteCandidateRow["cost"]) =>
   c === null
     ? "unknown"
-    : c.unit === "usd"
-      ? `$${c.value.toFixed(4)}`
-      : `${Math.round(c.value).toLocaleString("en")} tokens`;
+    : c.unit === "quota"
+      ? (c.value * 100).toPrecision(4) + "% of a week"
+      : c.unit === "usd"
+        ? `$${c.value.toFixed(4)}`
+        : `${Math.round(c.value).toLocaleString("en")} tokens`;
 
 const columns: readonly Column<RouteCandidateRow>[] = [
   {
@@ -26,10 +28,19 @@ const columns: readonly Column<RouteCandidateRow>[] = [
     cell: (c) => (
       <>
         {c.provider} / {c.model}
+        {c.configured && (
+          <Tag tone="default" className="ml-2">
+            configured first
+          </Tag>
+        )}
         {c.first && (
           <Tag tone="accent" className="ml-2">
             first
           </Tag>
+        )}
+        <span className="block text-muted-foreground">{c.reason}</span>
+        {!!c.totals?.mismatches && (
+          <span className="block text-accent">{c.totals.mismatches} reported ID mismatches</span>
         )}
       </>
     ),
@@ -44,7 +55,7 @@ const columns: readonly Column<RouteCandidateRow>[] = [
         <span className="text-muted-foreground">no verdicts</span>
       ) : (
         <>
-          {pctPrecise(c.rate)} (n={c.n})
+          {pctPrecise(c.rate)} ({c.verified}/{c.n})
           <span className="block text-2xs text-muted-foreground">
             95% {pctPrecise(c.lower)} to {pctPrecise(c.upper)}
           </span>
@@ -56,7 +67,53 @@ const columns: readonly Column<RouteCandidateRow>[] = [
     header: "Per verified claim",
     align: "right",
     className: "font-mono text-xs",
-    cell: (c) => cost(c.cost),
+    cell: (c) => (
+      <>
+        {cost(c.cost)}
+        {c.totals && c.verified > 0 && (
+          <span className="block text-2xs text-muted-foreground">
+            Raw in / out {Math.round(c.totals.input / c.verified)} /{" "}
+            {Math.round(c.totals.output / c.verified)}
+            <br />
+            Weighted in / out {Math.round(c.totals.weightedInput / c.verified)} /{" "}
+            {Math.round(c.totals.weightedOutput / c.verified)}
+          </span>
+        )}
+        {!!c.totals?.unknown && (
+          <span className="block text-accent">{c.totals.unknown} calls missing usage</span>
+        )}
+        {c.quota && (
+          <span className="block text-2xs">
+            Window share of weekly quota
+            <br />
+            In {(100 * c.quota.input).toPrecision(3)}% · Out {(100 * c.quota.output).toPrecision(3)}
+            %<br />
+            Binding direction · {c.quota.binding}
+          </span>
+        )}
+      </>
+    ),
+  },
+  {
+    id: "time",
+    header: "P50 / P95",
+    align: "right",
+    className: "font-mono text-xs",
+    cell: (c) => (
+      <>
+        {c.timing ? (
+          <>
+            {(c.timing.p50 / 1000).toFixed(1)}s / {(c.timing.p95 / 1000).toFixed(1)}s
+            <span className="block">{pctPrecise(c.timing.timeoutRate)} timeouts</span>
+          </>
+        ) : (
+          "Insufficient overlap"
+        )}
+        <span className="block text-2xs text-muted-foreground">
+          {c.timing?.successes ?? c.firstSamples} successful first calls
+        </span>
+      </>
+    ),
   },
 ];
 
@@ -112,23 +169,26 @@ export function ModelRoutePanel() {
               rowKey={(c) => `${c.provider}/${c.model}`}
             />
             <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-              First because: {t.why}. Credited to a candidate: {t.attribution.attributed} claims;
-              not credited: {t.attribution.unknown} with no model recorded,{" "}
-              {t.attribution.unmatched} with a model outside this chain, {t.attribution.otherTier}{" "}
-              read in the other tier.
+              First choice · {t.why}. Credited {t.attribution.attributed} claims (
+              {t.attribution.inferred ?? 0} inferred from legacy records). Excluded{" "}
+              {t.attribution.unknown} without a known producer, {t.attribution.unmatched} ambiguous
+              or outside this chain, {t.attribution.otherTier} read in the other tier.
             </p>
           </div>
         ))}
         {report && (
           <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
             {report.enabled
-              ? `${Math.round(report.explorationShare * 100)}% of extraction calls try the next candidate first, so a fallback earns evidence; the second reader, the jury, controls and translation never do. `
+              ? `${Math.round(report.explorationShare * 100)}% of extraction calls try the next candidate first, so a fallback earns evidence. The second reader, the jury, controls and translation never do. `
               : "Nothing explores and no stored route is read while the switch is off. "}
             A challenger replaces the first pair only with at least 200 verified-or-not verdicts on
             each side in {report.windowDays} days, a verified rate that is not worse, and at least
-            15% lower cost per verified claim (or the same cost and a clearly better rate). It only
-            reorders the providers and models set in the environment, and is taken back when its
-            pair leaves the chain or its rate falls more than 3 points.
+            15% lower cost per verified claim or comparable cost with clearly better quality or 20%
+            lower median latency. Timings use the first model’s input size mix and require 100
+            successful first calls per side, with no worse P95 or timeout rate. It only reorders the
+            providers and models set in the environment, and is taken back when its pair becomes
+            ineligible, its rate falls more than 3 points or a latency advantage disappears on fresh
+            samples.
           </p>
         )}
       </div>

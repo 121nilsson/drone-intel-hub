@@ -282,3 +282,7 @@ model identifiers, recognized purposes, attempt outcomes and counts. Keep prompt
 bodies, credentials and error details out of attempt records. Caller-key attempts are marked
 external in the performance report. Caller-selected purposes and models are descriptive data.
 The report is local and best effort. Direct scripts and traffic outside the proxy are absent.
+
+Automatic route changes use server-funded extraction attempts. Reported model IDs are diagnostic.
+Incomplete cost evidence excludes a route from cost comparisons. Timing comparisons control for
+request size, though workload and endpoint conditions can still vary within a size band.

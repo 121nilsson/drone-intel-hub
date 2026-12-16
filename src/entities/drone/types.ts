@@ -88,6 +88,8 @@ export interface SpecClaim {
   contextAnchor?: string;
   extractionConfidence?: number;
   extractionEngine?: string;
+  /** null marks a known non-model observation. Absent on legacy claims. */
+  producer?: ExtractionProducer | null;
   /** The model that served the last AI pass over the post. */
   model?: string;
   /**
@@ -1064,7 +1066,14 @@ export interface Drone {
   updatedAt: string;
 }
 
+export interface ExtractionProducer {
+  provider: string;
+  model: string;
+  tier: "tier1" | "tier2";
+}
+
 export interface ExtractedSpec {
+  producer?: ExtractionProducer;
   key: string;
   label: string;
   value: number | string;

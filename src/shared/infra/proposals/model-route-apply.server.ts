@@ -1,3 +1,4 @@
+import { automaticCandidate } from "../ai-budget.server";
 import type { ModelRouteBasis, RoutedPair } from "@/entities/drone/model-yield";
 import type { ModelRoute } from "@/shared/contracts/model-route-repo";
 import type { ProposalApply } from "@/shared/contracts/proposals";
@@ -40,6 +41,8 @@ export const applyModelRoute: ProposalApply<ModelRouteApplyCtx> = async (proposa
   if (!routeInChain({ provider, model }, tier, getAvailableProviders()))
     return { ok: false, reason: "the pair is not in the configured chain" };
 
+  if (!automaticCandidate({ provider, model }))
+    return { ok: false, reason: "the pair is not eligible for automatic selection" };
   const route: ModelRoute = {
     tier,
     provider,
