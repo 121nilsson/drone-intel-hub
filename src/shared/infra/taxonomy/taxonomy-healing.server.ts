@@ -378,7 +378,7 @@ export async function withdrawTaxonomyMapping(
     f: (doc: CollectionMap[C]) => CollectionMap[C] | null,
   ): Promise<"written" | "unchanged" | "gone"> => {
     for (let attempt = 0; attempt < WITHDRAW_ATTEMPTS; attempt++) {
-      const row = ((await documents.load(collection)) ?? []).find((r) => r.doc.id === id);
+      const [row] = await documents.loadByIds(collection, [id]);
       if (!row) return "gone";
       const next = f(row.doc);
       if (next === null) return "gone";
@@ -393,9 +393,8 @@ export async function withdrawTaxonomyMapping(
     throw new Error(`${collection}/${id} kept changing under the withdrawal`);
   };
 
-  const c = ((await documents.load("taxonomy_candidates")) ?? []).find(
-    (r) => r.doc.id === candidateId,
-  )?.doc;
+  const [candidate] = await documents.loadByIds("taxonomy_candidates", [candidateId]);
+  const c = candidate?.doc;
   if (!c || !autoMappingInForce(c)) return false;
   const target = c.auto!.target;
   const rawTerm = c.rawTerm;

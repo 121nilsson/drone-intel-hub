@@ -67,9 +67,21 @@ export class PostgresStore implements DocumentStore {
     // Fetch one extra row: its presence is the only count this needs to know whether another
     // page exists, without a second count(*) over a growing table.
     const remaining = o.cap === undefined ? limit + 1 : Math.min(limit + 1, o.cap - offset);
-    const rows = await conn.unsafe<{ data: CollectionMap[C]; rev: string | number }[]>(
-      `select data, rev from ${c} order by ${o.by} limit $1 offset $2`,
-      [remaining, offset],
+    // Keep the database's microseconds. The JSON document and JS Dates may both lose them.
+    const dated = c === "dispatches" || c === "candidates";
+    const key = dated
+      ? `, id, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as stamp`
+      : "";
+    const after = dated ? opts.after : undefined;
+    // The leading bound lets the index seek even with mixed sort directions.
+    const where = after
+      ? "where created_at <= $2::timestamptz and (created_at < $2::timestamptz or id > $3)"
+      : "";
+    const rows = await conn.unsafe<
+      { data: CollectionMap[C]; rev: string | number; id: string; stamp: string }[]
+    >(
+      `select data, rev${key} from ${c} ${where} order by ${o.by} limit $1${after ? "" : " offset $2"}`,
+      after ? [remaining, after.createdAt, after.id] : [remaining, offset],
     );
     if (rows.length === 0 && offset === 0) {
       const [meta] = await conn`select 1 from collection_meta where name = ${c}`;
@@ -79,7 +91,10 @@ export class PostgresStore implements DocumentStore {
       doc: r.data,
       rev: Number(r.rev),
     }));
-    return { items, hasMore: rows.length > limit };
+    const cursors = dated
+      ? rows.slice(0, limit).map((r) => ({ createdAt: r.stamp, id: r.id }))
+      : undefined;
+    return { items, hasMore: rows.length > limit, ...(cursors && { cursors }) };
   }
 
   /**

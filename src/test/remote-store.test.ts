@@ -18,6 +18,22 @@ const drone = (id: string) => ({ id }) as Drone;
 describe("RemoteStore.load", () => {
   beforeEach(() => storeLoadPage.mockReset());
 
+  it("resumes at the server cursor and counts only delivered documents toward the cap", async () => {
+    const next = { createdAt: "2026-01-01T00:00:00.123456Z", id: "a" };
+    const item = (id: string) => ({ doc: { id }, rev: 1 });
+    storeLoadPage
+      .mockResolvedValueOnce(
+        JSON.stringify({ initialized: true, items: [item("a")], hasMore: true, next }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({ initialized: true, items: [item("b")], hasMore: false }),
+      );
+    expect(await new RemoteStore().load("dispatches")).toEqual([item("a"), item("b")]);
+    expect(storeLoadPage).toHaveBeenLastCalledWith({
+      data: { c: "dispatches", offset: 1, after: next },
+    });
+  });
+
   it("walks bounded pages instead of asking the transport for the whole catalog", async () => {
     storeLoadPage
       .mockResolvedValueOnce(
