@@ -3,13 +3,14 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
-  keyMappingTally,
   keySignature,
   modelMappingFit,
   keyWords,
   preferredKeys,
+  recentKeyVetoes,
   revokeKeyMapping,
   semanticGroups,
+  specKeyCap,
   vetoKeyMapping,
   vetoedKeys,
 } from "@/entities/drone/spec-key-healing";
@@ -270,12 +271,25 @@ describe("an analyst's undo", () => {
     expect(vetoKeyMapping(variant, "gross_weight", "now")).toBeUndefined();
   });
 
-  it("counts against the system's own trust, with or without a ledger event", () => {
-    const vetoed = new Set(["a", "b"]);
-    expect(keyMappingTally([{ action: "spec_key_mapped", targetId: "a" }], vetoed)).toEqual({
-      agreed: 0,
-      disagreed: 2,
-    });
+  it("brakes the loops while recent, and stops braking once it is a month old", () => {
+    const now = new Date("2026-12-17T00:00:00Z");
+    const undo = (key: string, at: string) =>
+      vetoKeyMapping(
+        applyKeyMapping(drone(key, [spec(key, [claim("kg")])]), key, "weight.total", auto)!,
+        key,
+        at,
+      )!;
+    const recent = ["a", "b", "c"].map((k) => undo(k, "2026-12-10T00:00:00Z"));
+    expect(recentKeyVetoes(recent, now)).toBe(3);
+    expect(recentKeyVetoes([...recent, undo("d", "2026-11-01T00:00:00Z")], now)).toBe(3);
+    // A time that cannot be read is not counted: it would hold the loops back for ever.
+    expect(recentKeyVetoes([undo("e", "now")], now)).toBe(0);
+
+    const grown = { cap: 4, reason: "40 survived" };
+    expect(specKeyCap(grown, 3)).toMatchObject({ cap: 1 });
+    expect(specKeyCap(grown, 2)).toEqual(grown);
+    // The brake holds the loops at one; only their own ledger pauses them.
+    expect(specKeyCap({ cap: 0, reason: "paused" }, 5)).toEqual({ cap: 0, reason: "paused" });
   });
 
   it("is a catalog operation over every entry holding the key", () => {
@@ -301,17 +315,7 @@ describe("an analyst's undo", () => {
   });
 });
 
-describe("self-measured trust and key hints", () => {
-  it("counts a key whose latest event is a withdrawal against the system", () => {
-    const events = [
-      { action: "spec_key_unmapped", targetId: "a" },
-      { action: "spec_key_mapped", targetId: "a" },
-      { action: "spec_key_mapped", targetId: "b" },
-      { action: "other", targetId: "c" },
-    ];
-    expect(keyMappingTally(events)).toEqual({ agreed: 1, disagreed: 1 });
-  });
-
+describe("key hints", () => {
   it("offers one key per measurement, for measurements on at least three entries", () => {
     const mk = (id: string, key: string) => drone(id, [spec(key, [claim("kg")])]);
     const many = [mk("1", "weight_gross"), mk("2", "weight_gross"), mk("3", "weight")];
@@ -367,16 +371,39 @@ describe("runSpecKeyHealing", () => {
     expect(env.events).toHaveLength(1);
   });
 
+  /** Ten mappings, each withdrawn `ago` before `now`: the ledger the loop cap reads. */
+  const withdrawnHistory = (now: Date, ago: number) =>
+    Array.from({ length: 10 }, (_, i) => [
+      {
+        id: `m${i}`,
+        action: "spec_key_mapped",
+        targetId: `k${i}`,
+        at: new Date(now.getTime() - ago - 86_400_000).toISOString(),
+        reversedBy: `w${i}`,
+      },
+      {
+        id: `w${i}`,
+        action: "spec_key_unmapped",
+        targetId: `k${i}`,
+        at: new Date(now.getTime() - ago).toISOString(),
+      },
+    ]).flat() as unknown as LedgerRecord[];
+
   it("pauses mapping when its own mappings keep being withdrawn, and says so", async () => {
-    const bad = Array.from({ length: 10 }, (_, i) => ({
-      action: "spec_key_unmapped",
-      targetId: `k${i}`,
-    })) as unknown as LedgerRecord[];
-    const env = await setup([known, variant], bad);
-    const r = await runSpecKeyHealing();
+    const now = new Date("2026-12-17T00:00:00Z");
+    const env = await setup([known, variant], withdrawnHistory(now, 86_400_000));
+    const r = await runSpecKeyHealing({ now });
     expect(r.mapped).toEqual([]);
     expect(r.reason).toContain("paused");
     expect(env.events).toEqual([]);
+  });
+
+  it("maps again, one a run, a week after the last withdrawal", async () => {
+    // The lifetime tally this replaced kept the loop paused for good after such a week.
+    const now = new Date("2026-12-17T00:00:00Z");
+    const env = await setup([known, variant], withdrawnHistory(now, 8 * 86_400_000));
+    expect((await runSpecKeyHealing({ now })).mapped).toEqual(["gross_weight"]);
+    expect(env.events.map((e) => e.action)).toEqual(["spec_key_mapped"]);
   });
 
   it("does not map a key an analyst took back", async () => {

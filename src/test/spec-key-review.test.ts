@@ -223,14 +223,39 @@ describe("runSpecKeyReview", () => {
     expect(model.calls).toBe(0);
   });
 
-  it("stops asking when its own mappings keep being withdrawn", async () => {
-    const bad = Array.from({ length: 10 }, (_, i) => ({
-      action: "spec_key_unmapped",
-      targetId: `k${i}`,
-    }));
-    await setup([known, odd()], bad);
-    expect(await runSpecKeyReview()).toMatchObject({ ran: false });
-    expect(model.calls).toBe(0);
+  describe("its own record of withdrawals", () => {
+    const now = new Date("2026-12-17T00:00:00Z");
+    const history = (ago: number) =>
+      Array.from({ length: 10 }, (_, i) => [
+        {
+          id: `w${i}`,
+          action: "spec_key_unmapped",
+          targetId: `k${i}`,
+          at: new Date(now.getTime() - ago).toISOString(),
+        },
+        {
+          id: `m${i}`,
+          action: "spec_key_mapped",
+          targetId: `k${i}`,
+          at: new Date(now.getTime() - ago - 86_400_000).toISOString(),
+          reversedBy: `w${i}`,
+        },
+      ]).flat();
+
+    it("stops asking while its mappings keep being withdrawn", async () => {
+      await setup([known, odd()], history(86_400_000));
+      expect(await runSpecKeyReview({ now })).toMatchObject({ ran: false });
+      expect(model.calls).toBe(0);
+    });
+
+    it("asks again a week after the last withdrawal, instead of staying paused for good", async () => {
+      await setup([known, odd()], history(8 * 86_400_000));
+      expect(await runSpecKeyReview({ now })).toMatchObject({
+        ran: true,
+        mapped: ["service_mass"],
+      });
+      expect(model.calls).toBe(1);
+    });
   });
 
   it("changes nothing when the switch is off", async () => {
