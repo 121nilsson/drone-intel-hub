@@ -165,7 +165,11 @@ export async function runTwoTier(
       });
       if (d.procurementExtractor) {
         try {
-          const extracted = await d.procurementExtractor(raw, source);
+          const extracted = await d.procurementExtractor(
+            raw,
+            source,
+            routed.financial.map((s) => s.evidence ?? ""),
+          );
           if (extracted) records = records.map((p) => enrichProcurement(p, extracted));
         } catch (err) {
           // A procurement record with the source figure is still useful when the metadata call

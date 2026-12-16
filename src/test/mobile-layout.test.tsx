@@ -95,27 +95,55 @@ describe("DataTable without a card of its own", () => {
     expect(listeners.size).toBe(0);
   });
 
-  it("hydrates a single server table on a phone before switching to custom cards", () => {
-    viewport(true);
-    const view = (
+  it.each([
+    [true, "Phone groq"],
+    [false, "groq"],
+  ])(
+    "serves cards a phone can paint before scripts run, then keeps one layout (phone=%s)",
+    (phone, text) => {
+      viewport(phone);
+      const view = (
+        <DataTable
+          label="Providers"
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.name}
+          card={(row) => <span>Phone {row.name}</span>}
+        />
+      );
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      // The server cannot see the viewport: CSS picks the cards below md and the table above.
+      container.innerHTML = renderToString(view);
+      expect(container.querySelector("ul")).toHaveClass("md:hidden");
+      expect(container.querySelector("table")?.parentElement).toHaveClass("hidden", "md:block");
+      const onRecoverableError = vi.fn();
+      render(view, { container, hydrate: true, onRecoverableError });
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      if (phone) {
+        expect(within(container).queryByRole("table")).toBeNull();
+        expect(within(container).getByRole("list")).toHaveTextContent(text);
+        expect(container.querySelector("ul")).not.toHaveClass("md:hidden");
+      } else {
+        expect(within(container).queryByRole("list")).toBeNull();
+        expect(within(container).getByRole("table")).toHaveTextContent(text);
+        expect(container.querySelector("table")?.parentElement).not.toHaveClass("hidden");
+      }
+    },
+  );
+
+  it("serves only the table when cards are switched off", () => {
+    const html = renderToString(
       <DataTable
         label="Providers"
         columns={columns}
         rows={rows}
         rowKey={(row) => row.name}
-        card={(row) => <span>Phone {row.name}</span>}
-      />
+        cards={false}
+      />,
     );
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    container.innerHTML = renderToString(view);
-    expect(within(container).getByRole("table")).toBeInTheDocument();
-    expect(container.querySelector("ul")).toBeNull();
-    const onRecoverableError = vi.fn();
-    render(view, { container, hydrate: true, onRecoverableError });
-    expect(onRecoverableError).not.toHaveBeenCalled();
-    expect(within(container).queryByRole("table")).toBeNull();
-    expect(within(container).getByRole("list")).toHaveTextContent("Phone groq");
+    expect(html).not.toContain("<ul");
+    expect(html).not.toContain("md:block");
   });
 });
 

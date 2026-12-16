@@ -99,7 +99,7 @@ describe("physical AI attempt metering", () => {
     const request = { ...data, purpose: "requote" as const };
     const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
     await chatCompletionOnce(request);
-    expect(body(0).max_tokens).toBe(4096);
+    expect(body(0).max_tokens).toBe(8192);
     vi.stubEnv("DEEPRELAY_MAX_OUTPUT_TOKENS", "1000");
     await chatCompletionOnce(request);
     expect(body(1).max_tokens).toBe(1000);
@@ -110,7 +110,7 @@ describe("physical AI attempt metering", () => {
     expect(body(3)).not.toHaveProperty("max_tokens");
     vi.stubEnv("GROQ_API_KEY", "synthetic");
     await chatCompletionOnce({ ...request, provider: "groq" });
-    expect(body(4).max_completion_tokens).toBe(4096);
+    expect(body(4).max_completion_tokens).toBe(8192);
     expect(body(4)).not.toHaveProperty("max_tokens");
   });
 
@@ -134,12 +134,84 @@ describe("physical AI attempt metering", () => {
         outage: false,
         error: expect.stringContaining("truncated"),
       });
-      expect(fetch).toHaveBeenCalledTimes(1);
-      await vi.waitFor(() =>
-        expect(attempts[0]).toMatchObject({ outcome: "unusable", input: 110, output: 4096 }),
-      );
+      // Cut at our limit, then once more without it; the provider's own cut is final.
+      expect(fetch).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(attempts).toHaveLength(2));
+      expect(attempts.map((a) => [a.kind, a.outcome, a.output])).toEqual([
+        ["first", "unusable", 4096],
+        ["retry", "unusable", 4096],
+      ]);
     },
   );
+
+  it("sends a reply cut at its output limit once more without the limit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const cut = new Response(
+      JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: '{"partial":' } }],
+        usage: { prompt_tokens: 110, completion_tokens: 8192 },
+      }),
+    );
+    const fetch = vi
+      .fn(async (_url: string, _init: RequestInit) => reply('{"ok":true}'))
+      .mockResolvedValueOnce(cut);
+    vi.stubGlobal("fetch", fetch);
+    const result = await chatCompletionOnce({ ...data, purpose: "adjudication" });
+    expect(result).toMatchObject({ ok: true, content: '{"ok":true}' });
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    expect(body(0).max_tokens).toBe(8192);
+    expect(body(1)).not.toHaveProperty("max_tokens");
+    // The next call is limited again: only a refusal of the limit is remembered.
+    await chatCompletionOnce({ ...data, purpose: "adjudication" });
+    expect(body(2).max_tokens).toBe(8192);
+  });
+
+  it.each([
+    "This model's maximum context length is 8192 tokens. However, you requested 20000 tokens (3616 in the messages, 16384 in the completion).",
+    "`max_completion_tokens` must be less than or equal to `8192`, the maximum value for `max_completion_tokens` is less than the `context_window` for this model",
+  ])("drops an output limit the model refuses and remembers it: %s", async (message) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const refusal = new Response(JSON.stringify({ error: { message } }), { status: 400 });
+    const fetch = vi
+      .fn(async (_url: string, _init: RequestInit) => reply())
+      .mockResolvedValueOnce(refusal);
+    vi.stubGlobal("fetch", fetch);
+    const result = await chatCompletionOnce({ ...data, purpose: "extraction_tier2" });
+    expect(result).toMatchObject({ ok: true, provider: "deeprelay" });
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    expect(body(0).max_tokens).toBe(16384);
+    expect(body(1)).not.toHaveProperty("max_tokens");
+    await chatCompletionOnce({ ...data, purpose: "extraction_tier2" });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(body(2)).not.toHaveProperty("max_tokens");
+  });
+
+  it("gives up on a 400 that has nothing to do with the output limit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: "Invalid message role" } }), {
+          status: 400,
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const result = await chatCompletionOnce({ ...data, purpose: "extraction_tier2" });
+    expect(result).toMatchObject({ ok: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("sizes a translation's limit by its source, within a small model's context", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply("text"));
+    vi.stubGlobal("fetch", fetch);
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    const translate = { ...data, json: false, purpose: "translate" as const };
+    await chatCompletionOnce({ ...translate, prompt: "коротко" });
+    expect(body(0).max_tokens).toBe(2048);
+    await chatCompletionOnce({ ...translate, prompt: "с".repeat(10_000) });
+    expect(body(1).max_tokens).toBe(6024);
+    await chatCompletionOnce({ ...translate, prompt: "с".repeat(60_000) });
+    expect(body(2).max_tokens).toBe(16384);
+  });
 
   it("reserves Cyrillic prompts at the reader rate without changing measured usage", async () => {
     vi.stubGlobal(
