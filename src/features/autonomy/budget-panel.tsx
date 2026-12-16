@@ -1,5 +1,7 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import type { ProviderBudget } from "@/shared/contracts/ai-budget";
+import type { FleetRow } from "@/entities/ops/ai-performance";
+import { StatusBadges } from "./performance/status-badges";
 import { directions } from "@/entities/ops/ai-budget";
 import { useServices } from "@/shared/infra/use-services";
 import { Panel } from "@/shared/ui/primitives";
@@ -9,7 +11,7 @@ const utc = (iso: string) => iso.slice(0, 16).replace("T", " ") + " UTC";
 
 export function BudgetPanel() {
   const { budgetSummary } = useServices();
-  const [rows, setRows] = useState<ProviderBudget[]>([]);
+  const [rows, setRows] = useState<FleetRow[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!budgetSummary) return;
@@ -34,7 +36,14 @@ export function BudgetPanel() {
   }, [budgetSummary]);
   if (!rows.length && !failed) return null;
   return (
-    <Panel title="Provider budgets">
+    <Panel
+      title="Provider budgets"
+      right={
+        <Link to="/ai-performance" className="text-xs text-primary">
+          View charts →
+        </Link>
+      }
+    >
       {failed && (
         <p role="alert">
           Budget refresh failed. Any displayed balances are from the last successful read.
@@ -44,44 +53,65 @@ export function BudgetPanel() {
         Account units are weighted and shared across providers on that account. Provider caps use
         raw tokens. Balances include pending estimates.
       </p>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((row) => (
           <div key={row.provider} className="border border-border p-3 text-xs">
-            <h3 className="mb-2 font-mono text-accent">
+            <h3 className="mb-2 flex flex-wrap items-center justify-between gap-1 font-mono text-accent">
               {row.provider} / {row.account}
+              <StatusBadges row={row} />
             </h3>
             {"error" in row ? (
               <p role="alert">{row.error}. Capped calls are paused.</p>
             ) : (
-              <>
-                {directions.map((dir) => {
-                  const { daily, rawRemaining } = row.limits[dir];
-                  if (!daily && rawRemaining === null) return null;
-                  return (
-                    <div key={dir} className="mb-2">
-                      <strong className="uppercase">{dir}</strong>
-                      {daily && (
-                        <p>
-                          {amount(daily.remaining)} of {amount(daily.allowance)} left today ·{" "}
-                          {amount(daily.weeklyRemaining)} left this week
-                        </p>
-                      )}
-                      {rawRemaining !== null && <p>{amount(rawRemaining)} raw tokens left today</p>}
-                      {(daily?.remaining === 0 || rawRemaining === 0) && (
-                        <p className="text-accent">
-                          Exhausted until{" "}
-                          {utc(daily?.weeklyRemaining === 0 ? row.nextWeek : row.nextDay)}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-                <p className="text-muted-foreground">
-                  Day resets {utc(row.nextDay)} · Week resets {utc(row.nextWeek)}
-                </p>
-                {row.estimated && <p>Estimated opening balance for the first week</p>}
-                {row.incomplete > 0 && <p>{row.incomplete} attempts with incomplete usage</p>}
-              </>
+              row.status && (
+                <>
+                  {directions.map((dir) => {
+                    const { daily, rawRemaining } = row.status!.limits[dir];
+                    if (!daily && rawRemaining === null) return null;
+                    return (
+                      <div key={dir} className="mb-2">
+                        <strong className="uppercase">{dir}</strong>
+                        {daily && (
+                          <p>
+                            {amount(daily.remaining)} of {amount(daily.allowance)} left today ·{" "}
+                            {amount(daily.weeklyRemaining)} left this week
+                            <span className="mt-1 block h-1 bg-muted">
+                              <span
+                                className="block h-full bg-primary"
+                                style={{
+                                  width: daily.allowance
+                                    ? Math.min(100, (daily.remaining / daily.allowance) * 100) + "%"
+                                    : "0%",
+                                }}
+                              />
+                            </span>
+                          </p>
+                        )}
+                        {rawRemaining !== null && (
+                          <p>{amount(rawRemaining)} raw tokens left today</p>
+                        )}
+                        {(daily?.remaining === 0 || rawRemaining === 0) && (
+                          <p className="text-accent">
+                            Exhausted until{" "}
+                            {utc(
+                              daily?.weeklyRemaining === 0
+                                ? row.status!.nextWeek
+                                : row.status!.nextDay,
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <p className="text-muted-foreground">
+                    Day resets {utc(row.status!.nextDay)} · Week resets {utc(row.status!.nextWeek)}
+                  </p>
+                  {row.status.estimated && <p>Estimated opening balance for the first week</p>}
+                  {row.status.incomplete > 0 && (
+                    <p>{row.status.incomplete} attempts with incomplete usage</p>
+                  )}
+                </>
+              )
             )}
           </div>
         ))}

@@ -44,6 +44,11 @@ export const NAV_GROUPS: readonly {
       { to: "/evaluation", label: "Evaluation", hint: "Measure and teach the heuristic" },
       { to: "/autonomy", label: "Autonomy", hint: "How claims are checked, and how well" },
       { to: "/ledger", label: "Ledger", hint: "Every decision the system made on its own" },
+      {
+        to: "/ai-performance",
+        label: "AI performance",
+        hint: "Budgets, token usage, latency and model quality",
+      },
       { to: "/operations", label: "Operations", hint: "Switches, jobs, tokens and cost" },
       { to: "/audit", label: "Audit", hint: "Measure how often verified is right" },
     ],

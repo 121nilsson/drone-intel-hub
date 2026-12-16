@@ -1,3 +1,4 @@
+import { dashboardHistory } from "./ai-performance.server";
 import type { RouteAttempt } from "@/entities/ops/route-performance";
 import { postgresBudget } from "./ai-budget.server";
 import { performance, recordAttempt } from "./ai-attempts.server";
@@ -19,6 +20,7 @@ interface Row {
 export function createPostgresAiUsageRepo(): AiUsageRepo {
   return {
     budget: postgresBudget,
+    dashboardHistory,
     recordAttempt,
     performance,
     async routeAttempts(start, end) {

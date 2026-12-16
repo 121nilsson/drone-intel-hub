@@ -1,4 +1,6 @@
-import type { ProviderBudget } from "@/shared/contracts/ai-budget";
+import type { PerformanceDays, PerformanceReport } from "@/shared/contracts/ai-performance";
+import type { ModelRouteReport } from "@/shared/contracts/model-route-report";
+import type { FleetRow } from "@/entities/ops/ai-performance";
 import type { AttemptReport, AttemptWindow, ModelTariff } from "@/shared/contracts/ai-attempts";
 import { createContext } from "react";
 import type {
@@ -33,7 +35,9 @@ export interface SeedSnapshots {
 }
 
 export interface Services {
-  budgetSummary: () => Promise<ProviderBudget[]>;
+  aiPerformance: (days: PerformanceDays) => Promise<PerformanceReport>;
+  modelRouteReport: () => Promise<ModelRouteReport>;
+  budgetSummary: () => Promise<FleetRow[]>;
   modelTariffs: () => Promise<ModelTariff[]>;
   attemptReport: (window: AttemptWindow) => Promise<AttemptReport>;
   /**

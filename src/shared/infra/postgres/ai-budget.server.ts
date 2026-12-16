@@ -80,7 +80,11 @@ async function balance(sql: Tx, p: BudgetPolicy): Promise<BudgetStatus> {
       daily.remaining = Math.min(daily.weeklyRemaining, Math.max(0, daily.allowance - usage.today));
     }
     const raw = p.daily[dir];
-    return { daily, rawRemaining: raw === null ? null : Math.max(0, raw - usage.raw) };
+    return {
+      daily,
+      correction: Number(offset![dir]),
+      rawRemaining: raw === null ? null : Math.max(0, raw - usage.raw),
+    };
   };
   const limits = { input: limit("input"), output: limit("output") };
   const paused = {
@@ -108,6 +112,7 @@ async function balance(sql: Tx, p: BudgetPolicy): Promise<BudgetStatus> {
     provider: p.provider,
     account: p.account,
     estimated,
+    trackedFrom: since,
     incomplete: Number(row!["incomplete"]),
     limits,
     nextDay: new Date(period.nextDay).toISOString(),

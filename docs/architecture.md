@@ -223,3 +223,13 @@ at dispatch. The measured usage report keeps the original counts. Both sides nee
 95% fully measured attempts for an automatic change. A missing count without a stored
 estimate blocks cost comparison. The extraction outcome report and model choice share the
 same producing tier rule, with legacy inference only when producer metadata is absent.
+
+## AI performance
+
+The Engine menu links to `/ai-performance`. Operations and Autonomy share the provider summary.
+Weekly charts group server-funded debits by the account's UTC reset, including provisional usage.
+The dashed line projects the observed pace until reset. It does not change routing or limits.
+Daily traffic uses UTC dates, completed attempts and reported counts. Percentiles use successful
+durations grouped directly by provider and sent model. The extraction comparison uses the existing
+30-day route report. Status warnings start at 20% remaining on either daily limit. Pauses and
+cooldowns describe the current process. The page sends no model requests.

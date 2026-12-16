@@ -1,4 +1,10 @@
-import { fetchBudgetSummary, fetchAttemptReport, fetchModelTariffs } from "./ai-metering.functions";
+import { fetchModelRouteReport } from "./autonomy/model-route-report.functions";
+import {
+  fetchAiPerformance,
+  fetchBudgetSummary,
+  fetchAttemptReport,
+  fetchModelTariffs,
+} from "./ai-metering.functions";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   AIProviderSettings,
@@ -339,6 +345,9 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       aiFromEnv,
       providerEnv: envCfg,
       modelTariffs: fetchModelTariffs,
+      aiPerformance: (data: import("@/shared/contracts/ai-performance").PerformanceDays) =>
+        fetchAiPerformance({ data }),
+      modelRouteReport: fetchModelRouteReport,
       budgetSummary: fetchBudgetSummary,
       attemptReport: (data: import("@/shared/contracts/ai-attempts").AttemptWindow) =>
         fetchAttemptReport({ data }),

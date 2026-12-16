@@ -26,6 +26,7 @@ export function OperationsPage() {
       </PageTitle>
 
       <PageLinks>
+        <Link to="/ai-performance">AI performance &amp; budget →</Link>
         <a href="#switches">Switches</a>
         <a href="#jobs">Jobs</a>
         <a href="#cost">Tokens and cost</a>
