@@ -1,7 +1,7 @@
 import { nextCooldown } from "@/shared/infra/ingest/provider-outage";
 import { afterEach, expect, it, vi } from "vitest";
-import { budgetPeriod, dailyBalance, reserveOutput } from "@/entities/ops/ai-budget";
-import { budgetPolicy } from "@/shared/infra/ai-budget.server";
+import { budgetBlock, budgetPeriod, dailyBalance, reserveOutput } from "@/entities/ops/ai-budget";
+import { automaticCandidate, budgetPolicy } from "@/shared/infra/ai-budget.server";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -28,6 +28,7 @@ it("applies the reserve once and debits today's use once", () => {
 it("switches to the route's measured P95 at twenty samples", () => {
   expect(reserveOutput(19, 4000) * 12).toBe(30000);
   expect(reserveOutput(20, 4000) * 12).toBe(48000);
+  expect(reserveOutput(20, 0)).toBe(2500);
   expect(reserveOutput(20, null)).toBe(2500);
 });
 it("keeps raw caps independent of weighted and free account limits", () => {
@@ -51,4 +52,45 @@ it("never backs off past a budget reset and probes for early release", () => {
   const now = Date.parse("2026-12-13T23:59:00Z");
   expect(nextCooldown(null, now, "2026-12-14T00:00:00Z").until).toBe("2026-12-14T00:00:00.000Z");
   expect(nextCooldown(null, now, "2026-12-15T00:00:00Z")).toEqual(nextCooldown(null, now));
+});
+it("never silently uncaps a mapped account even with a raw provider cap", () => {
+  vi.stubEnv("EXAMPLE_BUDGET_ACCOUNT", "typo");
+  vi.stubEnv("EXAMPLE_DAILY_INPUT_TOKENS", "1000");
+  expect(() => budgetPolicy("example")).toThrow("Missing weekly quota");
+  expect(automaticCandidate({ provider: "example", model: "m" })).toBe(false);
+  vi.stubEnv("AI_BUDGET_TYPO_WEEKLY_OUTPUT_TOKENS", "0");
+  expect(budgetPolicy("example")?.weekly.output).toBe(0);
+});
+it("distinguishes local skips and hard zero caps in both units", () => {
+  const zero = dailyBalance(0, 0, 1, { prior: 0, today: 0, raw: 0 }, false, null, 100);
+  const status = {
+    account: "test",
+    provider: "test",
+    estimated: false,
+    incomplete: 0,
+    nextDay: "day",
+    nextWeek: "week",
+    limits: {
+      input: { daily: null, rawRemaining: 1 },
+      output: { daily: zero, rawRemaining: null as number | null },
+    },
+  };
+  const raw = { input: 2, output: 0 };
+  expect(budgetBlock(status, raw, { input: 1, output: 12 })).toMatchObject({
+    scope: "account",
+    oversized: false,
+    direction: "output",
+    retryAt: "week",
+  });
+  expect(budgetBlock(status, raw, { input: 1, output: 0 })).toMatchObject({
+    scope: "provider",
+    oversized: true,
+    direction: "input",
+  });
+  status.limits.output.rawRemaining = 0;
+  expect(budgetBlock(status, raw, { input: 1, output: 0 })).toMatchObject({
+    scope: "provider",
+    oversized: false,
+    direction: "output",
+  });
 });

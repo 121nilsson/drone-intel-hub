@@ -97,6 +97,7 @@ export type ChatResult =
        */
       outage?: boolean;
       budgetRetryAt?: string;
+      oversized?: boolean;
     };
 
 /** Injectable transport so callers choose the RPC bridge (browser) or direct (server task). */
@@ -584,11 +585,11 @@ async function callSingleProvider(
   // The caller's base URL is honoured only together with the caller's own key. Otherwise any
   // client of the chatCompletion server function could name a host and receive the server's key
   // in the Authorization header.
-  const baseUrl = ((callerKey && d.baseUrl?.trim()) || getProviderBaseUrl(actualProvider)).replace(
-    /\/$/,
-    "",
-  );
+  const configuredUrl = getProviderBaseUrl(actualProvider).replace(/\/$/, "");
+  const baseUrl = ((callerKey && d.baseUrl?.trim()) || configuredUrl).replace(/\/$/, "");
 
+  // A custom endpoint supplied with a caller key has no verified provider identity.
+  const source = baseUrl === configuredUrl ? { provider: name } : {};
   if (!apiKey)
     throw new Error(
       `No API key: set ${actualProvider.apiKeyEnv} in .env.local or save one in Settings`,
@@ -654,6 +655,7 @@ async function callSingleProvider(
         ok: false,
         provider: name,
         outage: true,
+        ...(meter.oversized ? { oversized: true } : {}),
         ...(meter.retryAt ? { budgetRetryAt: meter.retryAt } : {}),
         error: meter.reason,
       };
@@ -746,6 +748,7 @@ async function callSingleProvider(
         if (!parsed) return unusable("Invalid provider response (no JSON object)");
         return {
           ok: true,
+          ...source,
           content: JSON.stringify(parsed),
           model: d.model,
           ...(usage ? { usage } : {}),
@@ -754,7 +757,13 @@ async function callSingleProvider(
       const out = content.trim() ? content : (msg?.reasoning_content ?? "");
       await finish(!!out.trim());
       if (!out.trim()) return unusable("Invalid provider response (empty)");
-      return { ok: true, content: out, model: d.model, ...(usage ? { usage } : {}) };
+      return {
+        ok: true,
+        ...source,
+        content: out,
+        model: d.model,
+        ...(usage ? { usage } : {}),
+      };
     }
 
     // The provider's own explanation is the part that says WHY, so it is kept - but only
@@ -843,6 +852,7 @@ async function callWithProviders(
   const skipped: string[] = [];
   let lastError = "All providers failed";
   let allOutage = true;
+  let oversized = false;
   let budgetRetryAt: string | undefined;
 
   // The configured model belongs to the highest-priority provider; every other provider is asked
@@ -891,6 +901,7 @@ async function callWithProviders(
         serverKey: !!apiKey,
       });
       if (result.ok) return { ...result, provider: provider.name };
+      if (result.oversized) oversized = true;
       if (result.budgetRetryAt && (!budgetRetryAt || result.budgetRetryAt < budgetRetryAt))
         budgetRetryAt = result.budgetRetryAt;
       lastError = result.error;
@@ -923,6 +934,7 @@ async function callWithProviders(
     error: `All providers ${allOutage ? "unavailable" : "failed"}. Last error: ${lastError}. Tried: ${used.join(", ")}.${coolingNote}`,
     provider: ready.map((p) => p.name).join(", "),
     outage: allOutage,
+    ...(oversized && allOutage ? { oversized: true } : {}),
     ...(budgetRetryAt && allOutage ? { budgetRetryAt } : {}),
   };
 }

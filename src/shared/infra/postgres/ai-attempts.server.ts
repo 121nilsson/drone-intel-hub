@@ -11,10 +11,10 @@ export async function recordAttempt(a: AiAttempt) {
   await db()`with added as (
     insert into ai_attempts
       (id,sent_at,provider,account,caller_funded,model,reported_model,purpose,tier,band,kind,outcome,
-       duration_ms,input,output,input_factor,output_factor,input_source,output_source)
+       duration_ms,input,output,reserved_input,reserved_output,input_factor,output_factor,input_source,output_source)
     values (${a.id},${a.sentAt},${a.provider},${a.account},${a.callerFunded},${a.model},${a.reportedModel},
       ${a.purpose},${a.tier},${a.band},${a.kind},${a.outcome},${a.durationMs},${a.input},${a.output},
-      ${a.inputFactor},${a.outputFactor},${a.inputSource},${a.outputSource})
+      ${a.reservedInput ?? null},${a.reservedOutput ?? null},${a.inputFactor},${a.outputFactor},${a.inputSource},${a.outputSource})
     on conflict (id) do update set
        reported_model=excluded.reported_model, duration_ms=excluded.duration_ms,
        input=excluded.input, output=excluded.output, outcome=excluded.outcome

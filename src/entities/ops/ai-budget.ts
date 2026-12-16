@@ -13,7 +13,8 @@ export function budgetPeriod(now: number, resetMinute: number) {
 }
 
 export function reserveOutput(samples: number, p95: number | null) {
-  return samples >= 20 && p95 !== null ? p95 : 2500;
+  // A zero observation cannot guarantee the next completion will be empty.
+  return samples >= 20 && p95 !== null && p95 > 0 ? p95 : 2500;
 }
 
 export interface BudgetUsage {
@@ -37,7 +38,7 @@ export function dailyBalance(
   const untracked = estimated
     ? (initialGap ?? Math.max(0, (spendable * (7 - daysLeft)) / 7 - usage.prior))
     : 0;
-  const opening = Math.max(0, spendable - usage.prior - untracked + correction);
+  const opening = weekly === 0 ? 0 : Math.max(0, spendable - usage.prior - untracked + correction);
   const allowance = Math.floor(opening / daysLeft);
   return {
     untracked,
@@ -67,4 +68,31 @@ export interface BudgetStatus {
     daily: ReturnType<typeof dailyBalance>;
     rawRemaining: number | null;
   }>;
+}
+
+/** Exhaustion takes precedence over an oversized request in the other direction. */
+export function budgetBlock(status: BudgetStatus, raw: Amounts, factors: Amounts) {
+  let oversized:
+    | { direction: Direction; scope: "provider" | "account"; oversized: boolean; retryAt: string }
+    | undefined;
+  for (const direction of directions) {
+    const { daily, rawRemaining } = status.limits[direction];
+    if (rawRemaining === 0)
+      return { direction, scope: "provider" as const, oversized: false, retryAt: status.nextDay };
+    if (rawRemaining !== null && raw[direction] > rawRemaining)
+      oversized ??= { direction, scope: "provider", oversized: true, retryAt: status.nextDay };
+    if (!daily || factors[direction] === 0) continue;
+    const weighted = raw[direction] * factors[direction];
+    const retryAt = daily.weeklyRemaining === 0 ? status.nextWeek : status.nextDay;
+    if (daily.remaining === 0)
+      return { direction, scope: "account" as const, oversized: false, retryAt };
+    if (weighted > daily.remaining)
+      oversized ??= {
+        direction,
+        scope: "account",
+        oversized: true,
+        retryAt: weighted > daily.weeklyRemaining ? status.nextWeek : status.nextDay,
+      };
+  }
+  return oversized;
 }

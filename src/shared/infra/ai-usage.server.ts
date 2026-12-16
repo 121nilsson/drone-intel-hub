@@ -1,5 +1,5 @@
 import { budgetPolicy } from "./ai-budget.server";
-import type { BudgetPolicy } from "@/entities/ops/ai-budget";
+import { reserveOutput, type BudgetPolicy } from "@/entities/ops/ai-budget";
 import { attemptBand } from "@/entities/ops/ai-metering";
 import type { AiAttempt, AttemptOutcome } from "@/shared/contracts/ai-attempts";
 import { tariffFor } from "./ai-tariffs.server";
@@ -45,7 +45,10 @@ export async function startAttempt(
   const model = safeId(d.model) ?? "unknown";
   const { input: inputFactor, output: outputFactor, ...tariff } = tariffFor(provider, model);
   const characters = (d.system?.length ?? 0) + (d.prompt?.length ?? 0);
+  const input = Math.ceil(characters / 4) + 16 + (d.images?.length ?? 0) * 1500;
   const proposed = {
+    reservedInput: input,
+    reservedOutput: reserveOutput(0, null),
     id,
     sentAt,
     kind,
@@ -71,11 +74,11 @@ export async function startAttempt(
         const { serverServices } = await import("./server-services.server");
         const budget = serverServices().aiUsage.budget;
         if (!budget) throw new Error("Missing budget store");
-        const input = Math.ceil(characters / 4) + 16 + (d.images?.length ?? 0) * 1500;
         const decision = await budget.admit(policy, proposed, input);
         if (!decision.allowed)
           return {
             blocked: true as const,
+            oversized: decision.oversized,
             retryAt: decision.retryAt,
             reason: `AI budget deferred: ${decision.scope} ${decision.direction}, retry at ${decision.retryAt}`,
           };

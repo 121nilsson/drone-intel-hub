@@ -1,3 +1,4 @@
+import { producingTier } from "@/entities/drone/model-yield";
 import { aiPrices, type ModelPrice } from "@/shared/infra/config.server";
 import type { AiUsageRow } from "@/shared/contracts/ai-usage-repo";
 import {
@@ -53,9 +54,7 @@ const NOT_AI_ENGINE = new Set(["heuristic", "reference", "analyst"]);
  * returned has none: translation, briefing, dossier brief, procurement, requote, controls, jury and
  * evaluation adjudication feed something else and leave no record of their own to count.
  *
- * - extraction: AI claims verified (their verification stamped in the window). A claim keeps no
- *   write time, and which tier produced it is read off `models`: more than one model means a second
- *   pass ran, so tier 2; one model is credited to tier 1.
+ * - extraction uses the producing tier, falling back to reader counts for legacy claims.
  * - adjudication: candidates auto-triage merged or promoted on the adjudicator's verdict.
  * - contradiction: claims the contradiction check ruled on.
  * - entailment, spec_key: decisions applied in the window and not since reversed.
@@ -78,16 +77,14 @@ export function outcomesFor(inputs: OutcomeInputs, start: number): Map<string, P
   for (const d of inputs.drones)
     for (const spec of d.specs)
       for (const c of spec.claims) {
+        const tier = producingTier(c);
         if (
+          tier &&
           c.verification?.state === "verified" &&
           inWindow(c.verification.at) &&
-          c.extractionEngine &&
-          !NOT_AI_ENGINE.has(c.extractionEngine)
+          (c.producer || (c.extractionEngine && !NOT_AI_ENGINE.has(c.extractionEngine)))
         )
-          add(
-            (c.models?.length ?? 0) > 1 ? "extraction_tier2" : "extraction_tier1",
-            "claims verified",
-          );
+          add(`extraction_${tier}`, "claims verified");
         if (inWindow(c.adjudication?.at)) add("contradiction", "claims ruled on");
       }
 

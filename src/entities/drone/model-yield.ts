@@ -1,4 +1,5 @@
 import {
+  MIN_MEASURED_SHARE,
   latencyComparison,
   type LatencyComparison,
   type AttemptTotals,
@@ -134,17 +135,19 @@ const priceOf = (prices: PriceTable, provider: string, model: string) =>
 
 type Credit = { kind: "pair"; model: string } | { kind: "unknown" } | { kind: "otherTier" };
 
+/** Producer metadata takes precedence over legacy reader counts in every report. */
+export function producingTier(claim: YieldClaim): YieldTier | null {
+  if (claim.producer === null) return null;
+  return claim.producer?.tier ?? ((claim.models?.length ?? 0) > 1 ? "tier2" : "tier1");
+}
+
 /** Which model a claim is credited to for `tier`, or why it is credited to none. */
 function creditOf(tier: YieldTier, claim: YieldClaim): Credit {
-  if (claim.producer === null) return { kind: "unknown" };
-  if (claim.producer)
-    return claim.producer.tier === tier
-      ? { kind: "pair", model: claim.producer.model }
-      : { kind: "otherTier" };
-  if (!claim.model) return { kind: "unknown" };
-  const escalated = (claim.models?.length ?? 0) > 1;
-  if ((tier === "tier2") !== escalated) return { kind: "otherTier" };
-  return { kind: "pair", model: claim.model };
+  const source = producingTier(claim);
+  const model = claim.producer?.model ?? claim.model;
+  if (!source || !model) return { kind: "unknown" };
+  if (source !== tier) return { kind: "otherTier" };
+  return { kind: "pair", model };
 }
 
 export const evidenceSummary = (e: PairEvidence): EvidenceSummary => ({
@@ -264,6 +267,7 @@ export function tierYield(args: {
  * unknown (a price on one side only compares nothing).
  */
 function comparableCosts(a: PairEvidence, b: PairEvidence): { a: number; b: number } | null {
+  if ([a, b].some((p) => p.totals && p.totals.coverage < MIN_MEASURED_SHARE)) return null;
   if ((a.totals && !a.cost) || (b.totals && !b.cost)) return null;
   if (a.cost?.unit === "quota" || b.cost?.unit === "quota")
     return a.cost?.unit === "quota" && b.cost?.unit === "quota"

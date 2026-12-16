@@ -4,7 +4,15 @@ import type { AttemptWindow, AttemptReport, ModelTariff } from "@/shared/contrac
 export const fetchModelTariffs = createServerFn({ method: "GET" }).handler(
   async (): Promise<ModelTariff[]> => {
     const { tariffInventory } = await import("./ai-tariffs.server");
-    return tariffInventory();
+    const { budgetPolicy } = await import("./ai-budget.server");
+    return (await tariffInventory()).map((row) => {
+      try {
+        budgetPolicy(row.provider);
+        return row;
+      } catch {
+        return { ...row, budgetInvalid: true };
+      }
+    });
   },
 );
 

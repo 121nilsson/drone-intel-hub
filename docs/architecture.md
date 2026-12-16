@@ -212,3 +212,14 @@ For an optional adjustment, call the server-only `correctBudget` in
 `change: { input, output }` in whole units. A positive change adds capacity. Use a new ID
 with `change: { undo: originalId }` to reverse it during that week. The account lock covers
 the ledger entry and the recalculation of today's allowance.
+
+A named budget account needs a weekly input or output limit or an explicit free type.
+A provider with only raw daily caps can use its implicit account. An oversized request
+with headroom waits up to five minutes or until reset, whichever comes first. Other posts
+remain eligible. Exhaustion still pauses the batch when no alternate route fits.
+
+The routing report fills missing token counts from the attempt's stored estimates, priced
+at dispatch. The measured usage report keeps the original counts. Both sides need at least
+95% fully measured attempts for an automatic change. A missing count without a stored
+estimate blocks cost comparison. The extraction outcome report and model choice share the
+same producing tier rule, with legacy inference only when producer metadata is absent.

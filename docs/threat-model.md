@@ -284,5 +284,6 @@ external in the performance report. Caller-selected purposes and models are desc
 The report is local and best effort. Direct scripts and traffic outside the proxy are absent.
 
 Automatic route changes use server-funded extraction attempts. Reported model IDs are diagnostic.
-Incomplete cost evidence excludes a route from cost comparisons. Timing comparisons control for
+A route requires at least 95% measured calls and stored estimates for any remaining gaps.
+A misspelled account reference pauses the affected provider when the account is undefined. Timing comparisons control for
 request size, though workload and endpoint conditions can still vary within a size band.

@@ -102,7 +102,8 @@ describe("the server key never follows a caller-chosen base URL", () => {
   it("still honours baseUrl together with the caller's own key", async () => {
     const seen = stubHosts({});
 
-    await call({ apiKey: "browser-key", baseUrl: "https://self-hosted.example/v1" });
+    const reply = await call({ apiKey: "browser-key", baseUrl: "https://self-hosted.example/v1" });
+    expect(reply.provider).toBeUndefined();
 
     expect(seen).toEqual([{ host: "self-hosted.example", auth: "Bearer browser-key" }]);
   });
@@ -136,6 +137,7 @@ describe("an unusable reply falls through to the next provider", () => {
     expect(r).toEqual({
       ok: true,
       content: '{"name":"Geran-2"}',
+      provider: "nvidia",
       model: "nvidia/nemotron-3-super-120b-a12b",
     });
   });

@@ -109,6 +109,7 @@ export class ProviderOutageError extends Error {
   constructor(
     message: string,
     readonly budgetRetryAt?: string,
+    readonly oversized = false,
   ) {
     super(message);
     this.name = "ProviderOutageError";

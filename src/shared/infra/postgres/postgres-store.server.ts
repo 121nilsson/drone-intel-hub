@@ -103,6 +103,7 @@ export class PostgresStore implements DocumentStore {
         where id in (
           select id from dispatches
            where status = 'pending'
+             and coalesce(data->'budgetRetryMs','0'::jsonb) <= to_jsonb(floor(extract(epoch from now())*1000))
              and (lease_until is null or lease_until < now())
            order by created_at asc
            limit $1

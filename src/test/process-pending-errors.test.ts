@@ -354,3 +354,22 @@ describe("processPending when every provider is out", () => {
     expect(kind && PROVIDER_OUTAGE_KINDS.has(kind)).toBe(true);
   });
 });
+it("defers just the oversized post and keeps the remaining batch moving", async () => {
+  const rows = [row("a", "Alpha drone report"), row("b", "Bravo drone report")];
+  const tier1 = extractor("never", "unused");
+  const retry = new Date(Date.now() + 3600000).toISOString();
+  tier1.extract = async (raw) => {
+    if (raw.includes("Alpha")) throw new ProviderOutageError("AI budget deferred", retry, true);
+    return okExtraction("Bravo");
+  };
+  const report = await processPending(
+    makeDispatches(rows),
+    { ...deps(tier1), deferOnOutage: true },
+    10,
+  );
+  expect(report.stopReason).toBeUndefined();
+  expect(rows[0]!.status).toBe("pending");
+  expect(rows[0]!.attempts).toBeUndefined();
+  expect(rows[0]!.budgetRetryMs).toBeGreaterThan(Date.now());
+  expect(rows[1]!.status).toBe("processed");
+});

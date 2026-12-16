@@ -6,9 +6,12 @@ export interface ModelTariff extends ModelFactors {
   model: string;
   account: string;
   roles: string[];
+  budgetInvalid?: boolean;
 }
 export type AttemptOutcome = "success" | "unusable" | "http" | "timeout" | "transport";
 export interface AiAttempt extends AiUsageRecord {
+  reservedInput?: number;
+  reservedOutput?: number;
   inputFactor: number;
   outputFactor: number;
   inputSource: ModelFactors["inputSource"];
