@@ -5,6 +5,7 @@ import {
   type CollectionMap,
   type DocumentStore,
   type GuardedDroneChange,
+  type StoreCursor,
   type VersionedDoc,
 } from "@/shared/contracts/store";
 import {
@@ -19,6 +20,7 @@ import {
 } from "./store.functions";
 
 interface LoadedPage<T> {
+  next?: StoreCursor;
   initialized: boolean;
   items: VersionedDoc<T>[];
   hasMore: boolean;
@@ -50,10 +52,10 @@ export class RemoteStore implements DocumentStore {
     // of an id stops that from showing the same document twice in the adopted catalog.
     const seen = new Set<string>();
     let offset = 0;
+    let after: StoreCursor | undefined;
     for (let pages = 0; pages < 10_000; pages++) {
-      const page = JSON.parse(await storeLoadPage({ data: { c, offset } })) as LoadedPage<
-        CollectionMap[C]
-      >;
+      const data = { c, offset, ...(after && { after }) };
+      const page = JSON.parse(await storeLoadPage({ data })) as LoadedPage<CollectionMap[C]>;
       if (!page.initialized) return null;
       for (const item of page.items) {
         if (seen.has(item.doc.id)) continue;
@@ -63,6 +65,7 @@ export class RemoteStore implements DocumentStore {
       if (!page.hasMore) return items;
       if (!page.items.length) throw new Error(`Storage page for ${c} made no progress`);
       offset += page.items.length;
+      after = page.next;
     }
     throw new Error(`Storage for ${c} returned too many pages`);
   }

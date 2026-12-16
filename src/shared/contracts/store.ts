@@ -83,12 +83,21 @@ export function documentsOf<T>(loaded: VersionedDoc<T>[] | null): T[] | null {
  */
 export interface StorePage<T> {
   items: VersionedDoc<T>[];
+  /** One per item so a size-limited response can resume after the last item actually sent. */
+  cursors?: StoreCursor[];
   /** Another page exists after this one. */
   hasMore: boolean;
 }
 
+export interface StoreCursor {
+  createdAt: string;
+  id: string;
+}
+
 export interface StorePageOptions {
+  /** Count already sent, including when a cursor replaces the SQL offset. */
   offset: number;
+  after?: StoreCursor;
   /** Maximum documents to return; the store may return fewer when the collection is capped. */
   limit: number;
 }

@@ -562,6 +562,7 @@ describe("the breaker for the taxonomy loop", () => {
         return (put as (...a: unknown[]) => Promise<number>)(c, doc, rev);
       },
     });
+    const reads = vi.spyOn(env.store as unknown as ServerDocumentStore, "loadByIds");
     const ok = await withdrawTaxonomyMapping(
       env.store as unknown as ServerDocumentStore,
       [await env.stored("bird")],
@@ -573,6 +574,12 @@ describe("the breaker for the taxonomy loop", () => {
     );
     expect(raced).toBe(true);
     expect(ok).toBe(true);
+    expect(reads.mock.calls).toEqual([
+      ["taxonomy_candidates", ["propulsion/hirth-3503"]],
+      ["taxonomies", [termId("propulsion", "piston")]],
+      ["taxonomies", [termId("propulsion", "piston")]],
+      ["taxonomy_candidates", ["propulsion/hirth-3503"]],
+    ]);
     const terms = ((await env.store.load("taxonomies")) ?? []).map((x) => x.doc);
     expect(terms.find((t) => t.id === termId("propulsion", "piston"))!.aliases).not.toContain(RAW);
     const cand = ((await env.store.load("taxonomy_candidates")) ?? [])[0]!.doc;

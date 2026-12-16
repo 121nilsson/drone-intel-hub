@@ -7,6 +7,7 @@ import {
   canLease,
   type Collection,
   type GuardedDroneChange,
+  type StoreCursor,
 } from "@/shared/contracts/store";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
@@ -81,14 +82,31 @@ const LOAD_PAGE_DOCS = 200;
 const LOAD_PAGE_BYTES = 4 * 1024 * 1024;
 
 export const storeLoadPage = createServerFn({ method: "POST" })
-  .validator((d: { c: Collection; offset?: unknown }) => {
+  .validator((d: { c: Collection; offset?: unknown; after?: StoreCursor }) => {
     const offset = Number(d?.offset ?? 0);
     if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid offset");
-    return { c: checkCollection(d?.c), offset };
+    const c = checkCollection(d?.c);
+    const after = d.after;
+    if (
+      after !== undefined &&
+      (!after ||
+        !offset ||
+        (c !== "dispatches" && c !== "candidates") ||
+        typeof after.id !== "string" ||
+        typeof after.createdAt !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(after.createdAt) ||
+        !Number.isFinite(Date.parse(after.createdAt)))
+    )
+      throw new Error("Invalid page cursor");
+    return { c, offset, after };
   })
   .handler(async ({ data }) => {
     const s = await store();
-    const page = await s.loadPage(data.c, { offset: data.offset, limit: LOAD_PAGE_DOCS });
+    const page = await s.loadPage(data.c, {
+      offset: data.offset,
+      limit: LOAD_PAGE_DOCS,
+      ...(data.after && { after: data.after }),
+    });
     if (!page) return JSON.stringify({ initialized: false, items: [], hasMore: false });
     const items: unknown[] = [];
     let bytes = 0;
@@ -102,6 +120,7 @@ export const storeLoadPage = createServerFn({ method: "POST" })
       initialized: true,
       items,
       hasMore: page.hasMore || items.length < page.items.length,
+      next: page.cursors?.[items.length - 1],
     });
   });
 
