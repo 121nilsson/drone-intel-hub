@@ -81,7 +81,7 @@ describe("ActiveFilters", () => {
 });
 
 describe("DataTable", () => {
-  it("renders the same rows as a table and as phone cards", () => {
+  it("renders only the table on desktop when a custom card is available", () => {
     render(
       <DataTable
         label="Systems"
@@ -99,7 +99,7 @@ describe("DataTable", () => {
     const table = screen.getByTestId("t");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getByRole("columnheader", { name: "Name" })).toBeInTheDocument();
-    expect(within(screen.getByTestId("c")).getByText("card Lancet-3")).toBeInTheDocument();
+    expect(screen.queryByTestId("c")).toBeNull();
   });
 });
 

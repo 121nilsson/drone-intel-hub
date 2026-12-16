@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { consensus } from "@/entities/drone/consensus";
 import { groupSpecs } from "@/entities/drone/spec-groups";
 import { headlineFigure, type HeadlineFigure } from "@/entities/drone/headline-figure";
@@ -56,7 +56,7 @@ import {
   type CatalogSort,
 } from "@/features/catalog/catalog-state";
 
-function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
+const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
   // The two best-known figures, never a price or a programme number.
   const top = groupSpecs(d.specs)
     .filter((g) => g.id !== "cost" && g.id !== "other")
@@ -122,7 +122,7 @@ function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
       )}
     </Card>
   );
-}
+});
 
 /**
  * The system's best figure for what kind of system it is (entities/drone/headline-figure.ts),
@@ -323,13 +323,17 @@ export function CatalogPage({
     }
     return last;
   }, [dispatches]);
+  // Parsing a new URL also rebuilds the facets. Defer the whole search snapshot so typing
+  // can reuse the previous list while the input and browser URL update immediately.
+  const search = useDeferredValue(state);
   // `search` reads the live repository, so `drones` (which changes with it) is a dependency:
   // without it an import, merge or sync leaves the list showing the catalogue as it was.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const results = useMemo(() => repo.search(q, f), [repo, drones, q, f]);
+  const results = useMemo(() => repo.search(search.q, search.facets), [repo, drones, search]);
   // One pass over the catalogue for every card's counterpart, not one resolution per card.
   const counterparts = useMemo(() => firstCounterparts(drones), [drones]);
   const sorted = useMemo(() => {
+    const { sort } = search;
     const list = [...results];
     if (sort === "name") list.sort((a, b) => a.name.localeCompare(b.name));
     else if (sort === "updated") list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -337,7 +341,7 @@ export function CatalogPage({
       list.sort((a, b) => (lastReport.get(b.id) ?? "").localeCompare(lastReport.get(a.id) ?? ""));
     else list.sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name));
     return list;
-  }, [results, sort, lastReport]);
+  }, [results, search, lastReport]);
   const active = useMemo(() => activeFilters(f, setF), [f, setF]);
   // One consensus pass per entry, not one per row render.
   const headlines = useMemo(() => new Map(drones.map((d) => [d.id, headlineFigure(d)])), [drones]);
@@ -415,6 +419,44 @@ export function CatalogPage({
       },
     ],
     [reportSeries, lastReport, headlines],
+  );
+
+  // Keep the compact table and the card grid out of the urgent input render.
+  const resultList = useMemo(
+    () =>
+      view === "compact" ? (
+        <DataTable
+          label="Systems"
+          columns={columns}
+          rows={sorted}
+          rowKey={(d) => d.id}
+          card={(d) => (
+            <div className="space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <SystemName d={d} series={reportSeries.get(d.id)} />
+                <span className="shrink-0 font-mono text-xs text-muted-foreground">{d.domain}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
+                <CountryBadge code={d.origin} />
+                {headlines.get(d.id) && (
+                  <span className="text-foreground/80">
+                    <Headline h={headlines.get(d.id)} />
+                  </span>
+                )}
+                {d.scope && <span>{scopeCell(d)}</span>}
+              </div>
+            </div>
+          )}
+        />
+      ) : (
+        <CardGrid>
+          {sorted.map((d) => {
+            const cp = counterparts.get(d.id);
+            return <CatalogCard key={d.id} d={d} cp={cp} />;
+          })}
+        </CardGrid>
+      ),
+    [view, columns, sorted, reportSeries, headlines, counterparts],
   );
 
   // The repositories fill asynchronously after SSR; until then every list reads empty, which
@@ -580,39 +622,8 @@ export function CatalogPage({
               or import the reference catalog below.
             </EmptyState>
           )
-        ) : view === "compact" ? (
-          <DataTable
-            label="Systems"
-            columns={columns}
-            rows={sorted}
-            rowKey={(d) => d.id}
-            card={(d) => (
-              <div className="space-y-1">
-                <div className="flex items-start justify-between gap-2">
-                  <SystemName d={d} series={reportSeries.get(d.id)} />
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                    {d.domain}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
-                  <CountryBadge code={d.origin} />
-                  {headlines.get(d.id) && (
-                    <span className="text-foreground/80">
-                      <Headline h={headlines.get(d.id)} />
-                    </span>
-                  )}
-                  {d.scope && <span>{scopeCell(d)}</span>}
-                </div>
-              </div>
-            )}
-          />
         ) : (
-          <CardGrid>
-            {sorted.map((d) => {
-              const cp = counterparts.get(d.id);
-              return <CatalogCard key={d.id} d={d} cp={cp} />;
-            })}
-          </CardGrid>
+          resultList
         )}
         {/* Reference imports are occasional maintenance, so they sit under the list. */}
         <div className="flex flex-wrap gap-2 border-t border-border pt-3">
