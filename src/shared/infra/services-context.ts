@@ -1,3 +1,4 @@
+import type { ProviderBudget } from "@/shared/contracts/ai-budget";
 import type { AttemptReport, AttemptWindow, ModelTariff } from "@/shared/contracts/ai-attempts";
 import { createContext } from "react";
 import type {
@@ -32,6 +33,7 @@ export interface SeedSnapshots {
 }
 
 export interface Services {
+  budgetSummary: () => Promise<ProviderBudget[]>;
   modelTariffs: () => Promise<ModelTariff[]>;
   attemptReport: (window: AttemptWindow) => Promise<AttemptReport>;
   /**

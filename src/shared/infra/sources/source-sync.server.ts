@@ -123,7 +123,9 @@ async function runSync(
       // batch and burns its window on the first call. Document-specific failures never stop the
       // batch, so they do not trigger a cooldown either.
       const kind = stopReason ? providerErrorKind(stopReason) : null;
-      if (kind && PROVIDER_OUTAGE_KINDS.has(kind)) await writeCooldown(nextCooldown(cooldown));
+      const reset = stopReason?.match(/^AI budget deferred until (\S+)$/)?.[1];
+      if (reset || (kind && PROVIDER_OUTAGE_KINDS.has(kind)))
+        await writeCooldown(nextCooldown(cooldown, Date.now(), reset));
       else if (!cooling && cooldown) await clearCooldown();
     } catch (e) {
       console.error("[auto-sync] cooldown", e);

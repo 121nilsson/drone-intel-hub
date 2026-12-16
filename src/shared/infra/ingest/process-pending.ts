@@ -295,8 +295,11 @@ export async function processPending(
             ...finishProcessingLineage(d, processingAttempt, "failed"),
           });
           rep.failed++;
-          rep.stopReason =
-            kind && PROVIDER_OUTAGE_KINDS.has(kind) ? formatted : "Provider unavailable";
+          rep.stopReason = e.budgetRetryAt
+            ? `AI budget deferred until ${e.budgetRetryAt}`
+            : kind && PROVIDER_OUTAGE_KINDS.has(kind)
+              ? formatted
+              : "Provider unavailable";
           break;
         }
         const attempts = (d.attempts ?? 0) + 1;

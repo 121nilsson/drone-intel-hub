@@ -106,7 +106,10 @@ export type ProcurementExtractor = (raw: string, source: string) => Promise<Proc
  * keeps the document pending and backs off instead of recording a degraded result.
  */
 export class ProviderOutageError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly budgetRetryAt?: string,
+  ) {
     super(message);
     this.name = "ProviderOutageError";
   }

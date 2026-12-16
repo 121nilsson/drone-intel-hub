@@ -1,3 +1,4 @@
+import { budgetSummary } from "../ai-budget.server";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import { WITHDRAWAL_OF, type AutonomyEventKind } from "@/shared/contracts/verification";
 import {
@@ -107,7 +108,7 @@ async function tolerate<T>(what: string, read: () => Promise<T>, empty: T): Prom
 
 export async function readNotableInput(now: Date): Promise<NotableInput> {
   const services = serverServices();
-  const [events, jobs, paused, ceilings, cooldown, backups] = await Promise.all([
+  const [events, jobs, paused, ceilings, cooldown, backups, budgets] = await Promise.all([
     tolerate(
       "the ledger",
       () =>
@@ -126,8 +127,10 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
       null,
     ),
     tolerate("the backup runs", () => services.ops.backupRuns(BACKUP_RUNS_READ), null),
+    tolerate("provider budgets", budgetSummary, []),
   ]);
   return {
+    budgets,
     now,
     events,
     jobs,

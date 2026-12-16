@@ -1,3 +1,4 @@
+import { directions, type BudgetStatus } from "./ai-budget";
 /**
  * What is worth telling a person, from what the system already records. Pure: the infra layer reads
  * the ledger, the job log, the loop caps, the cost ceilings and the backup runs and hands them over
@@ -48,6 +49,7 @@ export interface CeilingUse {
 }
 
 export interface NotableInput {
+  budgets?: readonly (BudgetStatus | { account: string; provider: string; error: string })[];
   now: Date;
   events: readonly NotableEvent[];
   jobs: readonly JobHealth[];
@@ -187,6 +189,34 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
   const now = input.now.toISOString();
   const out = jobAlerts(input.jobs, input.now);
   out.push(...backupAlerts(input.backups ?? [], input.now));
+  const budgetKeys = new Set<string>();
+  for (const row of input.budgets ?? []) {
+    const alert = (key: string, title: string, summary: string) => {
+      const id = "alert:ai-budget:" + key;
+      if (budgetKeys.has(id)) return;
+      budgetKeys.add(id);
+      out.push({ id, key: id, class: "alert", at: now, title, summary, link: "/operations#cost" });
+    };
+    if ("error" in row) {
+      alert("error:" + row.provider, row.provider + " budget paused", row.error);
+      continue;
+    }
+    for (const direction of directions) {
+      const { daily, rawRemaining } = row.limits[direction];
+      if (daily?.remaining === 0)
+        alert(
+          "account:" + row.account + ":" + direction,
+          row.account + " " + direction + " exhausted",
+          "Next reset " + (daily.weeklyRemaining === 0 ? row.nextWeek : row.nextDay),
+        );
+      if (rawRemaining === 0)
+        alert(
+          "provider:" + row.provider + ":" + direction,
+          row.provider + " raw " + direction + " exhausted",
+          "Next reset " + row.nextDay,
+        );
+    }
+  }
   for (const p of input.paused) {
     out.push({
       id: `alert:loop-paused:${p.category}`,

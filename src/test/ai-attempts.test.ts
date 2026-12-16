@@ -165,3 +165,76 @@ describe("physical AI attempt metering", () => {
     );
   });
 });
+describe("server-funded budget checks", () => {
+  it("skips a blocked provider before sending and uses the free fallback", async () => {
+    vi.stubEnv("AI_BUDGET_TEST_PAID_WEEKLY_OUTPUT_TOKENS", "12500000");
+    vi.stubEnv("NVIDIA_TIER2_MODEL", model);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const admit = vi.fn(async () => ({
+      allowed: false as const,
+      scope: "account" as const,
+      direction: "output" as const,
+      retryAt: "2026-12-21T00:00:00Z",
+    }));
+    setServerServices({
+      aiUsage: {
+        record: vi.fn(),
+        since: async () => [],
+        recordAttempt: async (a) => {
+          attempts.push(a);
+        },
+        budget: { admit, correct: vi.fn(), status: vi.fn() },
+      },
+    });
+    const fetch = vi.fn(async () => reply());
+    vi.stubGlobal("fetch", fetch);
+    expect((await chatCompletionOnce({ ...data, provider: "" })).ok).toBe(true);
+    await vi.waitFor(() => expect(attempts).toHaveLength(1));
+    expect(admit).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(attempts[0]).toMatchObject({ provider: "nvidia", outputFactor: 0 });
+  });
+  it("keeps pinned work retryable without a budget store and leaves caller keys alone", async () => {
+    vi.stubEnv("AI_BUDGET_TEST_PAID_WEEKLY_INPUT_TOKENS", "1000");
+    const fetch = vi.fn(async () => reply());
+    vi.stubGlobal("fetch", fetch);
+    expect(await chatCompletionOnce(data)).toMatchObject({
+      ok: false,
+      outage: true,
+      error: expect.stringContaining("budget storage"),
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await chatCompletionOnce({ ...data, apiKey: "synthetic-external" })).ok).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it("settles the admitted ID even for unusable billed responses", async () => {
+    vi.stubEnv("AI_BUDGET_TEST_PAID_WEEKLY_OUTPUT_TOKENS", "12500000");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const admit = vi.fn(async (_policy: unknown, a: { id: string }) => ({
+      allowed: true as const,
+      sentAt: "2026-12-16T00:00:00Z",
+      id: a.id,
+    }));
+    setServerServices({
+      aiUsage: {
+        record: vi.fn(),
+        since: async () => [],
+        recordAttempt: async (a) => {
+          attempts.push(a);
+        },
+        budget: { admit, correct: vi.fn(), status: vi.fn() },
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => reply("bad")),
+    );
+    expect((await chatCompletionOnce(data)).ok).toBe(false);
+    expect(attempts[0]).toMatchObject({
+      id: admit.mock.calls[0]![1].id,
+      outcome: "unusable",
+      output: 10,
+      outputFactor: 12,
+    });
+  });
+});

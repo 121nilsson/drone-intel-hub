@@ -45,8 +45,15 @@ export interface Cooldown {
 }
 
 /** The cooldown to store after another rate-limited run: 5 min, doubling, capped at an hour. */
-export function nextCooldown(previous: Cooldown | null, now = Date.now()): Cooldown {
+export function nextCooldown(
+  previous: Cooldown | null,
+  now = Date.now(),
+  retryAt?: string,
+): Cooldown {
   const level = previous?.level ?? 0;
   const ms = Math.min(COOLDOWN_MAX_MS, COOLDOWN_BASE_MS * 2 ** level);
-  return { level: level + 1, until: new Date(now + ms).toISOString() };
+  // Probe again on ordinary backoff too. Pending debits can settle before the reset.
+  const reset = retryAt ? Date.parse(retryAt) : NaN;
+  const until = Number.isFinite(reset) ? Math.min(now + ms, Math.max(now, reset)) : now + ms;
+  return { level: level + 1, until: new Date(until).toISOString() };
 }

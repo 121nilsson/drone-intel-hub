@@ -1,0 +1,76 @@
+import { getEnabledProviders } from "./ai-providers";
+import type { ProviderBudget } from "@/shared/contracts/ai-budget";
+import type { BudgetPolicy } from "@/entities/ops/ai-budget";
+import { resetMinute } from "@/entities/ops/ai-metering";
+import { accountFor } from "./ai-tariffs.server";
+
+export function budgetPolicy(provider: string): BudgetPolicy | null {
+  const account = accountFor(provider);
+  const prefix = "AI_BUDGET_" + account.toUpperCase() + "_";
+  const name = provider.toUpperCase();
+  function limit(key: string) {
+    const text = process.env[key]?.trim();
+    if (!text) return null;
+    const n = Number(text);
+    if (!/^\d+$/.test(text) || !Number.isSafeInteger(n)) throw new Error("Invalid " + key);
+    return n;
+  }
+  const daily = {
+    input: limit(name + "_DAILY_INPUT_TOKENS"),
+    output: limit(name + "_DAILY_OUTPUT_TOKENS"),
+  };
+  const free = process.env[prefix + "TYPE"]?.trim().toLowerCase() === "free";
+  const weekly = {
+    input: free ? null : limit(prefix + "WEEKLY_INPUT_TOKENS"),
+    output: free ? null : limit(prefix + "WEEKLY_OUTPUT_TOKENS"),
+  };
+  const mapping = process.env[name + "_BUDGET_ACCOUNT"]?.trim();
+  if (mapping && !/^\w+$/.test(mapping)) throw new Error("Invalid " + name + "_BUDGET_ACCOUNT");
+  if ([daily.input, daily.output, weekly.input, weekly.output].every((v) => v === null))
+    return null;
+  const reset = process.env[prefix + "RESET_UTC"]?.trim();
+  if (reset && !/^(MON|TUE|WED|THU|FRI|SAT|SUN)@([01]\d|2[0-3]):[0-5]\d$/i.test(reset))
+    throw new Error("Invalid " + prefix + "RESET_UTC");
+  const reservePercent = Number(process.env[prefix + "RESERVE_PERCENT"]?.trim() || 5);
+  if (!Number.isFinite(reservePercent) || reservePercent < 0 || reservePercent > 100)
+    throw new Error("Invalid " + prefix + "RESERVE_PERCENT");
+  return { provider, account, daily, weekly, reservePercent, resetMinute: resetMinute(reset) };
+}
+export async function budgetSummary(): Promise<ProviderBudget[]> {
+  const { serverServices } = await import("./server-services.server");
+  const store = serverServices().aiUsage.budget;
+  const rows: ProviderBudget[] = [];
+  for (const { name } of getEnabledProviders()) {
+    let policy;
+    try {
+      policy = budgetPolicy(name);
+    } catch {
+      rows.push({
+        account: accountFor(name),
+        provider: name,
+        error: "Invalid budget configuration",
+      });
+      continue;
+    }
+    if (!policy) continue;
+    try {
+      if (!store) throw new Error();
+      rows.push(await store.status(policy));
+    } catch {
+      rows.push({ account: policy.account, provider: name, error: "Budget storage unavailable" });
+    }
+  }
+  return rows;
+}
+
+/** Server-only operator action. Signed deltas in weighted units, applied at database time. */
+export async function correctBudget(
+  provider: string,
+  correction: import("@/shared/contracts/ai-budget").BudgetCorrection,
+) {
+  const policy = budgetPolicy(provider);
+  const { serverServices } = await import("./server-services.server");
+  const store = serverServices().aiUsage.budget;
+  if (!policy || !store) throw new Error("No configured budget store for provider");
+  return store.correct(policy, correction);
+}

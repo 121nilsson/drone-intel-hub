@@ -15,7 +15,10 @@ export async function recordAttempt(a: AiAttempt) {
     values (${a.id},${a.sentAt},${a.provider},${a.account},${a.callerFunded},${a.model},${a.reportedModel},
       ${a.purpose},${a.tier},${a.band},${a.kind},${a.outcome},${a.durationMs},${a.input},${a.output},
       ${a.inputFactor},${a.outputFactor},${a.inputSource},${a.outputSource})
-    on conflict (id) do nothing returning *
+    on conflict (id) do update set
+       reported_model=excluded.reported_model, duration_ms=excluded.duration_ms,
+       input=excluded.input, output=excluded.output, outcome=excluded.outcome
+     where ai_attempts.outcome='pending' returning *
   ), expired as (
     delete from ai_attempts where sent_at < now() - interval '30 days'
   )

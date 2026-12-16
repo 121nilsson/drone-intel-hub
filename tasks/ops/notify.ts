@@ -1,3 +1,4 @@
+import { budgetSummary } from "../../src/shared/infra/ai-budget.server";
 import { defineTask } from "nitro/task";
 import { runNotify } from "../../src/shared/infra/notify/notifier.server";
 import { ensureMigrated } from "../../src/shared/infra/postgres/migrate.server";
@@ -16,6 +17,8 @@ export default defineTask({
       return { result: "skipped: no database configured" };
     }
     await ensureMigrated();
+    // Reconcile reset transitions even when no webhook is configured.
+    await budgetSummary();
     const r = await recordTaskRun("ops:notify", "schedule", () => runNotify(), notifyOutcome);
     console.log(`[ops:notify] ${r.ran ? "ran" : "skipped"} - ${notifyOutcome(r).summary}`);
     return { result: r.reason };
