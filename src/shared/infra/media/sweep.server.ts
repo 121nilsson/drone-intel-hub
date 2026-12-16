@@ -7,7 +7,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDispatchRepository } from "@/shared/infra/storage/local-repository";
-import { analyseImage } from "./image-kit.server";
+import { analyseImage, MAX_DECODE_PIXELS } from "./image-kit.server";
 import { mediaStore } from "./select.server";
 
 /** An asset younger than this is never taken: the post that will refer to it may still be written. */
@@ -18,7 +18,8 @@ const CHUNK = 200;
 /**
  * Formats stored before the app decoded them, so their files have no perceptual hash: every such
  * photo was its own tile however many outlets carried it. A run hashes this many of them, newest
- * first, within this much time; a file that cannot be decoded is asked again next run.
+ * first, within this much time. A file over the decode cap is not asked for; one that fails to
+ * decode is asked again next run.
  */
 const LATE_DECODED: readonly ImageMime[] = ["image/webp", "image/gif"];
 const MAX_HASHED_PER_RUN = 250;
@@ -66,7 +67,7 @@ const skipped = (reason: string): SweepReport => ({
 async function hashBacklog(media: MediaRepo, store: MediaStore): Promise<Map<string, string>> {
   const hashed = new Map<string, string>();
   const started = performance.now();
-  for (const a of await media.unhashed(LATE_DECODED, MAX_HASHED_PER_RUN)) {
+  for (const a of await media.unhashed(LATE_DECODED, MAX_DECODE_PIXELS, MAX_HASHED_PER_RUN)) {
     if (performance.now() - started > HASH_BUDGET_MS) break;
     const bytes = await store.get(a.id, "original");
     if (!bytes) continue;

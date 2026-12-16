@@ -5,7 +5,7 @@ import type { DispatchMedia, MediaAsset } from "@/entities/media/types";
 import type { MediaStore } from "@/shared/contracts/media-store";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
-import { analyseImage } from "@/shared/infra/media/image-kit.server";
+import { analyseImage, MAX_DECODE_PIXELS } from "@/shared/infra/media/image-kit.server";
 import { setMediaStore } from "@/shared/infra/media/select.server";
 import { runMediaSweep, type SweepPosts } from "@/shared/infra/media/sweep.server";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -32,6 +32,7 @@ let files: Set<string>;
 let originals: Map<string, Uint8Array>;
 let thumbs: Set<string>;
 let fingerprints: Map<string, { phash: string; thumb: boolean }>;
+let asked: number[];
 let records: Map<string, MediaAsset & { ref: boolean }>;
 let removedBy: [string, string][];
 let events: { action: string; after?: unknown }[];
@@ -61,6 +62,7 @@ beforeEach(() => {
   originals = new Map();
   thumbs = new Set();
   fingerprints = new Map();
+  asked = [];
   records = new Map();
   removedBy = [];
   events = [];
@@ -85,10 +87,13 @@ beforeEach(() => {
         [...records.values()].flatMap((a) =>
           a.removed?.by === "analyst" && a.phash ? [a.phash] : [],
         ),
-      unhashed: async (mimes, limit) =>
-        [...records.values()]
+      unhashed: async (mimes, maxPixels, limit) => {
+        asked.push(maxPixels);
+        return [...records.values()]
           .filter((a) => !a.phash && !a.removed && mimes.includes(a.mime))
-          .slice(0, limit),
+          .filter((a) => a.width * a.height <= maxPixels)
+          .slice(0, limit);
+      },
       setFingerprint: async (id, phash, thumb) => void fingerprints.set(id, { phash, thumb }),
       // Same contract as the SQL: unreferenced, stored before the cut, bytes still present.
       orphans: async (before) =>
@@ -281,6 +286,16 @@ describe("runMediaSweep hashing files stored before their format was decoded", (
     const r = await runMediaSweep({ now: NOW, posts });
     expect(r).toMatchObject({ hashed: 1, unlinked: 1 });
     expect(stored[0]!.media![0]!.error).toBe("removed");
+  });
+
+  it("never asks for a file over the decode cap, so it takes no place in the run", async () => {
+    records.set(hex("a"), webpAsset(hex("a"), 7536));
+    records.set(hex("b"), webpAsset(hex("b"), 1000));
+    originals.set(hex("b"), await webp(1000));
+    const r = await runMediaSweep({ now: NOW, posts });
+    expect(asked).toEqual([MAX_DECODE_PIXELS]);
+    expect(r.hashed).toBe(1);
+    expect([...fingerprints.keys()]).toEqual([hex("b")]);
   });
 
   it("leaves a file it cannot decode unhashed and the posts untouched", async () => {

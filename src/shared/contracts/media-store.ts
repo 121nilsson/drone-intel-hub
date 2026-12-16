@@ -67,10 +67,11 @@ export interface MediaRepo {
    */
   orphans(before: string, limit: number): Promise<string[]>;
   /**
-   * Stored assets of these formats with no perceptual hash, newest first: files kept before the
-   * app could decode their format, which the sweep hashes from the bytes it already holds.
+   * Stored assets of these formats with no perceptual hash and at most `maxPixels`, newest first:
+   * files kept before the app could decode their format, which the sweep hashes from the bytes it
+   * already holds. A larger file is never decoded, so asking for it would only take a place.
    */
-  unhashed(mimes: readonly ImageMime[], limit: number): Promise<MediaAsset[]>;
+  unhashed(mimes: readonly ImageMime[], maxPixels: number, limit: number): Promise<MediaAsset[]>;
   /** Records a hash computed after the bytes were stored, and whether a thumbnail now exists. */
   setFingerprint(id: string, phash: string, thumb: boolean): Promise<void>;
   /** Stored assets no model has read, fewer than two failed attempts, newest first. */
