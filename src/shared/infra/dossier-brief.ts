@@ -40,13 +40,14 @@ export const SYSTEM_SUMMARY_SYSTEM =
   UNTRUSTED_RULE;
 
 /** The system prompt and the user prompt the brief is generated from. */
-export function briefRequest(drone: Drone): { system: string; prompt: string } {
+export function briefRequest(
+  drone: Drone,
+  digest = buildSystemEvidenceDigest(drone),
+): { system: string; prompt: string } {
   return {
     system: SYSTEM_SUMMARY_SYSTEM,
     // The digest holds quotes and source names copied from posts, so it is fenced as untrusted text.
-    prompt:
-      "SYSTEM EVIDENCE DIGEST:\n" +
-      untrusted(JSON.stringify(buildSystemEvidenceDigest(drone), null, 2), "digest"),
+    prompt: "SYSTEM EVIDENCE DIGEST:\n" + untrusted(JSON.stringify(digest), "digest"),
   };
 }
 
@@ -154,8 +155,10 @@ export interface BriefStatus {
  * because the same evidence gives the same brief. A brief whose overview is a fenced or raw JSON
  * blob is the earlier parser's failure, not a brief, and counts as changed.
  */
-export function briefStatus(drone: Drone): BriefStatus {
-  const fingerprint = buildSystemEvidenceDigest(drone).fingerprint;
+export function briefStatus(
+  drone: Drone,
+  { fingerprint } = buildSystemEvidenceDigest(drone),
+): BriefStatus {
   const blob =
     !!drone.llmBrief &&
     !drone.llmBrief.verified.length &&

@@ -13,6 +13,10 @@ import {
 import { readProviderEnvConfig } from "@/shared/infra/provider-env.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
+import {
+  buildSystemEvidenceDigest,
+  type SystemEvidenceDigest,
+} from "@/shared/infra/system-evidence-digest";
 
 /**
  * Dossier briefs written when the evidence changes, not when someone opens the page. Each run
@@ -122,35 +126,36 @@ export async function runBriefRefresh(
   // The page builds the brief from the merge group as one entry, so the job does too; the write
   // goes to the stored document that owns it.
   const view = catalogueView([...rows.values()].map((r) => r.doc));
-  const due = briefQueue(
-    view
-      .filter((v) => rows.has(v.id) && !rows.get(v.id)!.doc.mergedInto)
-      .filter((v) => briefStatus(v).needsWork),
+  const queue = briefQueue(
+    view.filter((v) => rows.has(v.id) && !rows.get(v.id)!.doc.mergedInto),
     now.getTime(),
   );
-  const report: BriefRefreshReport = { ...skipped("ok"), ran: true, due: due.length };
+  // Count every due entry but retain digests only for the bounded batch we can send.
+  const batch: { entry: Drone; digest: SystemEvidenceDigest }[] = [];
+  let due = 0;
+  for (const entry of queue) {
+    const digest = buildSystemEvidenceDigest(entry);
+    if (!briefStatus(entry, digest).needsWork) continue;
+    due++;
+    if (batch.length < max) batch.push({ entry, digest });
+  }
+  const report: BriefRefreshReport = { ...skipped("ok"), ran: true, due };
   const ceiling = briefCeiling();
 
-  let attempted = 0;
-  for (const entry of due) {
-    if (attempted >= max) {
-      report.reason = `tried ${max}, the per-run cap`;
-      break;
-    }
+  for (const { entry, digest } of batch) {
     if (clock() - startedAt >= budgetMs) {
       report.reason = `time budget of ${Math.round(budgetMs / 1000)} s reached`;
       break;
     }
     const row = rows.get(entry.id)!;
-    const { fingerprint } = briefStatus(entry);
-    const { system, prompt } = briefRequest(entry);
+    const { fingerprint } = digest;
+    const { system, prompt } = briefRequest(entry, digest);
     const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
     const used = await briefUsageToday();
     if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output) {
       report.reason = "daily token ceiling reached";
       break;
     }
-    attempted++;
     let result: Awaited<ReturnType<typeof chatCompletionOnce>>;
     try {
       result = await chatCompletionOnce({
@@ -200,6 +205,8 @@ export async function runBriefRefresh(
       report.dropped++;
     }
   }
-  if (report.reason === "ok" && !due.length) report.reason = "nothing due";
+  if (report.reason === "ok" && !due) report.reason = "nothing due";
+  else if (report.reason === "ok" && due > batch.length)
+    report.reason = `tried ${max}, the per-run cap`;
   return report;
 }

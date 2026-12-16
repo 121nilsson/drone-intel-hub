@@ -4,6 +4,7 @@ import { ProcurementExtractionSchema } from "@/shared/contracts/extraction.schem
 import { chatCompletion } from "./ai-proxy.functions";
 import type { ChatTransport } from "./ai-proxy.server";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
+import { reportExcerpt } from "./report-excerpt";
 
 const PROCURE_SYS = `You are a defense procurement analyst. Extract contract and grant information from the report.
 Reply in json with keys: company (string), country (ISO2 of the country the company itself is from, never the buyer's or the post's), amount (string|null), currency (string|null),
@@ -28,7 +29,7 @@ export function openAIProcurementExtractor(
       apiKey: cfg.apiKey,
       model: cfg.model,
       system: PROCURE_SYS,
-      prompt: untrusted(raw, "post"),
+      prompt: untrusted(reportExcerpt(raw), "post"),
       json: true,
       tier: "tier2",
       purpose: "procurement",

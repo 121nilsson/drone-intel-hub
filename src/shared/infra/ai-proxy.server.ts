@@ -26,6 +26,7 @@ import {
 } from "./ai-providers";
 import { parseModelJson } from "./model-json";
 import { startAttempt } from "./ai-usage.server";
+import { outputOptions } from "./ai-output.server";
 import { routedChain } from "./model-route.server";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { detectLanguageWithEvidence } from "@/entities/normalization/language";
@@ -623,6 +624,8 @@ async function callSingleProvider(
 
   const body = JSON.stringify({
     model: d.model,
+    // Caller-supplied endpoints may implement a different completion protocol.
+    ...(baseUrl === configuredUrl ? outputOptions(name, d.purpose) : {}),
     messages: [
       { role: "system", content: d.system },
       {
@@ -728,12 +731,18 @@ async function callSingleProvider(
       try {
         const reply = JSON.parse(text) as {
           model?: unknown;
-          choices?: { message?: Message }[];
+          choices?: { message?: Message; finish_reason?: unknown }[];
           usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
         };
         reported = reply.model;
         rawInput = reply.usage?.prompt_tokens;
         rawOutput = reply.usage?.completion_tokens;
+        // A truncated answer can still contain a syntactically valid nested JSON object.
+        // Settle its actual usage before letting the normal provider chain continue.
+        if (reply.choices?.[0]?.finish_reason === "length") {
+          await finish(false);
+          return unusable("Provider response truncated (length)");
+        }
         msg = reply.choices?.[0]?.message;
         if (
           (msg?.content != null && typeof msg.content !== "string") ||
