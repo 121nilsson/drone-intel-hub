@@ -64,13 +64,18 @@ function restateKey(s: ExtractedSpec): string {
  * itself never removes a deterministic fact.
  */
 function mergeSpecs(a: ExtractedSpec[], b: ExtractedSpec[], judged = false): ExtractedSpec[] {
-  const restated = new Set(judged ? b.map(restateKey) : []);
+  const restated = new Map(judged ? b.map((s) => [restateKey(s), s.producer] as const) : []);
   const out = judged
     ? a.map((s): ExtractedSpec => {
         const heuristicSaw = s.provenance !== "ai";
         const aiSaw =
           s.provenance === "ai" || s.provenance === "both" || restated.has(restateKey(s));
-        return { ...s, provenance: heuristicSaw ? (aiSaw ? "both" : "heuristic") : "ai" };
+        const producer = s.producer ?? restated.get(restateKey(s));
+        return {
+          ...s,
+          ...(producer ? { producer } : {}),
+          provenance: heuristicSaw ? (aiSaw ? "both" : "heuristic") : "ai",
+        };
       })
     : [...a];
   const seen = new Set(a.map(specKey));

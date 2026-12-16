@@ -1,3 +1,4 @@
+import { automaticCandidate } from "./ai-budget.server";
 import type { ModelRoute, RouteTier } from "@/shared/contracts/model-route-repo";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import type { AIProvider } from "./ai-providers";
@@ -82,6 +83,7 @@ export async function routedChain(
       tier,
       providers,
       route,
+      eligible: automaticCandidate,
       explore: exploresThis(d),
     });
     return model === undefined ? { providers } : { providers: order, model };

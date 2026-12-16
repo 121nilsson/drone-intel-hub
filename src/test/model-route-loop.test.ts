@@ -1,3 +1,4 @@
+import type { RouteAttempt } from "@/entities/ops/route-performance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelRoute } from "@/shared/contracts/model-route-repo";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
@@ -23,6 +24,7 @@ const claimsOf = (model: string, verified: number, other: number): Claim[] => [
   })),
 ];
 
+let measured: RouteAttempt[] | undefined;
 let claims: Claim[];
 let usage: {
   day: string;
@@ -63,6 +65,7 @@ beforeEach(() => {
   events = [];
   ledgerRows = [];
   ledgerFails = false;
+  measured = undefined;
   resetModelRoutes();
   cheaperChallenger();
   setServerServices({
@@ -72,7 +75,13 @@ beforeEach(() => {
         load: async () => [{ doc: { id: "d1", specs: [{ key: "range", claims }] }, rev: 1 }],
       }),
     } as never,
-    aiUsage: { record: async () => {}, since: async () => usage },
+    aiUsage: {
+      record: async () => {},
+      since: async () => usage,
+      get routeAttempts() {
+        return measured ? async () => measured! : undefined;
+      },
+    } as import("@/shared/contracts/ai-usage-repo").AiUsageRepo,
     modelRoutes: {
       all: async () => routes,
       put: async (r) => void (routes = [r]),
@@ -97,6 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   setServerServices(null);
   delete process.env["MODEL_ROUTE"];
 });
@@ -218,4 +228,72 @@ describe("withdrawal by the same run", () => {
     expect(routes).toEqual([]);
     expect(kinds()).toEqual(["model_route_unapplied"]);
   });
+});
+function sample(
+  pair: typeof NVIDIA,
+  durationMs: number,
+  n: number,
+  at = NOW.getTime() - DAY,
+): RouteAttempt[] {
+  return Array.from({ length: n }, () => ({
+    ...pair,
+    durationMs,
+    at,
+    account: pair.provider,
+    tier: "tier1",
+    kind: "first",
+    band: "≤1k",
+    outcome: "success",
+    mismatch: false,
+    input: 100,
+    output: 10,
+    weightedInput: 100,
+    weightedOutput: 10,
+  }));
+}
+it("switches between free routes on latency, then withdraws on fresh evidence", async () => {
+  vi.stubEnv("AI_BUDGET_NVIDIA_TYPE", "free");
+  vi.stubEnv("AI_BUDGET_GROQ_TYPE", "free");
+  measured = [...sample(NVIDIA, 120000, 100), ...sample(GROQ, 30000, 100)];
+  await runModelRouting({ now: NOW });
+  expect(routes[0]?.basis).toMatchObject({
+    rule: "faster",
+    comparison: { faster: true },
+    priorOrder: [NVIDIA, GROQ],
+  });
+  measured.push(
+    ...sample(NVIDIA, 120000, 100, NOW.getTime() + 1),
+    ...sample(GROQ, 115000, 100, NOW.getTime() + 1),
+  );
+  await runModelRouting({ now: new Date(NOW.getTime() + DAY) });
+  expect(kinds()).toEqual(["model_route_applied", "model_route_unapplied"]);
+  expect(routes).toHaveLength(0);
+});
+it("requires explicit factors on promotion and counts failed spend against a 12x route", async () => {
+  for (const provider of ["GROQ", "NVIDIA"]) {
+    vi.stubEnv("AI_BUDGET_" + provider + "_WEEKLY_INPUT_TOKENS", "125000000");
+    vi.stubEnv("AI_BUDGET_" + provider + "_WEEKLY_OUTPUT_TOKENS", "12500000");
+  }
+  measured = [
+    ...sample(NVIDIA, 120000, 100),
+    ...sample(GROQ, 30000, 100).map((s) => ({
+      ...s,
+      input: 2,
+      output: 0,
+      weightedInput: 24,
+      weightedOutput: 0,
+    })),
+  ];
+  await runModelRouting({ now: NOW });
+  expect(routes).toHaveLength(0);
+  vi.stubEnv("GROQ_MODEL_MULTIPLIERS", JSON.stringify({ [GROQ.model]: 12 }));
+  measured.push({ ...measured.at(-1)!, outcome: "unusable", output: 500, weightedOutput: 6000 });
+  await runModelRouting({ now: NOW });
+  expect(routes).toHaveLength(0);
+  measured.pop();
+  await runModelRouting({ now: NOW });
+  expect(routes[0]?.basis.rule).toBe("cheaper");
+  vi.stubEnv("GROQ_MODEL_MULTIPLIERS", "{}");
+  await runModelRouting({ now: new Date(NOW.getTime() + DAY) });
+  expect(routes).toHaveLength(0);
 });

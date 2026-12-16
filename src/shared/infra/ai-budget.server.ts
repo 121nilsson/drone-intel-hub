@@ -2,7 +2,7 @@ import { getEnabledProviders } from "./ai-providers";
 import type { ProviderBudget } from "@/shared/contracts/ai-budget";
 import type { BudgetPolicy } from "@/entities/ops/ai-budget";
 import { resetMinute } from "@/entities/ops/ai-metering";
-import { accountFor } from "./ai-tariffs.server";
+import { accountFor, tariffFor } from "./ai-tariffs.server";
 
 export function budgetPolicy(provider: string): BudgetPolicy | null {
   const account = accountFor(provider);
@@ -73,4 +73,16 @@ export async function correctBudget(
   const store = serverServices().aiUsage.budget;
   if (!policy || !store) throw new Error("No configured budget store for provider");
   return store.correct(policy, correction);
+}
+
+/** Eligibility affects automatic preference only. Ordinary fallback stays in configured order. */
+export function automaticCandidate(pair: { provider: string; model: string }) {
+  try {
+    const policy = budgetPolicy(pair.provider);
+    if (!policy || (policy.weekly.input === null && policy.weekly.output === null)) return true;
+    const tariff = tariffFor(pair.provider, pair.model);
+    return tariff.inputSource === "configured" && tariff.outputSource === "configured";
+  } catch {
+    return false;
+  }
 }

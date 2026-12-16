@@ -61,12 +61,13 @@ export function orderChain(args: {
   tier: RouteTier;
   providers: readonly AIProvider[];
   route?: Pick<ModelRoute, "provider" | "model"> | undefined;
+  eligible?: (pair: ModelPair) => boolean;
   explore: boolean;
 }): { providers: AIProvider[]; model?: string; via?: "route" | "explore" } {
   let order = [...args.providers];
   let via: "route" | "explore" | undefined;
   const { route } = args;
-  if (route && routeInChain(route, args.tier, order)) {
+  if (route && routeInChain(route, args.tier, order) && (!args.eligible || args.eligible(route))) {
     const first = order.find((p) => p.name === route.provider)!;
     if (first !== order[0]) {
       order = [first, ...order.filter((p) => p !== first)];
@@ -74,8 +75,17 @@ export function orderChain(args: {
     }
   }
   if (args.explore && order.length > 1) {
-    order = [order[1]!, order[0]!, ...order.slice(2)];
-    via = "explore";
+    const next = order
+      .slice(1)
+      .find(
+        (p) =>
+          !args.eligible ||
+          args.eligible({ provider: p.name, model: getProviderModel(p, args.tier) }),
+      );
+    if (next) {
+      order = [next, ...order.filter((p) => p !== next)];
+      via = "explore";
+    }
   }
   if (order[0] === args.providers[0]) return { providers: order };
   return { providers: order, model: getProviderModel(order[0]!, args.tier), via: via! };

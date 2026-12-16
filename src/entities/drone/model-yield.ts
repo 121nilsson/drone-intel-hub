@@ -1,3 +1,10 @@
+import {
+  latencyComparison,
+  type LatencyComparison,
+  type AttemptTotals,
+  type TimingSample,
+  type quotaCost,
+} from "@/entities/ops/route-performance";
 import type { VerificationState } from "./types";
 import { wilson } from "./wilson";
 
@@ -7,17 +14,8 @@ import { wilson } from "./wilson";
  * else is: the measure is the deterministic verdict (`verification.state`), never an analyst's
  * review and never the audit seed set.
  *
- * What a claim says about who made it (see readBy in shared/infra/ingest/pipeline-internal.ts):
- * `model` is the model that served the LAST AI pass over the post, `models` lists every model that
- * read it when more than one did. A tier-2 escalation APPENDS, it does not overwrite: tier 1's
- * model stays in `models` and `model` becomes tier 2's. The tier is not stamped, so it is read as
- * the cost report reads it:
- *   - one model (or `models` absent): tier 1 read the post alone - credited to that model's tier-1
- *     candidate;
- *   - more than one model: tier 2 refined it - credited to `model`'s tier-2 candidate. The figures
- *     tier 1 found and tier 2 kept were read by tier 1's model, so this credit is approximate.
- *     When both tiers run the very same model the list holds one entry and the claim counts as
- *     tier 1; tier 2 then has no evidence of its own.
+ * New claims carry the provider, sent model and tier of the producing attempt.
+ * Legacy inference uses the final model and the number of readers when unambiguous.
  * A claim with no `model` is "unknown", never guessed. A model that is no candidate of the tier
  * (a model that was configured before) and a model two candidates share are counted apart.
  */
@@ -51,7 +49,7 @@ export interface RoutedPair extends ModelPair {
 
 export interface CostPerVerified {
   value: number;
-  unit: "usd" | "tokens";
+  unit: "usd" | "tokens" | "quota";
 }
 
 /** The numbers a choice rested on, for one pair. */
@@ -61,17 +59,22 @@ export interface EvidenceSummary extends ModelPair {
   lower: number;
   upper: number;
   cost: CostPerVerified | null;
+  quota?: NonNullable<ReturnType<typeof quotaCost>>;
+  totals?: AttemptTotals;
 }
 
 export interface ModelRouteBasis {
   windowDays: number;
-  /** Why the challenger won: "cheaper" (>= 15 % less per verified claim) or "better" (equal cost). */
-  rule: "cheaper" | "better";
+  /** Comparable cost permits a quality or latency win. */
+  rule: "cheaper" | "better" | "faster";
+  comparison?: LatencyComparison;
+  priorOrder?: ModelPair[];
   challenger: EvidenceSummary;
   incumbent: EvidenceSummary;
 }
 
 export interface YieldClaim {
+  producer?: (ModelPair & { tier: YieldTier }) | null | undefined;
   model?: string | undefined;
   models?: readonly string[] | undefined;
   verification?: { state: VerificationState; at: string } | undefined;
@@ -90,6 +93,7 @@ export interface SpendRow {
 export type PriceTable = Readonly<Record<string, { input: number; output: number }>>;
 
 export interface PairEvidence extends EvidenceSummary {
+  timings?: TimingSample[];
   tier: YieldTier;
   verified: number;
   uncertain: number;
@@ -102,6 +106,7 @@ export interface PairEvidence extends EvidenceSummary {
 export interface Attribution {
   /** Verdict-carrying claims credited to a candidate of the tier. */
   attributed: number;
+  inferred?: number;
   /** Claims with a verdict and no model: unknown, never guessed. */
   unknown: number;
   /** Claims of the other tier's shape (tier 1 reads one model, tier 2 several). */
@@ -131,6 +136,11 @@ type Credit = { kind: "pair"; model: string } | { kind: "unknown" } | { kind: "o
 
 /** Which model a claim is credited to for `tier`, or why it is credited to none. */
 function creditOf(tier: YieldTier, claim: YieldClaim): Credit {
+  if (claim.producer === null) return { kind: "unknown" };
+  if (claim.producer)
+    return claim.producer.tier === tier
+      ? { kind: "pair", model: claim.producer.model }
+      : { kind: "otherTier" };
   if (!claim.model) return { kind: "unknown" };
   const escalated = (claim.models?.length ?? 0) > 1;
   if ((tier === "tier2") !== escalated) return { kind: "otherTier" };
@@ -145,6 +155,8 @@ export const evidenceSummary = (e: PairEvidence): EvidenceSummary => ({
   lower: e.lower,
   upper: e.upper,
   cost: e.cost,
+  ...(e.quota ? { quota: e.quota } : {}),
+  ...(e.totals ? { totals: e.totals } : {}),
 });
 
 /** The verdict counts of `claims` credited to each candidate of `tier`, with what was left out. */
@@ -174,12 +186,16 @@ export function countVerdicts(
       attribution.otherTier++;
       continue;
     }
-    const owners = candidates.filter((c) => c.model === credit.model);
+    const owners = candidates.filter(
+      (c) =>
+        c.model === credit.model && (!claim.producer || c.provider === claim.producer.provider),
+    );
     if (owners.length !== 1) {
       attribution.unmatched++;
       continue;
     }
     counts.get(key(owners[0]!))![v.state]++;
+    if (!claim.producer) attribution.inferred = (attribution.inferred ?? 0) + 1;
     attribution.attributed++;
   }
   return { counts, attribution };
@@ -248,6 +264,11 @@ export function tierYield(args: {
  * unknown (a price on one side only compares nothing).
  */
 function comparableCosts(a: PairEvidence, b: PairEvidence): { a: number; b: number } | null {
+  if ((a.totals && !a.cost) || (b.totals && !b.cost)) return null;
+  if (a.cost?.unit === "quota" || b.cost?.unit === "quota")
+    return a.cost?.unit === "quota" && b.cost?.unit === "quota"
+      ? { a: a.cost.value, b: b.cost.value }
+      : null;
   if (a.costUsd !== null && b.costUsd !== null && a.verified > 0 && b.verified > 0)
     return { a: a.costUsd / a.verified, b: b.costUsd / b.verified };
   if (a.tokens > 0 && b.tokens > 0 && a.verified > 0 && b.verified > 0)
@@ -257,7 +278,8 @@ function comparableCosts(a: PairEvidence, b: PairEvidence): { a: number; b: numb
 
 export interface RouteDecision {
   challenger: PairEvidence;
-  rule: "cheaper" | "better";
+  rule: "cheaper" | "better" | "faster";
+  comparison?: LatencyComparison;
   /** The cost per verified claim of each side on the scale they were compared on. */
   cost: { challenger: number; incumbent: number };
 }
@@ -267,7 +289,7 @@ export interface RouteDecision {
  * at least 200 verdict-carrying claims in the window; the challenger's verified-rate lower bound
  * is at least the incumbent's point rate minus one point; and it is cheaper per verified claim by
  * at least 15 %, or - within 5 % of the same cost - its lower bound exceeds the incumbent's upper
- * bound. Several qualifying challengers: the cheapest one.
+ * bound or it wins on comparable first-attempt timings.
  */
 export function decideRoute(
   incumbent: PairEvidence,
@@ -275,22 +297,45 @@ export function decideRoute(
 ): RouteDecision | null {
   if (incumbent.n < MIN_VERDICT_CLAIMS || incumbent.rate === null) return null;
   let best: RouteDecision | null = null;
+  // Rank challengers by relative savings so a raw count cannot outrank a dollar value by scale.
+  let bestRatio = Infinity;
   for (const c of challengers) {
     if (c.provider === incumbent.provider && c.model === incumbent.model) continue;
     if (c.n < MIN_VERDICT_CLAIMS) continue;
     if (c.lower < incumbent.rate - RATE_TOLERANCE) continue;
     const cost = comparableCosts(c, incumbent);
-    if (!cost || cost.b <= 0) continue;
-    const ratio = cost.a / cost.b;
-    const rule: RouteDecision["rule"] | null =
-      ratio <= 1 - MIN_SAVING
+    if (!cost) continue;
+    const comparable =
+      Math.abs(cost.a - cost.b) <= EQUAL_COST_BAND * cost.b + Number.EPSILON * cost.b;
+    const comparison =
+      comparable && incumbent.timings && c.timings
+        ? latencyComparison(incumbent.timings, c.timings)
+        : null;
+    const rule =
+      cost.b > 0 && cost.a <= cost.b * (1 - MIN_SAVING)
         ? "cheaper"
-        : Math.abs(ratio - 1) <= EQUAL_COST_BAND && c.lower > incumbent.upper
+        : comparable && c.lower > incumbent.upper
           ? "better"
-          : null;
+          : comparison?.faster
+            ? "faster"
+            : null;
     if (!rule) continue;
-    if (!best || cost.a < best.cost.challenger)
-      best = { challenger: c, rule, cost: { challenger: cost.a, incumbent: cost.b } };
+    const ratio = cost.b === 0 ? 1 : cost.a / cost.b;
+    if (
+      !best ||
+      ratio < bestRatio ||
+      (ratio === bestRatio &&
+        comparison?.faster &&
+        comparison.candidate.p50 < (best.comparison?.candidate.p50 ?? Infinity))
+    ) {
+      bestRatio = ratio;
+      best = {
+        challenger: c,
+        rule,
+        ...(comparison ? { comparison } : {}),
+        cost: { challenger: cost.a, incumbent: cost.b },
+      };
+    }
   }
   return best;
 }
@@ -322,9 +367,11 @@ export const pct = (r: number) => `${(r * 100).toFixed(1)} %`;
 /** One line of numbers for a rationale or the panel. */
 export function describeEvidence(e: EvidenceSummary): string {
   const cost = e.cost
-    ? e.cost.unit === "usd"
-      ? `$${e.cost.value.toFixed(4)}`
-      : `${Math.round(e.cost.value)} tokens`
+    ? e.cost.unit === "quota"
+      ? (e.cost.value * 100).toPrecision(4) + "% of a week"
+      : e.cost.unit === "usd"
+        ? `$${e.cost.value.toFixed(4)}`
+        : `${Math.round(e.cost.value)} tokens`
     : "cost unknown";
   return `${e.provider}/${e.model}: ${e.rate === null ? "no verdicts" : pct(e.rate)} verified (n=${e.n}, 95 % ${pct(e.lower)}-${pct(e.upper)}), ${cost} per verified claim`;
 }

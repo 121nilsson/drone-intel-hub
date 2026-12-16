@@ -118,7 +118,14 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
           : ""),
       // The observations are quotes lifted from the same post, so they are fenced like it.
       prompt: `Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
-        context ? untrusted(JSON.stringify(context), "observations") : "(none)"
+        context
+          ? untrusted(
+              JSON.stringify(context, (key, value: unknown) =>
+                key === "producer" ? undefined : value,
+              ),
+              "observations",
+            )
+          : "(none)"
       }\n\nReport:\n${untrusted(raw.slice(0, EXTRACT_PROMPT_CHARS), "post")}`,
       json: true,
       tier: this.tier === 1 ? "tier1" : "tier2",
@@ -136,6 +143,17 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
     // The model that actually served, which after a fall-through is the fallback provider's own
     // model rather than this configured one. The fallback covers transports that do not report it.
     const served = r.model ?? (this.tier === 1 ? this.cfg.tier1Model : this.cfg.tier2Model);
+    const stamp = (spec: ExtractedSpec): ExtractedSpec =>
+      r.provider && r.model
+        ? {
+            ...spec,
+            producer: {
+              provider: r.provider,
+              model: r.model,
+              tier: this.tier === 1 ? "tier1" : "tier2",
+            },
+          }
+        : spec;
     const validId = (id: string | null | undefined) =>
       id && shortlist.some((d) => d.id === id) ? id : undefined;
     const systems = j.systems.map((s) => ({
@@ -145,6 +163,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
     }));
     const systemExtractions = j.systemExtractions.map(({ matchId, variantOf, ...s }) => ({
       ...s,
+      specs: (s.specs as ExtractedSpec[]).map(stamp),
       ...(validId(matchId) ? { matchId: validId(matchId)! } : {}),
       ...(validId(variantOf) ? { variantOf: validId(variantOf)! } : {}),
     }));
@@ -157,7 +176,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
       operators: j.operators,
       ...(j.propulsion ? { propulsion: j.propulsion } : {}),
       ...(j.installation ? { installation: j.installation } : {}),
-      specs: j.specs as ExtractedSpec[],
+      specs: (j.specs as ExtractedSpec[]).map(stamp),
       rfBands: j.rfBands,
       systems,
       systemExtractions: systemExtractions as SystemExtraction[],

@@ -1,3 +1,4 @@
+import type { RouteAttempt } from "@/entities/ops/route-performance";
 import type { BudgetRepo } from "./ai-budget";
 import type { AiAttempt, AttemptWindow, AttemptSummary, AccountWindow } from "./ai-attempts";
 /**
@@ -64,6 +65,7 @@ export interface AiUsageRow {
 
 export interface AiUsageRepo {
   budget?: BudgetRepo;
+  routeAttempts?(start: Date, end: Date): Promise<RouteAttempt[]>;
   /** SQL implementations write both projections in one statement. */
   recordAttempt?(attempt: AiAttempt): Promise<void>;
   performance?(window: AttemptWindow, accounts: AccountWindow[]): Promise<AttemptSummary[]>;
