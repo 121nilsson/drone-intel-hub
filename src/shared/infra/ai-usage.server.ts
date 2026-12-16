@@ -45,7 +45,9 @@ export async function startAttempt(
   const model = safeId(d.model) ?? "unknown";
   const { input: inputFactor, output: outputFactor, ...tariff } = tariffFor(provider, model);
   const characters = (d.system?.length ?? 0) + (d.prompt?.length ?? 0);
-  const input = Math.ceil(characters / 4) + 16 + (d.images?.length ?? 0) * 1500;
+  // Match the reader's conservative estimate for Cyrillic reports.
+  const charsPerToken = /\p{Script=Cyrillic}/u.test(d.prompt) ? 3 : 4;
+  const input = Math.ceil(characters / charsPerToken) + 16 + (d.images?.length ?? 0) * 1500;
   const proposed = {
     reservedInput: input,
     reservedOutput: reserveOutput(0, null),

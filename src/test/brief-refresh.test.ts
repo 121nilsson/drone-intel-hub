@@ -301,6 +301,23 @@ describe("the order entries are taken in", () => {
 });
 
 describe("the job", () => {
+  it("builds each digest once and sends compact JSON for the capped batch", async () => {
+    const newest = drone("new", {}, 1);
+    await setup([newest, drone("old", {}, 3)]);
+    const expected = JSON.stringify(buildSystemEvidenceDigest(newest));
+    const digests = await import("@/shared/infra/system-evidence-digest");
+    const build = vi.spyOn(digests, "buildSystemEvidenceDigest");
+    try {
+      const report = await runBriefRefresh({ now: NOW, max: 1 });
+      expect(build).toHaveBeenCalledTimes(2);
+      expect(report.due).toBe(2);
+      expect(report.written).toEqual(["new"]);
+      expect(model.prompts[0]).toContain(expected);
+    } finally {
+      build.mockRestore();
+    }
+  });
+
   it("writes a missing brief to the stored entry and records its tokens under its own purpose", async () => {
     const s = await setup([drone("a")]);
     const r = await runBriefRefresh({ now: NOW });

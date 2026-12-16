@@ -32,6 +32,8 @@ beforeEach(() => {
   attempts.length = 0;
   for (const p of ["GROQ", "OPENROUTER", "MISTRAL"]) vi.stubEnv(p + "_API_KEY", "");
   vi.stubEnv("AI_SKIP_PROVIDERS", "");
+  vi.stubEnv("DEEPRELAY_MAX_OUTPUT_TOKENS", "");
+  vi.stubEnv("GROQ_MAX_OUTPUT_TOKENS", "");
   vi.stubEnv("DEEPRELAY_API_KEY", "synthetic");
   vi.stubEnv("NVIDIA_API_KEY", "synthetic");
   vi.stubEnv("DEEPRELAY_MODEL_MULTIPLIERS", JSON.stringify({ [model]: 12, standard: 1 }));
@@ -57,7 +59,7 @@ afterEach(() => {
 
 describe("physical AI attempt metering", () => {
   it.each(["entailment", "challenge", "jury", "extraction_tier2"] as const)(
-    "prices the sent provider/model for %s without modifying the request",
+    "prices the sent provider/model and bounds output for %s",
     async (purpose) => {
       const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply());
       vi.stubGlobal("fetch", fetch);
@@ -65,6 +67,7 @@ describe("physical AI attempt metering", () => {
       expect(result).toMatchObject({ ok: true, provider: "deeprelay" });
       expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({
         model,
+        max_tokens: purpose === "extraction_tier2" ? 16384 : 8192,
         messages: [
           { role: "system", content: data.system },
           { role: "user", content: data.prompt },
@@ -90,6 +93,63 @@ describe("physical AI attempt metering", () => {
       expect(JSON.stringify(attempts)).not.toMatch(/synthetic|private/);
     },
   );
+  it("applies the provider ceiling, permits opt-out and leaves caller endpoints alone", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply());
+    vi.stubGlobal("fetch", fetch);
+    const request = { ...data, purpose: "requote" as const };
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    await chatCompletionOnce(request);
+    expect(body(0).max_tokens).toBe(4096);
+    vi.stubEnv("DEEPRELAY_MAX_OUTPUT_TOKENS", "1000");
+    await chatCompletionOnce(request);
+    expect(body(1).max_tokens).toBe(1000);
+    await chatCompletionOnce({ ...request, apiKey: "test", baseUrl: "https://example.invalid" });
+    expect(body(2)).not.toHaveProperty("max_tokens");
+    vi.stubEnv("DEEPRELAY_MAX_OUTPUT_TOKENS", "0");
+    await chatCompletionOnce(request);
+    expect(body(3)).not.toHaveProperty("max_tokens");
+    vi.stubEnv("GROQ_API_KEY", "synthetic");
+    await chatCompletionOnce({ ...request, provider: "groq" });
+    expect(body(4).max_completion_tokens).toBe(4096);
+    expect(body(4)).not.toHaveProperty("max_tokens");
+  });
+
+  it.each([true, false])(
+    "charges truncated replies without returning partial content (json=%s)",
+    async (json) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetch = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              choices: [{ finish_reason: "length", message: { content: '{"looks":"valid"}' } }],
+              usage: { prompt_tokens: 110, completion_tokens: 4096 },
+            }),
+          ),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const result = await chatCompletionOnce({ ...data, json, purpose: "procurement" });
+      expect(result).toMatchObject({
+        ok: false,
+        outage: false,
+        error: expect.stringContaining("truncated"),
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() =>
+        expect(attempts[0]).toMatchObject({ outcome: "unusable", input: 110, output: 4096 }),
+      );
+    },
+  );
+
+  it("reserves Cyrillic prompts at the reader rate without changing measured usage", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => reply()),
+    );
+    await chatCompletionOnce({ ...data, system: "", prompt: "слов".repeat(30) });
+    await vi.waitFor(() => expect(attempts[0]).toMatchObject({ reservedInput: 56, input: 120 }));
+  });
+
   it("distinguishes default, explicitly configured and free pricing for the same ID", () => {
     expect(tariffFor("nvidia", model)).toMatchObject({ input: 0, output: 0, outputSource: "free" });
     expect(tariffFor("deeprelay", "standard")).toMatchObject({

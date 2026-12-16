@@ -32,6 +32,7 @@ import { mentionsName } from "./heuristic-ai";
 import { preferredKeys } from "@/entities/drone/spec-key-healing";
 import extractionPrompt from "@/shared/contracts/extraction-prompt.json";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
+import { reportExcerpt } from "./report-excerpt";
 
 const EXTRACT_SYS = extractionPrompt.system;
 
@@ -205,6 +206,10 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
 
   /** Repair call for figures whose quote did not match the post. Throws on any failure. */
   async requote(raw: string, items: RequoteItem[]): Promise<RequoteReply[]> {
+    const excerpt = reportExcerpt(
+      raw.slice(0, EXTRACT_PROMPT_CHARS),
+      items.map((item) => item.value),
+    );
     const list = items
       .map((it) => `[${it.ref}] ${it.label}: ${it.value} (quote that did not match: "${it.quote}")`)
       .join("\n");
@@ -213,7 +218,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
       apiKey: this.cfg.apiKey,
       model: this.tier === 1 ? this.cfg.tier1Model : this.cfg.tier2Model,
       system: REQUOTE_SYS,
-      prompt: `TEXT:\n${untrusted(raw.slice(0, EXTRACT_PROMPT_CHARS), "post")}\n\nITEMS:\n${untrusted(list, "items")}`,
+      prompt: `TEXT:\n${untrusted(excerpt, "post")}\n\nITEMS:\n${untrusted(list, "items")}`,
       json: true,
       tier: this.tier === 1 ? "tier1" : "tier2",
       purpose: "requote",
