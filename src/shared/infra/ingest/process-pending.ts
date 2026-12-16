@@ -288,6 +288,16 @@ export async function processPending(
           // attempt budget and stays pending, and the batch stops. The reason is phrased so the
           // cooldown in source-sync recognises it as an outage even when the last provider's
           // error alone (say, a timeout) would not read as one.
+          if (e.oversized && e.budgetRetryAt) {
+            // A pending debit may settle before reset. Leave smaller posts eligible now.
+            const budgetRetryMs = Math.min(Date.parse(e.budgetRetryAt), Date.now() + 300000);
+            dispatches.update(d.id, {
+              error,
+              budgetRetryMs,
+              ...finishProcessingLineage(d, processingAttempt, "failed"),
+            });
+            continue;
+          }
           const formatted = formatProviderError(error);
           const kind = providerErrorKind(formatted);
           dispatches.update(d.id, {

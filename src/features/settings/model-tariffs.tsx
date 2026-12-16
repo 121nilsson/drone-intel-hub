@@ -14,7 +14,20 @@ const columns: Column<ModelTariff>[] = [
       </span>
     ),
   },
-  { id: "account", header: "Account", cell: (r) => r.account },
+  {
+    id: "account",
+    header: "Account",
+    cell: (r) => (
+      <>
+        {r.account}
+        {r.budgetInvalid && (
+          <span role="alert" className="block text-accent">
+            Provider paused. Check account, weekly quotas and budget settings.
+          </span>
+        )}
+      </>
+    ),
+  },
   { id: "roles", header: "Roles", cell: (r) => r.roles.join(", ") },
   ...(["input", "output"] as const).map((direction) => ({
     id: direction,

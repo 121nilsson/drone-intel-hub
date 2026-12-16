@@ -1,3 +1,4 @@
+import { MIN_MEASURED_SHARE } from "@/entities/ops/route-performance";
 import { useEffect, useState } from "react";
 import type { ModelRouteReport, RouteCandidateRow } from "@/shared/contracts/model-route-report";
 import { fetchModelRouteReport } from "@/shared/infra/autonomy/model-route-report.functions";
@@ -70,6 +71,21 @@ const columns: readonly Column<RouteCandidateRow>[] = [
     cell: (c) => (
       <>
         {cost(c.cost)}
+        {!!c.totals?.sent && (
+          <span className="block text-2xs text-muted-foreground">
+            {c.totals.measured}/{c.totals.sent} measured ({pctPrecise(c.totals.coverage)})
+            {c.totals.estimated > 0 && (
+              <span className="block text-accent">
+                Includes {c.totals.estimated} estimated calls
+              </span>
+            )}
+            {c.totals.coverage < MIN_MEASURED_SHARE && (
+              <span className="block text-accent">
+                Selection needs {pctPrecise(MIN_MEASURED_SHARE)} measured
+              </span>
+            )}
+          </span>
+        )}
         {c.totals && c.verified > 0 && (
           <span className="block text-2xs text-muted-foreground">
             Raw in / out {Math.round(c.totals.input / c.verified)} /{" "}

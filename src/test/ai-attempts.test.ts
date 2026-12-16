@@ -37,8 +37,7 @@ beforeEach(() => {
   vi.stubEnv("DEEPRELAY_MODEL_MULTIPLIERS", JSON.stringify({ [model]: 12, standard: 1 }));
   vi.stubEnv("NVIDIA_BUDGET_ACCOUNT", "test_free");
   vi.stubEnv("AI_BUDGET_TEST_FREE_TYPE", "free");
-  vi.stubEnv("DEEPRELAY_BUDGET_ACCOUNT", "test_paid");
-  vi.stubEnv("AI_BUDGET_TEST_PAID_TYPE", "quota");
+  vi.stubEnv("DEEPRELAY_BUDGET_ACCOUNT", "");
   setServerServices({
     aiUsage: {
       record: vi.fn(),
@@ -63,7 +62,7 @@ describe("physical AI attempt metering", () => {
       const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply());
       vi.stubGlobal("fetch", fetch);
       const result = await chatCompletionOnce({ ...data, purpose });
-      expect(result.ok).toBe(true);
+      expect(result).toMatchObject({ ok: true, provider: "deeprelay" });
       expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({
         model,
         messages: [
@@ -127,6 +126,8 @@ describe("physical AI attempt metering", () => {
     expect(attempts.find((a) => a.kind === "first")).toMatchObject({
       outcome: "timeout",
       durationMs: 20000,
+      reservedInput: 24,
+      reservedOutput: 2500,
       input: null,
     });
     expect(attempts.find((a) => a.kind === "fallback")).toMatchObject({
@@ -167,11 +168,12 @@ describe("physical AI attempt metering", () => {
 });
 describe("server-funded budget checks", () => {
   it("skips a blocked provider before sending and uses the free fallback", async () => {
-    vi.stubEnv("AI_BUDGET_TEST_PAID_WEEKLY_OUTPUT_TOKENS", "12500000");
+    vi.stubEnv("AI_BUDGET_DEEPRELAY_WEEKLY_OUTPUT_TOKENS", "12500000");
     vi.stubEnv("NVIDIA_TIER2_MODEL", model);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const admit = vi.fn(async () => ({
       allowed: false as const,
+      oversized: false,
       scope: "account" as const,
       direction: "output" as const,
       retryAt: "2026-12-21T00:00:00Z",
@@ -195,7 +197,7 @@ describe("server-funded budget checks", () => {
     expect(attempts[0]).toMatchObject({ provider: "nvidia", outputFactor: 0 });
   });
   it("keeps pinned work retryable without a budget store and leaves caller keys alone", async () => {
-    vi.stubEnv("AI_BUDGET_TEST_PAID_WEEKLY_INPUT_TOKENS", "1000");
+    vi.stubEnv("AI_BUDGET_DEEPRELAY_WEEKLY_INPUT_TOKENS", "1000");
     const fetch = vi.fn(async () => reply());
     vi.stubGlobal("fetch", fetch);
     expect(await chatCompletionOnce(data)).toMatchObject({
@@ -208,7 +210,7 @@ describe("server-funded budget checks", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
   it("settles the admitted ID even for unusable billed responses", async () => {
-    vi.stubEnv("AI_BUDGET_TEST_PAID_WEEKLY_OUTPUT_TOKENS", "12500000");
+    vi.stubEnv("AI_BUDGET_DEEPRELAY_WEEKLY_OUTPUT_TOKENS", "12500000");
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const admit = vi.fn(async (_policy: unknown, a: { id: string }) => ({
       allowed: true as const,
@@ -237,4 +239,33 @@ describe("server-funded budget checks", () => {
       outputFactor: 12,
     });
   });
+});
+it("reports the sole provider on direct text and JSON successes", async () => {
+  vi.stubEnv("NVIDIA_API_KEY", "");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => reply()),
+  );
+  for (const json of [true, false]) {
+    expect(await chatCompletionOnce({ ...data, json, provider: "" })).toMatchObject({
+      ok: true,
+      provider: "deeprelay",
+      model,
+    });
+  }
+});
+it("blocks an undefined account locally without sending and allows free fallback", async () => {
+  vi.stubEnv("DEEPRELAY_BUDGET_ACCOUNT", "missing_xyz");
+  const fetch = vi.fn(async () => reply());
+  vi.stubGlobal("fetch", fetch);
+  expect(await chatCompletionOnce(data)).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("budget configuration"),
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await chatCompletionOnce({ ...data, provider: "" })).toMatchObject({
+    ok: true,
+    provider: "nvidia",
+  });
+  expect(fetch).toHaveBeenCalledOnce();
 });

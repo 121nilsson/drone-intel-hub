@@ -297,3 +297,22 @@ it("requires explicit factors on promotion and counts failed spend against a 12x
   await runModelRouting({ now: new Date(NOW.getTime() + DAY) });
   expect(routes).toHaveLength(0);
 });
+it("accepts up to 5% estimated calls and never treats missing costs as free", async () => {
+  const seed = sample(NVIDIA, 1000, 100);
+  const candidate = sample(GROQ, 1000, 100).map((s) => ({ ...s, input: 1 }));
+  measured = [...seed, ...candidate];
+  for (const row of seed.slice(0, 6)) Object.assign(row, { outcome: "timeout", estimated: true });
+  await runModelRouting({ now: NOW });
+  expect(routes).toHaveLength(0);
+  Object.assign(seed[5]!, { estimated: false, outcome: "success" });
+  Object.assign(seed[0]!, { input: null });
+  await runModelRouting({ now: NOW });
+  expect(routes).toHaveLength(0);
+  Object.assign(seed[0]!, { input: 100 });
+  await runModelRouting({ now: NOW });
+  expect(routes[0]?.basis.incumbent.totals).toMatchObject({
+    measured: 95,
+    estimated: 5,
+    coverage: 0.95,
+  });
+});

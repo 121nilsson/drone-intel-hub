@@ -1,4 +1,5 @@
 import {
+  budgetBlock,
   budgetPeriod,
   dailyBalance,
   directions,
@@ -128,20 +129,12 @@ async function admit(
       and tier is not distinct from ${a.tier}::text and output is not null and not caller_funded
       and sent_at>=clock_timestamp()-interval '30 days'`;
   const output = reserveOutput(sample!.n, sample!.p95 === null ? null : Number(sample!.p95));
-  const raw = { input, output };
-  for (const direction of directions) {
-    const { daily, rawRemaining } = current.limits[direction];
-    if (rawRemaining !== null && raw[direction] > rawRemaining)
-      return { allowed: false, direction, scope: "provider", retryAt: current.nextDay };
-    const weighted = raw[direction] * (direction === "input" ? a.inputFactor : a.outputFactor);
-    if (daily && weighted > daily.remaining)
-      return {
-        allowed: false,
-        direction,
-        scope: "account",
-        retryAt: weighted > daily.weeklyRemaining ? current.nextWeek : current.nextDay,
-      };
-  }
+  const block = budgetBlock(
+    current,
+    { input, output },
+    { input: a.inputFactor, output: a.outputFactor },
+  );
+  if (block) return { allowed: false, ...block };
   const [inserted] = await sql<{ sent_at: Date }[]>`insert into ai_attempts
     (id,sent_at,provider,account,caller_funded,model,purpose,tier,band,kind,outcome,duration_ms,
       reserved_input,reserved_output,input_factor,output_factor,input_source,output_source)

@@ -7,7 +7,13 @@ export type ProposedAttempt = Omit<
 >;
 export type Admission =
   | { allowed: true; sentAt: string }
-  | { allowed: false; direction: Direction; scope: "provider" | "account"; retryAt: string };
+  | {
+      allowed: false;
+      oversized: boolean;
+      direction: Direction;
+      scope: "provider" | "account";
+      retryAt: string;
+    };
 
 export interface BudgetCorrection {
   id: string;

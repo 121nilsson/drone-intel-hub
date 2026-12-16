@@ -136,6 +136,18 @@ describe("cost report", () => {
             claim({ extractionEngine: "ai", model: "a" }),
             claim({ extractionEngine: "ai", model: "b", models: ["a", "b"] }),
             claim({ extractionEngine: "heuristic" }),
+            claim({
+              extractionEngine: "combined",
+              model: "b",
+              models: ["a", "b"],
+              producer: { tier: "tier1", provider: "one", model: "a" },
+            }),
+            claim({ extractionEngine: "combined", model: "b", producer: null }),
+            claim({
+              extractionEngine: "ai",
+              model: "a",
+              producer: { tier: "tier2", provider: "two", model: "a" },
+            }),
           ],
         },
       ],
@@ -147,7 +159,7 @@ describe("cost report", () => {
       [drone],
     );
     const by = Object.fromEntries(rep.windows[1].map((r) => [r.purpose, r.outcome?.count]));
-    expect(by).toEqual({ extraction_tier1: 1, extraction_tier2: 1 });
+    expect(by).toEqual({ extraction_tier1: 2, extraction_tier2: 2 });
   });
 });
 

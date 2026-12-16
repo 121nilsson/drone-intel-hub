@@ -36,6 +36,8 @@ export interface RawDispatch {
   processedAt?: string | undefined;
   error?: string | undefined;
   attempts?: number;
+  /** Epoch milliseconds. Only this post waits for budget headroom. */
+  budgetRetryMs?: number;
   /** Candidate ids and drone ids this dispatch produced — provenance for later cross-referencing. */
   candidateIds?: string[];
   droneIds?: string[];

@@ -19,13 +19,17 @@ export function budgetPolicy(provider: string): BudgetPolicy | null {
     input: limit(name + "_DAILY_INPUT_TOKENS"),
     output: limit(name + "_DAILY_OUTPUT_TOKENS"),
   };
-  const free = process.env[prefix + "TYPE"]?.trim().toLowerCase() === "free";
+  const type = process.env[prefix + "TYPE"]?.trim().toLowerCase();
+  if (type && type !== "quota" && type !== "free") throw new Error("Invalid " + prefix + "TYPE");
+  const free = type === "free";
   const weekly = {
     input: free ? null : limit(prefix + "WEEKLY_INPUT_TOKENS"),
     output: free ? null : limit(prefix + "WEEKLY_OUTPUT_TOKENS"),
   };
   const mapping = process.env[name + "_BUDGET_ACCOUNT"]?.trim();
   if (mapping && !/^\w+$/.test(mapping)) throw new Error("Invalid " + name + "_BUDGET_ACCOUNT");
+  if ((mapping || type === "quota") && !free && weekly.input === null && weekly.output === null)
+    throw new Error("Missing weekly quota for " + prefix);
   if ([daily.input, daily.output, weekly.input, weekly.output].every((v) => v === null))
     return null;
   const reset = process.env[prefix + "RESET_UTC"]?.trim();

@@ -82,23 +82,28 @@ export interface RouteAttempt extends TimingSample {
   kind: string;
   at: number;
   mismatch: boolean;
+  /** At least one counter came from the dispatch estimate or remains unknown. */
+  estimated?: boolean;
   input: number | null;
   output: number | null;
   weightedInput: number | null;
   weightedOutput: number | null;
 }
+export const MIN_MEASURED_SHARE = 0.95;
 export function summarizeAttempts(rows: readonly RouteAttempt[]) {
   const sum = (field: "input" | "output" | "weightedInput" | "weightedOutput") =>
     rows.reduce((total, row) => total + (row[field] ?? 0), 0);
+  const missing = (r: RouteAttempt) =>
+    r.input === null || r.output === null || r.weightedInput === null || r.weightedOutput === null;
+  const unknown = rows.filter(missing).length;
+  const estimated = rows.filter((r) => r.estimated && !missing(r)).length;
+  const measured = rows.length - unknown - estimated;
   return {
     sent: rows.length,
-    unknown: rows.filter(
-      (r) =>
-        r.input === null ||
-        r.output === null ||
-        r.weightedInput === null ||
-        r.weightedOutput === null,
-    ).length,
+    unknown,
+    estimated,
+    measured,
+    coverage: rows.length ? measured / rows.length : 0,
     mismatches: rows.filter((r) => r.mismatch).length,
     input: sum("input"),
     output: sum("output"),

@@ -44,7 +44,7 @@ export class LocalDispatchRepository
   }
   pending(limit: number) {
     return this.items
-      .filter((d) => d.status === "pending")
+      .filter((d) => d.status === "pending" && (d.budgetRetryMs ?? 0) <= Date.now())
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .slice(0, limit);
   }

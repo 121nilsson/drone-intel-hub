@@ -24,8 +24,11 @@ export function createPostgresAiUsageRepo(): AiUsageRepo {
     async routeAttempts(start, end) {
       return db()<RouteAttempt[]>`select provider,model,account,tier,kind,band,outcome,
         duration_ms as "durationMs",extract(epoch from sent_at)::float8*1000 as at,
-        coalesce(reported_model<>model,false) as mismatch,input::float8,output::float8,
-        weighted_input::float8 as "weightedInput",weighted_output::float8 as "weightedOutput"
+        coalesce(reported_model<>model,false) as mismatch,
+        (input is null or output is null) as estimated,
+        coalesce(input,reserved_input)::float8 as input,coalesce(output,reserved_output)::float8 as output,
+        (coalesce(input,reserved_input)*input_factor)::float8 as "weightedInput",
+        (coalesce(output,reserved_output)*output_factor)::float8 as "weightedOutput"
         from ai_attempts where sent_at>=${start} and sent_at<=${end}
         and not caller_funded and outcome<>'pending' and tier in ('tier1','tier2')
         and purpose=('extraction_'||tier)`;
