@@ -1,8 +1,8 @@
 import {
   applyKeyMapping,
   foldKeyMapping,
-  keyMappingTally,
-  vetoedKeys,
+  recentKeyVetoes,
+  specKeyCap,
 } from "@/entities/drone/spec-key-healing";
 import {
   MAX_MAPPED_PER_REVIEW,
@@ -20,7 +20,6 @@ import {
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
-import { trustState } from "@/shared/infra/ingest/earned-trust";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
@@ -46,8 +45,8 @@ import { REVIEW_PURPOSE } from "./system-review.server";
  * different reader on a later run. When both say so and no entry holds the key and the plain
  * measurement with different figures, the scope is dropped and the key folds in. The re-check
  * (runSpecKeyHealing) reads the same gates on every pass and withdraws a mapping the data stops
- * supporting, so a wrong reading is corrected without a person. Trust is the system's own: when its
- * mappings keep being withdrawn it stops asking.
+ * supporting, so a wrong reading is corrected without a person. The loop cap, read from its own
+ * ledger, pauses it when its mappings keep being withdrawn and restarts it at one a week later.
  *
  * At most two calls a run, inside the daily token ceiling shared with the other readers.
  */
@@ -77,7 +76,6 @@ interface Ledgered {
   asked: Map<string, number>;
   votes: SynonymVote[];
   answered: Set<string>;
-  events: { action: string; targetId: string }[];
 }
 
 /** What earlier runs recorded: keys asked (with claim count), first readers' synonym votes, keys a second reader ruled on. Read by kind, newest first. */
@@ -87,7 +85,7 @@ async function readLedger(): Promise<Ledgered> {
     ["spec_keys_reviewed", "spec_key_mapped", "spec_key_unmapped"],
     2000,
   );
-  const out: Ledgered = { asked: new Map(), votes: [], answered: new Set(), events };
+  const out: Ledgered = { asked: new Map(), votes: [], answered: new Set() };
   // A key whose newest mapping event is a withdrawal, with no review since, is asked again: the
   // reading was taken back on the data of its day (or, before the repair kept loop mappings, by
   // mistake), and is otherwise only asked again when the key gains claims.
@@ -165,9 +163,12 @@ export async function runSpecKeyReview(opts: { now?: Date } = {}): Promise<SpecK
   if (!options.length) return none(false, "no AI provider configured");
   const now = opts.now ?? new Date();
   const at = now.toISOString();
-  const mappedCap = (
-    await readLoopCap("identity:spec-key-review", ["spec_key_mapped"], MAX_MAPPED_PER_REVIEW, now)
-  ).cap;
+  const loop = await readLoopCap(
+    "identity:spec-key-review",
+    ["spec_key_mapped"],
+    MAX_MAPPED_PER_REVIEW,
+    now,
+  );
 
   const ledger = await readLedger();
 
@@ -189,9 +190,10 @@ export async function runSpecKeyReview(opts: { now?: Date } = {}): Promise<SpecK
   };
   try {
     const catalog = drones.list();
-    // The system's own record, and an analyst's undo, decide whether it keeps asking.
-    if (trustState(keyMappingTally(ledger.events, vetoedKeys(catalog))) === "distrusted")
-      return none(false, "own mappings keep being withdrawn: asking paused");
+    // The loop cap (its own ledger) and analysts' recent undos decide how much it may map. A
+    // paused loop does not ask either: what it could not apply would be asked again next run.
+    const { cap: mappedCap, reason } = specKeyCap(loop, recentKeyVetoes(catalog, now));
+    if (mappedCap === 0) return none(false, `asking paused: ${reason}`);
 
     // 1. A second reader rules on keys the first called the measurement itself.
     const pending = pendingSynonyms(catalog, ledger.votes, ledger.answered).slice(0, 10);

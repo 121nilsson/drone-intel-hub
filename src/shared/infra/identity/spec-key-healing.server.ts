@@ -2,14 +2,13 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
-  keyMappingTally,
+  recentKeyVetoes,
   revokeKeyMapping,
-  vetoedKeys,
+  specKeyCap,
 } from "@/entities/drone/spec-key-healing";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
-import { trustState } from "@/shared/infra/ingest/earned-trust";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
@@ -20,9 +19,10 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * (`spec_key_healing`), a deterministic gate that reads the data, a marker on every row it
  * changed with a ledger event and a way back (the key is restored exactly), and a cap per run.
  *
- * Earned trust is the system's own: the share of its mappings that its re-check has not had to
- * withdraw (keyMappingTally, read from the ledger). Below the bar it stops mapping, and keeps
- * withdrawing. No analyst verdict is involved.
+ * The brake is the loop cap, read from its own ledger: it grows with mappings that survive the
+ * daily recheck, pauses when most recent ones were withdrawn (the withdrawing goes on) and restarts
+ * at one a week after the last withdrawal. Analysts' recent undos hold it at one (specKeyCap).
+ * Nothing in it is permanent: a lifetime tally kept both spec-key loops paused for good.
  */
 
 export const MAX_KEYS_PER_RUN = 10;
@@ -71,9 +71,10 @@ export async function runSpecKeyHealing(
   if (!services.backend.capabilities.sql) return skipped("no database configured");
   const now = opts.now ?? new Date();
   const at = now.toISOString();
-  const cap =
-    opts.maxKeys ??
-    (await readLoopCap("identity:spec-keys", ["spec_key_mapped"], MAX_KEYS_PER_RUN, now)).cap;
+  const loop =
+    opts.maxKeys !== undefined
+      ? { cap: opts.maxKeys, reason: "set by the caller" }
+      : await readLoopCap("identity:spec-keys", ["spec_key_mapped"], MAX_KEYS_PER_RUN, now);
 
   const drones = new LocalDroneRepository();
   await drones.attach(await services.backend.documents());
@@ -102,16 +103,10 @@ export async function runSpecKeyHealing(
       );
     }
 
-    // 2. Map what the gate passes, unless the system's own re-check keeps taking its mappings
-    // back: earned from the ledger, with no analyst involved.
-    const trust = trustState(
-      keyMappingTally(
-        await services.ledger.byActions(["spec_key_mapped", "spec_key_unmapped"], 2000),
-        vetoedKeys(drones.list()),
-      ),
-    );
-    if (trust === "distrusted") report.reason = "own mappings keep being withdrawn: mapping paused";
-    for (const c of trust === "distrusted" ? [] : keyMappingCandidates(drones.list())) {
+    // 2. Map what the gate passes, within the cap.
+    const { cap, reason } = specKeyCap(loop, recentKeyVetoes(drones.list(), now));
+    if (cap === 0) report.reason = `mapping paused: ${reason}`;
+    for (const c of cap === 0 ? [] : keyMappingCandidates(drones.list())) {
       if (!c.pass) continue;
       if (report.mapped.length >= cap) break;
       let touched = 0;

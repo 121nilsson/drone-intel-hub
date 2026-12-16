@@ -2,37 +2,40 @@ import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalizati
 import { attributeSemantic } from "./spec-engine";
 import type { Drone, SpecAttribute, SpecKeyAuto } from "./types";
 
-/** Counts of what the system itself later did with its own key mappings. */
-export interface KeyMappingTally {
-  agreed: number;
-  disagreed: number;
+/** How far back an analyst's undo of a key mapping brakes the spec-key loops. */
+export const VETO_WINDOW_MS = 30 * 86_400_000;
+/** Undos within the window at which the loops are held to one mapping a run. */
+export const VETO_BRAKE = 3;
+
+/**
+ * Keys an analyst took a mapping back from within the window. An undo writes no ledger event, so
+ * the loop cap, which reads the ledger, cannot see it; this is the analyst's brake beside it. A
+ * window and not a lifetime count: a count that never shrinks kept the loops paused for good once
+ * they had a bad week. The vetoed key itself is never mapped again (unmappedKeyRows). An undo
+ * whose time cannot be read is not counted, so it cannot hold the loops back for ever.
+ */
+export function recentKeyVetoes(drones: readonly Drone[], now: Date): number {
+  const keys = new Set<string>();
+  for (const d of drones)
+    for (const s of d.specs) {
+      const at = s.keyVeto ? Date.parse(s.keyVeto.at) : Number.NaN;
+      if (Number.isFinite(at) && now.getTime() - at <= VETO_WINDOW_MS) keys.add(s.key);
+    }
+  return keys.size;
 }
 
 /**
- * How well the system's key mappings have held up, read from its own ledger and no one else's: a
- * key whose latest event is a mapping still stands (agreed); one whose latest event is a
- * withdrawal was taken back by the re-check once it knew more (disagreed). `events` are the
- * ledger's rows, newest first.
+ * What the spec-key loops may map this run: the loop cap read from their own ledger (it pauses
+ * them when their mappings keep being withdrawn and restarts them at one a week later), held at one
+ * while analysts have recently taken several mappings back.
  */
-export function keyMappingTally(
-  events: readonly { action: string; targetId: string }[],
-  vetoed: ReadonlySet<string> = new Set(),
-): KeyMappingTally {
-  const latest = new Map<string, string>();
-  for (const e of events)
-    if (
-      (e.action === "spec_key_mapped" || e.action === "spec_key_unmapped") &&
-      !latest.has(e.targetId)
-    )
-      latest.set(e.targetId, e.action);
-  let agreed = 0;
-  let disagreed = 0;
-  for (const [key, a] of latest)
-    if (a === "spec_key_mapped" && !vetoed.has(key)) agreed++;
-    else disagreed++;
-  // An analyst's undo counts against the system even when no later event says so.
-  for (const key of vetoed) if (!latest.has(key)) disagreed++;
-  return { agreed, disagreed };
+export function specKeyCap(
+  loop: { cap: number; reason: string },
+  vetoes: number,
+): { cap: number; reason: string } {
+  if (loop.cap > 1 && vetoes >= VETO_BRAKE)
+    return { cap: 1, reason: `${vetoes} mappings taken back by an analyst in 30 days; held at 1` };
+  return loop;
 }
 
 /**

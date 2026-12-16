@@ -16,10 +16,14 @@ Status, 2026-12-06: all five steps are built (4 as a scope on the row, 5 as a ke
   spelled differently. `quantity`, `engine`, `role`, `rate_of_fire`, `propulsion_type` are
   different attributes. The loop is correct and cheap, and it will not shrink the key count by
   itself. What would is steps 3 to 5, below, and they need a decision about qualifiers first.
-- Trust is the system's own, not an analyst's: `keyMappingTally` reads the ledger, a key whose latest
-  event is `spec_key_unmapped` counts against the loop, and `trustState` (the same bar as the other
-  loops) pauses new mappings when it distrusts itself; withdrawing continues. An analyst's undo is a
-  complement that can be added to the tally later; nothing waits for one.
+- Trust is the system's own, not an analyst's: the loop cap (`readLoopCap`, `shared/infra/autonomy/loop-cap.ts`)
+  reads the loops' `spec_key_mapped` events and their withdrawals. It grows with mappings that
+  survive a daily recheck, pauses both loops when more than half of the recent ones were withdrawn
+  (withdrawing continues) and restarts them at one mapping a run a week after the last withdrawal.
+  Analysts' undos within 30 days hold the loops at one (`specKeyCap`, `recentKeyVetoes`); nothing
+  waits for one. Until 2026-12-17 a lifetime tally (`keyMappingTally` with `trustState`) sat on top
+  of the cap: a key whose latest event was a withdrawal counted against the loops for ever, and once
+  distrusted they could map nothing that would count for them again, so they stayed paused for good.
 - Step 3: `runSpecKeyReview` (shared/infra/identity/spec-key-review.server.ts, switch
   `spec_key_review`, task `spec-keys:review`, every 30 min) asks a model which measurement each of
   twenty unmapped keys is. A reading is applied only when `modelMappingFit` passes on the data: the
@@ -39,8 +43,8 @@ Status, 2026-12-06: all five steps are built (4 as a scope on the row, 5 as a ke
   the plain figure. The re-check withdraws a folded mapping as soon as one entry shows two figures.
 - Analyst override, a complement: on the Specs page each mapping the system made has an undo
   (`svc.catalog.withdrawSpecKey`). It restores the key exactly and leaves `keyVeto` on the row, so
-  neither the spelling loop nor the model review maps that key again, and the veto counts against the
-  loops' own trust. Nothing waits for it.
+  neither the spelling loop nor the model review maps that key again, and for 30 days the veto counts
+  toward the brake that holds the loops at one mapping a run. Nothing waits for it.
 - Loop memory (which keys were asked, pending synonym votes, trust) is read from the ledger by event
   kind (`LedgerRepo.byActions`), so a busy ledger of other kinds cannot push it out of the window.
 - `scripts/report-spec-key-yield.ts` is the read-only dry run: against a database or a JSON dump it
@@ -115,6 +119,7 @@ So "far too many" is two different things:
 
 ## How it is judged
 
-A mapping that an analyst undoes counts against the kind (earned trust, category `spec_key:auto`).
+A mapping that an analyst undoes counts toward the loops' 30-day brake, and a mapping the recheck
+withdraws counts against the loop cap (category `spec_key:auto`).
 The measure is the number of distinct semantics in use and the share of claims on a key with a
 semantic, read from the same dump this note was made from.
