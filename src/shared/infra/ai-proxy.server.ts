@@ -26,7 +26,7 @@ import {
 } from "./ai-providers";
 import { parseModelJson } from "./model-json";
 import { startAttempt } from "./ai-usage.server";
-import { outputOptions } from "./ai-output.server";
+import { outputOptions, rejectsOutputLimit } from "./ai-output.server";
 import { routedChain } from "./model-route.server";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { detectLanguageWithEvidence } from "@/entities/normalization/language";
@@ -167,6 +167,13 @@ function stateFor(provider: string): ProviderState {
 const cooldowns = new Map<string, { until: number; reason: string }>();
 const modelKey = (provider: string, model: string) => `${provider}:${model}`;
 
+/**
+ * Provider + model pairs that refused the output limit (a request over the model's own maximum,
+ * or over its context together with the prompt). They are sent without one for the rest of the
+ * process, as before limits existed, instead of paying a refusal on every call.
+ */
+const limitRejected = new Set<string>();
+
 /** Consecutive timeouts per provider + model; any HTTP response resets the count. */
 const consecutiveTimeouts = new Map<string, number>();
 /** Two timeouts in a row means the model is overloaded, not that one post was too long. */
@@ -191,6 +198,7 @@ export function resetProviderState() {
   providerState.clear();
   cooldowns.clear();
   consecutiveTimeouts.clear();
+  limitRejected.clear();
 }
 
 /** Reserve this caller's start slot on `provider` and wait for it. */
@@ -622,28 +630,44 @@ async function callSingleProvider(
   }
   const mk = modelKey(name, d.model);
 
-  const body = JSON.stringify({
-    model: d.model,
-    // Caller-supplied endpoints may implement a different completion protocol.
-    ...(baseUrl === configuredUrl ? outputOptions(name, d.purpose) : {}),
-    messages: [
-      { role: "system", content: d.system },
-      {
-        role: "user",
-        // The OpenAI-compatible form for a picture: content parts, the image as a data URL.
-        content: d.images?.length
-          ? [
-              { type: "text", text: d.prompt },
-              ...d.images.map((i) => ({
-                type: "image_url",
-                image_url: { url: `data:${i.mime};base64,${i.base64}` },
-              })),
-            ]
-          : d.prompt,
-      },
-    ],
-    ...(d.json ? { response_format: { type: "json_object" } } : {}),
-  });
+  // Caller-supplied endpoints may implement a different completion protocol.
+  let limit =
+    baseUrl === configuredUrl && !limitRejected.has(mk)
+      ? outputOptions(name, d.purpose, d.prompt.length)
+      : {};
+  const bodyWith = (cap: object) =>
+    JSON.stringify({
+      model: d.model,
+      ...cap,
+      messages: [
+        { role: "system", content: d.system },
+        {
+          role: "user",
+          // The OpenAI-compatible form for a picture: content parts, the image as a data URL.
+          content: d.images?.length
+            ? [
+                { type: "text", text: d.prompt },
+                ...d.images.map((i) => ({
+                  type: "image_url",
+                  image_url: { url: `data:${i.mime};base64,${i.base64}` },
+                })),
+              ]
+            : d.prompt,
+        },
+      ],
+      ...(d.json ? { response_format: { type: "json_object" } } : {}),
+    });
+  let body = bodyWith(limit);
+  const limited = () => Object.keys(limit).length > 0;
+  /**
+   * The limit is ours, not the model's: a reply cut at it, or a request refused because of it,
+   * is sent once more without it rather than failing a document that fit before limits existed.
+   */
+  const dropLimit = (why: string) => {
+    console.warn(`[ai-proxy] ${why}; sending once more without an output limit — ${label}`);
+    limit = {};
+    body = bodyWith(limit);
+  };
 
   /** A reply that arrived but cannot be used. Not retried here: the next provider may do better. */
   const unusable = (error: string): ChatResult => {
@@ -741,6 +765,12 @@ async function callSingleProvider(
         // Settle its actual usage before letting the normal provider chain continue.
         if (reply.choices?.[0]?.finish_reason === "length") {
           await finish(false);
+          if (limited() && attempt < ATTEMPTS - 1) {
+            lastFailure = "truncated at the output limit";
+            dropLimit("reply hit the output limit");
+            owed = 0;
+            continue;
+          }
           return unusable("Provider response truncated (length)");
         }
         msg = reply.choices?.[0]?.message;
@@ -811,6 +841,12 @@ async function callSingleProvider(
     error = statusError(res.status, res.statusText);
     const hint = failureHint(res.status);
     lastFailure = `HTTP ${res.status}${said ? `: ${said}` : ""}${hint ? ` (${hint})` : ""}`;
+    if (limited() && rejectsOutputLimit(res.status, said) && attempt < ATTEMPTS - 1) {
+      limitRejected.add(mk);
+      dropLimit(`provider refused the output limit (${lastFailure})`);
+      owed = 0;
+      continue;
+    }
     const retryAfter = retryAfterMs(res);
     const giveUp =
       !RETRYABLE.has(res.status) ||

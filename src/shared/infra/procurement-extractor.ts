@@ -4,7 +4,15 @@ import { ProcurementExtractionSchema } from "@/shared/contracts/extraction.schem
 import { chatCompletion } from "./ai-proxy.functions";
 import type { ChatTransport } from "./ai-proxy.server";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
-import { reportExcerpt } from "./report-excerpt";
+import { anchoredExcerpt } from "./report-excerpt";
+
+/**
+ * The span the first reading sees (EXTRACT_PROMPT_CHARS in openai-compatible-ai.ts): every deal
+ * figure routed here was found in it. A long report is cut to the excerpt around those figures
+ * only when each one is placed for certain; otherwise the whole span goes, so a company or amount
+ * in the middle of a long report is never left out.
+ */
+const READING_CHARS = 30_000;
 
 const PROCURE_SYS = `You are a defense procurement analyst. Extract contract and grant information from the report.
 Reply in json with keys: company (string), country (ISO2 of the country the company itself is from, never the buyer's or the post's), amount (string|null), currency (string|null),
@@ -23,13 +31,14 @@ export function openAIProcurementExtractor(
   cfg: { baseUrl: string; apiKey: string; model: string },
   chat: ChatTransport = (i) => chatCompletion({ data: i }),
 ): ProcurementExtractor {
-  return async (raw: string, source: string) => {
+  return async (raw: string, source: string, anchors: readonly string[] = []) => {
+    const reading = raw.slice(0, READING_CHARS);
     const r = await chat({
       baseUrl: cfg.baseUrl,
       apiKey: cfg.apiKey,
       model: cfg.model,
       system: PROCURE_SYS,
-      prompt: untrusted(reportExcerpt(raw), "post"),
+      prompt: untrusted(anchoredExcerpt(reading, anchors) ?? reading, "post"),
       json: true,
       tier: "tier2",
       purpose: "procurement",

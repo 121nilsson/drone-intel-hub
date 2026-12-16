@@ -32,7 +32,7 @@ import { mentionsName } from "./heuristic-ai";
 import { preferredKeys } from "@/entities/drone/spec-key-healing";
 import extractionPrompt from "@/shared/contracts/extraction-prompt.json";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
-import { reportExcerpt } from "./report-excerpt";
+import { anchoredExcerpt } from "./report-excerpt";
 
 const EXTRACT_SYS = extractionPrompt.system;
 
@@ -206,10 +206,12 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
 
   /** Repair call for figures whose quote did not match the post. Throws on any failure. */
   async requote(raw: string, items: RequoteItem[]): Promise<RequoteReply[]> {
-    const excerpt = reportExcerpt(
-      raw.slice(0, EXTRACT_PROMPT_CHARS),
-      items.map((item) => item.value),
-    );
+    const reading = raw.slice(0, EXTRACT_PROMPT_CHARS);
+    const excerpt =
+      anchoredExcerpt(
+        reading,
+        items.map((item) => item.value),
+      ) ?? reading;
     const list = items
       .map((it) => `[${it.ref}] ${it.label}: ${it.value} (quote that did not match: "${it.quote}")`)
       .join("\n");

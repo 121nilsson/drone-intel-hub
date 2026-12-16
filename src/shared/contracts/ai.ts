@@ -98,7 +98,12 @@ export interface BriefingSummarizer {
  * deal, not a system, and it lands in its own collection. A function rather than an interface
  * because there is no state to hold - the transport is injected at construction.
  */
-export type ProcurementExtractor = (raw: string, source: string) => Promise<Procurement | null>;
+export type ProcurementExtractor = (
+  raw: string,
+  source: string,
+  /** The routed deal figures' quotes: where in a long report the contract is. */
+  anchors?: readonly string[],
+) => Promise<Procurement | null>;
 
 /**
  * Every provider that could serve the call is rate-limited, out of credits, rejecting its key,

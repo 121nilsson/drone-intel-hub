@@ -11,26 +11,5 @@ create index if not exists media_assets_resembles_idx
   on media_assets ((reading->'resembles'->>'droneId'), read_at desc nulls last)
   where removed_at is null and not (reading->'resembles' ? 'withdrawn');
 
--- A plain PostgreSQL installation may lack contrib or permission to enable it.
--- Leave substring search operational there. Reapply this file after enabling pg_trgm.
-do $$
-declare
-  trgm_schema name;
-begin
-  if not exists (select 1 from pg_extension where extname = 'pg_trgm') then
-    begin
-      create extension if not exists pg_trgm;
-    exception when insufficient_privilege or feature_not_supported or undefined_file then
-      raise notice 'Skipping dispatch text index: %', sqlerrm;
-      return;
-    end;
-  end if;
-  -- Managed databases may keep extension objects outside the application search path.
-  select n.nspname into trgm_schema from pg_extension e
-    join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_trgm';
-  execute format($index$
-    create index if not exists dispatches_text_trgm_idx
-      on dispatches using gin ((data->>'text') %I.gin_trgm_ops)
-      where status <> 'irrelevant' and coalesce(data->>'text', '') <> ''
-  $index$, trgm_schema);
-end $$;
+-- The trigram index on dispatch text moved to 045_dispatch_text_index.sql. A database
+-- that ran this file earlier has dispatches_text_trgm_idx, which 045 replaces.
