@@ -64,9 +64,11 @@ export interface BudgetStatus {
   incomplete: number;
   nextDay: string;
   nextWeek: string;
+  trackedFrom?: number;
   limits: Amounts<{
     daily: ReturnType<typeof dailyBalance>;
     rawRemaining: number | null;
+    correction?: number;
   }>;
 }
 

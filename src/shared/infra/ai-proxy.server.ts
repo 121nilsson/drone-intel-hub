@@ -172,6 +172,19 @@ const consecutiveTimeouts = new Map<string, number>();
 const TIMEOUTS_BEFORE_COOLDOWN = 2;
 const TIMEOUT_COOLDOWN_MS = 5 * 60_000;
 
+/** Process-local scheduling state. Only emit configured model IDs, never caller input. */
+export function providerPauses(provider: string, models: readonly string[]) {
+  const now = Date.now();
+  const pauses: { model: string; until: string; reason: string }[] = [];
+  for (const model of ["", ...new Set(models)]) {
+    const c = cooldowns.get(model ? modelKey(provider, model) : provider);
+    if (c && c.until > now)
+      pauses.push({ model, until: new Date(c.until).toISOString(), reason: c.reason });
+  }
+  const until = providerState.get(provider)?.pausedUntil ?? 0;
+  return { pauses, ...(until > now ? { throttledUntil: new Date(until).toISOString() } : {}) };
+}
+
 /** Forget pacing and cooldowns. For tests; a process restart does the same. */
 export function resetProviderState() {
   providerState.clear();

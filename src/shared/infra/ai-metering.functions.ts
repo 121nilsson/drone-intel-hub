@@ -1,3 +1,4 @@
+import type { PerformanceDays, PerformanceReport } from "@/shared/contracts/ai-performance";
 import { createServerFn } from "@tanstack/react-start";
 import type { AttemptWindow, AttemptReport, ModelTariff } from "@/shared/contracts/ai-attempts";
 
@@ -33,6 +34,15 @@ export const fetchAttemptReport = createServerFn({ method: "GET" })
     return { available: true, rows: await repo.performance(data, accounts), accounts };
   });
 export const fetchBudgetSummary = createServerFn({ method: "GET" }).handler(async () => {
-  const { budgetSummary } = await import("./ai-budget.server");
-  return budgetSummary();
+  const { providerSummary } = await import("./ai-performance.server");
+  return providerSummary();
 });
+export const fetchAiPerformance = createServerFn({ method: "GET" })
+  .validator((days: PerformanceDays) => {
+    if (![7, 14, 30].includes(days)) throw new Error("Invalid history window");
+    return days;
+  })
+  .handler(async ({ data }): Promise<PerformanceReport> => {
+    const { aiPerformance } = await import("./ai-performance.server");
+    return aiPerformance(data);
+  });

@@ -77,6 +77,7 @@ export function AutonomyPage() {
       </PageTitle>
 
       <PageLinks>
+        <Link to="/ai-performance">AI performance &amp; budget →</Link>
         <a href="#verification">Verification</a>
         <a href="#second-reader">Second reader</a>
         <a href="#controls">Controls</a>
