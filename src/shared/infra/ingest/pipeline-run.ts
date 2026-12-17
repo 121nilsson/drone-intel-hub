@@ -75,6 +75,13 @@ export async function runTwoTier(
         degraded.push("tier-1 AI unavailable — kept heuristic");
         extraction = annotate(extraction, degraded.at(-1)!);
       }
+      // The post stays in its extraction-hint arm, as a read that failed (extraction-hints.ts).
+      const stamp = d.hintStamp?.(raw);
+      if (stamp && extraction.metadata)
+        extraction = {
+          ...extraction,
+          metadata: { ...extraction.metadata, hints: { ...stamp, failed: true } },
+        };
       console.error(
         "[pipeline] tier-1 call failed, using deterministic result",
         (err as Error).message,

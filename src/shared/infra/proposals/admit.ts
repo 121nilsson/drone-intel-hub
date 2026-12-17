@@ -12,16 +12,19 @@ import {
   type ProposalDraft,
 } from "@/shared/contracts/proposals";
 import { modelRouteApplier } from "./model-route-applier";
+import { promptHintApplier } from "./prompt-hint-applier";
 import { ruleApplier } from "./rule-applier";
 
 /**
  * Appliers by kind. A kind with no entry here cannot be admitted, which is how the rest of the
- * ladder (normalizer, prompt, schema, code patch) stays closed until its applier,
- * its tests and its ledger event kind arrive together.
+ * ladder (normalizer, schema, code patch) stays closed until its applier,
+ * its tests and its ledger event kind arrive together. `prompt` is open for one thing only: a
+ * sentence of the closed set of extraction hints (prompt-hint-applier.ts), never prompt text.
  */
 export const PROPOSAL_APPLIERS: ProposalAppliers = {
   rule: ruleApplier,
   model_route: modelRouteApplier,
+  prompt: promptHintApplier,
 };
 
 export type AdmitResult = { ok: true; proposal: Proposal } | { ok: false; reason: string };

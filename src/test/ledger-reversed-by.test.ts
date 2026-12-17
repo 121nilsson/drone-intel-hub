@@ -50,6 +50,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       source_discovery_withdrawn: "source_discovered",
       relevance_hint_withdrawn: "relevance_hint_learned",
       model_route_unapplied: "model_route_applied",
+      extraction_hint_unapplied: "extraction_hint_applied",
       duplicate_distinct_withdrawn: "duplicate_marked_distinct",
     });
     for (const [withdrawal, applied] of Object.entries(WITHDRAWAL_OF)) {

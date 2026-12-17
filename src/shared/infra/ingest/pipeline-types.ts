@@ -38,6 +38,12 @@ export interface PipelineDeps {
    * unset and gets the degraded result with a note.
    */
   deferOnOutage?: boolean;
+  /**
+   * The extraction-hint stamp a post would get (entities/drone/extraction-hints.ts). When the
+   * tier-1 call throws and the heuristic's answer is kept, the pipeline stamps the post with it
+   * as a failed read, so a hint that breaks the model's answer loses those posts to its own arm.
+   */
+  hintStamp?: (raw: string) => import("@/entities/drone/extraction-hints").HintStamp | undefined;
   drones: DroneRepository;
   candidates: CandidateRepository;
   /** When set, unknown propulsion terms are queued for an analyst. Absent in tests and older callers. */

@@ -449,6 +449,21 @@ export const routesOutcome = (r: {
     : r.reason,
 });
 
+export const hintsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  started: string[];
+  applied: string[];
+  withdrawn: string[];
+  held: string[];
+  setAside: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.started.length} trial(s) started, ${r.applied.length} hint(s) applied, ${r.withdrawn.length} withdrawn, ${r.held.length} held, ${r.setAside.length} trial(s) ended without a verdict (${r.reason})`
+    : r.reason,
+});
+
 export const invariantsOutcome = (r: {
   ran: boolean;
   reason: string;

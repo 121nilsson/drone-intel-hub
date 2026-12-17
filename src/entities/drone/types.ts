@@ -1150,6 +1150,11 @@ export interface ExtractionMetadata {
   promptHash?: string;
   escalationReasons?: string[];
   analyzedAt: string;
+  /**
+   * The post's language and its arm for each extraction hint on trial or applied, stamped by the
+   * server's extractor whichever arm it is (extraction-hints.ts). The hint loop compares the arms.
+   */
+  hints?: import("./extraction-hints").HintStamp;
 }
 
 export interface Extraction {

@@ -33,6 +33,7 @@ import { preferredKeys } from "@/entities/drone/spec-key-healing";
 import extractionPrompt from "@/shared/contracts/extraction-prompt.json";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
 import { anchoredExcerpt } from "./report-excerpt";
+import type { HintsForPost } from "@/entities/drone/extraction-hints";
 
 const EXTRACT_SYS = extractionPrompt.system;
 
@@ -85,6 +86,12 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
     readonly tier: 1 | 2,
     private cfg: AIProviderSettings,
     private chat: ChatTransport = (i) => chatCompletion({ data: i }),
+    /**
+     * The extraction hints for a post (entities/drone/extraction-hints.ts). Only the server's
+     * sync and the probes pass it: the sentences come from a closed set in code, chosen by the
+     * post's language and a hash of its text, never from the post.
+     */
+    private hints?: (raw: string) => HintsForPost | undefined,
   ) {
     this.label = tier === 1 ? cfg.tier1Model : cfg.tier2Model;
   }
@@ -110,6 +117,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
     const index = shortlist
       .map((d) => `${d.id}: ${[d.name, d.cyrillic, ...d.aliases].filter(Boolean).join(" / ")}`)
       .join("\n");
+    const hints = this.hints?.(raw);
     const r = await this.chat({
       baseUrl: this.cfg.baseUrl,
       apiKey: this.cfg.apiKey,
@@ -120,7 +128,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
           ? "\nThink carefully about ambiguous aliases and transliterations before matching."
           : ""),
       // The observations are quotes lifted from the same post, so they are fenced like it.
-      prompt: `${keyHint(catalog)}Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
+      prompt: `${keyHint(catalog)}${hints?.text ?? ""}Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
         context
           ? untrusted(
               JSON.stringify(context, (key, value: unknown) =>
@@ -200,6 +208,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
         promptVersion: EXTRACTION_PROMPT_VERSION,
         promptHash: EXTRACTION_PROMPT_HASH,
         analyzedAt: new Date().toISOString(),
+        ...(hints ? { hints: hints.stamp } : {}),
       },
     };
   }

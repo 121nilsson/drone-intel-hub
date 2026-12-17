@@ -5,6 +5,7 @@ import { OpenAICompatibleExtractor } from "../openai-compatible-ai";
 import { openAIProcurementExtractor } from "../procurement-extractor";
 import { readProviderEnvConfig } from "../provider-env.server";
 import { DEFAULT_SETTINGS } from "../settings-defaults";
+import { extractionHintProvider } from "./extraction-hints.server";
 import type { PipelineDeps } from "./pipeline-types";
 
 /** The extraction half of the pipeline's dependencies: everything but the repositories. */
@@ -34,7 +35,8 @@ export async function serverModelConfig() {
  * The extractors, gates and thresholds the scheduled sync runs the pipeline with. One place, so
  * the known-answer probes (evaluation:probes) measure the chain the sync actually runs: the same
  * provider resolution, models, prompts and thresholds. `chat` is the only thing a caller may
- * change, and only to label and count its own calls.
+ * change, and only to label and count its own calls; `probe` is how the probes say who they are,
+ * so they get the applied extraction hints on every post and never one on trial.
  *
  * Any provider with a key enables AI, and the models are the ones the chain sends first - the
  * same resolution the Settings page and the browser use (see readProviderEnvConfig). The
@@ -44,8 +46,10 @@ export async function serverModelConfig() {
 export async function serverExtraction(
   chat: ChatTransport = chatCompletionOnce,
   config?: ServerModelConfig,
+  opts: { probe?: boolean } = {},
 ): Promise<ServerExtraction> {
   const { useRemote, cfg } = config ?? (await serverModelConfig());
+  const hints = useRemote ? await extractionHintProvider(opts) : undefined;
   // Refresh dynamic heuristic rules (never throws; falls back to static lexicons).
   const { getOrRefreshRuleSnapshot } =
     await import("@/shared/infra/heuristics/rule-registry.server");
@@ -59,10 +63,15 @@ export async function serverExtraction(
           ),
         }
       : {}),
-    tier1: useRemote ? new OpenAICompatibleExtractor(1, cfg, chat) : new HeuristicExtractor(1),
-    tier2: useRemote ? new OpenAICompatibleExtractor(2, cfg, chat) : new HeuristicExtractor(2),
+    tier1: useRemote
+      ? new OpenAICompatibleExtractor(1, cfg, chat, hints)
+      : new HeuristicExtractor(1),
+    tier2: useRemote
+      ? new OpenAICompatibleExtractor(2, cfg, chat, hints)
+      : new HeuristicExtractor(2),
     heuristic: new HeuristicExtractor(1),
     fallback: new HeuristicExtractor(1),
+    ...(hints ? { hintStamp: (raw: string) => hints(raw)?.stamp } : {}),
     heuristicFirst: DEFAULT_SETTINGS.heuristicFirst,
     // A provider outage leaves the post pending for the next tick instead of recording a
     // heuristic-only result as final.

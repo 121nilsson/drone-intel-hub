@@ -182,6 +182,10 @@ export const AUTONOMY_EVENT_KINDS = [
   "model_route_unapplied",
   "pipeline_reread_held",
   "pipeline_reread_released",
+  "extraction_hint_trial_started",
+  "extraction_hint_applied",
+  "extraction_hint_unapplied",
+  "extraction_hint_set_aside",
   "gap_searched",
   "injection_suspected",
   "duplicate_marked_distinct",
@@ -222,6 +226,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   source_discovery_withdrawn: "source_discovered",
   relevance_hint_withdrawn: "relevance_hint_learned",
   model_route_unapplied: "model_route_applied",
+  extraction_hint_unapplied: "extraction_hint_applied",
   duplicate_distinct_withdrawn: "duplicate_marked_distinct",
 };
 
