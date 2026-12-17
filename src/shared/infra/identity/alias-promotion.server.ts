@@ -42,7 +42,7 @@ import {
 } from "@/entities/drone/alias-support";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
-import { chooseKeeper, EARLIER_MERGE_BLOCK, mergeGate } from "@/entities/drone/merge-gate";
+import { chooseKeeper, mergeGate } from "@/entities/drone/merge-gate";
 import { cooldownOver } from "@/entities/drone/reapply";
 import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
@@ -357,14 +357,18 @@ export async function runAliasPromotion(
     // demotions in force: an analyst's approval is recorded, one whose reason is gone is taken
     // back, and one with posts still to hand back hands back the next ones.
     const names = ownNameIndex(view);
-    /** Why the merge gate holds an entry and a name's owner apart: its hard blocks, no reports read. */
+    /**
+     * Why the merge gate holds an entry and a name's owner apart, no reports read: its blocks that
+     * neither reports nor time lift (a family, an active relation, entries marked as different,
+     * an analyst's rejection). The ones that move with what is filed under the entries (figures,
+     * numbered names) are left out: a demotion moves those figures, so it would undo its own reason.
+     */
     const apartOf = (entry: Drone, owner: NameOwner): string[] => {
       const other = view.find((v) => v.id === owner.id);
       if (!other) return [];
       const { keep, donor } = chooseKeeper(entry, other);
-      return mergeGate(keep, donor, { stored: catalog, now: now.getTime() }).blocks.filter(
-        (block) => !block.startsWith(EARLIER_MERGE_BLOCK),
-      );
+      const decision = mergeGate(keep, donor, { stored: catalog, now: now.getTime() });
+      return decision.blocks.filter((block) => !decision.liftable.includes(block));
     };
     for (const drone of catalog) {
       for (const claim of drone.aliasClaims ?? []) {
@@ -653,9 +657,14 @@ export async function runAliasPromotion(
     await drones.flush();
     const settleDemotions = async (work: typeof demotionWork) => {
       for (const w of work) if (w.event) await recordAutonomyEvent(w.event);
-      const posts = [...new Set(work.flatMap((w) => w.posts))].slice(0, MAX_DEMOTION_REREADS);
-      if (!posts.length) return 0;
-      return (await requeueForReanalysis(documents, posts)).requeued.length;
+      // Every one of them: the markers already say these posts were handed back.
+      const posts = [...new Set(work.flatMap((w) => w.posts))];
+      let requeued = 0;
+      for (let i = 0; i < posts.length; i += MAX_DEMOTION_REREADS)
+        requeued += (
+          await requeueForReanalysis(documents, posts.slice(i, i + MAX_DEMOTION_REREADS))
+        ).requeued.length;
+      return requeued;
     };
     if (failures.length) {
       report.ran = false;
@@ -666,8 +675,9 @@ export async function runAliasPromotion(
         ((await documents.load("drones")) ?? []).map((r) => [r.doc.id, r.doc]),
       );
       const landed = demotionWork.filter((w) => {
-        const [droneId, claimId] = w.id.split("/");
-        return w.landed(storedNow.get(droneId ?? "")?.aliasClaims?.find((c) => c.id === claimId));
+        const cut = w.id.lastIndexOf("/");
+        const [droneId, claimId] = [w.id.slice(0, cut), w.id.slice(cut + 1)];
+        return w.landed(storedNow.get(droneId)?.aliasClaims?.find((c) => c.id === claimId));
       });
       const ids = (kind: "demoted" | "withdrawn") =>
         landed.filter((w) => w.kind === kind).map((w) => w.id);

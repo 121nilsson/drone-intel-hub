@@ -328,8 +328,9 @@ function nameForms(name: string): NameForm[] {
 
 /**
  * The kinds a sentence binds to the name (any of `forms`), out of `set`; one entry per kind.
- * `exact`: a name followed by a hyphen and a letter is another name too ("Iskander-K" is not
- * "Iskander"), as one followed by a hyphen and a digit always is.
+ * `exact`: a name followed by a hyphen or dash and a letter, or by a space and one capital letter,
+ * is another name too ("Iskander-K" and "Iskander M" are not "Iskander"), as one followed by a
+ * hyphen and a digit always is.
  */
 function bound<K extends string>(
   sentence: string,
@@ -346,7 +347,9 @@ function bound<K extends string>(
         isWordChar(lower[at - 1]) ||
         isWordChar(lower[end]) ||
         /^-\d/.test(lower.slice(end, end + 2)) ||
-        (exact && /^-\p{L}/u.test(lower.slice(end, end + 2)))
+        (exact &&
+          (/^[-\u2010\u2011\u2012\u2013\u2014]\p{L}/u.test(lower.slice(end, end + 2)) ||
+            /^ \p{Lu}(?![\p{L}\p{N}])/u.test(sentence.slice(end, end + 3))))
       )
         continue;
       if (capital && !/\p{Lu}/u.test(sentence[at] ?? "")) continue;

@@ -309,8 +309,9 @@ export function decisionWithdrawal(
   const settle = async () => {
     const stored = [...rows.values()].map((r) => r.doc);
     if (replay.length) await requeueAliasPosts(documents, stored, replay);
-    if (rereads.length)
-      await requeueForReanalysis(documents, [...new Set(rereads)].slice(0, MAX_DEMOTION_REREADS));
+    const again = [...new Set(rereads)];
+    for (let i = 0; i < again.length; i += MAX_DEMOTION_REREADS)
+      await requeueForReanalysis(documents, again.slice(i, i + MAX_DEMOTION_REREADS));
     if (mergesWithdrawn) await settleUndoneMerges(documents);
   };
 

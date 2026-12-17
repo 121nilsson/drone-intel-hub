@@ -18,11 +18,13 @@ import type { AliasClaim, AliasDemotion, Drone } from "./types";
  * is also what another entry is called, its reports land on the wrong entry.
  *
  * Such an alias says the two entries are one system, and the merge gate reads it as a reason to
- * merge them (merge-gate.ts), so the merge gate is asked first. Where it finds no hard block the
- * pair is the merge loop's and this rule does nothing. Where it holds the two apart (a family and
- * its member, an active relation, entries marked as different, figures far apart) the alias is
- * wrong on the catalogue's own word, and it goes back to being a candidate unless two independent
- * sources state the two names are one system.
+ * merge them (merge-gate.ts), so the merge gate is asked first. Where it holds the two apart on
+ * the catalogue's own word or an analyst's (a family and its member, an active relation, entries
+ * marked as different, a rejected merge) the alias is wrong, and it goes back to being a candidate
+ * unless two independent sources state the two names are one system. Otherwise the pair is the
+ * merge loop's and this rule does nothing. A block that moves with what is filed under the entries
+ * (figures far apart, numbered names no report equates, a cool-down) is no ground: the demotion
+ * re-files those figures, so it would undo its own reason.
  *
  * Nothing is deleted and no verdict is written. The claim keeps a marker with what it rested on
  * (`AliasClaim.demotedAuto`), the posts that reached the entry only through the name are read
@@ -128,7 +130,9 @@ export function demotionGate(
   if (support) {
     const stated = statedSources(support);
     const line = `${stated} of ${MIN_EQUIVALENCE_SOURCES} independent sources say the two names are one system`;
-    if (stated >= MIN_EQUIVALENCE_SOURCES) blocks.push(`${line}: a merge decides it`);
+    // The reports back the alias against the catalogue's own word: the approval gate would take
+    // it in on the same count, so it stays, and is read again later.
+    if (stated >= MIN_EQUIVALENCE_SOURCES) blocks.push(`${line}: the reports back the alias`);
     else reasons.push(line);
   }
   return { pass: !!support && !!apart && blocks.length === 0, reasons, blocks };

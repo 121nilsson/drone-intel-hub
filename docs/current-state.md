@@ -168,9 +168,9 @@ aside by the system" list. Not rendered in a browser and not run against a datab
 **Stored aliases that are another entry's name** (`identity:aliases`, switch
 `identity_autoapply`, `src/entities/drone/alias-demotion.ts`, built 2026-12-17): a verified
 alias that no analyst and no loop approved, and that another catalogued entry has as its own name,
-is the merge gate's question first: with no hard block between the two entries the merge loop
-decides and the alias stays. Where the gate holds them apart and fewer than two independent
-sources state the names equivalent, the alias goes back to being a candidate, and the posts that
+is the merge gate's question first. Where the gate holds the two entries apart on the catalogue's
+own word (a family, a relation, a "different systems" mark; not figures or numbered names, which
+reports lift) and fewer than two independent sources state the names equivalent, the alias goes back to being a candidate, and the posts that
 reached the entry through that name are read again, 25 a run. At most three a run, cap from its
 own events (starting at one), in the nightly breaker; a demotion taken back is not repeated; the dossier shows "returned by
 the system" with the reason. Not measured on the live catalogue, not run against a database and

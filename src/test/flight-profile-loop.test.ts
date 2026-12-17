@@ -165,6 +165,15 @@ describe("what the reports call a missile", () => {
       post("p3", "Ukrinform", "An Iskander-K cruise missile was launched."),
     ];
     expect(read(["Iskander"], rows)).toMatchObject({ ballistic: 0, otherMissile: 0 });
+    // Other dashes and a spaced letter name the variant as well.
+    const dashed = [
+      post("p1", "Militarnyi", "The ballistic missile Iskander\u2013M hit the depot."),
+      post("p2", "Defense Express", "The ballistic missile Iskander\u2011M hit again."),
+      post("p3", "Ukrinform", "An Iskander M ballistic missile was launched."),
+    ];
+    expect(read(["Iskander"], dashed).ballistic).toBe(0);
+    const plain = [post("p1", "Militarnyi", "The Iskander ballistic missile hit the depot.")];
+    expect(read(["Iskander"], plain).ballistic).toBe(1);
     expect(read(["Iskander-M"], rows)).toMatchObject({ ballistic: 2, otherMissile: 0 });
     expect(read(["Iskander-K"], rows)).toMatchObject({ ballistic: 0, otherMissile: 1 });
   });

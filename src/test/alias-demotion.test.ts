@@ -222,7 +222,7 @@ describe("the demotion gate", () => {
   it("leaves a name two sources equate to a merge, and decides nothing without the reports", () => {
     const equated = demotionGate(claim, owner, APART, support({ equivalenceSources: 2 }));
     expect(equated.pass).toBe(false);
-    expect(equated.blocks[0]).toMatch(/2 of 2 independent sources.*a merge decides it/);
+    expect(equated.blocks[0]).toMatch(/2 of 2 independent sources.*the reports back the alias/);
     expect(demotionGate(claim, owner, APART)).toMatchObject({ pass: false, blocks: [] });
     expect(demotionGate(claim, undefined, APART, support()).blocks).toEqual([
       "no other entry is called this",
@@ -436,6 +436,32 @@ describe("the alias loop works stored aliases", () => {
     const merge = mergeGate(pair.keep, pair.donor, { stored, now: NOW.getTime() });
     expect(merge).toMatchObject({ pass: true, blocks: [] });
     expect(merge.reasons.join(" ")).toMatch(/is a verified alias of Geran-2/);
+  });
+
+  it("does not demote on figures that differ: re-filing them would undo the reason", async () => {
+    const at = (id: string, value: number, source: string) =>
+      ({ id, value, raw: `${value} km/h`, source, date: "2026-02-01" }) as SpecClaim;
+    const speed = (...claims: SpecClaim[]) => ({
+      key: "speed",
+      label: "Speed",
+      unit: "km/h",
+      discoveredBy: "ai" as const,
+      claims,
+    });
+    const fast = geran({ specs: [speed(at("a1", 300, "TWZ"), at("a2", 305, "Militarnyi"))] });
+    const slow = drone("shahed-131", "Shahed-131", {
+      specs: [speed(at("b1", 110, "TWZ"), at("b2", 112, "Militarnyi"))],
+    });
+    const pair = chooseKeeper(fast, slow);
+    const merge = mergeGate(pair.keep, pair.donor, { stored: [fast, slow], now: NOW.getTime() });
+    expect(merge.blocks.join()).toMatch(/consensus figures differ/);
+    expect(merge.liftable).toEqual(merge.blocks);
+
+    const env = await setup([fast, slow]);
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r).toMatchObject({ demoted: [], checked: 0 });
+    expect(env.read).toEqual([]);
+    expect((await env.stored("geran-2"))!.aliasClaims![0]!.status).toBe("verified");
   });
 
   it("does not approve a demoted alias again on the reports", async () => {
