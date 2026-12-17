@@ -45,6 +45,9 @@ export function createPostgresProbeRepo(): ProbeRepo {
       if (!rows.length) return;
       await db()`insert into probe_results ${db()(
         rows.map((r) => ({
+          pipeline: r.pipeline ?? null,
+          check_digest: r.checkDigest ?? null,
+          prediction: r.prediction ?? null,
           run_id: r.runId,
           probed_at: r.probedAt,
           fixture_id: r.fixtureId,

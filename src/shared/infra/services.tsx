@@ -49,6 +49,7 @@ import { useStoreRefresh } from "./use-store-refresh";
 export { DEFAULT_SETTINGS } from "./settings-defaults";
 import { DEFAULT_SETTINGS } from "./settings-defaults";
 
+import { fetchAnalytics } from "./analytics/analytics.functions";
 const SETTINGS_KEY = "dti.settings.v1";
 
 /** The controls record of a store with no server database: nothing asked, nothing measured. */
@@ -345,6 +346,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       aiFromEnv,
       providerEnv: envCfg,
       modelTariffs: fetchModelTariffs,
+      analytics: (data: import("@/entities/analytics/charts").Query) => fetchAnalytics({ data }),
       aiPerformance: (data: import("@/shared/contracts/ai-performance").PerformanceDays) =>
         fetchAiPerformance({ data }),
       modelRouteReport: fetchModelRouteReport,

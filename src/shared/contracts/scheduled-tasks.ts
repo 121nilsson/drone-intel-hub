@@ -267,6 +267,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "model_route",
   },
   {
+    name: "ops:analytics",
+    cron: "17 * * * *",
+    label: "Analytics history",
+    every: "hourly at :17",
+    does: "Sample catalogue quality, queues, loop caps, runtime and storage for Analytics.",
+    switch: "analytics_history",
+  },
+  {
     name: "ops:notify",
     cron: "2 * * * *",
     label: "Notifications",

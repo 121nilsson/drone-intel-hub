@@ -320,6 +320,7 @@ export function DispatchesPage({
   const filtered = useMemo(() => {
     return dispatches.filter(
       (d) =>
+        (!state.day || d.createdAt.slice(0, 10) === state.day) &&
         (status === "all" || d.status === status) &&
         (!sourceId || d.sourceId === sourceId) &&
         (!flagged || isFlaggedPost(d)) &&
@@ -332,7 +333,7 @@ export function DispatchesPage({
           d.id.toLowerCase().includes(needle) ||
           (d.droneIds ?? []).some((id) => systemNames.get(id)?.includes(needle))),
     );
-  }, [dispatches, status, sourceId, flagged, needle, systemNames]);
+  }, [dispatches, status, sourceId, flagged, needle, systemNames, state.day]);
   const shown = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
   const [blur] = useImageBlur();
   const byId = useMemo(() => new Map(dispatches.map((d) => [d.id, d])), [dispatches]);
@@ -371,6 +372,11 @@ export function DispatchesPage({
           <FilterChip pressed={flagged} onClick={() => setFlagged(!flagged)}>
             flagged {flaggedCount}
           </FilterChip>
+          {state.day && (
+            <FilterChip pressed onClick={() => setUrl({ ...url, day: "" })}>
+              {state.day} UTC ×
+            </FilterChip>
+          )}
           <ImageBlurToggle />
         </div>
         {flagged && (

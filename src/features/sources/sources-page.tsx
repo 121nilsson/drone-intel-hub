@@ -34,6 +34,7 @@ import { EchoNetworkPanel } from "./echo-network-panel";
 import { GapCollectionPanel } from "./gap-collection-panel";
 import { DiscoveryCandidatesPanel } from "./discovery-candidates-panel";
 
+import { ContextChart } from "@/shared/ui/charts/context-chart";
 export function SourcesPage() {
   const svc = useServices();
   const attached = useAttached();
@@ -309,6 +310,7 @@ export function SourcesPage() {
           <OutletReliabilityPanel dispatches={dispatches} />
           <RelevanceGatePanel />
           <EchoNetworkPanel />
+          <ContextChart id={11} label="Echo network" />
           <GapCollectionPanel />
           <DiscoveryCandidatesPanel />
           <CollectionPanel

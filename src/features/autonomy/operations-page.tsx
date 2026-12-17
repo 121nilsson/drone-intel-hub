@@ -18,6 +18,7 @@ import { PageLinks } from "./explain";
  * Read-only. What the loops decided is on the Ledger page; how well the checks are measured is on
  * the Autonomy page.
  */
+import { ContextChart } from "@/shared/ui/charts/context-chart";
 export function OperationsPage() {
   return (
     <div className="space-y-6">
@@ -52,6 +53,7 @@ export function OperationsPage() {
       <AttemptPanel />
       <div id="images" className="scroll-mt-20">
         <MediaPanel />
+        <ContextChart id={51} label="Image budgets" />
       </div>
       <div id="source-health" className="scroll-mt-20">
         <SourceHealthPanel />

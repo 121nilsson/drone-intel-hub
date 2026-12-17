@@ -592,8 +592,14 @@ function providerKindLabel(status: number): string {
 async function callSingleProvider(
   d: ChatInput,
   provider?: AIProvider,
-  opts: { fallThrough?: boolean; fallback?: boolean; serverKey?: boolean } = {},
+  opts: {
+    fallThrough?: boolean;
+    fallback?: boolean;
+    serverKey?: boolean;
+    trace?: { key: string; ordinal: number };
+  } = {},
 ): Promise<ChatResult> {
+  const trace = opts.trace ?? { key: crypto.randomUUID(), ordinal: 0 };
   const actualProvider =
     provider ??
     getAvailableProviders()[0] ??
@@ -689,6 +695,7 @@ async function callSingleProvider(
       name,
       attempt ? "retry" : opts.fallback ? "fallback" : "first",
       !!callerKey && !opts.serverKey,
+      trace,
     );
     if (meter.blocked)
       return {
@@ -906,6 +913,7 @@ async function callWithProviders(
 ): Promise<ChatResult> {
   if (providers.length === 0) return { ok: false, error: "No AI providers configured" };
 
+  const trace = { key: crypto.randomUUID(), ordinal: 0 };
   const used: string[] = [];
   const skipped: string[] = [];
   let lastError = "All providers failed";
@@ -956,6 +964,7 @@ async function callWithProviders(
       const result = await callSingleProvider(providerInput, provider, {
         fallThrough: hasNext,
         fallback: index > 0,
+        trace,
         serverKey: !!apiKey,
       });
       if (result.ok) return { ...result, provider: provider.name };

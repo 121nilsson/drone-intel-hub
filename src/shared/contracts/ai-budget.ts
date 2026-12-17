@@ -23,6 +23,7 @@ export interface BudgetCorrection {
 }
 
 export interface BudgetRepo {
+  preview?(policy: BudgetPolicy): Promise<BudgetStatus>;
   correct(policy: BudgetPolicy, correction: BudgetCorrection): Promise<BudgetStatus>;
   admit(policy: BudgetPolicy, attempt: ProposedAttempt, input: number): Promise<Admission>;
   status(policy: BudgetPolicy): Promise<BudgetStatus>;

@@ -39,7 +39,7 @@ const DEFAULT_MAX = 20;
 const MAX_CONSECUTIVE_FAILURES = 3;
 /** The purposes the image ceiling counts, and the only ones. */
 export const IMAGE_PURPOSES = ["image_read", "image_controls", "image_review"] as const;
-const OUTPUT_RESERVE = 2500;
+export const OUTPUT_RESERVE = 2500;
 const CHARS_PER_TOKEN = 3;
 /** What one picture costs a vision model on the input side when the provider reports nothing. */
 const IMAGE_INPUT_ESTIMATE = 1500;

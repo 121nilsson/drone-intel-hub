@@ -37,7 +37,7 @@ async function lockAccount(sql: Tx, p: BudgetPolicy) {
   return state;
 }
 
-async function balance(sql: Tx, p: BudgetPolicy, locked?: State) {
+async function balance(sql: Tx, p: BudgetPolicy, locked?: State, preview = false) {
   const state = locked ?? (await lockAccount(sql, p));
   // Take a fresh snapshot after waiting for the account lock. A previous holder
   // may have committed a reservation or crossed the reset while we waited.
@@ -96,22 +96,25 @@ async function balance(sql: Tx, p: BudgetPolicy, locked?: State) {
     input: limits.input.daily?.remaining === 0,
     output: limits.output.daily?.remaining === 0,
   };
-  for (const direction of directions) {
-    const was = state[direction === "input" ? "input_paused" : "output_paused"];
-    if (paused[direction] === was) continue;
-    const action = was ? "ai_budget_resumed" : "ai_budget_deferred";
-    const reason = was
-      ? "Capacity available"
-      : limits[direction].daily?.weeklyRemaining === 0
-        ? "Weekly allowance exhausted"
-        : "Daily allowance exhausted";
-    await sql`insert into autonomy_events(action,actor,actor_kind,target_collection,target_id,before,after,reason)
+  if (!preview)
+    for (const direction of directions) {
+      const was = state[direction === "input" ? "input_paused" : "output_paused"];
+      if (paused[direction] === was) continue;
+      const action = was ? "ai_budget_resumed" : "ai_budget_deferred";
+      const reason = was
+        ? "Capacity available"
+        : limits[direction].daily?.weeklyRemaining === 0
+          ? "Weekly allowance exhausted"
+          : "Daily allowance exhausted";
+      await sql`insert into autonomy_events(action,actor,actor_kind,target_collection,target_id,before,after,reason)
       values(${action},'ai-budget','system','ai_budget_state',${p.account + ":" + direction},
        ${sql.json({ paused: was })},${sql.json({ paused: !was, periodStart: day.toISOString(), nextReset: new Date(limits[direction].daily?.weeklyRemaining === 0 ? period.nextWeek : period.nextDay).toISOString() })},${reason})`;
-  }
-  const [saved] = await sql<
-    State[]
-  >`update ai_budget_state set tracking_since=${new Date(since)},day_start=${day},
+    }
+  const [saved] = preview
+    ? [state]
+    : await sql<
+        State[]
+      >`update ai_budget_state set tracking_since=${new Date(since)},day_start=${day},
     input_untracked=${limits.input.daily?.untracked ?? null},output_untracked=${limits.output.daily?.untracked ?? null},
     input_allowance=${limits.input.daily?.allowance ?? null},output_allowance=${limits.output.daily?.allowance ?? null},
     input_paused=${paused.input},output_paused=${paused.output} where account=${p.account} returning *`;
@@ -150,9 +153,9 @@ async function admit(
   );
   if (block) return { allowed: false, ...block };
   const [inserted] = await sql<{ sent_at: Date }[]>`insert into ai_attempts
-    (id,sent_at,provider,account,caller_funded,model,purpose,tier,band,kind,outcome,duration_ms,
+    (request_key,send_order,id,sent_at,provider,account,caller_funded,model,purpose,tier,band,kind,outcome,duration_ms,
       reserved_input,reserved_output,input_factor,output_factor,input_source,output_source)
-    select ${a.id},clock_timestamp(),${a.provider},${p.account},false,${a.model},${a.purpose},${a.tier},${a.band},${a.kind},'pending',0,
+    select ${a.requestKey ?? null},${a.sendOrder ?? null},${a.id},clock_timestamp(),${a.provider},${p.account},false,${a.model},${a.purpose},${a.tier},${a.band},${a.kind},'pending',0,
       ${input},${output},${a.inputFactor},${a.outputFactor},${a.inputSource},${a.outputSource}
     where clock_timestamp()<${current.nextDay}::timestamptz on conflict do nothing returning sent_at`;
   if (!inserted) throw new Error("Duplicate attempt or period changed");
@@ -217,6 +220,29 @@ async function correct(sql: Tx, p: BudgetPolicy, c: BudgetCorrection) {
 }
 
 export const postgresBudget: BudgetRepo = {
+  preview: async (policy) =>
+    db().begin(async (sql) => {
+      const [state] = await sql<
+        State[]
+      >`select * from ai_budget_state where account=${policy.account}`;
+      return (
+        await balance(
+          sql,
+          policy,
+          state ?? {
+            input_untracked: null,
+            output_untracked: null,
+            tracking_since: new Date(),
+            day_start: null,
+            input_allowance: null,
+            output_allowance: null,
+            input_paused: false,
+            output_paused: false,
+          },
+          true,
+        )
+      ).status;
+    }),
   correct: async (policy, change) => db().begin((sql) => correct(sql, policy, change)),
   status: async (policy) => db().begin(async (sql) => (await balance(sql, policy)).status),
   admit: async (policy, attempt, input) => db().begin((sql) => admit(sql, policy, attempt, input)),

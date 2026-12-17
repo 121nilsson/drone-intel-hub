@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiPerformanceRouteImport } from './routes/ai-performance'
+import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as AuditRouteImport } from './routes/audit'
 import { Route as AutonomyRouteImport } from './routes/autonomy'
 import { Route as CatalogRouteImport } from './routes/catalog'
@@ -41,6 +42,11 @@ const IndexRoute = IndexRouteImport.update({
 const AiPerformanceRoute = AiPerformanceRouteImport.update({
   id: '/ai-performance',
   path: '/ai-performance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AnalyticsRoute = AnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuditRoute = AuditRouteImport.update({
@@ -152,6 +158,7 @@ const SystemsIdRoute = SystemsIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai-performance': typeof AiPerformanceRoute
+  '/analytics': typeof AnalyticsRoute
   '/audit': typeof AuditRoute
   '/autonomy': typeof AutonomyRoute
   '/catalog': typeof CatalogRoute
@@ -177,6 +184,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/ai-performance': typeof AiPerformanceRoute
+  '/analytics': typeof AnalyticsRoute
   '/audit': typeof AuditRoute
   '/autonomy': typeof AutonomyRoute
   '/catalog': typeof CatalogRoute
@@ -203,6 +211,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai-performance': typeof AiPerformanceRoute
+  '/analytics': typeof AnalyticsRoute
   '/audit': typeof AuditRoute
   '/autonomy': typeof AutonomyRoute
   '/catalog': typeof CatalogRoute
@@ -230,6 +239,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/ai-performance'
+    | '/analytics'
     | '/audit'
     | '/autonomy'
     | '/catalog'
@@ -255,6 +265,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/ai-performance'
+    | '/analytics'
     | '/audit'
     | '/autonomy'
     | '/catalog'
@@ -280,6 +291,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/ai-performance'
+    | '/analytics'
     | '/audit'
     | '/autonomy'
     | '/catalog'
@@ -306,6 +318,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiPerformanceRoute: typeof AiPerformanceRoute
+  AnalyticsRoute: typeof AnalyticsRoute
   AuditRoute: typeof AuditRoute
   AutonomyRoute: typeof AutonomyRoute
   CatalogRoute: typeof CatalogRoute
@@ -343,6 +356,13 @@ declare module '@tanstack/react-router' {
       path: '/ai-performance'
       fullPath: '/ai-performance'
       preLoaderRoute: typeof AiPerformanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/analytics': {
+      id: '/analytics'
+      path: '/analytics'
+      fullPath: '/analytics'
+      preLoaderRoute: typeof AnalyticsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/audit': {
@@ -498,6 +518,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiPerformanceRoute: AiPerformanceRoute,
+  AnalyticsRoute: AnalyticsRoute,
   AuditRoute: AuditRoute,
   AutonomyRoute: AutonomyRoute,
   CatalogRoute: CatalogRoute,
