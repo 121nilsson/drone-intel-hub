@@ -1,4 +1,5 @@
 import { parseRange, type QuantityRange } from "./numeric";
+import { statedPoint } from "./stated-maximum";
 
 /**
  * Version of the unit RECOGNITION behaviour: the UNITS patterns, tokenUnit and canonicalUnitFor.
@@ -35,7 +36,10 @@ export interface NormalizedQuantity {
   value?: number;
   /** Unit token as classified, e.g. "mi". */
   unit?: string;
-  /** Set only for an exact or approximate point, already converted. */
+  /**
+   * Set for an exact or approximate point, and for "up to X" of an attribute that is a maximum
+   * (stated-maximum.ts); already converted. `range` keeps the qualifier as written.
+   */
   canonicalValue?: number;
   canonicalUnit?: string;
   range?: QuantityRange;
@@ -90,7 +94,24 @@ const LOAD_FACTOR_UNIT: UnitDef = {
 /** Semantics whose figures are load factors ("maneuver.load_factor_max"). */
 const LOAD_FACTOR_CONTEXT = "maneuver.load_factor";
 
-/** Optional reading context. Only `semantic` changes a parse, and only for load factors. */
+/**
+ * Ukrainian "год" (година), read only under an endurance: a bare "год" is Russian for year, so it
+ * is never in UNITS, but "до 3 год" of flight time can only be hours.
+ */
+const ENDURANCE_HOUR_UNIT: UnitDef = {
+  token: "h",
+  dimension: "duration",
+  toCanonical: 60,
+  pattern: /(?<![\p{L}])год(?![\p{L}\p{N}])/iu,
+};
+
+/** Semantics whose figures are flight times ("endurance", "endurance.flight"). */
+const ENDURANCE_CONTEXT = "endurance";
+
+/**
+ * Optional reading context. `semantic` changes a parse for load factors and endurance, and makes
+ * "up to X" of an attribute that is a maximum the point X (stated-maximum.ts).
+ */
 export interface QuantityContext {
   semantic?: string;
 }
@@ -402,6 +423,8 @@ function suffixMatcher(def: UnitDef) {
 }
 const SUFFIXES = UNITS.map(suffixMatcher);
 const LOAD_SUFFIXES = [suffixMatcher(LOAD_FACTOR_UNIT), ...SUFFIXES];
+const ENDURANCE_UNITS = [...UNITS, ENDURANCE_HOUR_UNIT];
+const ENDURANCE_SUFFIXES = [...SUFFIXES, suffixMatcher(ENDURANCE_HOUR_UNIT)];
 
 /** normalizeQuantity has already trimmed the input. */
 function findUnit(
@@ -524,9 +547,12 @@ export function normalizeQuantity(
     .trim();
   if (!text) return undefined;
   const load = ctx?.semantic?.startsWith(LOAD_FACTOR_CONTEXT);
-  const found = findUnit(text, load ? LOAD_SUFFIXES : SUFFIXES);
+  const endurance = !load && ctx?.semantic?.startsWith(ENDURANCE_CONTEXT);
+  const found = findUnit(text, load ? LOAD_SUFFIXES : endurance ? ENDURANCE_SUFFIXES : SUFFIXES);
   // A unit before its number is read the same way, with the number taken from what follows.
-  const leading = found ? undefined : findLeadingUnit(text, load ? LOAD_UNITS : UNITS);
+  const leading = found
+    ? undefined
+    : findLeadingUnit(text, load ? LOAD_UNITS : endurance ? ENDURANCE_UNITS : UNITS);
   const def = found?.def ?? leading?.def;
   if (!def) return undefined;
   const numeric = (found ? text.slice(0, found.index) : leading!.rest).trim();
@@ -537,12 +563,15 @@ export function normalizeQuantity(
   const usedMagnitude = /(?:k|thousand|тыс|тис|M|million|млн|млрд|billion|\bbn\b)\s*$/i.test(
     numeric,
   );
-  const point = range.qualifier === "exact" || range.qualifier === "approximate";
-
   const scaled: QuantityRange = { qualifier: range.qualifier };
   if (range.value !== undefined) scaled.value = scale(range.value, factor);
   if (range.min !== undefined) scaled.min = scale(range.min, factor);
   if (range.max !== undefined) scaled.max = scale(range.max, factor);
+  // parseRange sets `value` only for an exact or approximate point.
+  const point = statedPoint(
+    { ...(scaled.value !== undefined ? { canonicalValue: scaled.value } : {}), range: scaled },
+    ctx?.semantic,
+  );
 
   const confidence = usedMagnitude ? 0.6 : range.qualifier === "approximate" ? 0.9 : 1;
 
@@ -550,7 +579,7 @@ export function normalizeQuantity(
     raw,
     ...(range.value !== undefined ? { value: range.value } : {}),
     unit: def.token,
-    ...(point && scaled.value !== undefined ? { canonicalValue: scaled.value } : {}),
+    ...(point !== undefined ? { canonicalValue: point } : {}),
     canonicalUnit,
     range: scaled,
     confidence,

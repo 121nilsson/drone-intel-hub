@@ -91,26 +91,26 @@ describe("consensus comparability", () => {
   });
 
   it("compares a point with an upper bound and an upper bound with a lower bound by their gap", () => {
-    // Point 300 against "up to 100": the gap is 200, above 0.6 of 300. Disputed.
+    // Point 300 against "less than 100": the gap is 200, above 0.6 of 300. Disputed.
     const disputed = consensus(
-      attribute("range.max", [stated("300 km", "a", 0), stated("up to 100 km", "b", 1)], "km"),
+      attribute("range.max", [stated("300 km", "a", 0), stated("less than 100 km", "b", 1)], "km"),
     );
     expect(disputed.disputed).toBe(true);
     expect(disputed.explicitRanges).toEqual([
-      expect.objectContaining({ kind: "up_to", max: 100, canonicalUnit: "km" }),
+      expect.objectContaining({ kind: "less_than", max: 100, canonicalUnit: "km" }),
     ]);
 
-    // Point 150 against "up to 100": the gap is 50, below 0.6 of 150. Not disputed.
+    // Point 150 against "less than 100": the gap is 50, below 0.6 of 150. Not disputed.
     const close = consensus(
-      attribute("range.max", [stated("150 km", "a", 0), stated("up to 100 km", "b", 1)], "km"),
+      attribute("range.max", [stated("150 km", "a", 0), stated("less than 100 km", "b", 1)], "km"),
     );
     expect(close.disputed).toBe(false);
 
-    // "up to 100" against "at least 120": the gap is 20. Not disputed.
+    // "less than 100" against "at least 120": the gap is 20. Not disputed.
     const bounds = consensus(
       attribute(
         "range.max",
-        [stated("up to 100 km", "a", 0), stated("at least 120 km", "b", 1)],
+        [stated("less than 100 km", "a", 0), stated("at least 120 km", "b", 1)],
         "km",
       ),
     );
@@ -208,12 +208,12 @@ describe("consensus comparability", () => {
     const c = consensus(
       attribute(
         "range.max",
-        [stated("100 km", "a", 0, { value: 100 }), stated("up to 900 km", "b", 1)],
+        [stated("100 km", "a", 0, { value: 100 }), stated("less than 900 km", "b", 1)],
         "km",
       ),
     );
     expect(c.observedSpread).toBeUndefined();
-    expect(c.explicitRanges).toEqual([expect.objectContaining({ kind: "up_to", max: 900 })]);
+    expect(c.explicitRanges).toEqual([expect.objectContaining({ kind: "less_than", max: 900 })]);
   });
 
   it("counts one wire text carried by two outlets as one observation, even with different figures", () => {
@@ -261,7 +261,7 @@ describe("consensus comparability", () => {
     const c = consensus(
       attribute(
         "range.max",
-        [stated("up to 100 km", "a", 0), stated("at least 300 km", "b", 1)],
+        [stated("less than 100 km", "a", 0), stated("at least 300 km", "b", 1)],
         "km",
       ),
     );
@@ -313,7 +313,7 @@ describe("consensus comparability", () => {
     const c = consensus(
       attribute(
         "range.max",
-        [stated("20–35 km", "a", 0, { id: "claim-1" }), stated("up to 50 km", "b", 1)],
+        [stated("20–35 km", "a", 0, { id: "claim-1" }), stated("less than 50 km", "b", 1)],
         "km",
       ),
     );
@@ -331,7 +331,7 @@ describe("what a consensus shows is something a source said or a central figure"
         "range.max",
         [
           stated("at least 20 km", "Outlet A · https://a", 0),
-          stated("up to 100 km", "Outlet B · https://b", 1),
+          stated("less than 100 km", "Outlet B · https://b", 1),
         ],
         "km",
       ),

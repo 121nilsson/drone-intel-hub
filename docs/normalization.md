@@ -729,6 +729,14 @@ into:
 120 km exact
 ```
 
+The qualifier stays `up_to` everywhere. One exception for the figure itself: on an attribute that
+is a maximum (maximum range, top speed, ceiling, payload capacity, MTOW, endurance; the list is in
+`src/entities/normalization/stated-maximum.ts`), "up to 120 km" states the maximum, so the reading
+gets `canonicalValue` 120 and consensus counts it as that figure. Read as a bound, the same
+sentence gave `≤120` when a model returned the wording and `120` when a model or the heuristic
+returned the number. "Less than", a floor and a span stay bounds on every attribute, and so does
+"up to" on any other attribute (a warhead, a cruise speed, a length).
+
 ---
 
 # 7. Consensus Integration

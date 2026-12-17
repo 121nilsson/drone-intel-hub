@@ -41,7 +41,7 @@ describe("consensus on normalized quantities", () => {
       semantic: "range.max",
       canonicalUnit: "km",
       discoveredBy: "ai",
-      claims: [claim("100 km", "a"), claim("up to 120 km", "b")],
+      claims: [claim("100 km", "a"), claim("less than 120 km", "b")],
     };
     const c = consensus(spec);
     expect(c.median).toBe(100);

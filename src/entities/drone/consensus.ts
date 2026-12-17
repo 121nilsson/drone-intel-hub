@@ -6,6 +6,7 @@ import {
   normalizeQuantityLoose,
 } from "@/entities/normalization/units";
 import { parseMoney, parseMoneyRange } from "@/entities/normalization/currency";
+import { statedPoint } from "@/entities/normalization/stated-maximum";
 import {
   leadingQualifier,
   parseRange,
@@ -201,11 +202,12 @@ function measurement(
       : undefined);
   if (parsed) {
     const qual = parsed.range?.qualifier ?? "exact";
-    if ((qual === "exact" || qual === "approximate") && parsed.canonicalValue !== undefined) {
+    // "Up to 250 km" of a maximum range is the figure 250 km (stated-maximum.ts), also for a
+    // claim whose reading was stored before that rule.
+    const point = statedPoint(parsed, semantic);
+    if (point !== undefined) {
       const unit = parsed.canonicalUnit ?? "";
-      const aligned = unit
-        ? alignUnit(parsed.canonicalValue, unit, spec)
-        : { value: parsed.canonicalValue, unit: "" };
+      const aligned = unit ? alignUnit(point, unit, spec) : { value: point, unit: "" };
       return { value: aligned.value, ...(aligned.unit ? { unit: aligned.unit } : {}), claimIndex };
     }
     if (parsed.range && (parsed.range.min !== undefined || parsed.range.max !== undefined)) {
