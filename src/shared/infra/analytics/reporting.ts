@@ -117,6 +117,20 @@ export function reporting(q: Query, posts: RawDispatch[]) {
     ),
   ];
 }
+export function yieldChart(posts: RawDispatch[]) {
+  return chart(
+    10,
+    "Source yield",
+    "stack",
+    "posts",
+    "Current status by collecting source",
+    tally(
+      posts,
+      (p) => p.sourceName,
+      (p) => p.status,
+    ),
+  );
+}
 export function sources(
   q: Query,
   posts: RawDispatch[],
@@ -164,18 +178,7 @@ export function sources(
         return point(k, ratio(n, x), success(g) >= 95 ? "Healthy" : "Degraded", { x, n });
       }),
     ),
-    chart(
-      10,
-      "Source yield",
-      "stack",
-      "posts",
-      "Current status by collecting source",
-      tally(
-        posts,
-        (p) => p.sourceName,
-        (p) => p.status,
-      ),
-    ),
+    yieldChart(posts),
     chart(
       11,
       "Echo network",

@@ -72,7 +72,7 @@ export function anomalies(a: Point[]) {
     return mad > 0 && Math.abs(v.value - median) > 3.5 * 1.4826 * mad;
   });
 }
-export function forecast(a: Point[], days = 7) {
+export function forecast(a: Point[], days = 7, ceiling = Infinity) {
   if (a.length < 5) return [];
   const last = a.at(-1)!,
     rates = ordered(
@@ -82,9 +82,12 @@ export function forecast(a: Point[], days = 7) {
     );
   if (rates.length < 4) return [];
   return Array.from({ length: days }, (_, i) => {
-    const project = (q: number) => Math.max(0, last.value + quantile(rates, q) * (i + 1));
+    const project = (q: number) =>
+      Math.min(ceiling, Math.max(0, last.value + quantile(rates, q) * (i + 1)));
     return point(
-      new Date(stamp(last.label) + (i + 1) * day).toISOString().slice(0, 10),
+      new Date(stamp(last.label) + (i + 1) * day)
+        .toISOString()
+        .slice(0, last.label.length === 13 ? 13 : last.label.length > 13 ? 24 : 10),
       project(0.5),
       "Projection",
       { low: project(0.1), high: project(0.9) },

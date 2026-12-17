@@ -27,6 +27,12 @@ export function ContextChart({ id, label }: { id: number; label: string }) {
       </summary>
       {end > 0 && (
         <div className="mt-3">
+          {c &&
+            r.data?.notices.map((n) => (
+              <p className="text-warning" key={n}>
+                {n}
+              </p>
+            ))}
           <Suspense fallback="Loading chart…">
             {c ? <ChartPanel chart={c} /> : (r.error ?? r.data?.notices[0] ?? "Loading…")}
           </Suspense>

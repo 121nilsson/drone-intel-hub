@@ -31,12 +31,15 @@ export function concurrency(jobs: Job[], q: Query) {
 export function infrastructure(
   q: Query,
   jobs: Job[],
-  backups: { at: number; status: string; bytes: number }[],
+  backups: { at: number; status: string; bytes: number | null }[],
   s: Observation[],
   throughput: Point[],
 ) {
   const known = jobs.filter((j) => j.duration !== null && j.status !== "interrupted");
   const last = s.at(-1)?.metrics;
+  const dump = backups.find(
+    (b) => (b.status === "ok" || b.status === "unverified") && b.bytes !== null,
+  )?.bytes;
   const key = q.metric === "Memory" ? "rss" : q.metric === "I/O" ? "io" : "cpu";
   const runtime = observed(s, q, [key], "", key === "rss" ? 1 / 1048576 : 1);
   const signal = (p: Point[]) => {
@@ -140,7 +143,7 @@ export function infrastructure(
         ...(last
           ? [point("Database", last["bytes"]! / 1048576), point("Images", last["media"]! / 1048576)]
           : []),
-        ...(backups[0] ? [point("Latest dump", backups[0].bytes / 1048576)] : []),
+        ...(dump != null ? [point("Latest dump", dump / 1048576)] : []),
       ],
     ),
     chart(

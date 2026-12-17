@@ -71,8 +71,8 @@ export const postgresAnalytics: AnalyticsRepo = {
   },
   async backups(q) {
     return db()<
-      { at: number; status: string; bytes: number }[]
-    >`select extract(epoch from started_at)::float8*1000 as at,status,coalesce(dump_bytes,0)::float8 as bytes from backup_runs where started_at>=${date(q.start)} and started_at<${date(q.end)} order by started_at desc limit 2000`;
+      { at: number; status: string; bytes: number | null }[]
+    >`select extract(epoch from started_at)::float8*1000 as at,status,dump_bytes::float8 as bytes from backup_runs where started_at>=${date(q.start)} and started_at<${date(q.end)} order by started_at desc limit 2000`;
   },
   async samples(q) {
     return db()<

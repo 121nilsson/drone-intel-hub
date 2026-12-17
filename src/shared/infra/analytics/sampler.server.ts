@@ -1,5 +1,5 @@
 import { catalogueMetrics } from "@/entities/analytics/catalog";
-import { claimFingerprint } from "@/entities/drone/claim-review";
+import { specIdentity } from "@/entities/drone/claim-review";
 import { catalogueView } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
 import { createHash } from "node:crypto";
@@ -12,7 +12,7 @@ import { serverServices } from "../server-services.server";
 
 export function gradesOf(raw: Drone[]) {
   const grades: Record<string, string> = {};
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   let skipped = 0;
   for (const d of raw)
     for (const s of d.specs)
@@ -22,15 +22,30 @@ export function gradesOf(raw: Drone[]) {
           continue;
         }
         const key = createHash("sha256")
-          .update(JSON.stringify([d.id, s.key, c.id, claimFingerprint(c)]))
+          .update(
+            JSON.stringify([
+              d.id,
+              specIdentity(s),
+              c.id,
+              c.source,
+              c.sourceId,
+              c.value,
+              c.date,
+              c.sourceUnit,
+              c.evidence,
+              c.raw,
+              c.contextAnchor,
+            ]),
+          )
           .digest("hex");
-        if (seen.has(key)) {
-          if (grades[key]) skipped++;
-          delete grades[key];
+        const previous = seen.get(c.id);
+        if (previous) {
+          if (grades[previous]) skipped++;
+          delete grades[previous];
           skipped++;
           continue;
         }
-        seen.add(key);
+        seen.set(c.id, key);
         grades[key] = c.verification?.state ?? "unverified";
       }
   return { grades, skipped };

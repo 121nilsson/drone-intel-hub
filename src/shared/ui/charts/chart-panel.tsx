@@ -88,7 +88,7 @@ export function ChartPanel({
   const extra = [
     ...(can && avg ? smooth(sorted) : []),
     ...(can && trend ? smooth(sorted, true) : []),
-    ...(can && project ? forecast(sorted) : []),
+    ...(can && project ? forecast(sorted, 7, c.unit === "%" ? 100 : Infinity) : []),
   ];
   const overlay =
     can && previous?.time && compare && sorted.length
@@ -100,6 +100,7 @@ export function ChartPanel({
       : [];
   const plot: Chart = {
     ...c,
+    time: c.time && !race,
     form: extra.length || overlay.length ? "line" : c.form,
     points: [...base, ...extra, ...overlay],
   };

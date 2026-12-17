@@ -56,7 +56,10 @@ export function catalog(
       : "Other";
   const age = (iso: string) => (now - Date.parse(iso)) / day;
   const counts = (name: string) => events.filter((e) => e.action === name).length;
-  const growth = groups(added, kind).flatMap(([s, list]) => {
+  const growth = groups(
+    added,
+    q.metric === "Origin" ? (d) => (fields(d)[0] ? d.origin : "Unknown") : kind,
+  ).flatMap(([s, list]) => {
     let n = 0;
     return timeline(
       list,
@@ -79,7 +82,8 @@ export function catalog(
       "Cumulative creations",
       "line",
       "records",
-      "Within window · retained records including redirects and retired entries",
+      (q.metric === "Origin" ? "Current country of origin" : "Reference vs other") +
+        " · retained creations in window including redirects and retired entries",
       growth,
       true,
     ),

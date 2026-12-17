@@ -20,8 +20,8 @@ import { autonomy, catalog, evidence, observed } from "./evidence";
 import { infrastructure } from "./infrastructure";
 import { dimensions, models } from "./models";
 import { pipeline } from "./pipeline";
-import { collected, reporting, sources } from "./reporting";
-import { limits, mediaCharts } from "./resources.server";
+import { collected, reporting, sources, yieldChart } from "./reporting";
+import { limits, mediaCharts, imageLimits } from "./resources.server";
 
 export async function analyticsReport(q: Query): Promise<Report> {
   const { backend, analytics: repo, evaluation: evalRepo, echo } = serverServices();
@@ -138,6 +138,12 @@ export async function analyticsReport(q: Query): Promise<Report> {
         ...pipeline(q, posts, [], [], now).slice(0, 2),
         ...evidence(q, [], events, samples, now).slice(0, 1),
       ];
+      r.charts.push(yieldChart(posts));
+      try {
+        r.charts.push((await imageLimits(now)).chart);
+      } catch {
+        r.notices.push("Image budget could not be read.");
+      }
       r.choices = [];
     }
     if (s === 1) r.charts = reporting(q, posts);
@@ -160,7 +166,8 @@ export async function analyticsReport(q: Query): Promise<Report> {
         "Fetch history retains up to 90 days. Echo panels use the current 90-day window.",
       );
     }
-    if (s === 7) r.charts = await mediaCharts(q, posts, samples, now);
+    if (s === 7)
+      r.charts = await mediaCharts(q, posts, samples, now, check(await repo.media(q), "Media"));
     if (s === 8) {
       const store = await backend.documents();
       const [c, d, archive] = await Promise.all([
@@ -182,7 +189,7 @@ export async function analyticsReport(q: Query): Promise<Report> {
       r.charts = infrastructure(
         q,
         check(await repo.jobs(q), "Job runs"),
-        await repo.backups(q),
+        check(await repo.backups(q), "Backups", 2000),
         samples,
         timeline(
           posts.filter(

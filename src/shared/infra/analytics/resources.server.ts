@@ -13,13 +13,37 @@ import {
   type Query,
 } from "@/entities/analytics/charts";
 import type { RawDispatch } from "@/entities/dispatch/types";
-import type { Observation } from "@/shared/contracts/analytics";
+import type { AnalyticsRepo, Observation } from "@/shared/contracts/analytics";
 import { budgetPolicy } from "../ai-budget.server";
 import { getEnabledProviders } from "../ai-providers";
 import { imageTokenBudget, OUTPUT_RESERVE } from "../media/image-reading.server";
 import { mediaStatus } from "../media/media-status.server";
 import { serverServices } from "../server-services.server";
 import { observed } from "./evidence";
+export function quotaPace(
+  state: { nextDay: string; nextWeek: string },
+  now: number,
+  cap: number,
+  left: number,
+  weekly: boolean,
+) {
+  const h = (Date.parse(state.nextDay) - now) / 3600000,
+    elapsed = 24 - h;
+  const estimate = elapsed > 0 && cap > left ? (left * elapsed) / (cap - left) : Infinity;
+  const detail =
+    left.toFixed(0) +
+    " left · resets " +
+    (weekly ? state.nextWeek : state.nextDay).slice(0, 16) +
+    " UTC" +
+    (left === 0
+      ? weekly
+        ? " · weekly quota exhausted"
+        : " · daily limit reached"
+      : estimate < h
+        ? " · empty in " + estimate.toFixed(1) + "h"
+        : " · within pace");
+  return detail;
+}
 export async function limits(now: number, providers?: string[]) {
   const preview = serverServices().aiUsage.budget?.preview;
   const points: Point[] = [],
@@ -37,16 +61,8 @@ export async function limits(now: number, providers?: string[]) {
       for (const dir of ["input", "output"] as const) {
         const { rawRemaining, daily } = state.limits[dir];
         const raw = policy.daily[dir];
-        const make = (cap: number, left: number, unit: string) => {
-          const h = (Date.parse(state.nextDay) - now) / 3600000,
-            elapsed = 24 - h;
-          const estimate = elapsed > 0 && cap > left ? (left * elapsed) / (cap - left) : Infinity;
-          const detail =
-            left.toFixed(0) +
-            " left · resets " +
-            state.nextDay.slice(0, 16) +
-            " UTC" +
-            (estimate < h ? " · empty in " + estimate.toFixed(1) + "h" : " · within pace");
+        const make = (cap: number, left: number, unit: string, weekly = false) => {
+          const detail = quotaPace(state, now, cap, left, weekly);
           points.push(
             point(p.name + " " + dir + " " + unit, cap ? ratio(cap - left, cap) : 100, "", {
               detail,
@@ -55,7 +71,7 @@ export async function limits(now: number, providers?: string[]) {
           notes.push(p.name + " " + dir + " " + unit + " " + detail);
         };
         if (raw !== null && rawRemaining !== null) make(raw, rawRemaining, "raw");
-        if (daily) make(daily.allowance, daily.remaining, "weighted");
+        if (daily) make(daily.allowance, daily.remaining, "weighted", daily.weeklyRemaining === 0);
       }
       if (state.estimated || state.incomplete) notes.push(p.name + " includes estimated usage");
     } catch {
@@ -64,28 +80,14 @@ export async function limits(now: number, providers?: string[]) {
   }
   return { points, notes: notes.join(" · ") };
 }
-export async function mediaCharts(q: Query, p: RawDispatch[], samples: Observation[], now: number) {
-  const [rows, status, budget] = await Promise.all([
-    serverServices().analytics!.media(q),
-    mediaStatus(),
-    imageTokenBudget(),
-  ]);
+export async function imageLimits(now: number) {
+  const [status, budget] = await Promise.all([mediaStatus(), imageTokenBudget()]);
   if (!status.stats || !status.budgets) throw Error("Media totals unavailable");
   const { storedTotal, maxBytes, storedToday, dailyBytes } = status.budgets;
   const providers = await limits(
     now,
     status.reading.readers.map((r) => r.provider),
   );
-  const saved = rows.filter((m) => inRange(m.at, q)),
-    reads = rows.filter((m) => m.read !== null && inRange(m.read, q));
-  const files = timeline(
-    saved,
-    q,
-    (m) => m.at,
-    (g) => g.length,
-    "Stored",
-  );
-  const attachments = p.flatMap((d) => d.media ?? []);
   const used = budget.used,
     cap = budget.ceiling;
   const left = Math.max(0, Math.floor((cap.output - used.output) / OUTPUT_RESERVE));
@@ -100,6 +102,43 @@ export async function mediaCharts(q: Query, p: RawDispatch[], samples: Observati
     point("Total storage", ratio(storedTotal, maxBytes)),
     ...providers.points,
   ].sort((a, b) => b.value - a.value);
+  return {
+    status,
+    chart: chart(
+      51,
+      "Image budgets",
+      "bullet",
+      "%",
+      "Highest utilization first · shared output allows at most " +
+        left +
+        " more reservations of " +
+        OUTPUT_RESERVE +
+        " before UTC midnight · other limits apply. " +
+        providers.notes,
+      bars,
+    ),
+  };
+}
+export async function mediaCharts(
+  q: Query,
+  p: RawDispatch[],
+  samples: Observation[],
+  now: number,
+  rows: Awaited<ReturnType<AnalyticsRepo["media"]>>,
+) {
+  const { status, chart: budgetChart } = await imageLimits(now);
+  const { storedTotal, maxBytes } = status.budgets!;
+  if (!status.stats) throw Error("Media totals unavailable");
+  const saved = rows.filter((m) => inRange(m.at, q)),
+    reads = rows.filter((m) => m.read !== null && inRange(m.read, q));
+  const files = timeline(
+    saved,
+    q,
+    (m) => m.at,
+    (g) => g.length,
+    "Stored",
+  );
+  const attachments = p.flatMap((d) => d.media ?? []);
   const history = observed(samples, q, ["media"], "", 1 / 1048576);
   const days = groups(
     status.stats.byDay.filter((v) => v.day !== bucket(now, "day")),
@@ -132,19 +171,7 @@ export async function mediaCharts(q: Query, p: RawDispatch[], samples: Observati
       point("Read", status.stats.read),
       point("Unread", status.stats.unread),
     ]),
-    chart(
-      51,
-      "Image budgets",
-      "bullet",
-      "%",
-      "Highest utilization first · shared output allows at most " +
-        left +
-        " more reservations of " +
-        OUTPUT_RESERVE +
-        " before UTC midnight · other limits apply. " +
-        providers.notes,
-      bars,
-    ),
+    budgetChart,
     chart(
       52,
       "Storage outlook",

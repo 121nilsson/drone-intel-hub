@@ -57,7 +57,7 @@ export interface AnalyticsRepo {
   fetches(q: Query): Promise<Fetch[]>;
   probes(q: Query): Promise<Probe[]>;
   media(q: Query): Promise<{ at: number; read: number | null; bytes: number }[]>;
-  backups(q: Query): Promise<{ at: number; status: string; bytes: number }[]>;
+  backups(q: Query): Promise<{ at: number; status: string; bytes: number | null }[]>;
   samples(q: Query): Promise<Observation[]>;
   sizes(): Promise<Record<string, number>>;
   save(

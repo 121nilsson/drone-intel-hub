@@ -17,10 +17,12 @@ import { ChartPanel } from "@/shared/ui/charts/chart-panel";
 import { Plot } from "@/shared/ui/charts/plot";
 import { csv } from "@/shared/ui/charts/export";
 import { survival } from "@/shared/infra/analytics/evidence";
-import { concurrency } from "@/shared/infra/analytics/infrastructure";
+import { concurrency, infrastructure } from "@/shared/infra/analytics/infrastructure";
 import { models, traces } from "@/shared/infra/analytics/models";
-import { pairedChecks } from "@/shared/infra/analytics/evaluation";
+import { fields } from "@/entities/analytics/catalog";
+import { evaluation, pairedChecks } from "@/shared/infra/analytics/evaluation";
 import { reporting } from "@/shared/infra/analytics/reporting";
+import { quotaPace } from "@/shared/infra/analytics/resources.server";
 import { gradesOf, sampleAnalytics } from "@/shared/infra/analytics/sampler.server";
 import { parseFeedSearchParams, toFeedSearch, fromFeedParams } from "@/features/dispatches/filters";
 import type { Drone } from "@/entities/drone/types";
@@ -84,6 +86,24 @@ describe("Analytics contracts", () => {
       ),
     ).toEqual([1, 1, 0]);
   });
+  it("reports the correct reset even with zero daily allowance", () => {
+    const resets = { nextDay: "2026-03-03T00:00:00Z", nextWeek: "2026-03-09T00:00:00Z" };
+    const now = Date.parse("2026-03-02T18:00:00Z");
+    expect(quotaPace(resets, now, 0, 0, true)).toContain(
+      "2026-03-09T00:00 UTC · weekly quota exhausted",
+    );
+    expect(quotaPace(resets, now, 100, 0, false)).toContain(
+      "2026-03-03T00:00 UTC · daily limit reached",
+    );
+  });
+  it("uses the last measured dump and omits unavailable sizes", () => {
+    const failed = { status: "failed", at: 3, bytes: null };
+    expect(infrastructure(q, [], [failed], [], [])[6]!.points).toEqual([]);
+    expect(
+      infrastructure(q, [], [failed, { status: "ok", at: 2, bytes: 1048576 }], [], [])[6]!.points[0]
+        ?.value,
+    ).toBe(1);
+  });
   it("uses only metered successes and links retries across providers in ordinal order", () => {
     const retry = { ...send, ordinal: 1, kind: "retry", outcome: "timeout" };
     const fallback = {
@@ -128,11 +148,83 @@ describe("Analytics contracts", () => {
   it("rejects missing and ambiguous grades without storing source text", () => {
     const c = { id: "stable", source: "private", value: "1" };
     const data = gradesOf([
-      { id: "a", specs: [{ key: "one", claims: [{}, c, c, { ...c, id: "other" }] }] },
+      {
+        id: "a",
+        specs: [
+          {
+            key: "one",
+            label: "One",
+            claims: [{}, c, { ...c, value: "2" }, { ...c, id: "other" }],
+          },
+        ],
+      },
     ] as unknown as Drone[]);
     expect(data.skipped).toBe(3);
     expect(Object.values(data.grades)).toEqual(["unverified"]);
     expect(JSON.stringify(data)).not.toContain("private");
+  });
+  it("distinguishes changes in the full quote and source units", () => {
+    const snapshot = (end: string, sourceUnit: string) =>
+      gradesOf([
+        {
+          id: "a",
+          specs: [
+            {
+              key: "distance",
+              label: "Distance",
+              claims: [{ id: "one", value: "1", sourceUnit, evidence: "a".repeat(90) + end }],
+            },
+          ],
+        },
+      ] as unknown as Drone[]).grades;
+    expect(snapshot("b", "km")).not.toEqual(snapshot("a", "km"));
+    expect(snapshot("a", "m")).not.toEqual(snapshot("a", "km"));
+  });
+  it("excludes undecided controls from interval denominators", () => {
+    const entry = { asked: 100, supported: 1, unsupported: 1, uncertain: 98 };
+    const result = evaluation([], [], {
+      summary: entry,
+      wrongSystem: entry,
+      trueControls: { asked: 100, supported: 1, falseObjections: 1, missed: 98 },
+    } as unknown as Parameters<typeof evaluation>[2])[6]!;
+    expect(result.points.map((p) => [p.value, p.n])).toEqual([
+      [50, 2],
+      [50, 2],
+      [50, 2],
+    ]);
+    expect(result.basis).toContain("294 undecided");
+  });
+  it("treats missing country codes as unknown", () => {
+    expect(
+      ["??", "-", "US"].map(
+        (origin) => fields({ origin, aliases: [], specs: [] } as unknown as Drone)[0],
+      ),
+    ).toEqual([false, false, true]);
+  });
+  it("preserves the hour and bounds projected percentages", () => {
+    const points = Array.from({ length: 5 }, (_, i) => point("2026-03-01T0" + i, 80 + i * 5));
+    expect(forecast(points, 7, 100)[0]).toMatchObject({
+      label: "2026-03-02T04",
+      value: 100,
+      high: 100,
+    });
+  });
+  it("keeps the fastest model in a crowded ranking", () => {
+    const c = chart(
+      47,
+      "Ranking",
+      "race",
+      "ms",
+      "Latency",
+      Array.from("ABCDEFGHIJKL", (key, i) => point("2026-01-01", i + 1, key + "model")),
+      true,
+    );
+    const svg = renderToStaticMarkup(<ChartPanel chart={c} />)
+      .split("<svg")
+      .at(-1)!
+      .split("</svg>")[0];
+    expect(svg).toContain("Amodel");
+    expect(svg).not.toContain("Lmodel");
   });
   it("redacts URL labels and protects spreadsheet cells, including leading space", () => {
     const c = chart(1, "title", "bar", "posts", "basis", [

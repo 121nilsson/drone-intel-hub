@@ -110,11 +110,19 @@ export function evaluation(runs: EvalReport[], probes: Probe[], controls: Verifi
       "Control errors",
       "interval",
       "%",
-      "Current false support and objection rates · two-sided 95% Wilson intervals",
+      `Current errors among decided controls · two-sided 95% Wilson intervals · ${summary.uncertain + wrongSystem.uncertain + trueControls.missed} undecided excluded`,
       [
-        wilson("Altered", summary.supported, summary.asked),
-        wilson("Wrong system", wrongSystem.supported, wrongSystem.asked),
-        wilson("False objection", trueControls.falseObjections, trueControls.asked),
+        wilson("Altered", summary.supported, summary.supported + summary.unsupported),
+        wilson(
+          "Wrong system",
+          wrongSystem.supported,
+          wrongSystem.supported + wrongSystem.unsupported,
+        ),
+        wilson(
+          "False objection",
+          trueControls.falseObjections,
+          trueControls.falseObjections + trueControls.supported,
+        ),
       ],
     ),
     chart(72, "Version comparison", "pair", "pass %", paired.basis, paired.points),

@@ -10,6 +10,7 @@ import { useDashboards } from "./use-dashboards";
 import { Explorer } from "./explorer";
 import { asDate, inputClass, periods, range } from "./ranges";
 const options: Record<number, string[]> = {
+  3: ["Import status", "Origin"],
   5: ["Capacity", "Reversals"],
   6: ["Success", "P50", "P95", "Timeouts", "Tokens", "Weighted"],
   7: ["Images", "MiB"],
@@ -284,6 +285,11 @@ export function AnalyticsPage({ initial }: { initial: number }) {
                   {q.start ? asDate(q.start) : "All retained"} — {asDate(q.end)} UTC · boundary
                   periods may be partial · gaps have no observations
                 </p>
+                {other.data?.notices.map((n) => (
+                  <p key={"prior" + n} className="text-warning">
+                    Comparison · {n}
+                  </p>
+                ))}
                 {data.notices.map((n) => (
                   <p key={n} className="text-warning">
                     {n}

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { randomUUID } from "node:crypto";
 import { day } from "@/entities/analytics/charts";
 
 // Opt-in, synthetic loopback database only. Never accept a configured application URL.
@@ -21,6 +22,63 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
       const repo = serverServices().analytics!;
       const { analyticsReport } = await import("@/shared/infra/analytics/report.server");
       const { sampleAnalytics } = await import("@/shared/infra/analytics/sampler.server");
+      const usage = serverServices().aiUsage;
+      const requestKey = randomUUID();
+      const account = "fixture-" + requestKey;
+      const proposed = {
+        provider: "test",
+        account,
+        model: "demo",
+        purpose: "probe",
+        id: randomUUID(),
+        sentAt: new Date().toISOString(),
+        requestKey,
+        sendOrder: 0,
+        tier: null,
+        band: ">15k",
+        kind: "first",
+        inputFactor: 1,
+        outputFactor: 1,
+        inputSource: "default",
+        outputSource: "default",
+        callerFunded: false,
+      } as const;
+      const policy = {
+        provider: "test",
+        account,
+        weekly: { input: 100000, output: 100000 },
+        daily: { input: null, output: null },
+        resetMinute: 0,
+        reservePercent: 0,
+      };
+      await usage.budget!.preview!(policy);
+      expect(await sql`select account from ai_budget_state where account=${account}`).toHaveLength(
+        0,
+      );
+      const admitted = await usage.budget!.admit(policy, proposed, 500);
+      if (!admitted.allowed) throw Error("Unexpected admission block");
+      const readAttempt = async () =>
+        (
+          await repo.sends({
+            section: 6,
+            start: Date.now() - day,
+            end: Date.now() + day,
+            resolution: "day",
+            filter: "",
+            metric: "",
+          })
+        ).find((s) => s.key === requestKey);
+      expect(await readAttempt()).toMatchObject({ outcome: "pending", ordinal: 0 });
+      await usage.recordAttempt!({
+        ...proposed,
+        sentAt: admitted.sentAt,
+        durationMs: 300,
+        input: 50,
+        output: 60,
+        reportedModel: null,
+        outcome: "success",
+      });
+      expect(await readAttempt()).toMatchObject({ outcome: "success", ordinal: 0, weighted: 110 });
       const end = Date.now();
       await sampleAnalytics(new Date(end - 100));
       expect(await repo.save(end - 100, { test: 1 }, {})).toBe(false);
@@ -33,6 +91,10 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
           resolution: "day",
           metric: "",
         });
+        if (!section)
+          expect(report.charts.map((c) => c.id)).toEqual(
+            expect.arrayContaining([1, 10, 25, 51, 57, 58]),
+          );
         if (section)
           expect(report.charts.map((c) => c.id)).toEqual(
             Array.from({ length: 8 }, (_, i) => section * 8 - 7 + i),

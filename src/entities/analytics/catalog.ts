@@ -1,3 +1,4 @@
+import { UNKNOWN_ORIGIN } from "../drone/origin-audit";
 import { consensus } from "../drone/consensus";
 import type { Drone } from "../drone/types";
 import { ratio, sum } from "./charts";
@@ -10,7 +11,10 @@ export const metadata = [
   "Cyrillic name",
 ];
 export const fields = (d: Drone) => [
-  !!d.origin && !/^(unknown|xx|unk|—|\?)$/i.test(d.origin),
+  !!d.origin &&
+    d.origin !== UNKNOWN_ORIGIN &&
+    d.origin !== "-" &&
+    !/^(unknown|xx|unk|—|\?)$/i.test(d.origin),
   !!d.manufacturer,
   !!d.scope,
   !!d.aliases.length,
