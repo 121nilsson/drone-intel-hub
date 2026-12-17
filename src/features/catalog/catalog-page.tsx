@@ -231,6 +231,7 @@ function activeFilters(f: Facets, setF: (next: Facets) => void): ActiveFilter[] 
   return out;
 }
 
+import { ContextChart } from "@/shared/ui/charts/context-chart";
 export function CatalogPage({
   url,
   setUrl,
@@ -473,6 +474,7 @@ export function CatalogPage({
       <PageTitle subtitle="Search and filter catalogued unmanned systems, RF links, and merge duplicates.">
         Systems catalog
       </PageTitle>
+      <ContextChart id={23} label="Field coverage" />
       <FilterLayout
         activeCount={active.length}
         onClear={clearFacets}

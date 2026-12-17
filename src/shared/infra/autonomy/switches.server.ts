@@ -11,6 +11,11 @@
  * table and the code cannot drift apart without a test failing.
  */
 export const AUTONOMY_SWITCHES = {
+  analytics_history: {
+    env: "ANALYTICS_HISTORY",
+    default: true,
+    description: "Record hourly analytics observations for 400 days. Off stops sampling.",
+  },
   rules_autopromote: {
     env: "RULES_AUTOPROMOTE",
     default: true,

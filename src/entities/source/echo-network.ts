@@ -72,7 +72,12 @@ export function networkIndex(networks: readonly EchoNetwork[]): Map<string, stri
 
 export function echoNetworks(
   posts: readonly EchoPost[],
-  opts: { at?: string; resolver?: OriginResolver; windowDays?: number } = {},
+  opts: {
+    at?: string;
+    resolver?: OriginResolver;
+    windowDays?: number;
+    onPair?: (link: EchoLink) => void;
+  } = {},
 ): EchoSnapshot {
   const windowDays = opts.windowDays ?? ECHO_WINDOW_DAYS;
   const sorted = [...posts].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -116,6 +121,7 @@ export function echoNetworks(
   for (const [k, n] of shared) {
     const [echo, of] = k.split("\u0000") as [string, string];
     const total = totals.get(echo) ?? 0;
+    if (total > 0) opts.onPair?.({ echo, of, shared: n, total, share: n / total, windowDays });
     if (n >= ECHO_MIN_POSTS && total > 0 && n / total >= ECHO_MIN_SHARE)
       links.push({ echo, of, shared: n, total, share: n / total, windowDays });
   }

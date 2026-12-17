@@ -35,6 +35,7 @@ export interface SeedSnapshots {
 }
 
 export interface Services {
+  analytics: import("@/shared/contracts/analytics").Analytics;
   aiPerformance: (days: PerformanceDays) => Promise<PerformanceReport>;
   modelRouteReport: () => Promise<ModelRouteReport>;
   budgetSummary: () => Promise<FleetRow[]>;

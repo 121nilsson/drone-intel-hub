@@ -10,6 +10,8 @@ export interface ModelTariff extends ModelFactors {
 }
 export type AttemptOutcome = "success" | "unusable" | "http" | "timeout" | "transport";
 export interface AiAttempt extends AiUsageRecord {
+  requestKey?: string;
+  sendOrder?: number;
   reservedInput?: number;
   reservedOutput?: number;
   inputFactor: number;

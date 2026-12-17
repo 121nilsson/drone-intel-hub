@@ -39,6 +39,7 @@ export async function startAttempt(
   provider: string,
   kind: AiAttempt["kind"],
   callerFunded: boolean,
+  trace?: { key: string; ordinal: number },
 ) {
   const id = crypto.randomUUID();
   let sentAt = new Date().toISOString();
@@ -49,6 +50,7 @@ export async function startAttempt(
   const charsPerToken = /\p{Script=Cyrillic}/u.test(d.prompt) ? 3 : 4;
   const input = Math.ceil(characters / charsPerToken) + 16 + (d.images?.length ?? 0) * 1500;
   const proposed = {
+    ...(trace ? { requestKey: trace.key, sendOrder: trace.ordinal } : {}),
     reservedInput: input,
     reservedOutput: reserveOutput(0, null),
     id,
@@ -95,6 +97,7 @@ export async function startAttempt(
   const stop = () => {
     elapsed ??= Math.max(0, performance.now() - start);
   };
+  if (trace) trace.ordinal++;
   const finish = (
     outcome: AttemptOutcome,
     reported?: unknown,

@@ -7,7 +7,11 @@ import {
   useServices,
   useAttached,
 } from "@/shared/infra/use-services";
-import { queueStandings, type QueueStandingKind } from "@/entities/drone/queue-standing";
+import {
+  QUEUE_STANDINGS,
+  queueStandings,
+  type QueueStandingKind,
+} from "@/entities/drone/queue-standing";
 import { fetchSwitches } from "@/shared/infra/autonomy/switches.functions";
 import { QueueBreakdown } from "./queue-breakdown";
 import { SetAsideSection } from "./set-aside";
@@ -37,11 +41,13 @@ function familyNames(family: readonly Candidate[]): string[] {
 }
 
 export function IntakePage({
+  initialStanding,
   draft,
   draftSource,
   page = 1,
   onPageChange,
 }: {
+  initialStanding?: string | undefined;
   draft?: string | undefined;
   draftSource?: string | undefined;
   /** The queue's page, from the URL; each page reveals one more block of pending candidates. */
@@ -185,7 +191,9 @@ export function IntakePage({
   );
   // Closed to begin with: the page leads with what the system is waiting for, and only the group
   // an analyst opens renders its candidates.
-  const [openStanding, setOpenStanding] = useState<QueueStandingKind | null>(null);
+  const [openStanding, setOpenStanding] = useState<QueueStandingKind | null>(
+    QUEUE_STANDINGS.find((k) => k === initialStanding) ?? null,
+  );
   const pending = useMemo(
     () => groups.find((g) => g.standing === openStanding)?.candidates ?? [],
     [groups, openStanding],

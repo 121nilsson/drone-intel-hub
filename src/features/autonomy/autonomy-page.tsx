@@ -31,6 +31,7 @@ import type { VerificationRunReport } from "@/shared/contracts/verification";
 /** Rows of "Claims to look at" shown before the reader asks for the rest. */
 const EXCEPTIONS_SHOWN = 10;
 
+import { ContextChart } from "@/shared/ui/charts/context-chart";
 export function AutonomyPage() {
   const svc = useServices();
   const drones = useDrones();
@@ -75,6 +76,7 @@ export function AutonomyPage() {
       <PageTitle subtitle="What the engine checks before a claim counts, and how well those checks are measured. Nothing here is approved by a person; nothing a person decided is overruled.">
         Autonomy
       </PageTitle>
+      <ContextChart id={35} label="Decision survival" />
 
       <PageLinks>
         <Link to="/ai-performance">AI performance &amp; budget →</Link>

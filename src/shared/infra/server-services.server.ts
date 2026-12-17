@@ -1,3 +1,4 @@
+import { postgresAnalytics } from "./postgres/analytics.server";
 import type { BackendKind, StorageBackend } from "@/shared/contracts/backend";
 import { createBackend, detectBackendKind } from "@/shared/infra/storage/backend.server";
 import type { LedgerRepo } from "@/shared/contracts/ledger-repo";
@@ -67,6 +68,7 @@ import { createWebSearch } from "@/shared/infra/search/select.server";
  * Domain modules call `serverServices()` and never import the database driver themselves.
  */
 export interface ServerServices {
+  analytics: import("@/shared/contracts/analytics").AnalyticsRepo | null;
   backend: StorageBackend;
   ledger: LedgerRepo;
   catalogActions: CatalogActionRepo;
@@ -104,6 +106,7 @@ function build(kind: BackendKind): ServerServices {
   return backend.capabilities.sql
     ? {
         backend,
+        analytics: postgresAnalytics,
         ledger: createPostgresLedgerRepo(),
         catalogActions: createPostgresCatalogActionRepo(),
         taskRuns: createPostgresTaskRunRepo(),
@@ -127,6 +130,7 @@ function build(kind: BackendKind): ServerServices {
       }
     : {
         backend,
+        analytics: null,
         ledger: nullLedgerRepo,
         catalogActions: nullCatalogActionRepo,
         taskRuns: nullTaskRunRepo,

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { PIPELINE_VERSION } from "../ingest/pipeline-version";
 import fs from "node:fs";
 import path from "node:path";
 import { textLanguage } from "@/entities/drone/audit";
@@ -289,6 +291,20 @@ export async function runProbes(
     for (const c of checks) {
       rows.push({
         ...c,
+        ...(fx.kind !== "seed"
+          ? {
+              pipeline: PIPELINE_VERSION,
+              checkDigest: createHash("sha256")
+                .update(JSON.stringify([fx, c.kind, c.family, c.semantic, c.expected]))
+                .digest("hex"),
+              ...(c.kind === "identity" &&
+              cands.length === 1 &&
+              checks.filter((x) => x.kind === "identity").length === 1 &&
+              Number.isFinite(result.candidate.extraction.confidence)
+                ? { prediction: result.candidate.extraction.confidence }
+                : {}),
+            }
+          : {}),
         runId,
         probedAt,
         fixtureId: fx.id,

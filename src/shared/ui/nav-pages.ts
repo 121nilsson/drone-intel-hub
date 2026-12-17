@@ -39,6 +39,7 @@ export const NAV_GROUPS: readonly {
   {
     label: "Engine",
     pages: [
+      { to: "/analytics", label: "Analytics", hint: "Trends, evidence, models and operations" },
       { to: "/specs", label: "Spec engine", hint: "Attributes across the catalog" },
       { to: "/taxonomy", label: "Taxonomy", hint: "Map unknown terms" },
       { to: "/evaluation", label: "Evaluation", hint: "Measure and teach the heuristic" },

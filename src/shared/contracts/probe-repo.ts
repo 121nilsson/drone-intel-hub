@@ -23,6 +23,9 @@ export interface ProbeCheck {
 
 /** One stored check, with the probe it came from. */
 export interface ProbeRow extends ProbeCheck {
+  pipeline?: string;
+  checkDigest?: string;
+  prediction?: number;
   runId: string;
   probedAt: string;
   fixtureId: string;
