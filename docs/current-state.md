@@ -165,6 +165,21 @@ set-aside claim stays a candidate, is no rejection, and returns on new support, 
 stops holding, or from the dossier, which shows each candidate's standing and a collapsed "Set
 aside by the system" list. Not rendered in a browser and not run against a database when written.
 
+**Stored aliases that are another entry's name** (`identity:aliases`, switch
+`identity_autoapply`, `src/entities/drone/alias-demotion.ts`, built 2026-12-17): a verified
+alias that no analyst and no loop approved, and that another catalogued entry has as its own name,
+is the merge gate's question first. Where the gate holds the two entries apart on the catalogue's
+own word (a family, a relation, a "different systems" mark; not figures or numbered names, which
+reports lift) and fewer than two independent sources state the names equivalent, the alias goes back to being a candidate, and the posts that
+reached the entry through that name are read again, 25 a run. At most three a run, cap from its
+own events (starting at one), in the nightly breaker; a demotion taken back is not repeated; the dossier shows "returned by
+the system" with the reason. Not measured on the live catalogue, not run against a database and
+not rendered in a browser when written; the AI brake does not sample it.
+
+**The Families page** (`src/features/families/families-page.tsx`, `FAMILY_WORK` in
+`src/entities/drone/family-audit.ts`): every group says which loop works it and what that loop
+waits for; the buttons are the override. No proposal kind is left without a loop.
+
 **Entries that are not systems** (`identity:retire`, daily 02:58, switch `identity_retire`,
 `src/entities/drone/entry-retirement.ts`): an entry whose name is an organisation or a class
 phrase of at most two words is retired reversibly: a marker that leaves it out of the reader's
@@ -186,6 +201,20 @@ stored alias can still carry a wrong scope. The cap starts at one class a run an
 classes that survive, up to 40. The dossier shows the scope with who set it and from how many
 sources, and the Catalog page has a Scope filter; nothing is hidden by default. Not run against
 a database or rendered in a browser when written.
+
+**Flight profile** (`identity:flight-profile`, daily 02:12, switch `identity_flight_profile`,
+`src/entities/drone/flight-profile-class.ts`, built 2026-12-17): an entry scoped as other gets the
+ballistic profile when two independent sources bind a ballistic descriptor to its name and none
+binds another kind of missile or an unmanned descriptor. It reads its own missile phrases
+(`missileUse` in `src/entities/drone/scope-class.ts`), wider than the scope's, which are unchanged;
+"hypersonic missile" alone counts for neither side, "Iskander-K" is not a mention of "Iskander",
+and a family or an entry with variants gets no profile. The ballistic bounds have higher floors as
+well as higher ceilings, so a subsonic figure on such an entry is rejected. Setting and
+withdrawing both redo the bounds check. Rechecked weekly, at
+most 30 entries looked at a run, the ones not looked at longest first, cap from its own events
+starting at one. It depends on the scope
+loop having settled the entry as other first. Not measured on the live catalogue and not run
+against a database when written.
 
 **Post-sync automation** (`src/shared/infra/sources/fetch-posts.server.ts`):
 
@@ -442,7 +471,8 @@ verifier read, is unchanged.
   `setFlightProfile`): `ballistic` swaps the general plausibility bounds for ballistic ones
   (`plausibleBounds` in `src/entities/drone/auto-correction.ts`) - Mach 1-25 speed, an apogee of
   up to 2 000 km, a launch mass up to 250 t - for both the verifier's bounds check and the unit-slip
-  and implausible-figure detection. Only an analyst sets it, because it loosens a check; setting it
+  and implausible-figure detection. The flight-profile loop sets it from the reports (above), and an analyst who sets or clears it
+  owns it (`flightProfileReview`); setting it
   redoes the bounds check of the entry's verified claims at once (`recheckDroneBounds`) and keeps
   every other check as it was. A merge keeps either entry's profile.
 - **One reader:** `resolveRelations`, `lineage`, `familyRoot` read typed relations and the legacy

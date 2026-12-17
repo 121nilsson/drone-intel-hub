@@ -3,10 +3,29 @@ import {
   autoApproveAlias,
   aliasReapplyCheck,
   autoRevokeAlias,
+  demoteAlias,
+  extendDemotionPosts,
   markAliasChecked,
+  markNameChecked,
+  restoreDemotedAlias,
   returnAlias,
   setAsideAlias,
+  settleDemotionOverruled,
 } from "@/entities/drone/alias-claims";
+import {
+  ALIAS_DEMOTION_CATEGORY,
+  demotionGate,
+  demotionInForce,
+  demotionLapsed,
+  demotionMarker,
+  isStoredAlias,
+  MAX_DEMOTION_POSTS,
+  nameOwner,
+  ownNameIndex,
+  type NameOwner,
+  postsThroughAlias,
+  statedSources,
+} from "@/entities/drone/alias-demotion";
 import {
   aliasNameIndex,
   aliasStanding,
@@ -23,6 +42,7 @@ import {
 } from "@/entities/drone/alias-support";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
+import { chooseKeeper, mergeGate } from "@/entities/drone/merge-gate";
 import { cooldownOver } from "@/entities/drone/reapply";
 import type { AliasAutoDecision, AliasClaim, Drone } from "@/entities/drone/types";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
@@ -49,6 +69,13 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * - it is bounded: a few applies per run, a recheck at most once a day;
  * - the analyst outranks it: a verdict is never overwritten, and when analysts reject enough of
  *   what it approved the kind is distrusted and it stops approving (earned-trust.ts).
+ *
+ * The same run works the stored aliases nobody decided on (entities/drone/alias-demotion.ts): one
+ * that is another entry's own name, and that fewer than two independent sources say is the same
+ * system, goes back to being a candidate. That is as reversible as an approval: the claim keeps a
+ * marker, the posts that reached the entry only through the name are read again, both directions
+ * are ledger events, the cap is read from its own events and starts at 1, and an analyst who
+ * approves the alias owns it.
  */
 
 /**
@@ -78,6 +105,10 @@ export interface AliasPromotionReport {
   setAside: string[];
   /** Set-aside claims that came back on their own this run (a later report, or the reason stopped holding). */
   returned: string[];
+  /** Stored aliases returned to candidate this run because the name is another entry's, as `drone/claim`. */
+  demoted: string[];
+  /** Demotions taken back this run: the reason stopped holding, or an analyst approved the alias. */
+  demotionsWithdrawn: string[];
   /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
   independence?: string;
 }
@@ -91,7 +122,18 @@ const skipped = (reason: string): AliasPromotionReport => ({
   requeued: 0,
   setAside: [],
   returned: [],
+  demoted: [],
+  demotionsWithdrawn: [],
 });
+
+/** The most stored aliases the loop may return to candidate in one run; the cap starts at 1. */
+export const MAX_DEMOTIONS_PER_RUN = 3;
+/** The actor of a demotion, so its cap is read from its own events and not the approvals'. */
+export const DEMOTION_ACTOR = "identity:alias-demotion";
+/** A stored alias the rule read and left is read again after this long. */
+export const NAME_RECHECK_MS = 7 * 24 * 3_600_000;
+/** Posts handed back for reading in one run, over every demotion and every one taken back. */
+export const MAX_DEMOTION_REREADS = 200;
 
 /** The category the set-aside event is written under. */
 export const ALIAS_DRAIN_CATEGORY = "alias:set-aside";
@@ -136,6 +178,29 @@ export function aliasUnappliedEvent(args: {
   };
 }
 
+/** The ledger event for a demotion taken back: the loop, the invariants' breaker and an analyst share it. */
+export function aliasDemotionWithdrawnEvent(args: {
+  drone: Drone;
+  claim: AliasClaim;
+  actor: string;
+  actorKind?: "system" | "analyst";
+  reason: string;
+}): EventInput {
+  const { drone, claim, actor, reason } = args;
+  return {
+    action: "alias_demotion_withdrawn",
+    actor,
+    actorKind: args.actorKind ?? "system",
+    targetCollection: "drones",
+    targetId: `${drone.id}/${claim.id}`,
+    category: ALIAS_DEMOTION_CATEGORY,
+    before: { status: "candidate", alias: claim.alias, demoted: claim.demotedAuto },
+    after: { status: "verified" },
+    reason,
+    reversible: true,
+  };
+}
+
 /**
  * A withdrawn alias must not leave its claims filed under the entry: the posts they came from are
  * handed back for reading again. `drones` are the stored entries after the withdrawals.
@@ -169,7 +234,7 @@ function decision(
 }
 
 export async function runAliasPromotion(
-  opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
+  opts: { now?: Date; maxApply?: number; maxChecks?: number; maxDemote?: number } = {},
 ): Promise<AliasPromotionReport> {
   const services = serverServices();
   if (!autonomySwitchEnabled("identity_autoapply")) return skipped("switched off");
@@ -200,9 +265,23 @@ export async function runAliasPromotion(
     requeued: 0,
     setAside: [],
     returned: [],
+    demoted: [],
+    demotionsWithdrawn: [],
   };
   const events: Parameters<typeof recordAutonomyEvent>[0][] = [];
   const revokedTargets: { droneId: string; alias: string }[] = [];
+  /**
+   * What the demotion rule did this run: its ledger event, and the posts to read again (those a
+   * demotion took off the entry, and those it gets back). Kept apart from the other events so
+   * that, when some writes fail, the ones that did land are still recorded and read again.
+   */
+  const demotionWork: {
+    id: string;
+    kind: "demoted" | "withdrawn" | "more";
+    posts: readonly string[];
+    landed: (claim: AliasClaim | undefined) => boolean;
+    event?: Parameters<typeof recordAutonomyEvent>[0];
+  }[] = [];
   const drain = autonomySwitchEnabled("alias_drain");
   const returnedNow: { droneId: string; claim: AliasClaim; by: "support" | "standing" }[] = [];
   const setAsideNow: { droneId: string; claim: AliasClaim; standing: string; reason: string }[] =
@@ -232,7 +311,7 @@ export async function runAliasPromotion(
       );
       const others = view.filter((d) => d !== self && d.id !== drone.id);
       const support = aliasSupport(claim.alias, own, others, posts, independence.ctx);
-      return { support, gate: aliasGate(claim, drone, support) };
+      return { support, gate: aliasGate(claim, drone, support), posts, own };
     };
 
     // 1. Withdraw what no longer holds. Done first, so a withdrawal is never starved by approvals.
@@ -274,6 +353,166 @@ export async function runAliasPromotion(
       }
     }
 
+    // 1b. Stored aliases nobody decided on (alias-demotion.ts). First what is owed on the
+    // demotions in force: an analyst's approval is recorded, one whose reason is gone is taken
+    // back, and one with posts still to hand back hands back the next ones.
+    const names = ownNameIndex(view);
+    /**
+     * Why the merge gate holds an entry and a name's owner apart, no reports read: its blocks that
+     * neither reports nor time lift (a family, an active relation, entries marked as different,
+     * an analyst's rejection). The ones that move with what is filed under the entries (figures,
+     * numbered names) are left out: a demotion moves those figures, so it would undo its own reason.
+     */
+    const apartOf = (entry: Drone, owner: NameOwner): string[] => {
+      const other = view.find((v) => v.id === owner.id);
+      if (!other) return [];
+      const { keep, donor } = chooseKeeper(entry, other);
+      const decision = mergeGate(keep, donor, { stored: catalog, now: now.getTime() });
+      return decision.blocks.filter((block) => !decision.liftable.includes(block));
+    };
+    for (const drone of catalog) {
+      for (const claim of drone.aliasClaims ?? []) {
+        const marker = claim.demotedAuto;
+        if (!marker || marker.revokedAt) continue;
+        const current = drones.get(drone.id) ?? drone;
+        const id = `${drone.id}/${claim.id}`;
+        const withdrawn = (c: AliasClaim | undefined) => c?.demotedAuto?.revokedAt === at;
+        if (claim.review) {
+          if (claim.review.verdict !== "confirmed") continue;
+          const next = settleDemotionOverruled(current, claim.id, at);
+          if (!next || next === current) continue;
+          drones.upsert(next);
+          report.demotionsWithdrawn.push(id);
+          demotionWork.push({
+            id,
+            kind: "withdrawn",
+            posts: marker.posts,
+            landed: withdrawn,
+            event: aliasDemotionWithdrawnEvent({
+              drone,
+              claim,
+              actor: "analyst",
+              actorKind: "analyst",
+              reason: `${drone.name}: an analyst approved "${claim.alias}", which the system had returned to candidate; it is not demoted again`,
+            }),
+          });
+          continue;
+        }
+        const entry = groupOf(drone.id) ?? drone;
+        const lapsed = demotionLapsed(claim, entry, names, (owner) => apartOf(entry, owner));
+        if (lapsed) {
+          const next = restoreDemotedAlias(current, claim.id, lapsed, at);
+          if (!next || next === current) continue;
+          drones.upsert(next);
+          report.demotionsWithdrawn.push(id);
+          demotionWork.push({
+            id,
+            kind: "withdrawn",
+            posts: marker.posts,
+            landed: withdrawn,
+            event: aliasDemotionWithdrawnEvent({
+              drone,
+              claim,
+              actor: DEMOTION_ACTOR,
+              reason: `${drone.name}: "${claim.alias}" is an alias again - ${lapsed}`,
+            }),
+          });
+          continue;
+        }
+        // More posts reached the entry through the name than one run hands back.
+        if (!marker.postsLeft || !demotionInForce(claim) || report.checked >= maxChecks) continue;
+        report.checked++;
+        const { posts, own } = await supportFor(drone, claim);
+        const rest = postsThroughAlias(current, claim.alias, own, posts).filter(
+          (post) => !marker.posts.includes(post),
+        );
+        const more = rest.slice(0, MAX_DEMOTION_POSTS);
+        const next = extendDemotionPosts(current, claim.id, more, rest.length - more.length, at);
+        if (!next || next === current) continue;
+        drones.upsert(next);
+        demotionWork.push({
+          id,
+          kind: "more",
+          posts: more,
+          landed: (c) => more.every((post) => c?.demotedAuto?.posts.includes(post)),
+        });
+      }
+    }
+    // Then the stored aliases that are another entry's own name. The merge gate is asked first:
+    // where it holds the two apart the reports decide, where it does not the pair is the merge
+    // loop's and the archive is not read.
+    const named = catalog.flatMap((drone) =>
+      (drone.aliasClaims ?? [])
+        .filter(
+          (c) =>
+            isStoredAlias(c) &&
+            !c.demotedAuto &&
+            (!c.nameCheckedAt ||
+              !(now.getTime() - Date.parse(c.nameCheckedAt) < NAME_RECHECK_MS)) &&
+            !!nameOwner(c.alias, groupOf(drone.id) ?? drone, names),
+        )
+        .map((claim) => ({ drone, claim })),
+    );
+    const maxDemote = !named.length
+      ? 0
+      : (opts.maxDemote ??
+        (await readLoopCap(DEMOTION_ACTOR, ["alias_auto_demoted"], MAX_DEMOTIONS_PER_RUN, now))
+          .cap);
+    for (const { drone, claim } of named) {
+      if (report.checked >= maxChecks || report.demoted.length >= maxDemote) break;
+      const entry = groupOf(drone.id) ?? drone;
+      const owner = nameOwner(claim.alias, entry, names);
+      if (!owner) continue;
+      const current = drones.get(drone.id) ?? drone;
+      const leave = () => {
+        const marked = markNameChecked(current, claim.id, at);
+        if (marked && marked !== current) drones.upsert(marked);
+      };
+      const apart = apartOf(entry, owner);
+      if (!demotionGate(claim, owner, apart).blocks.length) {
+        report.checked++;
+        const { support, posts, own } = await supportFor(drone, claim);
+        if (demotionGate(claim, owner, apart, support).pass) {
+          const through = postsThroughAlias(current, claim.alias, own, posts);
+          const marker = demotionMarker(owner, apart, support, through, at);
+          const next = demoteAlias(current, claim.id, marker, at);
+          if (!next || next === current) continue;
+          const id = `${drone.id}/${claim.id}`;
+          drones.upsert(next);
+          report.demoted.push(id);
+          demotionWork.push({
+            id,
+            kind: "demoted",
+            posts: marker.posts,
+            landed: (c) => c?.demotedAuto?.at === at && !c.demotedAuto.revokedAt,
+            event: {
+              action: "alias_auto_demoted",
+              actor: DEMOTION_ACTOR,
+              actorKind: "system",
+              targetCollection: "drones",
+              targetId: id,
+              category: ALIAS_DEMOTION_CATEGORY,
+              before: { status: "verified", alias: claim.alias, kind: claim.kind ?? null },
+              after: {
+                status: "candidate",
+                owner,
+                apart: marker.apart,
+                reports: support.reports,
+                equivalenceSources: statedSources(support),
+                posts: marker.posts,
+                postsLeft: marker.postsLeft ?? 0,
+              },
+              reason: `${drone.name}: "${claim.alias}" is the name of ${owner.name}, the two cannot be one entry (${apart[0]}), and ${statedSources(support)} of 2 independent sources say they are one system; it is a candidate again and ${marker.posts.length} post(s) are read again`,
+              confidence: null,
+              reversible: true,
+            },
+          });
+          continue;
+        }
+      }
+      leave();
+    }
+
     // 2. Approve what the archive supports, unless analysts distrust the kind.
     const mayApprove = trust.state !== "distrusted";
     if (!mayApprove) report.reason = "analysts distrust automatic aliases: approving paused";
@@ -288,6 +527,9 @@ export async function runAliasPromotion(
                 // re-apply rule (reapply.ts) then decides on what the reports say now.
                 (!c.auto || (!!c.auto.revokedAt && cooldownOver(c.auto, now.getTime()))) &&
                 !c.conflictWithDroneIds?.length &&
+                // Returned to candidate because it is another entry's name: the approval gate
+                // does not take it back in. Its own withdrawal (above) and an analyst do.
+                !demotionInForce(c) &&
                 olderThan(c.autoCheckedAt, now.getTime()),
             )
             .map((claim) => ({ drone, claim })),
@@ -413,15 +655,43 @@ export async function runAliasPromotion(
 
     // The writes are queued by the repository; nothing is recorded until they have landed.
     await drones.flush();
+    const settleDemotions = async (work: typeof demotionWork) => {
+      for (const w of work) if (w.event) await recordAutonomyEvent(w.event);
+      // Every one of them: the markers already say these posts were handed back.
+      const posts = [...new Set(work.flatMap((w) => w.posts))];
+      let requeued = 0;
+      for (let i = 0; i < posts.length; i += MAX_DEMOTION_REREADS)
+        requeued += (
+          await requeueForReanalysis(documents, posts.slice(i, i + MAX_DEMOTION_REREADS))
+        ).requeued.length;
+      return requeued;
+    };
     if (failures.length) {
       report.ran = false;
       report.reason = `${failures.length} write(s) failed: ${failures.slice(0, 3).join("; ")}`;
+      // A demotion that did land is recorded and its posts are read again all the same: its marker
+      // keeps the rule from acting on the claim twice, so no later run would make up for it.
+      const storedNow = new Map(
+        ((await documents.load("drones")) ?? []).map((r) => [r.doc.id, r.doc]),
+      );
+      const landed = demotionWork.filter((w) => {
+        const cut = w.id.lastIndexOf("/");
+        const [droneId, claimId] = [w.id.slice(0, cut), w.id.slice(cut + 1)];
+        return w.landed(storedNow.get(droneId)?.aliasClaims?.find((c) => c.id === claimId));
+      });
+      const ids = (kind: "demoted" | "withdrawn") =>
+        landed.filter((w) => w.kind === kind).map((w) => w.id);
+      report.demoted = ids("demoted");
+      report.demotionsWithdrawn = ids("withdrawn");
+      report.requeued = await settleDemotions(landed);
       return report;
     }
     for (const e of events) await recordAutonomyEvent(e);
 
     // 3. A withdrawn alias must not leave its claims filed under the entry: read those posts again.
     report.requeued = await requeueAliasPosts(documents, drones.list(), revokedTargets);
+    // The same for a name the entry no longer answers to, and for one it answers to again.
+    report.requeued += await settleDemotions(demotionWork);
     return report;
   } finally {
     off();

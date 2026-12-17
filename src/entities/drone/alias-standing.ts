@@ -105,12 +105,18 @@ export const isAliasCandidate = (c: AliasClaim): boolean => c.status === "candid
 /** Set aside by the system and not returned since. */
 export const isSetAside = (c: AliasClaim): boolean => !!c.setAside && !c.setAside.returnedAt;
 
-/** The age clock of a claim: when it arrived, or when it came back from being set aside. */
+/**
+ * The age clock of a claim: when it arrived, when it came back from being set aside, or when the
+ * system returned a stored alias to candidate (it is a candidate from then, not from long ago).
+ */
 export function aliasClock(c: AliasClaim): number {
   const first = Date.parse(c.firstSeen);
-  const back = c.setAside?.returnedAt ? Date.parse(c.setAside.returnedAt) : NaN;
-  const base = Number.isFinite(first) ? first : 0;
-  return Number.isFinite(back) && back > base ? back : base;
+  let clock = Number.isFinite(first) ? first : 0;
+  for (const later of [c.setAside?.returnedAt, c.demotedAuto?.at]) {
+    const t = later ? Date.parse(later) : NaN;
+    if (Number.isFinite(t) && t > clock) clock = t;
+  }
+  return clock;
 }
 
 /** The other entries a name belongs to, by the live catalogue and by what intake recorded. */

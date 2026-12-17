@@ -95,6 +95,13 @@ export interface MergeDecision {
   donorId: string;
   reasons: string[];
   blocks: string[];
+  /**
+   * The blocks among `blocks` that reports or time lift: numbered names no report equates,
+   * consensus figures far apart, the cool-down after a withdrawn merge. They move with what is
+   * filed under the two entries, so a reader of the blocks as "these two are held apart" (the
+   * alias demotion) leaves them out; the rest are the catalogue's own word or an analyst's.
+   */
+  liftable: string[];
   cautions: string[];
   evidence: MergeEvidence;
 }
@@ -303,6 +310,11 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   const support = ctx.support;
   const reasons: string[] = [];
   const blocks: string[] = [];
+  const liftable: string[] = [];
+  const lifts = (block: string) => {
+    blocks.push(block);
+    liftable.push(block);
+  };
   const cautions: string[] = [];
 
   // Strong reasons.
@@ -400,7 +412,7 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
       stoodOn: past.evidenceCount,
       at: ctx.now ?? Date.now(),
     });
-    if (!again.ok) blocks.push(`an earlier merge of this pair was ${again.reason}`);
+    if (!again.ok) lifts(`an earlier merge of this pair was ${again.reason}`);
   }
   const [ka, kb] = [wikidataIds(keep), wikidataIds(donor)];
   if (ka.length && kb.length && !shared)
@@ -423,14 +435,14 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
       apart === "different_modification") &&
     (equivalence < MIN_NAME_SOURCES || (support?.name && !/\d/.test(support.name)))
   )
-    blocks.push(`${NUMBERS_BLOCK} and no report equates them`);
+    lifts(`${NUMBERS_BLOCK} and no report equates them`);
   const origin = originConflict(keep, donor);
   if (origin) blocks.push(origin);
   // A shared Wikidata item or a stored alias can name a family or a sibling variant; figures that
   // well-sourced consensus holds far apart say so. Only reports equating the names outweigh them.
   const figures = figuresDisagree(keep, donor);
   if (figures && equivalence < MIN_NAME_SOURCES)
-    blocks.push(`${FIGURES_BLOCK}: ${figures}, and no report equates the names`);
+    lifts(`${FIGURES_BLOCK}: ${figures}, and no report equates the names`);
 
   // Cautions.
   if (sameName && (!originKeep || !originDonor) && reasons.length === (jury ? 2 : 1))
@@ -455,6 +467,7 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
     donorId: donor.id,
     reasons,
     blocks: unique(blocks),
+    liftable: unique(liftable),
     cautions,
     evidence,
   };

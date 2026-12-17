@@ -1,17 +1,27 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { familyProposals, type FamilyProposal } from "@/entities/drone/family-audit";
+import {
+  FAMILY_WORK,
+  familyProposals,
+  familyWorkKey,
+  type FamilyProposal,
+  type FamilyWorkKey,
+} from "@/entities/drone/family-audit";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { Btn, EmptyNote, ListRow, PageTitle, Panel, Tag } from "@/shared/ui/primitives";
 import { SystemChip } from "@/shared/ui/links";
 
 /**
- * The catalogue's families, as proposals for the analyst (entities/drone/family-audit.ts): which
- * entries are families, which are their variants, which names are filed in the wrong place, and
- * which entries are one family under two spellings. Nothing is applied until a person decides -
- * identity is the high-risk tier of the autonomy plan - and a proposal turned down is recorded,
- * so it is not made again.
+ * The catalogue's families, read from its names (entities/drone/family-audit.ts): which entries
+ * are families, which are their variants, which names are filed in the wrong place, and which
+ * entries are one family under two spellings. Each kind is worked by an identity loop on the
+ * reports; the page says which loop and what it waits for, and the buttons are the analyst's
+ * override. A proposal turned down is recorded, so it is not made again.
  */
+
+/** "Worked by the alias loop. It waits for ...". */
+const worked = (key: FamilyWorkKey) =>
+  `Worked by ${FAMILY_WORK[key].by}. It waits for ${FAMILY_WORK[key].waitsFor}.`;
 
 const GROUPS: Array<{ kind: FamilyProposal["kind"]; title: string; says: string }> = [
   {
@@ -152,7 +162,12 @@ export function FamiliesPage() {
                 <Tag mono>{p.alias}</Tag> on {chip(p.droneId)}
               </p>
             }
-            subtitle={p.reason}
+            subtitle={
+              <span className="flex flex-col gap-0.5">
+                <span>{p.reason}</span>
+                <span>{worked(familyWorkKey(p))}</span>
+              </span>
+            }
             actions={
               <>
                 <Btn
@@ -218,20 +233,21 @@ export function FamiliesPage() {
 
   return (
     <div className="space-y-6">
-      <PageTitle subtitle="Which entries are families, which are their variants, and which names are filed in the wrong place. Proposals only: nothing changes until you decide, and a proposal you turn down is not made again.">
+      <PageTitle subtitle="Which entries are families, which are their variants, and which names are filed in the wrong place. Each is worked by a loop that reads the reports, named with what it waits for; the buttons are your override, and a proposal you turn down is not made again.">
         Families
       </PageTitle>
       {!attached ? null : proposals.length === 0 ? (
-        <EmptyNote>
-          Nothing to review: every family, variant and name is where it belongs.
-        </EmptyNote>
+        <EmptyNote>Nothing open: every family, variant and name is where it belongs.</EmptyNote>
       ) : (
         GROUPS.map((g) => {
           const items = proposals.filter((p) => p.kind === g.kind);
           if (!items.length) return null;
           return (
             <Panel key={g.kind} title={g.title} right={<Tag mono>{items.length}</Tag>}>
-              <p className="mb-3 text-xs text-muted-foreground">{g.says}</p>
+              <p className="mb-3 text-xs text-muted-foreground">
+                {g.says}
+                {g.kind === "alias_conflict" ? "" : ` ${worked(g.kind)}`}
+              </p>
               <ul className="divide-y divide-border">{items.map(row)}</ul>
             </Panel>
           );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { familyProposals } from "@/entities/drone/family-audit";
+import { FAMILY_WORK, familyProposals, familyWorkKey } from "@/entities/drone/family-audit";
 import {
   legacyRelationsToMigrate,
   storedEdges,
@@ -79,6 +79,32 @@ describe("the family audit", () => {
     expect(found).toContain("alias_conflict:shahed-131:alias-Geran");
     // A variant's own export designation is where it belongs.
     expect(found).not.toContain("alias_conflict:geran-2:alias-Shahed-136");
+    // Which loop works each: a designation on a family is the split loop's, another entry's own
+    // name is the alias loop's.
+    const keyOf = (id: string) => familyWorkKey(familyProposals(catalog).find((p) => p.id === id)!);
+    expect(keyOf("alias_conflict:geran:alias-Shahed-136")).toBe("alias_designation");
+    expect(keyOf("alias_conflict:shahed-131:alias-Geran")).toBe("alias_other_entry");
+  });
+
+  it("says for every kind which loop works it and what that loop waits for", () => {
+    for (const p of familyProposals(catalog)) {
+      const work = FAMILY_WORK[familyWorkKey(p)];
+      expect(work.by).toMatch(/loop/);
+      expect(work.waitsFor.length).toBeGreaterThan(20);
+    }
+    for (const work of Object.values(FAMILY_WORK)) expect(work.by).toMatch(/loop/);
+  });
+
+  it("does not promise the alias loop for an alias it has already decided on", () => {
+    const auto = { at: AT, reports: 3, equivalenceSources: 2, rivalSources: 0, quotes: [] };
+    const approved = drone("shahed-131", "Shahed-131", {
+      aliasClaims: [alias("Geran", { auto })],
+    });
+    const found = familyProposals([geran, g2, g3, g4, approved]).find(
+      (p) => p.id === "alias_conflict:shahed-131:alias-Geran",
+    )!;
+    expect(familyWorkKey(found)).toBe("alias_held");
+    expect(FAMILY_WORK.alias_held.by).toBe("the merge loop");
   });
 
   it("proposes one merge for one family under two entries, keeping the older", () => {

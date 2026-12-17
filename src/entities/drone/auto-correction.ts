@@ -93,8 +93,9 @@ export const PLAUSIBLE: Readonly<Record<string, Bounds>> = {
 /**
  * A ballistic missile is the one class the generous bounds above get wrong in both directions: it
  * flies at Mach 5-25 and peaks at hundreds of kilometres (an RM-48U at Mach 4-6 is 4 900-7 400
- * km/h), and it is never subsonic or a few hundred metres up. Only the analyst sets the profile
- * (Drone.flightProfile), so a loosened bound is always a decision, never a guess from wording.
+ * km/h), and it is never subsonic or a few hundred metres up. The profile (Drone.flightProfile) is set by an
+ * analyst, or by the flight-profile loop when independent sources call the entry a ballistic
+ * missile (flight-profile-class.ts): never a guess from wording near a name.
  * Measurements not listed keep the general bound.
  */
 const BALLISTIC: Readonly<Record<string, Bounds>> = {

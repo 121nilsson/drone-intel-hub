@@ -34,6 +34,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
   it("names each withdrawal's applied kind, and both are real event kinds", () => {
     expect(WITHDRAWAL_OF).toEqual({
       alias_auto_unapplied: "alias_auto_applied",
+      alias_demotion_withdrawn: "alias_auto_demoted",
       entailment_vote_unapplied: "entailment_vote_applied",
       entailment_objection_unapplied: "entailment_objection_applied",
       image_vote_unapplied: "image_vote_applied",
@@ -41,6 +42,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       split_auto_unapplied: "split_auto_applied",
       family_class_auto_unapplied: "family_class_auto_applied",
       scope_auto_unapplied: "scope_auto_applied",
+      flight_profile_auto_unapplied: "flight_profile_auto_applied",
       entry_auto_restored: "entry_auto_retired",
       relation_auto_unapplied: "relation_auto_applied",
       correction_unapplied: "correction_applied",

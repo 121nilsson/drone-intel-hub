@@ -5,6 +5,7 @@ import { SourceRef } from "@/shared/ui/links";
 import { useServices } from "@/shared/infra/use-services";
 import { aliasFold, isFamilyAlias, isGenericAlias } from "@/entities/drone/alias-policy";
 import { buildConflictMap, conflictOwners } from "@/entities/drone/alias-claims";
+import { demotionInForce } from "@/entities/drone/alias-demotion";
 import {
   aliasNameIndex,
   aliasQueueCounts,
@@ -74,6 +75,8 @@ function AliasRow({
   const undoable = Boolean(claim.review);
 
   const setAside = isAliasCandidate(claim) && isSetAside(claim);
+  // A stored alias the system returned to candidate because the name is another entry's own.
+  const demoted = demotionInForce(claim) && !setAside;
 
   const actions =
     candidate && !claim.review ? (
@@ -141,6 +144,8 @@ function AliasRow({
         <Tag tone="warning">candidate · withdrawn</Tag>
         {isDisputed(claim.auto) && <Tag tone="danger">disputed</Tag>}
       </>
+    ) : demoted ? (
+      <Tag tone="warning">candidate · returned by the system</Tag>
     ) : setAside ? (
       <Tag tone="info">set aside</Tag>
     ) : candidate && !claim.review ? (
@@ -162,7 +167,7 @@ function AliasRow({
         </span>
       }
       subtitle={
-        claim.source || claim.evidence || standing || setAside ? (
+        claim.source || claim.evidence || standing || setAside || demotionInForce(claim) ? (
           <span className="flex flex-col gap-0.5">
             {claim.source || claim.evidence ? (
               <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -173,6 +178,15 @@ function AliasRow({
                   </span>
                 )}
                 {claim.evidence && <span className="italic">{claim.evidence}</span>}
+              </span>
+            ) : null}
+            {demotionInForce(claim) && claim.demotedAuto ? (
+              <span>
+                Returned to candidate on {claim.demotedAuto.at.slice(0, 10)}: it is the name of{" "}
+                {claim.demotedAuto.ownerName}, the two cannot be one entry
+                {claim.demotedAuto.apart[0] ? ` (${claim.demotedAuto.apart[0]})` : ""}, and{" "}
+                {claim.demotedAuto.equivalenceSources} of 2 independent sources say they are one
+                system. Approve keeps it here for good.
               </span>
             ) : null}
             {setAside && claim.setAside ? (

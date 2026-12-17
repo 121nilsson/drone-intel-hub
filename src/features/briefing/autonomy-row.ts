@@ -24,8 +24,8 @@ export const AUTONOMY_CATEGORIES: readonly AutonomyCategory[] = [
   {
     id: "aliases",
     label: "Aliases",
-    applied: ["alias_auto_applied"],
-    takenBack: ["alias_auto_unapplied"],
+    applied: ["alias_auto_applied", "alias_auto_demoted"],
+    takenBack: ["alias_auto_unapplied", "alias_demotion_withdrawn"],
   },
   {
     id: "merges",
@@ -36,8 +36,18 @@ export const AUTONOMY_CATEGORIES: readonly AutonomyCategory[] = [
   {
     id: "families",
     label: "Families and scope",
-    applied: ["family_class_auto_applied", "scope_auto_applied", "relation_auto_applied"],
-    takenBack: ["family_class_auto_unapplied", "scope_auto_unapplied", "relation_auto_unapplied"],
+    applied: [
+      "family_class_auto_applied",
+      "scope_auto_applied",
+      "flight_profile_auto_applied",
+      "relation_auto_applied",
+    ],
+    takenBack: [
+      "family_class_auto_unapplied",
+      "scope_auto_unapplied",
+      "flight_profile_auto_unapplied",
+      "relation_auto_unapplied",
+    ],
   },
   {
     id: "corrections",

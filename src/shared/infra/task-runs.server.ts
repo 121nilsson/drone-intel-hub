@@ -179,6 +179,8 @@ export const aliasesOutcome = (r: {
   requeued: number;
   setAside?: string[];
   returned?: string[];
+  demoted?: string[];
+  demotionsWithdrawn?: string[];
   independence?: string;
   relations?: {
     ran: boolean;
@@ -199,10 +201,14 @@ export const aliasesOutcome = (r: {
     : rel
       ? `; relations skipped: ${rel.reason}`
       : "";
+  // Said only when it happened: most runs demote nothing.
+  const demoted =
+    (r.demoted?.length ? `, ${r.demoted.length} stored alias(es) returned to candidate` : "") +
+    (r.demotionsWithdrawn?.length ? `, ${r.demotionsWithdrawn.length} demotion(s) taken back` : "");
   return {
     status: r.ran || rel?.ran ? "ok" : "skipped",
     summary: r.ran
-      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.setAside?.length ?? 0} set aside, ${r.returned?.length ?? 0} returned, ${r.requeued} post(s) re-read (${r.reason})${relations}${keys}${r.independence ? `; ${r.independence}` : ""}`
+      ? `${r.checked} checked, ${r.applied.length} approved, ${r.revoked.length} withdrawn, ${r.setAside?.length ?? 0} set aside, ${r.returned?.length ?? 0} returned${demoted}, ${r.requeued} post(s) re-read (${r.reason})${relations}${keys}${r.independence ? `; ${r.independence}` : ""}`
       : `${r.reason}${relations}${keys}`,
   };
 };
@@ -353,6 +359,20 @@ export const scopeOutcome = (r: {
   status: r.ran ? "ok" : "skipped",
   summary: r.ran
     ? `${r.checked} looked at, ${r.applied.length} scoped, ${r.withdrawn.length} withdrawn (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
+    : r.reason,
+});
+
+export const flightProfileOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  applied: string[];
+  withdrawn: string[];
+  independence?: string;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} looked at, ${r.applied.length} set ballistic, ${r.withdrawn.length} withdrawn (${r.reason})${r.independence ? `; ${r.independence}` : ""}`
     : r.reason,
 });
 

@@ -286,9 +286,11 @@ export const RECORD_TITLES: Readonly<Record<string, string>> = {
   split_auto_applied: "Variant split off",
   family_class_auto_applied: "Entry classed a family",
   scope_auto_applied: "Entry scoped",
+  flight_profile_auto_applied: "Ballistic flight profile set",
   entry_auto_retired: "Entry retired",
   origin_fill_recounted: "Origin fill taken back on a recount",
   alias_auto_applied: "Alias approved",
+  alias_auto_demoted: "Stored alias returned to candidate",
   relation_auto_applied: "Variant relation approved",
   catalog_repaired: "Catalogue repaired",
 };
@@ -310,11 +312,13 @@ export function recordKinds(withdrawalOf: Readonly<Record<string, string | undef
 
 const WITHDRAWAL_WORDS: Readonly<Record<string, string>> = {
   alias_auto_unapplied: "Alias approval withdrawn",
+  alias_demotion_withdrawn: "Alias demotion taken back",
   relation_auto_unapplied: "Variant relation withdrawn",
   merge_auto_unapplied: "Merge withdrawn",
   split_auto_unapplied: "Split withdrawn",
   family_class_auto_unapplied: "Family class withdrawn",
   scope_auto_unapplied: "Scope withdrawn",
+  flight_profile_auto_unapplied: "Flight profile withdrawn",
   entry_auto_restored: "Retired entry restored",
   origin_auto_unapplied: "Automatic origin withdrawn",
   source_discovery_withdrawn: "Discovered source withdrawn",
