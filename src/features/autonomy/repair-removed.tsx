@@ -20,12 +20,12 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
   const putBack = (r: RepairRemoval) => {
     const back =
       r.kind === "counterpart"
-        ? svc.catalog.linkSystems(r.droneId, r.otherId, "counterpart_to")
+        ? svc.catalog.restoreCounterpart(r.droneId, r.otherId)
         : svc.catalog.restorePayload(r.droneId, r.observation);
     if (!back) {
       toast.error(
         r.kind === "counterpart"
-          ? "Not put back: the link is there already, or one of the entries is gone."
+          ? "Not put back: it is your link already, or one of the entries is gone."
           : "Not put back: the entry is gone.",
       );
       return;

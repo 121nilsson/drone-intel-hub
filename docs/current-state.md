@@ -293,9 +293,12 @@ spec semantics in `src/entities/drone/spec-engine.ts`).
   full leaves the rest for the next sync and says how many. The Ledger row of a
   `catalog_repaired` event lists what the run took out, each with "Put it back"
   (`src/features/autonomy/repair-removed.tsx`): a counterpart link goes back as the analyst's
-  relation, a payload observation goes back marked `kept`
+  relation (`svc.catalog.restoreCounterpart`), a payload observation goes back marked `kept`
   (`svc.catalog.restorePayload`, `src/shared/infra/catalog/repair-restore.ts`), and the repair
-  leaves both from then on. The other repair kinds re-read or move a figure and keep no copy.
+  leaves both from then on. The other repair kinds re-read or move a figure and keep no copy. The
+  same mode governs `pruneRepeatedCandidates` (`src/shared/infra/ingest/prune-candidates.ts`),
+  which removes the candidates an earlier reading of the same post left behind: that removal is
+  not bounded, writes no ledger event and has no way back.
 - A trailing Roman numeral (II to IX and XI to XX, never I, V or X alone) is its number when a name
   is matched to the catalogue's own names: the Queue's name match, the intake collision check and
   name resolution (`numeralKey` in `src/entities/drone/name-key.ts`). `phoneticKey` is unchanged,

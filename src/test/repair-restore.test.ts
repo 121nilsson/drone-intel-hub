@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { repairCategories } from "@/entities/drone/category-repair";
 import { isWeaponCount } from "@/entities/drone/payload-kind";
-import type { Drone, PayloadObservation } from "@/entities/drone/types";
-import type { DroneRepository } from "@/shared/contracts/repository";
+import { mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
+import type {
+  Drone,
+  Extraction,
+  PayloadObservation,
+  SystemRelationClaim,
+} from "@/entities/drone/types";
+import type { DroneRepository, ProcurementRepository } from "@/shared/contracts/repository";
 import { repairRemovals } from "@/features/autonomy/repair-removals";
-import { restorePayload } from "@/shared/infra/catalog/repair-restore";
-import { repairLedgerEntry, type CatalogRepairReport } from "@/shared/infra/ingest/repair-catalog";
+import { restoreCounterpart, restorePayload } from "@/shared/infra/catalog/repair-restore";
+import {
+  repairCatalog,
+  repairLedgerEntry,
+  type CatalogRepairReport,
+} from "@/shared/infra/ingest/repair-catalog";
 
 /**
  * The way back for the catalogue repair: what its ledger event holds can be put back, and what an
@@ -123,5 +133,95 @@ describe("reading what a repair event took out", () => {
     expect(
       repairRemovals({ payloads: [{ droneId: "a", observations: [{ quantity: 3 }, 7] }] }),
     ).toEqual([]);
+  });
+});
+
+describe("a repair run and its way back, end to end", () => {
+  const typed = (target: string): SystemRelationClaim => ({
+    id: `rel-${target}-counterpart_to`,
+    targetSystemId: target,
+    kind: "counterpart_to",
+    status: "verified",
+    date: "",
+  });
+  // A family whose members list each other as counterparts, the way the pipeline once wrote them.
+  const family = () =>
+    repo([
+      drone("geran", {
+        variantIds: ["geran-2", "geran-3"],
+        counterpartIds: ["geran-2", "geran-3", "bayraktar"],
+        relations: [typed("geran-2"), typed("bayraktar")],
+        payloads: [{ ...count, sourceId: "post-1" }],
+      }),
+      drone("geran-2", { variantOfId: "geran", counterpartIds: ["geran", "geran-3", "bayraktar"] }),
+      drone("geran-3", { variantOfId: "geran", counterpartIds: ["geran", "geran-2"] }),
+      drone("bayraktar", { counterpartIds: ["geran", "geran-2"] }),
+    ]);
+  const noDeals = { list: () => [], add: () => {}, update: () => {} } as ProcurementRepository;
+  const stored = (drones: DroneRepository) =>
+    JSON.stringify(drones.list(), (k, v) => (k === "updatedAt" || k === "date" ? undefined : v));
+
+  it("a run cut to one entry at a time ends where an uncut run does, in every pass", () => {
+    const full = family();
+    repairCatalog(full, noDeals, { now: 1 });
+    const cut = family();
+    let runs = 0;
+    for (; runs < 20; runs++) {
+      const r = repairCatalog(cut, noDeals, { now: 1, maxEntries: 1 });
+      expect(r.drones).toBeLessThanOrEqual(1);
+      if (!r.entries.length) break;
+    }
+    expect(runs).toBeGreaterThan(1);
+    expect(runs).toBeLessThan(20);
+    expect(stored(cut)).toBe(stored(full));
+  });
+
+  it("keeps a counterpart link put back, also while the other entry waits for the next run", () => {
+    const drones = family();
+    // The run is full after one entry: geran is cleaned, geran-2 still lists its stale copy.
+    const first = repairCatalog(drones, noDeals, { now: 1, maxEntries: 1 });
+    const link = repairRemovals(repairLedgerEntry(first)!.before).find(
+      (r) => r.kind === "counterpart" && r.droneId === "geran" && r.otherId === "geran-2",
+    );
+    expect(link).toBeDefined();
+    expect(drones.get("geran-2")!.counterpartIds).toContain("geran");
+    const back = restoreCounterpart("geran", "geran-2", { drones }, AT);
+    expect(back?.counterpartIds).toContain("geran-2");
+    expect(back?.relations?.find((r) => r.targetSystemId === "geran-2")?.review).toEqual({
+      verdict: "confirmed",
+      by: "analyst",
+      at: AT,
+    });
+    for (let i = 0; i < 20; i++)
+      if (!repairCatalog(drones, noDeals, { now: 2, maxEntries: 1 }).entries.length) break;
+    // The analyst's pair stays on both ends; the other links between relatives are gone.
+    expect(drones.get("geran")!.counterpartIds).toContain("geran-2");
+    expect(drones.get("geran-2")!.counterpartIds).toContain("geran");
+    expect(drones.get("geran")!.counterpartIds).not.toContain("geran-3");
+    // Asked twice, it is the analyst's already.
+    expect(restoreCounterpart("geran", "geran-2", { drones }, AT)).toBeUndefined();
+    expect(restoreCounterpart("geran-2", "geran", { drones }, AT)).toBeUndefined();
+    expect(restoreCounterpart("geran", "gone", { drones }, AT)).toBeUndefined();
+  });
+
+  it("keeps a payload observation put back through the repair and a re-read of its post", () => {
+    const drones = family();
+    const first = repairCatalog(drones, noDeals, { now: 1 });
+    const dropped = repairRemovals(repairLedgerEntry(first)!.before).find(
+      (r) => r.kind === "payload",
+    );
+    if (dropped?.kind !== "payload") throw new Error("the run dropped no payload observation");
+    expect(drones.get("geran")!.payloads).toEqual([]);
+    restorePayload(dropped.droneId, dropped.observation, { drones }, AT);
+    const reread = mergeDroneIntelligence(
+      drones.get("geran")!,
+      { aliases: [], operators: [], specs: [], payloads: [count] } as unknown as Extraction,
+      "post-1",
+    );
+    drones.upsert(reread);
+    const again = repairCatalog(drones, noDeals, { now: 2 });
+    expect(again.removed.payloads).toEqual([]);
+    expect(drones.get("geran")!.payloads).toHaveLength(1);
+    expect(drones.get("geran")!.payloads![0]!.kept).toEqual({ by: "analyst", at: AT });
   });
 });

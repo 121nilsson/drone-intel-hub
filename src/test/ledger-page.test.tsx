@@ -10,10 +10,10 @@ vi.mock("@/shared/infra/autonomy/autonomy.functions", () => ({
   fetchLedgerCounts: vi.fn(),
 }));
 vi.mock("@/shared/infra/evaluation/evaluation.functions", () => ({ fetchAutonomy: vi.fn() }));
-const linkSystems = vi.fn();
+const restoreCounterpart = vi.fn();
 const restorePayload = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
-  useServices: () => ({ catalog: { linkSystems, restorePayload } }),
+  useServices: () => ({ catalog: { restoreCounterpart, restorePayload } }),
   useAttached: () => true,
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -64,13 +64,13 @@ describe("LedgerPage", () => {
       ],
       nextCursor: null,
     });
-    linkSystems.mockReturnValue({ name: "Geran" });
+    restoreCounterpart.mockReturnValue({ name: "Geran" });
     restorePayload.mockReturnValue(undefined);
     open();
     expect(await screen.findByText("Taken out by this run (2)")).toBeInTheDocument();
     const buttons = screen.getAllByRole("button", { name: "Put it back" });
     fireEvent.click(buttons[0]!);
-    expect(linkSystems).toHaveBeenCalledWith("geran", "geran-2", "counterpart_to");
+    expect(restoreCounterpart).toHaveBeenCalledWith("geran", "geran-2");
     // The one that went back says so and cannot be sent twice; a refused one stays open.
     expect(screen.getByRole("button", { name: "Put back" })).toBeDisabled();
     fireEvent.click(buttons[1]!);

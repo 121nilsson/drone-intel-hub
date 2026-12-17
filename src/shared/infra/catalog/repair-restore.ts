@@ -1,4 +1,4 @@
-import type { Drone, PayloadObservation } from "@/entities/drone/types";
+import type { Drone, PayloadObservation, SystemRelationClaim } from "@/entities/drone/types";
 import { storedEntry } from "@/shared/infra/catalog-view";
 import type { CatalogDeps } from "./shared";
 
@@ -44,6 +44,57 @@ export function restorePayload(
     };
   };
   const next = apply(drone);
+  d.drones.upsert(next, apply);
+  return next;
+}
+
+const analystCounterpart = (from: Drone, toId: string) =>
+  (from.relations ?? []).some(
+    (c) =>
+      c.kind === "counterpart_to" &&
+      c.targetSystemId === toId &&
+      c.review?.by === "analyst" &&
+      c.review.verdict === "confirmed",
+  );
+
+/**
+ * See CatalogMutations.restoreCounterpart. `linkSystems` refuses a link that either entry still
+ * lists, and after a repair run that was full the other entry still lists its own unreviewed copy,
+ * which the next run removes: the link would be gone on both ends. So this writes the analyst's
+ * confirmed claim whatever unreviewed copy is left; `analystCounterpartPairs` reads it for both
+ * directions, and the repair keeps the pair.
+ */
+export function restoreCounterpart(
+  droneId: string,
+  otherId: string,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  const source = storedEntry(d.drones, droneId);
+  const target = storedEntry(d.drones, otherId);
+  if (!source || !target || source.id === target.id) return undefined;
+  if (analystCounterpart(source, target.id) || analystCounterpart(target, source.id))
+    return undefined;
+  const claim: SystemRelationClaim = {
+    id: `rel-${target.id}-counterpart_to`,
+    targetSystemId: target.id,
+    kind: "counterpart_to",
+    status: "verified",
+    date: at,
+    review: { verdict: "confirmed", by: "analyst", at },
+  };
+  const apply = (fresh: Drone): Drone => ({
+    ...fresh,
+    relations: [
+      ...(fresh.relations ?? []).filter(
+        (c) => !(c.targetSystemId === target.id && c.kind === "counterpart_to"),
+      ),
+      claim,
+    ],
+    counterpartIds: [...new Set([...fresh.counterpartIds, target.id])],
+    updatedAt: at,
+  });
+  const next = apply(source);
   d.drones.upsert(next, apply);
   return next;
 }
