@@ -127,10 +127,11 @@ async function setup(
     ledger?: AutonomyEvent[];
     missing?: unknown[];
     web?: WebSearch;
+    drones?: unknown[];
   } = {},
 ) {
   const store = new LocalStorageStore();
-  await store.seed("drones", []);
+  await store.seed("drones", (opts.drones ?? []) as never[]);
   await store.seed("candidates", []);
   await store.seed("sources", [ALPHA]);
   await store.seed("dispatches", opts.dispatches ?? []);
@@ -225,6 +226,115 @@ describe("when nothing may be searched", () => {
     const report = await run();
     expect(report).toMatchObject({ ran: true, searched: 0, reason: "nothing to search for" });
     expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe("a search for a second source", () => {
+  const GERAN = {
+    id: "geran",
+    name: "Geran-2",
+    aliases: [],
+    domain: "Air",
+    origin: "RU",
+    operators: [],
+    propulsion: "Piston engine",
+    summary: "",
+    specs: [],
+    rf: [],
+    components: [],
+    evolution: [],
+    counterpartIds: [],
+    createdAt: "2026-10-10T00:00:00Z",
+    updatedAt: "2026-10-10T00:00:00Z",
+    aliasClaims: [
+      {
+        id: "alias-harpya1",
+        alias: "Harpy-A1",
+        status: "candidate",
+        source: "Militarnyi · https://mil.example/1",
+        firstSeen: "2026-12-05T00:00:00Z",
+        autoSupport: { reports: 2, equivalenceSources: 1, rivalSources: 0 },
+      },
+    ],
+  };
+  const BOTH =
+    "The Geran-2 drone, which some units call Harpy-A1, was shown to the press this week, and its makers described the airframe and the warhead in some detail.";
+
+  it("fetches a monitored outlet's page first, and keeps only a page that carries the alias", async () => {
+    // Two pages with one text would be one report: the second outlet writes its own.
+    const OTHER =
+      "Units in the south refer to the Geran-2 loitering munition as Harpy-A1, according to an officer who spoke to this site about how the drones are logged when they are shot down.";
+    const calls = stubFetch((url) =>
+      url.endsWith("/only-name")
+        ? html(ARTICLE("Geran-2"))
+        : html(url.includes("droneinsider") ? OTHER : BOTH),
+    );
+    const { p, search } = provider([
+      hit("https://droneinsider.net/both"),
+      hit("https://wire.example.net/only-name"),
+      hit("https://wire.example.net/both"),
+    ]);
+    const h = await setup({ web: p, drones: [GERAN], missing: [] });
+    const report = await run();
+    expect(search).toHaveBeenCalledWith("Geran-2 Harpy-A1", { limit: 10 });
+    // The monitored outlet's two pages before the page from an outlet nobody monitors. The list
+    // of monitored hosts shaped the order of the fetches, never the query.
+    expect(calls).toEqual([
+      "https://wire.example.net/only-name",
+      "https://wire.example.net/both",
+      "https://droneinsider.net/both",
+    ]);
+    expect(report).toMatchObject({ ran: true, searched: 1, stored: 2 });
+    expect((await h.stored()).map((d) => d.sourceName).sort()).toEqual([
+      "Alpha Wire",
+      "droneinsider.net",
+    ]);
+    expect(h.events[0]).toMatchObject({
+      action: "gap_searched",
+      targetId: "alias:geran:alias-harpya1",
+      after: {
+        kind: "alias_second_source",
+        droneId: "geran",
+        alias: "Harpy-A1",
+        rejected: { names_not_target: 1 },
+      },
+    });
+  });
+
+  it("skips the outlet that already tied the alias to the system", async () => {
+    stubFetch(() => html(BOTH));
+    const { p } = provider([hit("https://wire.example.net/both")]);
+    const said = {
+      ...GERAN,
+      aliasClaims: [
+        { ...GERAN.aliasClaims[0]!, source: "Alpha Wire · https://wire.example.net/1" },
+      ],
+    };
+    const h = await setup({ web: p, drones: [said], missing: [] });
+    const report = await run();
+    expect(report).toMatchObject({ searched: 1, stored: 0, rejected: { same_outlet: 1 } });
+    expect(await h.stored()).toEqual([]);
+  });
+
+  it("spends no fetch on the outlet that already said it, so another outlet's page is still read", async () => {
+    const calls = stubFetch(() => html(BOTH));
+    const { p } = provider([
+      hit("https://wire.example.net/one"),
+      hit("https://wire.example.net/two"),
+      hit("https://wire.example.net/three"),
+      hit("https://droneinsider.net/x"),
+    ]);
+    const said = {
+      ...GERAN,
+      aliasClaims: [
+        { ...GERAN.aliasClaims[0]!, source: "Alpha Wire · https://wire.example.net/1" },
+      ],
+    };
+    const h = await setup({ web: p, drones: [said], missing: [] });
+    const report = await run();
+    expect(calls).toEqual(["https://droneinsider.net/x"]);
+    expect(report).toMatchObject({ searched: 1, stored: 1, rejected: { same_outlet: 3 } });
+    expect((await h.stored()).map((d) => d.sourceName)).toEqual(["droneinsider.net"]);
   });
 });
 

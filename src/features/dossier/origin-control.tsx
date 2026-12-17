@@ -54,7 +54,9 @@ export function OriginControl({ drone }: { drone: Drone }) {
         {drone.originReview && <span className="ml-1 text-muted-foreground">(set by analyst)</span>}
         {standing.state === "auto" && (
           <span className="ml-1 text-muted-foreground">
-            (set by the system from {standing.reports} report{standing.reports === 1 ? "" : "s"}
+            (set by the system from {standing.reports}{" "}
+            {standing.counted === "sources" ? "independent source" : "report"}
+            {standing.reports === 1 ? "" : "s"}
             {standing.previous && standing.previous !== UNKNOWN_ORIGIN
               ? `, was ${standing.previous}`
               : ""}
@@ -64,7 +66,7 @@ export function OriginControl({ drone }: { drone: Drone }) {
       </Tag>
       {standing.state === "disputed" && (
         <Tag caps={false} mono={false}>
-          disputed: {standing.countries.map((c) => `${c.country} ${c.count}`).join(" · ")} reports
+          disputed: {standing.countries.map((c) => `${c.country} ${c.count}`).join(" · ")} outlets
         </Tag>
       )}
       <Btn
@@ -95,13 +97,13 @@ export function OriginControl({ drone }: { drone: Drone }) {
           <Btn type="submit" size="sm">
             Set origin
           </Btn>
-          {reports && <span className="text-xs text-muted-foreground">Reports: {reports}</span>}
+          {reports && <span className="text-xs text-muted-foreground">Outlets: {reports}</span>}
         </form>
       )}
       {proposal && !editing && (
         <div className="flex w-full flex-wrap items-center gap-2 rounded border border-border p-2 text-sm">
           <span>
-            {proposal.support} of {proposal.total} reports give the origin as{" "}
+            {proposal.support} of {proposal.total} outlets give the origin as{" "}
             <CountryBadge code={proposal.country} />
             {proposal.kind === "change" ? (
               <>

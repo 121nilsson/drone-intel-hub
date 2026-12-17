@@ -13,6 +13,7 @@ import {
   type ScopeUse,
 } from "@/entities/drone/scope-class";
 import type { Drone } from "@/entities/drone/types";
+import { outletKey } from "@/entities/source/outlet-record";
 import { DocumentConflictError } from "@/shared/contracts/store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
@@ -114,6 +115,8 @@ export async function runScopePromotion(
     }
   };
 
+  /** The outlet of every post a look read, so an unsettled look can say whose word it has. */
+  const outletOfPost = new Map<string, string>();
   const readUse = async (entry: Drone): Promise<ScopeUse> => {
     const names = scopeNames(entry);
     const seen = new Map<string, SupportPost>();
@@ -129,6 +132,7 @@ export async function runScopePromotion(
           ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
           ...(r.injectionCleared ? { injectionCleared: true } : {}),
         });
+    for (const p of seen.values()) outletOfPost.set(p.id, outletKey(p.outlet));
     return scopeUse(names, [...seen.values()], independence.ctx);
   };
 
@@ -197,7 +201,20 @@ export async function runScopePromotion(
     const use = await readUse(v);
     const gate = scopeGate(v, use, now.getTime());
     if (!gate.pass) {
-      await save({ ...doc, scopeCheckedAt: at });
+      // What the look found is kept: where one source describes the entry, the gap collection
+      // goes and looks for a second (collection-gaps.ts). It is a note, not a decision.
+      await save({
+        ...doc,
+        scopeCheckedAt: at,
+        scopeSeen: {
+          at,
+          sources: use.sources,
+          inScope: use.inScope,
+          outlets: [
+            ...new Set(use.quotes.map((q) => outletOfPost.get(q.postId) ?? "").filter(Boolean)),
+          ],
+        },
+      });
       continue;
     }
     const next = withScope(doc, gate, use, at);

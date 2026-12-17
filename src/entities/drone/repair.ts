@@ -14,6 +14,7 @@ import {
   originFillHistory,
   originProposal,
   originTally,
+  type OriginEvidence,
   ORIGIN_MIN_SUPPORT,
   type ManufacturerOrigin,
 } from "./origin-audit";
@@ -154,6 +155,8 @@ export function repairDrone(
   manufacturerFill?: ManufacturerOrigin,
   /** The stored taxonomy for the propulsion id; unset: the seed terms (category-repair.ts). */
   terms?: readonly TaxonomyTerm[],
+  /** What the origin count may know: the run's independence context and the posts (origin-audit.ts). */
+  originEvidence?: OriginEvidence,
 ): DroneRepair {
   const changes: RepairChange[] = [];
   const financial: SpecAttribute[] = [];
@@ -166,13 +169,13 @@ export function repairDrone(
     drone.originAuto?.basis && !drone.originAuto.revokedAt && !drone.originReview?.origin
       ? drone.originAuto
       : undefined;
-  const tally = byMaker ? originTally(drone) : [];
+  const tally = byMaker ? originTally(drone, originEvidence) : [];
   const confirmed =
     byMaker && tally.length === 1 && tally[0]!.count >= ORIGIN_MIN_SUPPORT
       ? tally[0]!.country === countryCode(drone.origin)
       : false;
   const proposed =
-    originProposal(drone) ??
+    originProposal(drone, originEvidence) ??
     (confirmed
       ? ({
           kind: "fill",
@@ -221,6 +224,7 @@ export function repairDrone(
           previous: byMaker ? byMaker.previous : drone.origin,
           origin: fill.country,
           reports: fill.support,
+          counted: "sources",
           sources: [
             ...new Set(
               (drone.originClaims ?? [])
@@ -245,10 +249,10 @@ export function repairDrone(
       kind: "origin",
       detail:
         byMaker && fill.country === countryCode(drone.origin)
-          ? `origin ${origin}: ${fill.support} report(s) now give it, the manufacturer-based reading is confirmed`
+          ? `origin ${origin}: ${fill.support} independent source(s) now give it, the manufacturer-based reading is confirmed`
           : fill.kind === "fill"
-            ? `origin ${drone.origin} → ${origin}: ${fill.support} report(s) agree, none disagree`
-            : `origin ${drone.origin} → ${origin}: ${fill.support} report(s) give it, none give ${drone.origin}`,
+            ? `origin ${drone.origin} → ${origin}: ${fill.support} independent source(s) agree, no report disagrees`
+            : `origin ${drone.origin} → ${origin}: ${fill.support} independent source(s) give it, no report gives ${drone.origin}`,
     });
   else if (origin !== drone.origin)
     changes.push({ kind: "country", detail: `origin ${drone.origin} → ${origin}` });

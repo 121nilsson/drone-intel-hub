@@ -7,7 +7,9 @@ import {
   withdrawScope,
   withScope,
 } from "@/entities/drone/scope-class";
+import { scopeAwaited } from "@/entities/drone/collection-gaps";
 import type { Drone, DroneScope } from "@/entities/drone/types";
+import { outletKey } from "@/entities/source/outlet-record";
 import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
 import { setScope } from "@/shared/infra/catalog/classification";
 import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
@@ -342,6 +344,27 @@ describe("runScopePromotion", () => {
     const r = await runScopePromotion({ now: NOW, maxApply: 1 });
     expect(r.applied).toEqual(["new"]);
     expect((await env.stored("old"))?.scope).toBeUndefined();
+  });
+
+  it("notes what an unsettled look found, for the search for a second source", async () => {
+    const one = {
+      "Shahed-136": [post("p1", "Militarnyi (War)", "Shahed-136 is an attack drone.")],
+    };
+    const env = await identityLoopSetup([drone("shahed", "Shahed-136")], { reports: one, at: AT });
+    const r = await runScopePromotion({ now: NOW });
+    expect(r.applied).toEqual([]);
+    const stored = (await env.stored("shahed"))!;
+    expect(stored.scope).toBeUndefined();
+    expect(stored.scopeSeen).toEqual({
+      at: AT,
+      sources: { unmanned: 1, counter_uas: 0, other: 0 },
+      inScope: 1,
+      outlets: [outletKey("Militarnyi")],
+    });
+    expect(scopeAwaited(stored)).toBe("unmanned");
+    // A note, not a decision: no event, no marker, nothing an analyst would have written.
+    expect(env.events).toEqual([]);
+    expect(stored.scopeAuto).toBeUndefined();
   });
 
   it("does not read an unsettled entry again within the week", async () => {

@@ -398,8 +398,13 @@ export interface OriginAuto {
   /** The origin before the fill (an unknown marker, usually "??"). */
   previous: string;
   origin: string;
-  /** How many reports gave this country, none giving another. */
+  /**
+   * How many gave this country, none giving another: independent sources when `counted` says so,
+   * reports (two from one outlet were two) on a fill made before the count changed.
+   */
   reports: number;
+  /** Set on a fill counted by independent sources (origin-audit.ts `originTally`). */
+  counted?: "sources";
   /** The outlets of those reports. */
   sources: string[];
   /**
@@ -1062,6 +1067,17 @@ export interface Drone {
   scopeReview?: { scope: DroneScope | null; at: string; by: "analyst" };
   /** When the scope loop last read the reports for this entry and settled nothing, so it is not read again at once. */
   scopeCheckedAt?: string;
+  /**
+   * What that look found: independent sources per scope, and the outlets (as outlet keys) of the
+   * posts it quoted. The gap collection reads it to look for a second source where there is one
+   * (collection-gaps.ts); it is no decision and no gate reads it.
+   */
+  scopeSeen?: {
+    at: string;
+    sources: Record<DroneScope, number>;
+    inScope: number;
+    outlets: string[];
+  };
   /**
    * Set only on an entry a reader built from a merge group (`catalogueView`); never stored. Every
    * write path refuses an entry that carries it, so a union cannot be saved over one document.

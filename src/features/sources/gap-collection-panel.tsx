@@ -20,6 +20,9 @@ const KIND: Record<string, string> = {
   next_check: "next check",
   never_seen: "never seen",
   new_name: "second outlet",
+  alias_second_source: "alias, second source",
+  scope_second_source: "scope, second source",
+  missing_propulsion: "propulsion",
 };
 
 /** What the system searched the web for, what it kept, and whether the gap closed (n of N). */

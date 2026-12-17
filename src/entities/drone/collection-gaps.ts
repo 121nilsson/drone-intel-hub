@@ -1,21 +1,47 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { outletKey } from "@/entities/source/outlet-record";
+import { aliasNameIndex, aliasStandings, isSetAside } from "./alias-standing";
 import { catalogNames } from "./catalog-names";
+import { retiredInForce } from "./identity-group";
 import { mentionsName, phoneticKey } from "./name-key";
+import { scopeAutoInForce } from "./scope-class";
 import { attributeSemantic } from "./spec-engine";
-import type { Drone } from "./types";
+import type { Drone, DroneScope } from "./types";
 
 /**
  * What the system knows it is missing, as things to search the web for. Pure: the loop
  * (shared/infra/sources/gap-collection.server.ts) supplies the catalogue, the briefs' next checks,
  * the recall report's missing systems and its own ledger events, and does every fetch and write.
  *
- * Four kinds, taken in turn so none starves the others: a key figure a live entry lacks, a brief's
- * own next check, a reference system no kept post ever named, and a second outlet for a new name
- * only one outlet has reported.
+ * Seven kinds. Four are about what the catalogue lacks: a key figure a live entry has no value
+ * for, a brief's own next check, a reference system no kept post ever named, and a propulsion
+ * that is still "Unknown". Three are about what a loop waits for: a second outlet for a new name
+ * only one outlet has reported (the queue), a second independent source for an alias one source
+ * ties to an entry (the alias loop), and a second for a scope one source gives an entry (the
+ * scope loop). Every kind with something to search keeps one slot a run; the rest go to the
+ * kinds whose searches have filled their gaps (`kindRates`).
  */
 
-export type GapKind = "missing_figure" | "next_check" | "never_seen" | "new_name";
+export const GAP_KINDS = [
+  "missing_figure",
+  "next_check",
+  "never_seen",
+  "new_name",
+  "alias_second_source",
+  "scope_second_source",
+  "missing_propulsion",
+] as const;
+export type GapKind = (typeof GAP_KINDS)[number];
+
+/**
+ * The kinds that look for a witness an identity gate counts. A page from an outlet known only
+ * through such searches is never that witness (verification-sources.ts), so the loop fetches
+ * results from established outlets first for these.
+ */
+export const WITNESS_KINDS: ReadonlySet<GapKind> = new Set<GapKind>([
+  "alias_second_source",
+  "scope_second_source",
+]);
 
 export interface GapTarget {
   kind: GapKind;
@@ -29,9 +55,11 @@ export interface GapTarget {
   key: string;
   /** The key figure sought, for `missing_figure`. */
   figure?: string;
+  /** The other name a page must carry, for `alias_second_source`: the alias itself. */
+  alias?: string;
   /**
-   * For `new_name`: the outlet keys that already reported the name. A result from one of them
-   * proves nothing, so the loop skips it.
+   * The outlet keys that already reported what is sought (the new name, the alias, the scope). A
+   * result from one of them proves nothing, so the loop skips it.
    */
   outletKeys?: string[];
 }
@@ -231,6 +259,124 @@ export function missingFigureTargets(drones: readonly Drone[], now: number): Gap
   return out.sort((a, b) => b.share - a.share || b.reportedAt - a.reportedAt).map((x) => x.t);
 }
 
+/** How an entry says nobody has reported its propulsion: promotion writes "Unknown". */
+const PROPULSION_UNKNOWN = /^(unknown|n\/a|\?+)$/i;
+
+/**
+ * A live entry whose propulsion nobody has reported. Entries outside the catalogue's subject
+ * (scope `other`) are left: what drives a surface-to-air missile is not what the catalogue is for.
+ */
+export function missingPropulsionTargets(drones: readonly Drone[], now: number): GapTarget[] {
+  const out: { t: GapTarget; reportedAt: number }[] = [];
+  for (const d of drones) {
+    if (d.mergedInto || d.systemClass === "family" || d.scope === "other") continue;
+    if (!PROPULSION_UNKNOWN.test((d.propulsion ?? "").trim())) continue;
+    const reportedAt = lastReported(d);
+    if (reportedAt === undefined || now - reportedAt > LIVE_WINDOW_MS) continue;
+    const name = plainWords(d.name, 6);
+    if (!name) continue;
+    out.push({
+      t: {
+        kind: "missing_propulsion",
+        droneId: d.id,
+        name: d.name,
+        query: [name, bestAlias(d), "engine propulsion"].filter(Boolean).join(" "),
+        reason: `${d.name} was reported in the last 30 days and its propulsion is unknown`,
+        key: `propulsion:${d.id}`,
+      },
+      reportedAt,
+    });
+  }
+  return out.sort((a, b) => b.reportedAt - a.reportedAt).map((x) => x.t);
+}
+
+/**
+ * An alias one independent source ties to an entry: the alias loop waits for a second
+ * (alias-standing.ts `awaiting_second_source`, with the count its last look found). `view` is the
+ * catalogue as readers see it. The alias was read by a model from a post, so it is cleaned as a
+ * new name is, and the query is the entry's name and the alias in plain words, nothing else.
+ */
+export function aliasSecondSourceTargets(view: readonly Drone[], now: number): GapTarget[] {
+  const index = aliasNameIndex(view);
+  const out: { t: GapTarget; at: number }[] = [];
+  for (const d of view) {
+    const name = plainWords(d.name, 6);
+    if (!name) continue;
+    const standings = aliasStandings(d, index, { now });
+    for (const c of d.aliasClaims ?? []) {
+      if (standings.get(c.id)?.standing !== "awaiting_second_source" || isSetAside(c)) continue;
+      if (c.autoSupport?.equivalenceSources !== 1 || c.autoSupport.rivalSources > 0) continue;
+      const alias = cleanCandidateName(c.alias);
+      if (!alias || mentionsName(name, alias)) continue;
+      // A name the system review proposed carries "AI review · provider · outlet": the outlet is last.
+      const said = /^AI review\b/i.test(c.source ?? "")
+        ? (c.source!.split(" · ").pop() ?? "")
+        : (c.source ?? "");
+      const outlet = said ? outletKey(said) : "";
+      out.push({
+        t: {
+          kind: "alias_second_source",
+          droneId: d.id,
+          name: d.name,
+          alias,
+          query: `${name} ${alias}`,
+          reason: `one independent source ties the name ${alias} to ${d.name}; a second would approve it as an alias`,
+          key: `alias:${d.id}:${c.id}`.slice(0, 190),
+          ...(outlet ? { outletKeys: [outlet] } : {}),
+        },
+        at: Date.parse(c.firstSeen) || 0,
+      });
+    }
+  }
+  return out.sort((a, b) => b.at - a.at || a.t.key.localeCompare(b.t.key)).map((x) => x.t);
+}
+
+const SCOPE_WORDS: Record<DroneScope, string> = {
+  unmanned: "drone",
+  counter_uas: "counter drone system",
+  other: "",
+};
+
+/** The scope one source gives an entry and no source contradicts, from the scope loop's last look. */
+export function scopeAwaited(d: Drone): DroneScope | undefined {
+  const seen = d.scopeSeen;
+  if (!seen || d.scope || d.scopeReview || d.mergedInto || retiredInForce(d)) return undefined;
+  const { unmanned, counter_uas, other } = seen.sources;
+  if (other === 0 && seen.inScope === 1)
+    return unmanned === 1 ? "unmanned" : counter_uas === 1 ? "counter_uas" : undefined;
+  if (seen.inScope === 0 && other === 1) return "other";
+  return undefined;
+}
+
+/**
+ * An entry the scope loop looked at and could not settle because one source describes it and a
+ * scope needs two (scope-class.ts). The query is the entry's name with a word for what the one
+ * source called it; whether a page binds a descriptor to the name is the gate's to decide.
+ */
+export function scopeSecondSourceTargets(drones: readonly Drone[]): GapTarget[] {
+  const out: { t: GapTarget; at: number }[] = [];
+  for (const d of drones) {
+    const scope = scopeAwaited(d);
+    if (!scope) continue;
+    const name = plainWords(d.name, 6);
+    if (!name) continue;
+    const word = scope === "unmanned" ? (KIND_WORDS[d.domain] ?? "drone") : SCOPE_WORDS[scope];
+    out.push({
+      t: {
+        kind: "scope_second_source",
+        droneId: d.id,
+        name: d.name,
+        query: [name, bestAlias(d), word].filter(Boolean).join(" "),
+        reason: `one independent source says what ${d.name} is (${scope.replace("_", "-")}); a second would set its scope`,
+        key: `scope:${d.id}`,
+        ...(d.scopeSeen?.outlets.length ? { outletKeys: [...d.scopeSeen.outlets] } : {}),
+      },
+      at: lastReported(d) ?? 0,
+    });
+  }
+  return out.sort((a, b) => b.at - a.at || a.t.key.localeCompare(b.t.key)).map((x) => x.t);
+}
+
 export interface MissingReference {
   name: string;
   class: string;
@@ -302,6 +448,7 @@ export interface GapSearched {
   name: string;
   query: string;
   figure?: string;
+  alias?: string;
   provider: string;
   results: number;
   stored: string[];
@@ -313,14 +460,8 @@ export function readGapSearched(after: unknown): GapSearched | null {
   if (!after || typeof after !== "object") return null;
   const a = after as Record<string, unknown>;
   if (typeof a["key"] !== "string" || typeof a["query"] !== "string") return null;
-  const kind = a["kind"];
-  if (
-    kind !== "missing_figure" &&
-    kind !== "next_check" &&
-    kind !== "never_seen" &&
-    kind !== "new_name"
-  )
-    return null;
+  const kind = GAP_KINDS.find((k) => k === a["kind"]);
+  if (!kind) return null;
   const rejected: Record<string, number> = {};
   if (a["rejected"] && typeof a["rejected"] === "object")
     for (const [k, v] of Object.entries(a["rejected"] as Record<string, unknown>))
@@ -332,6 +473,7 @@ export function readGapSearched(after: unknown): GapSearched | null {
     name: typeof a["name"] === "string" ? a["name"] : "",
     query: a["query"],
     ...(typeof a["figure"] === "string" ? { figure: a["figure"] } : {}),
+    ...(typeof a["alias"] === "string" ? { alias: a["alias"] } : {}),
     provider: typeof a["provider"] === "string" ? a["provider"] : "",
     results: typeof a["results"] === "number" ? a["results"] : 0,
     stored: Array.isArray(a["stored"])
@@ -368,13 +510,27 @@ export interface NewNameOutcome {
 /** A search is judged this long after it ran, so the pipeline has had the posts. */
 export const YIELD_AFTER_MS = DAY_MS;
 
+/** The entry a stored document is read as: itself, or the keeper at the end of its merges. */
+function keeperOf(d: Drone, byId: ReadonlyMap<string, Drone>): string {
+  let at = d;
+  for (let i = 0; i < 8 && at.mergedInto; i++) {
+    const next = byId.get(at.mergedInto);
+    if (!next) return at.mergedInto;
+    at = next;
+  }
+  return at.id;
+}
+
 /**
  * Did a search work? For each `gap_searched` event a day old: whether the posts it stored were
  * processed, and whether the figure it looked for is now on the entry (missing_figure), the system
  * now has an entry (never_seen), or a stored post now carries claims for the entry (next_check).
  * A new_name search is filled when a candidate read from a post it stored, under that name, was
  * promoted or merged: the second outlet did its work. A name promoted on other reports, with none
- * of the stored posts, is not credited to the search.
+ * of the stored posts, is not credited to the search. An alias search is filled when the alias
+ * loop has approved the alias on the entry, a scope search when the scope loop has set a scope
+ * that stands (an analyst's decision is not the search's doing), and a propulsion search when the
+ * entry's propulsion is known and a post the search stored was filed under it.
  * Nothing stored is "nothing_kept", which counts against the search, not as a wait.
  */
 export function gapYield(
@@ -416,6 +572,35 @@ export function gapYield(
       )
         ? "filled"
         : "not_filled";
+    } else if (s.kind === "alias_second_source") {
+      // Filled is the alias loop's own approval: an analyst's is not the search's doing.
+      const claimId = s.droneId ? s.key.slice(`alias:${s.droneId}:`.length) : "";
+      outcome = drones.some(
+        (d) =>
+          keeperOf(d, droneById) === s.droneId &&
+          (d.aliasClaims ?? []).some(
+            (c) =>
+              c.id === claimId &&
+              c.status === "verified" &&
+              !!c.auto &&
+              !c.auto.revokedAt &&
+              !c.review,
+          ),
+      )
+        ? "filled"
+        : "not_filled";
+    } else if (s.kind === "scope_second_source") {
+      // Filled is a scope the scope loop set and that stands: an analyst's is not the search's doing.
+      const d = s.droneId ? droneById.get(s.droneId) : undefined;
+      outcome = d && scopeAutoInForce(d) ? "filled" : "not_filled";
+    } else if (s.kind === "missing_propulsion") {
+      const d = s.droneId ? droneById.get(s.droneId) : undefined;
+      outcome =
+        d &&
+        !PROPULSION_UNKNOWN.test((d.propulsion ?? "").trim()) &&
+        s.stored.some((id) => post.get(id)?.droneIds?.includes(d.id))
+          ? "filled"
+          : "not_filled";
     } else if (s.kind === "never_seen") {
       const want = phoneticKey(s.name);
       outcome =
@@ -461,8 +646,49 @@ export function gapMemory(
   return out;
 }
 
+/** Searches judged and gaps filled, per kind, over the window the loop allots slots on. */
+export type KindYield = Partial<Record<GapKind, { judged: number; filled: number }>>;
+
+export const YIELD_WINDOW_MS = 30 * DAY_MS;
+/** How many judged searches the average stands in for: a kind with few of its own leans on it. */
+const YIELD_PRIOR = 5;
+
+/** What each kind's searches of the last 30 days came to. */
+export function kindYield(rows: readonly GapYieldRow[], now: number): KindYield {
+  const out: KindYield = {};
+  for (const r of rows) {
+    if (r.outcome === "waiting" || !(now - Date.parse(r.at) <= YIELD_WINDOW_MS)) continue;
+    const k = (out[r.kind] ??= { judged: 0, filled: 0 });
+    k.judged++;
+    if (r.outcome === "filled") k.filled++;
+  }
+  return out;
+}
+
+/**
+ * The share of a kind's searches that filled their gap, smoothed towards the average of all
+ * kinds, so a kind nobody has judged yet starts at the average and one bad week does not
+ * silence a kind. Never zero: a kind always keeps a claim on a slot.
+ */
+export function kindRates(y: KindYield = {}): Record<GapKind, number> {
+  const all = Object.values(y);
+  const judged = all.reduce((n, k) => n + k.judged, 0);
+  const filled = all.reduce((n, k) => n + k.filled, 0);
+  const average = judged ? filled / judged : 0.5;
+  return Object.fromEntries(
+    GAP_KINDS.map((kind) => {
+      const k = y[kind] ?? { judged: 0, filled: 0 };
+      return [kind, Math.max(0.01, (k.filled + YIELD_PRIOR * average) / (k.judged + YIELD_PRIOR))];
+    }),
+  ) as Record<GapKind, number>;
+}
+
 export interface CollectionInput {
   drones: readonly Drone[];
+  /** The catalogue as readers see it, for the alias kind; absent means no alias targets. */
+  view?: readonly Drone[];
+  /** What each kind's searches came to lately; absent means every kind counts the same. */
+  yield?: KindYield;
   /** Candidates that pass the queue's own tests, for the `new_name` list; absent means none. */
   newNames?: readonly NewNameCandidate[];
   nextChecks: readonly { droneId: string; checks: readonly string[] }[];
@@ -485,35 +711,69 @@ export function restingTarget(
 }
 
 /**
- * The search targets for one run, best first, the four kinds in turn, at most `limit`. One target
- * per entry per run, and none the loop searched lately or searched twice for nothing.
+ * The search targets for one run, at most `limit`. One target per entry per run, and none the
+ * loop searched lately or searched twice for nothing. Every kind with a target gets one slot
+ * before any gets a second; after that each slot goes to the kind with the highest rate for the
+ * slots it already holds (its rate divided by one more than them), so the slots follow what
+ * filled gaps and no kind is starved. With no record every kind counts the same and the kinds
+ * are taken in turn.
  */
 export function collectionTargets(input: CollectionInput): GapTarget[] {
   const { memory, now } = input;
   const ready = (list: GapTarget[]) => list.filter((t) => !restingTarget(memory, t.key, now));
-  const lists = [
-    ready(missingFigureTargets(input.drones, now)),
-    ready(nextCheckTargets(input.drones, input.nextChecks)),
-    ready(neverSeenTargets(input.missing)),
-    ready(newNameTargets(input.newNames ?? [])),
-  ];
+  const lists: Record<GapKind, GapTarget[]> = {
+    missing_figure: ready(missingFigureTargets(input.drones, now)),
+    next_check: ready(nextCheckTargets(input.drones, input.nextChecks)),
+    never_seen: ready(neverSeenTargets(input.missing)),
+    new_name: ready(newNameTargets(input.newNames ?? [])),
+    alias_second_source: ready(aliasSecondSourceTargets(input.view ?? [], now)),
+    scope_second_source: ready(scopeSecondSourceTargets(input.drones)),
+    // Read from the catalogue as readers see it, where there is one: a donor may know the propulsion.
+    missing_propulsion: ready(
+      missingPropulsionTargets(input.view?.length ? input.view : input.drones, now),
+    ),
+  };
+  const rates = kindRates(input.yield);
   const out: GapTarget[] = [];
   const seenQuery = new Set<string>();
   const seenDrone = new Set<string>();
-  const cursor = lists.map(() => 0);
-  while (out.length < input.limit && lists.some((l, i) => cursor[i]! < l.length)) {
-    for (let i = 0; i < lists.length && out.length < input.limit; i++) {
-      const list = lists[i]!;
-      while (cursor[i]! < list.length) {
-        const t = list[cursor[i]!++]!;
-        const q = t.query.toLowerCase();
-        if (seenQuery.has(q) || (t.droneId && seenDrone.has(t.droneId))) continue;
-        seenQuery.add(q);
-        if (t.droneId) seenDrone.add(t.droneId);
-        out.push(t);
-        break;
-      }
+  const cursor = new Map<GapKind, number>(GAP_KINDS.map((k) => [k, 0]));
+  const held = new Map<GapKind, number>(GAP_KINDS.map((k) => [k, 0]));
+  /** The kind's next target that no earlier pick covers, or undefined when it has none left. */
+  const next = (kind: GapKind): GapTarget | undefined => {
+    const list = lists[kind];
+    let i = cursor.get(kind)!;
+    while (i < list.length) {
+      const t = list[i]!;
+      if (!seenQuery.has(t.query.toLowerCase()) && !(t.droneId && seenDrone.has(t.droneId))) break;
+      i++;
     }
+    cursor.set(kind, i);
+    return list[i];
+  };
+  while (out.length < input.limit) {
+    let best: { kind: GapKind; target: GapTarget; score: number } | undefined;
+    for (const kind of GAP_KINDS) {
+      const target = next(kind);
+      if (!target) continue;
+      const have = held.get(kind)!;
+      const score = have === 0 ? Infinity : rates[kind] / (have + 1);
+      // A tie goes to the kind with fewer slots, then to the one that filled more (so a run with
+      // fewer slots than kinds drops the kinds that yield least), then to the earlier kind.
+      const ahead =
+        !best ||
+        score > best.score ||
+        (score === best.score &&
+          (have < held.get(best.kind)! ||
+            (have === held.get(best.kind)! && rates[kind] > rates[best.kind])));
+      if (ahead) best = { kind, target, score };
+    }
+    if (!best) break;
+    seenQuery.add(best.target.query.toLowerCase());
+    if (best.target.droneId) seenDrone.add(best.target.droneId);
+    held.set(best.kind, held.get(best.kind)! + 1);
+    cursor.set(best.kind, cursor.get(best.kind)! + 1);
+    out.push(best.target);
   }
   return out;
 }

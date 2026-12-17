@@ -5,7 +5,11 @@ import {
   type Owner,
 } from "@/entities/drone/catalog-invariants";
 import { catalogueView } from "@/entities/drone/identity-group";
+import type { OriginEvidence } from "@/entities/drone/origin-audit";
 import type { Drone } from "@/entities/drone/types";
+import type { ServerDocumentStore } from "@/shared/contracts/store";
+import { loadIndependence } from "@/shared/infra/identity/independence.server";
+import { originEvidence } from "@/shared/infra/identity/origin-evidence";
 import type { AutonomyEventKind } from "@/shared/contracts/verification";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
@@ -236,7 +240,9 @@ export async function runInvariantsAndBreaker(
   const maxWithdrawals = opts.maxWithdrawals ?? MAX_WITHDRAWALS;
   const tried = new Set<string>();
   let byInvariants = 0;
-  const violations = catalogInvariants(stored(), catalogueView(stored()));
+  const violations = catalogInvariants(stored(), catalogueView(stored()), {
+    origin: await originEvidenceFor(documents, stored(), now),
+  });
   for (const v of violations) {
     report.violations[v.invariant]++;
     if (!v.owner) {
@@ -315,8 +321,39 @@ export async function runInvariantsAndBreaker(
   return report;
 }
 
+/**
+ * What the origin invariant may know: the run's independence context and the posts behind the
+ * origin claims of the entries whose origin the repair filled from the reports. The archive is
+ * read only when there is such a fill; when it cannot be read, the count is by outlet and context.
+ */
+async function originEvidenceFor(
+  documents: ServerDocumentStore,
+  drones: readonly Drone[],
+  now: Date,
+): Promise<OriginEvidence> {
+  const wanted = new Set<string>();
+  for (const d of drones) {
+    const fill = d.originAuto;
+    if (!fill || fill.basis || fill.revokedAt) continue;
+    for (const c of d.originClaims ?? []) if (c.sourceId) wanted.add(c.sourceId);
+  }
+  if (!wanted.size) return {};
+  const { ctx } = await loadIndependence(documents, now);
+  try {
+    const posts = ((await documents.load("dispatches")) ?? [])
+      .map((r) => r.doc)
+      .filter((p) => wanted.has(p.id));
+    return originEvidence(ctx, posts);
+  } catch (e) {
+    console.error(`[${INVARIANTS_ACTOR}] could not read the posts behind the origin claims`, e);
+    return { ctx };
+  }
+}
+
 function ownerRef(o: Owner): DecisionRef {
   return o.kind === "alias" || o.kind === "relation" || o.kind === "distinct"
     ? { kind: o.kind, droneId: o.droneId, claimId: o.claimId! }
-    : { kind: o.kind, droneId: o.droneId };
+    : o.kind === "origin" && o.recount
+      ? { kind: "origin", droneId: o.droneId, recount: true }
+      : { kind: o.kind, droneId: o.droneId };
 }

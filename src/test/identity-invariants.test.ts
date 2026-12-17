@@ -277,6 +277,52 @@ describe("the invariants", () => {
     expect((await runInvariantsAndBreaker({ now: NOW })).withdrawn).toEqual([]);
   });
 
+  it("takes back a fill counted by reports as a recount, which does not reverse its event", async () => {
+    const fill = (counted?: "sources") =>
+      drone("a", "Alpha", {
+        origin: "IR",
+        originClaims: [
+          { country: "IR", source: "Wire · u1", candidateId: "c0", at: "2026-11-01T00:00:00Z" },
+          { country: "IR", source: "Wire · u2", candidateId: "c1", at: "2026-11-01T00:00:00Z" },
+        ],
+        originAuto: {
+          at: ago(3 * HOUR),
+          previous: "??",
+          origin: "IR",
+          reports: 2,
+          sources: ["Wire · u1", "Wire · u2"],
+          ...(counted ? { counted } : {}),
+        },
+      });
+    const appliedEvent = (): AutonomyEvent => ({
+      id: "applied-1",
+      at: ago(3 * HOUR),
+      action: "origin_auto_applied",
+      actor: "catalog-repair",
+      actorKind: "system",
+      targetCollection: "drones",
+      targetId: "a",
+      reversible: true,
+    });
+    const before = appliedEvent();
+    const env = await setup([fill()], [before]);
+    expect((await runInvariantsAndBreaker({ now: NOW })).withdrawn).toEqual(["origin:a"]);
+    expect((await env.stored("a")).origin).toBe("??");
+    expect(env.events.find((e) => e.action === "origin_fill_recounted")).toMatchObject({
+      targetId: "a",
+      actor: "identity:invariants",
+    });
+    expect(env.unapplied()).toEqual([]);
+    expect(before.reversedBy).toBeUndefined();
+
+    // A fill made under today's count that lost a source is the loop's own: its event is reversed.
+    const own = appliedEvent();
+    const env2 = await setup([fill("sources")], [own]);
+    expect((await runInvariantsAndBreaker({ now: NOW })).withdrawn).toEqual(["origin:a"]);
+    expect(env2.unapplied()[0]).toMatchObject({ action: "origin_auto_unapplied", targetId: "a" });
+    expect(own.reversedBy).toBeDefined();
+  });
+
   it("never takes back an analyst's decision: the violation is only counted", async () => {
     const env = await setup([
       drone("a", "Alpha", { distinctFrom: ["b"] }),

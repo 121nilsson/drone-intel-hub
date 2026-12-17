@@ -165,6 +165,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "taxonomy_candidates_settled",
   "origin_auto_applied",
   "origin_auto_unapplied",
+  "origin_fill_recounted",
   "candidate_auto_merged",
   "candidate_auto_promoted",
   "rule_auto_activated",

@@ -35,6 +35,8 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   relation_auto_unapplied: "Variant relation withdrawn",
   origin_auto_applied: "Origin filled or changed from the reports",
   origin_auto_unapplied: "Automatic origin withdrawn",
+  origin_fill_recounted:
+    "Origin fill taken back: its reports are fewer than two independent sources",
   spec_key_mapped: "Spec key mapped onto a measurement",
   spec_key_unmapped: "Spec key mapping withdrawn",
   spec_keys_reviewed: "Spec keys read by a model",
@@ -112,6 +114,7 @@ export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   taxonomy_candidates_settled: "Corrections and rules",
   origin_auto_applied: "Corrections and rules",
   origin_auto_unapplied: "Corrections and rules",
+  origin_fill_recounted: "Corrections and rules",
   rule_probation_started: "Corrections and rules",
   rule_replay_requested: "Corrections and rules",
   rule_auto_activated: "Corrections and rules",

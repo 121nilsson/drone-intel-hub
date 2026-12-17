@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   decideOrigin,
+  fillStoodOn,
+  reportFillHolds,
   withdrawOriginFill,
   originFor,
   originProposal,
   originStanding,
+  originTally,
   withOriginClaim,
 } from "@/entities/drone/origin-audit";
+import { outletKey } from "@/entities/source/outlet-record";
 import { repairDrone } from "@/entities/drone/repair";
 import type { Drone, Extraction } from "@/entities/drone/types";
 
@@ -60,6 +64,66 @@ describe("the origin a report gives a system", () => {
   it("counts each candidate once", () => {
     const d = drone("??", ["US"]);
     expect(withOriginClaim(d, { country: "US", source: "s", candidateId: "c0", at: AT })).toBe(d);
+  });
+});
+
+describe("counting the sources behind an origin", () => {
+  const from = (...sources: string[]) => {
+    let d = drone("??", []);
+    sources.forEach((source, i) => {
+      d = withOriginClaim(d, {
+        country: "US",
+        source,
+        sourceId: `p${i}`,
+        candidateId: `c${i}`,
+        at: AT,
+      });
+    });
+    return d;
+  };
+
+  it("counts one outlet once, however many of its reports give the country", () => {
+    const d = from("Outlet · https://o.example/1", "Outlet · https://o.example/2");
+    expect(originTally(d)).toEqual([{ country: "US", count: 1, reports: 2 }]);
+    expect(originProposal(d)).toBeUndefined();
+    const two = from("Outlet · https://o.example/1", "Other · https://other.example/2");
+    expect(originProposal(two)).toMatchObject({ kind: "fill", country: "US", support: 2 });
+  });
+
+  it("counts two outlets that carry one text, or are one echo network, once", () => {
+    const d = from("Outlet · https://o.example/1", "Other · https://other.example/2");
+    const post = (id: string) => ({
+      id,
+      outlet: id === "p0" ? "Outlet" : "Other",
+      text: "",
+      contentHash: "ffffffffffffffff",
+    });
+    expect(originTally(d, { post })[0]).toMatchObject({ count: 1, reports: 2 });
+    const networks = new Map([
+      [outletKey("Outlet"), "n1"],
+      [outletKey("Other"), "n1"],
+    ]);
+    expect(originProposal(d, { ctx: { networks } })).toBeUndefined();
+  });
+
+  it("never takes a gap-only outlet or one on probation as a witness, but lets it disagree", () => {
+    const d = from("Outlet · https://o.example/1", "Found · https://found.example/2");
+    const gapOnly = new Set([outletKey("Found")]);
+    expect(originTally(d, { ctx: { gapOnly } })).toEqual([{ country: "US", count: 1, reports: 2 }]);
+    expect(originProposal(d, { ctx: { probation: gapOnly } })).toBeUndefined();
+    // Two established outlets say US and a gap-only page says RU: not of one mind, no fill.
+    let split = from("Outlet · https://o.example/1", "Other · https://other.example/2");
+    split = withOriginClaim(split, {
+      country: "RU",
+      source: "Found · https://found.example/3",
+      candidateId: "c9",
+      at: AT,
+    });
+    expect(originTally(split, { ctx: { gapOnly } })).toEqual([
+      { country: "US", count: 2, reports: 2 },
+      { country: "RU", count: 0, reports: 1 },
+    ]);
+    expect(originProposal(split, { ctx: { gapOnly } })).toBeUndefined();
   });
 });
 
@@ -145,6 +209,35 @@ describe("taking back an origin the system filled", () => {
     const back = withdrawOriginFill(filled(["IR", "IR"]), "x", LATER)!;
     expect(withdrawOriginFill(back, "x", LATER)).toBeUndefined();
     expect(withdrawOriginFill(drone("IR", ["IR", "IR"]), "x", LATER)).toBeUndefined();
+  });
+
+  it("reads what an older fill rested on from its outlets, not from its count of reports", () => {
+    const old = { ...auto, reports: 6, sources: ["Wire · u1", "Wire · u2", "Post · u3"] };
+    expect(fillStoodOn(old)).toBe(2);
+    expect(fillStoodOn({ ...old, counted: "sources" })).toBe(6);
+    expect(fillStoodOn({ ...auto, sources: [] })).toBe(2);
+    expect(originStanding(filled(["IR", "IR"]))).toMatchObject({
+      state: "auto",
+      counted: "reports",
+    });
+    expect(
+      originStanding({ ...filled(["IR", "IR"]), originAuto: { ...auto, counted: "sources" } }),
+    ).toMatchObject({ state: "auto", counted: "sources" });
+  });
+
+  it("holds a fill with two outlets, not one with two reports of one outlet or two feeds of it", () => {
+    const from = (sources: string[], previous = "??") => {
+      let d = drone("IR");
+      sources.forEach((source, i) => {
+        d = withOriginClaim(d, { country: "IR", source, candidateId: `c${i}`, at: AT });
+      });
+      return { ...d, originAuto: { ...auto, previous } };
+    };
+    expect(reportFillHolds(from(["Wire · u1", "Post · u2"]))).toBe(true);
+    expect(reportFillHolds(from(["Wire · u1", "Wire · u2"]))).toBe(false);
+    expect(reportFillHolds(from(["Wire (War) · u1", "Wire (Economy) · u2"]))).toBe(false);
+    // A change of a stored country is not judged: taking it back would restore that country.
+    expect(reportFillHolds(from(["Wire · u1", "Wire · u2"], "RU"))).toBe(true);
   });
 
   it("is not filled again on the same reports, and is once more reports give the country", () => {

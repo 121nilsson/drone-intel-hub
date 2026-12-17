@@ -343,6 +343,7 @@ describe("origin fill marker", () => {
       previous: "??",
       origin: "IR",
       reports: 2,
+      counted: "sources",
       sources: ["outlet-a", "outlet-b"],
     });
   });

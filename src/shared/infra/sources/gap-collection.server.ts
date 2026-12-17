@@ -4,6 +4,8 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   collectionTargets,
   gapMemory,
+  kindYield,
+  WITNESS_KINDS,
   type NewNameCandidate,
   gapYield,
   type GapEventView,
@@ -12,8 +14,9 @@ import {
 } from "@/entities/drone/collection-gaps";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { mentionsName } from "@/entities/drone/name-key";
+import { catalogueView } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
-import { sameSite, sourceKeys } from "@/entities/source/discovery";
+import { blockedHost, onProbation, sameSite, sourceKeys } from "@/entities/source/discovery";
 import { outletKey } from "@/entities/source/outlet-record";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
@@ -44,11 +47,16 @@ import { checkFetchUrl, resolvePublic, safeGet } from "./safe-fetch.server";
 export { checkFetchUrl, isPrivateAddress, safeGet } from "./safe-fetch.server";
 
 /**
- * The loop that goes and looks for what the catalogue is missing. Targets come from the catalogue
- * itself (entities/drone/collection-gaps.ts): a key figure a recently reported entry lacks, a next
- * check its brief lists, a reference system no kept post ever named, and a second outlet for a new
- * name in the queue that one outlet reported (a result from that outlet is skipped, and the queue's
- * own corroboration does any promoting; this loop only adds posts). Each is searched on the web
+ * The loop that goes and looks for what the catalogue is missing and for what its loops wait
+ * for. Targets come from the catalogue itself (entities/drone/collection-gaps.ts): a key figure
+ * or a propulsion a recently reported entry lacks, a next check its brief lists, a reference
+ * system no kept post ever named, and a second source where a loop has one and needs two: a new
+ * name in the queue that one outlet reported, an alias one source ties to an entry, a scope one
+ * source gives an entry (a result from the outlet that already said it is skipped, and the
+ * loop that waits does any deciding; this loop only adds posts). For the alias and the scope,
+ * results from an outlet the system already monitors are fetched first, because a page from an
+ * outlet known only through these searches is never the witness an identity gate counts; the
+ * list of monitored hosts is never sent to the search provider. Each is searched on the web
  * with plain words only, at most three results are fetched, and a page is stored only as an
  * ordinary pending dispatch (through `collectSource`) that passes the relevance gate and names the
  * system searched for. Nothing is analysed here and no model is called: the ordinary pipeline
@@ -64,7 +72,8 @@ export { checkFetchUrl, isPrivateAddress, safeGet } from "./safe-fetch.server";
  */
 export const GAP_CATEGORY = "source:gaps";
 const ACTOR = "sources:gaps";
-export const MAX_TARGETS_PER_RUN = 5;
+/** Four runs a day use the daily budget of 40 (GAP_DAILY_SEARCHES). */
+export const MAX_TARGETS_PER_RUN = 10;
 /** Results fetched per target, however many the provider returns. */
 export const MAX_FETCHES_PER_TARGET = 3;
 const SEARCH_RESULTS = 10;
@@ -93,12 +102,18 @@ export const NO_PROVIDER_REASON =
 // ---------------------------------------------------------------------------------------------
 // Storing a page
 
-/** The outlet a page is filed under: a monitored source for the host, else one named from the host. */
+/**
+ * The outlet a page is filed under: a monitored source for the host, else one named from the host.
+ * On a host of many authors (`multiTenant`) a page is never the monitored channel's: it is filed
+ * under the host, so it stays an outlet known only through these searches and is no witness.
+ */
 export function outletFor(host: string, sources: readonly MonitoredSource[]): MonitoredSource {
   const bare = host.toLowerCase().replace(/^www\./, "");
-  const monitored = sources.find(
-    (s) => s.platform !== "Telegram" && sourceKeys(s).some((k) => sameSite(k, bare)),
-  );
+  const monitored = multiTenant(bare)
+    ? undefined
+    : sources.find(
+        (s) => s.platform !== "Telegram" && sourceKeys(s).some((k) => sameSite(k, bare)),
+      );
   if (monitored) return monitored;
   const name = outletNameOfHost(bare);
   return {
@@ -110,6 +125,47 @@ export function outletFor(host: string, sources: readonly MonitoredSource[]): Mo
     notes: "",
     autoSync: false,
   };
+}
+
+/**
+ * Hosts where one site is many authors, beyond the social and video hosts source discovery
+ * already refuses (`blockedHost`): a monitored channel there says nothing about another page on
+ * the same host.
+ */
+const MULTI_TENANT_HOSTS = [
+  "t.me",
+  "telegra.ph",
+  "github.com",
+  "medium.com",
+  "substack.com",
+  "wordpress.com",
+  "blogspot.com",
+  "livejournal.com",
+  "tumblr.com",
+];
+
+/** Whether a host (lower case, no "www.") carries many authors' pages. */
+function multiTenant(host: string): boolean {
+  return blockedHost(host) || MULTI_TENANT_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
+const hostOf = (url: string): string | undefined => {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Whether a result is from an outlet the system monitors already, on a host of its own. A source
+ * on probation is not one: the identity gates do not count it as a witness either.
+ */
+export function fromMonitoredOutlet(url: string, sources: readonly MonitoredSource[]): boolean {
+  const host = hostOf(url);
+  if (!host || multiTenant(host)) return false;
+  const outlet = outletFor(host, sources);
+  return sources.includes(outlet) && !onProbation(outlet);
 }
 
 /** Stamps what `collectSource` builds, and never stores a duplicate stub (it would name an outlet). */
@@ -144,6 +200,8 @@ interface Context {
   dispatches: LocalDispatchRepository;
   sources: readonly MonitoredSource[];
   drones: readonly Drone[];
+  /** The catalogue as readers see it: a merged entry answers to its donors' names too. */
+  view: readonly Drone[];
   archivedUrls: Set<string>;
   pattern: RegExp | null;
   search: WebSearch;
@@ -153,10 +211,20 @@ interface Context {
 }
 
 async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResult> {
-  const found = await ctx.search.search(target.query, { limit: SEARCH_RESULTS });
+  const results = await ctx.search.search(target.query, { limit: SEARCH_RESULTS });
+  // A witness search fetches established outlets first, in the provider's order otherwise.
+  const found = WITNESS_KINDS.has(target.kind)
+    ? [
+        ...results.filter((r) => fromMonitoredOutlet(r.url, ctx.sources)),
+        ...results.filter((r) => !fromMonitoredOutlet(r.url, ctx.sources)),
+      ]
+    : results;
   const rejected: Record<string, number> = {};
   const stored: string[] = [];
-  const drone = target.droneId ? ctx.drones.find((d) => d.id === target.droneId) : undefined;
+  const drone = target.droneId
+    ? (ctx.view.find((d) => d.id === target.droneId) ??
+      ctx.drones.find((d) => d.id === target.droneId))
+    : undefined;
   const names = drone ? catalogNames(drone) : [target.name];
   const seen = new Set<string>();
   let fetched = 0;
@@ -171,6 +239,15 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
     seen.add(key);
     if (ctx.archivedUrls.has(key)) {
       bump(rejected, "already_archived");
+      continue;
+    }
+    // The outlet that already said it cannot be the second source: no fetch is spent on it.
+    const resultHost = hostOf(result.url);
+    if (
+      resultHost &&
+      target.outletKeys?.includes(outletKey(outletFor(resultHost, ctx.sources).name))
+    ) {
+      bump(rejected, "same_outlet");
       continue;
     }
     if (fetched >= MAX_FETCHES_PER_TARGET) {
@@ -202,8 +279,14 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
       bump(rejected, "names_not_target");
       continue;
     }
+    // A page that does not carry the alias cannot tie it to the system.
+    if (target.alias && !mentionsName(text, target.alias)) {
+      bump(rejected, "names_not_target");
+      continue;
+    }
     const outlet = outletFor(new URL(page.url).hostname, ctx.sources);
-    // The same outlet again is the same report: it cannot be the second one.
+    // The same outlet again is the same report: it cannot be the second one (a redirect may have
+    // landed there).
     if (target.outletKeys?.includes(outletKey(outlet.name))) {
       bump(rejected, "same_outlet");
       continue;
@@ -320,20 +403,19 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   const queue = candidates.list();
 
   const views = events.map(afterOf);
-  const outcomes = new Map<string, GapOutcome>(
-    gapYield(views, catalogue, archive, now.getTime(), queue).rows.map((r) => [
-      r.eventId,
-      r.outcome,
-    ]),
-  );
+  const judged = gapYield(views, catalogue, archive, now.getTime(), queue).rows;
+  const outcomes = new Map<string, GapOutcome>(judged.map((r) => [r.eventId, r.outcome]));
   let missing: Awaited<ReturnType<typeof services.recall.missing>> = [];
   try {
     missing = await services.recall.missing();
   } catch (e) {
     console.error("[sources:gaps] could not read the recall report", e);
   }
+  const view = catalogueView(catalogue);
   const targets = collectionTargets({
     drones: catalogue,
+    view,
+    yield: kindYield(judged, now.getTime()),
     nextChecks: catalogue
       .filter((d) => !d.mergedInto)
       .map(openNextChecks)
@@ -360,6 +442,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     dispatches,
     sources: sources.list(),
     drones: catalogue,
+    view,
     archivedUrls: new Set(archive.map((d) => canonicalUrl(d.url)).filter(Boolean)),
     pattern: buildCatalogPattern(catalogue),
     search,
@@ -399,6 +482,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
         name: target.name,
         query: target.query,
         ...(target.figure ? { figure: target.figure } : {}),
+        ...(target.alias ? { alias: target.alias } : {}),
         provider: search.provider,
         results: r.results,
         stored: r.stored,
