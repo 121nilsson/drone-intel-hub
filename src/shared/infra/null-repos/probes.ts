@@ -6,6 +6,9 @@ export const nullProbeRepo: ProbeRepo = {
   async since() {
     return [];
   },
+  async graded() {
+    return [];
+  },
   async lastProbed() {
     return new Map();
   },

@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelRoute } from "@/shared/contracts/model-route-repo";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import { WITHDRAWAL_OF } from "@/shared/contracts/verification";
+import type { ProbeRow } from "@/shared/contracts/probe-repo";
+import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { setServerServices } from "@/shared/infra/server-services.server";
-import { runModelRouting } from "@/shared/infra/autonomy/model-route-loop.server";
+import { probeBarred, runModelRouting } from "@/shared/infra/autonomy/model-route-loop.server";
 import { resetModelRoutes } from "@/shared/infra/model-route.server";
 import { BUILTIN_PROVIDERS } from "@/shared/infra/ai-providers";
 
@@ -45,6 +47,7 @@ let routes: ModelRoute[];
 let events: Record<string, unknown>[];
 let ledgerRows: AutonomyEvent[];
 let ledgerFails: boolean;
+let probeRows: ProbeRow[];
 
 const spend = (p: { provider: string; model: string }, tokens: number) => ({
   day: "2026-12-05",
@@ -70,6 +73,8 @@ beforeEach(() => {
   events = [];
   ledgerRows = [];
   ledgerFails = false;
+  probeRows = [];
+  delete process.env["PROBE_BRAKE"];
   measured = undefined;
   resetModelRoutes();
   cheaperChallenger();
@@ -87,6 +92,15 @@ beforeEach(() => {
         return measured ? async () => measured! : undefined;
       },
     } as import("@/shared/contracts/ai-usage-repo").AiUsageRepo,
+    probes: {
+      record: async () => {},
+      since: async () => {
+        throw new Error("a loop read the ungraded probe rows");
+      },
+      graded: async () => probeRows,
+      lastProbed: async () => new Map(),
+      prune: async () => 0,
+    },
     modelRoutes: {
       all: async () => routes,
       put: async (r) => void (routes = [r]),
@@ -114,6 +128,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   setServerServices(null);
   delete process.env["MODEL_ROUTE"];
+  delete process.env["PROBE_BRAKE"];
 });
 
 const kinds = () => events.map((e) => e["action"]);
@@ -234,6 +249,139 @@ describe("withdrawal by the same run", () => {
     expect(kinds()).toEqual(["model_route_unapplied"]);
   });
 });
+describe("withdrawal by the known-answer probes", () => {
+  const APPLIED = "2026-12-08T00:00:00Z";
+  const stored = (): ModelRoute => ({
+    tier: "tier1",
+    ...GROQ,
+    appliedAt: APPLIED,
+    basis: {
+      windowDays: 30,
+      rule: "cheaper",
+      challenger: { ...GROQ, n: 300, rate: 0.75, lower: 0.7, upper: 0.8, cost: null },
+      incumbent: { ...NVIDIA, n: 400, rate: 0.7, lower: 0.65, upper: 0.75, cost: null },
+    },
+    previous: { ...NVIDIA, rate: 0.7, n: 400 },
+  });
+  const probe = (i: number, at: string, ok: boolean, model: string): ProbeRow => ({
+    kind: "figure",
+    family: "range",
+    expected: "40 km",
+    result: ok ? "ok" : "wrong",
+    pipeline: PIPELINE_VERSION,
+    checkDigest: `digest-${i}`,
+    runId: `run-${at}`,
+    probedAt: at,
+    fixtureId: `fx-${i}`,
+    fixtureKind: "positive",
+    language: "en",
+    route: model,
+    outcome: "queued",
+  });
+  /** 30 posts right under nvidia before the route; `wrong` of them wrong under `model` after it. */
+  const probed = (wrong: number, model = GROQ.model) =>
+    Array.from({ length: 30 }, (_, i) => [
+      probe(i, "2026-12-07T03:00:00Z", true, NVIDIA.model),
+      probe(i, "2026-12-09T03:00:00Z", i >= wrong, model),
+    ]).flat();
+  // The route's own verified rate holds (75 %), so only the probes can speak against it.
+  const holding = () => {
+    claims = [
+      ...claimsOf(NVIDIA.model, 280, 120),
+      ...claimsOf(GROQ.model, 150, 50).map((c) => ({
+        ...c,
+        verification: { ...c.verification, at: "2026-12-09T00:00:00Z" },
+      })),
+    ];
+    ledgerRows = [event("model_route_applied", new Date(APPLIED))];
+  };
+
+  it("takes a route back when the posts probed before and after it read worse, as the probes' finding", async () => {
+    routes = [stored()];
+    holding();
+    probeRows = probed(10);
+    const r = await runModelRouting({ now: NOW });
+    expect(r.withdrawn[0]).toMatch(/tier1: known-answer probes read worse.*10 of 30/);
+    expect(routes).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      action: "model_route_unapplied",
+      actor: "evaluation:probes",
+      before: GROQ,
+      after: { order: "configured", pipeline: PIPELINE_VERSION, paired: 30, worse: 10, better: 0 },
+    });
+  });
+
+  it("keeps the route on a few misses, on too few posts, and on posts another model answered", async () => {
+    holding();
+    for (const rows of [probed(3), probed(10).slice(0, 2 * 19), probed(10, NVIDIA.model)]) {
+      routes = [stored()];
+      probeRows = rows;
+      const r = await runModelRouting({ now: NOW });
+      expect(r.withdrawn).toEqual([]);
+      expect(routes).toHaveLength(1);
+    }
+    expect(events).toEqual([]);
+  });
+
+  it("counts a post the routed model could not read, where the heuristic's answer was kept", async () => {
+    routes = [stored()];
+    holding();
+    probeRows = probed(10, "heuristic");
+    expect((await runModelRouting({ now: NOW })).withdrawn[0]).toMatch(/known-answer probes/);
+    expect(routes).toEqual([]);
+  });
+
+  it("compares within one pipeline version only", async () => {
+    routes = [stored()];
+    holding();
+    probeRows = probed(10).map((r) =>
+      r.probedAt < APPLIED ? { ...r, pipeline: "drone-osint-v9/2" } : r,
+    );
+    expect((await runModelRouting({ now: NOW })).withdrawn).toEqual([]);
+    expect(routes).toHaveLength(1);
+  });
+
+  it("probe brake off: the same probes withdraw nothing", async () => {
+    process.env["PROBE_BRAKE"] = "off";
+    routes = [stored()];
+    holding();
+    probeRows = probed(10);
+    expect((await runModelRouting({ now: NOW })).withdrawn).toEqual([]);
+    expect(routes).toHaveLength(1);
+    expect(events).toEqual([]);
+  });
+
+  it("does not choose a pair the probes withdrew again until the pipeline version changes", async () => {
+    const withdrawn = (pipeline: string): AutonomyEvent => ({
+      ...event("model_route_unapplied", new Date(NOW.getTime() - 8 * DAY)),
+      actor: "evaluation:probes",
+      before: GROQ,
+      after: { order: "configured", pipeline },
+    });
+    // Past the 7-day rest, with the cheaper challenger's evidence as good as ever.
+    ledgerRows = [withdrawn(PIPELINE_VERSION)];
+    expect(probeBarred(ledgerRows, "tier1", PIPELINE_VERSION)).toEqual(
+      new Set([GROQ.provider + "\n" + GROQ.model]),
+    );
+    expect(probeBarred(ledgerRows, "tier2", PIPELINE_VERSION).size).toBe(0);
+    expect((await runModelRouting({ now: NOW })).applied).toEqual([]);
+    expect(routes).toEqual([]);
+
+    ledgerRows = [withdrawn("drone-osint-v9/2")];
+    expect((await runModelRouting({ now: NOW })).applied).toEqual([`tier1: groq/${GROQ.model}`]);
+  });
+
+  it("a withdrawal the loop made itself bars nothing", () => {
+    const own: AutonomyEvent = {
+      ...event("model_route_unapplied", NOW),
+      before: GROQ,
+      after: { order: "configured", pipeline: PIPELINE_VERSION },
+    };
+    expect(probeBarred([own], "tier1", PIPELINE_VERSION).size).toBe(0);
+  });
+});
+
 function sample(
   pair: typeof NVIDIA,
   durationMs: number,

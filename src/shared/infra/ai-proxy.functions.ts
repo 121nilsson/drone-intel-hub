@@ -26,9 +26,11 @@ export const chatCompletion = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ data }): Promise<ChatResult> => {
-    // Images are sent by server loops only (visionCompletion). A browser caller cannot attach one.
-    const { images: _images, ...input } = data;
+    // Images are sent by server loops only (visionCompletion). A browser caller cannot attach one,
+    // and cannot ask for another purpose's provider order either (routeAs is the probes' own).
+    const { images: _images, routeAs: _routeAs, ...input } = data;
     void _images;
+    void _routeAs;
     return chatCompletionOnce(input);
   });
 

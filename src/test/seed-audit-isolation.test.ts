@@ -60,7 +60,7 @@ describe("the audit seed set stays out of the learning loops", () => {
     expect(users).toEqual([]);
   });
 
-  it("hands the seed claims to the known-answer probes only, whose results nothing else reads", () => {
+  it("hands the seed claims to the known-answer probes only, and lets no loop read a seed result", () => {
     const seedProbeUsers = sources
       .filter((s) => s.file !== SEED_MEASUREMENT && /seedProbeFixtures/.test(s.text))
       .map((s) => s.file);
@@ -70,9 +70,19 @@ describe("the audit seed set stays out of the learning loops", () => {
       .map((s) => s.file)
       .sort();
     expect(resultReaders).toEqual([
+      "shared/infra/evaluation/probe-standing.server.ts",
       "shared/infra/evaluation/probes-report.server.ts",
       "shared/infra/evaluation/probes.server.ts",
     ]);
+    // The loops' reader takes graded rows only, and the adapter never puts a seed row among them.
+    const standing = sources.find(
+      (s) => s.file === "shared/infra/evaluation/probe-standing.server.ts",
+    )!;
+    expect(standing.text).toMatch(/\.probes\.graded\(/);
+    expect(standing.text).not.toMatch(/\.probes\.(since|record|lastProbed|prune)\(/);
+    const adapter = sources.find((s) => s.file === "shared/infra/postgres/probe-repo.server.ts")!;
+    const graded = adapter.text.slice(adapter.text.indexOf("async graded("));
+    expect(graded.slice(0, graded.indexOf("async lastProbed("))).toMatch(/fixture_kind <> 'seed'/);
   });
 
   it("finds the seed measurement, so the checks above are not vacuous", () => {

@@ -92,6 +92,7 @@ describe("autonomy switch definitions", () => {
       "media_collection",
       "model_route",
       "notify",
+      "probe_brake",
       "queue_drain",
       "relevance_recovery",
       "rule_probation",

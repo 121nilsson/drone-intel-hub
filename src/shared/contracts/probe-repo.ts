@@ -1,6 +1,8 @@
 /**
  * Known-answer probes (evaluation:probes): the checks one probe produced, as stored in
- * `probe_results` (migration 039). Measurement only; nothing in the catalogue reads them.
+ * `probe_results` (migration 039). The catalogue never reads them. Two loops do, through
+ * `graded` and shared/infra/evaluation/probe-standing.server.ts: a model route and the archive
+ * re-read after a new pipeline version are taken back or held when the same posts read worse.
  */
 
 /**
@@ -47,6 +49,13 @@ export interface ProbeRepo {
   record(rows: readonly ProbeRow[]): Promise<void>;
   /** Every row probed in the last `days` days, newest first. */
   since(days: number): Promise<ProbeRow[]>;
+  /**
+   * The rows a loop may read, newest first: graded checks of the git corpus and its variants in
+   * the last `days` days, with the pipeline version and the check digest they were stamped with,
+   * and the `error` row of a probe the chain threw on. Never a row from the audit seed set or a
+   * row written before the stamps.
+   */
+  graded(days: number): Promise<ProbeRow[]>;
   /** When each fixture was last probed, for picking the ones probed longest ago. */
   lastProbed(): Promise<Map<string, string>>;
   /** Delete rows older than `days`; returns how many. */

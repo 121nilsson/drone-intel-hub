@@ -182,7 +182,13 @@ export const AUTONOMY_SWITCHES = {
     env: "MODEL_ROUTE",
     default: true,
     description:
-      "Lets the system choose which configured provider and model extraction tries first, from what each verifies: a challenger replaces the tier's first pair when both have at least 200 verdict-carrying claims in 30 days, its verified-rate lower bound is within a point of the incumbent's rate, and it costs at least 15 % less per verified claim (or the same and clearly better). It only reorders the operator's configured chain. 5 % of extraction calls (never the second reader, the jury, controls or translation) try the next candidate first so a fallback earns evidence. A route is withdrawn daily when its pair leaves the chain or its rate drops more than 3 points; a tier changes at most once a day and rests 7 days after a withdrawal. Every route and withdrawal is written to the ledger. Off reads no stored route, explores nothing and proposes nothing: the configured order applies.",
+      "Lets the system choose which configured provider and model extraction tries first, from what each verifies: a challenger replaces the tier's first pair when both have at least 200 verdict-carrying claims in 30 days, its verified-rate lower bound is within a point of the incumbent's rate, and it costs at least 15 % less per verified claim (or the same and clearly better). It only reorders the operator's configured chain. 5 % of extraction calls (never the second reader, the jury, controls or translation) try the next candidate first so a fallback earns evidence. A route is withdrawn daily when its pair leaves the chain or its rate drops more than 3 points, and by the known-answer probes when the same posts read worse since it was applied (PROBE_BRAKE); a tier changes at most once a day and rests 7 days after a withdrawal. Every route and withdrawal is written to the ledger. Off reads no stored route, explores nothing and proposes nothing: the configured order applies.",
+  },
+  probe_brake: {
+    env: "PROBE_BRAKE",
+    default: true,
+    description:
+      "Lets the known-answer probes act as a brake, on posts whose answer is in git and never on the audit seed set. A model route is withdrawn when the posts probed both before and after it was applied read worse (a one-sided sign test at 1 % over at least 20 posts, a post and its variants counting once), and that pair is not chosen again until the pipeline version changes. After a new pipeline version the sync's re-read of the archive waits for the probes, at most 36 hours, and is held while the same posts read worse than under the version the archive is in, at most 7 days, then it runs anyway; new posts are never held. While either comparison is waited for, a probe run reads the posts it needs first. Every withdrawal, hold and release is written to the ledger. Off: the probes only measure, and the re-read starts at once.",
   },
   queue_drain: {
     env: "QUEUE_DRAIN",

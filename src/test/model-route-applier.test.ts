@@ -8,6 +8,7 @@ import {
 } from "@/shared/infra/proposals/model-route-apply.server";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { ModelRouteBasis } from "@/entities/drone/model-yield";
+import { finderOf } from "@/shared/infra/autonomy/finders";
 
 const NOW = new Date("2026-12-11T00:00:00Z");
 const draft = (over: Record<string, unknown> = {}) => ({
@@ -168,5 +169,26 @@ describe("model route apply and withdrawal", () => {
       "model_route_applied",
       "model_route_unapplied",
     ]);
+    expect(events[1]).toMatchObject({ actor: "evaluation:routes", after: { order: "configured" } });
+  });
+
+  it("a withdrawal someone else found carries that finder and what it rested on", async () => {
+    await applyModelRoute(admitted(), { basis, previous: null, now: NOW });
+    await withdrawModelRoute(rows[0]!, "the probes read worse", {
+      actor: "evaluation:probes",
+      evidence: { pipeline: "v/1", paired: 30, worse: 9, better: 0, p: 0.002 },
+    });
+    expect(rows).toEqual([]);
+    expect(events[1]).toMatchObject({
+      action: "model_route_unapplied",
+      actor: "evaluation:probes",
+      before: { provider: "groq" },
+      after: { order: "configured", pipeline: "v/1", paired: 30, worse: 9 },
+    });
+    expect(
+      finderOf(events[1] as { actor: string; actorKind: "system" }, {
+        actor: "evaluation:routes",
+      }),
+    ).toBe("probe");
   });
 });

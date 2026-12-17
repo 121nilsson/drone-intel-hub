@@ -29,8 +29,12 @@ import { configuredPairs, EXPLORATION_SHARE, routeInChain } from "@/shared/infra
 import { admitProposal, mayAutoApply } from "@/shared/infra/proposals/admit";
 import {
   applyModelRoute,
+  PROBE_FINDER_ACTOR,
   withdrawModelRoute,
 } from "@/shared/infra/proposals/model-route-apply.server";
+import { describeShift } from "@/shared/infra/evaluation/probe-standing";
+import { shiftSince } from "@/shared/infra/evaluation/probe-standing.server";
+import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -44,7 +48,49 @@ import { serverServices } from "@/shared/infra/server-services.server";
  * way back, and the same daily run takes a route back when its pair leaves the chain or its rate
  * drops more than 3 points under the pair it replaced. 5 % of extraction calls try the next
  * candidate first (model-route-order.ts), which is what lets a fallback earn evidence at all.
+ *
+ * The known-answer probes are a second, independent brake (switch `probe_brake`): a route is
+ * taken back when the posts probed both before and after it was applied read worse
+ * (evaluation/probe-standing.ts), and the pair is not chosen again under the same pipeline
+ * version, so the loop cannot apply, lose and re-apply one route for ever.
  */
+
+/**
+ * The pairs of a tier the probes withdrew under this pipeline version, as "provider\nmodel". Read
+ * from the withdrawal events themselves, so the bar needs no state of its own.
+ */
+export function probeBarred(
+  events: readonly AutonomyEvent[],
+  tier: RouteTier,
+  pipeline: string,
+): Set<string> {
+  const out = new Set<string>();
+  for (const ev of events) {
+    if (ev.action !== "model_route_unapplied" || ev.targetId !== tier) continue;
+    if (!ev.actor.startsWith(PROBE_FINDER_ACTOR)) continue;
+    const before = ev.before as { provider?: unknown; model?: unknown } | undefined;
+    const after = ev.after as { pipeline?: unknown } | undefined;
+    if (after?.pipeline !== pipeline) continue;
+    if (typeof before?.provider === "string" && typeof before.model === "string")
+      out.add(before.provider + "\n" + before.model);
+  }
+  return out;
+}
+
+/**
+ * What the probes say about a route in force, or null when they say nothing against it. A failed
+ * read is no finding: the brake never withdraws on what it could not read.
+ */
+async function probeFinding(route: ModelRoute) {
+  if (!autonomySwitchEnabled("probe_brake")) return null;
+  try {
+    const shift = await shiftSince(route);
+    return shift.verdict === "regressed" ? shift : null;
+  } catch (e) {
+    console.error("[evaluation:routes] could not read the probes", e);
+    return null;
+  }
+}
 
 const DAY_MS = 86_400_000;
 /** A tier changes at most once a day ... */
@@ -169,6 +215,22 @@ export async function runModelRouting(opts: { now?: Date } = {}): Promise<ModelR
         report.withdrawn.push(`${tier}: ${reason}`);
         continue;
       }
+      const shift = await probeFinding(route);
+      if (shift) {
+        const found = `known-answer probes read worse since it was applied: ${describeShift(shift)}`;
+        await withdrawModelRoute(route, found, {
+          actor: PROBE_FINDER_ACTOR,
+          evidence: {
+            pipeline: PIPELINE_VERSION,
+            paired: shift.paired,
+            worse: shift.worse,
+            better: shift.better,
+            p: shift.p,
+          },
+        });
+        report.withdrawn.push(`${tier}: ${found}`);
+        continue;
+      }
     }
 
     if (candidates.length < 2) continue;
@@ -178,9 +240,13 @@ export async function runModelRouting(opts: { now?: Date } = {}): Promise<ModelR
       (p) => p.provider === firstPair.provider && p.model === firstPair.model,
     );
     if (!incumbent) continue;
+    // A pair the probes withdrew is not a challenger again until the pipeline version changes.
+    const barred = probeBarred(events ?? [], tier, PIPELINE_VERSION);
     const decision = decideRoute(
       incumbent,
-      pairs.filter((p) => p !== incumbent && automaticCandidate(p)),
+      pairs.filter(
+        (p) => p !== incumbent && automaticCandidate(p) && !barred.has(p.provider + "\n" + p.model),
+      ),
     );
     if (!decision) continue;
 

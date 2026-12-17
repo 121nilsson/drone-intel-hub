@@ -18,6 +18,7 @@ import { heartbeatUrl } from "@/shared/infra/ops/env.server";
 import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { parseSyncCooldown } from "@/shared/infra/sync-state-read.server";
+import { rereadHoldInForce } from "@/shared/infra/evaluation/reread-hold.server";
 
 /**
  * Reads what `entities/ops/notable.ts` needs from the stores. Each reader fails on its own: a store
@@ -108,27 +109,29 @@ async function tolerate<T>(what: string, read: () => Promise<T>, empty: T): Prom
 
 export async function readNotableInput(now: Date): Promise<NotableInput> {
   const services = serverServices();
-  const [events, jobs, paused, ceilings, cooldown, backups, budgets] = await Promise.all([
-    tolerate(
-      "the ledger",
-      () =>
-        services.ledger.byActions(
-          recordKinds(WITHDRAWAL_TABLE) as AutonomyEventKind[],
-          RECORD_READ,
-        ),
-      [],
-    ),
-    tolerate("the job log", readJobs, []),
-    tolerate("the loop caps", () => readPaused(now), []),
-    tolerate("the ceilings", readTokenCeilings, []),
-    tolerate(
-      "the sync cooldown",
-      async () => parseSyncCooldown(await services.sourceSync.readCooldown()),
-      null,
-    ),
-    tolerate("the backup runs", () => services.ops.backupRuns(BACKUP_RUNS_READ), null),
-    tolerate("provider budgets", budgetSummary, []),
-  ]);
+  const [events, jobs, paused, ceilings, cooldown, backups, budgets, rereadHold] =
+    await Promise.all([
+      tolerate(
+        "the ledger",
+        () =>
+          services.ledger.byActions(
+            recordKinds(WITHDRAWAL_TABLE) as AutonomyEventKind[],
+            RECORD_READ,
+          ),
+        [],
+      ),
+      tolerate("the job log", readJobs, []),
+      tolerate("the loop caps", () => readPaused(now), []),
+      tolerate("the ceilings", readTokenCeilings, []),
+      tolerate(
+        "the sync cooldown",
+        async () => parseSyncCooldown(await services.sourceSync.readCooldown()),
+        null,
+      ),
+      tolerate("the backup runs", () => services.ops.backupRuns(BACKUP_RUNS_READ), null),
+      tolerate("provider budgets", budgetSummary, []),
+      tolerate("the archive re-read hold", () => rereadHoldInForce(now), undefined),
+    ]);
   return {
     budgets,
     now,
@@ -138,6 +141,7 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
     ceilings,
     ...(cooldown ? { providerOutage: cooldown } : {}),
     ...(backups ? { backups } : {}),
+    ...(rereadHold ? { rereadHold } : {}),
   };
 }
 

@@ -116,10 +116,11 @@ export function FinderPanel() {
             one-sided 95 % upper bound on the independently found rate.
           </p>
           <p>
-            Read it as a floor: an error nobody outside the system looked at is not counted. No
-            probe or outside reference takes a decision back yet; the known-answer probes only
-            measure. What this rate will steer comes next: a category whose independently found
-            errors exceed the budget pauses its own autonomous steps.
+            Read it as a floor: an error nobody outside the system looked at is not counted. The
+            known-answer probes take back one kind of decision, a model route that made the same
+            posts read worse; no outside reference takes anything back yet. What this rate will
+            steer comes next: a category whose independently found errors exceed the budget pauses
+            its own autonomous steps.
           </p>
         </Explain>
       </div>

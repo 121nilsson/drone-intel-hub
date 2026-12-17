@@ -180,6 +180,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "ai_budget_resumed",
   "model_route_applied",
   "model_route_unapplied",
+  "pipeline_reread_held",
+  "pipeline_reread_released",
   "gap_searched",
   "injection_suspected",
   "duplicate_marked_distinct",

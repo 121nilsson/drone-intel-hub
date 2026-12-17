@@ -67,6 +67,7 @@ function fakes(opts: { used?: { input: number; output: number } } = {}) {
       recorded.push(...rows);
     },
     since: async () => recorded,
+    graded: async () => recorded.filter((r) => r.fixtureKind !== "seed"),
     lastProbed: async () => new Map(),
     prune: async () => 0,
   };
@@ -121,6 +122,16 @@ describe("known-answer probes", () => {
     expect(recorded.length).toBeGreaterThan(0);
     expect(new Set(recorded.map((x) => x.runId)).size).toBe(1);
     expect(recorded.every((x) => x.route === "heuristic")).toBe(true);
+  });
+
+  it("run one at a time: a second run started meanwhile reads nothing", async () => {
+    const { recorded } = fakes();
+    const opts = { extraction: heuristicExtraction(), fixtures: fixtures.slice(0, 3), limit: 3 };
+    const [a, b] = await Promise.all([runProbes(opts), runProbes(opts)]);
+    expect(a).toMatchObject({ ran: true, probed: 3 });
+    expect(b).toMatchObject({ ran: false, reason: "a probe run is already under way" });
+    expect(new Set(recorded.map((x) => x.runId)).size).toBe(1);
+    expect((await runProbes(opts)).ran).toBe(true);
   });
 
   it("stop at the probes' own daily token ceiling", async () => {

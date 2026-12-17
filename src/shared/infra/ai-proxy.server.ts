@@ -58,6 +58,13 @@ export interface ChatInput {
    */
   purpose?: AiPurpose;
   /**
+   * The purpose to order the provider chain by, when it is not the one the call is recorded under.
+   * Only the known-answer probes set it: a probe is recorded and metered as `probe`, and must
+   * still be read by the model route extraction is on, or it would grade a chain nothing uses. A
+   * call that sets it never explores. Server callers only; the browser's proxy drops it.
+   */
+  routeAs?: AiPurpose;
+  /**
    * Images sent with the prompt, for a vision model. Only `visionCompletion` sets it: the model
    * is then each provider's own vision model, never a tier model. The bytes are third-party
    * content; the caller has already checked their format and size.
