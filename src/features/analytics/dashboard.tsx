@@ -14,7 +14,8 @@ function WidgetView({ w, q, now }: { w: Widget; q: Query; now: number }) {
     metric: w.metric,
     ...(w.period !== "Global" ? range(now, w.period, "", "") : {}),
   };
-  const { data, error } = useReport(query);
+  // Wait for the page's clock: before it is set the range would start before 1970.
+  const { data, error } = useReport(now ? query : null);
   const chart = data?.charts.find((c) => c.id === w.id);
   return (
     <>

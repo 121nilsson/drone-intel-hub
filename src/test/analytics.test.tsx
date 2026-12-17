@@ -236,6 +236,13 @@ describe("Analytics contracts", () => {
     expect(csv(c)).not.toContain("example.invalid");
     expect(csv(c)).toContain("' =cmd()");
   });
+  it("keeps the latest timeline events in time order when there are too many", () => {
+    const events = Array.from({ length: 150 }, (_, i) => ({ at: 150 - i, label: "e" + i }));
+    const data = bounded({ ...empty(), events });
+    expect(data.events).toHaveLength(100);
+    expect(data.events[0]!.at).toBe(51);
+    expect(data.events.at(-1)!.at).toBe(150);
+  });
   it("aligns lagged observations, averages tied ranks and rejects constant series", () => {
     const a = [1, 2, 2, 4, 5].map((v, i) => point("2026-01-0" + (i + 1), v));
     expect(ranks([4, 4, 2])).toEqual([2.5, 2.5, 1]);

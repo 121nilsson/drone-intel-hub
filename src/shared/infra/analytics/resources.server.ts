@@ -125,10 +125,14 @@ export async function mediaCharts(
   samples: Observation[],
   now: number,
   rows: Awaited<ReturnType<AnalyticsRepo["media"]>>,
+  notice: (text: string) => void = () => {},
 ) {
-  const { status, chart: budgetChart } = await imageLimits(now);
-  const { storedTotal, maxBytes } = status.budgets!;
-  if (!status.stats) throw Error("Media totals unavailable");
+  // The archive rows still chart when the image store's totals cannot be read.
+  const totals = await imageLimits(now).catch(() => null);
+  if (!totals)
+    notice(
+      "Image storage totals could not be read. Reading progress, budgets and storage outlook are left out.",
+    );
   const saved = rows.filter((m) => inRange(m.at, q)),
     reads = rows.filter((m) => m.read !== null && inRange(m.read, q));
   const files = timeline(
@@ -140,16 +144,35 @@ export async function mediaCharts(
   );
   const attachments = p.flatMap((d) => d.media ?? []);
   const history = observed(samples, q, ["media"], "", 1 / 1048576);
-  const days = groups(
-    status.stats.byDay.filter((v) => v.day !== bucket(now, "day")),
-    (r) => r.day,
-  );
-  const rate = sum(days.flatMap(([, v]) => v.map((r) => r.bytes))) / 13;
-  const remaining = Math.max(0, maxBytes - storedTotal);
-  const forecast =
-    rate > 0
-      ? "About " + Math.ceil(remaining / rate) + " days to limit at recent gross pace"
-      : "Waiting for stored bytes";
+  const outlook = (status: NonNullable<typeof totals>["status"]) => {
+    const { storedTotal, maxBytes } = status.budgets!;
+    const days = groups(
+      status.stats!.byDay.filter((v) => v.day !== bucket(now, "day")),
+      (r) => r.day,
+    );
+    const rate = sum(days.flatMap(([, v]) => v.map((r) => r.bytes))) / 13;
+    const remaining = Math.max(0, maxBytes - storedTotal);
+    const forecast =
+      rate > 0
+        ? "About " + Math.ceil(remaining / rate) + " days to limit at recent gross pace"
+        : "Waiting for stored bytes";
+    return [
+      chart(50, "Reading progress", "donut", "images", "Current retained assets", [
+        point("Read", status.stats!.read),
+        point("Unread", status.stats!.unread),
+      ]),
+      totals!.chart,
+      chart(
+        52,
+        "Storage outlook",
+        "line",
+        "MiB",
+        forecast + " · assumes no removals and 13 full UTC days of retained arrivals",
+        history,
+        true,
+      ),
+    ];
+  };
   return [
     chart(
       49,
@@ -167,20 +190,7 @@ export async function mediaCharts(
         : files,
       true,
     ),
-    chart(50, "Reading progress", "donut", "images", "Current retained assets", [
-      point("Read", status.stats.read),
-      point("Unread", status.stats.unread),
-    ]),
-    budgetChart,
-    chart(
-      52,
-      "Storage outlook",
-      "line",
-      "MiB",
-      forecast + " · assumes no removals and 13 full UTC days of retained arrivals",
-      history,
-      true,
-    ),
+    ...(totals ? outlook(totals.status) : []),
     chart(
       53,
       "Image fetch issues",

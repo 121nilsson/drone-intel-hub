@@ -73,7 +73,10 @@ export async function sampleAnalytics(now = new Date()) {
     models: new Set(
       getEnabledProviders()
         .filter(hasProviderApiKey)
-        .flatMap((p) => [getProviderModel(p, "tier1"), getProviderModel(p, "tier2")]),
+        .flatMap((p) => [
+          p.name + " / " + getProviderModel(p, "tier1"),
+          p.name + " / " + getProviderModel(p, "tier2"),
+        ]),
     ).size,
     ["pipeline " + PIPELINE_VERSION]: 1,
     rss: process.memoryUsage().rss,

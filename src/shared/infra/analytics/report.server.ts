@@ -167,21 +167,28 @@ export async function analyticsReport(q: Query): Promise<Report> {
       );
     }
     if (s === 7)
-      r.charts = await mediaCharts(q, posts, samples, now, check(await repo.media(q), "Media"));
+      r.charts = await mediaCharts(
+        q,
+        posts,
+        samples,
+        now,
+        check(await repo.media(q), "Media"),
+        (n) => r.notices.push(n),
+      );
     if (s === 8) {
       const store = await backend.documents();
-      const [c, d, archive] = await Promise.all([
-        store.load("candidates"),
-        store.load("drones"),
-        store.load("dispatches"),
-      ]);
+      const [c, d] = await Promise.all([store.load("candidates"), store.load("drones")]);
+      const candidates = (c ?? []).map((r) => r.doc);
+      // Standings read only the posts that candidates point at: look those up, not the archive.
+      const ids = [...new Set(candidates.flatMap((x) => (x.dispatchId ? [x.dispatchId] : [])))];
+      const archive = ids.length ? await store.loadByIds("dispatches", ids) : [];
       r.charts = pipeline(
         q,
         posts,
-        (c ?? []).map((r) => r.doc),
+        candidates,
         (d ?? []).map((r) => r.doc),
         now,
-        (archive ?? []).map((r) => r.doc),
+        archive.map((r) => r.doc),
         autonomySwitchEnabled("queue_drain"),
       );
     }

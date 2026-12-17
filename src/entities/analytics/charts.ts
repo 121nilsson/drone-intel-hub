@@ -187,7 +187,11 @@ export function safeLabel(s: string) {
 export function bounded(r: Report) {
   const clean = (s: string) => safeLabel(s);
   r.choices = [...new Set(r.choices.map(clean))].sort().slice(0, 300);
-  r.events = r.events.slice(0, 100).map((e) => ({ ...e, label: clean(e.label) }));
+  // Keep the latest 100 in time order: plots draw the most recent markers.
+  r.events = r.events
+    .sort((a, b) => a.at - b.at)
+    .slice(-100)
+    .map((e) => ({ ...e, label: clean(e.label) }));
   for (const c of r.charts) {
     if (c.points.length > 1800) {
       c.basis += " · Showing 1,800 of " + c.points.length + " points.";
