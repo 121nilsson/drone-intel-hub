@@ -287,6 +287,15 @@ spec semantics in `src/entities/drone/spec-engine.ts`).
   kind of change, the entries touched, and in `before` the counterpart links and payload
   observations it took out, whole. A preview writes none, and origin fills keep their own event
   each. The Briefing counts it under Corrections and the feed lists it as "Catalogue repaired".
+- The repair writes unless `CATALOG_REPAIR` says `preview` or `off` (since 2026-12-17; before
+  that an unset variable meant preview), at most 100 entries a sync
+  (`CATALOG_REPAIR_MAX_ENTRIES`, `src/shared/infra/autonomy/switches.server.ts`): a run that is
+  full leaves the rest for the next sync and says how many. The Ledger row of a
+  `catalog_repaired` event lists what the run took out, each with "Put it back"
+  (`src/features/autonomy/repair-removed.tsx`): a counterpart link goes back as the analyst's
+  relation, a payload observation goes back marked `kept`
+  (`svc.catalog.restorePayload`, `src/shared/infra/catalog/repair-restore.ts`), and the repair
+  leaves both from then on. The other repair kinds re-read or move a figure and keep no copy.
 - A trailing Roman numeral (II to IX and XI to XX, never I, V or X alone) is its number when a name
   is matched to the catalogue's own names: the Queue's name match, the intake collision check and
   name resolution (`numeralKey` in `src/entities/drone/name-key.ts`). `phoneticKey` is unchanged,

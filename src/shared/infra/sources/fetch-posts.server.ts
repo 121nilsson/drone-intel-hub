@@ -23,6 +23,7 @@ import { autoCorrect } from "@/shared/infra/ingest/auto-correct";
 import {
   autonomySwitchEnabled,
   catalogRepairMode,
+  CATALOG_REPAIR_MAX_ENTRIES,
   dispatchClaimLineageEnabled,
 } from "@/shared/infra/autonomy/switches.server";
 import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-relevance";
@@ -507,8 +508,8 @@ export async function fetchAllSources(
   await recordQueueDrain(triage);
   // Stored records brought up to today's reading rules (narrowed semantics, deal figures out of
   // the specs, country spellings, deal links), so a rule fixed at ingest heals old data too.
-  // CATALOG_REPAIR=on writes it; anything else only logs what it would change, so a new rule's
-  // effect on the stored catalog is read before it is applied.
+  // It writes unless CATALOG_REPAIR says preview (log what it would change) or off, at most
+  // CATALOG_REPAIR_MAX_ENTRIES entries a sync, so a new rule reaches the stored catalog in steps.
   {
     const mode = catalogRepairMode();
     if (mode !== "off") {
@@ -517,6 +518,7 @@ export async function fetchAllSources(
         terms: taxonomies.terms(),
         dispatches,
         candidates,
+        maxEntries: CATALOG_REPAIR_MAX_ENTRIES,
         // Origin fills are a loop like the others: its cap grows with fills that survived, and a
         // category the breaker paused (cap 0) fills nothing until it restarts.
         ...(mode === "on"
@@ -559,7 +561,7 @@ export async function fetchAllSources(
       if (mode === "on") await recordCatalogRepair(repaired);
       if (repaired.entries.length)
         console.log(
-          `[sources:sync] catalog repair${mode === "on" ? "" : " (preview, CATALOG_REPAIR=on applies)"}: ${repaired.drones} entr${repaired.drones === 1 ? "y" : "ies"}, ${repaired.procurementsAdded} procurement(s) filed, ${repaired.linksNarrowed} deal link set(s) narrowed`,
+          `[sources:sync] catalog repair${mode === "on" ? "" : " (preview, nothing written)"}: ${repaired.drones} entr${repaired.drones === 1 ? "y" : "ies"}, ${repaired.procurementsAdded} procurement(s) filed, ${repaired.linksNarrowed} deal link set(s) narrowed${repaired.deferred ? `, ${repaired.deferred} more entr${repaired.deferred === 1 ? "y" : "ies"} left for the next sync` : ""}`,
         );
       // Candidates an earlier reading of the same post left behind.
       const pruned = pruneRepeatedCandidates(candidates, dispatches, { apply: mode === "on" });

@@ -37,7 +37,7 @@ export function switchesReport(): SwitchesReport {
       value: catalogRepairMode(),
       setExplicitly: isSet("CATALOG_REPAIR"),
       description:
-        "What the catalogue repair does after a sync. on writes its corrections, off skips it, anything else (unset included) previews: the same report, nothing written.",
+        "What the catalogue repair does after a sync. off skips it, preview gives the same report and writes nothing, anything else (unset included) writes its corrections, at most 100 entries a sync. A counterpart link or payload observation it took out can be put back from its Ledger row.",
       jobs: [],
     },
     {

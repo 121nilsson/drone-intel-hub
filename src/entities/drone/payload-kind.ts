@@ -258,8 +258,10 @@ const CARRIED =
  *  - the name is a bare weapon noun and the quote is nothing but that count ("600 Missiles");
  *  - the quote says the weapons were fired, launched or delivered, and nothing says carried.
  * A named weapon ("Stinger missiles") with a count in its own sentence is a payload, however many.
+ * An observation an analyst put back (`kept`) is never one: the analyst's reading stands.
  */
 export function isWeaponCount(p: PayloadObservation): boolean {
+  if (p.kept) return false;
   if ((p.quantity ?? 0) <= MAX_CARRIED_QUANTITY) return false;
   const evidence = p.evidence?.trim() ?? "";
   if (!evidence) return false;

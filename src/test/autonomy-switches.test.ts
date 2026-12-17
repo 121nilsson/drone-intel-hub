@@ -163,16 +163,20 @@ describe("scheduled jobs and their switches", () => {
 });
 
 describe("catalog repair mode", () => {
-  it("previews when unset or unrecognised, writes on `on`, skips on `off`", () => {
+  it("writes when unset or unrecognised, previews on `preview`, skips on `off`", () => {
     delete process.env["CATALOG_REPAIR"];
-    expect(catalogRepairMode()).toBe("preview");
+    expect(catalogRepairMode()).toBe("on");
     vi.stubEnv("CATALOG_REPAIR", "");
-    expect(catalogRepairMode()).toBe("preview");
+    expect(catalogRepairMode()).toBe("on");
     vi.stubEnv("CATALOG_REPAIR", "maybe");
-    expect(catalogRepairMode()).toBe("preview");
+    expect(catalogRepairMode()).toBe("on");
     for (const value of ["on", "ON", "On"]) {
       vi.stubEnv("CATALOG_REPAIR", value);
       expect(catalogRepairMode()).toBe("on");
+    }
+    for (const value of ["preview", "PREVIEW", " Preview "]) {
+      vi.stubEnv("CATALOG_REPAIR", value);
+      expect(catalogRepairMode()).toBe("preview");
     }
     for (const value of ["off", "OFF"]) {
       vi.stubEnv("CATALOG_REPAIR", value);

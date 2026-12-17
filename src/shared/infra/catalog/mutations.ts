@@ -3,6 +3,7 @@ import type { CatalogDeps } from "./shared";
 import { mergeDrones, unmergeDrone } from "./merge";
 import { removalImpact, removeDrone } from "./removal";
 import { restoreEntry } from "./retirement";
+import { restorePayload } from "./repair-restore";
 import { declineRelation, linkSystems, reviewRelation, unlinkSystems } from "./relations";
 import { setOrigin } from "./origin";
 import { splitVariant } from "./split";
@@ -33,6 +34,7 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     merge: (keepId, mergeId, reason) => mergeDrones(keepId, mergeId, d, reason),
     unmerge: (donorId) => unmergeDrone(donorId, d),
     restoreEntry: (id) => restoreEntry(id, d),
+    restorePayload: (droneId, observation) => restorePayload(droneId, observation, d),
     removalImpact: (id) => removalImpact(id, d),
     remove: (id) => removeDrone(id, d),
     addSpecClaim: (droneId, spec, existing) => addManualSpecClaim(droneId, spec, existing, d),
