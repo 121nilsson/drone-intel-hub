@@ -47,6 +47,22 @@ export async function shiftSince(
 }
 
 /**
+ * The probes before and after a moment under one pipeline version, every post probed since: what
+ * a change applied at that moment (an extraction hint) did to the known answers.
+ */
+export async function shiftAcross(
+  moment: string,
+  pipeline: string = PIPELINE_VERSION,
+): Promise<ProbeShift> {
+  const at = Date.parse(moment);
+  const rows = (await graded()).filter((r) => r.pipeline === pipeline);
+  return pairedShift(
+    rows.filter((r) => Date.parse(r.probedAt) < at),
+    rows.filter((r) => Date.parse(r.probedAt) >= at),
+  );
+}
+
+/**
  * The probes under the version the archive is in and under this version. `baselines` are the
  * versions the stale posts carry, the most common first; the comparison is with the first of
  * them the probes ever read, since a version from before the probes were stamped, or older than

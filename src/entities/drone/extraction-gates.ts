@@ -199,6 +199,12 @@ export function combineExtractions(base: Extraction, refinement: Extraction): Ex
         ...(base.metadata?.escalationReasons ?? []),
         ...(refinement.metadata?.escalationReasons ?? []),
       ],
+      // Both passes read the same text, so they were given the same hints; either stamp is it.
+      ...(refinement.metadata?.hints
+        ? { hints: refinement.metadata.hints }
+        : base.metadata?.hints
+          ? { hints: base.metadata.hints }
+          : {}),
       analyzedAt: new Date().toISOString(),
     },
   };

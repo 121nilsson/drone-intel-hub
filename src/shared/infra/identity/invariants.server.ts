@@ -26,6 +26,10 @@ import {
   TAXONOMY_ACTOR,
 } from "@/shared/infra/taxonomy/taxonomy-healing.server";
 import { openBreakerIssue } from "./breaker-issue.server";
+import {
+  HINTS_ACTOR,
+  MAX_HINTS_PER_RUN,
+} from "@/shared/infra/autonomy/extraction-hint-loop.server";
 import { decisionKey, decisionWithdrawal, type DecisionRef } from "./withdraw-decision.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
@@ -61,7 +65,8 @@ interface Category {
     | "origin"
     | "spec_keys"
     | "distinct"
-    | "taxonomy";
+    | "taxonomy"
+    | "extraction_hints";
   loop: string;
   applied: AutonomyEventKind;
   max: number;
@@ -162,6 +167,15 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     applied: "taxonomy_alias_applied",
     max: MAX_TAXONOMY_MAPPINGS_PER_RUN,
     refOf: (candidateId) => ({ kind: "taxonomy", candidateId }),
+  },
+  {
+    // Extraction hints (autonomy/extraction-hint-loop.server.ts): the target id is the hint's
+    // instance, and the withdrawal is the one event that turns it off.
+    name: "extraction_hints",
+    loop: HINTS_ACTOR,
+    applied: "extraction_hint_applied",
+    max: MAX_HINTS_PER_RUN,
+    refOf: (instance) => ({ kind: "hint", instance }),
   },
 ];
 

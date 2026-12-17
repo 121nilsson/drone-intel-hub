@@ -26,6 +26,7 @@ import { distinctWithdrawnEvent } from "./distinct-events.server";
 import { familyUnappliedEvent } from "./family-promotion.server";
 import { scopeUnappliedEvent } from "./scope-promotion.server";
 import { entryRestoredEvent } from "./retire-promotion.server";
+import { withdrawExtractionHint } from "@/shared/infra/autonomy/extraction-hint-loop.server";
 
 /**
  * Taking back one autonomous decision through the loop that made it: the same withdrawal, the same
@@ -44,14 +45,18 @@ export type DecisionRef =
   /** A scope the system set: the withdrawal only clears it. */
   | { kind: "scope"; droneId: string }
   /** A propulsion string the taxonomy loop mapped onto a term: the taxonomy candidate's id. */
-  | { kind: "taxonomy"; candidateId: string };
+  | { kind: "taxonomy"; candidateId: string }
+  /** An applied extraction hint, by its instance id: the withdrawal is one event. */
+  | { kind: "hint"; instance: string };
 
 export const decisionKey = (r: DecisionRef) =>
   r.kind === "spec_key"
     ? `spec_key:${r.key}`
     : r.kind === "taxonomy"
       ? `taxonomy:${r.candidateId}`
-      : `${r.kind}:${r.droneId}${"claimId" in r ? `/${r.claimId}` : ""}`;
+      : r.kind === "hint"
+        ? `hint:${r.instance}`
+        : `${r.kind}:${r.droneId}${"claimId" in r ? `/${r.claimId}` : ""}`;
 
 /**
  * A withdrawer over the stored documents this run read (`rows`, updated as it writes). Call
@@ -86,6 +91,7 @@ export function decisionWithdrawal(
    * written then.
    */
   const withdraw = async (ref: DecisionRef, reason: string): Promise<boolean> => {
+    if (ref.kind === "hint") return await withdrawExtractionHint(ref.instance, reason, actor);
     if (ref.kind === "taxonomy")
       return await withdrawTaxonomyMapping(
         documents,

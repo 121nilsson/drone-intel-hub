@@ -567,6 +567,34 @@ The heuristic is scored against what the catalogue has judged, not just what the
   controls keep false objections within 5 % in the stratum (`stampReaderVotes`,
   `objectionBy: "challenger"`); anything else changes nothing, and it never confirms a claim. Shown
   on the Autonomy page ("Challenger").
+- **Extraction hints (since 2026-12-17):** `evaluation:hints` (daily 05:10, switch
+  `EXTRACTION_HINTS`; `src/shared/infra/autonomy/extraction-hint-loop.server.ts`, rules in
+  `src/entities/drone/extraction-hints.ts`) lets extraction learn from the system's own checks. A
+  hint is one sentence of a closed set in code (six unit hints, one per attribute family, and one
+  for verbatim quotes), sent in the user part of the prompt beside the spec-key hint, so the
+  versioned system prompt and its hash are untouched; no model writes a hint and no post text
+  enters one. The server's extractors get them from `extractionHintProvider`
+  (`src/shared/infra/ingest/extraction-hints.server.ts`), which reads the ledger once a sync; the
+  browser's extractor never sends one. Every post a server extractor reads in English, Ukrainian
+  or Russian is stamped with its language and its arm per hint (`analysis.hints` on the post),
+  the arm being a hash of the post's text salted with the hint's instance id. The fault a hint is
+  for is read per post from the checks: a figure of the family whose `unit_dimension` check was
+  applicable and did not pass, or `droppedForEvidence` on the post. One trial a language at a
+  time, for the fault the largest share of its posts of 30 days show (100 posts, a tenth
+  failing): half the posts get the hint. It is applied, as a `prompt` Proposal (its first
+  applier, `src/shared/infra/proposals/prompt-hint-applier.ts`, low risk only for a template of
+  the closed set), when both arms have 100 posts, its arm shows the fault less by Fisher's exact
+  test, one-sided at 1 %, and keeps nine tenths of the control's verified figures per post; with
+  no answer it is set aside at 60 days. An applied hint goes to nine posts in ten and is
+  withdrawn when the tenth held out does better over the last 60 days, when it costs verified
+  figures, or when the known-answer probes read worse since it was applied (actor
+  `evaluation:probes`; the probes get applied hints on every post and never one on trial). A
+  hint that ended is not tried again under the same pipeline version. At most 3 applied a
+  language, a per-run cap from the loop's own ledger, and an entry in the nightly breaker. The
+  ledger is the only state: `extraction_hint_trial_started`, `extraction_hint_applied`,
+  `extraction_hint_unapplied`. Not built: the arm on each claim's lineage (the post's stamp is
+  what the comparison reads), a panel for the trials (the Ledger shows them), and hints a model
+  writes.
 - **Known-answer probes (since 2026-12-13):** `evaluation:probes` (daily 02:50, changes
   no catalogue data) runs up to `PROBES_PER_RUN` (30) posts of the git corpus
   (`src/test/fixtures/eval-corpus.json` positive, `eval-mismatches.json` negative; harvested

@@ -184,6 +184,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the system choose which configured provider and model extraction tries first, from what each verifies: a challenger replaces the tier's first pair when both have at least 200 verdict-carrying claims in 30 days, its verified-rate lower bound is within a point of the incumbent's rate, and it costs at least 15 % less per verified claim (or the same and clearly better). It only reorders the operator's configured chain. 5 % of extraction calls (never the second reader, the jury, controls or translation) try the next candidate first so a fallback earns evidence. A route is withdrawn daily when its pair leaves the chain or its rate drops more than 3 points, and by the known-answer probes when the same posts read worse since it was applied (PROBE_BRAKE); a tier changes at most once a day and rests 7 days after a withdrawal. Every route and withdrawal is written to the ledger. Off reads no stored route, explores nothing and proposes nothing: the configured order applies.",
   },
+  extraction_hints: {
+    env: "EXTRACTION_HINTS",
+    default: true,
+    description:
+      "Lets extraction learn from the system's own checks. A hint is one sentence from a closed set in code, placed beside the versioned prompt, for one fault: a figure whose unit the text does not carry (per attribute family) or a quote that is not in the post. On trial, half of a language's posts get it and every post is stamped with its arm; it is applied when its half shows the fault less (Fisher's exact test, one-sided at 1 %, 100 posts an arm) without losing more than a tenth of the verified figures per post. Applied, it goes to nine posts in ten; the tenth held out, and the known-answer probes, take it back. Every trial, application and withdrawal is written to the ledger. Off: no hint is sent, no post is stamped and the daily job does nothing; the prompt is as it was written.",
+  },
   probe_brake: {
     env: "PROBE_BRAKE",
     default: true,

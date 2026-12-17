@@ -13,6 +13,7 @@ import { ProviderOutageError } from "@/shared/contracts/ai";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import { chatCompletionOnce, type ChatTransport } from "@/shared/infra/ai-proxy.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { appliedHintMoments } from "@/shared/infra/ingest/extraction-hints.server";
 import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
 import {
   serverExtraction,
@@ -170,7 +171,7 @@ async function waitedFor(): Promise<Set<string>> {
       : [];
     return await awaitingPair({
       baseline: await holdBaseline(),
-      since: routes.map((r) => r.appliedAt),
+      since: [...routes.map((r) => r.appliedAt), ...(await appliedHintMoments())],
     });
   } catch (e) {
     console.error("[evaluation:probes] could not read what the brake waits for", e);
@@ -295,7 +296,8 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
   const baseDrones: Drone[] = (droneDocs ?? []).map((r) => r.doc);
   const baseCandidates: Candidate[] = (candidateDocs ?? []).map((r) => r.doc);
   const taxonomies = readOnlyTerms((termDocs ?? []).map((r) => r.doc));
-  const extraction = opts.extraction ?? (await serverExtraction(probeTransport()));
+  const extraction =
+    opts.extraction ?? (await serverExtraction(probeTransport(), undefined, { probe: true }));
   const ceiling = probeCeiling();
   const runId = crypto.randomUUID();
   const rows: ProbeRow[] = [];
