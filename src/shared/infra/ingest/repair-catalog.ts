@@ -15,7 +15,12 @@ import type {
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
-import { manufacturerOrigin, originFor, withOriginClaim } from "@/entities/drone/origin-audit";
+import {
+  manufacturerOrigin,
+  originFor,
+  withOriginClaim,
+  type OriginEvidence,
+} from "@/entities/drone/origin-audit";
 import { organisationIndex } from "@/entities/drone/organisation-country";
 import { narrowLinks } from "@/entities/procurement/linking";
 import { procurementsFromStoredSpec } from "@/entities/procurement/routing";
@@ -104,6 +109,11 @@ export function repairCatalog(
      * taken by a later run, which finds them unchanged. Unset: no limit. A preview is never cut.
      */
     maxEntries?: number;
+    /**
+     * What the origin count may know: the run's independence context and the posts behind the
+     * origin claims (identity/origin-evidence.ts). Unset: an outlet is what counts.
+     */
+    originEvidence?: OriginEvidence;
   } = {},
 ): CatalogRepairReport {
   const apply = opts.apply !== false;
@@ -188,6 +198,7 @@ export function repairCatalog(
       fillsLeft > 0,
       manufacturerOrigin(seeded, orgIndex),
       opts.terms,
+      opts.originEvidence,
     );
     const changes = added
       ? [{ kind: "origin" as const, detail: `${added} report origin(s) recorded` }, ...r.changes]

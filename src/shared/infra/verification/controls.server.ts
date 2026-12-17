@@ -16,6 +16,7 @@ import {
   controlNeeds,
   controlStrata,
   planControls,
+  waitingByStratum,
   summarizeControls,
   summarizeTrueControls,
   summarizeWrongSystemControls,
@@ -146,6 +147,9 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
     asked,
     answered,
     needs: controlNeeds(rows),
+    // Where a vote would confirm the most claims; a claim whose post was not loaded is placed
+    // by its own quote, as the candidates are.
+    waiting: waitingByStratum(all, new Map([...posts].map(([id, p]) => [id, p.text]))),
     postAt: (id) => posts.get(id)?.at ?? 0,
     limit: CONTROLS_PER_RUN,
     feasible: (c, kind) =>

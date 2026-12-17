@@ -520,7 +520,8 @@ since 2026-12-10 (see Consensus and verification).
   switch, never reads `verification_audit`, and writes nothing to the catalogue. A verified claim
   may be asked once per kind per entailment version (altered, true, wrong system;
   `migrations/037_verifier_control_per_kind.sql`), up to 20 an hour, strata furthest from a
-  decision first (`planControls`). Before that a claim was used up by the first kind it was drawn
+  decision first and, among those equally able to reach one, the stratum with the most
+  uncertain claims waiting (`planControls`). Before that a claim was used up by the first kind it was drawn
   for, and the job found no claim to control on 310 of 581 runs. The vote is limited by supply and
   not by the loop: on 2026-12-12 only range, speed and dimension in English held it, and every
   other stratum had fewer verified, unit-passing claims than the 59 clean answers a vote needs.
@@ -567,6 +568,29 @@ The heuristic is scored against what the catalogue has judged, not just what the
   controls keep false objections within 5 % in the stratum (`stampReaderVotes`,
   `objectionBy: "challenger"`); anything else changes nothing, and it never confirms a claim. Shown
   on the Autonomy page ("Challenger").
+- **The search looks for what the loops wait for (since 2026-12-17):** `sources:gaps` has seven
+  kinds of target (`src/entities/drone/collection-gaps.ts`). New: a second source for an alias
+  one independent source ties to an entry (the alias standing `awaiting_second_source` with a
+  count of one from the loop's last look), a second source for a scope one source gives an entry
+  (the scope loop now leaves what an unsettled look found on the entry, `Drone.scopeSeen`), and
+  a propulsion that is still "Unknown" on an entry reported in the last 30 days. Each is judged
+  by its own rule on the Sources page: the alias is verified, the entry has a scope, the
+  propulsion is known and a post the search stored was filed under the entry. For the alias and
+  the scope the results from a monitored outlet's own host are fetched first; a page from any
+  other outlet is stored and read like any post, and is still never a witness. A run takes at
+  most 10 targets (was 5, which used half the daily budget of 40): every kind with a target
+  keeps one, and the rest follow each kind's share of filled searches over 30 days. The origin
+  fill counts independent sources with the run's independence context (`originTally`,
+  `src/shared/infra/identity/origin-evidence.ts`) where it counted reports: two reports from one
+  outlet, one text or one echo network are one source, and an outlet on probation or known only
+  through gap collection is none, though its report still stands against a fill. The nightly
+  invariants withdraw a report-based fill that no longer has two (`reportFillHolds`), within
+  their 20 withdrawals a night. The second reader's controls are drawn, among strata equally
+  able to reach a decision, where the most uncertain claims wait (`waitingByStratum`); the vote
+  rule is unchanged. Not measured: how many existing fills the stricter count withdraws, and
+  what the new kinds yield; both show on the Ledger and the Sources page once the jobs have run.
+  Not built: a search kind for origin (one planted page could then fill one), and a preference
+  for monitored outlets in the other kinds.
 - **Extraction hints (since 2026-12-17):** `evaluation:hints` (daily 05:10, switch
   `EXTRACTION_HINTS`; `src/shared/infra/autonomy/extraction-hint-loop.server.ts`, rules in
   `src/entities/drone/extraction-hints.ts`) lets extraction learn from the system's own checks. A

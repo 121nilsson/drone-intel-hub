@@ -3,7 +3,14 @@ import { aliasFold } from "./alias-policy";
 import { familyAutoInForce, familyClassGate } from "./family-class";
 import { canonicalId } from "./identity-group";
 import { phoneticKey } from "./name-key";
-import { manufacturerFillHolds, originTally, UNKNOWN_ORIGIN } from "./origin-audit";
+import {
+  manufacturerFillHolds,
+  ORIGIN_MIN_SUPPORT,
+  originTally,
+  reportFillHolds,
+  UNKNOWN_ORIGIN,
+  type OriginEvidence,
+} from "./origin-audit";
 import { organisationIndex } from "./organisation-country";
 import { isRelationActive, lineage, relationProblem, storedEdges } from "./system-hierarchy";
 import type { Drone, SystemRelationClaim } from "./types";
@@ -75,7 +82,12 @@ const autoMerge = (d: Drone) =>
   !d.mergeAuto.revokedAt &&
   !d.mergeReview;
 
-export function catalogInvariants(stored: readonly Drone[], view: readonly Drone[]): Violation[] {
+export function catalogInvariants(
+  stored: readonly Drone[],
+  view: readonly Drone[],
+  /** What the origin count may know (origin-audit.ts); without it an outlet is what counts. */
+  opts: { origin?: OriginEvidence } = {},
+): Violation[] {
   const byId = new Map(stored.map((d) => [d.id, d]));
   const group = (id: string) => canonicalId(id, byId);
   const out: Violation[] = [];
@@ -261,6 +273,7 @@ export function catalogInvariants(stored: readonly Drone[], view: readonly Drone
     }
 
   // (e) A stored origin the reports are on record for has at least one supporting report.
+  const noReport = new Set<string>();
   for (const d of stored) {
     if (!d.originClaims?.length) continue;
     const code = d.origin ? countryCode(d.origin) : "";
@@ -274,11 +287,26 @@ export function catalogInvariants(stored: readonly Drone[], view: readonly Drone
       fill && !fill.revokedAt && countryCode(fill.origin) === code
         ? { kind: "origin", droneId: d.id }
         : undefined;
+    noReport.add(d.id);
     out.push({
       invariant: "origin_unsupported",
       targets: [d.id],
       detail: `${d.name} has origin ${code} and none of its ${d.originClaims.length} origin report(s) gives it`,
       ...(owner ? { owner } : {}),
+    });
+  }
+
+  // (e3) A country the repair filled from the reports still has the independent sources a fill
+  // needs: two reports that are one outlet, one text or one echo network are one source.
+  for (const d of stored) {
+    if (noReport.has(d.id) || reportFillHolds(d, opts.origin)) continue;
+    const code = countryCode(d.originAuto!.origin);
+    const have = originTally(d, opts.origin).find((t) => t.country === code)?.count ?? 0;
+    out.push({
+      invariant: "origin_unsupported",
+      targets: [d.id],
+      detail: `${d.name} has origin ${code} filled from the reports, and ${have} independent source(s) give it where a fill needs ${ORIGIN_MIN_SUPPORT}`,
+      owner: { kind: "origin", droneId: d.id },
     });
   }
 

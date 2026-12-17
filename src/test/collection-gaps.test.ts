@@ -79,7 +79,7 @@ describe("missing key figure targets", () => {
   });
 });
 
-describe("round robin across the three kinds", () => {
+describe("round robin across the kinds", () => {
   it("takes one kind after another so none starves the others", () => {
     const lacking = ["a", "b", "c"].map((x) => drone(`l${x}`, `Lack ${x}`, ["speed.max"], 2));
     const checked = [

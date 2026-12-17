@@ -5,8 +5,10 @@ import {
   originFor,
   originProposal,
   originStanding,
+  originTally,
   withOriginClaim,
 } from "@/entities/drone/origin-audit";
+import { outletKey } from "@/entities/source/outlet-record";
 import { repairDrone } from "@/entities/drone/repair";
 import type { Drone, Extraction } from "@/entities/drone/types";
 
@@ -60,6 +62,66 @@ describe("the origin a report gives a system", () => {
   it("counts each candidate once", () => {
     const d = drone("??", ["US"]);
     expect(withOriginClaim(d, { country: "US", source: "s", candidateId: "c0", at: AT })).toBe(d);
+  });
+});
+
+describe("counting the sources behind an origin", () => {
+  const from = (...sources: string[]) => {
+    let d = drone("??", []);
+    sources.forEach((source, i) => {
+      d = withOriginClaim(d, {
+        country: "US",
+        source,
+        sourceId: `p${i}`,
+        candidateId: `c${i}`,
+        at: AT,
+      });
+    });
+    return d;
+  };
+
+  it("counts one outlet once, however many of its reports give the country", () => {
+    const d = from("Outlet · https://o.example/1", "Outlet · https://o.example/2");
+    expect(originTally(d)).toEqual([{ country: "US", count: 1, reports: 2 }]);
+    expect(originProposal(d)).toBeUndefined();
+    const two = from("Outlet · https://o.example/1", "Other · https://other.example/2");
+    expect(originProposal(two)).toMatchObject({ kind: "fill", country: "US", support: 2 });
+  });
+
+  it("counts two outlets that carry one text, or are one echo network, once", () => {
+    const d = from("Outlet · https://o.example/1", "Other · https://other.example/2");
+    const post = (id: string) => ({
+      id,
+      outlet: id === "p0" ? "Outlet" : "Other",
+      text: "",
+      contentHash: "ffffffffffffffff",
+    });
+    expect(originTally(d, { post })[0]).toMatchObject({ count: 1, reports: 2 });
+    const networks = new Map([
+      [outletKey("Outlet"), "n1"],
+      [outletKey("Other"), "n1"],
+    ]);
+    expect(originProposal(d, { ctx: { networks } })).toBeUndefined();
+  });
+
+  it("never takes a gap-only outlet or one on probation as a witness, but lets it disagree", () => {
+    const d = from("Outlet · https://o.example/1", "Found · https://found.example/2");
+    const gapOnly = new Set([outletKey("Found")]);
+    expect(originTally(d, { ctx: { gapOnly } })).toEqual([{ country: "US", count: 1, reports: 2 }]);
+    expect(originProposal(d, { ctx: { probation: gapOnly } })).toBeUndefined();
+    // Two established outlets say US and a gap-only page says RU: not of one mind, no fill.
+    let split = from("Outlet · https://o.example/1", "Other · https://other.example/2");
+    split = withOriginClaim(split, {
+      country: "RU",
+      source: "Found · https://found.example/3",
+      candidateId: "c9",
+      at: AT,
+    });
+    expect(originTally(split, { ctx: { gapOnly } })).toEqual([
+      { country: "US", count: 2, reports: 2 },
+      { country: "RU", count: 0, reports: 1 },
+    ]);
+    expect(originProposal(split, { ctx: { gapOnly } })).toBeUndefined();
   });
 });
 

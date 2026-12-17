@@ -1,4 +1,5 @@
 import { countryCode } from "@/entities/normalization/country";
+import { sourceCount, type SupportPost } from "./alias-support";
 import {
   ORG_FILL_MIN_SYSTEMS,
   usableOrganisationName,
@@ -12,6 +13,7 @@ import {
   type OriginClaim,
   type OriginReview,
 } from "./types";
+import type { IndependenceContext } from "./verification-sources";
 
 /**
  * A system's country of origin is set once, when an entry is created, and nothing after that
@@ -19,8 +21,11 @@ import {
  * saying American changed nothing. Each report's reading is kept on the entry (`originClaims`),
  * and this module says what the readings support. Pure: it proposes, the catalogue applies.
  *
- * - An unknown origin ("??") is filled when at least two reports agree and none disagrees: there
- *   is nothing to overrule and the reports are of one mind. The repair does that unattended.
+ * - An unknown origin ("??") is filled when at least two independent sources agree and no report
+ *   disagrees: there is nothing to overrule and the reports are of one mind. The repair does that
+ *   unattended. Sources are counted as every identity gate counts them (`originTally`): one
+ *   outlet, one text, one relayed origin or one echo network is one source, and an outlet on
+ *   probation or known only through gap-collected posts is not a witness.
  * - A stored origin no report gives, where every report gives one other country, is changed the
  *   same way: the stored value rests on nothing on record. An analyst's origin is never changed.
  * - An unknown origin no report gives a country for is read from the system's manufacturer when
@@ -73,32 +78,70 @@ export interface OriginProposal {
   /** fill: the origin is unknown and the reports agree; change: the reports contradict it. */
   kind: "fill" | "change";
   country: string;
-  /** Reports giving that country, and all reports giving any. */
+  /** Independent sources giving that country, and those giving any. */
   support: number;
   total: number;
   /** Every country the reports gave, most first. */
-  tally: Array<{ country: string; count: number }>;
+  tally: OriginTally[];
   /** A change the repair applies on its own: no report gives the stored country, all give this one. */
   auto?: boolean;
 }
 
-/** At least this many reports must give a country before it is proposed. */
+/** At least this many independent sources must give a country before it is proposed. */
 export const ORIGIN_MIN_SUPPORT = 2;
 
-export function originTally(drone: Drone): Array<{ country: string; count: number }> {
-  const by = new Map<string, number>();
+/**
+ * What the counting may know beyond the claims: the run's independence context, and the post
+ * behind a claim where the caller has the archive (its text hash, photos and attribution). With
+ * neither, an outlet is what counts, which is what a page can know.
+ */
+export interface OriginEvidence {
+  ctx?: IndependenceContext | undefined;
+  post?: ((sourceId: string) => SupportPost | undefined) | undefined;
+}
+
+export interface OriginTally {
+  country: string;
+  /** Independent sources that can be a witness for it: what a fill needs two of. */
+  count: number;
+  /** Reports that give it, however many sources they are: any one is enough to disagree. */
+  reports: number;
+}
+
+/**
+ * The countries the reports give the entry, most independent sources first. A country stays in
+ * the tally with a count of 0 when only sources that cannot be a witness give it, so it still
+ * stands against a fill.
+ */
+export function originTally(drone: Drone, evidence: OriginEvidence = {}): OriginTally[] {
+  const by = new Map<string, SupportPost[]>();
   for (const c of drone.originClaims ?? []) {
     const code = countryCode(c.country);
-    if (known(code)) by.set(code, (by.get(code) ?? 0) + 1);
+    if (!known(code)) continue;
+    const post = (c.sourceId ? evidence.post?.(c.sourceId) : undefined) ?? {
+      id: c.sourceId ?? c.candidateId ?? c.source,
+      outlet: c.source.split(" · ")[0]!,
+      text: "",
+    };
+    by.set(code, [...(by.get(code) ?? []), post]);
   }
   return [...by.entries()]
-    .map(([country, count]) => ({ country, count }))
-    .sort((a, b) => b.count - a.count || a.country.localeCompare(b.country));
+    .map(([country, posts]) => ({
+      country,
+      count: sourceCount(posts, evidence.ctx),
+      reports: posts.length,
+    }))
+    .sort(
+      (a, b) => b.count - a.count || b.reports - a.reports || a.country.localeCompare(b.country),
+    );
 }
 
 /** What the reports support about the entry's origin, or undefined when nothing is to be done. */
-export function originProposal(drone: Drone): OriginProposal | undefined {
-  const tally = originTally(drone);
+export function originProposal(
+  drone: Drone,
+  evidence: OriginEvidence = {},
+): OriginProposal | undefined {
+  const tally = originTally(drone, evidence);
   const top = tally[0];
   if (!top || top.count < ORIGIN_MIN_SUPPORT) return undefined;
   const total = tally.reduce((n, t) => n + t.count, 0);
@@ -130,7 +173,7 @@ export function originProposal(drone: Drone): OriginProposal | undefined {
  */
 export type OriginStanding =
   | { state: "analyst"; origin: string }
-  | { state: "disputed"; countries: Array<{ country: string; count: number }> }
+  | { state: "disputed"; countries: OriginTally[] }
   | { state: "auto"; origin: string; reports: number; previous: string }
   | { state: "stored"; origin: string };
 
@@ -264,6 +307,22 @@ export function manufacturerFillAllowed(
   }).ok;
 }
 
+/**
+ * Whether a country the repair filled from the reports still has the independent sources a fill
+ * needs. False means it is to be withdrawn (the nightly invariants do it): a fill made when two
+ * reports were counted, which turn out to be one source, rests on one. An entry with no origin
+ * reports on record is not judged: there is nothing to count.
+ */
+export function reportFillHolds(drone: Drone, evidence: OriginEvidence = {}): boolean {
+  const auto = drone.originAuto;
+  if (!auto || auto.basis || auto.revokedAt || drone.originReview?.origin) return true;
+  if (!drone.originClaims?.length) return true;
+  const code = countryCode(auto.origin);
+  if (countryCode(drone.origin) !== code) return true;
+  const have = originTally(drone, evidence).find((t) => t.country === code)?.count ?? 0;
+  return have >= ORIGIN_MIN_SUPPORT;
+}
+
 /** The ledger sentence for a fill: from reports, or from the maker's other systems. */
 export function originFillReason(name: string, auto: NonNullable<Drone["originAuto"]>): string {
   if (auto.basis)
@@ -272,8 +331,8 @@ export function originFillReason(name: string, auto: NonNullable<Drone["originAu
       .map((x) => x.name)
       .join(", ")})`;
   return auto.previous && auto.previous !== UNKNOWN_ORIGIN
-    ? `${name}: origin ${auto.previous} changed to ${auto.origin}; ${auto.reports} report(s) give it, none give ${auto.previous}`
-    : `${name}: unknown origin filled with ${auto.origin}; ${auto.reports} report(s) agree, none disagree`;
+    ? `${name}: origin ${auto.previous} changed to ${auto.origin}; ${auto.reports} independent source(s) give it, no report gives ${auto.previous}`
+    : `${name}: unknown origin filled with ${auto.origin}; ${auto.reports} independent source(s) agree, no report disagrees`;
 }
 
 /**

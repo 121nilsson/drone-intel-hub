@@ -125,6 +125,18 @@ passes the relevance gate and names the system that was searched for. It then is
 like any other: the evidence brake and verification apply, and an outlet known only this way is not
 an identity witness. Search-optimised content still enters the archive as a post.
 
+The loop also searches for what an identity loop waits for: a second source for an alias or a
+scope that one source gives (`src/entities/drone/collection-gaps.ts`). That makes the search a
+place to plant the second witness, so three things hold. The page found is never the witness when
+its outlet is known only through gap collection, so a page written to be found cannot approve an
+alias or set a scope, and it cannot fill an origin either: the origin count now uses the same
+rule (`originTally` in `src/entities/drone/origin-audit.ts`), where before it counted reports.
+An alias is model-read text, so it reaches the query only as plain words, six at most, and never
+when it reads like an instruction or a link. And the monitored host list only orders the
+fetches; it is not in the query. What remains: whoever gets an alias claimed in one monitored
+post chooses a search the system will run, and a monitored outlet that carries the planted page
+is a second witness like any other.
+
 ### SSRF through a fetched URL
 
 A URL somebody else wrote is fetched only through the guard in

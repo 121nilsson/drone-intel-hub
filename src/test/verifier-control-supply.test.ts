@@ -33,6 +33,7 @@ import {
   decidedStillNeeded,
   planControls,
   STRATUM_MIN,
+  waitingByStratum,
   type ControlAnswer,
   type ControlCandidate,
   type ControlKind,
@@ -213,6 +214,45 @@ describe("which controls a run draws", () => {
     expect(order.indexOf("decided")).toBeGreaterThan(order.lastIndexOf("dust"));
     expect(order.indexOf("decided")).toBeGreaterThan(order.lastIndexOf("empty"));
     expect(order.indexOf("decided")).toBeGreaterThan(order.lastIndexOf("midway"));
+  });
+
+  it("draws where the most uncertain claims wait, among strata equally able to reach a decision", () => {
+    const candidates = [...many("a", 70), ...many("b", 70)];
+    const waiting = new Map([
+      ["a|en", 3],
+      ["b|en", 40],
+    ]);
+    const picks = planControls(input(candidates, { limit: 10, waiting }));
+    expect(picks.map((p) => p.candidate.family)).toEqual(Array(10).fill("b"));
+    // A stratum that already holds its decision stays last, however many claims wait in it.
+    const settled = planControls(
+      input([...many("decided", 70), ...many("empty", 70)], {
+        needs: needs(),
+        limit: 5,
+        waiting: new Map([["decided|en", 500]]),
+      }),
+    );
+    expect(settled.map((p) => p.candidate.family)).toEqual(Array(5).fill("empty"));
+  });
+
+  it("counts the uncertain claims of a stratum, and none an analyst owns", () => {
+    const uncertain = (id: string, over: Partial<SpecClaim> = {}) =>
+      claim({
+        id,
+        sourceId: `p-${id}`,
+        verification: { state: "uncertain", checks: [] },
+        ...over,
+      } as never);
+    const d = system("d", "D", [
+      uncertain("u1"),
+      uncertain("u2"),
+      uncertain("u3", {
+        review: { verdict: "confirmed", at: "2026-11-02", by: "analyst" },
+      } as never),
+      uncertain("u4", { source: "Analyst" } as never),
+      claim({ id: "v1" }),
+    ]);
+    expect(waitingByStratum([d])).toEqual(new Map([["range|en", 2]]));
   });
 
   it("counts what the run has drawn, so two equally distant strata share the slots", () => {

@@ -89,6 +89,29 @@ export function controlCandidates(
   );
 }
 
+/**
+ * Uncertain claims per stratum (`needKey`): what a vote there would let the second reader
+ * confirm. The planner draws controls where most wait, among the strata a run can still decide.
+ * An analyst's entry and a claim an analyst ruled on wait for nobody.
+ */
+export function waitingByStratum(
+  drones: readonly Drone[],
+  postTexts: ReadonlyMap<string, string> = new Map(),
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const drone of drones)
+    for (const spec of drone.specs)
+      for (const claim of spec.claims) {
+        if (!claim.id || !claim.sourceId || claim.review) continue;
+        if (claim.source === ANALYST_SOURCE || claim.extractionEngine === "analyst") continue;
+        if (claim.verification?.state !== "uncertain") continue;
+        const { family, language } = claimStratum(spec, claim, postTexts.get(claim.sourceId));
+        const key = needKey(family, language);
+        out.set(key, (out.get(key) ?? 0) + 1);
+      }
+  return out;
+}
+
 /** One answer of the second reader to a control, as stored. */
 export interface ControlAnswer {
   verdict: StoredEntailmentVerdict;
@@ -456,7 +479,10 @@ export interface ControlDraw<C extends ControlCandidate = ControlCandidate> {
  * decision on the kind they would be asked come first, provided the claims it has left can carry
  * it there (a stratum with 3 verified claims cannot reach 59 answers and is drawn after one that
  * can), and a stratum that already holds a decision (need 0) comes after every one that does not,
- * so a run's slots go where an answer can still move a vote. `feasible` is asked lazily, in that order, because it reads the whole catalogue.
+ * so a run's slots go where an answer can still move a vote. Among strata equally able to reach
+ * a decision, the one with the most uncertain claims waiting (`waiting`) comes first: its vote
+ * confirms the most. The vote rule itself is not this function's and does not change.
+ * `feasible` is asked lazily, in that order, because it reads the whole catalogue.
  */
 export function planControls<C extends ControlCandidate>(input: {
   candidates: readonly C[];
@@ -465,11 +491,14 @@ export function planControls<C extends ControlCandidate>(input: {
   /** Answers per `family|language|kind` already stored. */
   answered: ReadonlyMap<string, number>;
   needs: ControlNeeds;
+  /** Uncertain claims waiting per stratum (`waitingByStratum`); absent means none is preferred. */
+  waiting?: ReadonlyMap<string, number>;
   postAt: (sourceId: string) => number;
   feasible: (c: C, kind: ControlKind) => boolean;
   limit: number;
 }): ControlDraw<C>[] {
   const { candidates, needs, postAt, feasible, limit } = input;
+  const waitingOf = (c: C) => input.waiting?.get(needKey(c.family, c.language)) ?? 0;
   // Copies: the plan counts its own picks, and the caller's record is not its to change.
   const asked: Record<ControlKind, Set<string>> = {
     altered: new Set(input.asked.altered),
@@ -519,7 +548,13 @@ export function planControls<C extends ControlCandidate>(input: {
           return { post, c, need, reach };
         }),
       )
-      .sort((a, b) => b.reach - a.reach || b.need - a.need || postAt(b.post) - postAt(a.post));
+      .sort(
+        (a, b) =>
+          b.reach - a.reach ||
+          waitingOf(b.c) - waitingOf(a.c) ||
+          b.need - a.need ||
+          postAt(b.post) - postAt(a.post),
+      );
     let picked = false;
     for (const { post, c } of ranked) {
       if (used.has(post)) continue;

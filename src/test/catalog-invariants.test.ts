@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { catalogInvariants, type Violation } from "@/entities/drone/catalog-invariants";
 import { catalogueView } from "@/entities/drone/identity-group";
+import { outletKey } from "@/entities/source/outlet-record";
 import type {
   AliasClaim,
   Drone,
@@ -301,6 +302,40 @@ describe("a stored origin has a supporting report", () => {
     );
     expect(v).toBeDefined();
     expect(v!.owner).toBeUndefined();
+  });
+
+  it("blames a fill whose two reports are one source, and leaves one with two sources", () => {
+    const filled = (claims: ReturnType<typeof claim>[]) => [
+      drone("a", "Alpha", { origin: "IR", originClaims: claims, originAuto: fill }),
+    ];
+    expect(check(filled([claim("IR", 0), claim("IR", 1)]), "origin_unsupported")).toEqual([]);
+    // The same outlet twice is one source.
+    const twice = filled([
+      { ...claim("IR", 0), source: "Outlet · https://o.example/1" },
+      { ...claim("IR", 1), source: "Outlet · https://o.example/2" },
+    ]);
+    const [v] = check(twice, "origin_unsupported");
+    expect(v).toMatchObject({ targets: ["a"], owner: { kind: "origin", droneId: "a" } });
+    expect(v!.detail).toMatch(/1 independent source\(s\) give it where a fill needs 2/);
+    // With the run's context, an outlet known only through gap-collected posts is no witness.
+    const gap = filled([
+      { ...claim("IR", 0), source: "Outlet · https://o.example/1" },
+      { ...claim("IR", 1), source: "Found · https://found.example/2" },
+    ]);
+    expect(check(gap, "origin_unsupported")).toEqual([]);
+    const view = catalogueView(gap);
+    const withContext = catalogInvariants(gap, view, {
+      origin: { ctx: { gapOnly: new Set([outletKey("Found")]) } },
+    }).filter((x) => x.invariant === "origin_unsupported");
+    expect(withContext).toHaveLength(1);
+    // An analyst's origin is never the system's to take back.
+    const decided = [
+      {
+        ...twice[0]!,
+        originReview: { origin: "IR", turnedDown: [], at: T1, by: "analyst" as const },
+      },
+    ];
+    expect(check(decided, "origin_unsupported")).toEqual([]);
   });
 });
 
