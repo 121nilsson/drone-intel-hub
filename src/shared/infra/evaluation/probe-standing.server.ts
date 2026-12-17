@@ -47,21 +47,29 @@ export async function shiftSince(
 }
 
 /**
- * The probes under `baseline` (the version the archive is in) and under this version. Undefined
- * when the baseline was never probed, so there is nothing to compare with.
+ * The probes under the version the archive is in and under this version. `baselines` are the
+ * versions the stale posts carry, the most common first; the comparison is with the first of
+ * them the probes ever read, since a version from before the probes were stamped, or older than
+ * their retention, has nothing to compare. Undefined when none of them was probed.
  */
 export async function pipelineShift(
-  baseline: string | undefined,
+  baselines: readonly string[],
   pipeline: string = PIPELINE_VERSION,
-): Promise<ProbeShift | undefined> {
-  if (!baseline || baseline === pipeline) return undefined;
+): Promise<{ baseline: string; shift: ProbeShift } | undefined> {
   const rows = await graded();
-  const before = rows.filter((r) => r.pipeline === baseline);
-  if (!before.length) return undefined;
-  return pairedShift(
-    before,
-    rows.filter((r) => r.pipeline === pipeline),
-  );
+  for (const baseline of baselines) {
+    if (baseline === pipeline) continue;
+    const before = rows.filter((r) => r.pipeline === baseline);
+    if (!before.length) continue;
+    return {
+      baseline,
+      shift: pairedShift(
+        before,
+        rows.filter((r) => r.pipeline === pipeline),
+      ),
+    };
+  }
+  return undefined;
 }
 
 /**

@@ -133,7 +133,9 @@ export function loadProbeFixtures(root = process.cwd()): ProbeFixture[] {
 
 /**
  * The posts a comparison is waiting for first (`first`), then never-probed ones, then the ones
- * probed longest ago; ties by id so a run is reproducible.
+ * probed longest ago; ties by id so a run is reproducible. Among the waited-for, a post as
+ * written goes before any variant: a comparison counts a post and its variants once, so a run
+ * of 30 should bring 30 posts and not 13 posts with their variants.
  */
 export function pickProbes(
   fixtures: readonly ProbeFixture[],
@@ -145,11 +147,11 @@ export function pickProbes(
     .sort((a, b) => {
       const la = lastProbed.get(a.id) ?? "";
       const lb = lastProbed.get(b.id) ?? "";
-      return (
-        Number(first.has(b.id)) - Number(first.has(a.id)) ||
-        la.localeCompare(lb) ||
-        a.id.localeCompare(b.id)
-      );
+      const waited = Number(first.has(b.id)) - Number(first.has(a.id));
+      const variants = first.has(a.id)
+        ? Number(a.id.includes("~")) - Number(b.id.includes("~"))
+        : 0;
+      return waited || variants || la.localeCompare(lb) || a.id.localeCompare(b.id);
     })
     .slice(0, n);
 }

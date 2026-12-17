@@ -604,13 +604,15 @@ The heuristic is scored against what the catalogue has judged, not just what the
   chosen again until `PIPELINE_VERSION` changes (`probeBarred`). (2) After a new
   `PIPELINE_VERSION` the sync's re-read of the archive (`requeueStale`) asks `rereadStanding`
   (`src/shared/infra/evaluation/reread-hold.server.ts`, rule in `reread-hold.ts`). The comparison
-  is with the version the archive is in (`archiveVersion` in
-  `src/shared/infra/ingest/requeue.ts`: the version most stale posts carry), not with the one
+  is with the version the archive is in (`archiveVersions` in
+  `src/shared/infra/ingest/requeue.ts`: the most common version among the stale posts that the
+  probes ever read), not with the one
   deployed last, so a version held as worse is never what its successor is measured against. It
   waits until the probes have read 20 posts under both versions, starting a probe run itself, at
   most 36 hours; it is held while they read worse, at most 7 days, then runs anyway; once let through
   it stays let through for that version. Events `pipeline_reread_held` and
-  `pipeline_reread_released` (passed, unprobed or max age); the ledger is the only state, and a
+  `pipeline_reread_released` (passed, unprobed, max age, or no baseline when the comparison went
+  away); the ledger is the only state, and a
   hold for a regression is an alert in the feed and the webhook that clears by itself. New posts
   are never held, and the Collection panel's manual re-read is not either. A failed read of the
   probes or the ledger lets the work run, and so does a hold that could not be recorded. Known

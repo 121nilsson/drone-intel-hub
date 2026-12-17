@@ -13,7 +13,8 @@ import type { ProbeRow } from "@/shared/contracts/probe-repo";
  * of its fixtures compared on that side is right. A fixture is compared only when both sides
  * graded exactly the same checks (`checkDigest` covers the fixture's text and the expected
  * answer), so an edited fixture is never compared with its old self. A probe the chain threw on
- * is a reading that is not right; with nothing to compare it with, it is left out.
+ * is a reading that is not right (it graded nothing, so it is compared whatever the fixture's
+ * checks were before); with nothing right to compare it with, it is left out.
  *
  * The verdict is a one-sided sign test on the posts that changed: under "no difference" a post is
  * as likely to turn bad as to turn good, whatever the noise of the model. It asks for 1 %, because
@@ -125,13 +126,22 @@ export function pairedShift(before: readonly ProbeRow[], after: readonly ProbeRo
 /**
  * The fixtures read on the "before" side and not yet on the "after" side: what a probe run reads
  * first while a comparison is waited for. The probes otherwise take the posts probed longest ago,
- * and those are the ones least likely to have a reading on the side to compare with.
+ * and those are the ones least likely to have a reading on the side to compare with. A fixture
+ * the chain threw on once is read once more, so a passing fault is not a verdict for the week
+ * the corpus takes to come round; one that threw twice has its answer.
  */
 export function unpaired(before: readonly ProbeRow[], after: readonly ProbeRow[]): Set<string> {
   const b = readings(after);
+  const thrown = new Map<string, Set<string>>();
+  for (const r of after)
+    if (r.kind === "error")
+      thrown.set(r.fixtureId, (thrown.get(r.fixtureId) ?? new Set()).add(r.runId));
   const out = new Set<string>();
-  for (const [fixtureId, then] of readings(before))
-    if (!then.errored && !b.has(fixtureId)) out.add(fixtureId);
+  for (const [fixtureId, then] of readings(before)) {
+    if (then.errored) continue;
+    const now = b.get(fixtureId);
+    if (!now || (now.errored && (thrown.get(fixtureId)?.size ?? 0) < 2)) out.add(fixtureId);
+  }
   return out;
 }
 

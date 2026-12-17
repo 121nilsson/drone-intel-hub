@@ -32,7 +32,7 @@ import {
   requeueStaleWhenClear,
 } from "@/shared/infra/evaluation/reread-hold.server";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
-import { archiveVersion } from "@/shared/infra/ingest/requeue";
+import { archiveVersions } from "@/shared/infra/ingest/requeue";
 import { nullProbeRepo } from "@/shared/infra/null-repos/probes";
 import { setServerServices } from "@/shared/infra/server-services.server";
 
@@ -139,6 +139,20 @@ describe("the probes' reading of a change", () => {
     expect(unpaired(posts(5, 0, T0), posts(3, 0, T0 + HOUR))).toEqual(new Set(["fx-3", "fx-4"]));
   });
 
+  it("reads a fixture the chain threw on once more, and takes a second throw as its answer", () => {
+    const thrown = (at: number): ProbeRow => ({
+      ...row("fx-0", at, false),
+      kind: "error",
+      result: "error",
+      checkDigest: undefined as never,
+    });
+    const before = posts(2, 0, T0);
+    expect(unpaired(before, [thrown(T0 + HOUR), row("fx-1", T0 + HOUR, true)])).toEqual(
+      new Set(["fx-0"]),
+    );
+    expect(unpaired(before, [thrown(T0 + HOUR), thrown(T0 + 2 * HOUR)])).toEqual(new Set(["fx-1"]));
+  });
+
   it("counts a post once however many of its checks failed", () => {
     const before = posts(20, 0, T0).flatMap((r) => [r, { ...r, checkDigest: r.checkDigest + "b" }]);
     const after = posts(20, 20, T0 + HOUR).flatMap((r) => [
@@ -188,6 +202,10 @@ describe("the archive re-read hold", () => {
 
   it("runs when no earlier version was ever probed, and when the probes read no worse", () => {
     expect(rereadDecision({ now: T0, events: [], shift: undefined })).toEqual({ run: true });
+    // A hold whose comparison went away is ended in the ledger, not left standing.
+    expect(
+      rereadDecision({ now: T0 + HOUR, events: [held(T0, "regressed")], shift: undefined }),
+    ).toEqual({ run: true, release: "no_baseline" });
     expect(rereadDecision({ now: T0, events: [], shift: shift("no_regression") })).toEqual({
       run: true,
       release: "passed",
@@ -302,17 +320,39 @@ describe("the hold against the ledger and the probe results", () => {
     delete process.env["PROBE_BRAKE"];
   });
 
-  const at = (ms: number, baseline: string | undefined = OLD) => {
+  const at = (ms: number, baselines: readonly string[] = [OLD]) => {
     clock = ms;
-    return rereadStanding({ baseline, now: new Date(ms) });
+    return rereadStanding({ baselines, now: new Date(ms) });
   };
   const old = (n: number) => posts(n, 0, T0 - 48 * HOUR, { pipeline: OLD });
 
   it("lets the re-read run, writing nothing, when the archive's version was never probed", async () => {
     probeRows = posts(30, 30, T0);
     expect(await at(T0)).toMatchObject({ run: true, startProbes: false });
-    expect(await at(T0, undefined)).toMatchObject({ run: true, startProbes: false });
+    expect(await at(T0, [])).toMatchObject({ run: true, startProbes: false });
     expect(ledger).toEqual([]);
+  });
+
+  it("compares with the most common stale version the probes ever read", async () => {
+    probeRows = [...old(30), ...posts(30, 12, T0)];
+    const standing = await at(T0 + HOUR, ["from-before-the-stamps/1", OLD]);
+    expect(standing.run).toBe(false);
+    expect(ledger[0]).toMatchObject({ verdict: "regressed", after: { previous: OLD } });
+    // The stale posts that version had are gone (a manual re-read): the hold is ended, once.
+    expect(await at(T0 + 2 * HOUR, [])).toMatchObject({ run: true });
+    expect(ledger[0]).toMatchObject({ action: "pipeline_reread_released", verdict: "no_baseline" });
+    expect(await rereadHoldInForce(new Date(T0 + 3 * HOUR))).toBeUndefined();
+    expect(await holdBaseline()).toBeUndefined();
+  });
+
+  it("keeps a hold whose turn to regressed could not be recorded, since its clock runs", async () => {
+    probeRows = old(30);
+    await at(T0);
+    probeRows = [...old(30), ...posts(30, 12, T0)];
+    appendFails = true;
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await at(T0 + HOUR)).toMatchObject({ run: false });
+    quiet.mockRestore();
   });
 
   it("compares with the version the archive is in, not with the one deployed last", async () => {
@@ -436,15 +476,15 @@ describe("the hold against the ledger and the probe results", () => {
 
     it("reads the archive's version from the stale posts", () => {
       expect(
-        archiveVersion([
+        archiveVersions([
           post("a", OLD),
           post("b", OLD),
           post("c", "drone-osint-v0/2"),
           post("d", undefined),
           post("e", PIPELINE_VERSION),
         ]),
-      ).toBe(OLD);
-      expect(archiveVersion([post("e", PIPELINE_VERSION)])).toBeUndefined();
+      ).toEqual([OLD, "drone-osint-v0/2"]);
+      expect(archiveVersions([post("e", PIPELINE_VERSION)])).toEqual([]);
     });
 
     it("asks nothing when no post is stale", async () => {
@@ -511,6 +551,14 @@ describe("the hold against the ledger and the probe results", () => {
       "fx-0",
       "fx-1",
     ]);
+    // Among the waited-for, the posts as written go before their variants.
+    const family = ["a", "a~unit", "a~removal", "b", "b~unit", "c"].map((id) => ({
+      id,
+    })) as ProbeFixture[];
+    expect(
+      pickProbes(family, new Map(), 4, new Set(family.map((f) => f.id))).map((f) => f.id),
+    ).toEqual(["a", "b", "c", "a~removal"]);
+    expect(pickProbes(family, new Map(), 3).map((f) => f.id)).toEqual(["a", "a~removal", "a~unit"]);
   });
 
   it("lets the re-read run when the probes cannot be read", async () => {
@@ -525,7 +573,7 @@ describe("the hold against the ledger and the probe results", () => {
       ledger: { byActions: async () => [] } as never,
     });
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await rereadStanding({ baseline: OLD, now: new Date(T0) })).toMatchObject({
+    expect(await rereadStanding({ baselines: [OLD], now: new Date(T0) })).toMatchObject({
       run: true,
     });
     quiet.mockRestore();
@@ -544,9 +592,13 @@ describe("the hold against the ledger and the probe results", () => {
     expect(await shiftSince(route)).toMatchObject({ paired: 0, verdict: "too_few" });
     probeRows = [...before, ...posts(30, 9, T0 + HOUR, { route: "model-b + model-a" })];
     expect((await shiftSince(route)).paired).toBe(30);
-    expect(await pipelineShift(OLD)).toMatchObject({ paired: 30, better: 21 });
-    expect(await pipelineShift("never-probed/1")).toBeUndefined();
-    expect(await pipelineShift(undefined)).toBeUndefined();
+    expect(await pipelineShift([OLD])).toMatchObject({
+      baseline: OLD,
+      shift: { paired: 30, better: 21 },
+    });
+    expect(await pipelineShift(["never-probed/1"])).toBeUndefined();
+    expect(await pipelineShift([PIPELINE_VERSION])).toBeUndefined();
+    expect(await pipelineShift([])).toBeUndefined();
   });
 
   it("the null repository has nothing a loop could act on", async () => {

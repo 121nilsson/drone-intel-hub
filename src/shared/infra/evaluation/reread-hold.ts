@@ -27,7 +27,7 @@ export interface HoldEvent {
   previous?: string | undefined;
 }
 
-export type RereadRelease = "passed" | "unprobed" | "max_age";
+export type RereadRelease = "passed" | "unprobed" | "max_age" | "no_baseline";
 export type RereadHold = "waiting" | "regressed";
 
 export type RereadDecision =
@@ -61,8 +61,10 @@ export function rereadDecision(input: {
   // Let through once is let through for the version: a later probe run does not stop a re-read
   // that is under way, it would only leave the archive half in one version and half in the other.
   if (released(events)) return { run: true };
-  if (!shift) return { run: true };
   const since = heldSince(events);
+  // Nothing to compare with: the re-read runs. A hold that was in force is ended in the ledger,
+  // so the alert and the probes' reading order do not outlive it.
+  if (!shift) return since === undefined ? { run: true } : { run: true, release: "no_baseline" };
   const waited = since === undefined ? 0 : now - since;
   if (shift.verdict === "no_regression") return { run: true, release: "passed" };
   if (shift.verdict === "too_few") {

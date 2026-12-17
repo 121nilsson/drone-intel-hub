@@ -3,7 +3,7 @@ import type { AutonomyEvent } from "@/shared/contracts/verification";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
-import { archiveVersion, isStale, requeueStale } from "@/shared/infra/ingest/requeue";
+import { archiveVersions, isStale, requeueStale } from "@/shared/infra/ingest/requeue";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { describeShift, type ProbeShift } from "./probe-standing";
 import { pipelineShift } from "./probe-standing.server";
@@ -67,19 +67,21 @@ const RELEASED: Record<RereadRelease, string> = {
   passed: "the known-answer probes read no worse than under the version the archive is in",
   unprobed: `the probes did not cover it within ${REREAD_WAIT_MS / HOURS} hours`,
   max_age: `it was held for ${REREAD_MAX_HOLD_MS / (24 * HOURS)} days; new posts are read by this version in any case`,
+  no_baseline: "the versions the stale posts are in have no probe readings to compare with",
 };
 
 /**
- * May the sync re-read the archive under the current pipeline version? `baseline` is the version
- * the archive is in (`archiveVersion`): the comparison is with that one and not with whatever was
- * deployed last, so a version held as worse is never what its successor is measured against.
+ * May the sync re-read the archive under the current pipeline version? `baselines` are the
+ * versions the archive is in (`archiveVersions`): the comparison is with those and not with
+ * whatever was deployed last, so a version held as worse is never what its successor is measured
+ * against.
  *
  * A failed read of the ledger or the probes lets the re-read run, as it did before there was a
- * hold, and so does a hold that could not be written: without its event neither clock would
- * ever start. The brake never stops work on what it could not read or record.
+ * hold, and so does a first hold that could not be written: without its event neither clock
+ * would ever start. The brake never stops work on what it could not read or record.
  */
 export async function rereadStanding(
-  input: { baseline?: string | undefined; now?: Date } = {},
+  input: { baselines?: readonly string[]; now?: Date } = {},
 ): Promise<RereadStanding> {
   if (!autonomySwitchEnabled("probe_brake")) return RUN;
   if (!serverServices().backend.capabilities.sql) return RUN;
@@ -87,8 +89,9 @@ export async function rereadStanding(
   try {
     const events = await versionEvents();
     if (events.some((e) => e.action === "pipeline_reread_released")) return RUN;
-    const baseline = input.baseline;
-    const shift = await pipelineShift(baseline);
+    const compared = await pipelineShift(input.baselines ?? []);
+    const baseline = compared?.baseline;
+    const shift = compared?.shift;
     const decision = rereadDecision({ now: now.getTime(), events, shift });
     const after = {
       pipeline: PIPELINE_VERSION,
@@ -106,7 +109,7 @@ export async function rereadStanding(
           category: "probe_brake",
           verdict: decision.release,
           after,
-          reason: `Archive re-read under ${PIPELINE_VERSION} let through: ${RELEASED[decision.release]}${shift && decision.release !== "unprobed" ? ` (${describeShift(shift)})` : ""}`,
+          reason: `Archive re-read under ${PIPELINE_VERSION} let through: ${RELEASED[decision.release]}${shift && (decision.release === "passed" || decision.release === "max_age") ? ` (${describeShift(shift)})` : ""}`,
           reversible: false,
         });
       return RUN;
@@ -128,7 +131,8 @@ export async function rereadStanding(
         reason: `Archive re-read held: ${reason}`,
         reversible: true,
       });
-      if (!id) {
+      // With an earlier hold event the clocks are running, so the hold stands unrecorded.
+      if (!id && !events.some((e) => e.action === "pipeline_reread_held")) {
         console.error("[probe-brake] the hold could not be recorded; letting the re-read run");
         return RUN;
       }
@@ -192,7 +196,7 @@ export async function requeueStaleWhenClear(
   const all = dispatches.list();
   if (!all.some(isStale)) return { requeued: 0 };
   const standing = await rereadStanding({
-    baseline: archiveVersion(all),
+    baselines: archiveVersions(all),
     ...(opts.now ? { now: opts.now } : {}),
   });
   if (standing.startProbes) (opts.start ?? startProbeRun)();

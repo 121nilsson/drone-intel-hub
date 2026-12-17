@@ -16,15 +16,16 @@ export function isStale(d: RawDispatch): boolean {
 }
 
 /**
- * The pipeline version most stale posts were last read under: the version the archive is in, and
- * so the one a new version is compared with before the archive is re-read (reread-hold.ts).
+ * The pipeline versions the stale posts were last read under, the most common first: the
+ * versions the archive is in, and so what a new version is compared with before the archive is
+ * re-read (reread-hold.ts).
  */
-export function archiveVersion(dispatches: readonly RawDispatch[]): string | undefined {
+export function archiveVersions(dispatches: readonly RawDispatch[]): string[] {
   const counts = new Map<string, number>();
   for (const d of dispatches)
     if (d.status === "processed" && d.pipelineVersion && isStale(d))
       counts.set(d.pipelineVersion, (counts.get(d.pipelineVersion) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0];
+  return [...counts].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0])).map(([v]) => v);
 }
 
 /** How long a post that failed for good rests before the stale sweep tries it once more. */
