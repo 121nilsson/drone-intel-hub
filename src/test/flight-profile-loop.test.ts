@@ -5,7 +5,7 @@ import {
   withdrawFlightProfile,
   withFlightProfile,
 } from "@/entities/drone/flight-profile-class";
-import { missileUse, type MissileUse } from "@/entities/drone/scope-class";
+import { missileUse, scopeUse, type MissileUse } from "@/entities/drone/scope-class";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { verifyDrone } from "@/entities/drone/verification";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
@@ -158,6 +158,24 @@ describe("what the reports call a missile", () => {
     expect(u).toMatchObject({ ballistic: 0, quotes: [] });
   });
 
+  it("takes a name followed by a hyphen and a letter as another name", () => {
+    const rows = [
+      post("p1", "Militarnyi", "The ballistic missile Iskander-M hit the depot."),
+      post("p2", "Defense Express", "An Iskander-M ballistic missile was launched."),
+      post("p3", "Ukrinform", "An Iskander-K cruise missile was launched."),
+    ];
+    expect(read(["Iskander"], rows)).toMatchObject({ ballistic: 0, otherMissile: 0 });
+    expect(read(["Iskander-M"], rows)).toMatchObject({ ballistic: 2, otherMissile: 0 });
+    expect(read(["Iskander-K"], rows)).toMatchObject({ ballistic: 0, otherMissile: 1 });
+  });
+
+  it("settles no scope with the profile's wider wording", () => {
+    const rows = [post("p1", "Militarnyi", "A Kinzhal air-launched ballistic missile hit.")];
+    const posts = rows.map((r) => ({ id: r.id, outlet: r.sourceName ?? "", text: r.text }));
+    expect(missileUse(["Kinzhal"], posts).ballistic).toBe(1);
+    expect(scopeUse(["Kinzhal"], posts).sources.other).toBe(0);
+  });
+
   it("counts one outlet once", () => {
     const u = read(
       ["Iskander-M"],
@@ -216,6 +234,20 @@ describe("flightProfileGate", () => {
     );
   });
 
+  it("refuses a family and an entry with variants", () => {
+    const family = drone("i", "Iskander", { systemClass: "family" });
+    expect(flightProfileGate(family, use()).blocks).toContain(
+      "a family entry covers several systems",
+    );
+    const parent = drone("i", "Iskander");
+    expect(flightProfileGate(parent, use(), NOW.getTime(), true).blocks).toContain(
+      "it has variants, which may fly differently",
+    );
+    expect(flightProfileGate(drone("i", "Iskander", { variantIds: ["m"] }), use()).pass).toBe(
+      false,
+    );
+  });
+
   it("does not set a withdrawn profile again on the evidence it was withdrawn with", () => {
     const set = withFlightProfile(drone("i", "Iskander-M"), use(), AT);
     const back = withdrawFlightProfile(set, "breaker: paused", AT, 2)!;
@@ -226,7 +258,7 @@ describe("flightProfileGate", () => {
 });
 
 describe("the marker and the bounds", () => {
-  it("sets the profile with what it rested on and loosens the bounds; the withdrawal undoes both", () => {
+  it("sets the profile with what it rested on and changes the bounds; the withdrawal undoes both", () => {
     const before = iskander();
     expect(stateOf(before)).toBe("rejected");
 
@@ -341,6 +373,44 @@ describe("runFlightProfilePromotion", () => {
     expect((await env.stored("iskander"))?.flightProfile).toBeUndefined();
     expect((await env.stored("kn23"))?.flightProfile).toBe("ballistic");
     expect(env.events).toEqual([]);
+  });
+
+  it("records that an analyst cleared a profile the system had set, once", async () => {
+    const set = withFlightProfile(iskander(), use(), AT);
+    const { flightProfile: _profile, ...bare } = set;
+    void _profile;
+    const cleared: Drone = {
+      ...bare,
+      flightProfileReview: { profile: null, at: AT, by: "analyst" },
+    };
+    const env = await identityLoopSetup([cleared], { reports, at: AT });
+    const r = await runFlightProfilePromotion({ now: new Date(NOW.getTime() + DAY) });
+    expect(r).toMatchObject({ applied: [], withdrawn: ["iskander"] });
+    expect(env.events).toHaveLength(1);
+    expect(env.events[0]).toMatchObject({
+      action: "flight_profile_auto_unapplied",
+      actor: "analyst",
+      actorKind: "analyst",
+      targetId: "iskander",
+    });
+    const stored = (await env.stored("iskander"))!;
+    expect(stored.flightProfile).toBeUndefined();
+    expect(stored.flightProfileAuto?.revokedReason).toBe("an analyst cleared the flight profile");
+    const again = await runFlightProfilePromotion({ now: new Date(NOW.getTime() + 30 * DAY) });
+    expect(again).toMatchObject({ applied: [], withdrawn: [] });
+    expect(env.events).toHaveLength(1);
+  });
+
+  it("leaves an entry other entries are variants of alone", async () => {
+    const parent = iskander();
+    const variant = drone("iskander-k", "Iskander-K", { variantOfId: "iskander" });
+    const env = await identityLoopSetup([parent, variant], {
+      reports: { ...reports, "Iskander-K": [] },
+      at: AT,
+    });
+    const r = await runFlightProfilePromotion({ now: NOW, maxApply: 5 });
+    expect(r.applied).toEqual([]);
+    expect((await env.stored("iskander"))?.flightProfile).toBeUndefined();
   });
 
   it("applies at most the cap, which starts at one", async () => {

@@ -15,14 +15,19 @@ import type { AliasClaim, AliasDemotion, Drone } from "./types";
  * An alias decides which entry a report is filed under. One that the catalogue carried before the
  * claim system, or that a list edit left verified, has no marker and no analyst's verdict, so the
  * alias loop's own recheck never looks at it (it only takes back what it approved). When such a name
- * is also what another entry is called, its reports land on the wrong entry. The rule here reads
- * the reports: unless two independent sources state the two names are one system (which is the
- * merge loop's case, not this one), the alias goes back to being a candidate.
+ * is also what another entry is called, its reports land on the wrong entry.
+ *
+ * Such an alias says the two entries are one system, and the merge gate reads it as a reason to
+ * merge them (merge-gate.ts), so the merge gate is asked first. Where it finds no hard block the
+ * pair is the merge loop's and this rule does nothing. Where it holds the two apart (a family and
+ * its member, an active relation, entries marked as different, figures far apart) the alias is
+ * wrong on the catalogue's own word, and it goes back to being a candidate unless two independent
+ * sources state the two names are one system.
  *
  * Nothing is deleted and no verdict is written. The claim keeps a marker with what it rested on
  * (`AliasClaim.demotedAuto`), the posts that reached the entry only through the name are read
- * again, and the demotion is taken back when no other entry is called that any more. An analyst
- * who approves the alias owns it for good.
+ * again, and the demotion is taken back when no other entry is called that any more or the merge
+ * gate stops holding the two apart. An analyst who approves the alias owns it for good.
  *
  * Pure. The archive read and the writes are the caller's
  * (shared/infra/identity/alias-promotion.server.ts).
@@ -95,12 +100,15 @@ export interface DemotionGate {
 }
 
 /**
- * The decision for one stored alias. Without `support` it says only whether the claim may be
- * looked at: the archive is read for the ones that may.
+ * The decision for one stored alias. `apart` is why the merge gate holds the entry and the name's
+ * owner apart (its hard blocks; empty when it has none), `support` what the reports say. Without
+ * `support` it says only whether the claim may be looked at: the archive is read for the ones
+ * that may.
  */
 export function demotionGate(
   claim: AliasClaim,
   owner: NameOwner | undefined,
+  apart: readonly string[] | undefined,
   support?: AliasSupport,
 ): DemotionGate {
   const blocks: string[] = [];
@@ -112,29 +120,42 @@ export function demotionGate(
   if (claim.demotedAuto) blocks.push("it was returned to candidate before");
   if (!owner) blocks.push("no other entry is called this");
   else reasons.push(`it is the name of ${owner.name}`);
+  if (owner && apart) {
+    if (!apart.length)
+      blocks.push("the merge gate does not hold the two entries apart: the merge loop decides");
+    else reasons.push(`the two cannot be one entry: ${apart[0]}`);
+  }
   if (support) {
     const stated = statedSources(support);
     const line = `${stated} of ${MIN_EQUIVALENCE_SOURCES} independent sources say the two names are one system`;
     if (stated >= MIN_EQUIVALENCE_SOURCES) blocks.push(`${line}: a merge decides it`);
     else reasons.push(line);
   }
-  return { pass: !!support && blocks.length === 0, reasons, blocks };
+  return { pass: !!support && !!apart && blocks.length === 0, reasons, blocks };
 }
 
-/** The marker a demotion leaves on the claim. */
+/**
+ * The marker a demotion leaves on the claim. `posts` are all the posts that reached the entry
+ * through the name: the first MAX_DEMOTION_POSTS are handed back now, the rest are counted in
+ * `postsLeft` and handed back on later runs.
+ */
 export function demotionMarker(
   owner: NameOwner,
+  apart: readonly string[],
   support: AliasSupport,
   posts: readonly string[],
   at: string,
 ): AliasDemotion {
+  const left = Math.max(0, posts.length - MAX_DEMOTION_POSTS);
   return {
     at,
     ownerId: owner.id,
     ownerName: owner.name,
+    apart: apart.slice(0, 3),
     reports: support.reports,
     equivalenceSources: statedSources(support),
     posts: posts.slice(0, MAX_DEMOTION_POSTS),
+    ...(left ? { postsLeft: left } : {}),
   };
 }
 
@@ -142,7 +163,8 @@ export function demotionMarker(
  * The posts that reached `stored` only through `alias`: every post a claim says it matched through
  * that alias, and every post that fed the entry, carries the alias and names it by none of
  * `otherNames`. `posts` are the archive's posts that carry the alias. A claim filed before lineage
- * was recorded is found by the second rule only.
+ * was recorded is found by the second rule only. All of them: the caller hands back
+ * MAX_DEMOTION_POSTS at a time.
  */
 export function postsThroughAlias(
   stored: Drone,
@@ -163,20 +185,25 @@ export function postsThroughAlias(
       return !names.some((n) => positions(text, n).length > 0);
     })
     .map((p) => p.id);
-  return [...new Set([...byLineage, ...byText])].slice(0, MAX_DEMOTION_POSTS);
+  return [...new Set([...byLineage, ...byText])];
 }
 
 /**
  * Why a demotion in force no longer holds, or undefined while it does: no other entry is called
- * that any more (it was merged into this one, retired or renamed).
+ * that any more (it was merged into this one, retired or renamed), or the merge gate no longer
+ * holds the two apart (`apartOf` gives its hard blocks for the entry and the name's owner), so the
+ * alias is the merge loop's reason again.
  */
 export function demotionLapsed(
   claim: AliasClaim,
   entry: Drone,
   index: ReadonlyMap<string, NameOwner[]>,
+  apartOf?: (owner: NameOwner) => readonly string[],
 ): string | undefined {
   if (!demotionInForce(claim)) return undefined;
-  return nameOwner(claim.alias, entry, index)
-    ? undefined
-    : `no other entry is called "${claim.alias}" any more`;
+  const owner = nameOwner(claim.alias, entry, index);
+  if (!owner) return `no other entry is called "${claim.alias}" any more`;
+  if (apartOf && !apartOf(owner).length)
+    return `nothing holds ${entry.name} and ${owner.name} apart any more: the merge loop decides`;
+  return undefined;
 }

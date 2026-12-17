@@ -56,7 +56,7 @@ export const AUTONOMY_SWITCHES = {
     env: "IDENTITY_AUTOAPPLY",
     default: true,
     description:
-      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. It also returns a stored alias nobody decided on to candidate when the name is another entry's own and fewer than two independent sources say the two are one system, and reads the posts filed through it again. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
+      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. It also returns a stored alias nobody decided on to candidate when the name is another entry's own, the merge gate holds the two entries apart, and fewer than two independent sources say the two are one system, and reads the posts filed through it again. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
   },
   identity_merge: {
     env: "IDENTITY_MERGE",
@@ -92,7 +92,7 @@ export const AUTONOMY_SWITCHES = {
     env: "IDENTITY_FLIGHT_PROFILE",
     default: true,
     description:
-      'Lets the identity loop set the ballistic flight profile on an entry scoped as "other" when two independent sources call it a ballistic missile with the words bound to its name and none calls it another kind of missile or unmanned. The profile loosens the plausible bounds of speed and altitude; setting it and taking it back both redo the bounds check of the entry\'s figures. Rechecked weekly and withdrawn when that stops holding. An analyst who sets or clears the profile owns it. Every profile and withdrawal is written to the ledger. Off leaves the flight profile to an analyst.',
+      "Lets the identity loop set the ballistic flight profile on an entry scoped as \"other\" when two independent sources call it a ballistic missile with the words bound to its name and none calls it another kind of missile or unmanned. A family or an entry with variants gets none. The profile swaps the plausible bounds of speed, altitude, range and weight for a ballistic missile's (higher ceilings, and floors a subsonic figure fails); setting it and taking it back both redo the bounds check of the entry's figures. Rechecked weekly and withdrawn when that stops holding. An analyst who sets or clears the profile owns it. Every profile and withdrawal is written to the ledger. Off leaves the flight profile to an analyst.",
   },
   identity_jury: {
     env: "IDENTITY_JURY",

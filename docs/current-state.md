@@ -168,9 +168,11 @@ aside by the system" list. Not rendered in a browser and not run against a datab
 **Stored aliases that are another entry's name** (`identity:aliases`, switch
 `identity_autoapply`, `src/entities/drone/alias-demotion.ts`, built 2026-12-17): a verified
 alias that no analyst and no loop approved, and that another catalogued entry has as its own name,
-goes back to being a candidate, and up to 25 posts that reached the entry through that name are
-read again. Two independent sources stating the names equivalent leave it to the merge gate. At
-most three a run, cap from its own events, in the nightly breaker; the dossier shows "returned by
+is the merge gate's question first: with no hard block between the two entries the merge loop
+decides and the alias stays. Where the gate holds them apart and fewer than two independent
+sources state the names equivalent, the alias goes back to being a candidate, and the posts that
+reached the entry through that name are read again, 25 a run. At most three a run, cap from its
+own events (starting at one), in the nightly breaker; a demotion taken back is not repeated; the dossier shows "returned by
 the system" with the reason. Not measured on the live catalogue, not run against a database and
 not rendered in a browser when written; the AI brake does not sample it.
 
@@ -203,10 +205,14 @@ a database or rendered in a browser when written.
 **Flight profile** (`identity:flight-profile`, daily 02:12, switch `identity_flight_profile`,
 `src/entities/drone/flight-profile-class.ts`, built 2026-12-17): an entry scoped as other gets the
 ballistic profile when two independent sources bind a ballistic descriptor to its name and none
-binds another kind of missile or an unmanned descriptor. The scope lexicon's missile phrases are
-split for it (`missileUse` in `src/entities/drone/scope-class.ts`); "hypersonic missile" alone
-counts for neither side. Setting and withdrawing both redo the bounds check. Rechecked weekly, at
-most 30 entries looked at a run, cap from its own events starting at one. It depends on the scope
+binds another kind of missile or an unmanned descriptor. It reads its own missile phrases
+(`missileUse` in `src/entities/drone/scope-class.ts`), wider than the scope's, which are unchanged;
+"hypersonic missile" alone counts for neither side, "Iskander-K" is not a mention of "Iskander",
+and a family or an entry with variants gets no profile. The ballistic bounds have higher floors as
+well as higher ceilings, so a subsonic figure on such an entry is rejected. Setting and
+withdrawing both redo the bounds check. Rechecked weekly, at
+most 30 entries looked at a run, the ones not looked at longest first, cap from its own events
+starting at one. It depends on the scope
 loop having settled the entry as other first. Not measured on the live catalogue and not run
 against a database when written.
 

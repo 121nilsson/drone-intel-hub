@@ -183,8 +183,10 @@ function AliasRow({
             {demotionInForce(claim) && claim.demotedAuto ? (
               <span>
                 Returned to candidate on {claim.demotedAuto.at.slice(0, 10)}: it is the name of{" "}
-                {claim.demotedAuto.ownerName}, and {claim.demotedAuto.equivalenceSources} of 2
-                independent sources say the two are one system. Approve keeps it here for good.
+                {claim.demotedAuto.ownerName}, the two cannot be one entry
+                {claim.demotedAuto.apart[0] ? ` (${claim.demotedAuto.apart[0]})` : ""}, and{" "}
+                {claim.demotedAuto.equivalenceSources} of 2 independent sources say they are one
+                system. Approve keeps it here for good.
               </span>
             ) : null}
             {setAside && claim.setAside ? (

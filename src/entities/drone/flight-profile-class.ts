@@ -8,12 +8,16 @@ import type { Drone, FlightProfileAuto } from "./types";
  * read by the caller (shared/infra/identity/flight-profile-promotion.server.ts), which passes what
  * they say (`missileUse` in scope-class.ts).
  *
- * The profile loosens the plausible bounds of speed and altitude (auto-correction.ts), so it is set
- * only on what the reports themselves call a ballistic missile: the entry's scope is `other`, at
- * least two independent sources bind a ballistic descriptor to its name ("Iskander-M ballistic
- * missile"), and none binds another kind of missile ("cruise missile") or an unmanned descriptor to
- * it. A source on probation cannot be one of the two, and can still be the one that blocks. When
- * that does not hold nothing is set. An analyst's word (`flightProfileReview`) is final.
+ * The profile swaps the plausible bounds of speed, altitude, range and weight for a ballistic
+ * missile's (auto-correction.ts): the ceilings are far higher and the floors are too, so a subsonic
+ * figure on such an entry is rejected. It is therefore set only on what the reports themselves call
+ * a ballistic missile: the entry's scope is `other`, at least two independent sources bind a
+ * ballistic descriptor to its name ("Iskander-M ballistic missile"), and none binds another kind of
+ * missile ("cruise missile") or an unmanned descriptor to it. A name followed by a hyphen and a
+ * letter is another name ("Iskander-K cruise missile" says nothing about "Iskander"), and a family
+ * or an entry that has variants gets no profile: its figures are several systems'. A source on
+ * probation cannot be one of the two, and can still be the one that blocks. When that does not
+ * hold nothing is set. An analyst's word (`flightProfileReview`) is final.
  *
  * A profile files nothing: setting it and taking it back both redo the bounds check of the entry's
  * claims, which is the whole effect and the whole reversal.
@@ -47,10 +51,15 @@ export function flightProfileGate(
   drone: Drone,
   use: MissileUse | undefined,
   now: number = Date.now(),
+  /** Whether other entries are recorded as its variants (`familyIndex` in relations.ts). */
+  hasVariants = false,
 ): FlightProfileGate {
   const blocks: string[] = [];
   const reasons: string[] = [];
   if (drone.mergedInto) blocks.push("merged into another entry");
+  if (drone.systemClass === "family") blocks.push("a family entry covers several systems");
+  else if (hasVariants || drone.variantIds?.length)
+    blocks.push("it has variants, which may fly differently");
   if (drone.flightProfileReview) blocks.push("an analyst has set the flight profile");
   if (drone.flightProfile && !flightProfileAutoInForce(drone))
     blocks.push(`the flight profile is already ${drone.flightProfile}`);

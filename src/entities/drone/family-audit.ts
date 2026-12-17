@@ -28,13 +28,23 @@ export type FamilyProposal =
       alias: string;
       /** The name is another entry's own, or a numbered designation carried by a family. */
       cause: "other_entry" | "designation";
+      /**
+       * The alias loop has already decided on this alias and does not return it to candidate: it
+       * approved the alias on the reports, or returned it once and took that back.
+       */
+      held?: true;
       reason: string;
     }
   | { kind: "merge"; id: string; keepId: string; mergeId: string; reason: string };
 
 /** What works a proposal without an analyst, and what that waits for. */
 export type FamilyWorkKey =
-  "merge" | "family_class" | "variant_link" | "alias_other_entry" | "alias_designation";
+  | "merge"
+  | "family_class"
+  | "variant_link"
+  | "alias_other_entry"
+  | "alias_held"
+  | "alias_designation";
 
 export const FAMILY_WORK: Record<FamilyWorkKey, { by: string; waitsFor: string }> = {
   merge: {
@@ -53,9 +63,14 @@ export const FAMILY_WORK: Record<FamilyWorkKey, { by: string; waitsFor: string }
       "two independent sources saying it is a variant of the other entry, and none saying otherwise",
   },
   alias_other_entry: {
-    by: "the alias loop",
+    by: "the merge loop first, then the alias loop",
     waitsFor:
-      "its next runs: the alias goes back to being a candidate unless two independent sources say the two names are one system, which is then the merge loop's to decide",
+      "the merge gate: where it holds nothing against the two entries they are merged on this alias; where it holds them apart, the alias goes back to being a candidate on the alias loop's next runs, unless two independent sources say the two names are one system",
+  },
+  alias_held: {
+    by: "the merge loop",
+    waitsFor:
+      "the merge gate's verdict on the two entries; the alias loop approved this alias on the reports and rechecks it daily, or returned it once and took that back, and does not return it again",
   },
   alias_designation: {
     by: "the split loop",
@@ -67,7 +82,8 @@ export const FAMILY_WORK: Record<FamilyWorkKey, { by: string; waitsFor: string }
 /** Which loop works a proposal. */
 export function familyWorkKey(p: FamilyProposal): FamilyWorkKey {
   if (p.kind !== "alias_conflict") return p.kind;
-  return p.cause === "designation" ? "alias_designation" : "alias_other_entry";
+  if (p.cause === "designation") return "alias_designation";
+  return p.held ? "alias_held" : "alias_other_entry";
 }
 
 /** A designation: letters then a number ("Shahed-136", "Ланцет-3"), not a family's name. */
@@ -154,6 +170,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
           aliasClaimId: c.id,
           alias: c.alias,
           cause: "other_entry",
+          ...(c.auto || c.demotedAuto ? { held: true as const } : {}),
           reason: `"${c.alias}" is the name of ${owner.name}; filed here, its reports land on ${d.name}`,
         });
       } else if (family && isDesignation(c.alias)) {

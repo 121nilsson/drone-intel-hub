@@ -8,6 +8,7 @@ import {
 } from "@/entities/drone/flight-profile-class";
 import { catalogueView } from "@/entities/drone/identity-group";
 import { cooldownMs } from "@/entities/drone/reapply";
+import { familyIndex } from "@/entities/drone/relations";
 import {
   lastReportedAt,
   missileUse,
@@ -66,17 +67,18 @@ type EventInput = Parameters<typeof recordAutonomyEvent>[0];
 export function flightProfileUnappliedEvent(args: {
   drone: Drone;
   actor: string;
+  actorKind?: EventInput["actorKind"];
   reason: string;
 }): EventInput {
   const auto = args.drone.flightProfileAuto;
   return {
     action: "flight_profile_auto_unapplied",
     actor: args.actor,
-    actorKind: "system",
+    actorKind: args.actorKind ?? "system",
     targetCollection: "drones",
     targetId: args.drone.id,
     category: FLIGHT_PROFILE_CATEGORY,
-    before: { flightProfile: args.drone.flightProfile ?? null, sources: auto?.sources },
+    before: { flightProfile: auto?.profile ?? null, sources: auto?.sources },
     after: { flightProfile: null },
     reason: args.reason,
     reversible: true,
@@ -114,8 +116,35 @@ export async function runFlightProfilePromotion(
     }
   };
 
+  // 0. A profile the system set that an analyst has since cleared: the analyst's word already
+  // stands, and the ledger is told the decision did not survive, so the cap counts it as reversed.
+  const overruled = stored().filter(
+    (d) =>
+      d.flightProfileAuto &&
+      !d.flightProfileAuto.revokedAt &&
+      d.flightProfileReview &&
+      d.flightProfileReview.profile !== d.flightProfileAuto.profile,
+  );
+  const settled: string[] = [];
+  for (const doc of overruled) {
+    const reason = "an analyst cleared the flight profile";
+    const marker = { ...doc.flightProfileAuto!, revokedAt: at, revokedReason: reason };
+    if (!(await save({ ...doc, flightProfileAuto: marker }))) continue;
+    settled.push(doc.id);
+    await recordAutonomyEvent(
+      flightProfileUnappliedEvent({
+        drone: doc,
+        actor: "analyst",
+        actorKind: "analyst",
+        reason: `${doc.name}: ${reason}, which the system had set; it is not set again`,
+      }),
+    );
+  }
+
   const view = catalogueView(stored());
   const viewOf = (id: string) => view.find((v) => v.id === id);
+  const family = familyIndex(view);
+  const hasVariants = (id: string) => family.variantsOf(id).size > 0;
   const inForce = stored().filter(
     (d) => flightProfileAutoInForce(d) && olderThan(d.flightProfileAuto?.checkedAt, now.getTime()),
   );
@@ -123,7 +152,7 @@ export async function runFlightProfilePromotion(
     .filter(
       (v) =>
         !v.flightProfile &&
-        flightProfileGate(v, undefined, now.getTime()).blocks.length === 0 &&
+        flightProfileGate(v, undefined, now.getTime(), hasVariants(v.id)).blocks.length === 0 &&
         // Looked at within the week, or withdrawn and still cooling down: not yet.
         !(v.flightProfileCheckedAt && !olderThan(v.flightProfileCheckedAt, now.getTime())) &&
         !(
@@ -132,10 +161,13 @@ export async function runFlightProfilePromotion(
             cooldownMs(v.flightProfileAuto)
         ),
     )
-    .map((v) => ({ v, last: lastReportedAt(v) }))
-    .sort((a, b) => b.last.localeCompare(a.last));
+    .map((v) => ({ v, last: lastReportedAt(v), looked: v.flightProfileCheckedAt ?? "" }))
+    // Never looked at first, then the longest since, so every entry is reached in turn however
+    // many there are; among those, the ones reported most recently.
+    .sort((a, b) => a.looked.localeCompare(b.looked) || b.last.localeCompare(a.last));
   // Nothing to look at: no archive read, no ledger read.
-  if (!inForce.length && !candidates.length) return { ...skipped("ok"), ran: true };
+  if (!inForce.length && !candidates.length)
+    return { ...skipped("ok"), ran: true, withdrawn: settled };
 
   const maxApply =
     opts.maxApply ??
@@ -169,6 +201,7 @@ export async function runFlightProfilePromotion(
   const report: FlightProfileReport = {
     ...skipped("ok"),
     ran: true,
+    withdrawn: settled,
     get independence() {
       return independence.note;
     },
@@ -184,7 +217,7 @@ export async function runFlightProfilePromotion(
     // The gate judges the entry as if it had no profile in force: it asks what the reports say now.
     const { flightProfile: _profile, ...bare } = entry;
     void _profile;
-    const gate = flightProfileGate(bare, use, now.getTime());
+    const gate = flightProfileGate(bare, use, now.getTime(), hasVariants(entry.id));
     if (gate.pass) {
       await save({ ...doc, flightProfileAuto: { ...doc.flightProfileAuto!, checkedAt: at } });
       continue;
@@ -202,14 +235,14 @@ export async function runFlightProfilePromotion(
     );
   }
 
-  // 2. Entries scoped as other that have no profile, the ones reported most recently first.
+  // 2. Entries scoped as other that have no profile, the ones not looked at longest first.
   for (const { v } of candidates) {
     if (report.checked >= maxLooks || report.applied.length >= maxApply) break;
     const doc = rows.get(v.id)?.doc;
     if (!doc) continue;
     report.checked++;
     const use = await readUse(v);
-    const gate = flightProfileGate(v, use, now.getTime());
+    const gate = flightProfileGate(v, use, now.getTime(), hasVariants(v.id));
     if (!gate.pass) {
       await save({ ...doc, flightProfileCheckedAt: at });
       continue;

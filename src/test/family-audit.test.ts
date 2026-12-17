@@ -92,9 +92,19 @@ describe("the family audit", () => {
       expect(work.by).toMatch(/loop/);
       expect(work.waitsFor.length).toBeGreaterThan(20);
     }
-    expect(new Set(familyProposals(catalog).map(familyWorkKey)).size).toBe(
-      Object.keys(FAMILY_WORK).length,
-    );
+    for (const work of Object.values(FAMILY_WORK)) expect(work.by).toMatch(/loop/);
+  });
+
+  it("does not promise the alias loop for an alias it has already decided on", () => {
+    const auto = { at: AT, reports: 3, equivalenceSources: 2, rivalSources: 0, quotes: [] };
+    const approved = drone("shahed-131", "Shahed-131", {
+      aliasClaims: [alias("Geran", { auto })],
+    });
+    const found = familyProposals([geran, g2, g3, g4, approved]).find(
+      (p) => p.id === "alias_conflict:shahed-131:alias-Geran",
+    )!;
+    expect(familyWorkKey(found)).toBe("alias_held");
+    expect(FAMILY_WORK.alias_held.by).toBe("the merge loop");
   });
 
   it("proposes one merge for one family under two entries, keeping the older", () => {

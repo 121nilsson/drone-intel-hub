@@ -169,8 +169,13 @@ export function buildConflictMap(
   return map;
 }
 
-/** An unreviewed claim rests where the migration put it: legacy lists were already approved. */
+/**
+ * An unreviewed claim rests where the migration put it: legacy lists were already approved. One the
+ * system returned to candidate (alias-demotion.ts) rests there while that stands, so undoing an
+ * analyst's verdict does not undo the demotion with it.
+ */
 function restingStatus(c: AliasClaim): AliasClaim["status"] {
+  if (c.demotedAuto && !c.demotedAuto.revokedAt) return "candidate";
   return c.kind === "legacy" ? "verified" : "candidate";
 }
 
@@ -373,6 +378,38 @@ export function settleDemotionOverruled(
       return {
         ...c,
         demotedAuto: { ...marker, revokedAt: at, revokedReason: "an analyst approved the alias" },
+      };
+    },
+    at,
+  );
+}
+
+/**
+ * More of the posts that reached the entry through a demoted alias were handed back: they join the
+ * marker's list, and `left` is how many remain.
+ */
+export function extendDemotionPosts(
+  drone: Drone,
+  claimId: string,
+  more: readonly string[],
+  left: number,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => {
+      const marker = c.demotedAuto;
+      if (!marker || marker.revokedAt) return c;
+      const { postsLeft: _left, ...rest } = marker;
+      void _left;
+      return {
+        ...c,
+        demotedAuto: {
+          ...rest,
+          posts: [...new Set([...marker.posts, ...more])],
+          ...(left > 0 ? { postsLeft: left } : {}),
+        },
       };
     },
     at,

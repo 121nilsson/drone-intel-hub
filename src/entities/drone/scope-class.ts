@@ -44,9 +44,11 @@ export interface ScopeUse {
 // -- the descriptors ----------------------------------------------------------------------------
 
 /**
- * The missile kinds, apart: every one of them is `other` to the scope, and the flight profile
- * (flight-profile-class.ts) reads a ballistic missile against the other kinds. "Hypersonic missile"
- * alone names neither: both a ballistic and a cruise missile are called that.
+ * The missile kinds, apart, for the flight profile (flight-profile-class.ts), which reads a
+ * ballistic missile against the other kinds. "Hypersonic missile" alone names neither: both a
+ * ballistic and a cruise missile are called that. The scope does not read these lists: its own
+ * `other` phrases below are what they were before the profile had a loop, so the profile's wider
+ * wording ("tactical ballistic missile", "sea-launched cruise missile") settles no scope.
  */
 const BALLISTIC_LATIN = [
   "(?:short-range |medium-range |intermediate-range |intercontinental |tactical |theater |theatre |anti-ship |antiship |air-launched |hypersonic )?ballistic missile",
@@ -140,9 +142,8 @@ const LATIN: Record<DroneScope, string[]> = {
     "himars",
     "(?:multiple|multi)[- ]?(?:launch|launcher) rocket (?:system|launcher)",
     "rocket (?:launcher|artillery|system)",
-    ...BALLISTIC_LATIN,
-    ...OTHER_MISSILE_LATIN,
-    "hypersonic missile",
+    "(?:ballistic|cruise|hypersonic|anti-ship|antiship|anti-tank|antitank|air-to-ground|air-to-surface|air-to-air|short-range ballistic|medium-range ballistic|intercontinental ballistic) missile",
+    "icbm",
     "(?:glide|guided|aerial|gravity) bomb",
     "frigate",
     "destroyer",
@@ -211,9 +212,7 @@ const CYRILLIC: Record<DroneScope, string[]> = {
     "(?:рсзв|рсзо)",
     "(?:реактивна|реактивная) (?:система залпового вогню|система залпового огня)",
     "(?:система залпового вогню|система залпового огня)",
-    ...BALLISTIC_CYRILLIC,
-    ...OTHER_MISSILE_CYRILLIC,
-    "(?:гіперзвуков\\p{L}*|гиперзвуков\\p{L}*) ракет\\p{L}*",
+    "(?:\\p{L}*балістичн\\p{L}*|\\p{L}*баллистическ\\p{L}*|крилат\\p{L}*|крылат\\p{L}*|гіперзвуков\\p{L}*|гиперзвуков\\p{L}*|протикорабельн\\p{L}*|противокорабельн\\p{L}*) ракет\\p{L}*",
     "(?:фрегат|ескадрений міноносець|эсминец|корвет|крейсер|ракетний крейсер|ракетный крейсер)",
     "(?:підводний човен|подводная лодка)",
     "(?:бронетранспортер|бмп|бтр|бойова машина піхоти|боевая машина пехоты)",
@@ -327,11 +326,16 @@ function nameForms(name: string): NameForm[] {
   }));
 }
 
-/** The kinds a sentence binds to the name (any of `forms`), out of `set`; one entry per kind. */
+/**
+ * The kinds a sentence binds to the name (any of `forms`), out of `set`; one entry per kind.
+ * `exact`: a name followed by a hyphen and a letter is another name too ("Iskander-K" is not
+ * "Iskander"), as one followed by a hyphen and a digit always is.
+ */
 function bound<K extends string>(
   sentence: string,
   forms: readonly NameForm[],
   set: readonly Descriptors<K>[],
+  exact = false,
 ): Set<K> {
   const found = new Set<K>();
   const lower = sentence.toLowerCase();
@@ -341,7 +345,8 @@ function bound<K extends string>(
       if (
         isWordChar(lower[at - 1]) ||
         isWordChar(lower[end]) ||
-        /^-\d/.test(lower.slice(end, end + 2))
+        /^-\d/.test(lower.slice(end, end + 2)) ||
+        (exact && /^-\p{L}/u.test(lower.slice(end, end + 2)))
       )
         continue;
       if (capital && !/\p{Lu}/u.test(sentence[at] ?? "")) continue;
@@ -449,12 +454,12 @@ export function missileUse(
   for (const p of posts) {
     const kinds = new Set<MissileKind | "unmanned">();
     for (const sentence of sentencesOf(p.text)) {
-      for (const kind of bound(sentence, forms, missiles)) {
+      for (const kind of bound(sentence, forms, missiles, true)) {
         if (kind === "ballistic" && !kinds.has(kind) && quotes.length < 5)
           quotes.push({ postId: p.id, passage: excerpt(sentence) });
         kinds.add(kind);
       }
-      if (bound(sentence, forms, unmannedOnly).size) kinds.add("unmanned");
+      if (bound(sentence, forms, unmannedOnly, true).size) kinds.add("unmanned");
     }
     if (kinds.has("ballistic")) ballistic.push(p);
     if (kinds.has("other_missile")) other.push(p);

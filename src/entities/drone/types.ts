@@ -677,11 +677,15 @@ export interface AliasDemotion {
   /** The other entry whose own name the alias is. */
   ownerId: string;
   ownerName: string;
+  /** Why the merge gate holds the entry and that other entry apart: its hard blocks. */
+  apart: string[];
   /** Posts that carried the alias, and independent sources stating the two names are one system. */
   reports: number;
   equivalenceSources: number;
   /** The posts handed back for reading; taking the demotion back hands the same ones back. */
   posts: string[];
+  /** Posts that reached the entry through the name and are still to be handed back. */
+  postsLeft?: number;
   revokedAt?: string;
   revokedReason?: string;
 }
@@ -1002,8 +1006,8 @@ export interface Drone {
    */
   systemClass?: SystemClass;
   /**
-   * How the system flies, when that changes what a plausible figure is. It loosens the verifier's
-   * bounds, so it is never inferred from wording near a name: an analyst sets it, or the system
+   * How the system flies, when that changes what a plausible figure is. It swaps the verifier's
+   * bounds for a ballistic missile's, so it is never inferred from wording near a name: an analyst sets it, or the system
    * does when independent sources call the entry a ballistic missile (flight-profile-class.ts).
    */
   flightProfile?: FlightProfile;

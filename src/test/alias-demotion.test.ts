@@ -3,9 +3,12 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   aliasView,
   demoteAlias,
+  extendDemotionPosts,
   markNameChecked,
+  rejectAlias,
   restoreDemotedAlias,
   settleDemotionOverruled,
+  unsetAliasVerdict,
 } from "@/entities/drone/alias-claims";
 import {
   demotionGate,
@@ -21,6 +24,7 @@ import {
 import { aliasClock } from "@/entities/drone/alias-standing";
 import { aliasSupport, type AliasSupport } from "@/entities/drone/alias-support";
 import { catalogueView } from "@/entities/drone/identity-group";
+import { chooseKeeper, mergeGate } from "@/entities/drone/merge-gate";
 import type { AliasClaim, AliasDemotion, Drone, SpecClaim } from "@/entities/drone/types";
 import { AUTONOMY_EVENT_KINDS, WITHDRAWAL_OF } from "@/shared/contracts/verification";
 import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
@@ -114,7 +118,10 @@ const geran = (over: Partial<Drone> = {}, claim: Partial<AliasClaim> = {}) =>
     ],
     ...over,
   });
-const shahed = (over: Partial<Drone> = {}) => drone("shahed-131", "Shahed-131", over);
+/** What the merge gate says of the pair below: an analyst marked them as two systems. */
+const APART = ["Shahed-131 is marked as a different system"];
+const shahed = (over: Partial<Drone> = {}) =>
+  drone("shahed-131", "Shahed-131", { distinctFrom: ["geran-2"], ...over });
 
 /** The alias is used, and no report says the two names are one system. */
 const USED = [
@@ -148,6 +155,7 @@ const marker = (over: Partial<AliasDemotion> = {}): AliasDemotion => ({
   at: AT,
   ownerId: "shahed-131",
   ownerName: "Shahed-131",
+  apart: APART,
   reports: 3,
   equivalenceSources: 0,
   posts: ["p1", "p2"],
@@ -192,20 +200,31 @@ describe("the demotion gate", () => {
   const claim = storedAlias("Shahed-131");
 
   it("passes when the name is another entry's and fewer than two sources say they are one system", () => {
-    expect(demotionGate(claim, owner, support())).toMatchObject({ pass: true, blocks: [] });
-    expect(demotionGate(claim, owner, support({ equivalenceSources: 1 })).pass).toBe(true);
-    expect(demotionGate(claim, owner, support()).reasons).toEqual([
+    expect(demotionGate(claim, owner, APART, support())).toMatchObject({ pass: true, blocks: [] });
+    expect(demotionGate(claim, owner, APART, support({ equivalenceSources: 1 })).pass).toBe(true);
+    expect(demotionGate(claim, owner, APART, support()).reasons).toEqual([
       "it is the name of Shahed-131",
+      "the two cannot be one entry: Shahed-131 is marked as a different system",
       "0 of 2 independent sources say the two names are one system",
     ]);
   });
 
+  it("leaves a pair the merge gate holds nothing against to the merge loop", () => {
+    const open = demotionGate(claim, owner, [], support());
+    expect(open.pass).toBe(false);
+    expect(open.blocks).toEqual([
+      "the merge gate does not hold the two entries apart: the merge loop decides",
+    ]);
+    // Not asked yet: no verdict either way.
+    expect(demotionGate(claim, owner, undefined, support()).pass).toBe(false);
+  });
+
   it("leaves a name two sources equate to a merge, and decides nothing without the reports", () => {
-    const equated = demotionGate(claim, owner, support({ equivalenceSources: 2 }));
+    const equated = demotionGate(claim, owner, APART, support({ equivalenceSources: 2 }));
     expect(equated.pass).toBe(false);
     expect(equated.blocks[0]).toMatch(/2 of 2 independent sources.*a merge decides it/);
-    expect(demotionGate(claim, owner).pass).toBe(false);
-    expect(demotionGate(claim, undefined, support()).blocks).toEqual([
+    expect(demotionGate(claim, owner, APART)).toMatchObject({ pass: false, blocks: [] });
+    expect(demotionGate(claim, undefined, APART, support()).blocks).toEqual([
       "no other entry is called this",
     ]);
   });
@@ -219,7 +238,7 @@ describe("the demotion gate", () => {
     });
     const before = storedAlias("Shahed-131", { demotedAuto: marker({ revokedAt: AT }) });
     for (const c of [reviewed, approved, before]) {
-      expect(demotionGate(c, owner, support()).pass).toBe(false);
+      expect(demotionGate(c, owner, APART, support()).pass).toBe(false);
     }
     expect(isStoredAlias(reviewed)).toBe(false);
     expect(isStoredAlias(approved)).toBe(false);
@@ -305,14 +324,42 @@ describe("the claim", () => {
     expect(demotionLapsed(c, geran(), ownNameIndex([geran()]))).toBe(
       'no other entry is called "Shahed-131" any more',
     );
-    expect(demotionMarker({ id: "o", name: "O" }, support({ reports: 9 }), ["a"], AT)).toEqual({
+    // The merge gate no longer holds the two apart: the alias is the merge loop's reason again.
+    expect(demotionLapsed(c, view[0]!, ownNameIndex(view), () => APART)).toBeUndefined();
+    expect(demotionLapsed(c, view[0]!, ownNameIndex(view), () => [])).toMatch(
+      /nothing holds Geran-2 and Shahed-131 apart any more/,
+    );
+  });
+
+  it("keeps what it rested on, and counts the posts one run does not hand back", () => {
+    const o = { id: "o", name: "O" };
+    expect(demotionMarker(o, APART, support({ reports: 9 }), ["a"], AT)).toEqual({
       at: AT,
       ownerId: "o",
       ownerName: "O",
+      apart: APART,
       reports: 9,
       equivalenceSources: 0,
       posts: ["a"],
     });
+    const many = Array.from({ length: 30 }, (_, i) => `p${i}`);
+    const m = demotionMarker(o, APART, support(), many, AT);
+    expect(m.posts).toHaveLength(25);
+    expect(m.postsLeft).toBe(5);
+    const demoted = demoteAlias(geran(), "alias-shahed131", m, AT)!;
+    const more = extendDemotionPosts(demoted, "alias-shahed131", many.slice(25), 0, AT)!;
+    expect(more.aliasClaims![0]!.demotedAuto!.posts).toHaveLength(30);
+    expect(more.aliasClaims![0]!.demotedAuto!.postsLeft).toBeUndefined();
+  });
+
+  it("stays a candidate when an analyst's verdict on it is undone", () => {
+    const demoted = demoteAlias(geran(), "alias-shahed131", marker(), AT)!;
+    const rejected = rejectAlias(demoted, "alias-shahed131", AT)!;
+    const undone = unsetAliasVerdict(rejected, "alias-shahed131", AT)!;
+    expect(undone.aliasClaims![0]).toMatchObject({ status: "candidate" });
+    expect(undone.aliasClaims![0]!.review).toBeUndefined();
+    expect(demotionInForce(undone.aliasClaims![0]!)).toBe(true);
+    expect(aliasView(undone)).toEqual([]);
   });
 });
 
@@ -331,6 +378,7 @@ describe("the alias loop works stored aliases", () => {
       demotedAuto: {
         ownerId: "shahed-131",
         ownerName: "Shahed-131",
+        apart: APART,
         reports: 3,
         equivalenceSources: 0,
         posts: ["p1", "p2"],
@@ -368,6 +416,70 @@ describe("the alias loop works stored aliases", () => {
     expect(later.checked).toBe(1);
   });
 
+  it("leaves a pair the merge gate holds nothing against to the merge loop, without reading the archive", async () => {
+    const open = drone("shahed-131", "Shahed-131");
+    const env = await setup([geran(), open]);
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r).toMatchObject({ demoted: [], checked: 0 });
+    expect(env.read).toEqual([]);
+    expect(env.events).toEqual([]);
+    expect((await env.stored("geran-2"))!.aliasClaims![0]).toMatchObject({
+      status: "verified",
+      nameCheckedAt: AT,
+    });
+    // The two gates read one fact one way: the alias the merge gate rests on is still there.
+    const stored = await env.all();
+    const pair = chooseKeeper(
+      stored.find((d) => d.id === "geran-2")!,
+      stored.find((d) => d.id === "shahed-131")!,
+    );
+    const merge = mergeGate(pair.keep, pair.donor, { stored, now: NOW.getTime() });
+    expect(merge).toMatchObject({ pass: true, blocks: [] });
+    expect(merge.reasons.join(" ")).toMatch(/is a verified alias of Geran-2/);
+  });
+
+  it("does not approve a demoted alias again on the reports", async () => {
+    const env = await setup([geran(), shahed()]);
+    expect((await runAliasPromotion({ now: NOW })).demoted).toHaveLength(1);
+    env.setReports({ "Shahed-131": EQUATED });
+    const later = await runAliasPromotion({ now: new Date(NOW.getTime() + 8 * DAY) });
+    expect(later).toMatchObject({ applied: [], demoted: [], demotionsWithdrawn: [] });
+    const saved = (await env.stored("geran-2"))!.aliasClaims![0]!;
+    expect(saved.status).toBe("candidate");
+    expect(saved.auto).toBeUndefined();
+    expect(demotionInForce(saved)).toBe(true);
+  });
+
+  it("takes a demotion back when the merge gate stops holding the two apart", async () => {
+    const demoted = demoteAlias(geran(), "alias-shahed131", marker(), AT)!;
+    const env = await setup([demoted, drone("shahed-131", "Shahed-131")]);
+    const r = await runAliasPromotion({ now: new Date(NOW.getTime() + DAY) });
+    expect(r.demotionsWithdrawn).toEqual(["geran-2/alias-shahed131"]);
+    expect((await env.stored("geran-2"))!.aliasClaims![0]).toMatchObject({ status: "verified" });
+    expect(env.events.map((e) => e.action)).toEqual(["alias_demotion_withdrawn"]);
+    // Restored once, it is not demoted again.
+    const again = await runAliasPromotion({ now: new Date(NOW.getTime() + 9 * DAY) });
+    expect(again.demoted).toEqual([]);
+  });
+
+  it("hands back on a later run the posts one run left", async () => {
+    const left = demoteAlias(
+      geran(),
+      "alias-shahed131",
+      marker({ posts: ["p1"], postsLeft: 1 }),
+      AT,
+    )!;
+    const env = await setup([left, shahed()]);
+    const r = await runAliasPromotion({ now: new Date(NOW.getTime() + DAY) });
+    expect(r).toMatchObject({ demoted: [], demotionsWithdrawn: [], requeued: 1 });
+    const m = (await env.stored("geran-2"))!.aliasClaims![0]!.demotedAuto!;
+    expect(m.posts).toEqual(["p1", "p2"]);
+    expect(m.postsLeft).toBeUndefined();
+    expect(env.events).toEqual([]);
+    const posts = await env.dispatches();
+    expect(posts.filter((p) => p.status === "pending").map((p) => p.id)).toEqual(["p2"]);
+  });
+
   it("changes nothing when the switch is off", async () => {
     vi.stubEnv("IDENTITY_AUTOAPPLY", "off");
     const env = await setup([geran(), shahed()]);
@@ -395,12 +507,13 @@ describe("the alias loop works stored aliases", () => {
       aliases: ["Shahed-131"],
       aliasClaims: [storedAlias("Shahed-131")],
     });
-    const env = await setup([geran(), second, shahed()]);
+    const apartFromBoth = shahed({ distinctFrom: ["geran-2", "garpiya"] });
+    const env = await setup([geran(), second, apartFromBoth]);
     const r = await runAliasPromotion({ now: NOW });
     expect(r.demoted).toHaveLength(1);
     expect(demotedEvents(env.events)).toHaveLength(1);
     expect(MAX_DEMOTIONS_PER_RUN).toBe(3);
-    const both = await setup([geran(), second, shahed()]);
+    const both = await setup([geran(), second, apartFromBoth]);
     expect((await runAliasPromotion({ now: NOW, maxDemote: 3 })).demoted).toHaveLength(2);
     expect(demotedEvents(both.events)).toHaveLength(2);
   });
@@ -435,6 +548,8 @@ describe("the alias loop works stored aliases", () => {
       actor: "analyst",
       actorKind: "analyst",
     });
+    // The posts the demotion handed back are read once more, to file under the entry again.
+    expect(r.requeued).toBe(2);
     const again = await runAliasPromotion({ now: new Date(NOW.getTime() + 8 * DAY) });
     expect(again).toMatchObject({ demoted: [], demotionsWithdrawn: [] });
     expect((await env.stored("geran-2"))!.aliasClaims![0]).toMatchObject({

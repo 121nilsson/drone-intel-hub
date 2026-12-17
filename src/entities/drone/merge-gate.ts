@@ -99,6 +99,13 @@ export interface MergeDecision {
   evidence: MergeEvidence;
 }
 
+/**
+ * How the block for a merge the system withdrew starts. It says the pair is cooling down, not that
+ * the two are different systems, so a reader of the blocks as "these cannot be one entry"
+ * (the alias demotion) leaves it out.
+ */
+export const EARLIER_MERGE_BLOCK = "an earlier merge of this pair was";
+
 export interface MergeContext {
   /** The stored documents, which hold the merge history a view hides. */
   stored: readonly Drone[];
@@ -400,7 +407,7 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
       stoodOn: past.evidenceCount,
       at: ctx.now ?? Date.now(),
     });
-    if (!again.ok) blocks.push(`an earlier merge of this pair was ${again.reason}`);
+    if (!again.ok) blocks.push(`${EARLIER_MERGE_BLOCK} ${again.reason}`);
   }
   const [ka, kb] = [wikidataIds(keep), wikidataIds(donor)];
   if (ka.length && kb.length && !shared)
