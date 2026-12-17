@@ -67,15 +67,17 @@ export async function storedRoutes(
 /**
  * The chain an extraction call tries, and the model for its first provider when that is no longer
  * the configured first. Anything but an extraction call, a switch that is off, or a failure to
- * read routes gives back the configured chain untouched.
+ * read routes gives back the configured chain untouched. A call that names another purpose to be
+ * ordered by (`routeAs`, the known-answer probes) follows the stored route and never explores:
+ * it measures the chain in use, and an exploration call is counted as extraction evidence.
  */
 export async function routedChain(
-  d: { purpose?: unknown; system?: string; prompt?: string },
+  d: { purpose?: unknown; routeAs?: unknown; system?: string; prompt?: string },
   providers: AIProvider[],
   loader?: RouteLoader,
 ): Promise<{ providers: AIProvider[]; model?: string }> {
   try {
-    const tier = routeTierOf(d.purpose);
+    const tier = routeTierOf(d.routeAs ?? d.purpose);
     if (!tier || providers.length < 2 || !autonomySwitchEnabled("model_route"))
       return { providers };
     const route = (await storedRoutes(loader ? { loader } : {})).get(tier);
@@ -84,7 +86,7 @@ export async function routedChain(
       providers,
       route,
       eligible: automaticCandidate,
-      explore: exploresThis(d),
+      explore: d.routeAs === undefined && exploresThis(d),
     });
     return model === undefined ? { providers } : { providers: order, model };
   } catch (err) {

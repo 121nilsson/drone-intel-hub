@@ -119,6 +119,32 @@ describe("stored routes in the proxy", () => {
     expect(seen.every((s) => s.host === "integrate.api.nvidia.com")).toBe(true);
   });
 
+  it("orders a call by the purpose it stands in for, and never explores with it", async () => {
+    stored = [route()];
+    const probe = (prompt: string, routeAs?: string) =>
+      chatCompletionOnce({
+        model: NVIDIA_MODEL,
+        tier: "tier1",
+        system: "s",
+        prompt,
+        json: true,
+        purpose: "probe" as never,
+        ...(routeAs ? { routeAs: routeAs as never } : {}),
+      });
+    // A probe of an extraction call is read by the routed pair, also where extraction would explore.
+    await probe(promptWhere(true), "extraction_tier1");
+    await probe(promptWhere(false), "extraction_tier1");
+    expect(seen).toEqual([
+      { host: "api.groq.com", model: GROQ_MODEL },
+      { host: "api.groq.com", model: GROQ_MODEL },
+    ]);
+    // A probe's requote call, and a probe that names nothing, keep the configured order.
+    seen = [];
+    await probe(promptWhere(false), "requote");
+    await probe(promptWhere(false));
+    expect(seen.every((s) => s.host === "integrate.api.nvidia.com")).toBe(true);
+  });
+
   it("ignores a route whose pair is not in the configured chain", async () => {
     stored = [route({ model: "groq/some-model-the-operator-never-set" })];
     await call("extraction_tier1", promptWhere(false));

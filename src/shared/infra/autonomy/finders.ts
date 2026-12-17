@@ -9,7 +9,8 @@ import { WITHDRAWAL_OF } from "@/shared/contracts/verification";
  *
  * Only a finder outside the system that made the decision counts towards its error rate:
  *  - analyst: a person took it back;
- *  - probe: a known-answer probe showed it wrong (not yet wired: no probe takes anything back);
+ *  - probe: the known-answer probes showed it wrong (a model route they withdrew, actor
+ *    `evaluation:probes`; no other decision kind is taken back by a probe yet);
  *  - external: an outside reference contradicted it (not yet wired either).
  * The system's own findings are reported beside it and never counted as independent:
  *  - self_recheck: the loop that made it took it back when its own evidence stopped holding;

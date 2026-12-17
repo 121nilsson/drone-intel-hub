@@ -67,6 +67,7 @@ function fakes(opts: { used?: { input: number; output: number } } = {}) {
       recorded.push(...rows);
     },
     since: async () => recorded,
+    graded: async () => recorded.filter((r) => r.fixtureKind !== "seed"),
     lastProbed: async () => new Map(),
     prune: async () => 0,
   };

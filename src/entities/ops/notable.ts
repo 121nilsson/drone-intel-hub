@@ -59,6 +59,11 @@ export interface NotableInput {
   providerOutage?: { until: string; level: number };
   /** What the backup service recorded (`backup_runs`), newest first. Absent: not read. */
   backups?: readonly BackupRun[];
+  /**
+   * Set while the archive re-read under the current pipeline version is held because the
+   * known-answer probes read worse than under the previous one.
+   */
+  rereadHold?: { pipeline: string; since: string };
 }
 
 export type NotableClass = "alert" | "record";
@@ -244,6 +249,19 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
         link: "/operations#cost",
       });
     }
+  }
+  if (input.rereadHold) {
+    out.push({
+      id: `alert:reread-held:${input.rereadHold.pipeline}`,
+      key: `alert:reread-held:${input.rereadHold.pipeline}`,
+      class: "alert",
+      at: now,
+      title: "New pipeline version reads the known answers worse",
+      summary: clip(
+        `Posts whose answer is known read worse under ${input.rereadHold.pipeline} than under the version before it. New posts are read by it; the re-read of the archive is held since ${input.rereadHold.since.slice(0, 16).replace("T", " ")} UTC and starts by itself after 7 days, or when a later version reads no worse.`,
+      ),
+      link: "/ledger?kind=pipeline_reread_held",
+    });
   }
   if (input.providerOutage && Date.parse(input.providerOutage.until) > input.now.getTime()) {
     out.push({

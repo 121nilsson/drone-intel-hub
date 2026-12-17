@@ -196,7 +196,9 @@ a database or rendered in a browser when written.
   with a reason. The Queue page shows the breakdown and what the system set aside.
 - Contradiction checks on disputed specs (`contradictions.ts`): the model's pick sets a report aside only on a machine ground of its own (`entities/drone/contradiction-grounds.ts`); without one the dispute stays open. No analyst verdict moves its bar.
 - Re-analysis of stale / failed posts when `PIPELINE_VERSION` or prompt version changes
-  (`requeue.ts` and `retraction.ts`, re-exported by `auto-ingest.ts`). A re-analysis is published
+  (`requeue.ts` and `retraction.ts`, re-exported by `auto-ingest.ts`). The sync's re-read of
+  stale posts waits for the known-answer probes and is held while they read worse under the new
+  version (see "Known-answer probes"). A re-analysis is published
   one entry at a time, whatever number of entries the post touches: new entries first, then the
   entries that gain the new reading, the pure retractions last, so a failure midway leaves a
   duplicate and never a gap. A failed write leaves the post queued, and the retry stages from
@@ -397,7 +399,8 @@ verifier read, is unchanged.
   withdrawal's actor and reason (`finderOf`), so it covers the whole ledger: the loop's own
   recheck, the invariants, the breaker, the AI brake, another check, an analyst, a known-answer
   probe or an outside reference. Only the last three count as independent, with a one-sided bound
-  on that rate; no probe or outside reference takes anything back yet. Measurement only. The
+  on that rate. The probes take back one kind of decision, a model route (below); no outside
+  reference takes anything back yet. The
   deterministic verdict acts in consensus (see below); the second reader votes
   where its injected controls earn it. The controls and the prompt-version panel read through the
   `AutonomyInsights` contract (`src/shared/contracts/autonomy-insights.ts`). Each panel's long
@@ -564,7 +567,7 @@ The heuristic is scored against what the catalogue has judged, not just what the
   controls keep false objections within 5 % in the stratum (`stampReaderVotes`,
   `objectionBy: "challenger"`); anything else changes nothing, and it never confirms a claim. Shown
   on the Autonomy page ("Challenger").
-- **Known-answer probes (since 2026-12-13):** `evaluation:probes` (daily 02:50, no switch, changes
+- **Known-answer probes (since 2026-12-13):** `evaluation:probes` (daily 02:50, changes
   no catalogue data) runs up to `PROBES_PER_RUN` (30) posts of the git corpus
   (`src/test/fixtures/eval-corpus.json` positive, `eval-mismatches.json` negative; harvested
   fixtures are left out) through the production chain: `runTwoTier` with the sync's own
@@ -582,7 +585,28 @@ The heuristic is scored against what the catalogue has judged, not just what the
   the 5 % budget; misses are shown, not bounded. Calls go out with purpose `probe` against their
   own daily ceiling (`PROBE_DAILY_INPUT_TOKENS` 150k, `PROBE_DAILY_OUTPUT_TOKENS` 80k), apart from
   the readers'. Shown on the Autonomy page ("Known answers through the chain") and as one line on
-  the Briefing. Measurement only: no loop reads the results yet. Variants of the positive posts
+  the Briefing. A probe's extraction call is recorded and metered as `probe` and ordered as the
+  extraction call it stands in for (`ChatInput.routeAs`, `routedChain` in
+  `src/shared/infra/model-route.server.ts`), so it is read by the stored model route and never
+  explores. **The probes act in two places (since 2026-12-17, switch `PROBE_BRAKE`).** One reader
+  serves both (`src/shared/infra/evaluation/probe-standing.server.ts`, over `ProbeRepo.graded`,
+  which never returns a seed-set row): the same posts read on two sides, the unit being the post
+  and not the check, paired only when both sides graded the same checks, with a one-sided sign
+  test at 1 % over at least 20 posts (`pairedShift` in
+  `src/shared/infra/evaluation/probe-standing.ts`). (1) `evaluation:routes` withdraws a model
+  route when the posts probed before and after its `appliedAt`, under one pipeline version, read
+  worse; the `model_route_unapplied` event carries the actor `evaluation:probes` and the counts,
+  which makes it the first independent finding in "Who found the errors", and the pair is not
+  chosen again until `PIPELINE_VERSION` changes (`probeBarred`). (2) After a new
+  `PIPELINE_VERSION` the sync's re-read of the archive (`requeueStale`) asks `rereadStanding`
+  (`src/shared/infra/evaluation/reread-hold.server.ts`, rule in `reread-hold.ts`): it waits
+  until the probes have read 20 posts under both versions, starting a probe run itself, at most
+  36 hours; it is held while they read worse, at most 7 days, then runs anyway; once let through
+  it stays let through for that version. Events `pipeline_reread_held` and
+  `pipeline_reread_released` (passed, unprobed or max age); the ledger is the only state, and a
+  hold for a regression is an alert in the feed and the webhook that clears by itself. New posts
+  are never held, and the Collection panel's manual re-read is not either. A failed read of the
+  probes or the ledger lets the work run. Variants of the positive posts
   (`probe-mutations.ts`, fixture id `<id>~unit|removal|distractor`, `fixture_kind = mutation`) are
   made without a model: one figure rewritten in another unit (English posts; the answer in
   canonical units is unchanged), the sentence carrying one figure cut (that figure becomes a
@@ -593,9 +617,10 @@ The heuristic is scored against what the catalogue has judged, not just what the
   itself. The audit seed set's answered claims are probes too (`seedProbeFixtures` in
   `seed-agreement.server.ts`, still the only reader of the seed rows; `fixture_kind = seed`, one
   probe per post, a "yes" figure expected, a "no" figure forbidden, "cannot tell" left out, no
-  system check); `src/test/seed-audit-isolation.test.ts` pins that only the probes take them and
-  only the probes and their report read `probe_results`. Not built: alias variants, and tying the
-  results to model routes and categories.
+  system check); `src/test/seed-audit-isolation.test.ts` pins that only the probes take them,
+  that only the probes, their report and the loops' reader read `probe_results`, and that the
+  loops' reader gets graded rows only. Not built: alias variants, and tying the results to
+  decision categories other than the model route.
 
 ---
 

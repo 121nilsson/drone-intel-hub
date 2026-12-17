@@ -26,9 +26,10 @@ import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
 
 /**
  * Known-answer probes (evaluation:probes): posts whose answer is known before the pipeline reads
- * them, run once a day through the production chain - the same extractors, model route, prompt,
- * normalization with the stored taxonomy, evidence brake and matching against the catalogue - and
- * graded (probe-grade.ts). This is the measurement of the whole chain that does not grade itself:
+ * them, run once a day through the production chain - the same extractors, the stored model route
+ * (the transport orders each call as the extraction call it stands in for), prompt, normalization
+ * with the stored taxonomy, evidence brake and matching against the catalogue - and graded
+ * (probe-grade.ts). This is the measurement of the whole chain that does not grade itself:
  * the answer comes from the git corpus, never from the system's own output.
  *
  * Read-only by construction. The pipeline runs against a snapshot of the catalogue with a
@@ -37,7 +38,11 @@ import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
  *
  * The probes are the git corpus (src/test/fixtures/eval-corpus.json, positive, and
  * eval-mismatches.json, figures that must not be produced). Harvested fixtures are left out: two
- * readers agreeing is not an independent answer. Nothing that learns reads these results.
+ * readers agreeing is not an independent answer.
+ *
+ * Two loops read the graded results, through probe-standing.server.ts and never the seed rows: a
+ * model route is withdrawn, and the archive re-read after a new pipeline version held, when the
+ * same posts read worse than before (switch `probe_brake`). The probes themselves change nothing.
  */
 
 export const PROBE_PURPOSE = "probe";
@@ -77,8 +82,9 @@ export interface ProbeFixture extends ProbeVariant {
 
 /**
  * The audit seed set's answered claims, read through the seed measurement, the one module that
- * may read the seed rows (seed-audit-isolation.test.ts). The probes measure and decide nothing;
- * nothing that learns reads their results. A failed read leaves the seed probes out of this run.
+ * may read the seed rows (seed-audit-isolation.test.ts). The seed probes are a measurement for
+ * the page only: no loop reads their rows (`ProbeRepo.graded` leaves them out). A failed read
+ * leaves the seed probes out of this run.
  */
 async function seedProbes(): Promise<ProbeFixture[]> {
   try {
@@ -162,11 +168,16 @@ export interface ProbeRunReport {
 
 /**
  * Labels and counts the probes' own model calls: they go out as "probe" in the spend report and
- * against the probes' ceiling, never as extraction.
+ * against the probes' ceiling, never as extraction. The call is still ordered as the purpose it
+ * stands in for (`routeAs`), so a probe is read by the model route extraction is on.
  */
 function probeTransport(): ChatTransport {
   return async (input) => {
-    const r = await chatCompletionOnce({ ...input, purpose: PROBE_PURPOSE });
+    const r = await chatCompletionOnce({
+      ...input,
+      purpose: PROBE_PURPOSE,
+      ...(input.purpose ? { routeAs: input.purpose } : {}),
+    });
     const estimate = {
       input: Math.ceil(((input.system?.length ?? 0) + input.prompt.length) / CHARS_PER_TOKEN),
       output: r.ok ? Math.ceil(r.content.length / CHARS_PER_TOKEN) : 0,

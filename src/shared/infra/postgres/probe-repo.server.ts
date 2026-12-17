@@ -16,6 +16,9 @@ interface Row {
   got: string | null;
   result: string;
   detail: string | null;
+  pipeline?: string | null;
+  check_digest?: string | null;
+  prediction?: number | null;
 }
 
 const toRow = (r: Row): ProbeRow => ({
@@ -36,6 +39,11 @@ const toRow = (r: Row): ProbeRow => ({
   ...(r.got ? { got: r.got } : {}),
   result: r.result as ProbeRow["result"],
   ...(r.detail ? { detail: r.detail } : {}),
+  ...(r.pipeline ? { pipeline: r.pipeline } : {}),
+  ...(r.check_digest ? { checkDigest: r.check_digest } : {}),
+  ...(r.prediction !== null && r.prediction !== undefined
+    ? { prediction: Number(r.prediction) }
+    : {}),
 });
 
 /** PostgreSQL adapter for ProbeRepo (`probe_results`, migration 039). */
@@ -72,6 +80,20 @@ export function createPostgresProbeRepo(): ProbeRepo {
                family, semantic, expected, got, result, detail
           from probe_results
          where probed_at >= now() - make_interval(days => ${days})
+         order by probed_at desc, id desc`;
+      return rows.map(toRow);
+    },
+
+    async graded(days) {
+      const rows = await db()<Row[]>`
+        select run_id, probed_at, fixture_id, fixture_kind, language, route, outcome, check_kind,
+               family, semantic, expected, got, result, detail, pipeline, check_digest
+          from probe_results
+         where probed_at >= now() - make_interval(days => ${days})
+           and fixture_kind <> 'seed'
+           and check_kind <> 'error'
+           and pipeline is not null
+           and check_digest is not null
          order by probed_at desc, id desc`;
       return rows.map(toRow);
     },

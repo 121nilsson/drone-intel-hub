@@ -12,6 +12,11 @@ import { mayAutoApply } from "./admit";
 import { modelRouteApplier, readModelRoutePayload } from "./model-route-applier";
 
 export const MODEL_ROUTE_ACTOR = "evaluation:routes";
+/**
+ * The actor of a withdrawal the known-answer probes found. The routes job writes it, but the
+ * finding is the probes': "Who found the errors" (autonomy/finders.ts) reads the actor.
+ */
+export const PROBE_FINDER_ACTOR = "evaluation:probes";
 export const MODEL_ROUTE_CATEGORY = "model_route";
 
 export interface ModelRouteApplyCtx {
@@ -70,22 +75,27 @@ export const applyModelRoute: ProposalApply<ModelRouteApplyCtx> = async (proposa
   return { ok: true, eventId };
 };
 
-/** Take a route back: the row goes, the configured order applies again, the ledger says why. */
+/**
+ * Take a route back: the row goes, the configured order applies again, the ledger says why.
+ * `found` is set when someone other than the loop's own recheck found the fault: the event then
+ * carries that actor and what the finding rested on.
+ */
 export async function withdrawModelRoute(
   route: ModelRoute,
   reason: string,
+  found?: { actor: string; evidence: Record<string, string | number> },
 ): Promise<string | null> {
   await serverServices().modelRoutes.remove(route.tier);
   resetModelRoutes();
   return recordAutonomyEvent({
     action: "model_route_unapplied",
-    actor: MODEL_ROUTE_ACTOR,
+    actor: found?.actor ?? MODEL_ROUTE_ACTOR,
     actorKind: "system",
     targetCollection: "model_routes",
     targetId: route.tier,
     category: MODEL_ROUTE_CATEGORY,
     before: { provider: route.provider, model: route.model },
-    after: { order: "configured" },
+    after: { order: "configured", ...(found?.evidence ?? {}) },
     reason,
     reversible: true,
   });

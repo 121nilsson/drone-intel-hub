@@ -1,0 +1,151 @@
+import type { AutonomyEvent } from "@/shared/contracts/verification";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { describeShift, type ProbeShift } from "./probe-standing";
+import { pipelineShift } from "./probe-standing.server";
+import {
+  holdInForce,
+  REREAD_MAX_HOLD_MS,
+  REREAD_WAIT_MS,
+  rereadDecision,
+  type HoldEvent,
+  type RereadRelease,
+} from "./reread-hold";
+
+/**
+ * The server side of the archive re-read hold (reread-hold.ts): reads this pipeline version's
+ * hold events from the ledger and the probes' reading of the version, decides, and writes the
+ * event when the state changes. The ledger is its only state.
+ */
+
+export const PROBE_BRAKE_ACTOR = "probe-brake";
+const ARCHIVE_TARGET = "archive";
+const EVENTS_READ = 100;
+const HOURS = 3_600_000;
+
+export interface RereadStanding {
+  /** Whether the sync may hand stale posts back for re-analysis now. */
+  run: boolean;
+  /** Set once, when the hold starts with no probe evidence: the caller starts a probe run. */
+  startProbes: boolean;
+  /** For the sync's log line when the re-read is held. */
+  reason: string;
+}
+
+const RUN: RereadStanding = { run: true, startProbes: false, reason: "" };
+
+const pipelineOf = (ev: AutonomyEvent) =>
+  (ev.after as { pipeline?: unknown } | undefined)?.pipeline;
+
+async function versionEvents(): Promise<HoldEvent[]> {
+  const events = await serverServices().ledger.byActions(
+    ["pipeline_reread_held", "pipeline_reread_released"],
+    EVENTS_READ,
+  );
+  return events
+    .filter((ev) => pipelineOf(ev) === PIPELINE_VERSION)
+    .map((ev) => ({
+      action: ev.action as HoldEvent["action"],
+      at: ev.at,
+      verdict: ev.verdict,
+    }));
+}
+
+const numbers = (shift: ProbeShift | undefined) =>
+  shift ? { paired: shift.paired, worse: shift.worse, better: shift.better, p: shift.p } : {};
+
+const RELEASED: Record<RereadRelease, string> = {
+  passed: "the known-answer probes read no worse than under the previous version",
+  unprobed: `the probes did not cover it within ${REREAD_WAIT_MS / HOURS} hours`,
+  max_age: `it was held for ${REREAD_MAX_HOLD_MS / (24 * HOURS)} days; new posts are read by this version in any case`,
+};
+
+/**
+ * May the sync re-read the archive under the current pipeline version? A failed read of the
+ * ledger or the probes lets the re-read run, as it did before there was a hold: the brake never
+ * stops work on what it could not read.
+ */
+export async function rereadStanding(now: Date = new Date()): Promise<RereadStanding> {
+  if (!autonomySwitchEnabled("probe_brake")) return RUN;
+  if (!serverServices().backend.capabilities.sql) return RUN;
+  try {
+    const events = await versionEvents();
+    if (events.some((e) => e.action === "pipeline_reread_released")) return RUN;
+    const { previous, shift } = await pipelineShift();
+    const decision = rereadDecision({ now: now.getTime(), events, shift });
+    const after = {
+      pipeline: PIPELINE_VERSION,
+      ...(previous ? { previous } : {}),
+      ...numbers(shift),
+    };
+    if (decision.run) {
+      if (decision.release)
+        await recordAutonomyEvent({
+          action: "pipeline_reread_released",
+          actor: PROBE_BRAKE_ACTOR,
+          actorKind: "system",
+          targetCollection: "dispatches",
+          targetId: ARCHIVE_TARGET,
+          category: "probe_brake",
+          verdict: decision.release,
+          after,
+          reason: `Archive re-read under ${PIPELINE_VERSION} let through: ${RELEASED[decision.release]}${shift && decision.release !== "unprobed" ? ` (${describeShift(shift)})` : ""}`,
+          reversible: false,
+        });
+      return RUN;
+    }
+    const reason =
+      decision.hold === "regressed" && shift
+        ? `the known-answer probes read worse under ${PIPELINE_VERSION} than under ${previous}: ${describeShift(shift)}; held for at most ${REREAD_MAX_HOLD_MS / (24 * HOURS)} days`
+        : `waiting for the known-answer probes to read ${PIPELINE_VERSION} (${shift?.paired ?? 0} post(s) read under both versions so far), at most ${REREAD_WAIT_MS / HOURS} hours`;
+    if (decision.record)
+      await recordAutonomyEvent({
+        action: "pipeline_reread_held",
+        actor: PROBE_BRAKE_ACTOR,
+        actorKind: "system",
+        targetCollection: "dispatches",
+        targetId: ARCHIVE_TARGET,
+        category: "probe_brake",
+        verdict: decision.hold,
+        after,
+        reason: `Archive re-read held: ${reason}`,
+        reversible: true,
+      });
+    return { run: false, startProbes: decision.startProbes, reason };
+  } catch (e) {
+    console.error("[probe-brake] could not decide on the archive re-read; letting it run", e);
+    return RUN;
+  }
+}
+
+/**
+ * The hold the Operations alert tells of: this version's re-read is held because the probes read
+ * worse. Undefined while only waiting, once released, and when the brake is switched off.
+ */
+export async function rereadHoldInForce(): Promise<
+  { pipeline: string; since: string } | undefined
+> {
+  if (!autonomySwitchEnabled("probe_brake")) return undefined;
+  if (!serverServices().backend.capabilities.sql) return undefined;
+  const hold = holdInForce(await versionEvents());
+  return hold ? { pipeline: PIPELINE_VERSION, since: hold.since } : undefined;
+}
+
+/**
+ * Start a probe run now, without waiting for it: a new pipeline version should not wait for the
+ * nightly run before its re-read can be judged. It runs as the scheduled job does, under the
+ * probes' own daily ceiling, so a second start the same day reads little or nothing.
+ */
+export function startProbeRun(): void {
+  void (async () => {
+    try {
+      const { runProbes } = await import("./probes.server");
+      const { probeOutcome, recordTaskRun } = await import("@/shared/infra/task-runs.server");
+      await recordTaskRun("evaluation:probes", "schedule", () => runProbes(), probeOutcome);
+    } catch (e) {
+      console.error("[probe-brake] the probe run it started failed", e);
+    }
+  })();
+}

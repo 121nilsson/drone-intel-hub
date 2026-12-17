@@ -256,14 +256,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "50 2 * * *",
     label: "Known answers",
     every: "daily 02:50",
-    does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names; the audit seed set's answered claims; and variants of the git posts made without a model: a figure in another unit, a figure's sentence cut, another system's figure added) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily token ceiling, apart from the readers'. Measures only: nothing reads the results yet but the Autonomy page.",
+    does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names; the audit seed set's answered claims; and variants of the git posts made without a model: a figure in another unit, a figure's sentence cut, another system's figure added) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily token ceiling, apart from the readers'. It changes nothing itself. Two things read its graded results, never the seed-set posts (switch probe_brake): a model route is withdrawn when the posts probed before and after it read worse, and the re-read of the archive after a new pipeline version waits for the probes and is held while they read worse.",
   },
   {
     name: "evaluation:routes",
     cron: "40 4 * * *",
     label: "Model routing",
     every: "daily 04:40",
-    does: "Chooses which configured provider and model extraction tries first, from each model's verified rate and cost per verified claim over 30 days (a challenger needs 200 verdict-carrying claims, a rate not worse and 15 % lower cost, or equal cost and a clearly better rate), through a model_route proposal. It only reorders the configured chain. Takes a route back when its pair leaves the chain or its rate drops more than 3 points; one change per tier per day, and a rest of 7 days after a withdrawal.",
+    does: "Chooses which configured provider and model extraction tries first, from each model's verified rate and cost per verified claim over 30 days (a challenger needs 200 verdict-carrying claims, a rate not worse and 15 % lower cost, or equal cost and a clearly better rate), through a model_route proposal. It only reorders the configured chain. Takes a route back when its pair leaves the chain or its rate drops more than 3 points, and when the known-answer probes read the same posts worse since it was applied (switch probe_brake; that pair is not chosen again under the same pipeline version); one change per tier per day, and a rest of 7 days after a withdrawal.",
     switch: "model_route",
   },
   {
