@@ -101,7 +101,7 @@ export function tensionQueue(stored: readonly Drone[], view: readonly Drone[]): 
       add(
         mine,
         "origin_dispute",
-        `${proposal.support} of ${proposal.total} independent sources say ${proposal.country}, not ${d.origin}`,
+        `${proposal.support} of ${proposal.total} outlets say ${proposal.country}, not ${d.origin}`,
       );
     for (const r of d.identityReview?.relations ?? []) {
       if (r.kind !== "same_as" || !r.otherId) continue;

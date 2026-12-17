@@ -398,8 +398,13 @@ export interface OriginAuto {
   /** The origin before the fill (an unknown marker, usually "??"). */
   previous: string;
   origin: string;
-  /** How many reports gave this country, none giving another. */
+  /**
+   * How many gave this country, none giving another: independent sources when `counted` says so,
+   * reports (two from one outlet were two) on a fill made before the count changed.
+   */
   reports: number;
+  /** Set on a fill counted by independent sources (origin-audit.ts `originTally`). */
+  counted?: "sources";
   /** The outlets of those reports. */
   sources: string[];
   /**

@@ -315,8 +315,28 @@ describe("a stored origin has a supporting report", () => {
       { ...claim("IR", 1), source: "Outlet · https://o.example/2" },
     ]);
     const [v] = check(twice, "origin_unsupported");
-    expect(v).toMatchObject({ targets: ["a"], owner: { kind: "origin", droneId: "a" } });
+    // The fill was made while reports were counted: taking it back is a recount.
+    expect(v).toMatchObject({
+      targets: ["a"],
+      owner: { kind: "origin", droneId: "a", recount: true },
+    });
     expect(v!.detail).toMatch(/1 independent source\(s\) give it where a fill needs 2/);
+    // One made under today's count that lost a source is the loop's own to answer for.
+    const counted = twice.map((d) => ({
+      ...d,
+      originAuto: { ...d.originAuto!, counted: "sources" as const },
+    }));
+    expect(check(counted, "origin_unsupported")[0]!.owner).toEqual({
+      kind: "origin",
+      droneId: "a",
+    });
+    // An automatic change of a stored country is not judged: taking it back restores a country
+    // no report gives.
+    const changed = twice.map((d) => ({
+      ...d,
+      originAuto: { ...d.originAuto!, previous: "RU" },
+    }));
+    expect(check(changed, "origin_unsupported")).toEqual([]);
     // With the run's context, an outlet known only through gap-collected posts is no witness.
     const gap = filled([
       { ...claim("IR", 0), source: "Outlet · https://o.example/1" },

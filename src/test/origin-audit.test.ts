@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   decideOrigin,
+  fillStoodOn,
+  reportFillHolds,
   withdrawOriginFill,
   originFor,
   originProposal,
@@ -207,6 +209,35 @@ describe("taking back an origin the system filled", () => {
     const back = withdrawOriginFill(filled(["IR", "IR"]), "x", LATER)!;
     expect(withdrawOriginFill(back, "x", LATER)).toBeUndefined();
     expect(withdrawOriginFill(drone("IR", ["IR", "IR"]), "x", LATER)).toBeUndefined();
+  });
+
+  it("reads what an older fill rested on from its outlets, not from its count of reports", () => {
+    const old = { ...auto, reports: 6, sources: ["Wire · u1", "Wire · u2", "Post · u3"] };
+    expect(fillStoodOn(old)).toBe(2);
+    expect(fillStoodOn({ ...old, counted: "sources" })).toBe(6);
+    expect(fillStoodOn({ ...auto, sources: [] })).toBe(2);
+    expect(originStanding(filled(["IR", "IR"]))).toMatchObject({
+      state: "auto",
+      counted: "reports",
+    });
+    expect(
+      originStanding({ ...filled(["IR", "IR"]), originAuto: { ...auto, counted: "sources" } }),
+    ).toMatchObject({ state: "auto", counted: "sources" });
+  });
+
+  it("holds a fill with two outlets, not one with two reports of one outlet or two feeds of it", () => {
+    const from = (sources: string[], previous = "??") => {
+      let d = drone("IR");
+      sources.forEach((source, i) => {
+        d = withOriginClaim(d, { country: "IR", source, candidateId: `c${i}`, at: AT });
+      });
+      return { ...d, originAuto: { ...auto, previous } };
+    };
+    expect(reportFillHolds(from(["Wire · u1", "Post · u2"]))).toBe(true);
+    expect(reportFillHolds(from(["Wire · u1", "Wire · u2"]))).toBe(false);
+    expect(reportFillHolds(from(["Wire (War) · u1", "Wire (Economy) · u2"]))).toBe(false);
+    // A change of a stored country is not judged: taking it back would restore that country.
+    expect(reportFillHolds(from(["Wire · u1", "Wire · u2"], "RU"))).toBe(true);
   });
 
   it("is not filled again on the same reports, and is once more reports give the country", () => {

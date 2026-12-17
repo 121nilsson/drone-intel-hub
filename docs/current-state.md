@@ -574,18 +574,25 @@ The heuristic is scored against what the catalogue has judged, not just what the
   count of one from the loop's last look), a second source for a scope one source gives an entry
   (the scope loop now leaves what an unsettled look found on the entry, `Drone.scopeSeen`), and
   a propulsion that is still "Unknown" on an entry reported in the last 30 days. Each is judged
-  by its own rule on the Sources page: the alias is verified, the entry has a scope, the
-  propulsion is known and a post the search stored was filed under the entry. For the alias and
+  by its own rule on the Sources page: the alias loop approved the alias, the scope loop set a
+  scope that stands (an analyst's decision is not credited to the search), the propulsion is
+  known and a post the search stored was filed under the entry. A page on a host of many
+  authors (a social platform, a code or blog host) is filed under the host, never under a
+  monitored channel there, so it cannot be the second witness. For the alias and
   the scope the results from a monitored outlet's own host are fetched first; a page from any
   other outlet is stored and read like any post, and is still never a witness. A run takes at
   most 10 targets (was 5, which used half the daily budget of 40): every kind with a target
-  keeps one, and the rest follow each kind's share of filled searches over 30 days. The origin
+  keeps one when the run has that many, and the rest follow each kind's share of filled
+  searches over 30 days. The origin
   fill counts independent sources with the run's independence context (`originTally`,
   `src/shared/infra/identity/origin-evidence.ts`) where it counted reports: two reports from one
   outlet, one text or one echo network are one source, and an outlet on probation or known only
   through gap collection is none, though its report still stands against a fill. The nightly
-  invariants withdraw a report-based fill that no longer has two (`reportFillHolds`), within
-  their 20 withdrawals a night. The second reader's controls are drawn, among strata equally
+  invariants withdraw a report-based fill of an unknown origin that no longer has two
+  (`reportFillHolds`), after every other invariant and within their 20 withdrawals a night. A
+  fill made while reports were counted is taken back as `origin_fill_recounted`, which leaves
+  its `origin_auto_applied` event unreversed: the rule changed, so the loop's cap does not fall.
+  The dossier counts outlets (it has no independence context) and says so. The second reader's controls are drawn, among strata equally
   able to reach a decision, where the most uncertain claims wait (`waitingByStratum`); the vote
   rule is unchanged. Not measured: how many existing fills the stricter count withdraws, and
   what the new kinds yield; both show on the Ledger and the Sources page once the jobs have run.

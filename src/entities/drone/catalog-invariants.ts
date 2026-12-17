@@ -48,6 +48,11 @@ export interface Owner {
    * merge, an origin fill and a family class.
    */
   claimId?: string;
+  /**
+   * An origin fill made when reports were counted, taken back because they are fewer independent
+   * sources than a fill needs: the rule changed, the loop did not err.
+   */
+  recount?: true;
 }
 
 export interface Violation {
@@ -296,20 +301,6 @@ export function catalogInvariants(
     });
   }
 
-  // (e3) A country the repair filled from the reports still has the independent sources a fill
-  // needs: two reports that are one outlet, one text or one echo network are one source.
-  for (const d of stored) {
-    if (noReport.has(d.id) || reportFillHolds(d, opts.origin)) continue;
-    const code = countryCode(d.originAuto!.origin);
-    const have = originTally(d, opts.origin).find((t) => t.country === code)?.count ?? 0;
-    out.push({
-      invariant: "origin_unsupported",
-      targets: [d.id],
-      detail: `${d.name} has origin ${code} filled from the reports, and ${have} independent source(s) give it where a fill needs ${ORIGIN_MIN_SUPPORT}`,
-      owner: { kind: "origin", droneId: d.id },
-    });
-  }
-
   // (e2) A country read from the manufacturer still has the basis it was read from: the maker's
   // other systems share it, and no report gives another country.
   const orgs = organisationIndex(stored);
@@ -383,6 +374,28 @@ export function catalogInvariants(
         owner: { kind: "distinct", droneId: d.id, claimId: other.id },
       });
     }
+
+  // (e3) A country the repair filled from the reports still has the independent sources a fill
+  // needs: two reports that are one outlet, one text or one echo network are one source. Last, so
+  // a backlog of these never crowds out another invariant's withdrawals. A fill made before
+  // sources were counted is a recount, not a wrong decision of the loop: its owner says so, and
+  // the withdrawal is recorded without counting against the loop's cap.
+  for (const d of stored) {
+    if (noReport.has(d.id) || reportFillHolds(d, opts.origin)) continue;
+    const fill = d.originAuto!;
+    const code = countryCode(fill.origin);
+    const have = originTally(d, opts.origin).find((t) => t.country === code)?.count ?? 0;
+    out.push({
+      invariant: "origin_unsupported",
+      targets: [d.id],
+      detail: `${d.name} has origin ${code} filled from the reports, and ${have} independent source(s) give it where a fill needs ${ORIGIN_MIN_SUPPORT}`,
+      owner: {
+        kind: "origin",
+        droneId: d.id,
+        ...(fill.counted === "sources" ? {} : { recount: true as const }),
+      },
+    });
+  }
 
   return out;
 }

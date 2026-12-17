@@ -16,7 +16,7 @@ import { catalogNames } from "@/entities/drone/catalog-names";
 import { mentionsName } from "@/entities/drone/name-key";
 import { catalogueView } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
-import { sameSite, sourceKeys } from "@/entities/source/discovery";
+import { blockedHost, onProbation, sameSite, sourceKeys } from "@/entities/source/discovery";
 import { outletKey } from "@/entities/source/outlet-record";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
@@ -102,12 +102,18 @@ export const NO_PROVIDER_REASON =
 // ---------------------------------------------------------------------------------------------
 // Storing a page
 
-/** The outlet a page is filed under: a monitored source for the host, else one named from the host. */
+/**
+ * The outlet a page is filed under: a monitored source for the host, else one named from the host.
+ * On a host of many authors (`multiTenant`) a page is never the monitored channel's: it is filed
+ * under the host, so it stays an outlet known only through these searches and is no witness.
+ */
 export function outletFor(host: string, sources: readonly MonitoredSource[]): MonitoredSource {
   const bare = host.toLowerCase().replace(/^www\./, "");
-  const monitored = sources.find(
-    (s) => s.platform !== "Telegram" && sourceKeys(s).some((k) => sameSite(k, bare)),
-  );
+  const monitored = multiTenant(bare)
+    ? undefined
+    : sources.find(
+        (s) => s.platform !== "Telegram" && sourceKeys(s).some((k) => sameSite(k, bare)),
+      );
   if (monitored) return monitored;
   const name = outletNameOfHost(bare);
   return {
@@ -122,33 +128,44 @@ export function outletFor(host: string, sources: readonly MonitoredSource[]): Mo
 }
 
 /**
- * Hosts where one site is many authors: a monitored channel there says nothing about another
- * page on the same host, so such a result gets no preference.
+ * Hosts where one site is many authors, beyond the social and video hosts source discovery
+ * already refuses (`blockedHost`): a monitored channel there says nothing about another page on
+ * the same host.
  */
 const MULTI_TENANT_HOSTS = [
   "t.me",
-  "x.com",
-  "twitter.com",
+  "telegra.ph",
   "github.com",
-  "reddit.com",
-  "youtube.com",
-  "facebook.com",
   "medium.com",
   "substack.com",
   "wordpress.com",
   "blogspot.com",
+  "livejournal.com",
+  "tumblr.com",
 ];
 
-/** Whether a result is from an outlet the system monitors already, on a host of its own. */
-export function fromMonitoredOutlet(url: string, sources: readonly MonitoredSource[]): boolean {
-  let host: string;
+/** Whether a host (lower case, no "www.") carries many authors' pages. */
+function multiTenant(host: string): boolean {
+  return blockedHost(host) || MULTI_TENANT_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
+const hostOf = (url: string): string | undefined => {
   try {
-    host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
   } catch {
-    return false;
+    return undefined;
   }
-  if (MULTI_TENANT_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return false;
-  return sources.includes(outletFor(host, sources));
+};
+
+/**
+ * Whether a result is from an outlet the system monitors already, on a host of its own. A source
+ * on probation is not one: the identity gates do not count it as a witness either.
+ */
+export function fromMonitoredOutlet(url: string, sources: readonly MonitoredSource[]): boolean {
+  const host = hostOf(url);
+  if (!host || multiTenant(host)) return false;
+  const outlet = outletFor(host, sources);
+  return sources.includes(outlet) && !onProbation(outlet);
 }
 
 /** Stamps what `collectSource` builds, and never stores a duplicate stub (it would name an outlet). */
@@ -183,6 +200,8 @@ interface Context {
   dispatches: LocalDispatchRepository;
   sources: readonly MonitoredSource[];
   drones: readonly Drone[];
+  /** The catalogue as readers see it: a merged entry answers to its donors' names too. */
+  view: readonly Drone[];
   archivedUrls: Set<string>;
   pattern: RegExp | null;
   search: WebSearch;
@@ -202,7 +221,10 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
     : results;
   const rejected: Record<string, number> = {};
   const stored: string[] = [];
-  const drone = target.droneId ? ctx.drones.find((d) => d.id === target.droneId) : undefined;
+  const drone = target.droneId
+    ? (ctx.view.find((d) => d.id === target.droneId) ??
+      ctx.drones.find((d) => d.id === target.droneId))
+    : undefined;
   const names = drone ? catalogNames(drone) : [target.name];
   const seen = new Set<string>();
   let fetched = 0;
@@ -217,6 +239,15 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
     seen.add(key);
     if (ctx.archivedUrls.has(key)) {
       bump(rejected, "already_archived");
+      continue;
+    }
+    // The outlet that already said it cannot be the second source: no fetch is spent on it.
+    const resultHost = hostOf(result.url);
+    if (
+      resultHost &&
+      target.outletKeys?.includes(outletKey(outletFor(resultHost, ctx.sources).name))
+    ) {
+      bump(rejected, "same_outlet");
       continue;
     }
     if (fetched >= MAX_FETCHES_PER_TARGET) {
@@ -254,7 +285,8 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
       continue;
     }
     const outlet = outletFor(new URL(page.url).hostname, ctx.sources);
-    // The same outlet again is the same report: it cannot be the second one.
+    // The same outlet again is the same report: it cannot be the second one (a redirect may have
+    // landed there).
     if (target.outletKeys?.includes(outletKey(outlet.name))) {
       bump(rejected, "same_outlet");
       continue;
@@ -379,9 +411,10 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   } catch (e) {
     console.error("[sources:gaps] could not read the recall report", e);
   }
+  const view = catalogueView(catalogue);
   const targets = collectionTargets({
     drones: catalogue,
-    view: catalogueView(catalogue),
+    view,
     yield: kindYield(judged, now.getTime()),
     nextChecks: catalogue
       .filter((d) => !d.mergedInto)
@@ -409,6 +442,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     dispatches,
     sources: sources.list(),
     drones: catalogue,
+    view,
     archivedUrls: new Set(archive.map((d) => canonicalUrl(d.url)).filter(Boolean)),
     pattern: buildCatalogPattern(catalogue),
     search,

@@ -287,6 +287,7 @@ export const RECORD_TITLES: Readonly<Record<string, string>> = {
   family_class_auto_applied: "Entry classed a family",
   scope_auto_applied: "Entry scoped",
   entry_auto_retired: "Entry retired",
+  origin_fill_recounted: "Origin fill taken back on a recount",
   alias_auto_applied: "Alias approved",
   relation_auto_applied: "Variant relation approved",
   catalog_repaired: "Catalogue repaired",

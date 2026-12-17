@@ -40,7 +40,13 @@ export type DecisionRef =
   | { kind: "alias" | "relation"; droneId: string; claimId: string }
   /** A "two systems" mark of the duplicate jury: the pair is `droneId` and `claimId`, either way round. */
   | { kind: "distinct"; droneId: string; claimId: string }
-  | { kind: "merge" | "origin" | "split" | "family" | "retire"; droneId: string }
+  | { kind: "merge" | "split" | "family" | "retire"; droneId: string }
+  /**
+   * An origin the repair filled. `recount`: the fill was made when reports were counted and they
+   * are fewer independent sources than a fill needs; it is recorded as `origin_fill_recounted`,
+   * which does not mark the fill's event reversed, so a change of rule does not pause the loop.
+   */
+  | { kind: "origin"; droneId: string; recount?: true }
   | { kind: "spec_key"; key: string }
   /** A scope the system set: the withdrawal only clears it. */
   | { kind: "scope"; droneId: string }
@@ -245,7 +251,8 @@ export function decisionWithdrawal(
     const next = withdrawOriginFill(doc, reason, at);
     if (!auto || !next || !(await save(next))) return false;
     await recordAutonomyEvent({
-      action: "origin_auto_unapplied",
+      action:
+        ref.kind === "origin" && ref.recount ? "origin_fill_recounted" : "origin_auto_unapplied",
       actor: actor,
       actorKind: "system",
       targetCollection: "drones",

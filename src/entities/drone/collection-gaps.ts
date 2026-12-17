@@ -2,7 +2,9 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import { outletKey } from "@/entities/source/outlet-record";
 import { aliasNameIndex, aliasStandings, isSetAside } from "./alias-standing";
 import { catalogNames } from "./catalog-names";
+import { retiredInForce } from "./identity-group";
 import { mentionsName, phoneticKey } from "./name-key";
+import { scopeAutoInForce } from "./scope-class";
 import { attributeSemantic } from "./spec-engine";
 import type { Drone, DroneScope } from "./types";
 
@@ -306,7 +308,11 @@ export function aliasSecondSourceTargets(view: readonly Drone[], now: number): G
       if (c.autoSupport?.equivalenceSources !== 1 || c.autoSupport.rivalSources > 0) continue;
       const alias = cleanCandidateName(c.alias);
       if (!alias || mentionsName(name, alias)) continue;
-      const outlet = c.source ? outletKey(c.source) : "";
+      // A name the system review proposed carries "AI review · provider · outlet": the outlet is last.
+      const said = /^AI review\b/i.test(c.source ?? "")
+        ? (c.source!.split(" · ").pop() ?? "")
+        : (c.source ?? "");
+      const outlet = said ? outletKey(said) : "";
       out.push({
         t: {
           kind: "alias_second_source",
@@ -334,7 +340,7 @@ const SCOPE_WORDS: Record<DroneScope, string> = {
 /** The scope one source gives an entry and no source contradicts, from the scope loop's last look. */
 export function scopeAwaited(d: Drone): DroneScope | undefined {
   const seen = d.scopeSeen;
-  if (!seen || d.scope || d.scopeReview || d.mergedInto) return undefined;
+  if (!seen || d.scope || d.scopeReview || d.mergedInto || retiredInForce(d)) return undefined;
   const { unmanned, counter_uas, other } = seen.sources;
   if (other === 0 && seen.inScope === 1)
     return unmanned === 1 ? "unmanned" : counter_uas === 1 ? "counter_uas" : undefined;
@@ -504,15 +510,27 @@ export interface NewNameOutcome {
 /** A search is judged this long after it ran, so the pipeline has had the posts. */
 export const YIELD_AFTER_MS = DAY_MS;
 
+/** The entry a stored document is read as: itself, or the keeper at the end of its merges. */
+function keeperOf(d: Drone, byId: ReadonlyMap<string, Drone>): string {
+  let at = d;
+  for (let i = 0; i < 8 && at.mergedInto; i++) {
+    const next = byId.get(at.mergedInto);
+    if (!next) return at.mergedInto;
+    at = next;
+  }
+  return at.id;
+}
+
 /**
  * Did a search work? For each `gap_searched` event a day old: whether the posts it stored were
  * processed, and whether the figure it looked for is now on the entry (missing_figure), the system
  * now has an entry (never_seen), or a stored post now carries claims for the entry (next_check).
  * A new_name search is filled when a candidate read from a post it stored, under that name, was
  * promoted or merged: the second outlet did its work. A name promoted on other reports, with none
- * of the stored posts, is not credited to the search. An alias search is filled when the alias is
- * now verified on the entry, a scope search when the entry now has a scope, and a propulsion
- * search when the entry's propulsion is known and a post the search stored was filed under it.
+ * of the stored posts, is not credited to the search. An alias search is filled when the alias
+ * loop has approved the alias on the entry, a scope search when the scope loop has set a scope
+ * that stands (an analyst's decision is not the search's doing), and a propulsion search when the
+ * entry's propulsion is known and a post the search stored was filed under it.
  * Nothing stored is "nothing_kept", which counts against the search, not as a wait.
  */
 export function gapYield(
@@ -555,16 +573,26 @@ export function gapYield(
         ? "filled"
         : "not_filled";
     } else if (s.kind === "alias_second_source") {
+      // Filled is the alias loop's own approval: an analyst's is not the search's doing.
       const claimId = s.droneId ? s.key.slice(`alias:${s.droneId}:`.length) : "";
       outcome = drones.some(
         (d) =>
-          (d.id === s.droneId || d.mergedInto === s.droneId) &&
-          (d.aliasClaims ?? []).some((c) => c.id === claimId && c.status === "verified"),
+          keeperOf(d, droneById) === s.droneId &&
+          (d.aliasClaims ?? []).some(
+            (c) =>
+              c.id === claimId &&
+              c.status === "verified" &&
+              !!c.auto &&
+              !c.auto.revokedAt &&
+              !c.review,
+          ),
       )
         ? "filled"
         : "not_filled";
     } else if (s.kind === "scope_second_source") {
-      outcome = s.droneId && droneById.get(s.droneId)?.scope ? "filled" : "not_filled";
+      // Filled is a scope the scope loop set and that stands: an analyst's is not the search's doing.
+      const d = s.droneId ? droneById.get(s.droneId) : undefined;
+      outcome = d && scopeAutoInForce(d) ? "filled" : "not_filled";
     } else if (s.kind === "missing_propulsion") {
       const d = s.droneId ? droneById.get(s.droneId) : undefined;
       outcome =
@@ -700,7 +728,10 @@ export function collectionTargets(input: CollectionInput): GapTarget[] {
     new_name: ready(newNameTargets(input.newNames ?? [])),
     alias_second_source: ready(aliasSecondSourceTargets(input.view ?? [], now)),
     scope_second_source: ready(scopeSecondSourceTargets(input.drones)),
-    missing_propulsion: ready(missingPropulsionTargets(input.drones, now)),
+    // Read from the catalogue as readers see it, where there is one: a donor may know the propulsion.
+    missing_propulsion: ready(
+      missingPropulsionTargets(input.view?.length ? input.view : input.drones, now),
+    ),
   };
   const rates = kindRates(input.yield);
   const out: GapTarget[] = [];
@@ -727,9 +758,15 @@ export function collectionTargets(input: CollectionInput): GapTarget[] {
       if (!target) continue;
       const have = held.get(kind)!;
       const score = have === 0 ? Infinity : rates[kind] / (have + 1);
-      // A tie goes to the kind with fewer slots, then to the earlier kind.
-      if (!best || score > best.score || (score === best.score && have < held.get(best.kind)!))
-        best = { kind, target, score };
+      // A tie goes to the kind with fewer slots, then to the one that filled more (so a run with
+      // fewer slots than kinds drops the kinds that yield least), then to the earlier kind.
+      const ahead =
+        !best ||
+        score > best.score ||
+        (score === best.score &&
+          (have < held.get(best.kind)! ||
+            (have === held.get(best.kind)! && rates[kind] > rates[best.kind])));
+      if (ahead) best = { kind, target, score };
     }
     if (!best) break;
     seenQuery.add(best.target.query.toLowerCase());

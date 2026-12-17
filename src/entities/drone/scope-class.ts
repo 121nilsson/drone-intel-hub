@@ -460,7 +460,10 @@ export function withScope(drone: Drone, gate: ScopeGate, use: ScopeUse, at: stri
     checkedAt: at,
     ...carriedHistory(drone.scopeAuto, sources),
   };
-  return { ...drone, scope, scopeAuto: auto };
+  // The note of an unsettled look is spent: the gap collection must not read it after this.
+  const { scopeSeen: _seen, ...rest } = drone;
+  void _seen;
+  return { ...rest, scope, scopeAuto: auto };
 }
 
 /**

@@ -353,5 +353,7 @@ async function originEvidenceFor(
 function ownerRef(o: Owner): DecisionRef {
   return o.kind === "alias" || o.kind === "relation" || o.kind === "distinct"
     ? { kind: o.kind, droneId: o.droneId, claimId: o.claimId! }
-    : { kind: o.kind, droneId: o.droneId };
+    : o.kind === "origin" && o.recount
+      ? { kind: "origin", droneId: o.droneId, recount: true }
+      : { kind: o.kind, droneId: o.droneId };
 }

@@ -315,6 +315,27 @@ describe("a search for a second source", () => {
     expect(report).toMatchObject({ searched: 1, stored: 0, rejected: { same_outlet: 1 } });
     expect(await h.stored()).toEqual([]);
   });
+
+  it("spends no fetch on the outlet that already said it, so another outlet's page is still read", async () => {
+    const calls = stubFetch(() => html(BOTH));
+    const { p } = provider([
+      hit("https://wire.example.net/one"),
+      hit("https://wire.example.net/two"),
+      hit("https://wire.example.net/three"),
+      hit("https://droneinsider.net/x"),
+    ]);
+    const said = {
+      ...GERAN,
+      aliasClaims: [
+        { ...GERAN.aliasClaims[0]!, source: "Alpha Wire · https://wire.example.net/1" },
+      ],
+    };
+    const h = await setup({ web: p, drones: [said], missing: [] });
+    const report = await run();
+    expect(calls).toEqual(["https://droneinsider.net/x"]);
+    expect(report).toMatchObject({ searched: 1, stored: 1, rejected: { same_outlet: 3 } });
+    expect((await h.stored()).map((d) => d.sourceName)).toEqual(["droneinsider.net"]);
+  });
 });
 
 describe("storing a result", () => {

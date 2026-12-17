@@ -1,4 +1,5 @@
 import { countryCode } from "@/entities/normalization/country";
+import { outletKey } from "@/entities/source/outlet-record";
 import { sourceCount, type SupportPost } from "./alias-support";
 import {
   ORG_FILL_MIN_SYSTEMS,
@@ -10,6 +11,7 @@ import {
   organizationKey,
   type Drone,
   type Extraction,
+  type OriginAuto,
   type OriginClaim,
   type OriginReview,
 } from "./types";
@@ -120,7 +122,8 @@ export function originTally(drone: Drone, evidence: OriginEvidence = {}): Origin
     if (!known(code)) continue;
     const post = (c.sourceId ? evidence.post?.(c.sourceId) : undefined) ?? {
       id: c.sourceId ?? c.candidateId ?? c.source,
-      outlet: c.source.split(" · ")[0]!,
+      // By the outlet's key, so two feeds of one outlet ("X (War)", "X (Economy)") are one.
+      outlet: outletKey(c.source) || c.source.split(" · ")[0]!,
       text: "",
     };
     by.set(code, [...(by.get(code) ?? []), post]);
@@ -174,7 +177,14 @@ export function originProposal(
 export type OriginStanding =
   | { state: "analyst"; origin: string }
   | { state: "disputed"; countries: OriginTally[] }
-  | { state: "auto"; origin: string; reports: number; previous: string }
+  | {
+      state: "auto";
+      origin: string;
+      reports: number;
+      /** What `reports` counts: independent sources, or reports on a fill from before that. */
+      counted: "sources" | "reports";
+      previous: string;
+    }
   | { state: "stored"; origin: string };
 
 export function originStanding(drone: Drone): OriginStanding {
@@ -184,7 +194,13 @@ export function originStanding(drone: Drone): OriginStanding {
   if (supported.length >= 2) return { state: "disputed", countries: supported };
   const auto = drone.originAuto;
   if (auto && !auto.revokedAt && countryCode(auto.origin) === origin)
-    return { state: "auto", origin, reports: auto.reports, previous: auto.previous };
+    return {
+      state: "auto",
+      origin,
+      reports: auto.reports,
+      counted: auto.counted ?? "reports",
+      previous: auto.previous,
+    };
   return { state: "stored", origin };
 }
 
@@ -228,7 +244,7 @@ export function withdrawOriginFill(drone: Drone, reason: string, at: string): Dr
       ...auto,
       ...withdrawal(
         auto,
-        auto.basis ? auto.basis.systems.length : auto.reports,
+        auto.basis ? auto.basis.systems.length : fillStoodOn(auto),
         at,
         originTally(drone).find((t) => t.country === countryCode(auto.origin))?.count,
       ),
@@ -236,6 +252,16 @@ export function withdrawOriginFill(drone: Drone, reason: string, at: string): Dr
     },
     updatedAt: at,
   };
+}
+
+/**
+ * The independent sources a report-based fill rested on. A fill from before sources were counted
+ * stored its reports: its outlets are the most they can have been.
+ */
+export function fillStoodOn(auto: OriginAuto): number {
+  if (auto.counted === "sources") return auto.reports;
+  const outlets = new Set(auto.sources.map((s) => outletKey(s) || s)).size;
+  return outlets ? Math.min(auto.reports, outlets) : auto.reports;
 }
 
 /** What a manufacturer-based fill rests on: the maker and the other systems that share a country. */
@@ -311,12 +337,13 @@ export function manufacturerFillAllowed(
  * Whether a country the repair filled from the reports still has the independent sources a fill
  * needs. False means it is to be withdrawn (the nightly invariants do it): a fill made when two
  * reports were counted, which turn out to be one source, rests on one. An entry with no origin
- * reports on record is not judged: there is nothing to count.
+ * reports on record is not judged: there is nothing to count. Neither is a change of a stored
+ * country: taking it back would restore a country no report gives.
  */
 export function reportFillHolds(drone: Drone, evidence: OriginEvidence = {}): boolean {
   const auto = drone.originAuto;
   if (!auto || auto.basis || auto.revokedAt || drone.originReview?.origin) return true;
-  if (!drone.originClaims?.length) return true;
+  if (!drone.originClaims?.length || known(auto.previous)) return true;
   const code = countryCode(auto.origin);
   if (countryCode(drone.origin) !== code) return true;
   const have = originTally(drone, evidence).find((t) => t.country === code)?.count ?? 0;
@@ -352,7 +379,7 @@ export function originFillAllowed(
   if (countryCode(auto.origin) !== proposal.country) return true;
   return reapplyCheck(auto, {
     evidence: proposal.support,
-    stoodOn: auto.reports,
+    stoodOn: fillStoodOn(auto),
     at: Date.parse(at),
   }).ok;
 }

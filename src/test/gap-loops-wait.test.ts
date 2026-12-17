@@ -18,7 +18,7 @@ import {
 import type { AliasClaim, Drone, DroneScope, SpecAttribute } from "@/entities/drone/types";
 import { outletKey } from "@/entities/source/outlet-record";
 import type { MonitoredSource } from "@/entities/source/types";
-import { fromMonitoredOutlet } from "@/shared/infra/sources/gap-collection.server";
+import { fromMonitoredOutlet, outletFor } from "@/shared/infra/sources/gap-collection.server";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
 const DAY = 86_400_000;
@@ -239,10 +239,35 @@ describe("whether a search for what a loop waits for worked", () => {
     });
     const outcome = (claim: AliasClaim, d = "geran") =>
       gapYield([e], [drone(d, "Geran-2", { aliasClaims: [claim] })], post(), NOW).rows[0]!.outcome;
+    const approved: Partial<AliasClaim> = {
+      status: "verified",
+      auto: { at: ago(1), reports: 3, equivalenceSources: 2, rivalSources: 0, quotes: [] },
+    };
     expect(outcome(candidate("Harpy-A1"))).toBe("not_filled");
-    expect(outcome(candidate("Harpy-A1", { status: "verified" }))).toBe("filled");
-    expect(outcome(candidate("Other", { status: "verified" }))).toBe("not_filled");
-    expect(outcome(candidate("Harpy-A1", { status: "verified" }), "another")).toBe("not_filled");
+    expect(outcome(candidate("Harpy-A1", approved))).toBe("filled");
+    expect(outcome(candidate("Other", approved))).toBe("not_filled");
+    expect(outcome(candidate("Harpy-A1", approved), "another")).toBe("not_filled");
+    // An analyst's approval, or one the loop took back, is not the search's doing.
+    const byAnalyst = {
+      status: "verified",
+      review: { verdict: "confirmed", by: "analyst", at: ago(1) },
+    } as Partial<AliasClaim>;
+    expect(outcome(candidate("Harpy-A1", byAnalyst))).toBe("not_filled");
+    expect(
+      outcome(
+        candidate("Harpy-A1", { ...approved, auto: { ...approved.auto!, revokedAt: ago(0) } }),
+      ),
+    ).toBe("not_filled");
+    // The claim may sit on a donor at the end of a chain of merges into the entry.
+    const chain = [
+      drone("geran", "Geran-2"),
+      drone("mid", "Geran 2", { mergedInto: "geran" }),
+      drone("donor", "Harpy", {
+        mergedInto: "mid",
+        aliasClaims: [candidate("Harpy-A1", approved)],
+      }),
+    ];
+    expect(gapYield([e], chain, post(), NOW).rows[0]!.outcome).toBe("filled");
   });
 
   it("credits a scope search when the entry has a scope, and a propulsion search when a stored post gave it", () => {
@@ -254,10 +279,22 @@ describe("whether a search for what a loop waits for worked", () => {
     expect(gapYield([scope], [drone("kite", "Kite-7")], post(), NOW).rows[0]!.outcome).toBe(
       "not_filled",
     );
-    expect(
-      gapYield([scope], [drone("kite", "Kite-7", { scope: "unmanned" })], post(), NOW).rows[0]!
-        .outcome,
-    ).toBe("filled");
+    const scoped = (over: Partial<Drone>) =>
+      gapYield([scope], [drone("kite", "Kite-7", { scope: "unmanned", ...over })], post(), NOW)
+        .rows[0]!.outcome;
+    const scopeAuto = {
+      at: ago(1),
+      scope: "unmanned" as const,
+      sources: 2,
+      counts: { unmanned: 2, counter_uas: 0, other: 0 },
+      quotes: [],
+    };
+    expect(scoped({ scopeAuto })).toBe("filled");
+    // An analyst's scope, or one the loop took back, is not the search's doing.
+    expect(scoped({ scopeReview: { scope: "unmanned", at: ago(1), by: "analyst" } })).toBe(
+      "not_filled",
+    );
+    expect(scoped({ scopeAuto: { ...scopeAuto, revokedAt: ago(0) } })).toBe("not_filled");
 
     const prop = event("e2", 2, {
       kind: "missing_propulsion",
@@ -386,6 +423,34 @@ describe("how a run's slots are given out", () => {
     expect(new Set(targets.slice(0, 3).map((t) => t.kind)).size).toBe(3);
   });
 
+  it("drops the kinds that filled least when a run has fewer slots than kinds", () => {
+    const kinds = (y?: Parameters<typeof collectionTargets>[0]["yield"]) =>
+      collectionTargets({
+        drones: [...waiting(2), ...unpowered(2)],
+        nextChecks: [],
+        missing: missing(2),
+        memory: new Map(),
+        now: NOW,
+        limit: 2,
+        ...(y ? { yield: y } : {}),
+      }).map((t) => t.kind);
+    expect(kinds()).toEqual(["never_seen", "scope_second_source"]);
+    expect(
+      kinds(kindYield([...rows("missing_propulsion", 18, 2), ...rows("never_seen", 1, 19)], NOW)),
+    ).toEqual(["missing_propulsion", "scope_second_source"]);
+  });
+
+  it("reads the propulsion from the catalogue as readers see it", () => {
+    const stored = [drone("u1", "Unpowered 1", { propulsion: "Unknown" })];
+    const input = { nextChecks: [], missing: [], memory: new Map(), now: NOW, limit: 5 };
+    expect(collectionTargets({ ...input, drones: stored }).map((t) => t.kind)).toEqual([
+      "missing_propulsion",
+    ]);
+    // A donor knew it: the entry readers see has a propulsion, so nothing is searched.
+    const view = [drone("u1", "Unpowered 1", { propulsion: "Electric" })];
+    expect(collectionTargets({ ...input, drones: stored, view })).toEqual([]);
+  });
+
   it("gives a kind that runs out of targets no more than it has", () => {
     const targets = collectionTargets({
       drones: waiting(1),
@@ -403,6 +468,28 @@ describe("how a run's slots are given out", () => {
       "never_seen",
       "never_seen",
     ]);
+  });
+});
+
+describe("what the targets leave out", () => {
+  it("reads the outlet of a name the system review proposed from the end of its source", () => {
+    const d = drone("geran", "Geran-2", {
+      aliasClaims: [candidate("Harpy-A1", { source: "AI review · deeprelay · Militarnyi" })],
+    });
+    expect(aliasSecondSourceTargets([d], NOW)[0]!.outletKeys).toEqual([outletKey("Militarnyi")]);
+  });
+
+  it("does not wait for a scope on a retired entry", () => {
+    const retired = {
+      at: ago(2),
+      rule: "generic" as const,
+      reason: "a class phrase",
+      name: "Kite-7",
+    };
+    expect(scopeAwaited(drone("kite", "Kite-7", { scopeSeen: seen(1, 0, 0) }))).toBe("unmanned");
+    expect(
+      scopeAwaited(drone("kite", "Kite-7", { scopeSeen: seen(1, 0, 0), retiredAuto: retired })),
+    ).toBeUndefined();
   });
 });
 
@@ -430,5 +517,29 @@ describe("which results a witness search fetches first", () => {
     expect(fromMonitoredOutlet("https://x.com/anyone/status/1", sources)).toBe(false);
     expect(fromMonitoredOutlet("https://someone.substack.com/p/a", sources)).toBe(false);
     expect(fromMonitoredOutlet("not a url", sources)).toBe(false);
+  });
+
+  it("does not prefer a source on probation: it cannot be a witness", () => {
+    const fresh = {
+      ...source("fresh", "https://newwire.example.org/feed"),
+      discovered: { at: ago(2) },
+    } as MonitoredSource;
+    expect(fromMonitoredOutlet("https://newwire.example.org/a", [fresh])).toBe(false);
+    const confirmed = {
+      ...fresh,
+      discovered: { at: ago(30), confirmedAt: ago(9) },
+    } as MonitoredSource;
+    expect(fromMonitoredOutlet("https://newwire.example.org/a", [confirmed])).toBe(true);
+  });
+
+  it("files a page on a host of many authors under the host, never under a monitored channel there", () => {
+    const blog = source("blog", "https://someone.substack.com/feed");
+    const code = source("code", "https://github.com/someorg/somerepo");
+    for (const host of ["someone.substack.com", "other.substack.com", "github.com"]) {
+      const outlet = outletFor(host, [blog, code]);
+      expect(outlet.id.startsWith("gap-"), host).toBe(true);
+      expect([blog.name, code.name]).not.toContain(outlet.name);
+    }
+    expect(outletFor("wire.example.net", sources).id).toBe("alpha");
   });
 });

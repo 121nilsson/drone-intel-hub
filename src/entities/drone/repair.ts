@@ -224,6 +224,7 @@ export function repairDrone(
           previous: byMaker ? byMaker.previous : drone.origin,
           origin: fill.country,
           reports: fill.support,
+          counted: "sources",
           sources: [
             ...new Set(
               (drone.originClaims ?? [])

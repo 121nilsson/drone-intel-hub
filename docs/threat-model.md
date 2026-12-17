@@ -131,6 +131,10 @@ place to plant the second witness, so three things hold. The page found is never
 its outlet is known only through gap collection, so a page written to be found cannot approve an
 alias or set a scope, and it cannot fill an origin either: the origin count now uses the same
 rule (`originTally` in `src/entities/drone/origin-audit.ts`), where before it counted reports.
+A page on a host of many authors (a social platform, a code or blog host) is filed under the
+host and never under a monitored channel on it (`outletFor` in
+`src/shared/infra/sources/gap-collection.server.ts`), so anyone's thread on a monitored forum
+is not that outlet's word.
 An alias is model-read text, so it reaches the query only as plain words, six at most, and never
 when it reads like an instruction or a link. And the monitored host list only orders the
 fetches; it is not in the query. What remains: whoever gets an alias claimed in one monitored

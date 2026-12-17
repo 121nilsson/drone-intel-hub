@@ -36,7 +36,7 @@ import {
   expireIrrelevantTextInStore,
 } from "@/shared/infra/ingest/expire-irrelevant";
 import { refreshLearnedHints } from "@/shared/infra/ingest/relevance-hints.server";
-import { originFillReason } from "@/entities/drone/origin-audit";
+import { originFillReason, originProposal } from "@/entities/drone/origin-audit";
 import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { originEvidence } from "@/shared/infra/identity/origin-evidence";
@@ -523,14 +523,23 @@ export async function fetchAllSources(
       // An origin is an identity decision: its sources are counted with the run's independence
       // context, as the other identity loops count theirs. It never throws; what it could not
       // load it counts without, which is never looser than attribution alone.
-      const independence = await loadIndependence(store);
+      // The context is read from 90 days of posts, so it is loaded only when an entry could get a
+      // fill or an automatic change by its outlets alone (counting with it is never looser).
+      const mayFill = drones.list().some((d) => {
+        if (d.mergedInto) return false;
+        const p = originProposal(d);
+        return !!p && (p.kind === "fill" || !!p.auto);
+      });
+      const independence = mayFill ? await loadIndependence(store) : undefined;
       const repaired = repairCatalog(drones, procurements, {
         apply: mode === "on",
         terms: taxonomies.terms(),
         dispatches,
         candidates,
         maxEntries: CATALOG_REPAIR_MAX_ENTRIES,
-        originEvidence: originEvidence(independence.ctx, dispatches.list()),
+        ...(independence
+          ? { originEvidence: originEvidence(independence.ctx, dispatches.list()) }
+          : {}),
         // Origin fills are a loop like the others: its cap grows with fills that survived, and a
         // category the breaker paused (cap 0) fills nothing until it restarts.
         ...(mode === "on"

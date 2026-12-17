@@ -52,6 +52,7 @@ export const AUTONOMY_CATEGORIES: readonly AutonomyCategory[] = [
     takenBack: [
       "correction_unapplied",
       "origin_auto_unapplied",
+      "origin_fill_recounted",
       "spec_key_unmapped",
       "taxonomy_alias_withdrawn",
     ],
