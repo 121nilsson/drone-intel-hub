@@ -201,7 +201,8 @@ export interface CatalogMutations {
   setScope(droneId: string, scope: DroneScope | null): Drone | undefined;
   /**
    * How an entry flies (ballistic), or null to clear it. Changes which figures the verifier calls
-   * plausible, so only the analyst sets it.
+   * plausible. The analyst who sets or clears it owns it (`flightProfileReview`): the
+   * flight-profile loop, which sets it from the reports, never touches the entry again.
    */
   setFlightProfile(droneId: string, profile: FlightProfile | null): Drone | undefined;
   /** Turn down a suggested relation, so it is not suggested again. */

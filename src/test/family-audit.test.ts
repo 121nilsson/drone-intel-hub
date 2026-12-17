@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { familyProposals } from "@/entities/drone/family-audit";
+import { FAMILY_WORK, familyProposals, familyWorkKey } from "@/entities/drone/family-audit";
 import {
   legacyRelationsToMigrate,
   storedEdges,
@@ -79,6 +79,22 @@ describe("the family audit", () => {
     expect(found).toContain("alias_conflict:shahed-131:alias-Geran");
     // A variant's own export designation is where it belongs.
     expect(found).not.toContain("alias_conflict:geran-2:alias-Shahed-136");
+    // Which loop works each: a designation on a family is the split loop's, another entry's own
+    // name is the alias loop's.
+    const keyOf = (id: string) => familyWorkKey(familyProposals(catalog).find((p) => p.id === id)!);
+    expect(keyOf("alias_conflict:geran:alias-Shahed-136")).toBe("alias_designation");
+    expect(keyOf("alias_conflict:shahed-131:alias-Geran")).toBe("alias_other_entry");
+  });
+
+  it("says for every kind which loop works it and what that loop waits for", () => {
+    for (const p of familyProposals(catalog)) {
+      const work = FAMILY_WORK[familyWorkKey(p)];
+      expect(work.by).toMatch(/loop/);
+      expect(work.waitsFor.length).toBeGreaterThan(20);
+    }
+    expect(new Set(familyProposals(catalog).map(familyWorkKey)).size).toBe(
+      Object.keys(FAMILY_WORK).length,
+    );
   });
 
   it("proposes one merge for one family under two entries, keeping the older", () => {

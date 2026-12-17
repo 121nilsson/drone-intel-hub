@@ -77,6 +77,15 @@ export function SystemRelationsPanel({
   );
   const problem = target ? relationProblem(drone, target, kind, catalog) : undefined;
 
+  // Who set the flight profile: it loosens the bounds, so the page says what it rests on.
+  const profileAuto = drone.flightProfileAuto;
+  const profileNote = drone.flightProfileReview
+    ? "set by analyst"
+    : drone.flightProfile && profileAuto && !profileAuto.revokedAt
+      ? `set by the system from ${profileAuto.sources} sources that call it a ballistic missile`
+      : !drone.flightProfile && profileAuto?.revokedAt
+        ? "withdrawn by the system"
+        : "";
   const run = (what: () => unknown, done: string) => {
     setBusy(true);
     try {
@@ -168,6 +177,7 @@ export function SystemRelationsPanel({
               </option>
             ))}
           </Select>
+          {profileNote && <span className="text-xs text-muted-foreground">({profileNote})</span>}
         </div>
 
         {groups.length ? (

@@ -141,6 +141,11 @@ export interface AliasSupport {
    * reports that use both forms, and `equivalenceSources` counts those.
    */
   shortFormOf?: string;
+  /**
+   * With `shortFormOf`: the independent sources that state the equivalence outright, which
+   * `equivalenceSources` then exceeds by the ones that only use both forms.
+   */
+  statedSources?: number;
 }
 
 /**
@@ -245,6 +250,7 @@ export function aliasSupport(
     rivalSources: Math.max(base.rivalSources, rivalsByName.length ? 1 : 0),
     rivals: [...rivals],
     shortFormOf: full,
+    statedSources: base.equivalenceSources,
   };
 }
 

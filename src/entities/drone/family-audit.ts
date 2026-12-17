@@ -3,9 +3,10 @@ import { declined, parentListing, storedEdges } from "./system-hierarchy";
 import type { AliasClaim, Drone } from "./types";
 
 /**
- * What the catalogue's families look like they should be, as proposals for the analyst: never
- * applied here. Identity is the high-risk tier of the autonomy plan (§4.5) - an alias decides
- * which entry a report is filed under - so every change goes through a person.
+ * What the catalogue's families look like they should be, read from its names alone. Nothing is
+ * applied here: each kind of proposal is worked by an identity loop on the reports (`FAMILY_WORK`
+ * says which, and what it waits for), and the Families page shows the list with the analyst's
+ * override beside it.
  *
  * Pure, and read from the catalogue's own names, so it works for any family, not a list of
  * known ones:
@@ -25,9 +26,49 @@ export type FamilyProposal =
       droneId: string;
       aliasClaimId: string;
       alias: string;
+      /** The name is another entry's own, or a numbered designation carried by a family. */
+      cause: "other_entry" | "designation";
       reason: string;
     }
   | { kind: "merge"; id: string; keepId: string; mergeId: string; reason: string };
+
+/** What works a proposal without an analyst, and what that waits for. */
+export type FamilyWorkKey =
+  "merge" | "family_class" | "variant_link" | "alias_other_entry" | "alias_designation";
+
+export const FAMILY_WORK: Record<FamilyWorkKey, { by: string; waitsFor: string }> = {
+  merge: {
+    by: "the merge loop, and the duplicate jury where the merge gate cannot decide",
+    waitsFor:
+      "a strong reason (a shared Wikidata item, two independent sources stating the names equivalent, or one name in two spellings with the same figures) and no hard block; two readers who both say the entries differ mark them as two systems instead",
+  },
+  family_class: {
+    by: "the family loop, daily",
+    waitsFor:
+      "two verified variants, few figures of its own, no numbered name, and two independent sources using the name generically",
+  },
+  variant_link: {
+    by: "the relation loop",
+    waitsFor:
+      "two independent sources saying it is a variant of the other entry, and none saying otherwise",
+  },
+  alias_other_entry: {
+    by: "the alias loop",
+    waitsFor:
+      "its next runs: the alias goes back to being a candidate unless two independent sources say the two names are one system, which is then the merge loop's to decide",
+  },
+  alias_designation: {
+    by: "the split loop",
+    waitsFor:
+      "two independent sources stating the name is a variant of this entry, none contradicting it, and figures filed through the name; it then becomes its own entry",
+  },
+};
+
+/** Which loop works a proposal. */
+export function familyWorkKey(p: FamilyProposal): FamilyWorkKey {
+  if (p.kind !== "alias_conflict") return p.kind;
+  return p.cause === "designation" ? "alias_designation" : "alias_other_entry";
+}
 
 /** A designation: letters then a number ("Shahed-136", "Ланцет-3"), not a family's name. */
 const isDesignation = (alias: string) => /\p{L}[\s-]?\d{2,}/u.test(alias);
@@ -112,6 +153,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
           droneId: d.id,
           aliasClaimId: c.id,
           alias: c.alias,
+          cause: "other_entry",
           reason: `"${c.alias}" is the name of ${owner.name}; filed here, its reports land on ${d.name}`,
         });
       } else if (family && isDesignation(c.alias)) {
@@ -121,6 +163,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
           droneId: d.id,
           aliasClaimId: c.id,
           alias: c.alias,
+          cause: "designation",
           reason: `"${c.alias}" is a designation; on the ${d.name} family it files that model's reports under the whole family`,
         });
       }

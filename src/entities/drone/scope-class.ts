@@ -43,6 +43,27 @@ export interface ScopeUse {
 
 // -- the descriptors ----------------------------------------------------------------------------
 
+/**
+ * The missile kinds, apart: every one of them is `other` to the scope, and the flight profile
+ * (flight-profile-class.ts) reads a ballistic missile against the other kinds. "Hypersonic missile"
+ * alone names neither: both a ballistic and a cruise missile are called that.
+ */
+const BALLISTIC_LATIN = [
+  "(?:short-range |medium-range |intermediate-range |intercontinental |tactical |theater |theatre |anti-ship |antiship |air-launched |hypersonic )?ballistic missile",
+  "icbm",
+  "srbm",
+  "mrbm",
+  "irbm",
+];
+const OTHER_MISSILE_LATIN = [
+  "(?:air-launched |sea-launched |ground-launched |land-attack |hypersonic |subsonic |supersonic |long-range |stealth )?cruise missile",
+  "(?:anti-ship|antiship|anti-tank|antitank|air-to-ground|air-to-surface|air-to-air) missile",
+];
+const BALLISTIC_CYRILLIC = ["(?:\\p{L}*балістичн\\p{L}*|\\p{L}*баллистическ\\p{L}*) ракет\\p{L}*"];
+const OTHER_MISSILE_CYRILLIC = [
+  "(?:крилат\\p{L}*|крылат\\p{L}*|протикорабельн\\p{L}*|противокорабельн\\p{L}*) ракет\\p{L}*",
+];
+
 /** Words that, in this order, make up one descriptor, per scope and script. Singular forms. */
 const LATIN: Record<DroneScope, string[]> = {
   unmanned: [
@@ -119,8 +140,9 @@ const LATIN: Record<DroneScope, string[]> = {
     "himars",
     "(?:multiple|multi)[- ]?(?:launch|launcher) rocket (?:system|launcher)",
     "rocket (?:launcher|artillery|system)",
-    "(?:ballistic|cruise|hypersonic|anti-ship|antiship|anti-tank|antitank|air-to-ground|air-to-surface|air-to-air|short-range ballistic|medium-range ballistic|intercontinental ballistic) missile",
-    "icbm",
+    ...BALLISTIC_LATIN,
+    ...OTHER_MISSILE_LATIN,
+    "hypersonic missile",
     "(?:glide|guided|aerial|gravity) bomb",
     "frigate",
     "destroyer",
@@ -189,7 +211,9 @@ const CYRILLIC: Record<DroneScope, string[]> = {
     "(?:рсзв|рсзо)",
     "(?:реактивна|реактивная) (?:система залпового вогню|система залпового огня)",
     "(?:система залпового вогню|система залпового огня)",
-    "(?:\\p{L}*балістичн\\p{L}*|\\p{L}*баллистическ\\p{L}*|крилат\\p{L}*|крылат\\p{L}*|гіперзвуков\\p{L}*|гиперзвуков\\p{L}*|протикорабельн\\p{L}*|противокорабельн\\p{L}*) ракет\\p{L}*",
+    ...BALLISTIC_CYRILLIC,
+    ...OTHER_MISSILE_CYRILLIC,
+    "(?:гіперзвуков\\p{L}*|гиперзвуков\\p{L}*) ракет\\p{L}*",
     "(?:фрегат|ескадрений міноносець|эсминец|корвет|крейсер|ракетний крейсер|ракетный крейсер)",
     "(?:підводний човен|подводная лодка)",
     "(?:бронетранспортер|бмп|бтр|бойова машина піхоти|боевая машина пехоты)",
@@ -224,8 +248,8 @@ const PLURAL = "(?:e?s)?";
  * text just before or just after an occurrence of the name, so cost follows the occurrences, not
  * the catalogue.
  */
-interface Descriptors {
-  scope: DroneScope;
+interface Descriptors<K extends string = DroneScope> {
+  scope: K;
   /** Ends with the descriptor: "drone Sting", "ЗРК Patriot". */
   before: RegExp;
   /** Starts with the descriptor: "Shahed-136 drone", "Patriot air defense system". */
@@ -239,16 +263,22 @@ interface Descriptors {
 const NOT_UNMANNED =
   "(?<!(?:unmanned|uncrewed|autonomous|collaborative|remotely[- ]piloted|безпілотн\\p{L}*|беспилотн\\p{L}*)\\s)";
 const OPEN = "[\\s\"'“”«»(]+";
-const compiled: Descriptors[] = SCOPES.map((scope) => {
-  const latin = alt(LATIN[scope]);
-  const cyr = alt(CYRILLIC[scope]);
+/** One kind's descriptors. `crewed`: the words may follow "unmanned" and then mean the opposite. */
+function compile<K extends string>(
+  scope: K,
+  latinParts: string[],
+  cyrParts: string[],
+  crewed = false,
+): Descriptors<K> {
+  const latin = alt(latinParts);
+  const cyr = alt(cyrParts);
   const both = `${latin}|${cyr}`;
   return {
     scope,
     // A Latin descriptor before a name is a singular label ("drone Sting"); a plural there is a
     // count ("drones Patriot"). A Cyrillic one takes the case endings its list gives.
     before: new RegExp(
-      `${B}${scope === "other" ? NOT_UNMANNED : ""}(?:${both})${E}(?:\\s+(?:named|called|type|class|model|system))?${OPEN}(?:the |a )?$`,
+      `${B}${crewed ? NOT_UNMANNED : ""}(?:${both})${E}(?:\\s+(?:named|called|type|class|model|system))?${OPEN}(?:the |a )?$`,
       "iu",
     ),
     after: new RegExp(
@@ -264,7 +294,19 @@ const compiled: Descriptors[] = SCOPES.map((scope) => {
       "iu",
     ),
   };
-});
+}
+
+const compiled: Descriptors[] = SCOPES.map((scope) =>
+  compile(scope, LATIN[scope], CYRILLIC[scope], scope === "other"),
+);
+
+/** What kind of missile a name is called, for the flight profile. */
+type MissileKind = "ballistic" | "other_missile";
+const missiles: Descriptors<MissileKind>[] = [
+  compile("ballistic", BALLISTIC_LATIN, BALLISTIC_CYRILLIC),
+  compile("other_missile", OTHER_MISSILE_LATIN, OTHER_MISSILE_CYRILLIC),
+];
+const unmannedOnly = compiled.filter((c) => c.scope === "unmanned");
 
 const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
 
@@ -285,9 +327,13 @@ function nameForms(name: string): NameForm[] {
   }));
 }
 
-/** The scopes a sentence binds to the name (any of `forms`); one entry per scope. */
-function bound(sentence: string, forms: readonly NameForm[]): Set<DroneScope> {
-  const found = new Set<DroneScope>();
+/** The kinds a sentence binds to the name (any of `forms`), out of `set`; one entry per kind. */
+function bound<K extends string>(
+  sentence: string,
+  forms: readonly NameForm[],
+  set: readonly Descriptors<K>[],
+): Set<K> {
+  const found = new Set<K>();
   const lower = sentence.toLowerCase();
   for (const { form, capital } of forms) {
     for (let at = lower.indexOf(form); at >= 0; at = lower.indexOf(form, at + 1)) {
@@ -301,7 +347,7 @@ function bound(sentence: string, forms: readonly NameForm[]): Set<DroneScope> {
       if (capital && !/\p{Lu}/u.test(sentence[at] ?? "")) continue;
       const before = lower.slice(Math.max(0, at - 48), at);
       const after = lower.slice(end, end + 170);
-      for (const c of compiled) {
+      for (const c of set) {
         if (found.has(c.scope)) continue;
         if (c.before.test(before) || c.after.test(after)) {
           found.add(c.scope);
@@ -352,7 +398,7 @@ export function scopeUse(
   for (const p of posts) {
     const seen = new Set<DroneScope>();
     for (const sentence of sentencesOf(p.text)) {
-      for (const scope of bound(sentence, forms)) {
+      for (const scope of bound(sentence, forms, compiled)) {
         if (seen.has(scope)) continue;
         seen.add(scope);
         perScope[scope].push(p);
@@ -370,6 +416,54 @@ export function scopeUse(
       other: sourceCount(perScope.other, ctx),
     },
     inScope: sourceCount(inScopePosts, ctx),
+    quotes,
+  };
+}
+
+/** What the reports call an entry among missiles, per independent source (flight-profile-class.ts). */
+export interface MissileUse {
+  /** Independent sources that bind a ballistic-missile descriptor to the name: witnesses. */
+  ballistic: number;
+  /** Sources that bind another kind of missile to it, and that bind an unmanned descriptor: any one blocks. */
+  otherMissile: number;
+  unmanned: number;
+  /** Up to five passages that call it a ballistic missile, with the post they are in. */
+  quotes: { postId: string; passage: string }[];
+}
+
+/**
+ * What the posts call each of `names` among missiles. A ballistic descriptor is counted as a
+ * witness is (a source on probation is none); the other two are counted as blockers, so such a
+ * source still stands against the profile.
+ */
+export function missileUse(
+  names: readonly string[],
+  posts: readonly SupportPost[],
+  ctx?: IndependenceContext,
+): MissileUse {
+  const forms = names.filter((n) => n.trim().length >= 3).flatMap(nameForms);
+  const ballistic: SupportPost[] = [];
+  const other: SupportPost[] = [];
+  const unmanned: SupportPost[] = [];
+  const quotes: MissileUse["quotes"] = [];
+  for (const p of posts) {
+    const kinds = new Set<MissileKind | "unmanned">();
+    for (const sentence of sentencesOf(p.text)) {
+      for (const kind of bound(sentence, forms, missiles)) {
+        if (kind === "ballistic" && !kinds.has(kind) && quotes.length < 5)
+          quotes.push({ postId: p.id, passage: excerpt(sentence) });
+        kinds.add(kind);
+      }
+      if (bound(sentence, forms, unmannedOnly).size) kinds.add("unmanned");
+    }
+    if (kinds.has("ballistic")) ballistic.push(p);
+    if (kinds.has("other_missile")) other.push(p);
+    if (kinds.has("unmanned")) unmanned.push(p);
+  }
+  return {
+    ballistic: sourceCount(ballistic, ctx),
+    otherMissile: sourceCount(other, ctx, "blocker"),
+    unmanned: sourceCount(unmanned, ctx, "blocker"),
     quotes,
   };
 }

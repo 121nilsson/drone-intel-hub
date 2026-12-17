@@ -88,9 +88,16 @@ export function setFlightProfile(
   const apply = (fresh: Drone): Drone => {
     const { flightProfile: _old, ...rest } = fresh;
     void _old;
+    // The analyst owns the profile from now on: the flight-profile loop never touches an entry
+    // with a review, and its marker stays only as the record of what it had decided.
     // What is plausible just changed: redo the bounds check now, not at the next verifier version.
     return recheckDroneBounds(
-      { ...rest, ...(profile ? { flightProfile: profile } : {}), updatedAt: at },
+      {
+        ...rest,
+        ...(profile ? { flightProfile: profile } : {}),
+        flightProfileReview: { profile, at, by: "analyst" },
+        updatedAt: at,
+      },
       at,
     );
   };

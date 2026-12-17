@@ -1,7 +1,9 @@
-import { autoRevokeAlias } from "@/entities/drone/alias-claims";
+import { autoRevokeAlias, restoreDemotedAlias } from "@/entities/drone/alias-claims";
+import { demotionInForce } from "@/entities/drone/alias-demotion";
 import { withoutDistinctMark, isMarkedDistinct } from "@/entities/drone/duplicate-jury";
 import { withdrawRetirement } from "@/entities/drone/entry-retirement";
 import { withdrawFamilyClass } from "@/entities/drone/family-class";
+import { withdrawFlightProfile } from "@/entities/drone/flight-profile-class";
 import { withdrawOriginFill } from "@/entities/drone/origin-audit";
 import { withdrawScope } from "@/entities/drone/scope-class";
 import { autoRevokeRelation } from "@/entities/drone/relation-auto";
@@ -9,8 +11,11 @@ import { revokeKeyMapping } from "@/entities/drone/spec-key-healing";
 import type { Drone } from "@/entities/drone/types";
 import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { requeueForReanalysis } from "@/shared/infra/evaluation/rule-sandbox-replay.server";
 import {
+  aliasDemotionWithdrawnEvent,
   aliasUnappliedEvent,
+  MAX_DEMOTION_REREADS,
   requeueAliasPosts,
 } from "@/shared/infra/identity/alias-promotion.server";
 import {
@@ -25,6 +30,7 @@ import { withdrawTaxonomyMapping } from "@/shared/infra/taxonomy/taxonomy-healin
 import { distinctWithdrawnEvent } from "./distinct-events.server";
 import { familyUnappliedEvent } from "./family-promotion.server";
 import { scopeUnappliedEvent } from "./scope-promotion.server";
+import { flightProfileUnappliedEvent } from "./flight-profile-promotion.server";
 import { entryRestoredEvent } from "./retire-promotion.server";
 import { withdrawExtractionHint } from "@/shared/infra/autonomy/extraction-hint-loop.server";
 
@@ -38,6 +44,8 @@ import { withdrawExtractionHint } from "@/shared/infra/autonomy/extraction-hint-
 /** What a withdrawal takes back, in the terms of the loop that made it. */
 export type DecisionRef =
   | { kind: "alias" | "relation"; droneId: string; claimId: string }
+  /** A stored alias the system returned to candidate: the withdrawal makes it an alias again. */
+  | { kind: "alias_demotion"; droneId: string; claimId: string }
   /** A "two systems" mark of the duplicate jury: the pair is `droneId` and `claimId`, either way round. */
   | { kind: "distinct"; droneId: string; claimId: string }
   | { kind: "merge" | "split" | "family" | "retire"; droneId: string }
@@ -50,6 +58,8 @@ export type DecisionRef =
   | { kind: "spec_key"; key: string }
   /** A scope the system set: the withdrawal only clears it. */
   | { kind: "scope"; droneId: string }
+  /** A flight profile the system set: the withdrawal clears it and redoes the bounds check. */
+  | { kind: "flight_profile"; droneId: string }
   /** A propulsion string the taxonomy loop mapped onto a term: the taxonomy candidate's id. */
   | { kind: "taxonomy"; candidateId: string }
   /** An applied extraction hint, by its instance id: the withdrawal is one event. */
@@ -76,6 +86,8 @@ export function decisionWithdrawal(
   actor: string,
 ) {
   const replay: { droneId: string; alias: string }[] = [];
+  /** Posts a demotion handed back, to be read again now that the name is the entry's once more. */
+  const rereads: string[] = [];
   let mergesWithdrawn = 0;
 
   /** Write a stored document at the revision this run read; false when it moved on. */
@@ -171,6 +183,22 @@ export function decisionWithdrawal(
       );
       return true;
     }
+    if (ref.kind === "alias_demotion") {
+      const claim = doc.aliasClaims?.find((c) => c.id === ref.claimId);
+      if (!claim || !demotionInForce(claim)) return false;
+      const next = restoreDemotedAlias(doc, ref.claimId, reason, at);
+      if (!next || next === doc || !(await save(next))) return false;
+      rereads.push(...(claim.demotedAuto?.posts ?? []));
+      await recordAutonomyEvent(
+        aliasDemotionWithdrawnEvent({
+          drone: doc,
+          claim,
+          actor,
+          reason: `${reason} (${doc.name}: "${claim.alias}" is an alias again)`,
+        }),
+      );
+      return true;
+    }
     if (ref.kind === "relation") {
       const claim = doc.relations?.find((r) => r.id === ref.claimId);
       if (!claim || claim.status !== "verified") return false;
@@ -235,6 +263,18 @@ export function decisionWithdrawal(
       );
       return true;
     }
+    if (ref.kind === "flight_profile") {
+      const next = withdrawFlightProfile(doc, reason, at);
+      if (!next || !(await save(next))) return false;
+      await recordAutonomyEvent(
+        flightProfileUnappliedEvent({
+          drone: doc,
+          actor: actor,
+          reason: `${reason} (${doc.name} no longer has the ballistic profile)`,
+        }),
+      );
+      return true;
+    }
     if (ref.kind === "scope") {
       const next = withdrawScope(doc, reason, at);
       if (!next || !(await save(next))) return false;
@@ -269,6 +309,8 @@ export function decisionWithdrawal(
   const settle = async () => {
     const stored = [...rows.values()].map((r) => r.doc);
     if (replay.length) await requeueAliasPosts(documents, stored, replay);
+    if (rereads.length)
+      await requeueForReanalysis(documents, [...new Set(rereads)].slice(0, MAX_DEMOTION_REREADS));
     if (mergesWithdrawn) await settleUndoneMerges(documents);
   };
 

@@ -57,7 +57,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "20 * * * *",
     label: "Alias identity",
     every: "hourly at :20",
-    does: "Approves a candidate alias when two independent sources tie it to the system and none to another, takes an approval back when the archive stops saying so (and re-reads the posts filed through it), at most five approvals a run. The same for variant relations (two independent sources say one system is a variant of another, none against), at most three a run. With the alias_drain switch on it also sets aside the candidate aliases that cannot resolve (a description such as \"Shahed-type\" or another system's name after 7 days; one that fewer than two independent sources tie to the system, or that sources tie to another system as well, after 30), which comes back when a later report brings more independent sources or an analyst returns it, and writes one alias_set_aside ledger event for a run that did. A set-aside alias is not a rejection. An analyst's verdict always outranks it.",
+    does: "Approves a candidate alias when two independent sources tie it to the system and none to another, takes an approval back when the archive stops saying so (and re-reads the posts filed through it), at most five approvals a run. A stored alias nobody decided on that is another entry's own name goes back to being a candidate when fewer than two independent sources say the two names are one system (the posts that reached the entry only through the name are read again, at most one a run at first; it is taken back when no other entry is called that any more, and an analyst who approves the alias keeps it for good). The same for variant relations (two independent sources say one system is a variant of another, none against), at most three a run. With the alias_drain switch on it also sets aside the candidate aliases that cannot resolve (a description such as \"Shahed-type\" or another system's name after 7 days; one that fewer than two independent sources tie to the system, or that sources tie to another system as well, after 30), which comes back when a later report brings more independent sources or an analyst returns it, and writes one alias_set_aside ledger event for a run that did. A set-aside alias is not a rejection. An analyst's verdict always outranks it.",
     switch: "identity_autoapply",
   },
   {
@@ -115,6 +115,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     every: "hourly :27",
     does: 'Sets an entry\'s scope (unmanned, counter-UAS or other) when two independent sources describe it with a word bound to its name ("Shahed-136 drone", "Patriot air defense system", "Iskander-M ballistic missile") and its rival scopes have at most a quarter as many sources; the entries reported most recently come first, and nothing is set when the reports do not settle it. A scope in force is rechecked weekly and withdrawn when that stops holding. An analyst who sets or clears the scope owns it. The cap starts at 1 and grows with the scopes that survived.',
     switch: "identity_scope",
+  },
+  {
+    name: "identity:flight-profile",
+    cron: "12 2 * * *",
+    label: "Flight profile",
+    every: "daily 02:12",
+    does: 'Sets the ballistic flight profile on an entry whose scope is "other" when two independent sources call it a ballistic missile with the words bound to its name ("Iskander-M ballistic missile") and no source calls it another kind of missile (cruise, anti-ship, anti-tank, air-to-air) or unmanned. The profile loosens the plausible bounds of speed and altitude, so setting it and taking it back both redo the bounds check of the entry\'s figures. A profile in force is rechecked weekly and withdrawn when that stops holding. An analyst who sets or clears the profile owns it. The cap starts at 1 and grows with the profiles that survived. No AI call.',
+    switch: "identity_flight_profile",
   },
   {
     name: "taxonomy:review",

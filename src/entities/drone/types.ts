@@ -661,6 +661,29 @@ export interface AliasClaim {
     returnedAt?: string;
     returnedBy?: "support" | "standing" | "analyst";
   };
+  /**
+   * Set when the system returned a stored alias to candidate because the name is another entry's
+   * own and the reports do not say the two are one system (alias-demotion.ts). Not a verdict:
+   * `review` stays the analyst's. `revokedAt` says the demotion was taken back.
+   */
+  demotedAuto?: AliasDemotion;
+  /** When the demotion rule last read the reports for this stored alias and left it in place. */
+  nameCheckedAt?: string;
+}
+
+/** What a demotion rested on, kept on the claim (alias-demotion.ts). */
+export interface AliasDemotion {
+  at: string;
+  /** The other entry whose own name the alias is. */
+  ownerId: string;
+  ownerName: string;
+  /** Posts that carried the alias, and independent sources stating the two names are one system. */
+  reports: number;
+  equivalenceSources: number;
+  /** The posts handed back for reading; taking the demotion back hands the same ones back. */
+  posts: string[];
+  revokedAt?: string;
+  revokedReason?: string;
 }
 
 export interface AliasAutoDecision {
@@ -979,10 +1002,17 @@ export interface Drone {
    */
   systemClass?: SystemClass;
   /**
-   * How the system flies, when that changes what a plausible figure is. Set by the analyst only:
-   * it loosens the verifier's bounds, so it is never inferred from a report's wording.
+   * How the system flies, when that changes what a plausible figure is. It loosens the verifier's
+   * bounds, so it is never inferred from wording near a name: an analyst sets it, or the system
+   * does when independent sources call the entry a ballistic missile (flight-profile-class.ts).
    */
   flightProfile?: FlightProfile;
+  /** Set when the system set `flightProfile` (entities/drone/flight-profile-class.ts). */
+  flightProfileAuto?: FlightProfileAuto;
+  /** An analyst set or cleared the flight profile: the loop never touches it again. */
+  flightProfileReview?: { profile: FlightProfile | null; at: string; by: "analyst" };
+  /** When the flight-profile loop last read the reports for this entry and set nothing. */
+  flightProfileCheckedAt?: string;
   /** Typed, directed relations to other entries, each stated once (system-hierarchy.ts). */
   relations?: SystemRelationClaim[];
   /**
@@ -1383,6 +1413,26 @@ export type SystemClass =
 
 /** A trajectory the general plausibility bounds do not fit (auto-correction.ts). */
 export type FlightProfile = "ballistic";
+
+/**
+ * The marker of a flight profile the system set (entities/drone/flight-profile-class.ts): what it
+ * rested on. A withdrawal clears the profile and keeps the marker with `revokedAt`, so the same
+ * evidence does not set it again (reapply.ts).
+ */
+export interface FlightProfileAuto {
+  at: string;
+  profile: FlightProfile;
+  /** Independent sources that bind a ballistic descriptor to the entry's name. */
+  sources: number;
+  quotes: { postId: string; passage: string }[];
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
+  /** Times the system has withdrawn this decision (reapply.ts); from the third it is disputed. */
+  flaps?: number;
+  /** The most independent evidence it has rested on, at an apply or a withdrawal. */
+  peakEvidence?: number;
+}
 
 /**
  * The relations that are stored, each in one direction only, from the entry that depends on the

@@ -15,7 +15,11 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { MAX_ORIGIN_FILLS_PER_RUN } from "@/shared/infra/ingest/repair-catalog";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
-import { MAX_APPLY_PER_RUN as MAX_ALIASES } from "@/shared/infra/identity/alias-promotion.server";
+import {
+  DEMOTION_ACTOR,
+  MAX_APPLY_PER_RUN as MAX_ALIASES,
+  MAX_DEMOTIONS_PER_RUN,
+} from "@/shared/infra/identity/alias-promotion.server";
 import { MAX_APPLY_PER_RUN as MAX_MERGES } from "@/shared/infra/identity/merge-promotion.server";
 import { MAX_RELATIONS_PER_RUN } from "@/shared/infra/identity/relation-promotion.server";
 import { MAX_KEYS_PER_RUN } from "@/shared/infra/identity/spec-key-healing.server";
@@ -24,6 +28,7 @@ import { DUPLICATE_JURY_ACTOR } from "@/entities/drone/duplicate-jury";
 import { MAX_DISTINCT_PER_RUN } from "./duplicate-jury.server";
 import { FAMILIES_ACTOR, MAX_FAMILY_CLASSES_PER_RUN } from "./family-promotion.server";
 import { MAX_SCOPES_PER_RUN, SCOPE_ACTOR } from "./scope-promotion.server";
+import { FLIGHT_PROFILE_ACTOR, MAX_PROFILES_PER_RUN } from "./flight-profile-promotion.server";
 import { MAX_RETIRE_PER_RUN, RETIRE_ACTOR } from "./retire-promotion.server";
 import {
   MAX_TAXONOMY_MAPPINGS_PER_RUN,
@@ -60,11 +65,13 @@ export const INVARIANTS_ACTOR = "identity:invariants";
 interface Category {
   name:
     | "aliases"
+    | "alias_demotions"
     | "relations"
     | "merges"
     | "splits"
     | "families"
     | "scope"
+    | "flight_profile"
     | "retire"
     | "origin"
     | "spec_keys"
@@ -92,6 +99,18 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     refOf: (id) => {
       const s = split(id);
       return s && { kind: "alias", ...s };
+    },
+  },
+  {
+    // Stored aliases returned to candidate (alias-demotion.ts): the withdrawal makes the name an
+    // alias again and reads the posts it handed back once more.
+    name: "alias_demotions",
+    loop: DEMOTION_ACTOR,
+    applied: "alias_auto_demoted",
+    max: MAX_DEMOTIONS_PER_RUN,
+    refOf: (id) => {
+      const s = split(id);
+      return s && { kind: "alias_demotion", ...s };
     },
   },
   {
@@ -131,6 +150,13 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     applied: "scope_auto_applied",
     max: MAX_SCOPES_PER_RUN,
     refOf: (id) => ({ kind: "scope", droneId: id }),
+  },
+  {
+    name: "flight_profile",
+    loop: FLIGHT_PROFILE_ACTOR,
+    applied: "flight_profile_auto_applied",
+    max: MAX_PROFILES_PER_RUN,
+    refOf: (id) => ({ kind: "flight_profile", droneId: id }),
   },
   {
     name: "retire",

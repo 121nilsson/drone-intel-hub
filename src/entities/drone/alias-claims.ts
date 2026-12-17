@@ -1,5 +1,5 @@
 import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
-import type { AliasAutoDecision, AliasClaim, Drone } from "./types";
+import type { AliasAutoDecision, AliasClaim, AliasDemotion, Drone } from "./types";
 import {
   aliasFold,
   cleanAliasList,
@@ -295,6 +295,100 @@ export function autoRevokeAlias(
         },
       };
     },
+    at,
+  );
+}
+
+/**
+ * The system returns a stored alias to candidate (alias-demotion.ts): it stops deciding where a
+ * report is filed. Only an alias nobody decided on is touched: one with an analyst's verdict, one
+ * the alias loop approved, or one this rule acted on before is left as it is. No verdict is
+ * written and nothing is deleted.
+ */
+export function demoteAlias(
+  drone: Drone,
+  claimId: string,
+  marker: AliasDemotion,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => {
+      if (c.review || c.auto || c.demotedAuto || c.status !== "verified") return c;
+      const { nameCheckedAt: _checked, ...rest } = c;
+      void _checked;
+      return { ...rest, status: "candidate", demotedAuto: marker };
+    },
+    at,
+  );
+}
+
+/**
+ * Take a demotion back: the alias is verified again, as it was stored, and the marker keeps what
+ * it rested on with `revokedAt`, so the rule does not act on the claim again. A claim an analyst
+ * has ruled on since, or that the alias loop has approved, is left as it is.
+ */
+export function restoreDemotedAlias(
+  drone: Drone,
+  claimId: string,
+  reason: string,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => {
+      const marker = c.demotedAuto;
+      if (!marker || marker.revokedAt || c.review || c.auto || c.status !== "candidate") return c;
+      const { autoCheckedAt: _checked, setAside: _aside, autoSupport: _support, ...rest } = c;
+      void _checked;
+      void _aside;
+      void _support;
+      return {
+        ...rest,
+        status: "verified",
+        demotedAuto: { ...marker, revokedAt: at, revokedReason: reason.slice(0, 300) },
+      };
+    },
+    at,
+  );
+}
+
+/**
+ * An analyst approved an alias the system had demoted: the verdict stands, and the marker records
+ * that the demotion is over, so the ledger can say an analyst overruled it. Touches nothing else.
+ */
+export function settleDemotionOverruled(
+  drone: Drone,
+  claimId: string,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => {
+      const marker = c.demotedAuto;
+      if (!marker || marker.revokedAt || c.review?.verdict !== "confirmed") return c;
+      return {
+        ...c,
+        demotedAuto: { ...marker, revokedAt: at, revokedReason: "an analyst approved the alias" },
+      };
+    },
+    at,
+  );
+}
+
+/** Note that the demotion rule read the reports for a stored alias and left it in place. */
+export function markNameChecked(
+  drone: Drone,
+  claimId: string,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  return editClaim(
+    drone,
+    claimId,
+    (c) => (c.review || c.auto || c.status !== "verified" ? c : { ...c, nameCheckedAt: at }),
     at,
   );
 }
