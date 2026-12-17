@@ -63,7 +63,7 @@ export interface NotableInput {
    * Set while the archive re-read under the current pipeline version is held because the
    * known-answer probes read worse than under the previous one.
    */
-  rereadHold?: { pipeline: string; since: string };
+  rereadHold?: { pipeline: string; since: string; until: string };
 }
 
 export type NotableClass = "alert" | "record";
@@ -258,7 +258,7 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
       at: now,
       title: "New pipeline version reads the known answers worse",
       summary: clip(
-        `Posts whose answer is known read worse under ${input.rereadHold.pipeline} than under the version before it. New posts are read by it; the re-read of the archive is held since ${input.rereadHold.since.slice(0, 16).replace("T", " ")} UTC and starts by itself after 7 days, or when a later version reads no worse.`,
+        `Posts whose answer is known read worse under ${input.rereadHold.pipeline} than under the version the archive is in. New posts are read by it; the re-read of the archive is held since ${input.rereadHold.since.slice(0, 16).replace("T", " ")} UTC and starts by itself by ${input.rereadHold.until.slice(0, 16).replace("T", " ")} UTC at the latest, sooner when the probes read no worse.`,
       ),
       link: "/ledger?kind=pipeline_reread_held",
     });

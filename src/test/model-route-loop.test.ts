@@ -324,6 +324,14 @@ describe("withdrawal by the known-answer probes", () => {
     expect(events).toEqual([]);
   });
 
+  it("counts a post the routed model could not read, where the heuristic's answer was kept", async () => {
+    routes = [stored()];
+    holding();
+    probeRows = probed(10, "heuristic");
+    expect((await runModelRouting({ now: NOW })).withdrawn[0]).toMatch(/known-answer probes/);
+    expect(routes).toEqual([]);
+  });
+
   it("compares within one pipeline version only", async () => {
     routes = [stored()];
     holding();

@@ -91,9 +91,8 @@ export function createPostgresProbeRepo(): ProbeRepo {
           from probe_results
          where probed_at >= now() - make_interval(days => ${days})
            and fixture_kind <> 'seed'
-           and check_kind <> 'error'
            and pipeline is not null
-           and check_digest is not null
+           and (check_kind = 'error' or check_digest is not null)
          order by probed_at desc, id desc`;
       return rows.map(toRow);
     },

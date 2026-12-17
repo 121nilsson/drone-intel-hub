@@ -84,7 +84,7 @@ export function probeBarred(
 async function probeFinding(route: ModelRoute) {
   if (!autonomySwitchEnabled("probe_brake")) return null;
   try {
-    const shift = await shiftSince(route.appliedAt, route.model);
+    const shift = await shiftSince(route);
     return shift.verdict === "regressed" ? shift : null;
   } catch (e) {
     console.error("[evaluation:routes] could not read the probes", e);

@@ -12,6 +12,7 @@ import {
 import { ProviderOutageError } from "@/shared/contracts/ai";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import { chatCompletionOnce, type ChatTransport } from "@/shared/infra/ai-proxy.server";
+import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
 import {
   serverExtraction,
@@ -22,6 +23,9 @@ import { CHARS_PER_TOKEN, OUTPUT_RESERVE } from "@/shared/infra/verification/ent
 import type { EvalFixture } from "./evaluation-types";
 import { mutateFixtures, type ProbeVariant } from "./probe-mutations";
 import { gradeProbe, probeRoute } from "./probe-grade";
+import { PROBE_RETENTION_DAYS } from "./probe-standing";
+import { awaitingPair } from "./probe-standing.server";
+import { holdBaseline } from "./reread-hold.server";
 import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
 
 /**
@@ -46,8 +50,6 @@ import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
  */
 
 export const PROBE_PURPOSE = "probe";
-/** Results are kept this long; the summary reads 30 days. */
-export const PROBE_RETENTION_DAYS = 90;
 /** A run stops starting new probes after this long; a reasoning model can take a minute a post. */
 export const PROBE_RUN_MS = 20 * 60_000;
 /** The catalogue shortlist and system prompt sent with every post, roughly, in tokens. */
@@ -129,19 +131,49 @@ export function loadProbeFixtures(root = process.cwd()): ProbeFixture[] {
   );
 }
 
-/** Never-probed first, then the ones probed longest ago; ties by id so a run is reproducible. */
+/**
+ * The posts a comparison is waiting for first (`first`), then never-probed ones, then the ones
+ * probed longest ago; ties by id so a run is reproducible.
+ */
 export function pickProbes(
   fixtures: readonly ProbeFixture[],
   lastProbed: ReadonlyMap<string, string>,
   n: number,
+  first: ReadonlySet<string> = new Set(),
 ): ProbeFixture[] {
   return [...fixtures]
     .sort((a, b) => {
       const la = lastProbed.get(a.id) ?? "";
       const lb = lastProbed.get(b.id) ?? "";
-      return la.localeCompare(lb) || a.id.localeCompare(b.id);
+      return (
+        Number(first.has(b.id)) - Number(first.has(a.id)) ||
+        la.localeCompare(lb) ||
+        a.id.localeCompare(b.id)
+      );
     })
     .slice(0, n);
+}
+
+/**
+ * The fixtures the probe brake waits for: read under the version an archive re-read is held
+ * against and not yet under this one, or read before a model route in force was applied and not
+ * since. Probing the posts probed longest ago would reach them last, a full round of the corpus
+ * later. Empty with the brake off; a failed read only means the usual order.
+ */
+async function waitedFor(): Promise<Set<string>> {
+  if (!autonomySwitchEnabled("probe_brake")) return new Set();
+  try {
+    const routes = autonomySwitchEnabled("model_route")
+      ? await serverServices().modelRoutes.all()
+      : [];
+    return await awaitingPair({
+      baseline: await holdBaseline(),
+      since: routes.map((r) => r.appliedAt),
+    });
+  } catch (e) {
+    console.error("[evaluation:probes] could not read what the brake waits for", e);
+    return new Set();
+  }
 }
 
 /** The stored taxonomy as normalization reads it, without attaching a repository (which may seed). */
@@ -171,7 +203,7 @@ export interface ProbeRunReport {
  * against the probes' ceiling, never as extraction. The call is still ordered as the purpose it
  * stands in for (`routeAs`), so a probe is read by the model route extraction is on.
  */
-function probeTransport(): ChatTransport {
+export function probeTransport(): ChatTransport {
   return async (input) => {
     const r = await chatCompletionOnce({
       ...input,
@@ -194,15 +226,41 @@ function probeTransport(): ChatTransport {
   };
 }
 
-export async function runProbes(
-  opts: {
-    limit?: number;
-    /** Tests inject extractors; production builds the sync's own. */
-    extraction?: ServerExtraction;
-    fixtures?: ProbeFixture[];
-    clock?: () => number;
-  } = {},
-): Promise<ProbeRunReport> {
+let underWay = false;
+
+/**
+ * One run at a time in a process: the nightly job and a run the archive re-read hold started
+ * would otherwise pick the same posts and pay for them twice.
+ */
+export async function runProbes(opts: ProbeRunOptions = {}): Promise<ProbeRunReport> {
+  if (underWay)
+    return {
+      ran: false,
+      reason: "a probe run is already under way",
+      probed: 0,
+      checks: 0,
+      wrong: 0,
+      missed: 0,
+      failed: 0,
+      routes: [],
+    };
+  underWay = true;
+  try {
+    return await probeRun(opts);
+  } finally {
+    underWay = false;
+  }
+}
+
+interface ProbeRunOptions {
+  limit?: number;
+  /** Tests inject extractors; production builds the sync's own. */
+  extraction?: ServerExtraction;
+  fixtures?: ProbeFixture[];
+  clock?: () => number;
+}
+
+async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
   const services = serverServices();
   const report: ProbeRunReport = {
     ran: false,
@@ -224,6 +282,7 @@ export async function runProbes(
     fixtures,
     await services.probes.lastProbed(),
     opts.limit ?? probesPerRun(),
+    await waitedFor(),
   );
   const store = await services.backend.documents();
   const [droneDocs, candidateDocs, termDocs] = await Promise.all([
@@ -278,6 +337,8 @@ export async function runProbes(
         expected: "the chain reads the post",
         result: "error",
         detail: String((e as Error)?.message ?? e).slice(0, 300),
+        // Stamped like a graded check, so the loops' reader sees that this version threw on it.
+        ...(fx.kind !== "seed" ? { pipeline: PIPELINE_VERSION } : {}),
         runId,
         probedAt: new Date(clock()).toISOString(),
         fixtureId: fx.id,

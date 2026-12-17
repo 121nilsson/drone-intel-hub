@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelRoute } from "@/shared/contracts/model-route-repo";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -121,15 +122,17 @@ describe("stored routes in the proxy", () => {
 
   it("orders a call by the purpose it stands in for, and never explores with it", async () => {
     stored = [route()];
-    const probe = (prompt: string, routeAs?: string) =>
-      chatCompletionOnce({
+    // The probes' own transport: what an extractor sends, relabelled as a probe.
+    const { probeTransport } = await import("@/shared/infra/evaluation/probes.server");
+    const send = probeTransport();
+    const probe = (prompt: string, purpose?: string) =>
+      send({
         model: NVIDIA_MODEL,
         tier: "tier1",
         system: "s",
         prompt,
         json: true,
-        purpose: "probe" as never,
-        ...(routeAs ? { routeAs: routeAs as never } : {}),
+        ...(purpose ? { purpose: purpose as never } : {}),
       });
     // A probe of an extraction call is read by the routed pair, also where extraction would explore.
     await probe(promptWhere(true), "extraction_tier1");
@@ -143,6 +146,12 @@ describe("stored routes in the proxy", () => {
     await probe(promptWhere(false), "requote");
     await probe(promptWhere(false));
     expect(seen.every((s) => s.host === "integrate.api.nvidia.com")).toBe(true);
+  });
+
+  it("the browser's proxy drops the field, so only a server caller can ask for another order", () => {
+    const source = readFileSync("src/shared/infra/ai-proxy.functions.ts", "utf8");
+    expect(source).toMatch(/const \{ images: _images, routeAs: _routeAs, \.\.\.input \} = data;/);
+    expect(source).toMatch(/return chatCompletionOnce\(input\);/);
   });
 
   it("ignores a route whose pair is not in the configured chain", async () => {

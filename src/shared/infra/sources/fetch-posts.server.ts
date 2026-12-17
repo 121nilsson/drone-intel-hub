@@ -39,7 +39,7 @@ import { refreshLearnedHints } from "@/shared/infra/ingest/relevance-hints.serve
 import { originFillReason } from "@/entities/drone/origin-audit";
 import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
-import { rereadStanding, startProbeRun } from "@/shared/infra/evaluation/reread-hold.server";
+import { requeueStaleWhenClear } from "@/shared/infra/evaluation/reread-hold.server";
 import { serverServices } from "../server-services.server";
 import { serverExtraction, serverModelConfig } from "../ingest/server-extraction.server";
 import { serverBuildIdentity } from "../build-identity.server";
@@ -49,8 +49,6 @@ import {
   fetchingProgress,
   processPending,
   REANALYSIS_BATCH,
-  isStale,
-  requeueStale,
   progressFromItem,
   type SyncReport,
   type WorkProgress,
@@ -436,13 +434,11 @@ export async function fetchAllSources(
   // A new pipeline version is read by the known-answer probes first: the re-read waits for them
   // and is held while the same posts read worse than before (evaluation/reread-hold.ts). Asked
   // only when there is something to re-read.
-  if (!p.stopReason && p.remaining === 0 && dispatches.list().some(isStale)) {
-    const standing = await rereadStanding();
-    if (standing.startProbes) startProbeRun();
-    if (standing.run) {
-      const requeued = requeueStale(dispatches, REANALYSIS_BATCH);
-      if (requeued) console.log(`[sources:sync] queued ${requeued} older post(s) for re-analysis`);
-    } else console.log(`[sources:sync] re-read of older posts held: ${standing.reason}`);
+  if (!p.stopReason && p.remaining === 0) {
+    const reread = await requeueStaleWhenClear(dispatches, REANALYSIS_BATCH);
+    if (reread.requeued)
+      console.log(`[sources:sync] queued ${reread.requeued} older post(s) for re-analysis`);
+    if (reread.held) console.log(`[sources:sync] re-read of older posts held: ${reread.held}`);
   }
   await recordCatalogDecisions(p.decisions ?? []);
   await recordInjectionSuspects(dispatches);

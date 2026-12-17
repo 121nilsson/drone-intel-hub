@@ -130,7 +130,7 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
       ),
       tolerate("the backup runs", () => services.ops.backupRuns(BACKUP_RUNS_READ), null),
       tolerate("provider budgets", budgetSummary, []),
-      tolerate("the archive re-read hold", rereadHoldInForce, undefined),
+      tolerate("the archive re-read hold", () => rereadHoldInForce(now), undefined),
     ]);
   return {
     budgets,

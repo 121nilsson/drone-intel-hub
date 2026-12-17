@@ -51,8 +51,9 @@ export interface ProbeRepo {
   since(days: number): Promise<ProbeRow[]>;
   /**
    * The rows a loop may read, newest first: graded checks of the git corpus and its variants in
-   * the last `days` days, with the pipeline version and the check digest they were stamped with.
-   * Never a row from the audit seed set, an errored probe or a row written before the stamps.
+   * the last `days` days, with the pipeline version and the check digest they were stamped with,
+   * and the `error` row of a probe the chain threw on. Never a row from the audit seed set or a
+   * row written before the stamps.
    */
   graded(days: number): Promise<ProbeRow[]>;
   /** When each fixture was last probed, for picking the ones probed longest ago. */

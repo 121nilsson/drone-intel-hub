@@ -256,8 +256,8 @@ export function ProbePanel() {
             must then not be produced), and a sentence added that gives another system&apos;s figure
             for the same attribute (it must not land on the post&apos;s system). Fixtures the system
             harvested from its own agreeing readers are left out, since they are not an independent
-            answer, and the corpus export (scripts/eval-export.mjs) leaves them out too. Nothing
-            that learns reads these results.
+            answer, and the corpus export (scripts/eval-export.mjs) leaves them out too. No loop
+            reads a seed-set result: the two that act on the probes read the git posts only.
           </p>
           <p>
             Results: ok; missed (not produced, which loses a fact); wrong (a forbidden figure
@@ -268,10 +268,14 @@ export function ProbePanel() {
             the same model mostly repeats the answer. Under 20 checks a stratum is too few to say.
           </p>
           <p>
-            What the system does with it: nothing yet. It is measurement only, with its own daily
-            token ceiling (PROBE_DAILY_INPUT_TOKENS, PROBE_DAILY_OUTPUT_TOKENS) apart from the
-            readers&apos;. The next step ties it to action: a model route that does worse on the
-            known answers is not chosen, and a family over budget pauses its own autonomous steps.
+            What the system does with it (switch PROBE_BRAKE): a model route is withdrawn when the
+            posts probed before and after it was applied read worse, and after a new pipeline
+            version the re-read of the archive waits for the probes (36 hours at most) and is held
+            while they read worse than under the version the archive is in (7 days at most). Both
+            compare a post with its own earlier reading, a post and its variants counting once, and
+            act at 1 % in a one-sided sign test over at least 20 posts. Not yet: a family over
+            budget pausing its own autonomous steps. The probes have their own daily token ceiling
+            (PROBE_DAILY_INPUT_TOKENS, PROBE_DAILY_OUTPUT_TOKENS) apart from the readers&apos;.
           </p>
         </Explain>
       </div>

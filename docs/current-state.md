@@ -591,22 +591,33 @@ The heuristic is scored against what the catalogue has judged, not just what the
   explores. **The probes act in two places (since 2026-12-17, switch `PROBE_BRAKE`).** One reader
   serves both (`src/shared/infra/evaluation/probe-standing.server.ts`, over `ProbeRepo.graded`,
   which never returns a seed-set row): the same posts read on two sides, the unit being the post
-  and not the check, paired only when both sides graded the same checks, with a one-sided sign
-  test at 1 % over at least 20 posts (`pairedShift` in
-  `src/shared/infra/evaluation/probe-standing.ts`). (1) `evaluation:routes` withdraws a model
+  (a post and its variants count once, and one bad reading fails several checks at once), a
+  fixture compared only when both sides graded the same checks, a probe the chain threw on
+  counted as not right, with a one-sided sign test at 1 % over at least 20 posts (`pairedShift`
+  in `src/shared/infra/evaluation/probe-standing.ts`). A probe run reads first the posts a
+  comparison is waiting for (`awaitingPair`, `pickProbes`), since the posts probed longest ago
+  are the ones least likely to have a reading on the other side; one run at a time in a process. (1) `evaluation:routes` withdraws a model
   route when the posts probed before and after its `appliedAt`, under one pipeline version, read
-  worse; the `model_route_unapplied` event carries the actor `evaluation:probes` and the counts,
+  worse (every post probed since counts, also one the routed model could not read, except a post
+  the replaced pair answered because the chain fell through); the `model_route_unapplied` event carries the actor `evaluation:probes` and the counts,
   which makes it the first independent finding in "Who found the errors", and the pair is not
   chosen again until `PIPELINE_VERSION` changes (`probeBarred`). (2) After a new
   `PIPELINE_VERSION` the sync's re-read of the archive (`requeueStale`) asks `rereadStanding`
-  (`src/shared/infra/evaluation/reread-hold.server.ts`, rule in `reread-hold.ts`): it waits
-  until the probes have read 20 posts under both versions, starting a probe run itself, at most
-  36 hours; it is held while they read worse, at most 7 days, then runs anyway; once let through
+  (`src/shared/infra/evaluation/reread-hold.server.ts`, rule in `reread-hold.ts`). The comparison
+  is with the version the archive is in (`archiveVersion` in
+  `src/shared/infra/ingest/requeue.ts`: the version most stale posts carry), not with the one
+  deployed last, so a version held as worse is never what its successor is measured against. It
+  waits until the probes have read 20 posts under both versions, starting a probe run itself, at
+  most 36 hours; it is held while they read worse, at most 7 days, then runs anyway; once let through
   it stays let through for that version. Events `pipeline_reread_held` and
   `pipeline_reread_released` (passed, unprobed or max age); the ledger is the only state, and a
   hold for a regression is an alert in the feed and the webhook that clears by itself. New posts
   are never held, and the Collection panel's manual re-read is not either. A failed read of the
-  probes or the ledger lets the work run. Variants of the positive posts
+  probes or the ledger lets the work run, and so does a hold that could not be recorded. Known
+  limits: a route applied before a version change has no earlier reading under the new version,
+  so the probes cannot judge it until it is applied again; the comparison is with an earlier
+  reading and not a concurrent control, so a change to the catalogue between the two readings is
+  read as the route's or the version's. Variants of the positive posts
   (`probe-mutations.ts`, fixture id `<id>~unit|removal|distractor`, `fixture_kind = mutation`) are
   made without a model: one figure rewritten in another unit (English posts; the answer in
   canonical units is unchanged), the sentence carrying one figure cut (that figure becomes a

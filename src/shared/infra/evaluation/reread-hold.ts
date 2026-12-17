@@ -8,9 +8,10 @@ import type { ProbeShift } from "./probe-standing";
  * A new pipeline version reads new posts at once: that is what was deployed. The archive is
  * different, because re-reading it replaces thousands of stored readings with the new version's,
  * and nothing puts the old ones back. So the re-read waits until the probes have read the same
- * posts under both versions, and is held while they read worse. It never waits for a person: with
- * no probe evidence it starts after `REREAD_WAIT_MS`, and a version the probes do call worse is
- * re-read anyway after `REREAD_MAX_HOLD_MS`, since new posts are read by it all the while.
+ * posts under this version and under the one the archive is in, and is held while they read
+ * worse. It never waits for a person: with no probe evidence it starts after `REREAD_WAIT_MS`,
+ * and a version the probes do call worse is re-read anyway after `REREAD_MAX_HOLD_MS`, since new
+ * posts are read by it all the while.
  */
 
 /** How long the re-read waits for the probes to cover the new version. */
@@ -22,6 +23,8 @@ export interface HoldEvent {
   action: "pipeline_reread_held" | "pipeline_reread_released";
   at: string;
   verdict?: string | undefined;
+  /** The version the hold compares with: the one the archive is in. */
+  previous?: string | undefined;
 }
 
 export type RereadRelease = "passed" | "unprobed" | "max_age";
@@ -33,9 +36,21 @@ export type RereadDecision =
   /** `record` when the hold, or its turning from waiting to regressed, is not in the ledger yet. */
   | { run: false; hold: RereadHold; record: boolean; startProbes: boolean };
 
+const released = (events: readonly HoldEvent[]) =>
+  events.some((e) => e.action === "pipeline_reread_released");
+
+/** When the version's first hold began, whatever its kind: both clocks count from it. */
+function heldSince(events: readonly HoldEvent[]): number | undefined {
+  const at = events
+    .filter((e) => e.action === "pipeline_reread_held")
+    .map((e) => Date.parse(e.at))
+    .filter(Number.isFinite);
+  return at.length ? Math.min(...at) : undefined;
+}
+
 /**
  * `events` are this pipeline version's hold and release events; `shift` is the probes' reading
- * of this version against the previous one, undefined when no earlier version was ever probed.
+ * of this version against the one the archive is in, undefined when that one was never probed.
  */
 export function rereadDecision(input: {
   now: number;
@@ -45,10 +60,9 @@ export function rereadDecision(input: {
   const { now, events, shift } = input;
   // Let through once is let through for the version: a later probe run does not stop a re-read
   // that is under way, it would only leave the archive half in one version and half in the other.
-  if (events.some((e) => e.action === "pipeline_reread_released")) return { run: true };
+  if (released(events)) return { run: true };
   if (!shift) return { run: true };
-  const held = events.filter((e) => e.action === "pipeline_reread_held");
-  const since = held.length ? Math.min(...held.map((e) => Date.parse(e.at))) : undefined;
+  const since = heldSince(events);
   const waited = since === undefined ? 0 : now - since;
   if (shift.verdict === "no_regression") return { run: true, release: "passed" };
   if (shift.verdict === "too_few") {
@@ -64,17 +78,33 @@ export function rereadDecision(input: {
   return {
     run: false,
     hold: "regressed",
-    record: !held.some((e) => e.verdict === "regressed"),
+    record: !events.some((e) => e.action === "pipeline_reread_held" && e.verdict === "regressed"),
     startProbes: false,
   };
 }
 
-/** The regressed hold in force for a version, from its events; undefined once it was released. */
-export function holdInForce(events: readonly HoldEvent[]): { since: string } | undefined {
-  if (events.some((e) => e.action === "pipeline_reread_released")) return undefined;
+/**
+ * The regressed hold in force for a version, from its events: since when, and when it ends at the
+ * latest. Undefined while only waiting, once released, and once its maximum age has passed (the
+ * sync lets the re-read through then, but only the next time there is something to re-read).
+ */
+export function holdInForce(
+  events: readonly HoldEvent[],
+  now: number,
+): { since: string; until: string } | undefined {
+  if (released(events)) return undefined;
   const regressed = events
     .filter((e) => e.action === "pipeline_reread_held" && e.verdict === "regressed")
     .map((e) => e.at)
     .sort();
-  return regressed[0] ? { since: regressed[0] } : undefined;
+  const first = heldSince(events);
+  if (!regressed[0] || first === undefined) return undefined;
+  const until = first + REREAD_MAX_HOLD_MS;
+  return now < until ? { since: regressed[0], until: new Date(until).toISOString() } : undefined;
+}
+
+/** The version an unreleased hold compares with, for the probes to read its posts first. */
+export function heldAgainst(events: readonly HoldEvent[]): string | undefined {
+  if (released(events)) return undefined;
+  return events.find((e) => e.action === "pipeline_reread_held" && e.previous)?.previous;
 }
