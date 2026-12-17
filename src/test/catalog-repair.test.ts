@@ -296,6 +296,28 @@ describe("catalog repair", () => {
     const again = repairCatalog(s.droneRepo, s.procRepo);
     expect(again.entries).toEqual([]);
   });
+
+  it("writes at most maxEntries entries a run and takes the rest on the next", () => {
+    const s = setup();
+    const first = repairCatalog(s.droneRepo, s.procRepo, { maxEntries: 1 });
+    expect(first.drones).toBe(1);
+    expect(first.deferred).toBe(1);
+    // Only THAAD was written: Tomahawk still holds its deal figure, and nothing was filed for it.
+    expect(s.drones().map((d) => d.specs.length)).toEqual([0, 1]);
+    expect(first.entries.every((e) => e.droneId === "thaad")).toBe(true);
+    const second = repairCatalog(s.droneRepo, s.procRepo, { maxEntries: 1 });
+    expect(second.drones).toBe(1);
+    expect(second.deferred).toBe(0);
+    expect(s.drones().every((d) => d.specs.length === 0)).toBe(true);
+    expect(repairCatalog(s.droneRepo, s.procRepo, { maxEntries: 1 }).entries).toEqual([]);
+  });
+
+  it("never cuts a preview", () => {
+    const s = setup();
+    const rep = repairCatalog(s.droneRepo, s.procRepo, { apply: false, maxEntries: 1 });
+    expect(rep.drones).toBe(2);
+    expect(rep.deferred).toBe(0);
+  });
 });
 
 describe("origin fill marker", () => {

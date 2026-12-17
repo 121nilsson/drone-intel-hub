@@ -97,6 +97,7 @@ const noRepair: CatalogRepairReport = {
   counterpartsRemoved: 0,
   removed: { counterparts: [], payloads: [] },
   entries: [],
+  deferred: 0,
   originFills: [],
 };
 

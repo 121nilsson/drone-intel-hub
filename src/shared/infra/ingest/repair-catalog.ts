@@ -31,8 +31,9 @@ import type {
  * the ingest boundary reaches old records too. Deterministic and free, like auto-correct, and a
  * no-op once the catalog matches the rules - safe to run after every sync.
  *
- * `apply: false` is the preview: the same report, nothing written. That is how a new rule's
- * effect on old data is read before it is let loose on it.
+ * `apply: false` is the preview: the same report, nothing written. A run that writes takes at
+ * most `maxEntries` entries and leaves the rest for the next run (`deferred`), so a new rule
+ * reaches old data over several syncs and never the whole catalogue at once.
  */
 
 export interface RepairEntry {
@@ -61,6 +62,8 @@ export interface CatalogRepairReport {
     payloads: Array<{ droneId: string; name: string; observations: PayloadObservation[] }>;
   };
   entries: RepairEntry[];
+  /** Entries a writing run left for a later one because it had reached `maxEntries`. */
+  deferred: number;
   /**
    * Origins filled from the reports and actually written (never in preview). The server caller
    * writes one `origin_auto_applied` ledger event for each: this module is not server-only.
@@ -96,6 +99,11 @@ export function repairCatalog(
      * that already carry it. Unset: the seed terms.
      */
     terms?: readonly TaxonomyTerm[];
+    /**
+     * The most entries a writing run changes; further entries are counted in `deferred` and
+     * taken by a later run, which finds them unchanged. Unset: no limit. A preview is never cut.
+     */
+    maxEntries?: number;
   } = {},
 ): CatalogRepairReport {
   const apply = opts.apply !== false;
@@ -108,7 +116,18 @@ export function repairCatalog(
     counterpartsRemoved: 0,
     removed: { counterparts: [], payloads: [] },
     entries: [],
+    deferred: 0,
     originFills: [],
+  };
+  // Entries whose stored record changes, each once whatever changed in it.
+  const changed = new Set<string>();
+  const deferred = new Set<string>();
+  const maxEntries = apply ? (opts.maxEntries ?? Infinity) : Infinity;
+  /** True when this entry must wait for a later run: the run is full and it is not in it yet. */
+  const waits = (droneId: string) => {
+    if (changed.has(droneId) || changed.size < maxEntries) return false;
+    deferred.add(droneId);
+    return true;
   };
 
   // A deal the pipeline already filed from the same post: same post, same figure.
@@ -175,11 +194,9 @@ export function repairCatalog(
       : r.changes;
     return { ...r, changes, drone: added && !r.changes.length ? seeded : r.drone };
   };
-  // Entries whose stored record changes, each once whatever changed in it.
-  const changed = new Set<string>();
   for (const drone of drones.list()) {
     const r = repairOne(drone);
-    if (!r.changes.length) continue;
+    if (!r.changes.length || waits(drone.id)) continue;
     changed.add(drone.id);
     for (const c of r.changes) rep.entries.push({ droneId: drone.id, name: drone.name, ...c });
     if (r.changes.some((c) => c.kind === "payloads"))
@@ -216,7 +233,9 @@ export function repairCatalog(
     for (const drone of all) {
       const r = withoutRelativeCounterparts(drone, family.relativesOf(drone.id), analystPairs, at);
       if (!r.removed.length) continue;
+      // Also for an entry that waits: the copy below must not carry a stale link over.
       cleaned.set(drone.id, r.drone);
+      if (waits(drone.id)) continue;
       changed.add(drone.id);
       rep.counterpartsRemoved += r.removed.length;
       rep.removed.counterparts.push({ droneId: drone.id, name: drone.name, ids: r.removed });
@@ -245,7 +264,7 @@ export function repairCatalog(
     at,
   )) {
     const drone = drones.get(droneId);
-    if (!drone) continue;
+    if (!drone || waits(droneId)) continue;
     changed.add(droneId);
     for (const r of add)
       rep.entries.push({
@@ -266,6 +285,7 @@ export function repairCatalog(
   }
 
   rep.drones = changed.size;
+  rep.deferred = deferred.size;
 
   const byId = new Map(drones.list().map((d) => [d.id, d]));
   const systemFor = (id: string) => {
@@ -319,6 +339,8 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
         counterpartsRemoved: number;
         payloadsDropped: number;
         touched: Array<{ droneId: string; name: string; kinds: RepairEntry["kind"][] }>;
+        /** Entries left for a later run because this one was full. */
+        deferred?: number;
       };
       reason: string;
     }
@@ -354,7 +376,8 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
       counterpartsRemoved: rep.counterpartsRemoved,
       payloadsDropped,
       touched: [...touched.values()],
+      ...(rep.deferred ? { deferred: rep.deferred } : {}),
     },
-    reason: `Catalogue repair on ${rep.drones} entr${rep.drones === 1 ? "y" : "ies"}: ${parts.join(", ")}${taken.length ? `. Taken out: ${taken.join(", ")}` : ""}`,
+    reason: `Catalogue repair on ${rep.drones} entr${rep.drones === 1 ? "y" : "ies"}: ${parts.join(", ")}${taken.length ? `. Taken out: ${taken.join(", ")}` : ""}${rep.deferred ? `. ${rep.deferred} more entr${rep.deferred === 1 ? "y" : "ies"} left for the next sync` : ""}`,
   };
 }

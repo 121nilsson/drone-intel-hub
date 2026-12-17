@@ -3,6 +3,7 @@ import type {
   Drone,
   DroneScope,
   FlightProfile,
+  PayloadObservation,
   RelationKind,
   SpecAttribute,
   SpecClaim,
@@ -52,6 +53,19 @@ export interface CatalogMutations {
    * undefined when it was not retired.
    */
   restoreEntry(id: string): Drone | undefined;
+  /**
+   * Put back a payload observation the catalogue repair dropped as a count of weapons, as the
+   * ledger's `catalog_repaired` event kept it. The observation is marked kept, so the repair
+   * leaves it from then on. Returns the entry, or undefined when the entry is gone.
+   */
+  restorePayload(droneId: string, observation: PayloadObservation): Drone | undefined;
+  /**
+   * Put back a counterpart link the catalogue repair removed because the other entry is this
+   * one's own variant, parent or sibling. The link becomes the analyst's confirmed relation, which
+   * the repair keeps, also while the other entry still holds its own unreviewed copy of the link.
+   * Returns the entry, or undefined when either entry is gone or the link is the analyst's already.
+   */
+  restoreCounterpart(droneId: string, otherId: string): Drone | undefined;
   /** What removing an entry would touch, without changing anything. */
   removalImpact(id: string): RemoveDroneReport;
   /**

@@ -62,8 +62,11 @@ describe("switches report", () => {
       ["NOTIFY_WEBHOOK_URL", "not set", false],
       ["PUBLIC_BASE_URL", "not set", false],
     ]);
+    // Unset writes: the repair is on unless told to preview or to stop.
     vi.stubEnv("CATALOG_REPAIR", "");
-    expect(switchesReport().settings[0]).toMatchObject({ value: "preview", setExplicitly: false });
+    expect(switchesReport().settings[0]).toMatchObject({ value: "on", setExplicitly: false });
+    vi.stubEnv("CATALOG_REPAIR", "preview");
+    expect(switchesReport().settings[0]).toMatchObject({ value: "preview", setExplicitly: true });
   });
 
   it("puts every scheduled job under its switch, and every named switch exists", () => {

@@ -237,16 +237,21 @@ export function dispatchClaimLineageEnabled(): boolean {
 }
 
 /**
- * What the catalogue repair does after a sync: `on` writes, `off` skips it, anything else
- * (unset included) previews: the same report, nothing written. Three states, so it is not one of
- * the on/off switches above; it is still defined here and read nowhere else.
+ * What the catalogue repair does after a sync: `off` skips it, `preview` gives the same report
+ * and writes nothing, anything else (unset included) writes. On unless told otherwise, like the
+ * switches above; three states, so it is not one of them, and it is still defined here and read
+ * nowhere else. A run writes at most `CATALOG_REPAIR_MAX_ENTRIES` entries, so a new repair rule
+ * reaches the stored catalogue over several syncs and never all of it at once.
  */
 export type CatalogRepairMode = "preview" | "on" | "off";
 
 export function catalogRepairMode(): CatalogRepairMode {
-  const mode = process.env["CATALOG_REPAIR"]?.toLowerCase();
-  return mode === "on" || mode === "off" ? mode : "preview";
+  const mode = process.env["CATALOG_REPAIR"]?.trim().toLowerCase();
+  return mode === "preview" || mode === "off" ? mode : "on";
 }
+
+/** The most entries one sync's catalogue repair writes; the rest follow on later syncs. */
+export const CATALOG_REPAIR_MAX_ENTRIES = 100;
 
 /** Whether the named loop switch is on, read from its environment variable at call time. */
 export function autonomySwitchEnabled(name: AutonomySwitchName): boolean {

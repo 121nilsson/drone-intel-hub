@@ -788,6 +788,11 @@ export interface PayloadObservation {
   evidence?: string;
   confidence?: number;
   sourceId?: string;
+  /**
+   * Set when an analyst put back an observation the catalogue repair had dropped as a count of
+   * weapons (`isWeaponCount`): the repair leaves it from then on.
+   */
+  kept?: { by: "analyst"; at: string };
 }
 
 export interface SensorObservation {
