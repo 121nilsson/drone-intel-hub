@@ -34,6 +34,8 @@ export const UNIT_SLIPS: Readonly<Record<string, readonly number[]>> = {
   min: [60],
   // mm, cm, feet.
   m: [1000, 100, 3.28084],
+  // A calibre in metres ("70 m" for a 70 mm rocket).
+  mm: [1000],
   // kW, horsepower.
   W: [1000, 745.7],
 };
@@ -60,6 +62,16 @@ const ALTITUDE: Bounds = { min: 0.001, max: 35, unit: "km" };
 const WEIGHT: Bounds = { min: 0.02, max: 60_000, unit: "kg" };
 const PAYLOAD: Bounds = { min: 0.005, max: 20_000, unit: "kg" };
 const ENDURANCE: Bounds = { min: 1, max: 100_000, unit: "min" };
+// What a system reaches, detects or links over, not how far it flies: a net gun engages at 10 m,
+// an early-warning radar sees 2 500 km, so the floor is a metre and the ceiling the flight range's.
+const REACH: Bounds = { min: 0.001, max: 25_000, unit: "km" };
+// The largest unmanned vessels are 45-80 m (XXLUUV, MEC 80), a HAPS wing under 80 m; a figure in
+// the hundreds or thousands of metres is a misread "1.135 m", which the ×1000 slip then corrects.
+const LENGTH: Bounds = { min: 0.02, max: 300, unit: "m" };
+const SPAN: Bounds = { min: 0.02, max: 100, unit: "m" };
+// Interceptors are quoted at target altitudes in the hundreds of kilometres (THAAD 150 km), and
+// exo-atmospheric ones higher.
+const TARGET_ALTITUDE: Bounds = { min: 0.001, max: 2_500, unit: "km" };
 
 /**
  * What no unmanned system in the catalog's scope does, per measurement. Deliberately generous:
@@ -88,6 +100,25 @@ export const PLAUSIBLE: Readonly<Record<string, Bounds>> = {
   "payload.warhead": PAYLOAD,
   endurance: ENDURANCE,
   "endurance.flight": ENDURANCE,
+  "range.engagement": REACH,
+  "range.detection": REACH,
+  "range.link": REACH,
+  "range.remote_control": REACH,
+  "range.fiber_spool": REACH,
+  "range.min": REACH,
+  "dimension.length": LENGTH,
+  "dimension.wingspan": SPAN,
+  "dimension.width": SPAN,
+  "dimension.height": { min: 0.01, max: 60, unit: "m" },
+  "dimension.diameter": { min: 0.005, max: 30, unit: "m" },
+  // From a 5.56 mm round to a heavyweight torpedo's tube and beyond (Poseidon is about 2 m).
+  "dimension.caliber": { min: 4, max: 2_000, unit: "mm" },
+  "altitude.target_max": TARGET_ALTITUDE,
+  "altitude.target_min": TARGET_ALTITUDE,
+  // Reentry vehicles a defence is quoted against reach Mach 25.
+  "speed.target_max": { min: 1, max: 35_000, unit: "km/h" },
+  // From a dazzler's watts to megawatt-class programmes.
+  "power.laser": { min: 1, max: 10_000_000, unit: "W" },
 };
 
 /**

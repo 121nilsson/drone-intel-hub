@@ -39,8 +39,11 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * that names another system or shifts the subject, as the antecedent walk requires; before, any
  * sentence of the post naming the system passed, wherever it stood. The extractor now supplies
  * anchors (extraction prompt v10), so the looser rule would have passed figures of other systems.
+ * 23: plausibility bounds for dimensions, calibre, engagement/detection/link reach, target altitude
+ * and speed, and laser power (auto-correction.ts); about 590 measured claims had no bounds check,
+ * among them a "1.135 m" length read as 1 135 m.
  */
-export const VERIFIER_VERSION = "deterministic-22";
+export const VERIFIER_VERSION = "deterministic-23";
 
 interface CheckInput {
   kind: VerificationKind;
