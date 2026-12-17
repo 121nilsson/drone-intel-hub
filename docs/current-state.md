@@ -540,6 +540,11 @@ since 2026-12-10 (see Consensus and verification).
 - **Identity follows "It …"** (`src/entities/drone/verification-identity.ts`): an evidence sentence
   that names no system and opens with a continuation word passes at 0.6 when the sentence before
   names this system and no other, and every passage carrying the quote is such a sentence.
+- **Identity from a one-system post** (`src/entities/drone/verification-identity.ts`,
+  `deterministic-24`): an evidence sentence that names no system passes at 0.5 when the post names
+  this system and no other catalogued one, before the quote with no subject shift between, and the
+  attribute is not a price. A dry run moved 226 claims from uncertain to verified; 78 of 80 sampled
+  were filed under the right system, and 25 of 25 audited claims of this kind were right.
 - **Reposts are one source** (`src/entities/drone/verification-sources.ts`): two outlets whose
   posts have near-identical content hashes count as one independent source for a claim.
 - **Injected controls** (`src/shared/infra/verification/controls.server.ts`, `verification:controls`

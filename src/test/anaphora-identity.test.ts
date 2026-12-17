@@ -278,9 +278,14 @@ describe("anaphora and multi-sentence identity resolution", () => {
     expect(check).toMatchObject({ verdict: "pass", confidence: 0.75 });
     expect(check.detail).toContain("context anchor");
 
-    // A contextAnchor not present in the post text must not establish identity.
+    // A contextAnchor not present in the post text must not establish identity. Another system
+    // named later in the post keeps the post itself from vouching for the figure.
     const ungrounded = { ...claim, contextAnchor: "Shahed-136 only in prompt" };
-    expect(identityCheck(merged, ungrounded, text, [merged], AT).verdict).toBe("uncertain");
+    const lancetLater = `${text}\nThe Lancet-3 was not shown.`;
+    const lancetEntry = drone("lancet", "Lancet-3", []);
+    expect(identityCheck(merged, ungrounded, lancetLater, [merged, lancetEntry], AT).verdict).toBe(
+      "uncertain",
+    );
 
     // A contextAnchor naming a competitor must not pass.
     const lancet = drone("lancet", "Lancet-3", []);
@@ -377,10 +382,12 @@ describe("anaphora and multi-sentence identity resolution", () => {
       "It flies at 185 km/h.",
       "It operates at 4,000 m.",
       "It has a range of 2,500 km.",
+      // Another system named after the figure: the post alone does not vouch for it.
+      "The Lancet-3 was not involved.",
     ].join(" ");
-    expect(diagnoseIdentity(shahed, chainClaim, longText, [shahed], AT).blockReasons).toEqual([
-      "distance_limit",
-    ]);
+    expect(
+      diagnoseIdentity(shahed, chainClaim, longText, [shahed, lancet], AT).blockReasons,
+    ).toEqual(["distance_limit"]);
 
     // Blocked by disqualifying discourse shift
     const shiftText =

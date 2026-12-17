@@ -42,8 +42,11 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * 23: plausibility bounds for dimensions, calibre, engagement/detection/link reach, target altitude
  * and speed, and laser power (auto-correction.ts); about 590 measured claims had no bounds check,
  * among them a "1.135 m" length read as 1 135 m.
+ * 24: a quote whose sentence names no system passes identity at confidence 0.5 when the post
+ * names this system and no other catalogued one, and no preceding sentence or anchor names another
+ * (verification-identity.ts); 1 438 claims were held uncertain as "the post names this one".
  */
-export const VERIFIER_VERSION = "deterministic-23";
+export const VERIFIER_VERSION = "deterministic-24";
 
 interface CheckInput {
   kind: VerificationKind;

@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { evidenceCheck } from "./verification-evidence";
 import { identityCheck } from "./verification-identity";
+import { attributeSemantic } from "./spec-engine";
 import { boundsCheck, unitCheck } from "./verification-measure";
 import { independentSourceCount } from "./verification-sources";
 import { targetCheck, valueCheck, wordsCheck } from "./verification-wording";
@@ -53,7 +54,7 @@ export function verifyClaim(input: {
     evidence,
     unitCheck(spec, claim, at),
     boundsCheck(spec, claim, at, drone.flightProfile),
-    identityCheck(drone, claim, text, catalog, at),
+    identityCheck(drone, claim, text, catalog, at, attributeSemantic(spec)),
     targetCheck(spec, claim, text, at),
     valueCheck(claim, at),
     wordsCheck(spec, claim, text, at),

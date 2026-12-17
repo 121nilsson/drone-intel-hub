@@ -15,6 +15,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ANALYST_SOURCE, claimGrade } from "@/entities/drone/claim-review";
 import { catalogueView } from "@/entities/drone/identity-group";
+import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type {
   ClaimVerification,
   Drone,
@@ -342,7 +343,7 @@ async function main() {
   // Uncertain -> verified metrics
   const unlockedRows: UnlockedRow[] = [];
   let unlockedByIdentity = 0;
-  const resolutionPaths = new Map<"antecedent" | "context_anchor" | "direct", number>();
+  const resolutionPaths = new Map<NonNullable<IdentityDiagnosis["resolutionPath"]>, number>();
   let pureAntecedentNoAnchor = 0;
   let pureAntecedentUnusedAnchor = 0;
   const stepHistogram = new Map<string, number>();
@@ -386,7 +387,7 @@ async function main() {
         inc(nextCounts, next.state);
         inc(transitions, `${baseline} -> ${next.state}`);
 
-        const diag = diagnoseIdentity(drone, claim, text, catalog, at);
+        const diag = diagnoseIdentity(drone, claim, text, catalog, at, attributeSemantic(spec));
         for (const reason of diag.blockReasons) {
           inc(allUnresolvedBlockReasonCounts, reason);
         }
@@ -511,6 +512,9 @@ async function main() {
   );
   console.log(
     `  Resolved directly in evidence sentence:                      ${resolutionPaths.get("direct") ?? 0}`,
+  );
+  console.log(
+    `  Resolved by a post naming this system and no other:          ${resolutionPaths.get("post") ?? 0}`,
   );
   if (stepHistogram.size > 0) {
     console.log("  Antecedent step-depth distribution:");

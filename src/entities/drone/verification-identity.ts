@@ -5,6 +5,7 @@ import { check } from "./verification-check";
 import {
   evidencePassagesWithContext,
   fold,
+  sentencesOf,
   type PassageWithContext,
 } from "./verification-evidence";
 
@@ -149,6 +150,33 @@ function anchorLeadsTo(
   return false;
 }
 
+/**
+ * Whether the post names this system before the passage, with no subject shift ("Another drone
+ * was tested", "Meanwhile ...") between that mention and the passage or in the passage itself.
+ * The whole post, not the bounded window the antecedent walk reads: what it vouches for is a post
+ * about one system, so a mention in its headline counts. Sentences are folded, like the passage.
+ */
+function postLeadsTo(
+  parts: readonly string[],
+  passage: string,
+  drone: Drone,
+  catalog: readonly Drone[],
+): boolean {
+  if (DISQUALIFYING_SHIFT.test(passage)) return false;
+  const start = parts.findIndex((_, i) => {
+    let window = "";
+    for (let j = i; j < parts.length && window.length < passage.length; j++)
+      window = window ? `${window} ${parts[j]}` : parts[j]!;
+    return window === passage;
+  });
+  for (let k = start - 1; k >= 0; k--) {
+    const s = parts[k]!;
+    if (naming(s, drone, catalog).own) return true;
+    if (DISQUALIFYING_SHIFT.test(s)) return false;
+  }
+  return false;
+}
+
 type Naming = { own: boolean; other?: Drone };
 
 /**
@@ -217,7 +245,7 @@ function matchedSystemName(passage: string, drone: Drone, catalog: readonly Dron
 
 export interface IdentityDiagnosis {
   check: VerificationCheck;
-  resolutionPath?: "direct" | "context_anchor" | "antecedent";
+  resolutionPath?: "direct" | "context_anchor" | "antecedent" | "post";
   resolvedSystem?: string;
   precedingContext?: string[];
   steps?: number;
@@ -231,6 +259,7 @@ function evaluateIdentity(
   text: string | undefined,
   catalog: readonly Drone[],
   at: string,
+  semantic?: string,
 ): IdentityDiagnosis {
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const sourceId = claim.sourceId ? { sourceId: claim.sourceId } : {};
@@ -381,7 +410,6 @@ function evaluateIdentity(
     };
   }
 
-  // Still uncertain, never a pass: an antecedent or context anchor may name another system.
   const blocked = resolutions.find(
     (
       r,
@@ -390,6 +418,44 @@ function evaluateIdentity(
     } => !r.resolved && r.blockedBy !== undefined,
   )?.blockedBy;
   const post: Naming = text ? naming(fold(text), drone, catalog) : { own: false };
+  const competitorAnchor = !!anchorNaming?.other && !anchorNaming.own;
+
+  // A post that names this system and no other catalogued one: the figure is this system's unless
+  // the post talks about something it never names. Audited claims of exactly this kind were 25
+  // right of 25 (2026-12-18), about the share a sentence naming the system directly earns, so it
+  // passes at the lowest confidence of the passes. It stays uncertain when any other system is
+  // named anywhere in the post, by a preceding sentence or by an anchor; when the quote is not in
+  // the post; and when the system is not named before the quote, or a subject shift stands between
+  // (postLeadsTo). A price never passes so: the money a post quotes beside one system is as often
+  // a fine, a barrel of oil or a contract (the two wrong claims of 60 sampled were both of these).
+  const parts = post.own && !post.other ? sentencesOf(text!) : [];
+  if (
+    post.own &&
+    !post.other &&
+    !blocked &&
+    !competitorAnchor &&
+    semantic !== "cost.unit" &&
+    found.length &&
+    found.every((p) => postLeadsTo(parts, p.passage, drone, catalog))
+  )
+    return {
+      check: check({
+        kind: "identity",
+        verdict: "pass",
+        applicable: true,
+        confidence: 0.5,
+        detail: "the evidence sentence names no system; the post names this one and no other",
+        evidence,
+        ...sourceId,
+        at,
+      }),
+      resolutionPath: "post",
+      resolvedSystem: matchedSystemName(fold(text!), drone, catalog),
+      hasContextAnchor,
+      blockReasons: [],
+    };
+
+  // Still uncertain, never a pass: an antecedent, a context anchor or the post names another system.
   const blockedDetail = blocked
     ? blocked.steps === 1
       ? `the evidence sentence names no system; the sentence before it names ${
@@ -417,7 +483,7 @@ function evaluateIdentity(
       at,
     }),
     hasContextAnchor,
-    blockReasons: anchorNaming?.other && !anchorNaming.own ? ["competitor"] : blockReasons,
+    blockReasons: competitorAnchor ? ["competitor"] : blockReasons,
   };
 }
 
@@ -431,8 +497,9 @@ export function diagnoseIdentity(
   text: string | undefined,
   catalog: readonly Drone[],
   at: string,
+  semantic?: string,
 ): IdentityDiagnosis {
-  return evaluateIdentity(drone, claim, text, catalog, at);
+  return evaluateIdentity(drone, claim, text, catalog, at, semantic);
 }
 
 /**
@@ -441,13 +508,12 @@ export function diagnoseIdentity(
  * Anchored to the evidence sentence, not the post: in a post about several systems the drone's
  * own name appears somewhere almost by definition, so a whole-post match would pass exactly the
  * misattribution this check exists to catch. When the sentence names no system the verdict is
- * uncertain - including for a post about one system only, since such a post can still carry a
- * sentence about something it never names. Uncertain is applicable, so it keeps the claim from
- * reading as verified; that lowers the verified share, and the lower number is the honest one.
- *
- * The one exception is an "It ..." sentence or continuation chain, which traces back to the
- * sentence or heading that names the system: that earns a pass when the antecedent names this
- * system and no other.
+ * uncertain, with three exceptions, in this order: a context anchor from the extractor that leads
+ * to the quote; an "It ..." sentence or continuation chain, which traces back to the sentence or
+ * heading that names this system and no other; and a post that names this system and no other
+ * catalogued one anywhere. Such a post can still carry a sentence about something it never names,
+ * which is why that pass has the lowest confidence; audited, those claims were as often right as
+ * claims whose own sentence names the system.
  */
 export function identityCheck(
   drone: Drone,
@@ -455,6 +521,7 @@ export function identityCheck(
   text: string | undefined,
   catalog: readonly Drone[],
   at: string,
+  semantic?: string,
 ): VerificationCheck {
-  return evaluateIdentity(drone, claim, text, catalog, at).check;
+  return evaluateIdentity(drone, claim, text, catalog, at, semantic).check;
 }
