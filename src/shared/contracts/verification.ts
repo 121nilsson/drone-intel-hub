@@ -185,6 +185,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "extraction_hint_trial_started",
   "extraction_hint_applied",
   "extraction_hint_unapplied",
+  "extraction_hint_set_aside",
   "gap_searched",
   "injection_suspected",
   "duplicate_marked_distinct",

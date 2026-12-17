@@ -14,6 +14,10 @@ import { textLanguage } from "./audit";
  * stamped on the post's analysis (`HintStamp`) whichever arm it is. Half the posts of a language
  * get a hint on trial; an applied hint keeps a tenth of the posts without it for good, which is
  * what lets it be taken back when it stops helping.
+ *
+ * A post whose model read failed (the heuristic's answer was kept) is stamped too, as `failed`,
+ * and counts as showing the fault in its arm: a sentence that breaks the model's answer must not
+ * win by losing the posts it broke.
  */
 
 export type HintLanguage = "en" | "uk" | "ru";
@@ -25,6 +29,8 @@ export interface HintStamp {
   language: HintLanguage;
   /** Instance id → the arm this post was in. Empty when no hint was on trial or applied. */
   arms: Record<string, HintArm>;
+  /** The model's read of the post failed and the heuristic's answer was kept. */
+  failed?: true;
 }
 
 export type HintSignature =
@@ -45,6 +51,10 @@ const unitHint = (family: string, noun: string, example: string): HintTemplate =
   sentence: `For every ${noun} figure, the evidence quote must contain the number together with its unit, exactly as the report writes them (for example "${example}"). Do not convert the unit, and leave out a ${noun} figure whose unit the report does not give.`,
 });
 
+/**
+ * A sentence that is changed gets a new id: an instance is known by its template id, so editing a
+ * sentence in place would let a running trial carry on across the change as if nothing happened.
+ */
 export const HINT_TEMPLATES: readonly HintTemplate[] = [
   unitHint("range", "range or distance", "up to 40 km"),
   unitHint("speed", "speed", "120 km/h"),
@@ -73,10 +83,19 @@ export const APPLIED_WINDOW_MS = 60 * 86_400_000;
 export const MIN_ARM_POSTS = 100;
 /** Posts the hold-out needs before it can speak against an applied hint. */
 export const MIN_HOLDOUT_POSTS = 30;
-/** The loop looks every day, so it asks for 1 %, as the probes' sign test does. */
+/** The chance of applying a hint that does nothing, over the whole of its trial. */
 export const HINT_ALPHA = 0.01;
-/** A hint may not cost more than a tenth of the verified figures per post. */
+/**
+ * A trial is judged when its smaller arm reaches each of these sizes and at no other time, on
+ * the posts read up to that moment, so how often the loop looks does not matter. The 1 % is
+ * split over the four looks; a trial with no verdict at the last one is over.
+ */
+export const TRIAL_CHECKPOINTS: readonly number[] = [MIN_ARM_POSTS, 200, 400, 800];
+export const CHECKPOINT_ALPHA = HINT_ALPHA / TRIAL_CHECKPOINTS.length;
+/** A hint on trial may not cost more than a tenth of the verified figures per post. */
 export const VERIFIED_GUARD = 0.9;
+/** A hint is refused when its arm shows another fault more, at this level: refusing is the safe side. */
+export const GUARD_ALPHA = 0.05;
 /** What a signature needs to be worth a trial: posts in the language, and the share failing. */
 export const MIN_TRIAL_POSTS = 100;
 export const MIN_FAILING_SHARE = 0.1;
@@ -85,7 +104,10 @@ export const CHOICE_WINDOW_MS = 30 * 86_400_000;
 export const MAX_APPLIED_PER_LANGUAGE = 3;
 
 export type HintEventKind =
-  "extraction_hint_trial_started" | "extraction_hint_applied" | "extraction_hint_unapplied";
+  | "extraction_hint_trial_started"
+  | "extraction_hint_applied"
+  | "extraction_hint_unapplied"
+  | "extraction_hint_set_aside";
 
 export interface HintEvent {
   action: HintEventKind;
@@ -104,6 +126,8 @@ export interface HintInstance {
   startedAt: string;
   appliedAt?: string;
   withdrawnAt?: string;
+  /** A trial the loop ended without applying it. */
+  setAsideAt?: string;
   /** The pipeline version of its last event: a hint that ended is not tried again under it. */
   pipeline?: string;
 }
@@ -138,7 +162,18 @@ export function foldHints(events: readonly HintEvent[]): HintInstance[] {
       continue;
     }
     if (!seen) continue;
-    if (e.action === "extraction_hint_applied" && !seen.appliedAt && !seen.withdrawnAt)
+    if (e.action === "extraction_hint_set_aside" && !seen.appliedAt && !seen.setAsideAt)
+      out.set(e.targetId, {
+        ...seen,
+        setAsideAt: e.at,
+        ...(e.pipeline ? { pipeline: e.pipeline } : {}),
+      });
+    if (
+      e.action === "extraction_hint_applied" &&
+      !seen.appliedAt &&
+      !seen.withdrawnAt &&
+      !seen.setAsideAt
+    )
       out.set(e.targetId, {
         ...seen,
         appliedAt: e.at,
@@ -154,9 +189,14 @@ export function foldHints(events: readonly HintEvent[]): HintInstance[] {
   return [...out.values()];
 }
 
+/**
+ * A trial past its 60 days is set aside whether or not the loop has written that down yet, so a
+ * prompt never carries a trial the loop stopped looking at.
+ */
 export function hintPhase(i: HintInstance, now: number): HintPhase {
   if (i.withdrawnAt) return "withdrawn";
   if (i.appliedAt) return "applied";
+  if (i.setAsideAt) return "set_aside";
   return now - Date.parse(i.startedAt) < TRIAL_MAX_MS ? "trial" : "set_aside";
 }
 
@@ -222,15 +262,48 @@ export interface HintPost {
   verified: number;
   /** Attribute families with a figure whose unit check was applicable and did not pass. */
   unitFailures: ReadonlySet<string>;
+  /** The model's read failed: the post shows whatever fault is asked about. */
+  failed?: boolean;
 }
 
 export const showsSignature = (post: HintPost, signature: HintSignature) =>
   signature.kind === "evidence_dropped" ? post.dropped : post.unitFailures.has(signature.family);
 
+/** A fault of the closed set other than `signature`: what a hint must not make worse. */
+const showsOtherFault = (post: HintPost, signature: HintSignature) =>
+  signature.kind === "evidence_dropped"
+    ? post.unitFailures.size > 0
+    : post.dropped || [...post.unitFailures].some((f) => f !== signature.family);
+
 export interface ArmTally {
   posts: number;
+  /** Posts that show the fault the hint is for, and posts the model failed to read. */
   failing: number;
+  /** Verified figures, and the posts that have at least one. */
   verified: number;
+  withVerified: number;
+  /** Posts that show another fault of the closed set. */
+  other: number;
+  /** Posts the model failed to read; they are in `failing` too. */
+  failed: number;
+}
+
+const emptyTally = (): ArmTally => ({
+  posts: 0,
+  failing: 0,
+  verified: 0,
+  withVerified: 0,
+  other: 0,
+  failed: 0,
+});
+
+function count(t: ArmTally, p: HintPost, signature: HintSignature) {
+  t.posts++;
+  t.verified += p.verified;
+  if (p.verified > 0) t.withVerified++;
+  if (p.failed) t.failed++;
+  if (p.failed || showsSignature(p, signature)) t.failing++;
+  if (showsOtherFault(p, signature)) t.other++;
 }
 
 /** Both arms of an instance, over the posts read from `since` on. */
@@ -239,18 +312,13 @@ export function armTallies(
   instance: HintInstance,
   since: number,
 ): Record<HintArm, ArmTally> {
-  const out: Record<HintArm, ArmTally> = {
-    hint: { posts: 0, failing: 0, verified: 0 },
-    control: { posts: 0, failing: 0, verified: 0 },
-  };
+  const out: Record<HintArm, ArmTally> = { hint: emptyTally(), control: emptyTally() };
   const signature = hintTemplate(instance.template)?.signature;
   if (!signature) return out;
   for (const p of posts) {
     const arm = p.stamp.arms[instance.id];
     if (!arm || Date.parse(p.analyzedAt) < since) continue;
-    out[arm].posts++;
-    out[arm].verified += p.verified;
-    if (showsSignature(p, signature)) out[arm].failing++;
+    count(out[arm], p, signature);
   }
   return out;
 }
@@ -293,22 +361,72 @@ export interface HintVerdict {
 const rate = (t: ArmTally) => `${t.failing} of ${t.posts}`;
 
 /**
- * May a hint on trial be applied? Both arms need their posts, the hint arm must fail less beyond
- * chance, and it must not have got there by silencing figures. Null: not yet, or not at all.
+ * One look at a trial: may the hint be applied on these posts? Both arms need their posts, the
+ * hint arm must fail less beyond chance (at one look's share of the 1 %), it must not have got
+ * there by silencing figures, and it must not show another fault of the closed set more than the
+ * control does. Null: not on this look.
  */
 export function trialVerdict(t: Record<HintArm, ArmTally>): HintVerdict | null {
   if (t.hint.posts < MIN_ARM_POSTS || t.control.posts < MIN_ARM_POSTS) return null;
   const p = fisherLower(t.hint.failing, t.hint.posts, t.control.failing, t.control.posts);
-  if (p > HINT_ALPHA || !keepsFigures(t)) return null;
+  if (p > CHECKPOINT_ALPHA || !keepsFigures(t)) return null;
+  if (fisherLower(t.control.other, t.control.posts, t.hint.other, t.hint.posts) <= GUARD_ALPHA)
+    return null;
   return {
     p,
     reason: `${rate(t.hint)} posts with the hint show the fault against ${rate(t.control)} without it (p = ${p.toFixed(4)}), and the hint keeps ${perPost(t.hint).toFixed(2)} verified figures a post against ${perPost(t.control).toFixed(2)}`,
   };
 }
 
+export interface TrialStanding {
+  /** The first checkpoint's verdict that lets the hint be applied, or null. */
+  verdict: HintVerdict | null;
+  /** The arms at that checkpoint, or as they are now when there is no verdict. */
+  tallies: Record<HintArm, ArmTally>;
+  /** Checkpoints looked at so far. */
+  looked: number;
+  /** Every checkpoint has been looked at without a verdict: the trial is over. */
+  exhausted: boolean;
+}
+
 /**
- * Must an applied hint be taken back? When the posts held out do better beyond chance, or the
- * posts that get it have lost more than a tenth of their verified figures. Null: it stands.
+ * Where a trial stands: its posts in the order they were read, looked at once each time the
+ * smaller arm reaches a checkpoint. The answer for a checkpoint rests on the posts read up to
+ * it, so a later run finds the same answer and a daily look is not a daily test.
+ */
+export function trialStanding(posts: readonly HintPost[], instance: HintInstance): TrialStanding {
+  const tallies: Record<HintArm, ArmTally> = { hint: emptyTally(), control: emptyTally() };
+  const signature = hintTemplate(instance.template)?.signature;
+  if (!signature) return { verdict: null, tallies, looked: 0, exhausted: false };
+  const since = Date.parse(instance.startedAt);
+  const mine = posts
+    .map((p) => ({ p, arm: p.stamp.arms[instance.id], at: Date.parse(p.analyzedAt) }))
+    .filter((x): x is { p: HintPost; arm: HintArm; at: number } => !!x.arm && x.at >= since)
+    .sort((a, b) => a.at - b.at);
+  let looked = 0;
+  for (const { p, arm } of mine) {
+    count(tallies[arm], p, signature);
+    const reached = Math.min(tallies.hint.posts, tallies.control.posts);
+    if (looked >= TRIAL_CHECKPOINTS.length || reached < TRIAL_CHECKPOINTS[looked]!) continue;
+    looked++;
+    const verdict = trialVerdict(tallies);
+    if (verdict)
+      return {
+        verdict,
+        tallies: { hint: { ...tallies.hint }, control: { ...tallies.control } },
+        looked,
+        exhausted: false,
+      };
+  }
+  return { verdict: null, tallies, looked, exhausted: looked >= TRIAL_CHECKPOINTS.length };
+}
+
+const share = (t: ArmTally) => `${t.withVerified} of ${t.posts}`;
+
+/**
+ * Must an applied hint be taken back? When the posts held out show the fault less beyond chance,
+ * or more of them keep a verified figure beyond chance. Both are tests, not a comparison of two
+ * averages: a hundred posts' mean moves by a tenth on its own. Null: it stands.
  */
 export function appliedVerdict(t: Record<HintArm, ArmTally>): HintVerdict | null {
   if (t.control.posts < MIN_HOLDOUT_POSTS || t.hint.posts < MIN_ARM_POSTS) return null;
@@ -318,10 +436,16 @@ export function appliedVerdict(t: Record<HintArm, ArmTally>): HintVerdict | null
       p,
       reason: `the posts held out do better: ${rate(t.control)} show the fault against ${rate(t.hint)} with the hint (p = ${p.toFixed(4)})`,
     };
-  if (t.control.posts >= MIN_ARM_POSTS && !keepsFigures(t))
+  const figures = fisherLower(
+    t.hint.withVerified,
+    t.hint.posts,
+    t.control.withVerified,
+    t.control.posts,
+  );
+  if (figures <= HINT_ALPHA)
     return {
-      p,
-      reason: `the hint costs verified figures: ${perPost(t.hint).toFixed(2)} a post against ${perPost(t.control).toFixed(2)} on the posts held out`,
+      p: figures,
+      reason: `the hint costs verified figures: ${share(t.hint)} posts with it have one against ${share(t.control)} of the posts held out (p = ${figures.toFixed(4)})`,
     };
   return null;
 }

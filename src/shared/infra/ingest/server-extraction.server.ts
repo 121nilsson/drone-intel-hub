@@ -71,6 +71,7 @@ export async function serverExtraction(
       : new HeuristicExtractor(2),
     heuristic: new HeuristicExtractor(1),
     fallback: new HeuristicExtractor(1),
+    ...(hints ? { hintStamp: (raw: string) => hints(raw)?.stamp } : {}),
     heuristicFirst: DEFAULT_SETTINGS.heuristicFirst,
     // A provider outage leaves the post pending for the next tick instead of recording a
     // heuristic-only result as final.

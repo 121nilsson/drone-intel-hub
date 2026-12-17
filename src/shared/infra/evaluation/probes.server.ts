@@ -169,9 +169,14 @@ async function waitedFor(): Promise<Set<string>> {
     const routes = autonomySwitchEnabled("model_route")
       ? await serverServices().modelRoutes.all()
       : [];
+    // The hints' ledger failing must not cost the routes and the re-read their place in the order.
+    const hints = await appliedHintMoments().catch((e) => {
+      console.error("[evaluation:probes] could not read the applied hints", e);
+      return [] as string[];
+    });
     return await awaitingPair({
       baseline: await holdBaseline(),
-      since: [...routes.map((r) => r.appliedAt), ...(await appliedHintMoments())],
+      since: [...routes.map((r) => r.appliedAt), ...hints],
     });
   } catch (e) {
     console.error("[evaluation:probes] could not read what the brake waits for", e);

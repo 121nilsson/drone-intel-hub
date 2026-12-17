@@ -34,6 +34,7 @@ import {
 } from "@/shared/infra/proposals/model-route-apply.server";
 import { describeShift } from "@/shared/infra/evaluation/probe-standing";
 import { shiftSince } from "@/shared/infra/evaluation/probe-standing.server";
+import { appliedHints } from "@/shared/infra/ingest/extraction-hints.server";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { serverServices } from "@/shared/infra/server-services.server";
 
@@ -84,7 +85,8 @@ export function probeBarred(
 async function probeFinding(route: ModelRoute) {
   if (!autonomySwitchEnabled("probe_brake")) return null;
   try {
-    const shift = await shiftSince(route);
+    // A hint applied since the route is a second change: its language's posts are left out.
+    const shift = await shiftSince(route, PIPELINE_VERSION, await appliedHints());
     return shift.verdict === "regressed" ? shift : null;
   } catch (e) {
     console.error("[evaluation:routes] could not read the probes", e);

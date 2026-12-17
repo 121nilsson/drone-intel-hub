@@ -9,8 +9,9 @@ import {
   hintTemplate,
   instanceId,
   MAX_APPLIED_PER_LANGUAGE,
-  trialVerdict,
+  TRIAL_CHECKPOINTS,
   TRIAL_SHARE,
+  trialStanding,
   type ArmTally,
   type HintArm,
   type HintInstance,
@@ -41,11 +42,17 @@ import { serverServices } from "@/shared/infra/server-services.server";
  * produced; never an analyst's review, never the audit seed set, never a model's opinion.
  *
  * Each run, in this order: (1) an applied hint is taken back when the tenth of the posts held
- * out does better, when it has cost verified figures, or when the known-answer probes read worse
- * since it was applied; (2) a hint on trial is applied when its arm fails less beyond chance and
- * keeps its verified figures, through a `prompt` Proposal and at most the loop's cap a run;
- * (3) a language with no trial starts one for the fault the largest share of its posts show.
- * The ledger is the only state: the events are the hints.
+ * out does better, when it has cost verified figures, or when the known-answer probes in its
+ * language read worse since it was applied and nothing else has changed since; (2) a hint on
+ * trial is applied when its arm fails less beyond chance at one of its checkpoints and keeps its
+ * verified figures, through a `prompt` Proposal and at most the loop's cap a run, and a trial
+ * that passed its last checkpoint or its 60 days without being applied is set aside, with an
+ * event; (3) a language with no trial starts one for the fault the largest share of its posts
+ * show. The ledger is the only state: the events are the hints.
+ *
+ * Limits, known and left: a unit fault is seen only on figures filed in the catalogue, so a post
+ * that went to the queue counts as not showing it (the verified-figures guard is what covers a
+ * hint that moves posts there); and the run reads every stamped post and every entry.
  */
 
 export const HINTS_ACTOR = "evaluation:hints";
@@ -61,6 +68,8 @@ export interface HintRunReport {
   applied: string[];
   withdrawn: string[];
   held: string[];
+  /** Trials ended without being applied. */
+  setAside: string[];
 }
 
 const skipped = (reason: string): HintRunReport => ({
@@ -70,6 +79,7 @@ const skipped = (reason: string): HintRunReport => ({
   applied: [],
   withdrawn: [],
   held: [],
+  setAside: [],
 });
 
 interface Building {
@@ -78,6 +88,7 @@ interface Building {
   dropped: boolean;
   verified: number;
   unitFailures: Set<string>;
+  failed: boolean;
 }
 
 /**
@@ -96,6 +107,7 @@ async function readPosts(): Promise<HintPost[]> {
       dropped: (analysis.droppedForEvidence ?? 0) > 0,
       verified: 0,
       unitFailures: new Set(),
+      failed: !!analysis.hints.failed,
     });
   }
   if (!posts.size) return [];
@@ -148,11 +160,27 @@ export async function withdrawExtractionHint(
   return eventId !== null;
 }
 
-/** What the probes say against a hint in force, or null. A failed read is no finding. */
-async function probeFinding(appliedAt: string) {
+/**
+ * What the probes say against a hint in force, or null. They read the hint's language only, and
+ * only up to the next change that reached it (a later hint in the language, a model route applied
+ * since): past that point a worse reading has two causes. A failed read is no finding.
+ */
+async function probeFinding(instance: HintInstance, applied: readonly HintInstance[]) {
   if (!autonomySwitchEnabled("probe_brake")) return null;
   try {
-    const shift = await shiftAcross(appliedAt);
+    const routes = autonomySwitchEnabled("model_route")
+      ? await serverServices().modelRoutes.all()
+      : [];
+    const next = [
+      ...applied.filter((i) => i.language === instance.language).map((i) => i.appliedAt!),
+      ...routes.map((r) => r.appliedAt),
+    ]
+      .filter((at) => at > instance.appliedAt!)
+      .sort()[0];
+    const shift = await shiftAcross(instance.appliedAt!, {
+      language: instance.language,
+      ...(next ? { until: next } : {}),
+    });
     return shift.verdict === "regressed" ? shift : null;
   } catch (e) {
     console.error(`[${HINTS_ACTOR}] could not read the probes`, e);
@@ -160,7 +188,34 @@ async function probeFinding(appliedAt: string) {
   }
 }
 
-export async function runExtractionHints(opts: { now?: Date } = {}): Promise<HintRunReport> {
+/** A trial ended without being applied: one event, so the ledger says the sentence went off. */
+async function setAside(instance: HintInstance, reason: string, evidence: object) {
+  return recordAutonomyEvent({
+    action: "extraction_hint_set_aside",
+    actor: HINTS_ACTOR,
+    actorKind: "system",
+    targetCollection: HINT_COLLECTION,
+    targetId: instance.id,
+    category: HINT_CATEGORY,
+    verdict: instance.language,
+    before: { template: instance.template, language: instance.language },
+    after: { pipeline: PIPELINE_VERSION, ...evidence },
+    reason: `Trial of extraction hint ${instance.template} on ${instance.language} posts ended without applying it: ${reason}. It is not tried again under this pipeline version.`,
+    reversible: false,
+  });
+}
+
+let underWay: Promise<HintRunReport> | undefined;
+
+/** One run at a time: two at once could each start a trial for the same language. */
+export function runExtractionHints(opts: { now?: Date } = {}): Promise<HintRunReport> {
+  underWay ??= hintRun(opts).finally(() => {
+    underWay = undefined;
+  });
+  return underWay;
+}
+
+async function hintRun(opts: { now?: Date }): Promise<HintRunReport> {
   if (!autonomySwitchEnabled("extraction_hints")) return skipped("switched off");
   if (!serverServices().backend.capabilities.sql) return skipped("no database configured");
   const now = opts.now ?? new Date();
@@ -173,7 +228,8 @@ export async function runExtractionHints(opts: { now?: Date } = {}): Promise<Hin
   const name = (i: HintInstance) => `${i.template} (${i.language})`;
 
   // 1. What is applied is rechecked first, so a withdrawal is never starved by a new hint.
-  for (const instance of instances.filter((i) => phase(i) === "applied")) {
+  const inForce = instances.filter((i) => phase(i) === "applied");
+  for (const instance of inForce) {
     const since = Math.max(Date.parse(instance.appliedAt!), at - APPLIED_WINDOW_MS);
     const tallies = armTallies(posts, instance, since);
     const own = appliedVerdict(tallies);
@@ -182,7 +238,7 @@ export async function runExtractionHints(opts: { now?: Date } = {}): Promise<Hin
         report.withdrawn.push(`${name(instance)}: ${own.reason}`);
       continue;
     }
-    const shift = await probeFinding(instance.appliedAt!);
+    const shift = await probeFinding(instance, inForce);
     if (shift) {
       const found = `known-answer probes read worse since it was applied: ${describeShift(shift)}`;
       if (
@@ -198,21 +254,38 @@ export async function runExtractionHints(opts: { now?: Date } = {}): Promise<Hin
   }
   if (report.withdrawn.length) instances = await readHintInstances();
 
-  // 2. A trial that has its answer is applied, within the loop's cap.
+  // 2. A trial that has its answer is applied, within the loop's cap; one that ran out of
+  // checkpoints or of time is set aside, so the ledger says when its sentence went off.
   const cap = await readLoopCap(HINTS_ACTOR, ["extraction_hint_applied"], MAX_HINTS_PER_RUN, now);
-  for (const instance of instances.filter((i) => phase(i) === "trial")) {
-    const tallies = armTallies(posts, instance, Date.parse(instance.startedAt));
-    const verdict = trialVerdict(tallies);
-    if (!verdict) continue;
-    const inForce = instances.filter(
+  for (const instance of instances.filter((i) => !i.appliedAt && !i.setAsideAt)) {
+    const standing = trialStanding(posts, instance);
+    const { tallies, verdict } = standing;
+    if (phase(instance) === "set_aside") {
+      const why = verdict
+        ? "it had its answer but could not be applied within 60 days"
+        : "60 days passed without a verdict";
+      if (await setAside(instance, why, { looked: standing.looked, ...numbers(tallies) }))
+        report.setAside.push(`${name(instance)}: ${why}`);
+      continue;
+    }
+    if (!verdict) {
+      const why = `its arms reached ${TRIAL_CHECKPOINTS.at(-1)} posts each without a verdict`;
+      if (
+        standing.exhausted &&
+        (await setAside(instance, why, { looked: standing.looked, ...numbers(tallies) }))
+      )
+        report.setAside.push(`${name(instance)}: ${why}`);
+      continue;
+    }
+    const applied = instances.filter(
       (i) => i.language === instance.language && phase(i) === "applied",
     ).length;
     if (report.applied.length >= cap.cap) {
       report.held.push(`${name(instance)}: cap ${cap.cap} (${cap.reason})`);
       continue;
     }
-    if (inForce >= MAX_APPLIED_PER_LANGUAGE) {
-      report.held.push(`${name(instance)}: ${inForce} hints already applied for the language`);
+    if (applied >= MAX_APPLIED_PER_LANGUAGE) {
+      report.held.push(`${name(instance)}: ${applied} hints already applied for the language`);
       continue;
     }
     const admitted = admitProposal(
@@ -246,6 +319,7 @@ export async function runExtractionHints(opts: { now?: Date } = {}): Promise<Hin
         pipeline: PIPELINE_VERSION,
         proposal: admitted.proposal.id,
         p: verdict.p,
+        looked: standing.looked,
         ...numbers(tallies),
       },
       reason: `Extraction hint ${instance.template} applied to ${instance.language} posts: ${verdict.reason}. Nine posts in ten get it from now on; the tenth is held out to judge it.`,
@@ -253,7 +327,7 @@ export async function runExtractionHints(opts: { now?: Date } = {}): Promise<Hin
     });
     if (eventId) report.applied.push(name(instance));
   }
-  if (report.applied.length) instances = await readHintInstances();
+  if (report.applied.length || report.setAside.length) instances = await readHintInstances();
 
   // 3. A language with no trial starts one, for the fault most of its posts show.
   for (const language of HINT_LANGUAGES) {

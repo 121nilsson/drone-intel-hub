@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   APPLIED_SHARE,
   appliedVerdict,
+  CHECKPOINT_ALPHA,
+  TRIAL_CHECKPOINTS,
+  trialStanding,
   armTallies,
   barredTemplates,
   chooseTrial,
@@ -39,11 +42,16 @@ import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
 import { decisionWithdrawal } from "@/shared/infra/identity/withdraw-decision.server";
 import {
   appliedHintMoments,
+  appliedHints,
   extractionHintProvider,
 } from "@/shared/infra/ingest/extraction-hints.server";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { nullProbeRepo } from "@/shared/infra/null-repos/probes";
 import { OpenAICompatibleExtractor } from "@/shared/infra/openai-compatible-ai";
+import { HeuristicExtractor } from "@/shared/infra/heuristic-ai";
+import { runTwoTier } from "@/shared/infra/ingest/pipeline";
+import type { PipelineDeps } from "@/shared/infra/ingest/pipeline-types";
+import { shiftSince } from "@/shared/infra/evaluation/probe-standing.server";
 import { PROPOSAL_APPLIERS, admitProposal, mayAutoApply } from "@/shared/infra/proposals/admit";
 import { setServerServices } from "@/shared/infra/server-services.server";
 
@@ -62,10 +70,19 @@ const instance = (over: Partial<HintInstance> = {}): HintInstance => ({
   pipeline: PIPELINE_VERSION,
   ...over,
 });
-const tally = (posts: number, failing: number, verified: number): ArmTally => ({
+const tally = (
+  posts: number,
+  failing: number,
+  verified: number,
+  over: Partial<ArmTally> = {},
+): ArmTally => ({
   posts,
   failing,
   verified,
+  withVerified: Math.min(posts, verified),
+  other: 0,
+  failed: 0,
+  ...over,
 });
 
 describe("the closed set of extraction hints", () => {
@@ -189,6 +206,23 @@ describe("the hints as the ledger has them", () => {
     expect(foldHints([unapplied, started])[0]!.withdrawnAt).toBeUndefined();
   });
 
+  it("ends a trial the loop set aside, under the pipeline version it was set aside in", () => {
+    const started = ev("extraction_hint_trial_started", "2026-12-01T05:10:01Z");
+    const aside = ev("extraction_hint_set_aside", "2026-12-05T05:10:00Z", "v/2");
+    const applied = ev("extraction_hint_applied", "2026-12-09T05:10:00Z");
+    const [i] = foldHints([applied, aside, started]);
+    expect(i).toMatchObject({ setAsideAt: aside.at, pipeline: "v/2" });
+    // Over for good: a later application does not bring it back.
+    expect(i!.appliedAt).toBeUndefined();
+    expect(hintPhase(i!, Date.parse("2026-12-06T00:00:00Z"))).toBe("set_aside");
+    expect(barredTemplates([i!], "en", Date.parse("2026-12-06T00:00:00Z"), "v/2")).toEqual(
+      new Set(["unit.range"]),
+    );
+    expect(barredTemplates([i!], "en", Date.parse("2026-12-06T00:00:00Z"), "v/3")).toEqual(
+      new Set(),
+    );
+  });
+
   it("ignores an event that names no template of the closed set", () => {
     expect(
       foldHints([
@@ -206,6 +240,10 @@ describe("the comparison of the two arms", () => {
     expect(fisherLower(1, 10, 9, 10)).toBeCloseTo(101 / 184756, 8);
     expect(fisherLower(5, 10, 5, 10)).toBeGreaterThan(0.5);
     expect(fisherLower(10, 10, 0, 10)).toBe(1);
+    // Checked against exact hypergeometric sums.
+    expect(fisherLower(0, 3, 3, 3)).toBeCloseTo(0.05, 9);
+    expect(fisherLower(1, 10, 5, 10)).toBeCloseTo(0.070433, 5);
+    expect(fisherLower(40, 100, 60, 100)).toBeCloseTo(0.00353, 4);
   });
 
   it("applies a hint whose arm shows the fault less, beyond chance, on 100 posts an arm", () => {
@@ -223,6 +261,32 @@ describe("the comparison of the two arms", () => {
     expect(trialVerdict({ hint: tally(100, 5, 271), control: tally(100, 25, 300) })).not.toBeNull();
   });
 
+  it("asks one look for its share of the 1 %, so four looks stay within it", () => {
+    expect(TRIAL_CHECKPOINTS).toEqual([100, 200, 400, 800]);
+    expect(CHECKPOINT_ALPHA * TRIAL_CHECKPOINTS.length).toBeCloseTo(0.01, 12);
+    // 12 of 100 against 27 of 100 is under 1 % and over a quarter of it: not enough for one look.
+    const p = fisherLower(12, 100, 27, 100);
+    expect(p).toBeLessThan(0.01);
+    expect(p).toBeGreaterThan(CHECKPOINT_ALPHA);
+    expect(trialVerdict({ hint: tally(100, 12, 300), control: tally(100, 27, 300) })).toBeNull();
+  });
+
+  it("does not apply a hint whose arm shows another fault more", () => {
+    const base = { hint: tally(100, 5, 300), control: tally(100, 25, 300) };
+    expect(
+      trialVerdict({
+        hint: { ...base.hint, other: 30 },
+        control: { ...base.control, other: 12 },
+      }),
+    ).toBeNull();
+    expect(
+      trialVerdict({
+        hint: { ...base.hint, other: 14 },
+        control: { ...base.control, other: 12 },
+      }),
+    ).not.toBeNull();
+  });
+
   it("takes an applied hint back when the posts held out do better, or it costs figures", () => {
     const fine = { hint: tally(900, 90, 2700), control: tally(100, 12, 300) };
     expect(appliedVerdict(fine)).toBeNull();
@@ -230,10 +294,19 @@ describe("the comparison of the two arms", () => {
       appliedVerdict({ hint: tally(900, 270, 2700), control: tally(100, 10, 300) })?.reason,
     ).toMatch(/posts held out do better/);
     expect(
-      appliedVerdict({ hint: tally(900, 90, 2000), control: tally(100, 12, 300) })?.reason,
-    ).toMatch(/costs verified figures/);
-    // The figure guard waits for 100 posts held out; the comparison of faults for 30.
-    expect(appliedVerdict({ hint: tally(900, 90, 2000), control: tally(99, 12, 297) })).toBeNull();
+      appliedVerdict({
+        hint: tally(900, 90, 2000, { withVerified: 540 }),
+        control: tally(100, 12, 300, { withVerified: 80 }),
+      })?.reason,
+    ).toMatch(/costs verified figures: 540 of 900 .* against 80 of 100/);
+    // A lower average alone is not a finding: a hundred posts' mean moves a tenth by chance.
+    expect(
+      appliedVerdict({
+        hint: tally(900, 90, 2000, { withVerified: 700 }),
+        control: tally(100, 12, 300, { withVerified: 80 }),
+      }),
+    ).toBeNull();
+    // Either comparison waits for 30 posts held out.
     expect(appliedVerdict({ hint: tally(900, 270, 2700), control: tally(29, 0, 90) })).toBeNull();
   });
 
@@ -255,8 +328,61 @@ describe("the comparison of the two arms", () => {
       { ...p("hint", t0, true), stamp: { language: "en" as const, arms: {} } },
     ];
     expect(armTallies(posts, i, t0)).toEqual({
-      hint: { posts: 2, failing: 1, verified: 4 },
-      control: { posts: 1, failing: 1, verified: 2 },
+      // A speed figure failing its unit check is another fault than the range hint's own.
+      hint: { posts: 2, failing: 1, verified: 4, withVerified: 2, other: 1, failed: 0 },
+      control: { posts: 1, failing: 1, verified: 2, withVerified: 1, other: 0, failed: 0 },
+    });
+    // A post the model failed to read shows the fault in its arm, whatever its figures say.
+    const lost = { ...p("hint", t0, false), failed: true, verified: 0 };
+    expect(armTallies([...posts, lost], i, t0).hint).toMatchObject({
+      posts: 3,
+      failing: 2,
+      failed: 1,
+      withVerified: 2,
+    });
+  });
+
+  describe("a trial's checkpoints", () => {
+    const i = instance();
+    const t0 = Date.parse(i.startedAt);
+    /** `n` posts an arm, read one a minute in turn; the first `failing` of each arm fail. */
+    const arms = (n: number, hintFailing: number, controlFailing: number, from = 0): HintPost[] =>
+      Array.from({ length: n }, (_, k) =>
+        (["hint", "control"] as const).map((arm, j): HintPost => ({
+          analyzedAt: iso(t0 + (from + k) * 60_000 + j),
+          stamp: { language: "en", arms: { [i.id]: arm } },
+          dropped: false,
+          verified: 1,
+          unitFailures: new Set(
+            k < (arm === "hint" ? hintFailing : controlFailing) ? ["range"] : [],
+          ),
+        })),
+      ).flat();
+
+    it("looks when the smaller arm reaches 100, on the posts read up to then", () => {
+      expect(trialStanding(arms(99, 0, 30), i)).toMatchObject({ verdict: null, looked: 0 });
+      const first = trialStanding(arms(150, 5, 30), i);
+      expect(first.looked).toBe(1);
+      expect(first.verdict).not.toBeNull();
+      // The posts read after the checkpoint are not in the answer.
+      expect(first.tallies.control).toMatchObject({ posts: 100, failing: 30 });
+    });
+
+    it("finds the same answer however many posts came after the checkpoint", () => {
+      // No difference in the first 100 an arm, a large one in the 50 after: no look until 200.
+      const posts = [...arms(100, 20, 20), ...arms(50, 0, 50, 100)];
+      expect(trialStanding(posts, i)).toMatchObject({ verdict: null, looked: 1, exhausted: false });
+      // At 200 an arm the difference counts: 20 of 200 against 70 of 200.
+      const later = [...posts, ...arms(50, 0, 0, 150)];
+      const second = trialStanding(later, i);
+      expect(second.looked).toBe(2);
+      expect(second.verdict?.reason).toMatch(/20 of 200 .* against 70 of 200/);
+    });
+
+    it("is over when the last checkpoint passes without a verdict", () => {
+      const flat = trialStanding(arms(800, 100, 100), i);
+      expect(flat).toMatchObject({ verdict: null, looked: 4, exhausted: true });
+      expect(trialStanding(arms(799, 100, 100), i).exhausted).toBe(false);
     });
   });
 });
@@ -362,6 +488,40 @@ describe("the hint in the extractor's prompt", () => {
   });
 });
 
+describe("a post the model failed to read", () => {
+  it("keeps its arm, stamped as a failed read, on the heuristic's answer", async () => {
+    const stamp = { language: "en" as const, arms: { "unit.range@en@x": "hint" as const } };
+    const deps = {
+      drones: { list: () => [], get: () => undefined, search: () => [], upsert: () => {} },
+      candidates: { list: () => [], add: () => {}, update: () => {}, remove: () => {} },
+      heuristic: new HeuristicExtractor(1),
+      fallback: new HeuristicExtractor(1),
+      tier1: {
+        label: "model",
+        extract: async () => {
+          throw new Error("the answer was not JSON");
+        },
+      },
+      tier2: new HeuristicExtractor(1),
+      hintStamp: () => stamp,
+      // Above any confidence: the model is always asked.
+      escalationThreshold: 2,
+      autoMergeThreshold: 2,
+      autoPromoteThreshold: 2,
+    } as unknown as PipelineDeps;
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await runTwoTier(post(1), "Outlet · https://o.example/1", deps);
+    quiet.mockRestore();
+    expect(res.candidate.extraction.metadata?.hints).toEqual({ ...stamp, failed: true });
+    // Without a stamp to give, nothing is stamped.
+    const { hintStamp: _none, ...bare } = deps;
+    const quiet2 = vi.spyOn(console, "error").mockImplementation(() => {});
+    const plain = await runTwoTier(post(2), "Outlet · https://o.example/2", bare as PipelineDeps);
+    quiet2.mockRestore();
+    expect(plain.candidate.extraction.metadata?.hints).toBeUndefined();
+  });
+});
+
 describe("a prompt proposal", () => {
   const draft = (payload: Record<string, unknown>, target = "unit.range:en") => ({
     kind: "prompt",
@@ -402,6 +562,7 @@ describe("the extraction hint loop", () => {
   let dispatches: unknown[];
   let drones: unknown[];
   let probeRows: ProbeRow[];
+  let routes: { appliedAt: string; model: string }[];
   let clock: number;
 
   const stored = (action: string, targetId: string, at: number, over: object = {}): AutonomyEvent =>
@@ -418,7 +579,10 @@ describe("the extraction hint loop", () => {
       ...over,
     }) as AutonomyEvent;
 
-  /** `n` posts read a day ago; the first `failing` carry a range figure whose unit did not pass. */
+  /**
+   * `n` posts read a day ago, a millisecond apart, so two arms read by two calls are in turn;
+   * the first `failing` carry a range figure whose unit did not pass.
+   */
   const read = (
     n: number,
     failing: number,
@@ -435,7 +599,7 @@ describe("the extraction hint loop", () => {
           analysis: {
             schemaVersion: 1,
             engine: "ai",
-            analyzedAt: iso(NOW.getTime() - DAY),
+            analyzedAt: iso(NOW.getTime() - DAY + i),
             hints: { language: opts.language ?? "en", arms: opts.arms ?? {} },
           },
         },
@@ -459,6 +623,7 @@ describe("the extraction hint loop", () => {
     ledger = [];
     dispatches = [];
     probeRows = [];
+    routes = [];
     clock = NOW.getTime();
     drones = [
       {
@@ -482,6 +647,7 @@ describe("the extraction hint loop", () => {
         }),
       } as never,
       probes: { ...nullProbeRepo, graded: async () => probeRows },
+      modelRoutes: { all: async () => routes } as never,
       ledger: {
         append: async (e: object) => {
           ledger.unshift({ ...(e as AutonomyEvent), id: `e${ledger.length}`, at: iso(clock) });
@@ -537,17 +703,19 @@ describe("the extraction hint loop", () => {
       targetId: TRIAL,
       after: {
         template: "unit.range",
-        hint: { posts: 110, failing: 6 },
-        control: { posts: 110, failing: 30 },
+        // Judged where the arms reached 100 posts each, not on what came after.
+        hint: { posts: 100, failing: 6 },
+        control: { posts: 100, failing: 30 },
+        looked: 1,
       },
     });
     expect((ledger[0]!.after as { proposal: string }).proposal).toMatch(/^prop-prompt-/);
     expect(await appliedHintMoments()).toEqual([ledger[0]!.at]);
   });
 
-  it("applies nothing while the arms are short, the difference is chance, or figures were lost", async () => {
+  it("applies nothing while the arms are short or the difference is chance", async () => {
     onTrial();
-    read(90, 0, { arms: { [TRIAL]: "hint" }, tag: "h" });
+    read(90, 9, { arms: { [TRIAL]: "hint" }, tag: "h" });
     read(110, 30, { arms: { [TRIAL]: "control" }, tag: "c" });
     expect((await runExtractionHints({ now: NOW })).applied).toEqual([]);
     read(20, 20, { arms: { [TRIAL]: "hint" }, tag: "h2" });
@@ -593,7 +761,7 @@ describe("the extraction hint loop", () => {
   it("takes an applied hint back when the known-answer probes read worse since, as their finding", async () => {
     onTrial();
     applied(2);
-    const probe = (i: number, at: number, ok: boolean): ProbeRow => ({
+    const probe = (i: number, at: number, ok: boolean, language = "en"): ProbeRow => ({
       kind: "figure",
       family: "range",
       expected: "40 km",
@@ -604,14 +772,33 @@ describe("the extraction hint loop", () => {
       probedAt: iso(at),
       fixtureId: `fx-${i}`,
       fixtureKind: "positive",
-      language: "en",
+      language,
       route: "model",
       outcome: "queued",
     });
-    probeRows = Array.from({ length: 30 }, (_, i) => [
-      probe(i, NOW.getTime() - 3 * DAY, true),
-      probe(i, NOW.getTime() - DAY, i >= 10),
-    ]).flat();
+    const rows = (language: string) =>
+      Array.from({ length: 30 }, (_, i) => [
+        probe(i, NOW.getTime() - 3 * DAY, true, language),
+        probe(i, NOW.getTime() - DAY, i >= 10, language),
+      ]).flat();
+    // Posts in another language never got the hint: their probes say nothing against it.
+    probeRows = rows("uk");
+    expect((await runExtractionHints({ now: NOW })).withdrawn).toEqual([]);
+    // A model route applied since, before the probes turned: the fault is not the hint's alone.
+    probeRows = rows("en");
+    routes = [{ appliedAt: iso(NOW.getTime() - 1.5 * DAY), model: "other" }];
+    expect((await runExtractionHints({ now: NOW })).withdrawn).toEqual([]);
+    // And the route is not blamed for posts in a language that got a hint after it.
+    const route = { appliedAt: iso(NOW.getTime() - 2.5 * DAY), model: "model" };
+    expect((await shiftSince(route)).verdict).toBe("regressed");
+    const hints = await appliedHints();
+    expect(hints).toEqual([{ language: "en", appliedAt: iso(NOW.getTime() - 2 * DAY) }]);
+    expect(await shiftSince(route, PIPELINE_VERSION, hints)).toMatchObject({
+      paired: 0,
+      verdict: "too_few",
+    });
+    routes = [];
+    expect(ledger).toHaveLength(2);
     const r = await runExtractionHints({ now: NOW });
     expect(r.withdrawn[0]).toMatch(/known-answer probes read worse.*10 of 30/);
     expect(ledger[0]).toMatchObject({
@@ -625,6 +812,62 @@ describe("the extraction hint loop", () => {
     ledger.shift();
     process.env["PROBE_BRAKE"] = "off";
     expect((await runExtractionHints({ now: NOW })).withdrawn).toEqual([]);
+  });
+
+  it("sets a trial aside, with an event, at 60 days or after its last checkpoint", async () => {
+    const old = instanceId("unit.range", "en", iso(NOW.getTime() - 61 * DAY));
+    ledger.push(stored("extraction_hint_trial_started", old, NOW.getTime() - 61 * DAY));
+    const r = await runExtractionHints({ now: NOW });
+    expect(r.setAside).toEqual(["unit.range (en): 60 days passed without a verdict"]);
+    expect(ledger[0]).toMatchObject({
+      action: "extraction_hint_set_aside",
+      actor: HINTS_ACTOR,
+      targetId: old,
+      after: { pipeline: PIPELINE_VERSION, looked: 0 },
+      reversible: false,
+    });
+    // Not a withdrawal of anything applied, and written once.
+    expect(WITHDRAWAL_OF["extraction_hint_set_aside"]).toBeUndefined();
+    expect((await runExtractionHints({ now: NOW })).setAside).toEqual([]);
+    expect(ledger).toHaveLength(2);
+  });
+
+  it("ends a trial whose arms reached 800 posts each without a verdict, and bars the template", async () => {
+    onTrial();
+    read(800, 200, { arms: { [TRIAL]: "hint" }, tag: "h" });
+    read(800, 200, { arms: { [TRIAL]: "control" }, tag: "c" });
+    const r = await runExtractionHints({ now: NOW });
+    expect(r.setAside[0]).toMatch(/reached 800 posts each without a verdict/);
+    expect(r.applied).toEqual([]);
+    // A quarter of the posts still show the fault, but the template ended under this version.
+    expect(r.started).toEqual([]);
+    expect((await extractionHintProvider())!(post(1))!.stamp.arms).toEqual({});
+  });
+
+  it("holds a trial that has its answer while three hints are applied for the language", async () => {
+    onTrial();
+    for (const template of ["unit.speed", "unit.weight", "unit.payload"]) {
+      const id = instanceId(template, "en", iso(NOW.getTime() - 40 * DAY));
+      ledger.unshift(
+        stored("extraction_hint_trial_started", id, NOW.getTime() - 40 * DAY),
+        stored("extraction_hint_applied", id, NOW.getTime() - 30 * DAY),
+      );
+    }
+    read(110, 6, { arms: { [TRIAL]: "hint" }, tag: "h" });
+    read(110, 30, { arms: { [TRIAL]: "control" }, tag: "c" });
+    const r = await runExtractionHints({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect(r.held).toEqual(["unit.range (en): 3 hints already applied for the language"]);
+  });
+
+  it("runs once when asked twice at the same time", async () => {
+    read(120, 40, {});
+    const [a, b] = await Promise.all([
+      runExtractionHints({ now: NOW }),
+      runExtractionHints({ now: NOW }),
+    ]);
+    expect(a).toBe(b);
+    expect(ledger).toHaveLength(1);
   });
 
   it("switch off: nothing is read, written or sent", async () => {

@@ -456,10 +456,11 @@ export const hintsOutcome = (r: {
   applied: string[];
   withdrawn: string[];
   held: string[];
+  setAside: string[];
 }): TaskOutcome => ({
   status: r.ran ? "ok" : "skipped",
   summary: r.ran
-    ? `${r.started.length} trial(s) started, ${r.applied.length} hint(s) applied, ${r.withdrawn.length} withdrawn, ${r.held.length} held (${r.reason})`
+    ? `${r.started.length} trial(s) started, ${r.applied.length} hint(s) applied, ${r.withdrawn.length} withdrawn, ${r.held.length} held, ${r.setAside.length} trial(s) ended without a verdict (${r.reason})`
     : r.reason,
 });
 

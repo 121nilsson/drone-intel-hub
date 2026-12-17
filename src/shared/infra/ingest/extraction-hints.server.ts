@@ -13,14 +13,16 @@ import { serverServices } from "@/shared/infra/server-services.server";
 /**
  * The extraction hints as the ledger has them. The ledger is their only store, the way it is for
  * the relevance gate's learned terms (relevance-hints.server.ts): `extraction_hint_trial_started`
- * puts a hint on trial, `extraction_hint_applied` applies it and `extraction_hint_unapplied`
- * takes it back (entities/drone/extraction-hints.ts `foldHints`). No table.
+ * puts a hint on trial, `extraction_hint_applied` applies it, `extraction_hint_unapplied` takes
+ * it back and `extraction_hint_set_aside` ends a trial that got no verdict
+ * (entities/drone/extraction-hints.ts `foldHints`). No table.
  */
 
 export const HINT_EVENT_KINDS: readonly HintEventKind[] = [
   "extraction_hint_trial_started",
   "extraction_hint_applied",
   "extraction_hint_unapplied",
+  "extraction_hint_set_aside",
 ];
 const EVENTS_READ = 2000;
 
@@ -60,11 +62,15 @@ export async function extractionHintProvider(
   }
 }
 
-/** When each hint in force was applied: the moments the probes are compared across. */
-export async function appliedHintMoments(): Promise<string[]> {
+/** The hints in force: the language each reaches and when it was applied. */
+export async function appliedHints(): Promise<{ language: string; appliedAt: string }[]> {
   if (!autonomySwitchEnabled("extraction_hints")) return [];
   const now = Date.now();
   return (await readHintInstances())
     .filter((i) => hintPhase(i, now) === "applied")
-    .map((i) => i.appliedAt!);
+    .map((i) => ({ language: i.language, appliedAt: i.appliedAt! }));
 }
+
+/** When each hint in force was applied: the moments the probes are compared across. */
+export const appliedHintMoments = async (): Promise<string[]> =>
+  (await appliedHints()).map((h) => h.appliedAt);

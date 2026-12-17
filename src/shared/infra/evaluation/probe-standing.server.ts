@@ -24,15 +24,24 @@ export interface RouteInForce {
   previous?: { model: string } | null;
 }
 
+/** A later change the probes cannot tell from the one asked about: a hint applied to a language. */
+export interface LaterChange {
+  language: string;
+  appliedAt: string;
+}
+
 /**
  * The probes before and after a model route was applied, under one pipeline version. "After" is
  * every post probed since: the probes follow the route, and a post the routed model could not
  * read (so the heuristic's answer was kept) is the route's doing too. Only a post the pair it
- * replaced answered instead, which is the provider chain falling through, is left out.
+ * replaced answered instead, which is the provider chain falling through, is left out, and so
+ * is a post in a language that got an extraction hint after the route: that reading has two
+ * changes behind it and says nothing about either.
  */
 export async function shiftSince(
   route: RouteInForce,
   pipeline: string = PIPELINE_VERSION,
+  later: readonly LaterChange[] = [],
 ): Promise<ProbeShift> {
   const at = Date.parse(route.appliedAt);
   const rows = (await graded()).filter((r) => r.pipeline === pipeline);
@@ -40,25 +49,37 @@ export async function shiftSince(
     !!route.previous &&
     routeNames(r.route, route.previous.model) &&
     !routeNames(r.route, route.model);
+  const hints = later
+    .map((c) => ({ language: c.language, at: Date.parse(c.appliedAt) }))
+    .filter((c) => c.at > at);
+  const confounded = (r: ProbeRow) =>
+    hints.some((c) => c.language === r.language && Date.parse(r.probedAt) >= c.at);
   return pairedShift(
     rows.filter((r) => Date.parse(r.probedAt) < at),
-    rows.filter((r) => Date.parse(r.probedAt) >= at && !fellThrough(r)),
+    rows.filter((r) => Date.parse(r.probedAt) >= at && !fellThrough(r) && !confounded(r)),
   );
 }
 
 /**
- * The probes before and after a moment under one pipeline version, every post probed since: what
- * a change applied at that moment (an extraction hint) did to the known answers.
+ * The probes before and after a moment under one pipeline version: what a change applied at that
+ * moment (an extraction hint) did to the known answers. `language` keeps the posts the change
+ * reached, and `until` ends the "after" side where the next change began, so the probes speak
+ * against the latest change only. A hint applied under an earlier pipeline version has no
+ * "before" side here and is not judged by the probes; its hold-out still judges it.
  */
 export async function shiftAcross(
   moment: string,
-  pipeline: string = PIPELINE_VERSION,
+  opts: { language?: string; until?: string; pipeline?: string } = {},
 ): Promise<ProbeShift> {
   const at = Date.parse(moment);
-  const rows = (await graded()).filter((r) => r.pipeline === pipeline);
+  const until = opts.until ? Date.parse(opts.until) : Infinity;
+  const pipeline = opts.pipeline ?? PIPELINE_VERSION;
+  const rows = (await graded()).filter(
+    (r) => r.pipeline === pipeline && (!opts.language || r.language === opts.language),
+  );
   return pairedShift(
     rows.filter((r) => Date.parse(r.probedAt) < at),
-    rows.filter((r) => Date.parse(r.probedAt) >= at),
+    rows.filter((r) => Date.parse(r.probedAt) >= at && Date.parse(r.probedAt) < until),
   );
 }
 
