@@ -55,8 +55,12 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * verified "For comparison, the Tyr has a range of 56 km" as the post's system: a name under four
  * letters does not count as another system, and the sentence has no class noun for the subject
  * reader (docs/plans/verifier-paths.md step 0).
+ * 27: the statement check holds payments, contract values, production times and delivery years
+ * as program figures, and reads plans and targets in Ukrainian and Russian ("планує", "намерены",
+ * "скоротити … до"). The post-path sample of 26 verified "advance payment €560 million" (Patriot),
+ * "production timeline 18" (Leopard 2A8), "delivery year 2027" (Giraffe 1X) and a FENNEK AIR target.
  */
-export const VERIFIER_VERSION = "deterministic-26";
+export const VERIFIER_VERSION = "deterministic-27";
 
 interface CheckInput {
   kind: VerificationKind;
