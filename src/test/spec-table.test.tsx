@@ -39,6 +39,37 @@ function spec(label: string, semantic: string, id: string, source: string): Spec
 }
 
 describe("claim selection in the specification table", () => {
+  it("expands key figures to the same claim review, preserving row identity", () => {
+    const cruise = spec("Cruise speed", "speed.cruise", "second", "Second report");
+    const maximum = spec("Maximum speed", "speed.max", "first", "First report");
+    const drone = { id: "system", name: "System", specs: [cruise, maximum] } as Drone;
+    const { container } = render(<SpecTable drone={drone} preview />);
+    const rows = container.querySelectorAll("summary");
+    expect(rows[0]).toHaveTextContent("Maximum speed");
+    expect(rows[1]).toHaveTextContent("Cruise speed");
+    fireEvent.click(rows[1]!);
+    expect(rows[1]?.parentElement).toHaveAttribute("open");
+    fireEvent.click(screen.getByRole("button", { name: /second report/i }));
+    expect(screen.getByLabelText("Selected claim")).toHaveTextContent("Cruise speed: second");
+  });
+
+  it("keeps price in the seven-row overview without dropping the remaining specs from the full table", () => {
+    const cost = { ...spec("Unit cost", "cost.unit", "price", "Pricing"), key: "unit_cost" };
+    const specs = [
+      ...Array.from({ length: 9 }, (_, i) =>
+        spec("Speed " + i, "speed.max", "id" + i, "Source " + i),
+      ),
+      cost,
+    ];
+    const drone = { id: "system", name: "System", specs } as Drone;
+    const { container, rerender } = render(<SpecTable drone={drone} preview />);
+    expect(container.querySelectorAll("summary")).toHaveLength(7);
+    expect(screen.getByText("Unit cost")).toBeInTheDocument();
+    expect(screen.queryByText("Speed 8")).toBeNull();
+    rerender(<SpecTable drone={drone} />);
+    expect(screen.getAllByText("Speed 8").length).toBeGreaterThan(0);
+  });
+
   it("opens a claim in the second same-key row and reports an ambiguous selection", () => {
     const maximum = spec("Maximum speed", "speed.max", "first", "First report");
     const cruise = spec("Cruise speed", "speed.cruise", "second", "Second report");

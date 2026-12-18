@@ -74,7 +74,7 @@ function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
 }
 
 /** Lines of a dossier's brief or summary shown before "Show more". */
-const BRIEF_LINES = 10;
+const BRIEF_LINES = 5;
 
 export function DossierSummary({
   drone,

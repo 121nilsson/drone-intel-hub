@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useRemovedImages } from "./use-removed-images";
+import { SectionLink } from "./dossier-navigation";
 import { isNotASighting } from "@/entities/media/gallery";
 import { isEvidence } from "@/entities/media/types";
 import { useDispatches } from "@/shared/infra/use-services";
@@ -22,9 +24,19 @@ import { EmptyNote, Panel, Tag } from "@/shared/ui/primitives";
  * outlets stand behind it.
  */
 
-export function EventsPanel({ events }: { events: readonly ReportedEvent[] | undefined }) {
-  const rows = useMemo(() => timeline(events ?? []), [events]);
+export function EventsPanel({
+  events,
+  preview = false,
+}: {
+  events: readonly ReportedEvent[] | undefined;
+  preview?: boolean;
+}) {
+  const rows = useMemo(() => {
+    const sorted = timeline(events ?? []);
+    return preview ? sorted.slice(0, 3) : sorted;
+  }, [events, preview]);
   const dispatches = useDispatches();
+  const { hidden, onRemoved } = useRemovedImages();
   const [blur] = useImageBlur();
   const [open, setOpen] = useState<LightboxItem | null>(null);
   // The first evidence picture of each report that is a stored post.
@@ -32,7 +44,7 @@ export function EventsPanel({ events }: { events: readonly ReportedEvent[] | und
     const byId = new Map(dispatches.map((d) => [d.id, d]));
     return (sourceId: string | undefined): LightboxItem | undefined => {
       const d = sourceId ? byId.get(sourceId) : undefined;
-      const media = d?.media?.find(isEvidence);
+      const media = d?.media?.find((m) => isEvidence(m) && !hidden.has(m.asset!));
       return d && media
         ? {
             media,
@@ -43,7 +55,7 @@ export function EventsPanel({ events }: { events: readonly ReportedEvent[] | und
           }
         : undefined;
     };
-  }, [dispatches]);
+  }, [dispatches, hidden]);
   const assetIds = useMemo(
     () =>
       rows
@@ -52,8 +64,14 @@ export function EventsPanel({ events }: { events: readonly ReportedEvent[] | und
     [rows, pictureOf],
   );
   const assets = useMediaAssets(assetIds);
+  if (preview && !rows.length) return null;
   return (
-    <Panel id="events" title="Reported events" className="scroll-mt-28">
+    <Panel
+      id={preview ? "recent-events" : "events"}
+      title={preview ? "Recent events" : "Reported events"}
+      className="scroll-mt-28"
+      right={preview && <SectionLink id="events">View timeline</SectionLink>}
+    >
       {rows.length ? (
         <ul className="space-y-3 text-sm">
           {rows.map((e) => {
@@ -125,6 +143,7 @@ export function EventsPanel({ events }: { events: readonly ReportedEvent[] | und
       {open && (
         <MediaLightbox
           items={[open]}
+          onRemoved={onRemoved}
           index={0}
           onClose={() => setOpen(null)}
           assets={assets}
