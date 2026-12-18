@@ -123,7 +123,7 @@ export function renderConceptCatalog(catalog: CanonicalConceptCatalog): string {
     "",
     "The reference is derived from the frozen snapshot's rule set, not from the live registry.",
     "To report a meaningful concept that is missing here, use `verdict=registry_gap` and describe",
-    "it in `note`; do not guess an id. See `docs/semantic-review-protocol.md`.",
+    "it in `note`; do not guess an id.",
     "",
   ];
   for (const family of [...byFamily.keys()].sort((a, b) => a.localeCompare(b))) {

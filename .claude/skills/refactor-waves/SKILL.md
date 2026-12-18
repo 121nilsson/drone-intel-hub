@@ -52,4 +52,5 @@ node_modules -Target C:\dev\drone-intel-hub\node_modules`. Bash refuses compound
 
 Read every claim the docs make about the area, not only the paths you changed. The docs-path test
 catches a missing file; it cannot catch "never called" or "922 lines". Anything you leave for later
-goes in `docs/roadmap.md` with what was verified.
+goes in the PR description with what was verified; only a gap that blocks the goal goes in the
+open list in `AGENTS.md`.

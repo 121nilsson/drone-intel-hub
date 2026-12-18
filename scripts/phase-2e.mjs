@@ -40,7 +40,7 @@ import {
 const checkout = resolve(import.meta.dirname);
 const root = dirname(checkout);
 const usage =
-  "Usage: node scripts/phase-2e.mjs COMMAND --option VALUE … (see docs/phase-2e-isolated-integration.md)";
+  "Usage: node scripts/phase-2e.mjs COMMAND --option VALUE … (the protocol doc was removed on 2026-12-18; see git history)";
 const online = [
   "preflight",
   "build",

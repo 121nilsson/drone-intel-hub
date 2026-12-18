@@ -5,7 +5,7 @@ description: Checklist for changing the autonomy machinery in drone-intel-hub - 
 
 # Changing the autonomy machinery
 
-The plan is `get_human_out_of_the_loop_plan.md`. The point of every rule below is that a person can
+The direction and principles are in `AGENTS.md`. The point of every rule below is that a person can
 still see what the system did and undo it.
 
 ## Adding a loop or scheduled job
@@ -40,7 +40,8 @@ still see what the system did and undo it.
 ## Who outranks whom
 
 The analyst's verdict (`SpecClaim.review`) outranks every automated one. Nothing that learns may read
-the audit seed set (`verification_audit`) or change the verifier or the frozen holdout. A learner
+the audit seed set (`verification_audit`) or the frozen holdout, or make the verifier more lenient;
+a loop may hold a verifier path as principle 7 in `AGENTS.md` says. A learner
 is never scored on data it was fitted on. Identity changes (aliases, families, origin, merges) apply
 unattended only with a switch, a deterministic evidence gate, a marker, a ledger event, a reversal
 that re-files the claims and a per-run cap (aliases do: `shared/infra/identity/alias-promotion.server.ts`);
@@ -66,7 +67,7 @@ where its true controls give it an objection vote, and "not found" never does. A
 earns its say from machine evidence - controls, survival in the ledger, invariants - never from a
 person's sample, and the UI says what it acts on.
 
-The image reader is such a reader (`docs/image-evidence-plan.md`). A figure only an image carries
+The image reader is such a reader (`entities/media/reader-controls.ts`). A figure only an image carries
 has the verifier's `image_text` check and is `unconfirmed`; the image reader's vote
 (`entities/drone/image-vote.ts`, switch `image_reader_vote`) confirms it where drawn control cards
 have earned it for that script, provider and model (`entities/media/reader-controls.ts`), and only
