@@ -41,7 +41,9 @@ export function MobileDock({ drone: d, counterparts }: { drone: Drone; counterpa
         <DropdownMenuContent side="top" align="end" className="max-h-64 overflow-y-auto">
           {DOSSIER_SECTIONS.map((s) => (
             <DropdownMenuItem key={s.id} asChild>
-              <a href={`#${s.id}`}>{s.label}</a>
+              <Link to="." hash={s.id}>
+                {s.label}
+              </Link>
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

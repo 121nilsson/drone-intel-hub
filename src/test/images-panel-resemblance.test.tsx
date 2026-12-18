@@ -5,6 +5,8 @@ import type { Drone } from "@/entities/drone/types";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { MediaAsset } from "@/entities/media/types";
 import { ImagesPanel } from "@/features/dossier/images-panel";
+import { DossierImages } from "@/features/dossier/removed-images";
+import { removeImage } from "@/shared/infra/media/media.functions";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -63,6 +65,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ImagesPanel", () => {
+  it("keeps a removed image out of a newly opened dossier panel", async () => {
+    vi.mocked(removeImage).mockResolvedValueOnce({ ok: true, removed: [A], posts: 1 });
+    const panel = (key: string) => (
+      <DossierImages>
+        <ImagesPanel key={key} drone={drone} />
+      </DossierImages>
+    );
+    const { rerender } = render(panel("first"));
+    fireEvent.click(screen.getByRole("button", { name: "Open Image from Channel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+    await screen.findByText(/No stored image/);
+    rerender(panel("second"));
+    expect(screen.getByText(/No stored image/)).toBeInTheDocument();
+  });
+
   it("opens the picture a tile shows when it is clicked", () => {
     // The tile once asked for the place of an object the list did not hold, and the page crashed.
     more.posts = [

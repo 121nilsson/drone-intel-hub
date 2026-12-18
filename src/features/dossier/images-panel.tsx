@@ -20,6 +20,8 @@ import {
   type LightboxItem,
 } from "@/shared/ui/media";
 import { Eyebrow, Panel } from "@/shared/ui/primitives";
+import { useRemovedImages } from "./use-removed-images";
+import { SectionLink } from "./dossier-navigation";
 
 /**
  * The pictures posts about this system carried, one tile per photograph however many outlets
@@ -29,7 +31,7 @@ import { Eyebrow, Panel } from "@/shared/ui/primitives";
  * resemble this system that no post about it carries: unconfirmed, and never a sighting.
  */
 const UNLINKED_SOURCE = "A post not linked to this system";
-export function ImagesPanel({ drone }: { drone: Drone }) {
+export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?: boolean }) {
   const svc = useServices();
   const dispatches = useDispatches();
   const [blur] = useImageBlur();
@@ -38,12 +40,18 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
     () => new Set([drone.id, ...groupMembers(drone.id, svc.drones.list()).map((d) => d.id)]),
     [svc, drone.id],
   );
-  const posts = useMemo(
-    () => dispatches.filter((d) => d.droneIds?.some((id) => ids.has(id))),
-    [dispatches, ids],
-  );
+  const { hidden, onRemoved } = useRemovedImages();
+  const posts = useMemo(() => {
+    const linked = dispatches.filter((d) => d.droneIds?.some((id) => ids.has(id)));
+    return hidden.size
+      ? linked.map((d) => ({
+          ...d,
+          media: (d.media ?? []).filter((m) => !m.asset || !hidden.has(m.asset)),
+        }))
+      : linked;
+  }, [dispatches, ids, hidden]);
   const groups = useMemo(() => groupPhotos(posts), [posts]);
-  const found = useResemblances(useMemo(() => [...ids], [ids]));
+  const found = useResemblances(useMemo(() => (preview ? [] : [...ids]), [ids, preview]));
   const own = useMediaAssets(groups.map((g) => g.asset));
   const resembling = useMemo(
     () => resemblanceOnly(found, new Set(groups.map((g) => g.asset)), ids),
@@ -54,7 +62,8 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
     [own, resembling],
   );
   const [open, setOpen] = useState<number | null>(null);
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+
+  const [selected, setSelected] = useState<string>();
 
   // The image record of the copy each group shows, from the post that carried it.
   const itemOf = useMemo(() => {
@@ -77,6 +86,7 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
   const visible = groups.filter((g) => !hidden.has(g.asset));
   const extra = resembling.filter((a) => !hidden.has(a.id));
   // The section list links here, so the panel is always present and says when it is empty.
+  if (preview && !visible.length) return null;
   if (visible.length === 0 && extra.length === 0)
     return (
       <Panel id="images" title="Images" className="scroll-mt-28 lg:col-span-2">
@@ -133,6 +143,72 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
       </div>
     );
 
+  const featured = ordered.find((g) => g.asset === selected) ?? ordered[0];
+  const featureItem = featured && itemOf(featured);
+  const viewer = open !== null && (
+    <MediaLightbox
+      items={items}
+      index={open}
+      onClose={() => setOpen(null)}
+      assets={assets}
+      groups={groups}
+      blur={blur}
+      onRemoved={onRemoved}
+    />
+  );
+  if (preview && featured && featureItem) {
+    const indexOf = (g: PhotoGroup) => items.findIndex((x) => x.media.asset === g.asset);
+    return (
+      <Panel
+        title="Images"
+        right={
+          <div className="flex items-center gap-3">
+            <SectionLink id="images">View all ({ordered.length})</SectionLink>
+            <ImageBlurToggle />
+          </div>
+        }
+      >
+        <Thumb
+          key={featured.asset}
+          m={featureItem.media}
+          sourceName={featureItem.sourceName}
+          blur={blur}
+          asset={assets.get(featured.asset)}
+          size="block w-full aspect-[2/1] [&_img]:object-contain bg-background"
+          label={graphics.includes(featured) ? "Render or graphic" : undefined}
+          onOpen={() => setOpen(indexOf(featured))}
+        />
+        {ordered.length > 1 && (
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {ordered.slice(0, 3).map((g) => {
+              const item = itemOf(g);
+              return (
+                item && (
+                  <Thumb
+                    key={g.asset}
+                    m={item.media}
+                    sourceName={item.sourceName}
+                    blur={blur}
+                    asset={assets.get(g.asset)}
+                    size={"block w-full aspect-[2/1] " + (featured === g ? "border-primary" : "")}
+                    label={graphics.includes(g) ? "Graphic" : undefined}
+                    onOpen={() => setSelected(g.asset)}
+                  />
+                )
+              );
+            })}
+          </div>
+        )}
+        <p className="mt-2 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          First seen here {featured.firstSeen.sourceName} · {featured.firstSeen.at.slice(0, 10)} ·{" "}
+          {featured.outlets} outlet{featured.outlets === 1 ? "" : "s"} · {featured.versions} version
+          {featured.versions === 1 ? "" : "s"}
+        </p>
+        <ResemblanceNote asset={assets.get(featured.asset)} ids={ids} />
+        {viewer}
+      </Panel>
+    );
+  }
   return (
     <Panel
       id="images"
@@ -167,17 +243,7 @@ export function ImagesPanel({ drone }: { drone: Drone }) {
           </div>
         )}
       </div>
-      {open !== null && (
-        <MediaLightbox
-          items={items}
-          index={open}
-          onClose={() => setOpen(null)}
-          assets={assets}
-          groups={groups}
-          blur={blur}
-          onRemoved={(asset) => setHidden((h) => new Set([...h, asset]))}
-        />
-      )}
+      {viewer}
     </Panel>
   );
 }

@@ -7,10 +7,9 @@ const sourcesOf = (n: number) => `${n} source${n === 1 ? "" : "s"}`;
 export const backing = (l: VariantLine) =>
   `${sourcesOf(l.consensus.sources)}${l.consensus.support ? ` · ${supportDetail(l.consensus.support)}` : ""}`;
 
-/** The same with the state in words, for the tile where there is no room for tags. */
-export const lineState = (l: VariantLine) =>
-  `${backing(l)}${l.consensus.disputed ? " · disputed" : ""}${l.consensus.unconfirmed ? " · unconfirmed" : ""}`;
-
-/** "185 km/h – 600 km/h" across the variants, or the one variant's figure. */
+/** A textual or bounded value from one variant may not describe the others. */
 export const rangeText = (a: FamilyAttribute): string =>
-  a.range?.display ?? a.lines[0]?.consensus.display ?? "";
+  a.range?.display ??
+  (new Set(a.lines.map((l) => l.consensus.display)).size > 1
+    ? "Varies by variant"
+    : (a.lines[0]?.consensus.display ?? ""));
