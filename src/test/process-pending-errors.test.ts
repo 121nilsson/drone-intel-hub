@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { processPending } from "@/shared/infra/ingest/auto-ingest";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";

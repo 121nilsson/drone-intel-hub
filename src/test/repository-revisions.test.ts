@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone, SpecClaim } from "@/entities/drone/types";
 import { reviewClaim } from "@/entities/drone/claim-review";

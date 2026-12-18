@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { LocalDroneRepository } from "@/shared/infra/storage/local/drone-repository";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";

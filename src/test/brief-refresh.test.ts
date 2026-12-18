@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { existsSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";

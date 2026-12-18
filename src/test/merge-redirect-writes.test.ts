@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Drone, Extraction, SpecClaim } from "@/entities/drone/types";
 import { identityCheck } from "@/entities/drone/verification-identity";

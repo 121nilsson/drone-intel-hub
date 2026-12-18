@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { LocalDroneRepository } from "@/shared/infra/storage/local/drone-repository";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 import { browserDroneLock } from "./fixtures/browser-drone-lock";

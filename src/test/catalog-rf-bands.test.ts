@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { rfBandKey, rfBandKind } from "@/entities/normalization/rf-band";
 import { bandChoices } from "@/features/catalog/band-choices";

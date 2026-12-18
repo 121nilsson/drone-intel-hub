@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
