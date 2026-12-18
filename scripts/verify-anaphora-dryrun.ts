@@ -518,7 +518,7 @@ async function main() {
     `  Blocked by distance/sentence limit (>4 sent / >8 lines): ${blockReasonCounts.get("distance_limit") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("distance_limit") ?? 0})`,
   );
   console.log(
-    `  Blocked by discourse shift (DISQUALIFYING_SHIFT):     ${blockReasonCounts.get("disqualifying_shift") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("disqualifying_shift") ?? 0})`,
+    `  Blocked by discourse shift (disqualifyingShift):     ${blockReasonCounts.get("disqualifying_shift") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("disqualifying_shift") ?? 0})`,
   );
   console.log(
     `  Stopped at non-walkable sentence:                     ${blockReasonCounts.get("non_walkable") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("non_walkable") ?? 0})`,

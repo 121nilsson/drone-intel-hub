@@ -89,7 +89,9 @@ Ordered by what removes the most human dependence. Done means built, acting, and
    a path that lets constructed errors through (plan: `docs/plans/verifier-paths.md`). On the git
    known answers, the `post` identity path of `deterministic-26` passes 11 correct figures and no
    constructed error, and holds 17 correct figures uncertain that `deterministic-24` passed ("The
-   quadcopter designed UAV has ...").
+   quadcopter designed UAV has ..."). The zero is partly the corpus's doing: every distractor opens
+   with "For comparison", and the same sentence without the opener ("The Tyr has a range of 56
+   km.") still passes, because a name under four letters with no class noun is not seen.
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.
