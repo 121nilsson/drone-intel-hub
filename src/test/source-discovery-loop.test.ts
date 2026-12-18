@@ -1,4 +1,5 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { simHash64 } from "@/entities/dispatch/simhash";
 import { NO_SIGNAL_STORED } from "@/entities/source/cadence";

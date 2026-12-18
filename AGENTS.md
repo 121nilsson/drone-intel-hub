@@ -145,6 +145,12 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
   let CI pass where there is a PR), then commit and merge to `main`. `main` syncs to Lovable, so
   it must stay green. No separate approval step.
 - `npm run green` before and after a change; only new findings block. Skill `change-discipline`.
+  It runs tsc, eslint and prettier at the same time with caches in `node_modules/.cache/green`
+  (`--no-cache` ignores them), then every test. While working, `npm run test:changed` runs only the
+  tests that import what changed since `origin/main` (all of them when the test config changed),
+  and `npx vitest related <file> --run` those that import one file.
+- Tests run in Node. A test that needs a DOM or `localStorage` starts with
+  `// @vitest-environment jsdom`; jsdom in every file cost about a third of the test run.
 - Skills in `.claude/skills/`: `layer-boundaries` (placing code), `refactor-waves` (moves),
   `autonomy-change` (a new loop, switch, ledger event or proposal kind).
 - A path named in a doc must exist (`src/test/docs-paths.test.ts`).

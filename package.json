@@ -18,6 +18,7 @@
     "rules:backport": "node scripts/rules-backport.mjs",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:changed": "vitest run --changed origin/main",
     "check:mobile": "node scripts/check-mobile-width.mjs",
     "test:watch": "vitest"
   },

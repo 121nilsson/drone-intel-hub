@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 import { cleanMediaUrl, dedupeMedia, looksDecorative } from "@/entities/media/collect-media";
 import { fetchOne } from "@/shared/infra/sources/fetch-posts";

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { DocumentConflictError } from "@/shared/contracts/store";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import type { ImageReading, MediaAsset } from "@/entities/media/types";

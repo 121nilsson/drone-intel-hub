@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import type { MissingSystem, RecallReport } from "@/entities/drone/recall";
 import type { Drone } from "@/entities/drone/types";

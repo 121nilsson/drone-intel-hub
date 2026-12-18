@@ -12,15 +12,22 @@
  *   node scripts/green-check.mjs --save     # before starting work; records the starting state
  *   node scripts/green-check.mjs            # after finishing; exits 1 if you regressed
  *   node scripts/green-check.mjs --clear    # drop the baseline
+ *   node scripts/green-check.mjs --no-cache # ignore the tsc, eslint and prettier caches
+ *
+ * tsc, eslint and prettier run at the same time, then vitest on its own: run beside them on a
+ * small machine, tests that wait on a timer failed for want of CPU. tsc, eslint and prettier keep
+ * caches under node_modules/.cache/green, so a second run re-checks only what changed; vitest
+ * always runs in full, since a change can break a test that imports it from anywhere.
  *
  * With no baseline saved, the gate falls back to "no errors at all", which is what this repo
  * currently satisfies. The baseline file is deliberately gitignored: a committed one goes stale
  * as the codebase moves and turns into diff noise nobody reads.
  */
 
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { resolve, relative } from "node:path";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve, relative } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const BASELINE_FILE = resolve(ROOT, ".greencheck-baseline.json");
@@ -37,27 +44,56 @@ const isWindows = process.platform === "win32";
 const key = (...parts) => parts.filter(Boolean).join(" :: ");
 
 function run(args) {
-  const r = spawnSync(NPX, args, {
-    cwd: ROOT,
-    encoding: "utf8",
-    shell: isWindows,
-    maxBuffer: 64 * 1024 * 1024,
+  return new Promise((done, fail) => {
+    const child = spawn(NPX, args, { cwd: ROOT, shell: isWindows });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.on("error", fail);
+    child.on("close", (status) => {
+      // Some tools colour their output when the environment asks for it (FORCE_COLOR), even when
+      // stdout is a pipe. An ANSI-wrapped `[warn]` line does not match the format check's regex,
+      // and a whole failing prettier pass silently reads as zero findings - which is how this gate
+      // came to report a clean format check on a tree with six unformatted files. Strip colour.
+      const out = `${stdout}\n${stderr}`.replace(/\u001b\[[0-9;]*m/g, "");
+      done({ code: status ?? 1, out });
+    });
   });
-  if (r.error) throw r.error;
-  // Some tools colour their output when the environment asks for it (FORCE_COLOR), even when
-  // stdout is a pipe. An ANSI-wrapped `[warn]` line does not match the format check's regex, and
-  // a whole failing prettier pass silently reads as zero findings - which is how this gate came
-  // to report a clean format check on a tree with six unformatted files. Strip colour first.
-  const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.replace(/\u001b\[[0-9;]*m/g, "");
-  return { code: r.status ?? 1, out };
 }
+
+const useCache = !process.argv.includes("--no-cache");
+const CACHE = "node_modules/.cache/green";
+
+/**
+ * ESLint's cache keys on the config object, not on the code of the repo's own rules
+ * (eslint-rules/). Naming the cache after a hash of that code and the config makes a changed rule
+ * start from an empty cache instead of trusting results the old rule produced.
+ */
+function eslintCacheName() {
+  const h = createHash("sha256");
+  const rules = join(ROOT, "eslint-rules");
+  const files = existsSync(rules)
+    ? readdirSync(rules)
+        .sort()
+        .map((f) => join(rules, f))
+    : [];
+  for (const f of [join(ROOT, "eslint.config.js"), join(ROOT, "package-lock.json"), ...files])
+    if (existsSync(f)) h.update(readFileSync(f));
+  return `${CACHE}/eslint-${h.digest("hex").slice(0, 12)}`;
+}
+
+const cached = (args, extra) => (useCache ? [...args, ...extra] : args);
 
 /** Every finding blocks: tsc, eslint (warnings included), prettier and vitest are all at zero. */
 const CHECKS = [
   {
     name: "tsc",
     label: "type check",
-    args: ["tsc", "--noEmit"],
+    args: cached(
+      ["tsc", "--noEmit"],
+      ["--incremental", "--tsBuildInfoFile", `${CACHE}/tsc.tsbuildinfo`],
+    ),
     /** @returns {{findings: string[], blocking: boolean}} */
     collect({ code, out }) {
       const findings = out
@@ -71,7 +107,10 @@ const CHECKS = [
   {
     name: "eslint",
     label: "lint",
-    args: ["eslint", ".", "-f", "json"],
+    args: cached(
+      ["eslint", ".", "-f", "json"],
+      ["--cache", "--cache-strategy", "content", "--cache-location", eslintCacheName()],
+    ),
     collect({ code, out }) {
       let results = [];
       try {
@@ -96,7 +135,10 @@ const CHECKS = [
   {
     name: "prettier",
     label: "format",
-    args: ["prettier", "--check", "."],
+    args: cached(
+      ["prettier", "--check", "."],
+      ["--cache", "--cache-strategy", "content", "--cache-location", `${CACHE}/prettier`],
+    ),
     collect({ code, out }) {
       const findings = out
         .split(/\r?\n/)
@@ -141,13 +183,21 @@ const hasBaseline = !save && existsSync(BASELINE_FILE);
 const current = {};
 const failed = [];
 
-for (const check of CHECKS) {
-  const started = Date.now();
-  process.stdout.write(`green-check: ${check.label} ... `);
-  const result = check.collect(run(check.args));
-  current[check.name] = result.findings;
+const started = Date.now();
+const runCheck = async (check) => {
+  const result = check.collect(await run(check.args));
   const secs = ((Date.now() - started) / 1000).toFixed(1);
-  console.log(`${result.findings.length} finding(s) in ${secs}s`);
+  console.log(`green-check: ${check.label} ... ${result.findings.length} finding(s) at ${secs}s`);
+  return result;
+};
+const staticChecks = CHECKS.filter((c) => c.name !== "vitest");
+console.log(`green-check: ${staticChecks.map((c) => c.label).join(", ")} at the same time ...`);
+const results = await Promise.all(staticChecks.map(runCheck));
+results.push(await runCheck(CHECKS.find((c) => c.name === "vitest")));
+
+for (const [i, check] of CHECKS.entries()) {
+  const result = results[i];
+  current[check.name] = result.findings;
 
   const before = baseline[check.name] ?? [];
   const added = result.findings.filter((f) => !before.includes(f));

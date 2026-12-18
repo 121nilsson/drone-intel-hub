@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AliasClaim, Drone, RelationAutoDecision } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";

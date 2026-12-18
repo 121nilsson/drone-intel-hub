@@ -1,4 +1,5 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aliasView } from "@/entities/drone/alias-claims";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";

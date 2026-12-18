@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failingKeyMappings } from "@/entities/drone/spec-key-healing";
 import {
