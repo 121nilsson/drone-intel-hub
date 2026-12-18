@@ -9,6 +9,7 @@ import {
 } from "@/entities/normalization/currency";
 import { leadingQualifier } from "@/entities/normalization/numeric";
 import { alt, compoundAlt, currencyAlt, magnitudeAlt } from "@/shared/lexicons";
+import { getRe } from "./regex-cache";
 
 /**
  * Money extraction, driven by the lexicons. Magnitudes are flattened longest-first across all
@@ -30,7 +31,7 @@ export function extractPrice(raw: string, extra: ExtraScales = []): string | und
   const MAG = extra.length ? magnitudeAlt(extra.map((x) => x.pattern)) : STATIC_MAG;
   raw = raw.replace(/[\p{Zs}]/gu, " ");
   const AMT = `(\\d[\\d,. ]*\\d|\\d)\\s*(${MAG})?`;
-  const re = new RegExp(
+  const re = getRe(
     `(${CUR})\\s?${AMT}${END}(?:\\s*(?:-|–|—|to)\\s*(?:${CUR})?\\s?${AMT}${END})?`,
     "u",
   );
@@ -39,7 +40,7 @@ export function extractPrice(raw: string, extra: ExtraScales = []): string | und
   // wins, so a trailing symbol is not paired with the number that follows it.
   const AMT_S = `(${NUM_STRICT})\\s*(?:(${MAG})\\.?)?`;
   const sm = raw.match(
-    new RegExp(`${AMT_S}(?:\\s*(?:-|–|—|to)\\s*${AMT_S})?\\s*(?:(${CUR})(?![\\p{L}\\d]))?`, "u"),
+    getRe(`${AMT_S}(?:\\s*(?:-|–|—|to)\\s*${AMT_S})?\\s*(?:(${CUR})(?![\\p{L}\\d]))?`, "u"),
   );
   if (sm && sm[5] && (!m || sm.index! < m.index!)) {
     const mag = sm[2] ?? sm[4];
@@ -53,11 +54,9 @@ export function extractPrice(raw: string, extra: ExtraScales = []): string | und
     return m[4] ? `${fmt(m[2]!, m[3])} - ${fmt(m[4], m[5])}` : fmt(m[2]!, m[3]);
   }
   // Compounds first: "50 mkr" must not read as magnitude "m" + currency "kr".
-  const c = raw.match(new RegExp(`(\\d[\\d,. ]*\\d|\\d)\\s*(${COMPOUND})${END}`, "iu"));
+  const c = raw.match(getRe(`(\\d[\\d,. ]*\\d|\\d)\\s*(${COMPOUND})${END}`, "iu"));
   if (c) return `${c[1]} ${c[2]!.toUpperCase()}`;
-  const w = raw.match(
-    new RegExp(`(\\d[\\d,. ]*\\d|\\d)\\s*(${MAG})?\\s*(${CUR_WORD})${END}`, "iu"),
-  );
+  const w = raw.match(getRe(`(\\d[\\d,. ]*\\d|\\d)\\s*(${MAG})?\\s*(${CUR_WORD})${END}`, "iu"));
   if (w) return `${w[1]}${w[2] ? ` ${w[2]}` : ""} ${w[3]!.toUpperCase()}`;
 
   return undefined;

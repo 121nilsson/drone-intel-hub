@@ -1,6 +1,12 @@
 import { cue, unit } from "@/shared/lexicons";
 import { type AddSpec, NUMBER, END, measureCue, num } from "./common";
 
+/** "4 target channels" / "up to 4 simultaneous targets" - number before or after the cue. */
+const CHANNELS = [
+  new RegExp(`(${NUMBER})\\s*${cue("targetChannels")}`, "giu"),
+  new RegExp(`${cue("targetChannels")}[^\\d\\n]{0,12}(${NUMBER})${END}`, "giu"),
+];
+
 /** Mobile air defence and radars: engagement envelope, detection range, target channels. */
 export function extractShorad(raw: string, add: AddSpec) {
   const dist: Array<[string, string]> = [
@@ -34,12 +40,7 @@ export function extractShorad(raw: string, add: AddSpec) {
     key: "target_speed_max",
     label: "Target speed",
   });
-  // "4 target channels" / "up to 4 simultaneous targets" - number before or after the cue.
-  const ch = cue("targetChannels");
-  for (const re of [
-    new RegExp(`(${NUMBER})\\s*${ch}`, "giu"),
-    new RegExp(`${ch}[^\\d\\n]{0,12}(${NUMBER})${END}`, "giu"),
-  ]) {
+  for (const re of CHANNELS) {
     for (const m of raw.matchAll(re)) {
       const v = num(m[1]!);
       if (Number.isInteger(v) && v > 0 && v < 1000)

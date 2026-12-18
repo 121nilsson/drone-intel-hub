@@ -1,5 +1,5 @@
 import { cue, unit } from "@/shared/lexicons";
-import { ENVELOPE, type AddSpec, measureCue } from "./common";
+import { ENVELOPE, NOT_PLAIN_SPEED, TARGET_SPEED, type AddSpec, measureCue } from "./common";
 
 /** Airframe performance: speed, range, endurance, ceiling, wingspan - every registered language. */
 export function extractUav(raw: string, add: AddSpec) {
@@ -15,7 +15,7 @@ export function extractUav(raw: string, add: AddSpec) {
     key: "max_speed",
     label: "Maximum speed",
     gap: 16,
-    notAfter: new RegExp(cue("targetSpeed"), "iu"),
+    notAfter: TARGET_SPEED,
   });
   measureCue(raw, add, {
     cue: cue("cruiseSpeed"),
@@ -27,7 +27,7 @@ export function extractUav(raw: string, add: AddSpec) {
     key: "cruise_speed",
     label: "Cruise speed",
     gap: 16,
-    notAfter: new RegExp(cue("targetSpeed"), "iu"),
+    notAfter: TARGET_SPEED,
   });
   // A speed the report gives without saying top or cruise is read as just that - with or without
   // a cue, since km/h is a speed whatever precedes it ("reached 600 km/h"). Filing every such
@@ -39,7 +39,7 @@ export function extractUav(raw: string, add: AddSpec) {
     key: "speed",
     label: "Speed",
     gap: 16,
-    notAfter: new RegExp(`${cue("targetSpeed")}|${cue("maxSpeed")}|${cue("cruiseSpeed")}`, "iu"),
+    notAfter: NOT_PLAIN_SPEED,
   });
   measureCue(raw, add, {
     cue: cue("range"),

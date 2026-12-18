@@ -135,6 +135,43 @@ export const en: Lexicon = {
     weightEmpty: ["empty weight", "dry weight"],
     weightLaunch: ["launch weight", "weighs?\\b", "launch mass"],
   },
+  observations: {
+    counted: {
+      jammer: ["jammers?"],
+      camera: ["cameras?"],
+      missile: ["missiles?"],
+      rotor: ["rotors?"],
+      antenna: ["antennas?"],
+      bomb: ["bombs?"],
+    },
+    tallyCues: [
+      "launch(?:ed)?\\b",
+      "attack(?:ed)?\\b",
+      "struck\\b",
+      "overnight\\b",
+      "fired\\b",
+      "procured?\\b",
+      "plans\\b",
+    ],
+    guidance: {
+      GPS: ["GPS"],
+      GNSS: ["GNSS"],
+      INS: ["INS"],
+      inertial: ["inertial"],
+      "terrain matching": ["terrain\\s+matching"],
+      "visual navigation": ["visual\\s+navigation"],
+      "fiber optic": ["fib(?:er|re)[\\s-]optic"],
+    },
+    gpsAbsent: ["without", "no"],
+    gpsThreat: ["jamm(?:ing|ers?|ed)", "spoof(?:ing|ed)", "denied"],
+    sensors: {
+      thermal: ["thermal", "infrared", "EO\\/IR", "IR"],
+      eo: ["EO"],
+      camera: ["cameras?"],
+    },
+    propulsion: ["powered by", "engine", "motor"],
+    fiberSpool: ["(?:of\\s+)?fib(?:er|re)", "(?:of\\s+)?spool"],
+  },
   /** How a post says where its content came from (entities/dispatch/attribution.ts). */
   attribution: {
     cues: [

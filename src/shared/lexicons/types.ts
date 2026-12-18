@@ -6,6 +6,13 @@
  */
 export type MoneyScale = "thousand" | "million" | "billion";
 
+/** Equipment the counted-noun reader files as `<noun>s` ("4 jammers" → `jammers`). */
+export type CountedNoun = "jammer" | "camera" | "missile" | "rotor" | "antenna" | "bomb";
+
+/** Guidance and navigation modes, by the canonical name the `guidance` claim stores. */
+export type GuidanceMode =
+  "GPS" | "GNSS" | "INS" | "inertial" | "terrain matching" | "visual navigation" | "fiber optic";
+
 export interface Lexicon {
   /** ISO-ish language tag, for diagnostics only. */
   lang: string;
@@ -107,6 +114,30 @@ export interface Lexicon {
     weightEmpty: string[];
     /** Weight: launch mass. */
     weightLaunch: string[];
+  };
+  /**
+   * Vocabulary of the observation readers (extractors/observations.ts) and the fiber-spool claim.
+   * A list may be empty where the English entry already covers the language (acronyms like GPS).
+   */
+  observations: {
+    /** Counted equipment nouns, every inflection a number can stand before ("5 ракет"). */
+    counted: Record<CountedNoun, string[]>;
+    /**
+     * Words in the 40 characters before a count that make it an attack or procurement tally, not
+     * a system's spec ("launched 167 missiles overnight"). Matched as word starts.
+     */
+    tallyCues: string[];
+    guidance: Record<GuidanceMode, string[]>;
+    /** Whole words up to 24 characters before "GPS" that say it is absent ("without", "без"). */
+    gpsAbsent: string[];
+    /** Words right after "GPS" that make it a threat, not a mode ("GPS jamming", "GPS-denied"). */
+    gpsThreat: string[];
+    /** Camera kinds and the camera noun ("thermal camera", "тепловізійна камера"). */
+    sensors: { thermal: string[]; eo: string[]; camera: string[] };
+    /** Lower-case phrases right before a named engine or motor ("powered by", "двигун"). */
+    propulsion: string[];
+    /** What follows a length in km to make it a fiber spool ("30 km of fiber"). */
+    fiberSpool: string[];
   };
   /**
    * Attribution: phrases that precede the name of the outlet a post takes its content from

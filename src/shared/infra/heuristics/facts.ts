@@ -1,13 +1,12 @@
 import type { ExtractedSpec } from "@/entities/drone/types";
-import { parseNumber } from "@/entities/normalization/numeric";
 import { parseMoney } from "@/entities/normalization/currency";
 import { semanticKeyFor } from "@/entities/normalization/semantic";
 import { ExtractedSpecSchema } from "@/shared/contracts/extraction.schema";
-import { type Money } from "@/entities/normalization/currency";
 import type { RuleSnapshot } from "@/shared/contracts/rules";
-import { NUMBER, type AddSpec } from "./extractors/common";
+import { alt, unit } from "@/shared/lexicons";
+import { END, NUMBER, num, type AddSpec } from "./extractors/common";
 import { extractCuas } from "./extractors/cuas";
-import { applyContextFilters, extractDynamicCues } from "./extractors/dynamic";
+import { applyContextFilters, extractDynamicCues, labelForKey } from "./extractors/dynamic";
 import {
   extractCountedEquipment,
   extractGuidance,
@@ -20,7 +19,7 @@ import { extractStructure } from "./extractors/structure";
 import { extractUav } from "./extractors/uav";
 import { extractUgv } from "./extractors/ugv";
 import { extractUsv } from "./extractors/usv";
-import { extractContractValue, extractPriceNumeric, extractUnitPrice } from "./pricing";
+import { extractContractValue, extractUnitPrice } from "./pricing";
 
 export interface Facts extends ObservationSink {
   specs: ExtractedSpec[];
@@ -64,11 +63,21 @@ function extractMoney(raw: string, add: AddSpec, scales: RuleSnapshot["scales"] 
     add("contract_value", "Contract value", deal.value, undefined, deal.evidence, deal.phrase);
 }
 
-/** Fiber-spool length ("recoiled 30 km of fiber"); a spec claim, so the same schema gate. */
+/**
+ * Fiber-spool length ("recoiled 30 km of fiber", "10 км оптоволокна"); a spec claim, so the same
+ * schema gate. Only whitespace (and the lexicon's "of") may sit between the length and the fiber
+ * word: "a range of 20 km, fiber-optic control" is a range.
+ */
+const FIBER_SPOOL = new RegExp(
+  String.raw`(${NUMBER})\s*${unit("km")}${END}\s+${alt((l) => l.observations.fiberSpool)}`,
+  "giu",
+);
+
 function extractFiberSpool(raw: string, add: AddSpec) {
-  const fiber = raw.match(new RegExp(`(${NUMBER})\\s*km\\s+(?:of\\s+)?(?:fiber|fibre|spool)`, "i"));
-  if (fiber?.[1])
-    add("fiber_spool", "Fiber spool length", parseNumber(fiber[1]) ?? Number.NaN, "km", fiber[0]);
+  for (const m of raw.matchAll(FIBER_SPOOL)) {
+    const value = num(m[1]!);
+    if (Number.isFinite(value)) add("fiber_spool", "Fiber spool length", value, "km", m[0]);
+  }
 }
 
 function buildSpec(
@@ -91,9 +100,9 @@ function buildSpec(
   };
 }
 
-/** Re-key a claim (context-filter reroute); the label follows the key so semantics agree. */
+/** Re-key a claim (context-filter reroute); the label is the target key's own, so semantics agree. */
 const relabel = (s: ExtractedSpec, key: string) =>
-  buildSpec(key, key.replace(/_/g, " "), s.value, s.unit, s.evidence ?? s.raw ?? "");
+  buildSpec(key, labelForKey(key), s.value, s.unit, s.evidence ?? s.raw ?? "");
 
 /**
  * Every heuristic fact in `raw`: spec claims plus payload, sensor, component and guidance

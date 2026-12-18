@@ -78,6 +78,47 @@ export const sv: Lexicon = {
     weightEmpty: ["tomvikt", "tömvikt", "nettovikt"],
     weightLaunch: ["startvikt", "startmassa", "väger"],
   },
+  observations: {
+    counted: {
+      jammer: ["störsändare(?:n|na)?"],
+      camera: ["kamer(?:a|an|or|orna)"],
+      // Inflected only: every language's words read every post, and a bare "robot" is English.
+      missile: ["robot(?:ar|en|arna)", "missil(?:er|en|erna)?"],
+      rotor: ["rotor(?:er|n|erna)?"],
+      antenna: ["antenn(?:er|en|erna)?"],
+      bomb: ["bomb(?:er|en|erna)?"],
+    },
+    tallyCues: [
+      "avfyr",
+      "attackera",
+      "anföll",
+      "i natt",
+      "under natten",
+      "köpt",
+      "köper",
+      "upphandl",
+      "planerar",
+    ],
+    guidance: {
+      GPS: [],
+      GNSS: [],
+      INS: [],
+      inertial: ["tröghetsnavigering(?:en)?"],
+      "terrain matching": ["terrängmatchning(?:en)?"],
+      "visual navigation": ["visuell navigering(?:en)?"],
+      "fiber optic": ["fiberoptisk[a-zåäö]*", "fiberstyrd[a-zåäö]*"],
+    },
+    gpsAbsent: ["utan"],
+    gpsThreat: ["störning(?:en)?", "störd", "störsändare"],
+    // "värmekamera" is one word: the reader allows no space between the kind and the noun.
+    sensors: {
+      thermal: ["värme", "termisk(?:a)?", "infraröd(?:a)?"],
+      eo: [],
+      camera: ["kamer(?:a|an|or|orna)"],
+    },
+    propulsion: ["driven av", "motor(?:n)?"],
+    fiberSpool: ["fiber[a-zåäö]*"],
+  },
   /** How a post says where its content came from (entities/dispatch/attribution.ts). */
   attribution: {
     cues: [
