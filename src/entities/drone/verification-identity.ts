@@ -40,34 +40,22 @@ const SPEC_SUBHEADER =
 const OTHER_SUBJECT =
   /(?:^|\s)(?:another|other|second|unknown|unidentified|enemy|rival|інш\p{L}*|друг\p{L}*)(?:\s+[\p{L}\p{N}-]+){0,2}\s+(?:drone|uav|system|missile|aircraft|munition|дрон|бпла|система|беспилотник|ракета)(?![\p{L}\p{N}_-])/u;
 
-/** What may stand before a sentence's first word: a bullet, a dash, a quote, a bracket. */
-const LEAD = /^[\s"'«»“”„‘’(•*|–—-]*/u;
+/** What may stand before a sentence's first word: a bullet, a dash, a quote, a bracket, a heading. */
+const LEAD = /^[\s"'«»“”„‘’(\[>#•*|–—-]*/u;
 
 /**
- * Openers that turn to something else whatever follows: a shift word, or a comparison announced
- * as one. A comparison names what it compares with, but often by a name the catalogue does not
- * hold or holds as too short to count ("For comparison, the Tyr has a range of 56 km").
+ * Openers that turn to something else: a shift word, or a comparison. A comparison names what it
+ * compares with, but often by a name the catalogue does not hold or holds as too short to count
+ * ("For comparison, the Tyr has a range of 56 km"). "Unlike its predecessor, it has ..." is about
+ * this system and is held too: telling it from "Unlike the Tyr with its 56 km range, it is slow"
+ * needs more than the words after the comma, and a held figure only waits for the second reader.
  */
 const SHIFT_OPENER =
-  /^(?:meanwhile|separately|elsewhere|for comparison|by comparison|in comparison|by contrast|in contrast|тим часом|для порівняння|між тим|между тем|для сравнения)(?![\p{L}\p{N}_-])/u;
-
-/**
- * Openers that set something else beside the subject. "Unlike it, the Tyr has ..." is about the
- * other one; "Unlike its predecessor, it has ..." is about this one, which the clause after the
- * comma says. Without a comma, or with another subject after it, the sentence counts as a shift.
- */
-const CONTRAST_OPENER =
-  /^(?:unlike|compared (?:with|to)|as opposed to|на відміну від|порівняно (?:з|із|зі)|[ув] порівнянні (?:з|із|зі)|в отличи[ие] от|по сравнению со?|в сравнении со?)(?![\p{L}\p{N}_-])/u;
+  /^(?:meanwhile|separately|elsewhere|for comparison|by comparison|in comparison|by contrast|in contrast|unlike|compared (?:with|to)|as opposed to|тим часом|між тим|для порівняння|на відміну від|порівняно (?:з|із|зі)|[ув] порівнянні (?:з|із|зі)|между тем|для сравнения|в отличи[ие] от|по сравнению со?|в сравнении со?)(?![\p{L}\p{N}_-])/u;
 
 /** Whether a folded sentence turns to a subject other than the one before it, by its words alone. */
 function disqualifyingShift(sentence: string): boolean {
-  if (OTHER_SUBJECT.test(sentence)) return true;
-  const body = sentence.replace(LEAD, "");
-  if (SHIFT_OPENER.test(body)) return true;
-  if (!CONTRAST_OPENER.test(body)) return false;
-  const comma = body.indexOf(",");
-  if (comma < 0) return true;
-  return !PRONOUN_CONTINUATION.test(body.slice(comma + 1).trim());
+  return OTHER_SUBJECT.test(sentence) || SHIFT_OPENER.test(sentence.replace(LEAD, ""));
 }
 
 /**
