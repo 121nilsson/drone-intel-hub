@@ -45,8 +45,12 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * 24: a quote whose sentence names no system passes identity at confidence 0.5 when the post
  * names this system and no other catalogued one, and no preceding sentence or anchor names another
  * (verification-identity.ts); 1 438 claims were held uncertain as "the post names this one".
+ * 25: that pass, the context anchor and the "It ..." chain no longer cross a subject the catalogue
+ * cannot see (verification-subject.ts): one brought in unnamed ("A new missile was shown"), a
+ * designation it does not hold ("Shahed-238"), or one in the very sentence that names the system.
+ * Each occurrence of a repeated quote is read at its own place; the post pass read the first one.
  */
-export const VERIFIER_VERSION = "deterministic-24";
+export const VERIFIER_VERSION = "deterministic-25";
 
 interface CheckInput {
   kind: VerificationKind;

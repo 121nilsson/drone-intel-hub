@@ -5,6 +5,11 @@
  * dump (`--file dump.json`), runs `verifyClaim()` and `diagnoseIdentity()` in memory without
  * writing to the database, prints an impact & safety report, and exports a stratified 50-claim
  * audit sample of `uncertain -> verified` transitions to `scripts/output/anaphora-dryrun-sample.csv`.
+ * It also exports a sample of every claim that verifies through the one-system-post identity path
+ * (`deterministic-24` onward), whatever its stored verdict, to `...-post-path.csv`: the claims that
+ * path vouches for now, not only the ones it newly unlocks. Both samples take at most one claim per
+ * source post, so one post's figures do not fill the sample and agree with each other, and both
+ * are frozen by `--seed`.
  *
  *   npx tsx --env-file=.env.local scripts/verify-anaphora-dryrun.ts
  *   npx tsx scripts/verify-anaphora-dryrun.ts --file dump.json
@@ -213,6 +218,18 @@ function shuffleWithSeed<T>(items: readonly T[], seed: string): T[] {
   return arr;
 }
 
+/** At most one row per source post, picked by the seed; a row without a post stands alone. */
+function onePerPost(rows: readonly UnlockedRow[], seed: string): UnlockedRow[] {
+  const seen = new Set<string>();
+  return shuffleWithSeed(rows, `${seed}:posts`).filter((r) => {
+    const post = r.claim.sourceId;
+    if (!post) return true;
+    if (seen.has(post)) return false;
+    seen.add(post);
+    return true;
+  });
+}
+
 function stratifiedSample(
   rows: readonly UnlockedRow[],
   count: number,
@@ -342,6 +359,7 @@ async function main() {
 
   // Uncertain -> verified metrics
   const unlockedRows: UnlockedRow[] = [];
+  const postPathRows: UnlockedRow[] = [];
   let unlockedByIdentity = 0;
   const resolutionPaths = new Map<NonNullable<IdentityDiagnosis["resolutionPath"]>, number>();
   let pureAntecedentNoAnchor = 0;
@@ -391,6 +409,11 @@ async function main() {
         for (const reason of diag.blockReasons) {
           inc(allUnresolvedBlockReasonCounts, reason);
         }
+        if (next.state === "verified" && diag.resolutionPath === "post") {
+          const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
+          const language = detectLanguagePreD0(text || quote);
+          postPathRows.push({ drone, spec, claim, quote, text, diag, language });
+        }
 
         if (baseline === "uncertain" && next.state === "verified") {
           const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
@@ -428,10 +451,14 @@ async function main() {
     }
   }
 
-  const sample = stratifiedSample(unlockedRows, opts.sample, opts.seed);
+  const sample = stratifiedSample(onePerPost(unlockedRows, opts.seed), opts.sample, opts.seed);
   const outPath = resolve(opts.out);
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, toCsv(sample), "utf8");
+  const postPathPosts = onePerPost(postPathRows, opts.seed);
+  const postSample = stratifiedSample(postPathPosts, opts.sample, opts.seed);
+  const postOut = opts.out.replace(/(\.csv)?$/, "-post-path.csv");
+  writeFileSync(resolve(postOut), toCsv(postSample), "utf8");
 
   const sampleLangs = new Map<DetectedLanguage, number>();
   for (const r of sample) inc(sampleLangs, r.language);
@@ -531,6 +558,9 @@ async function main() {
   );
   console.log(
     `  By language: ${(["en", "uk", "ru", "unknown"] as const).map((l) => `${l}=${sampleLangs.get(l) ?? 0}`).join(", ")}`,
+  );
+  console.log(
+    `Wrote ${postSample.length} sample row(s) of the one-system-post path (${postPathRows.length} claims verified through it, from ${postPathPosts.length} post(s)) to: ${postOut}`,
   );
 }
 

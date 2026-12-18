@@ -84,6 +84,11 @@ export interface PassageWithContext {
   precedingSentences?: string[];
   /** True when earlier sentences exist in the post before `precedingSentences`. */
   windowTruncated?: true;
+  /**
+   * Where the passage stands in `sentencesOf(text)`: its first sentence and how many it spans.
+   * A quote can occur more than once, and each occurrence is read at its own place.
+   */
+  at?: { index: number; sentences: number };
 }
 
 function precedingWindow(parts: readonly string[], index: number): string[] {
@@ -116,6 +121,7 @@ export function evidencePassagesWithContext(text: string, quote: string): Passag
         const precedingSentences = precedingWindow(parts, i);
         found.push({
           passage: window,
+          at: { index: i, sentences: size },
           ...(i > 0 ? { before: parts[i - 1], precedingSentences } : {}),
           ...(precedingSentences.length < i ? { windowTruncated: true as const } : {}),
         });

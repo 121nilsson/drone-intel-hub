@@ -383,12 +383,13 @@ describe("verifyClaim", () => {
     ).toEqual([
       {
         passage: "it has a range of 40 km.",
+        at: { index: 1, sentences: 1 },
         before: "the shahed-136 is a loitering munition.",
         precedingSentences: ["the shahed-136 is a loitering munition."],
       },
     ]);
     expect(evidencePassagesWithContext("It has a range of 40 km.", "a range of 40 km")).toEqual([
-      { passage: "it has a range of 40 km." },
+      { passage: "it has a range of 40 km.", at: { index: 0, sentences: 1 } },
     ]);
   });
 

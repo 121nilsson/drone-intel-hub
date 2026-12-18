@@ -544,7 +544,17 @@ since 2026-12-10 (see Consensus and verification).
   `deterministic-24`): an evidence sentence that names no system passes at 0.5 when the post names
   this system and no other catalogued one, before the quote with no subject shift between, and the
   attribute is not a price. A dry run moved 226 claims from uncertain to verified; 78 of 80 sampled
-  were filed under the right system, and 25 of 25 audited claims of this kind were right.
+  were filed under the right system, and 25 of 25 audited claims of this kind were right. Prices
+  were left out after that sample, so the figures are not a measurement of the rule as it stands.
+- **No identity across a subject the catalogue cannot see** (`src/entities/drone/verification-subject.ts`,
+  `deterministic-25`): the one-system post, the context anchor and the "It ..." chain do not pass a
+  figure when the stretch from the system's name to it brings in another subject: unnamed ("A new
+  missile was shown", "Air defence also shot down three missiles", "a jet-powered version"), named
+  by a designation the catalogue does not hold ("Shahed-238"), or in the sentence that names the
+  system itself. A phrase it cannot place counts as another subject. Each occurrence of a repeated
+  quote is read at its own place. Not yet measured on the archive: the dry run
+  (`scripts/verify-anaphora-dryrun.ts`) now also writes a frozen sample of the claims the post path
+  still verifies, one claim per source post.
 - **Reposts are one source** (`src/entities/drone/verification-sources.ts`): two outlets whose
   posts have near-identical content hashes count as one independent source for a claim.
 - **Injected controls** (`src/shared/infra/verification/controls.server.ts`, `verification:controls`
