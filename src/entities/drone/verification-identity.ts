@@ -36,8 +36,27 @@ const LIST_SPEC_ROW = /^(?:[-*•–—]+\s*[^.!?\n]{1,60}:\s*|\|\s*[^|]+\|\s*[^
 const SPEC_SUBHEADER =
   /^(?:#+\s*)?(?:technical\s+)?(?:specs|specifications|parameters|characteristics|performance|dimensions|data|overview|key\s+specs|технічні\s+характеристики|технические\s+характеристики|характеристики|ттх|параметри|параметры)\s*:?$/u;
 
-const DISQUALIFYING_SHIFT =
-  /(?:^|\s)(?:another|other|second|unknown|unidentified|enemy|rival|інш\p{L}*|друг\p{L}*)(?:\s+[\p{L}\p{N}-]+){0,2}\s+(?:drone|uav|system|missile|aircraft|munition|дрон|бпла|система|беспилотник|ракета)(?![\p{L}\p{N}_-])|^(?:meanwhile|separately|elsewhere|тим часом|между тем)(?![\p{L}\p{N}_-])/u;
+/** "Another drone", "an unidentified missile", "інший дрон": a second subject by its own words. */
+const OTHER_SUBJECT =
+  /(?:^|\s)(?:another|other|second|unknown|unidentified|enemy|rival|інш\p{L}*|друг\p{L}*)(?:\s+[\p{L}\p{N}-]+){0,2}\s+(?:drone|uav|system|missile|aircraft|munition|дрон|бпла|система|беспилотник|ракета)(?![\p{L}\p{N}_-])/u;
+
+/** What may stand before a sentence's first word: a bullet, a dash, a quote, a bracket, a heading. */
+const LEAD = /^[\s"'«»“”„‘’([>#•*|–—-]*/u;
+
+/**
+ * Openers that turn to something else: a shift word, or a comparison. A comparison names what it
+ * compares with, but often by a name the catalogue does not hold or holds as too short to count
+ * ("For comparison, the Tyr has a range of 56 km"). "Unlike its predecessor, it has ..." is about
+ * this system and is held too: telling it from "Unlike the Tyr with its 56 km range, it is slow"
+ * needs more than the words after the comma, and a held figure only waits for the second reader.
+ */
+const SHIFT_OPENER =
+  /^(?:meanwhile|separately|elsewhere|for comparison|by comparison|in comparison|by contrast|in contrast|unlike|compared (?:with|to)|as opposed to|тим часом|між тим|для порівняння|на відміну від|порівняно (?:з|із|зі)|[ув] порівнянні (?:з|із|зі)|между тем|для сравнения|в отличи[ие] от|по сравнению со?|в сравнении со?)(?![\p{L}\p{N}_-])/u;
+
+/** Whether a folded sentence turns to a subject other than the one before it, by its words alone. */
+function disqualifyingShift(sentence: string): boolean {
+  return OTHER_SUBJECT.test(sentence) || SHIFT_OPENER.test(sentence.replace(LEAD, ""));
+}
 
 /**
  * Whether a sentence turns away from the system the claim is filed under: a shift word
@@ -49,7 +68,7 @@ const DISQUALIFYING_SHIFT =
 const shiftCache = new WeakMap<readonly string[], Map<string, boolean>>();
 
 function shiftsSubject(sentence: string, drone: Drone, catalog: readonly Drone[]): boolean {
-  if (DISQUALIFYING_SHIFT.test(sentence)) return true;
+  if (disqualifyingShift(sentence)) return true;
   const names = catalogNames(selfOf(drone, catalog));
   let bySentence = shiftCache.get(names);
   if (!bySentence) shiftCache.set(names, (bySentence = new Map()));
@@ -79,7 +98,7 @@ function isContinuation(passage: string): boolean {
 }
 
 function isWalkableIntermediate(sentence: string): boolean {
-  if (DISQUALIFYING_SHIFT.test(sentence)) return false;
+  if (disqualifyingShift(sentence)) return false;
   if (isContinuation(sentence) || isListOrTableLine(sentence) || SPEC_SUBHEADER.test(sentence))
     return true;
   return ATTRIBUTE_OPENER.test(sentence) || MEASUREMENT.test(sentence);

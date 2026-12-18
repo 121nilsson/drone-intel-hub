@@ -1,6 +1,6 @@
 # Plan: verifier paths — a rule id, a known-answer gate, a loop that only brakes
 
-Status 2026-12-18, against `main` 2ab599f (`deterministic-25`). Nothing in this plan is built yet.
+Status 2026-12-18 (`deterministic-26`): step 0 is built; steps 1 to 3 are not.
 Delete this file when the last step is merged.
 
 ## Why
@@ -25,13 +25,13 @@ module): 77 correct claims (a figure stated once, filed under the
 post's system, its sentence as the quote) and 120 constructed errors (the same quote filed under a
 sibling the post does not name, and the distractor variants).
 
-| Identity path              | `deterministic-24` right / wrong    | `deterministic-25` right / wrong |
-| -------------------------- | ----------------------------------- | -------------------------------- |
-| pass `direct`              | 20 / 0                              | 20 / 0                           |
-| pass `post`                | 28 / 3                              | 11 / 1                           |
-| pass `antecedent`          | 6 / 0                               | 6 / 0                            |
-| pass `context_anchor`      | no cases (fixtures carry no anchor) | no cases                         |
-| fail, another system named | 0 / 58                              | 0 / 58                           |
+| Identity path              | `deterministic-24` right / wrong    | `-25` right / wrong | `-26` right / wrong |
+| -------------------------- | ----------------------------------- | ------------------- | ------------------- |
+| pass `direct`              | 20 / 0                              | 20 / 0              | 20 / 0              |
+| pass `post`                | 28 / 3                              | 11 / 1              | 11 / 0              |
+| pass `antecedent`          | 6 / 0                               | 6 / 0               | 6 / 0               |
+| pass `context_anchor`      | no cases (fixtures carry no anchor) | no cases            | no cases            |
+| fail, another system named | 0 / 58                              | 0 / 58              | 0 / 58              |
 
 - The subject reader in `deterministic-25` removed two of the three constructed errors the `post`
   path passed. The one left is "For comparison, the Tyr has a range of 56 km.": "Tyr" is shorter
@@ -45,15 +45,24 @@ sibling the post does not name, and the distractor variants).
 - With a 5 % budget and `errorRateUpperBound` (one-sided 95 %), a path needs 59 cases without an
   error to be shown within budget. 25 of 25 gives 11.3 %. No path has that many known answers.
 
-## Step 0: comparison openers (small)
+## Step 0: comparison openers (done, `deterministic-26`)
 
-- Add comparison openers to `DISQUALIFYING_SHIFT` in `verification-identity.ts`: "for comparison",
-  "by comparison", "compared with", "unlike", "для порівняння", "на відміну від", "для сравнения",
-  "в отличие от".
-- Test: the "Tyr" distractor above, and one with an invented name.
-- Open question: should a name under four letters count as another system when it stands with a
-  class noun ("the San system")? Making short names distinctive everywhere would match "San" in
-  "San Diego".
+A sentence that opens by comparing or by a shift word is a subject shift, also after a bullet,
+dash, quote, bracket or heading mark (`disqualifyingShift` in `verification-identity.ts`): "For
+comparison", "By contrast", "Unlike", "Compared with", "As opposed to", "Для порівняння", "На
+відміну від", "Порівняно з", "Для сравнения", "В отличие от", "По сравнению с". "Unlike its
+predecessor, it has ..." is held too: the words after the comma cannot tell it from "Unlike the
+Tyr with its 56 km range, it is slow", and a held figure only waits for the second reader.
+
+On the git known answers the `post` path now passes 11 correct figures and no constructed error,
+and no correct figure changed. That zero overstates the fix: `sentence()` in `probe-mutations.ts`
+writes every distractor with "For comparison", "Для порівняння" or "Для сравнения", and "The Tyr
+has a range of 56 km." without an opener still passes. Step 2 must vary the distractor wording
+(no opener, a mid-sentence "by contrast", a bullet line, a figure inside the contrast).
+
+Still open: a name under four letters with no class noun ("Tyr", "San") is not seen as another
+system. Making short names distinctive everywhere would match "San" in "San Diego"; counting them
+only with a class noun or as a sentence's grammatical subject are the options.
 
 ## Step 1: a rule id on every check
 

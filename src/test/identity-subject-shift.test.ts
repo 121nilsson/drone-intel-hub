@@ -229,3 +229,75 @@ describe("identity across a subject the post does not name", () => {
     expect(identityCheck(shahed, claim, neutral, [shahed], AT).verdict).toBe("pass");
   });
 });
+
+describe("a sentence that opens by comparing", () => {
+  // The known-answer distractor: "Tyr" is too short to count as another system and the sentence
+  // has no class noun, so only the opener says the figure is someone else's. Each case passed the
+  // post path before deterministic-26.
+  it.each([
+    "Shahed-136 launches rose again. For comparison, the Tyr has a range of 2,000 km.",
+    "Shahed-136 launches rose again. By comparison, the Bora flies 2,000 km.",
+    "Shahed-136 launches rose again. By contrast, the Tyr has a range of 2,000 km.",
+    "Shahed-136 launches rose again. Unlike it, the Tyr has a range of 2,000 km.",
+    "Shahed-136 launches rose again. As opposed to that, the Tyr has a range of 2,000 km.",
+  ])("is not the post's system: %s", (text) => {
+    expect(verdictOf(text).verdict).toBe("uncertain");
+  });
+
+  it.each([
+    "Shahed-136 launches rose again.\n- For comparison, the Tyr has a range of 2,000 km.",
+    "Shahed-136 launches rose again.\n— For comparison, the Tyr has a range of 2,000 km.",
+    'Shahed-136 launches rose again. "For comparison, the Tyr has a range of 2,000 km."',
+    "Shahed-136 launches rose again.\n> For comparison, the Tyr has a range of 2,000 km.",
+    "Shahed-136 launches rose again.\n## For comparison, the Tyr has a range of 2,000 km.",
+    "Shahed-136 launches rose again.\n[For comparison] the Tyr has a range of 2,000 km.",
+  ])(
+    "is read after a bullet, a dash, a quote, a blockquote, a heading or a bracket: %s",
+    (text) => {
+      expect(verdictOf(text).verdict).toBe("uncertain");
+    },
+  );
+
+  it.each([
+    "Шахед-136 снова атаковал Одессу. Для сравнения, Тир имеет дальность 2,000 км.",
+    "Шахед-136 снова атаковал Одессу. По сравнению с Тиром, дальность 2,000 км.",
+    "Шахед-136 снова атаковал Одессу. В сравнении со Стилетом, дальность 2,000 км.",
+    "Шахед-136 снова атаковал Одессу. В отличии от него, Тир летит на 2,000 км.",
+    "Шахед-136 снова атаковал Одессу. «Для сравнения, Тир имеет дальность 2,000 км.»",
+    "Шахед-136 знову атакував Одесу. Для порівняння, Тир має дальність 2,000 км.",
+    "Шахед-136 знову атакував Одесу. Порівняно із Тиром, дальність 2,000 км.",
+    "Шахед-136 знову атакував Одесу. У порівнянні з ним, Тир летить на 2,000 км.",
+  ])("is not the post's system in Russian or Ukrainian: %s", (text) => {
+    expect(verdictOf(text, rangeRu).verdict).toBe("uncertain");
+  });
+
+  it.each([
+    // Another system's figure inside the contrast, with "it" after the comma: the words after the
+    // comma cannot tell these from a sentence about this system, so every contrast is a shift.
+    "Shahed-136 launches rose again. Unlike the Tyr with its 2,000 km range, it is slow.",
+    "Shahed-136 launches rose again. Compared with the Tyr's 2,000 km range, it flies 40 km.",
+    "Shahed-136 launches rose again. Unlike the Tyr, the drone it replaced reaches 2,000 km.",
+    // Accepted cost: these are about the post's system and wait for the second reader.
+    "Shahed-136 launches rose again. Unlike its predecessor, it has a range of 2,000 km.",
+    "Shahed-136 launches rose again. Unlike most decoys it flies 2,000 km.",
+  ])("holds every contrast, whoever follows it: %s", (text) => {
+    expect(verdictOf(text).verdict).toBe("uncertain");
+  });
+
+  it("holds a contrast in Russian with another system's figure inside it", () => {
+    const text =
+      "Шахед-136 снова атаковал Одессу. В отличие от Тира с дальностью 2,000 км, он медленный.";
+    expect(verdictOf(text, rangeRu).verdict).toBe("uncertain");
+  });
+
+  it("does not stop a sentence that only mentions a comparison later", () => {
+    const text =
+      "Shahed-136 launches rose again. The range is about 2,000 km, a figure often used for comparison.";
+    expect(verdictOf(text)).toMatchObject({ verdict: "pass", confidence: 0.5 });
+  });
+
+  it("leaves a comparison whose own sentence names the system to the direct path (guard)", () => {
+    const text = "Launches rose again. For comparison, the Shahed-136 has a range of 2,000 km.";
+    expect(verdictOf(text)).toMatchObject({ verdict: "pass", confidence: 0.8 });
+  });
+});
