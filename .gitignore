@@ -50,3 +50,6 @@ dist-ssr
 
 # Database dumps and the image mirror written by the backup service (docker-compose.yml)
 /backups/
+
+# Caches of npm run green (scripts/green-check.mjs)
+/.cache/
