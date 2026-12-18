@@ -41,7 +41,7 @@ const OTHER_SUBJECT =
   /(?:^|\s)(?:another|other|second|unknown|unidentified|enemy|rival|інш\p{L}*|друг\p{L}*)(?:\s+[\p{L}\p{N}-]+){0,2}\s+(?:drone|uav|system|missile|aircraft|munition|дрон|бпла|система|беспилотник|ракета)(?![\p{L}\p{N}_-])/u;
 
 /** What may stand before a sentence's first word: a bullet, a dash, a quote, a bracket, a heading. */
-const LEAD = /^[\s"'«»“”„‘’(\[>#•*|–—-]*/u;
+const LEAD = /^[\s"'«»“”„‘’([>#•*|–—-]*/u;
 
 /**
  * Openers that turn to something else: a shift word, or a comparison. A comparison names what it
