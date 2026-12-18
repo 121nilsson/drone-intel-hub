@@ -1,47 +1,36 @@
 ## Summary
 
-<!-- Explain what changed. Link the phase/issue, and identify any behavior changes. -->
+<!-- What changed and why. Name any behaviour change, and what in AGENTS.md's open list it moves. -->
 
-Closes #
+## Scope
 
-## Baseline and scope
-
-- Phase / issue:
 - Starting `main` SHA:
-- PR head SHA:
+- Head SHA:
 - In scope:
 - Out of scope:
 
-## Evidence and risk assessment
+## Risk
 
-- Strongest supported claim (if this changes provenance):
-- Trust assumptions / explicit operator pins:
-- Failure, conflict, unavailable and revocation behavior:
-- Application / database / Docker impact:
-- Historical data and D5/E2 impact:
+- What an autonomous loop may now change on its own, and its switch, ledger events and way back:
+- Failure, conflict and unavailable behaviour:
+- Database / Docker impact (migrations, `package-lock.json`):
 
 ## Tests actually run
 
-| Command | Result | Notes |
-| ------- | ------ | ----- |
-|         |        |       |
+| Command         | Result | Notes |
+| --------------- | ------ | ----- |
+| `npm run green` |        |       |
 
-<!-- Clearly distinguish tests that passed, known expected failures, skipped checks and checks not executed. -->
+<!-- Say what passed, what was skipped and what was not run. -->
 
-## Adversarial self-review
+## Self-review
 
 - Potential false positives:
 - Negative and permutation tests:
 - Remaining limitations:
 
-## Production boundary
+## Review
 
-- [ ] Optional instrumentation stays disabled unless separately approved.
-- [ ] No credentials, source body text or private evidence included.
-
-## Independent review handoff
-
-- Review target: **exact current PR head SHA**
-- Requested verdict: `PASS` / `PASS WITH FINDINGS` / `REVISE REQUIRED`
-- Findings are tracked in PR review comments. A new pushed commit requires re-review of affected boundaries.
-- An independent agent that did not write the change reviews it; its findings are fixed before merge (AGENTS.md, "Finishing a job"). No AI-review provider is required for CI or merging.
+- Reviewed by an independent agent that did not write the change; its findings and what was done
+  about each are listed here (AGENTS.md, "Finishing a job").
+- No credentials, source body text or private evidence included.

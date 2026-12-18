@@ -35,9 +35,12 @@ A loop may change data on its own when it has all of these:
 4. **A brake**: a per-run cap, the nightly invariants and breaker, and a withdrawal when its
    reason stops holding.
 
-A gate is removed by making a loop act reversibly, not by adding a review step. A loop that only
-measures must say what would let it act. Every number the system produces is shown in the UI with
-what it is measured against, how many cases, its bound, and what it steers.
+A gate is removed by making a loop act reversibly, not by adding a review step. The owner decides
+when a gate opens; an agent does not hold one shut. A loop that only measures must say what would
+let it act. Do not hide a computed result behind "unavailable" as a precaution: show the value
+with its uncertainty beside it (state, source count, `disputed`, `unconfirmed`). Every number the
+system produces is shown in the UI with what it is measured against, how many cases, its bound,
+and what it steers.
 
 What each loop does is described once, in `SCHEDULED_TASKS` (`src/shared/contracts/scheduled-tasks.ts`,
 field `does`) and in the switch descriptions. The Autonomy and Ledger pages show it running.
@@ -49,19 +52,24 @@ field `does`) and in the switch descriptions. The Autonomy and Ledger pages show
 2. **No self-judging.** The extractor does not verify itself, the verifier does not promote
    itself, the promoter does not audit itself. Why: a part that grades itself can only agree.
 3. **Withhold, don't ask.** Insufficient evidence makes a claim `uncertain`: stored, shown as
-   `unconfirmed`, not counted. It goes to an automatic queue, never a human one.
+   `unconfirmed`, and never added to a confirmed value (`claimGrade`). It goes to an automatic
+   queue (the second reader, the challenger), never a human one.
 4. **Reversible beats approved.** Undo and automatic withdrawal instead of a human gate.
 5. **Heuristics own invariants; AI owns interpretation.** Units, bounds, evidence containment and
    name keys are deterministic. Semantic support and identity ambiguity are model work, with
    votes earned on controls. Neither alone promotes.
-6. **Error budgets, not zero errors.** Zero errors needs a human. Each risk tier has a budget, and
-   the system enforces it: under about 20 decided cases it says "too few to tell".
+6. **Error budgets, not zero errors.** Zero errors needs a human. Each risk tier has a budget
+   with a bound; under about 20 decided cases the system says "too few to tell". Loop caps and the
+   breaker stop a loop whose work is taken back; pausing a whole category over budget is open
+   item 4.
 7. **The judge cannot be loosened by what it judges.** The verifier is the ruler other loops are
    scored by. A loop that could make it more lenient could raise its own score without getting
    better.
    - A loop may make the verifier stricter (hold an existing pass path as uncertain) on evidence
      it cannot write itself, with switch, ledger, undo and cap, and release only what it held.
-   - Making the verifier more lenient is a code change and passes the known-answer gate in CI.
+   - Making the verifier more lenient is a code change. Once step 2 of
+     `docs/plans/verifier-paths.md` lands it must pass the known-answer gate in CI; until then,
+     measure it with `scripts/verify-anaphora-dryrun.ts`.
    - Nothing that learns reads the frozen holdout or the human seed set (`verification_audit`),
      and nothing is scored on data it was fitted on.
    - The answers a loop is graded against are never filled from the catalogue's own verdicts.
@@ -81,13 +89,14 @@ Ordered by what removes the most human dependence. Done means built, acting, and
    a path that lets constructed errors through (plan: `docs/plans/verifier-paths.md`). On the git
    known answers, the `post` identity path of `deterministic-25` passes 11 correct figures and one
    constructed error ("For comparison, the Tyr has ...": a name without a class noun), and holds
-   16 correct figures uncertain that `deterministic-24` passed ("The quadcopter designed UAV has
+   17 correct figures uncertain that `deterministic-24` passed ("The quadcopter designed UAV has
    ...").
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.
-3. **Who found the error**: withdrawals record a `finder` (self recheck, invariant, probe,
-   external), and the error rate per category counts only independent finders.
+3. **External finder**: the finder of a withdrawal is read from its actor
+   (`src/shared/infra/autonomy/finders.ts`) and only independent finders count towards an error
+   rate, but `external` (an outside reference contradicting a decision) is not wired.
 4. **Error rate steers**: a category over budget pauses its autonomous steps and notifies.
 5. **Probes judge more than model routes**: generated rules, extraction hints and correction
    kinds judged on the same posts before and after (`shiftSince`). Alias variants of probe posts.
@@ -119,6 +128,11 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
   in the same change as the code that writes it.
 - **Proposals**: a kind needs a registered applier; risk is set by code, never by the proposer;
   `AUTO_APPLY_TIERS` is opened only by the owner.
+- **Pages hydrate from the server**: a page that renders from the store uses `useAttached` and the
+  list hooks in `shared/infra/use-services.ts`, whose server snapshot is the seed.
+- **Offline tooling**: forward provenance (`src/entities/provenance`) and the semantic registry
+  (`src/entities/normalization/semantic-*`) are used by no running code. Do not extend them unless
+  asked.
 - **Page copy is English** (lint `no-nordic-ui-copy`). A Russian or Ukrainian system name is data.
 - **Deploy stays simple**: `docker compose up -d --build`. The Dockerfile runs `npm ci`, so
   `package.json` and `package-lock.json` must agree (Lovable updates only `bun.lock`).
@@ -126,8 +140,9 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
 ## Working here
 
 - **Finishing a job** (owner, 2026-12-18): when the work is done, have it reviewed by an
-  independent agent that did not write it, fix what the review finds, then commit and merge to
-  `main`. No separate approval step.
+  independent agent that did not write it, fix what the review finds, run `npm run green` (and
+  let CI pass where there is a PR), then commit and merge to `main`. `main` syncs to Lovable, so
+  it must stay green. No separate approval step.
 - `npm run green` before and after a change; only new findings block. Skill `change-discipline`.
 - Skills in `.claude/skills/`: `layer-boundaries` (placing code), `refactor-waves` (moves),
   `autonomy-change` (a new loop, switch, ledger event or proposal kind).

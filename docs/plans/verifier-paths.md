@@ -20,7 +20,8 @@ Delete this file when the last step is merged.
 ## What a spike found
 
 `diagnoseIdentity` was run on known answers built from the git corpus (`eval-corpus.json`,
-`eval-catalog.json`, `mutateFixtures`): 77 correct claims (a figure stated once, filed under the
+`eval-catalog.json`, `mutateFixtures`; an ad hoc script that step 2 replaces with a committed
+module): 77 correct claims (a figure stated once, filed under the
 post's system, its sentence as the quote) and 120 constructed errors (the same quote filed under a
 sibling the post does not name, and the distractor variants).
 
@@ -37,7 +38,7 @@ sibling the post does not name, and the distractor variants).
   than four letters, so `distinctive()` does not count it as another system, and the sentence has
   no class noun for the subject reader to place. A system the catalogue does not hold, named
   without a class noun, passes the same way.
-- It also holds 16 correct figures uncertain that `deterministic-24` passed, among them "The
+- It also holds 17 correct figures uncertain that `deterministic-24` passed, among them "The
   quadcopter designed UAV has an endurance of 60 minutes ...", "The company lists a top speed of
   80 km/h ...", and Ukrainian bullet lines ("• Швидкість: до 150 км/год"). They go to the second
   reader; nothing measured that cost before the merge. Step 2 is what would have.
