@@ -26,11 +26,14 @@ export type StatementVerdict =
 
 /** Attributes that describe an order, a program or its schedule, not the system's own properties. */
 const PROGRAM_KEY =
-  /^(?:quantity(?:_.*)?|(?:additional|prototype|planned|total)_quantity|units?_(?:ordered|delivered|planned|built)|order(?:s|_.*)?|backlog|order_backlog|deployments?|development_(?:time|status|cost|stage)|program_(?:cost|status)|procurement(?:_.*)?|(?:required_)?fleet_size|deployment_duration|(?:delivery|lead)_time)$/;
+  /^(?:quantity(?:_.*)?|(?:additional|prototype|planned|total)_quantity|units?_(?:ordered|delivered|planned|built)|order(?:s|_.*)?|backlog|order_backlog|deployments?|development_(?:time|status|cost|stage)|program_(?:cost|status)|procurement(?:_.*)?|(?:required_)?fleet_size|deployment_duration|(?:delivery|lead)_time|delivery_(?:years?|dates?|start|schedule|timeline)|(?:advance_)?payments?|contract(?:_.*)?|production_(?:time|timeline|start|rate|capacity|volume))$/;
 
-/** What someone intends or is discussing, in the sentence that carries the figure. */
+/**
+ * What someone intends or is discussing, in the sentence that carries the figure. English,
+ * Ukrainian and Russian: "скоротити цикл … до кількох секунд" is a target, not what the system does.
+ */
 const PLAN =
-  /(?<!\p{L})(?:will (?:build|buy|order|procure|produce|deliver|field|develop|extend|increase|have|be)|would (?:build|buy|order|deliver|extend|increase|be)|plans? to|planned|intends? to|intended to (?:extend|increase|reach|achieve|build)|aims? to|aimed at|seeks? to|competes? to|to extend|being discussed|under discussion|is expected to|are expected to|expected to reach|could be|should (?:be|have|reach))(?!\p{L})/iu;
+  /(?<!\p{L})(?:will (?:build|buy|order|procure|produce|deliver|field|develop|extend|increase|have|be)|would (?:build|buy|order|deliver|extend|increase|be)|plans? to|planned|intends? to|intended to (?:extend|increase|reach|achieve|build)|aims? to|aimed at|seeks? to|competes? to|to extend|being discussed|under discussion|is expected to|are expected to|expected to reach|could be|should (?:be|have|reach)|планує|планують|планується|планувалося|має намір|мають намір|має на меті|збирається|збираються|прагне|прагнуть|очікується|обговорюється|планирует|планируют|планируется|планировалось|намерен[аоы]?|намеревается|намереваются|собирается|собираются|стремится|стремятся|ожидается|обсуждается)(?!\p{L})|(?<!(?:дозволя[єю]\p{L}*|да[єю]т?ь? змогу|можна|вдал[оа]ся|вдалось|здатн\p{L}*|позволя\p{L}*|да[её]т? возможность|дают возможность|можно|удалось|способн\p{L}*)\s+)(?<!\p{L})(?:скоротити|збільшити|подовжити|сократить|увеличить|продлить)(?!\p{L})/iu;
 
 /** A cost of using the system once, not its price: "firing cost $1.50 per shot". */
 const PER_USE =

@@ -74,6 +74,13 @@ describe("statementVerdict", () => {
         "It can travel 3,000 nautical miles.",
       ],
       [spec("range", "km"), "до 30 км", "Дальність дії до 30 км."],
+      [spec("range", "km"), "до 700 км", "Заявлена виробником дальність ходу становить до 700 км."],
+      [spec("range", "km"), "до 40 км", "Дальность полета составляет до 40 км."],
+      // What the system lets one do, or managed to do, is a property, not a target.
+      [spec("range", "km"), "до 30 км", "Нова антена дозволяє збільшити дальність до 30 км."],
+      [spec("range", "km"), "до 30 км", "Ретранслятор позволяет увеличить дальность до 30 км."],
+      [spec("deploy_time", "min"), "до 5 хвилин", "Система дає змогу скоротити час до 5 хвилин."],
+      [spec("range", "km"), "до 30 км", "Удалось увеличить дальность до 30 км."],
       [spec("unit_price"), "$15,000", "Each costs $15,000."],
       [spec("range", "km"), "range of 20 kilometers", "It has a range of 20 kilometers."],
       [spec("warhead", "kg"), "30kg warhead", "It carries a 30kg warhead."],
@@ -101,6 +108,27 @@ describe("statementVerdict", () => {
       [spec("warhead", "kg"), "15 kg, of which warhead", "15 kg, of which warhead"],
       [spec("weight", "kg"), "500-pound class", "It should be a 500-pound class weapon"],
       [spec("unit_weight"), "3", "fielded three Corsair drone boats"],
+      // The post-path sample of deterministic-26 (2026-12-19).
+      [
+        spec("advance_payment"),
+        "€560 million",
+        "An advance payment of €560 million is to be made immediately after the contract is signed",
+      ],
+      [spec("production_timeline"), "18", "Производственную инфраструктуру создали за 18 месяцев"],
+      [spec("delivery_year"), "2027", "deliveries will take place during 2027"],
+      [
+        spec("engagement_cycle_time", "s"),
+        "кілька секунд",
+        "скоротити цикл від виявлення цілі до відкриття вогню до кількох секунд",
+      ],
+      [spec("range", "km"), "до 500 км", "Компанія планує збільшити дальність до 500 км."],
+      [spec("range", "km"), "до 500 км", "Разработчики намерены довести дальность до 500 км."],
+      [
+        spec("range", "km"),
+        "до 500 км",
+        "Разработчики намереваются увеличить дальность до 500 км.",
+      ],
+      [spec("contract_value_usd"), "$40 million", "The contract is worth $40 million."],
     ];
     for (const [attribute, value, passage] of doubted)
       expect(statementVerdict(attribute, value, passage), value).toMatchObject({
