@@ -44,6 +44,4 @@ Closes #
 - Review target: **exact current PR head SHA**
 - Requested verdict: `PASS` / `PASS WITH FINDINGS` / `REVISE REQUIRED`
 - Findings are tracked in PR review comments. A new pushed commit requires re-review of affected boundaries.
-- Human owner must approve merge. No AI-review provider is required for CI or merging.
-
-See [agent-review-workflow](../docs/agent-review-workflow.md) and [phase 2 status](../docs/provenance/phase2-status.md).
+- An independent agent that did not write the change reviews it; its findings are fixed before merge (AGENTS.md, "Finishing a job"). No AI-review provider is required for CI or merging.
