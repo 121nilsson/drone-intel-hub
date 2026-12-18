@@ -36,8 +36,13 @@ const LIST_SPEC_ROW = /^(?:[-*•–—]+\s*[^.!?\n]{1,60}:\s*|\|\s*[^|]+\|\s*[^
 const SPEC_SUBHEADER =
   /^(?:#+\s*)?(?:technical\s+)?(?:specs|specifications|parameters|characteristics|performance|dimensions|data|overview|key\s+specs|технічні\s+характеристики|технические\s+характеристики|характеристики|ттх|параметри|параметры)\s*:?$/u;
 
+/**
+ * A shift word, or a sentence that opens by comparing with something else. A comparison names what
+ * it compares with, but often by a name the catalogue does not hold or holds as too short to count
+ * ("For comparison, the Tyr has a range of 56 km"), so the opener itself is the shift.
+ */
 const DISQUALIFYING_SHIFT =
-  /(?:^|\s)(?:another|other|second|unknown|unidentified|enemy|rival|інш\p{L}*|друг\p{L}*)(?:\s+[\p{L}\p{N}-]+){0,2}\s+(?:drone|uav|system|missile|aircraft|munition|дрон|бпла|система|беспилотник|ракета)(?![\p{L}\p{N}_-])|^(?:meanwhile|separately|elsewhere|тим часом|между тем)(?![\p{L}\p{N}_-])/u;
+  /(?:^|\s)(?:another|other|second|unknown|unidentified|enemy|rival|інш\p{L}*|друг\p{L}*)(?:\s+[\p{L}\p{N}-]+){0,2}\s+(?:drone|uav|system|missile|aircraft|munition|дрон|бпла|система|беспилотник|ракета)(?![\p{L}\p{N}_-])|^(?:meanwhile|separately|elsewhere|for comparison|by comparison|in comparison|compared with|compared to|unlike|тим часом|для порівняння|порівняно з|на відміну від|между тем|для сравнения|по сравнению с|в отличие от)(?![\p{L}\p{N}_-])/u;
 
 /**
  * Whether a sentence turns away from the system the claim is filed under: a shift word

@@ -87,10 +87,9 @@ Ordered by what removes the most human dependence. Done means built, acting, and
 
 1. **Verifier paths**: a rule id on every check, a known-answer gate in CI, and a loop that holds
    a path that lets constructed errors through (plan: `docs/plans/verifier-paths.md`). On the git
-   known answers, the `post` identity path of `deterministic-25` passes 11 correct figures and one
-   constructed error ("For comparison, the Tyr has ...": a name without a class noun), and holds
-   17 correct figures uncertain that `deterministic-24` passed ("The quadcopter designed UAV has
-   ...").
+   known answers, the `post` identity path of `deterministic-26` passes 11 correct figures and no
+   constructed error, and holds 17 correct figures uncertain that `deterministic-24` passed ("The
+   quadcopter designed UAV has ...").
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.

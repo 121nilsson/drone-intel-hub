@@ -1,6 +1,6 @@
 # Plan: verifier paths — a rule id, a known-answer gate, a loop that only brakes
 
-Status 2026-12-18, against `main` 2ab599f (`deterministic-25`). Nothing in this plan is built yet.
+Status 2026-12-18 (`deterministic-26`): step 0 is built; steps 1 to 3 are not.
 Delete this file when the last step is merged.
 
 ## Why
@@ -45,15 +45,14 @@ sibling the post does not name, and the distractor variants).
 - With a 5 % budget and `errorRateUpperBound` (one-sided 95 %), a path needs 59 cases without an
   error to be shown within budget. 25 of 25 gives 11.3 %. No path has that many known answers.
 
-## Step 0: comparison openers (small)
+## Step 0: comparison openers (done, `deterministic-26`)
 
-- Add comparison openers to `DISQUALIFYING_SHIFT` in `verification-identity.ts`: "for comparison",
-  "by comparison", "compared with", "unlike", "для порівняння", "на відміну від", "для сравнения",
-  "в отличие от".
-- Test: the "Tyr" distractor above, and one with an invented name.
-- Open question: should a name under four letters count as another system when it stands with a
-  class noun ("the San system")? Making short names distinctive everywhere would match "San" in
-  "San Diego".
+A sentence that opens by comparing ("For comparison", "By comparison", "Unlike", "Для
+порівняння", "На відміну від", "Для сравнения", "В отличие от" and their kin) is a subject shift
+(`DISQUALIFYING_SHIFT` in `verification-identity.ts`). On the git known answers the `post` path
+now passes 11 correct figures and no constructed error. Still open: should a name under four
+letters count as another system when it stands with a class noun ("the San system")? Making short
+names distinctive everywhere would match "San" in "San Diego".
 
 ## Step 1: a rule id on every check
 

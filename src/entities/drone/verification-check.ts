@@ -49,8 +49,12 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * cannot see (verification-subject.ts): one brought in unnamed ("A new missile was shown"), a
  * designation it does not hold ("Shahed-238"), or one in the very sentence that names the system.
  * Each occurrence of a repeated quote is read at its own place; the post pass read the first one.
+ * 26: a sentence that opens by comparing ("For comparison, ...", "Unlike ...", "Для сравнения,
+ * ...") is a subject shift: the post path verified "For comparison, the Tyr has a range of 56 km"
+ * as the post's system, because a name under four letters does not count as another system
+ * (known-answer distractor, docs/plans/verifier-paths.md step 0).
  */
-export const VERIFIER_VERSION = "deterministic-25";
+export const VERIFIER_VERSION = "deterministic-26";
 
 interface CheckInput {
   kind: VerificationKind;

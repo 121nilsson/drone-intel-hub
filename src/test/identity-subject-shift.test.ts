@@ -229,3 +229,33 @@ describe("identity across a subject the post does not name", () => {
     expect(identityCheck(shahed, claim, neutral, [shahed], AT).verdict).toBe("pass");
   });
 });
+
+describe("a sentence that opens by comparing", () => {
+  // The known-answer distractor: "Tyr" is too short to count as another system, so only the opener
+  // says the figure is someone else's.
+  it.each([
+    "Shahed-136 launches rose again. For comparison, the Tyr has a range of 2,000 km.",
+    "Shahed-136 launches rose again. By comparison, the Zorka-7X flies 2,000 km.",
+    "Shahed-136 launches rose again. Unlike it, the Tyr has a range of 2,000 km.",
+  ])("is not the post's system: %s", (text) => {
+    expect(verdictOf(text).verdict).toBe("uncertain");
+  });
+
+  it.each([
+    "Шахед-136 снова атаковал Одессу. Для сравнения, Тир имеет дальность 2,000 км.",
+    "Шахед-136 знову атакував Одесу. Для порівняння, Тир має дальність 2,000 км.",
+  ])("is not the post's system in Russian or Ukrainian: %s", (text) => {
+    expect(verdictOf(text, rangeRu).verdict).toBe("uncertain");
+  });
+
+  it("does not stop a sentence about the system that only mentions a comparison later", () => {
+    const text =
+      "Shahed-136 launches rose again. The range is about 2,000 km, a figure often used for comparison.";
+    expect(verdictOf(text)).toMatchObject({ verdict: "pass", confidence: 0.5 });
+  });
+
+  it("still passes a comparison whose own sentence names the system", () => {
+    const text = "Launches rose again. For comparison, the Shahed-136 has a range of 2,000 km.";
+    expect(verdictOf(text)).toMatchObject({ verdict: "pass", confidence: 0.8 });
+  });
+});
