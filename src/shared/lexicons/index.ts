@@ -4,7 +4,7 @@ import { sv } from "./sv";
 import type { Lexicon, MoneyScale } from "./types";
 import { uk } from "./uk";
 
-export type { Lexicon, MoneyScale } from "./types";
+export type { CountedNoun, GuidanceMode, Lexicon, MoneyScale } from "./types";
 
 /** Every registered language. Add a new lexicon here and every extractor picks it up. */
 export const LEXICONS: Lexicon[] = [en, uk, ru, sv];

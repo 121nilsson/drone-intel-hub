@@ -9,6 +9,18 @@ import type { DetectedSystem, Drone } from "@/entities/drone/types";
 // The matchers live in the entity layer so the verifier uses the same definition of identity.
 export { mentions, mentionsName } from "@/entities/drone/name-key";
 
+/**
+ * Quoted names, each quote kind closed by its own kind. A single quote counts only where no
+ * letter touches its outer side: read as quotes, the apostrophes in "the operator's Lancet-3 hit
+ * the army's depot" made one name of "s Lancet-3 hit the army", which then dropped the real
+ * Lancet-3 as contained in it.
+ */
+const QUOTED: RegExp[] = [
+  /["“„]([^"“”„«»\n]{2,40})["”“]/g,
+  /«([^«»\n]{2,40})»/g,
+  /(?<![\p{L}\p{N}])['‘]([^'‘’"“”«»\n]{2,40})['’](?![\p{L}\p{N}])/gu,
+];
+
 /** Find proper nouns, acronyms and model designations without requiring quotes. */
 export function detectNames(raw: string, extraStop?: ReadonlySet<string>): string[] {
   const out: string[] = [];
@@ -24,7 +36,7 @@ export function detectNames(raw: string, extraStop?: ReadonlySet<string>): strin
     if (n.split(/\s+/).every((w) => isStop(w.toLowerCase()))) return;
     if (!out.some((o) => o.toLowerCase() === n.toLowerCase())) out.push(n);
   };
-  for (const m of raw.matchAll(/["«“']([^"»”']{2,40})["»”']/g)) add(m[1]!);
+  for (const re of QUOTED) for (const m of raw.matchAll(re)) add(m[1]!);
   // Designations: Geran-5, Molniya-1, FP-1, Lancet-3M, Shahed-238, \u041B\u0430\u043D\u0446\u0435\u0442-3\u041C. Lookarounds rather
   // than \b, which only knows ASCII letters and so never matched before a Cyrillic name.
   for (const m of raw.matchAll(
@@ -115,10 +127,9 @@ const bases = (n: string): { stem: string; variant: string }[] => {
   if (/\p{L}.*\p{N}$/u.test(s)) out.push({ stem: s, variant: "" });
   return out;
 };
-const sameFamily = (a: string, b: string) =>
-  bases(a).some((x) =>
-    bases(b).some((y) => phoneticKey(x.stem) === phoneticKey(y.stem) && x.variant !== y.variant),
-  );
+/** A name's splits with the stem as its phonetic key, so scripts compare as one. */
+const keyedBases = (n: string) =>
+  bases(n).map((b) => ({ stem: phoneticKey(b.stem), variant: b.variant }));
 
 export function resolveSystems(
   raw: string,
@@ -129,9 +140,11 @@ export function resolveSystems(
 ): DetectedSystem[] {
   const systems: DetectedSystem[] = [];
   const seen = new Set<string>();
+  // The catalogue's names, read once: step 2 compares every detected name against all of them.
+  const entries = catalog.map((d) => ({ d, names: catalogNames(d) }));
   // 1. Catalog mentions, in any script or romanisation ("Ланцет" finds Lancet)
-  for (const d of catalog) {
-    const hit = catalogNames(d).find((n) => mentionsName(raw, n));
+  for (const { d, names } of entries) {
+    const hit = names.find((n) => mentionsName(raw, n));
     if (hit && !seen.has(d.id)) {
       seen.add(d.id);
       const nameForms = [d.name, d.cyrillic, ...d.name.split(/\s*\/\s*/)];
@@ -143,6 +156,9 @@ export function resolveSystems(
       systems.push({ name: hit, matchId: d.id, matchedVia });
     }
   }
+  // Built on the first detected name that needs them: most posts name only catalogued systems.
+  let catalogKeys: Set<string> | undefined;
+  let splits: Array<{ id: string; splits: ReturnType<typeof keyedBases> }> | undefined;
   // 2. Detected names not already covered — check for variant-of relations
   for (const n of dropContained(
     detectNames(raw, extraStop),
@@ -151,8 +167,14 @@ export function resolveSystems(
     // Compared by phonetic key, so a Cyrillic spelling of a matched system is not a new one.
     const key = phoneticKey(n);
     if (systems.some((s) => phoneticKey(s.name) === key)) continue;
-    if (catalog.some((d) => catalogNames(d).some((c) => phoneticKey(c) === key))) continue;
-    const parent = catalog.find((d) => catalogNames(d).some((c) => sameFamily(n, c)));
+    catalogKeys ??= new Set(entries.flatMap((e) => e.names.map(phoneticKey)));
+    if (catalogKeys.has(key)) continue;
+    // Two names are variants when any of their splits share a stem and differ in the variant.
+    splits ??= entries.map((e) => ({ id: e.d.id, splits: e.names.flatMap(keyedBases) }));
+    const own = keyedBases(n);
+    const parent = splits.find((e) =>
+      e.splits.some((y) => own.some((x) => x.stem === y.stem && x.variant !== y.variant)),
+    );
     systems.push({ name: n, ...(parent ? { variantOf: parent.id } : {}) });
   }
   return systems;

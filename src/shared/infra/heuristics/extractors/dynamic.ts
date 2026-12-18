@@ -1,7 +1,7 @@
 import type { ExtractedSpec } from "@/entities/drone/types";
 import type { CompiledCue, CompiledFilter, CueTarget } from "@/shared/contracts/rules";
-import { cue, unit } from "@/shared/lexicons";
-import { ENVELOPE, type AddSpec, measureCue } from "./common";
+import { unit } from "@/shared/lexicons";
+import { ENVELOPE, TARGET_SPEED, type AddSpec, measureCue } from "./common";
 
 /**
  * Dynamic-rule application. A rule only adds vocabulary to a target the static extractors already
@@ -37,7 +37,7 @@ const TARGETS: Record<CueTarget, () => Target> = {
     label: "Speed",
     units: [[unit("kmh"), "km/h"]],
     gap: 16,
-    notAfter: new RegExp(cue("targetSpeed"), "iu"),
+    notAfter: TARGET_SPEED,
   }),
   endurance: () => ({
     key: "endurance",
@@ -79,6 +79,14 @@ const TARGETS: Record<CueTarget, () => Target> = {
     units: dist(),
   }),
 };
+
+/**
+ * The label a key's own extractor gives its claims, for a claim a context filter moved there, so
+ * both read the same and get the same semantic key. A key no target owns keeps its own words.
+ */
+export function labelForKey(key: string): string {
+  return Object.hasOwn(TARGETS, key) ? TARGETS[key as CueTarget]().label : key.replace(/_/g, " ");
+}
 
 /** Run every dynamic cue through the same measureCue contract as the static extractors. */
 export function extractDynamicCues(raw: string, add: AddSpec, cues: readonly CompiledCue[]) {

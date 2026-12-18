@@ -104,6 +104,9 @@ describe("dynamic rules in the engine", () => {
       },
     };
     expect(await specsOf(text, [rule])).toEqual(["target_altitude_max=3km"]);
+    // The moved claim reads as the target's own extractor labels it, so its semantic agrees.
+    const moved = await new HeuristicExtractor(1, compileRuleSnapshot([rule], 2)).extract(text, []);
+    expect(moved.specs[0]?.label).toBe("Maximum target altitude");
   });
 
   it("a suppress filter only fires within its token window", async () => {

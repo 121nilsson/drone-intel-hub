@@ -1,5 +1,5 @@
 import { parseNumber } from "@/entities/normalization/numeric";
-import { cue } from "@/shared/lexicons";
+import { alt, cue, type CountedNoun } from "@/shared/lexicons";
 import { getRe } from "../regex-cache";
 
 /** Records one spec claim; duplicates are dropped by the caller's sink. */
@@ -31,6 +31,18 @@ export const ENVELOPE = new RegExp(
     cue("suppressionRadius"),
     cue("targetAltitude"),
   ].join("|"),
+  "iu",
+);
+
+/** A target speed is the threat's, never the vehicle's own: the guard on every speed cue. */
+export const TARGET_SPEED = new RegExp(cue("targetSpeed"), "iu");
+
+/**
+ * The guard on a plain "speed" figure: a target speed is not the vehicle's, and a stated top or
+ * cruise speed is read by its own matcher, not again as a plain speed. Shared by uav and usv.
+ */
+export const NOT_PLAIN_SPEED = new RegExp(
+  `${cue("targetSpeed")}|${cue("maxSpeed")}|${cue("cruiseSpeed")}`,
   "iu",
 );
 
@@ -86,10 +98,18 @@ export function measureCue(
   }
 }
 
+/** Each counted noun's inflections, matched whole, to tell which noun a match is. */
+const countedWhole = (noun: CountedNoun) =>
+  getRe(`^${alt((l) => l.observations.counted[noun])}$`, "iu");
+
+/** Attack and procurement tallies ("launched 167 missiles overnight") are not system specs. */
+const TALLY = new RegExp(String.raw`(?<![\p{L}])${alt((l) => l.observations.tallyCues)}`, "iu");
+
 /**
- * Count nouns like "4 jammers", "2 cameras", "6 missiles" with a left-boundary guard so a
+ * Count nouns like "4 jammers", "2 cameras", "5 ракет" with a left-boundary guard so a
  * designation's number (e.g. "UAV-300") is not read as a quantity. The lookbehind rejects a digit
- * that follows a letter, digit or hyphen.
+ * that follows a letter, digit or hyphen. The claim key is the canonical noun's plural
+ * ("cameras") in every language, so a Ukrainian count lands beside an English one.
  *
  * A spaced thousands group is one number ("3 000 missiles" is three thousand, not three
  * hundred), so the group is captured whole and read with the same parser the rest of the
@@ -98,11 +118,11 @@ export function measureCue(
 export function extractCountedNouns(
   raw: string,
   add: AddSpec,
-  nouns: string[],
+  nouns: readonly CountedNoun[],
   /** Optional side effects per match (e.g. pushing to sensors/payloads arrays). */
-  onMatch?: (noun: string, quantity: number, evidence: string) => void,
+  onMatch?: (noun: CountedNoun, quantity: number, evidence: string) => void,
 ) {
-  const nounAlt = nouns.join("|");
+  const nounAlt = alt((l) => nouns.flatMap((n) => l.observations.counted[n]));
   // String.raw: in a plain template literal \p and \d lose their backslashes, which would
   // leave the lookbehind matching the letters p, L and N instead of any letter or digit.
   // Not the tail of "10,000" ("000 cameras" read as zero), and not a part count: "16 antenna
@@ -112,17 +132,10 @@ export function extractCountedNouns(
     "giu",
   );
   for (const m of raw.matchAll(re)) {
-    // Attack tallies ("launched 167 missiles overnight") are not system specs.
-    const before = raw.slice(Math.max(0, m.index! - 40), m.index!);
-    if (
-      /\b(?:launch|launched|attack|attacked|struck|overnight|fired|procure|procured|plans)\b/i.test(
-        before,
-      )
-    )
-      continue;
-    const noun = m[2]!.toLowerCase().replace(/s$/, "");
+    if (TALLY.test(raw.slice(Math.max(0, m.index - 40), m.index))) continue;
+    const noun = nouns.find((n) => countedWhole(n).test(m[2]!));
     const qty = parseNumber(m[1]!);
-    if (qty === undefined) continue;
+    if (!noun || qty === undefined) continue;
     add(`${noun}s`, `Number of ${noun}s`, qty, undefined, m[0]);
     onMatch?.(noun, qty, m[0]);
   }

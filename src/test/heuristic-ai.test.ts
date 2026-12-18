@@ -62,6 +62,18 @@ describe("detectNames", () => {
     expect(detectNames(`launched "Geran-5" today`)).toContain("Geran-5");
   });
 
+  it("does not read apostrophes as quotes, and keeps the designation between them", () => {
+    const names = detectNames(
+      "The operator's Lancet-3 struck a target; the army's report confirms.",
+    );
+    expect(names).toContain("Lancet-3");
+    expect(names.some((n) => n.startsWith("s "))).toBe(false);
+  });
+
+  it("still reads a name in single quotes", () => {
+    expect(detectNames("the 'Baba Yaga' drone returned")).toContain("Baba Yaga");
+  });
+
   it("finds model designations", () => {
     expect(detectNames("a new Shahed-238 was seen")).toContain("Shahed-238");
   });
