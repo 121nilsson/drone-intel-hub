@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { toast } from "sonner";
 import { useServices } from "@/shared/infra/use-services";
 import { Btn, Tag } from "@/shared/ui/primitives";
-import { eyebrowClass } from "@/shared/ui/eyebrow-class";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import {
   returnToQueuePatch,
   setAsideByTheSystem,
@@ -25,6 +26,7 @@ const WHEN_RETURNED: Record<NonNullable<Candidate["agedOut"]>["reason"], string>
  */
 export function SetAsideSection({ candidates }: { candidates: readonly Candidate[] }) {
   const svc = useServices();
+  const [open, setOpen] = useState(false);
   const set = setAsideByTheSystem(candidates);
   if (!set.total) return null;
 
@@ -37,14 +39,18 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
   };
 
   return (
-    <details className="inset-panel p-3">
-      <summary className={eyebrowClass({ className: "cursor-pointer select-none" })}>
-        Set aside by the system · {set.total}
-      </summary>
-      <div className="mt-2 flex flex-wrap gap-1.5">
+    <DisclosureRow
+      as="div"
+      title="Set aside by the system"
+      count={set.total.toLocaleString("en-US")}
+      meta="Return any of them to the queue"
+      open={open}
+      onToggle={() => setOpen(!open)}
+    >
+      <div className="flex flex-wrap gap-1.5">
         {set.byReason.map((r) => (
           <Tag key={r.reason} caps={false}>
-            {r.label} · {r.count}
+            {r.label} <span className="font-mono tabular-nums">{r.count}</span>
           </Tag>
         ))}
       </div>
@@ -52,11 +58,10 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
         {set.items.map((c) => (
           <li key={c.id} className="min-w-0 break-words inset-panel p-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold">{c.extraction.name ?? "Unnamed system"}</span>
+              <span className="text-sm font-medium">{c.extraction.name ?? "Unnamed system"}</span>
               <Tag caps={false}>{c.agedOut!.reason.replace(/_/g, " ")}</Tag>
-              <span className="font-mono text-muted-foreground">
-                {c.agedOut!.at.slice(0, 10)} · {c.source.split(" · ")[0]}
-              </span>
+              <span className="font-mono text-muted-foreground">{c.agedOut!.at.slice(0, 10)}</span>
+              <span className="font-mono text-muted-foreground">{c.source.split(" · ")[0]}</span>
               <Btn variant="ghost" className="ml-auto" onClick={() => giveBack(c)}>
                 Return to queue
               </Btn>
@@ -70,6 +75,6 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
           Newest {set.items.length} of {set.total} shown.
         </p>
       )}
-    </details>
+    </DisclosureRow>
   );
 }

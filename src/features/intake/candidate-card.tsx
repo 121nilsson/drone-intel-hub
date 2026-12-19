@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useServices } from "@/shared/infra/use-services";
+import { ConfidenceMeter } from "@/shared/ui/confidence";
 import { Btn, ChipButton, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 import { TranslateButton } from "@/shared/ui/translate-button";
@@ -50,12 +51,14 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
   };
 
   return (
-    <div className="min-w-0 break-words inset-panel p-4">
+    <div className="min-w-0 break-words p-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Tag tone={c.tier === 2 ? "accent" : "default"}>Tier {c.tier}</Tag>
-        <Tag tone={e.confidence > 0.75 ? "primary" : e.confidence > 0.5 ? "accent" : "danger"}>
-          conf {Math.round(e.confidence * 100)}%
-        </Tag>
+        <Tag>Tier {c.tier}</Tag>
+        <ConfidenceMeter
+          value={e.confidence}
+          discardBelow={svc.settings.autoDiscardThreshold}
+          mergeFrom={svc.settings.autoMergeThreshold}
+        />
         {e.domain && <Tag>{e.domain}</Tag>}
         {c.resolvedBy === "auto" && <Tag tone="accent">auto</Tag>}
         {/\bdeep model:\s*not/i.test(c.extraction.rationale) && (

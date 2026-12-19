@@ -141,19 +141,54 @@ export function ConfidenceTag({ level }: { level: "high" | "medium" | "low" }) {
 export function PageTitle({
   children,
   subtitle,
+  aside,
   className,
 }: {
   children: ReactNode;
   subtitle?: ReactNode;
+  /** Right of the title on wide screens, under it on phones: page figures or page actions. */
+  aside?: ReactNode;
   className?: string;
 }) {
-  return (
-    <header className={cn("min-w-0 space-y-1.5", className)}>
+  const title = (
+    <div className="min-w-0 space-y-1.5">
       <h1 className="font-sans text-[27px] leading-tight font-semibold tracking-[-0.043em] text-foreground sm:text-[32px]">
         {children}
       </h1>
       {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+    </div>
+  );
+  if (!aside) return <header className={cn("min-w-0", className)}>{title}</header>;
+  return (
+    <header
+      className={cn("flex min-w-0 flex-wrap items-end justify-between gap-x-8 gap-y-4", className)}
+    >
+      {title}
+      {aside}
     </header>
+  );
+}
+
+/**
+ * A page's few headline figures, each under its own label, for PageTitle's `aside`. One figure per
+ * fact, so nothing is joined into a dotted run the reader has to take apart.
+ */
+export function PageFigures({
+  items,
+  className,
+}: {
+  items: readonly { label: string; value: ReactNode }[];
+  className?: string;
+}) {
+  return (
+    <dl className={cn("flex flex-wrap gap-x-8 gap-y-3", className)}>
+      {items.map((it) => (
+        <div key={it.label} className="flex min-w-0 flex-col gap-0.5">
+          <dt className="text-xs text-muted-foreground">{it.label}</dt>
+          <dd className="font-mono text-xl tabular-nums text-foreground">{it.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
