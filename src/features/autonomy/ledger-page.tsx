@@ -1,11 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Btn, ListRow, PageTitle, Panel, Tag } from "@/shared/ui/primitives";
+import { Undo2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Btn, EmptyNote, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
+import { ShareBar } from "@/shared/ui/share-bar";
 import { fetchLedgerCounts, fetchLedgerPage } from "@/shared/infra/autonomy/autonomy.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { AutonomyStatus } from "@/shared/infra/evaluation/rule-sandbox.server";
 import { EVENT_CATEGORIES, eventCategory, eventLabel } from "./event-labels";
+import {
+  clockTime,
+  whenText,
+  coverageOf,
+  groupByDay,
+  reasonText,
+  subjectOf,
+  type Coverage,
+  type LedgerLine,
+} from "./ledger-view";
+import { RuleLifecycle } from "./rule-lifecycle";
 import { ReleasePathHold } from "./release-path-hold";
 import { RepairRemoved } from "./repair-removed";
 import { repairRemovals } from "./repair-removals";
@@ -24,31 +38,9 @@ export interface LedgerFilter {
   target?: string | undefined;
 }
 
-/** A run's before/after coverage, so a verifier change that lowers the verified share is visible. */
-function coverageChange(before: unknown, after: unknown): string | undefined {
-  const read = (v: unknown) => {
-    if (!v || typeof v !== "object") return undefined;
-    const o = v as Record<string, unknown>;
-    const n = (k: string) => (typeof o[k] === "number" ? (o[k] as number) : undefined);
-    const verified = n("verified");
-    if (verified === undefined) return undefined;
-    return {
-      verified,
-      uncertain: n("uncertain") ?? 0,
-      rejected: n("rejected") ?? 0,
-    };
-  };
-  const a = read(after);
-  if (!a) return undefined;
-  const b = read(before);
-  const step = (from: number, to: number) => (from === to ? `${to}` : `${from} → ${to}`);
-  return b
-    ? `${step(b.verified, a.verified)} verified · ${step(b.uncertain, a.uncertain)} uncertain · ${step(b.rejected, a.rejected)} rejected`
-    : `after: ${a.verified} verified, ${a.uncertain} uncertain, ${a.rejected} rejected`;
-}
-
 const categoryOf = (kind: string): string => eventCategory(kind) ?? OTHER;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const fmt = (n: number) => n.toLocaleString("en-US");
 
 export function LedgerPage({
   kind,
@@ -62,6 +54,7 @@ export function LedgerPage({
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(kind ? categoryOf(kind) : null);
   const [rules, setRules] = useState<AutonomyStatus | null>(null);
+  const [fold, setFold] = useState(true);
   const latest = useRef(0);
 
   // A link that opens the page on a kind also opens that kind's category.
@@ -117,7 +110,7 @@ export function LedgerPage({
     [actions, target],
   );
 
-  // Totals follow the target only: the buttons show what each kind would give.
+  // Totals follow the target only: the list shows what each kind would give.
   useEffect(() => {
     let live = true;
     setCounts(null);
@@ -149,172 +142,398 @@ export function LedgerPage({
   const categories = [
     ...EVENT_CATEGORIES.filter((c) => categoryTotals.has(c)),
     ...(categoryTotals.has(OTHER) ? [OTHER] : []),
-  ];
+  ].sort((a, b) => (categoryTotals.get(b) ?? 0) - (categoryTotals.get(a) ?? 0));
   const filtered = Boolean(kind || category || target);
+  // Keyed on the day too, so "Today" moves on past midnight.
+  const today = new Date().toDateString();
+  const days = useMemo(() => groupByDay(events, fold, new Date(today)), [events, fold, today]);
+  const lead = categories[0];
+  const leadShare = lead && allTotal ? (categoryTotals.get(lead) ?? 0) / allTotal : 0;
 
   return (
     <div className="space-y-6">
-      <PageTitle subtitle="Every decision the system made on its own, kept for good. Only heartbeat kinds, which say a loop ran, are pruned.">
-        Ledger
-      </PageTitle>
-
-      <Panel title="Decision ledger" right={<Tag mono>{events.length} shown</Tag>}>
-        {counts && (
-          <div className="mb-3 space-y-2">
-            <div className="flex flex-wrap gap-1.5">
-              <Btn
-                size="sm"
-                variant={!category ? "primary" : "ghost"}
-                onClick={() => pickCategory(null)}
-              >
-                All {allTotal}
-              </Btn>
-              {categories.map((c) => (
-                <Btn
-                  key={c}
-                  size="sm"
-                  variant={category === c ? "primary" : "ghost"}
-                  onClick={() => pickCategory(category === c ? null : c)}
-                >
-                  {c} {categoryTotals.get(c)}
-                </Btn>
-              ))}
-            </div>
-            {category && (
-              <div className="flex flex-wrap gap-1.5">
-                {kindsInCategory.map((k) => (
-                  <Btn
-                    key={k}
-                    size="sm"
-                    variant={kind === k ? "primary" : "ghost"}
-                    onClick={() => onChange({ kind: kind === k ? undefined : k, target })}
-                  >
-                    {eventLabel(k)} {counts[k]}
-                  </Btn>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {target && (
-          <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
-            Only events about
-            <Tag mono>{target}</Tag>
-            <Btn size="sm" variant="ghost" onClick={() => onChange({ kind, target: undefined })}>
-              Remove
-            </Btn>
-          </div>
-        )}
-
-        {error && (
-          <p role="alert" className="mb-3 text-sm text-destructive">
-            The ledger could not be read: {error}
-          </p>
-        )}
-
-        {events.length === 0 && !loading && !error ? (
-          <p className="text-sm text-muted-foreground">
-            {filtered
-              ? "No events match this filter."
-              : "No decisions recorded yet. Each loop appends one line per decision; the catalogue is the state, this is the history."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-border border-t border-border">
-            {events.map((e) => (
-              <ListRow
-                key={e.id}
-                title={
-                  <span className="text-xs">
-                    {eventLabel(e.action)}{" "}
-                    <span className="text-muted-foreground">
-                      ·{" "}
-                      {e.targetCollection === "drones" ? (
-                        <Link
-                          to="/systems/$id"
-                          params={{ id: e.targetId.split("/")[0]! }}
-                          className="text-primary hover:underline"
-                        >
-                          {e.targetCollection}/{e.targetId}
-                        </Link>
-                      ) : (
-                        `${e.targetCollection}/${e.targetId}`
-                      )}
-                    </span>
-                  </span>
-                }
-                subtitle={[e.reason, coverageChange(e.before, e.after)].filter(Boolean).join(" · ")}
-                {...(e.action === "catalog_repaired" && repairRemovals(e.before).length
-                  ? { below: <RepairRemoved event={e} /> }
-                  : {})}
-                {...(e.action === "verifier_path_held" && !e.reversedBy
-                  ? { actions: <ReleasePathHold rule={e.targetId} onDone={() => load(null)} /> }
-                  : {})}
-                meta={
-                  <>
-                    <Tag mono>{e.actor}</Tag>
-                    {e.verdict && <Tag mono>{e.verdict}</Tag>}
-                    {e.reversedBy && <Tag tone="danger">reversed</Tag>}
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      {e.at.slice(0, 16).replace("T", " ")}
-                    </span>
-                  </>
-                }
-              />
-            ))}
-          </ul>
-        )}
-        {loading && <p className="mt-2 text-xs text-muted-foreground">Loading…</p>}
-        {cursor && !loading && (
-          <div className="mt-3">
-            <Btn size="sm" onClick={() => load(cursor)}>
-              Load more
-            </Btn>
-          </div>
-        )}
-      </Panel>
-
-      <Panel
-        title="Rule lifecycle"
-        right={
-          rules ? (
-            <Tag tone={rules.autopromote ? "success" : "muted"} mono>
-              {rules.autopromote ? "auto-promotion on" : "auto-promotion off"}
-            </Tag>
+      <PageTitle
+        subtitle="Every decision the system made on its own, kept for good. Only heartbeats, which say a loop ran, are pruned"
+        aside={
+          counts ? (
+            <PageFigures
+              items={[
+                { label: "Decisions", value: fmt(allTotal) },
+                ...(!filtered && events[0]
+                  ? [{ label: "Last decision", value: whenText(events[0].at) }]
+                  : []),
+              ]}
+            />
           ) : undefined
         }
       >
-        <p className="text-xs text-muted-foreground">
-          Generated extraction rules are earned per category: shadow on unseen reports, then
-          auto-activated only above the precision and trust bars. This is the same
-          <Link to="/evaluation" className="mx-1 text-primary hover:underline">
-            evaluation
-          </Link>
-          machinery; the ledger above records every decision the system made, the list below records
-          rule decisions.
-        </p>
-        {rules && rules.recent.length > 0 ? (
-          <ul className="mt-2 divide-y divide-border border-t border-border">
-            {rules.recent.map((r, i) => (
-              <ListRow
-                key={`${r.ruleId}|${i}`}
-                title={<span className="font-mono text-xs">{r.ruleId}</span>}
-                subtitle={r.note ?? undefined}
-                meta={
-                  <>
-                    <Tag mono>{r.decision}</Tag>
-                    <Tag mono>{r.actor}</Tag>
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      {r.at.slice(0, 10)}
+        Ledger
+      </PageTitle>
+
+      <div className="flex flex-wrap items-start gap-6">
+        <aside
+          aria-label="Kind of decision"
+          className="min-w-0 flex-[1_1_15rem] rounded-lg border border-border bg-card p-3 shadow-xs lg:max-w-72"
+        >
+          <p className="mx-2.5 mt-1 mb-2 text-sm text-muted-foreground">Kind of decision</p>
+          {counts ? (
+            <ul className="space-y-0.5">
+              <li>
+                <CategoryButton picked={!category} onClick={() => pickCategory(null)}>
+                  <span>All</span>
+                  <span className="font-mono tabular-nums">{fmt(allTotal)}</span>
+                </CategoryButton>
+              </li>
+              {categories.map((c) => (
+                <li key={c}>
+                  <CategoryButton
+                    picked={category === c && (!kind || kindsInCategory.length < 2)}
+                    {...(kindsInCategory.length > 1 || category !== c
+                      ? { open: category === c }
+                      : {})}
+                    onClick={() => pickCategory(category === c && !kind ? null : c)}
+                  >
+                    <span className="min-w-0">{c}</span>
+                    <span className="font-mono text-muted-foreground tabular-nums">
+                      {fmt(categoryTotals.get(c) ?? 0)}
                     </span>
-                  </>
-                }
+                  </CategoryButton>
+                  {category === c && kindsInCategory.length > 1 && (
+                    <ul className="mt-0.5 mb-1 ml-3 space-y-0.5 border-l border-border pl-2">
+                      {kindsInCategory.map((k) => (
+                        <li key={k}>
+                          <CategoryButton
+                            small
+                            picked={kind === k}
+                            onClick={() => onChange({ kind: kind === k ? undefined : k, target })}
+                          >
+                            <span className="min-w-0">{eventLabel(k)}</span>
+                            <span className="font-mono text-muted-foreground tabular-nums">
+                              {fmt(counts[k] ?? 0)}
+                            </span>
+                          </CategoryButton>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mx-2.5 text-sm text-muted-foreground">
+              {error ? "The counts could not be read" : "Counting…"}
+            </p>
+          )}
+          {counts && allTotal > 0 && (
+            <div className="mx-2.5 mt-4 space-y-2">
+              <ShareBar
+                parts={categories.map((c) => ({ key: c, value: categoryTotals.get(c) ?? 0 }))}
+                picked={category}
+                label={categories.map((c) => `${c} ${categoryTotals.get(c) ?? 0}`).join(", ")}
               />
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm text-muted-foreground">No rule decisions recorded.</p>
+              {lead && (
+                <p className="text-xs text-muted-foreground">
+                  {lead} is the largest share, {Math.round(leadShare * 100)}% of{" "}
+                  {target ? "these" : "all"} decisions
+                </p>
+              )}
+            </div>
+          )}
+          <div className="mt-3 border-t border-border px-2.5 pt-3">
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={fold}
+                onChange={(e) => setFold(e.target.checked)}
+                className="accent-primary"
+              />
+              Fold repeats into one line
+            </label>
+          </div>
+        </aside>
+
+        <Panel
+          className="flex-[999_1_40rem]"
+          contentClassName="p-0"
+          title="Decisions, newest first"
+          right={
+            <span className="text-sm text-muted-foreground">
+              {events.length && counts
+                ? `${fmt(events.length)} of ${fmt(kind ? (counts[kind] ?? 0) : category ? (categoryTotals.get(category) ?? 0) : allTotal)} loaded, times are local`
+                : null}
+            </span>
+          }
+        >
+          {target && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-(--panel-pad) py-2.5 text-sm text-muted-foreground">
+              Only decisions about
+              <span className="font-mono text-foreground">{target}</span>
+              <Btn size="sm" variant="ghost" onClick={() => onChange({ kind, target: undefined })}>
+                Show all
+              </Btn>
+            </div>
+          )}
+
+          {error && (
+            <p role="alert" className="px-(--panel-pad) py-3 text-sm text-destructive">
+              The ledger could not be read: {error}
+            </p>
+          )}
+
+          {events.length === 0 && !loading && !error ? (
+            <div className="p-(--panel-pad)">
+              <EmptyNote>
+                {filtered
+                  ? "No decisions match this filter"
+                  : "No decisions recorded yet. Each loop adds one line per decision: the catalogue is the state, this is its history."}
+              </EmptyNote>
+            </div>
+          ) : (
+            days.map((d) => (
+              <section key={d.key} aria-labelledby={`day-${d.key}`}>
+                <h3
+                  id={`day-${d.key}`}
+                  className="sticky top-(--app-header-height) z-[1] border-b border-border bg-secondary px-(--panel-pad) py-2.5 text-sm font-medium"
+                >
+                  {d.label}
+                </h3>
+                <ul>
+                  {d.lines.map((l) => (
+                    <Line
+                      key={l.type === "one" ? l.event.id : l.events[0]!.id}
+                      line={l}
+                      onReleased={() => load(null)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-(--panel-pad) py-3">
+            {loading ? (
+              <span className="text-sm text-muted-foreground">Loading…</span>
+            ) : cursor ? (
+              <Btn size="sm" variant="ghost" onClick={() => load(cursor)}>
+                Load older decisions
+              </Btn>
+            ) : events.length ? (
+              <span className="text-sm text-muted-foreground">No older decisions</span>
+            ) : null}
+          </div>
+        </Panel>
+      </div>
+
+      <RuleLifecycle rules={rules} />
+    </div>
+  );
+}
+
+function CategoryButton({
+  picked,
+  open,
+  small,
+  onClick,
+  children,
+}: {
+  picked: boolean;
+  open?: boolean;
+  small?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Btn
+      variant="ghost"
+      size="sm"
+      aria-pressed={picked}
+      {...(open !== undefined ? { "aria-expanded": open } : {})}
+      onClick={onClick}
+      className={cn(
+        "h-auto w-full justify-between gap-3 border-transparent px-2.5 text-left font-normal",
+        small ? "py-1 text-[13px]" : "py-1.5 text-sm",
+        picked && "bg-selected font-medium text-foreground ring-1 ring-border ring-inset",
+      )}
+    >
+      {children}
+    </Btn>
+  );
+}
+
+const ROW =
+  "grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 border-b border-border px-(--panel-pad) py-3 last:border-b-0 sm:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,12.5rem)]";
+
+function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }) {
+  if (line.type === "fold") {
+    const first = line.events[0]!;
+    return (
+      <li className={ROW}>
+        <time
+          dateTime={first.at}
+          className="font-mono text-[13px] text-muted-foreground tabular-nums"
+        >
+          {clockTime(first.at)}
+        </time>
+        <div className="min-w-0">
+          <p className="text-sm">
+            <span className="font-medium">{eventLabel(first.action)}</span>{" "}
+            <span className="font-mono text-muted-foreground tabular-nums">
+              × {line.events.length}
+            </span>
+          </p>
+          {reasonText(first) && (
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Each: {reasonText(first)}</p>
+          )}
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            {line.events.map((e, i) => {
+              const s = subjectOf(e);
+              return (
+                <span key={e.id}>
+                  {i > 0 && ", "}
+                  {s.droneId ? (
+                    <Link
+                      to="/systems/$id"
+                      params={{ id: s.droneId }}
+                      className="text-foreground hover:text-primary hover:underline"
+                    >
+                      {s.name}
+                    </Link>
+                  ) : (
+                    s.name
+                  )}
+                </span>
+              );
+            })}
+          </p>
+        </div>
+        <Actor event={first} />
+      </li>
+    );
+  }
+
+  const e = line.event;
+  const s = subjectOf(e);
+  const reason = reasonText(e);
+  const coverage = coverageOf(e);
+  return (
+    <li className={cn(ROW, coverage && "bg-muted")}>
+      <time dateTime={e.at} className="font-mono text-[13px] text-muted-foreground tabular-nums">
+        {clockTime(e.at)}
+      </time>
+      <div className="min-w-0 space-y-2">
+        <div>
+          <p className="text-sm">
+            <span className="font-medium">{eventLabel(e.action)}</span>{" "}
+            {s.droneId ? (
+              <Link
+                to="/systems/$id"
+                params={{ id: s.droneId }}
+                className="text-primary hover:underline"
+              >
+                {s.name}
+              </Link>
+            ) : (
+              <span className="text-muted-foreground">{s.name}</span>
+            )}
+            {s.otherDroneId && (
+              <>
+                <span className="text-muted-foreground"> and </span>
+                <Link
+                  to="/systems/$id"
+                  params={{ id: s.otherDroneId }}
+                  className="text-primary hover:underline"
+                >
+                  {s.otherDroneId}
+                </Link>
+              </>
+            )}
+            {s.field && <span className="text-muted-foreground"> {s.field}</span>}
+            {s.id && (
+              <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                {" "}
+                {s.id}
+              </span>
+            )}
+            {e.reversedBy && (
+              <span className="ml-2 inline-flex items-center gap-1 text-[13px] text-warning">
+                <Undo2 aria-hidden className="size-3.5" />
+                Taken back
+              </span>
+            )}
+          </p>
+          {reason && (
+            <p className="mt-0.5 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+              {reason}
+            </p>
+          )}
+        </div>
+        {coverage && <CoverageBar {...coverage} />}
+        {e.action === "catalog_repaired" && repairRemovals(e.before).length > 0 && (
+          <RepairRemoved event={e} />
         )}
-      </Panel>
+        {e.action === "verifier_path_held" && !e.reversedBy && (
+          <ReleasePathHold rule={e.targetId} onDone={onReleased} />
+        )}
+      </div>
+      <Actor event={e} />
+    </li>
+  );
+}
+
+function Actor({ event }: { event: AutonomyEvent }) {
+  return (
+    <p className="col-start-2 min-w-0 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere] sm:col-start-auto sm:text-right">
+      {event.actor}
+      {event.verdict && <span className="block">{event.verdict}</span>}
+    </p>
+  );
+}
+
+const PARTS = [
+  { key: "verified", label: "Verified", fill: "bg-primary" },
+  { key: "uncertain", label: "Uncertain", fill: "bg-muted-foreground/40" },
+  { key: "rejected", label: "Rejected", fill: "bg-destructive" },
+] as const satisfies readonly { key: keyof Coverage; label: string; fill: string }[];
+
+/** A verification run's coverage, with the change from before it: a drop in verified shows. */
+function CoverageBar({ after, before }: { after: Coverage; before?: Coverage }) {
+  const total = after.verified + after.uncertain + after.rejected;
+  if (!total) return null;
+  const pct = (n: number) => `${(n / total) * 100}%`;
+  const part = ({ label, key, fill }: (typeof PARTS)[number]) => {
+    const from = before?.[key];
+    const to = after[key];
+    const delta = from === undefined ? 0 : to - from;
+    return (
+      <span key={key} className="inline-flex items-center gap-1.5">
+        <span aria-hidden className={cn("h-2 w-2 rounded-sm", fill)} />
+        {label}
+        <span className="font-mono text-foreground tabular-nums">
+          {from !== undefined && from !== to ? `${fmt(from)} → ${fmt(to)}` : fmt(to)}
+        </span>
+        {key === "verified" && delta < 0 && (
+          <span className="ml-1 font-mono text-warning tabular-nums">−{fmt(-delta)}</span>
+        )}
+      </span>
+    );
+  };
+  return (
+    <div className="max-w-xl">
+      <div
+        role="img"
+        aria-label={`After this run: ${after.verified} verified, ${after.uncertain} uncertain, ${after.rejected} rejected`}
+        className="flex h-2.5 gap-0.5 overflow-hidden rounded-sm"
+      >
+        {PARTS.map((p) =>
+          after[p.key] > 0 ? (
+            <div key={p.key} className={p.fill} style={{ width: pct(after[p.key]) }} />
+          ) : null,
+        )}
+      </div>
+      <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+        {PARTS.map(part)}
+        {!before && <span>Catalogue after this run</span>}
+      </p>
     </div>
   );
 }

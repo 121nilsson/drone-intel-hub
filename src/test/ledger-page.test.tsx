@@ -89,11 +89,11 @@ describe("LedgerPage", () => {
     counts.mockResolvedValue({ merge_auto_applied: 3, gap_searched: 40 });
     page.mockResolvedValue({ events: [event], nextCursor: "c" });
     open();
-    expect(await screen.findByText("two sources agree")).toBeInTheDocument();
-    expect(screen.getByText("All 43")).toBeInTheDocument();
-    expect(screen.getByText("Identity 3")).toBeInTheDocument();
-    expect(screen.getByText("Sources and collection 40")).toBeInTheDocument();
-    expect(screen.getByText("Load more")).toBeInTheDocument();
+    expect(await screen.findByText("Two sources agree")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All 43" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Identity 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sources and collection 40" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load older decisions" })).toBeInTheDocument();
   });
 
   it("says the ledger is empty, and says differently when a filter matches nothing", async () => {
@@ -103,7 +103,7 @@ describe("LedgerPage", () => {
     expect(await screen.findByText(/No decisions recorded yet/)).toBeInTheDocument();
     unmount();
     open({ target: "d9" });
-    expect(await screen.findByText("No events match this filter.")).toBeInTheDocument();
+    expect(await screen.findByText("No decisions match this filter")).toBeInTheDocument();
     expect(screen.getByText("d9")).toBeInTheDocument();
   });
 
@@ -141,8 +141,8 @@ describe("LedgerPage", () => {
       await waitFor(() =>
         expect(undoHold).toHaveBeenCalledWith({ data: { rule: "identity.post" } }),
       );
-      // The list is read again, so the row shows what is stored: reversed, with no action.
-      expect(await screen.findByText("reversed")).toBeInTheDocument();
+      // The list is read again, so the row shows what is stored: taken back, with no action.
+      expect(await screen.findByText("Taken back")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
     });
 
@@ -160,8 +160,8 @@ describe("LedgerPage", () => {
       counts.mockResolvedValue({ verifier_path_held: 1, merge_auto_applied: 1 });
       page.mockResolvedValue({ events: [{ ...held, reversedBy: "r1" }, event], nextCursor: null });
       open();
-      expect(await screen.findByText("reversed")).toBeInTheDocument();
-      expect(screen.getByText("two sources agree")).toBeInTheDocument();
+      expect(await screen.findByText("Taken back")).toBeInTheDocument();
+      expect(screen.getByText("Two sources agree")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
     });
   });
