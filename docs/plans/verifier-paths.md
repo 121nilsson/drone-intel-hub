@@ -1,9 +1,9 @@
 # Plan: verifier paths — a known-answer gate, a rule id, a loop that only brakes
 
 Status 2026-12-19 (`deterministic-28`): steps 0 to 2 are built; step 3 is not. `-27` changed the
-statement check only and `-28` changed no verdict (it names the rules), so the identity code is
-as in `-26` and the table below stands, with the corrections step 1 made to it ("As built" under
-step 1).
+statement check only and `-28` changed no state (it names the rules, and three identity details
+say why the post path refused), so identity passes what it passed in `-26` and the table below
+stands, with the corrections step 1 made to it ("As built" under step 1).
 Delete this file when the last step is merged.
 
 ## Why
