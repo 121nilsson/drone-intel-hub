@@ -108,7 +108,9 @@ describe("Second reader on injected errors", () => {
     expect(table.getByText(/1 of 30 \(4\.0%\)/)).toBeInTheDocument();
     expect(table.getByText("objection")).toBeInTheDocument();
     expect(table.getByText(/Support: altered-figure false-support bound/)).toBeInTheDocument();
-    expect(screen.getByText("False supports, altered figure")).toBeInTheDocument();
+    expect(screen.getByText(/Holds a vote in/)).toHaveTextContent(
+      "Holds a vote in 1 of 1 families and languages.",
+    );
   });
 });
 

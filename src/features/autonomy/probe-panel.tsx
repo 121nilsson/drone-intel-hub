@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AUDIT_BUDGET } from "@/entities/drone/audit";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import {
@@ -7,12 +7,14 @@ import {
   type ProbeStratum,
   type ProbeTally,
 } from "@/shared/infra/evaluation/probe-strata";
-import { fetchProbeReport } from "@/shared/infra/evaluation/probes.functions";
+import { STRATUM_MIN } from "@/entities/drone/verifier-controls";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { dateTime, pct, pctPrecise } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { Panel, Tag } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
-import { Stat } from "./stat";
+import { Figures, Stat } from "./stat";
+import { useProbeReport } from "./use-autonomy-status";
 
 /**
  * Known answers through the chain: posts whose answer is known before the pipeline reads them,
@@ -136,6 +138,108 @@ const problemColumns: readonly Column<ProbeRow>[] = [
   { id: "route", header: "Route", cell: (r) => r.route, className: "font-mono text-[11px]" },
 ];
 
+/** The failed checks of one post and its variants, read together: one cause, one row. */
+interface ProbeGroup {
+  post: string;
+  /** The post itself and its variants (…~unit, …~removal) that failed. */
+  fixtures: string[];
+  checks: ProbeRow[];
+  /** The worst result among them: wrong before error before missed. */
+  result: ProbeRow["result"];
+}
+
+const RANK: Record<ProbeRow["result"], number> = { wrong: 0, error: 1, missed: 2, ok: 3 };
+
+function groupProblems(rows: readonly ProbeRow[]): ProbeGroup[] {
+  const groups = new Map<string, ProbeGroup>();
+  for (const r of rows) {
+    const post = r.fixtureId.split("~")[0]!;
+    const g = groups.get(post) ?? { post, fixtures: [], checks: [], result: r.result };
+    if (!g.fixtures.includes(r.fixtureId)) g.fixtures.push(r.fixtureId);
+    g.checks.push(r);
+    if (RANK[r.result] < RANK[g.result]) g.result = r.result;
+    groups.set(post, g);
+  }
+  return [...groups.values()].sort(
+    (a, b) => RANK[a.result] - RANK[b.result] || b.checks.length - a.checks.length,
+  );
+}
+
+const distinct = (xs: readonly (string | undefined)[]) => [
+  ...new Set(xs.filter((x): x is string => !!x)),
+];
+
+const groupColumns: readonly Column<ProbeGroup>[] = [
+  {
+    id: "post",
+    header: "Post",
+    cell: (g) => (
+      <>
+        <span className="font-mono text-xs whitespace-nowrap" title={g.fixtures.join(", ")}>
+          {postLabel(g.post)}
+        </span>
+        {g.fixtures.length > 1 && (
+          <div className="text-xs text-muted-foreground">{g.fixtures.length} versions of it</div>
+        )}
+      </>
+    ),
+  },
+  {
+    id: "what",
+    header: "What went wrong",
+    cell: (g) => (
+      <span className="text-sm">
+        <span
+          className={
+            g.result === "wrong"
+              ? "text-destructive"
+              : g.result === "missed"
+                ? "text-warning"
+                : "text-muted-foreground"
+          }
+        >
+          {g.result === "wrong" ? "Wrong" : g.result === "missed" ? "Missed" : "Failed"}
+        </span>
+        {distinct(g.checks.map((c) => c.detail)).length > 0 && (
+          <span className="text-muted-foreground">
+            {" "}
+            · {distinct(g.checks.map((c) => c.detail)).join("; ")}
+          </span>
+        )}
+      </span>
+    ),
+  },
+  {
+    id: "checks",
+    header: "Checks",
+    cell: (g) => g.checks.length,
+    align: "right",
+    className: "font-mono",
+  },
+  {
+    id: "expected",
+    header: "Known answers",
+    cell: (g) => distinct(g.checks.map((c) => c.expected)).join(" · "),
+    className: "font-mono text-xs",
+  },
+  {
+    id: "route",
+    header: "Route",
+    cell: (g) => distinct(g.checks.map((c) => c.route)).join(", "),
+    className: "font-mono text-[11px]",
+  },
+];
+
+/** What the strata say at a glance: how many can be told apart from too few, and the worst. */
+function strataNote(strata: readonly ProbeStratum[]): string {
+  const told = strata.filter((x) => x.status !== "too_few");
+  const over = told.filter((x) => x.status === "over" && !x.short);
+  if (!told.length) return `Each under ${STRATUM_MIN} independent posts, too few to say on its own`;
+  return over.length
+    ? `${over.length} over budget, ${told.length - over.length} within; the rest too few to say`
+    : `${told.length} within budget; the rest too few to say`;
+}
+
 function trend(now: ProbeTally, before?: ProbeTally): string | undefined {
   if (!before || !before.checks || !now.checks) return undefined;
   const a = now.wrong / now.checks;
@@ -146,36 +250,38 @@ function trend(now: ProbeTally, before?: ProbeTally): string | undefined {
 }
 
 export function ProbePanel() {
-  const [report, setReport] = useState<ProbeReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchProbeReport().then(
-      (r) => {
-        if (!cancelled) setReport(r);
-      },
-      (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { data: report, error } = useProbeReport();
+  const [strataOpen, setStrataOpen] = useState(false);
+  const [checksOpen, setChecksOpen] = useState(false);
 
   const s = report?.summary;
   return (
-    <Panel title="Known answers through the chain">
-      {error && <p className="text-sm text-destructive">{error}</p>}
+    <Panel
+      title="Known answers through the chain"
+      right={
+        s ? (
+          <span className="text-xs text-muted-foreground">
+            {s.lastProbedAt ? `Last probed ${dateTime(s.lastProbedAt)}` : "Never probed"} ·{" "}
+            {s.posts} posts, last {s.windowDays} days
+          </span>
+        ) : undefined
+      }
+    >
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load the known answers ({error}).
+        </p>
+      )}
+      {!report && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
       {s && report && (
         <>
           <p className="text-sm">{probeSentence(s)}</p>
           {s.total.checks > 0 && (
             <>
-              <CardGrid cols={2} className="mt-4">
+              <Figures cols={3} className="mt-4">
                 <Stat
-                  label="Wrong (a false figure, or filed under the wrong system)"
+                  flat
+                  label="Wrong: a false figure, or the wrong system"
                   value={`${s.total.wrong} of ${s.total.checks}`}
                   hint={
                     s.total.status === "too_few"
@@ -186,29 +292,49 @@ export function ProbePanel() {
                   }
                 />
                 <Stat
+                  flat
                   label="Figures found on the right system"
                   value={found(s.total)}
                   hint={`${s.total.missed} checks missed; a miss loses a fact and files nothing false`}
                 />
                 <Stat
-                  label="Posts behind the checks"
-                  value={String(s.posts)}
-                  hint={`latest reading of each check, last ${s.windowDays} days`}
-                />
-                <Stat
-                  label="Last probed"
-                  value={s.lastProbedAt ? dateTime(s.lastProbedAt) : "never"}
+                  flat
+                  label="Probe tokens today, input"
+                  value={
+                    report.tokens
+                      ? `${report.tokens.used.input.toLocaleString("en-US")} of ${report.tokens.ceiling.input.toLocaleString("en-US")}`
+                      : "—"
+                  }
                   hint={
                     report.tokens
-                      ? `tokens today ${report.tokens.used.input.toLocaleString("en-US")} of ${report.tokens.ceiling.input.toLocaleString("en-US")} in, ${report.tokens.used.output.toLocaleString("en-US")} of ${report.tokens.ceiling.output.toLocaleString("en-US")} out`
-                      : undefined
+                      ? `output ${report.tokens.used.output.toLocaleString("en-US")} of ${report.tokens.ceiling.output.toLocaleString("en-US")}; a ceiling of their own`
+                      : "no ceiling without a database"
                   }
                 />
-              </CardGrid>
-              <div className="mt-6">
-                <Eyebrow as="h3" className="mb-1">
-                  Per attribute family, language and model route
-                </Eyebrow>
+              </Figures>
+              {report.problems.length > 0 && (
+                <div className="mt-5">
+                  <h3 className="mb-1 text-xs text-muted-foreground">
+                    Checks that did not come out right, grouped by post, wrong first
+                  </h3>
+                  <DataTable
+                    bare
+                    cards={false}
+                    label="Known-answer checks that failed, by post"
+                    columns={groupColumns}
+                    rows={groupProblems(report.problems)}
+                    rowKey={(g) => g.post}
+                  />
+                </div>
+              )}
+              <DisclosureRow
+                as="div"
+                className="mt-4"
+                title={`${s.strata.length} attribute, language and route groups`}
+                description={strataNote(s.strata)}
+                open={strataOpen}
+                onToggle={() => setStrataOpen((o) => !o)}
+              >
                 <DataTable
                   bare
                   cards={false}
@@ -217,12 +343,16 @@ export function ProbePanel() {
                   rows={s.strata}
                   rowKey={(x) => `${x.family}|${x.language}|${x.route}`}
                 />
-              </div>
+              </DisclosureRow>
               {report.problems.length > 0 && (
-                <div className="mt-6">
-                  <Eyebrow as="h3" className="mb-1">
-                    Checks that did not come out right (latest reading, wrong first)
-                  </Eyebrow>
+                <DisclosureRow
+                  as="div"
+                  className="mt-2"
+                  title="Each check that did not come out right"
+                  count={report.problems.length}
+                  open={checksOpen}
+                  onToggle={() => setChecksOpen((o) => !o)}
+                >
                   <DataTable
                     bare
                     cards={false}
@@ -231,7 +361,7 @@ export function ProbePanel() {
                     rows={report.problems}
                     rowKey={(r) => `${r.fixtureId}|${r.kind}|${r.semantic ?? ""}|${r.expected}`}
                   />
-                </div>
+                </DisclosureRow>
               )}
             </>
           )}
