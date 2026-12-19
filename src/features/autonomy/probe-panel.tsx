@@ -254,10 +254,13 @@ export function ProbePanel() {
             asked (shown as post~kind): a figure rewritten in another unit (km to miles, kg to lb,
             km/h to mph, m to ft; English posts), the sentence carrying a figure cut (that figure
             must then not be produced), and a sentence added that gives another system&apos;s figure
-            for the same attribute (it must not land on the post&apos;s system). Fixtures the system
-            harvested from its own agreeing readers are left out, since they are not an independent
-            answer, and the corpus export (scripts/eval-export.mjs) leaves them out too. No loop
-            reads a seed-set result: the two that act on the probes read the git posts only.
+            for the same attribute (it must not land on the post&apos;s system); and the known
+            answers from Wikidata (shown below): a figure Wikidata states, on a post whose claim
+            quotes it, with a name both sides answer to. Fixtures the system harvested from its own
+            agreeing readers are left out, since they are not an independent answer, and the corpus
+            export (scripts/eval-export.mjs) leaves them out too. No loop reads a seed-set result:
+            the two that act on the probes read the git posts, their variants and the answers from
+            Wikidata.
           </p>
           <p>
             Results: ok; missed (not produced, which loses a fact); wrong (a forbidden figure

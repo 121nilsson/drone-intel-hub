@@ -11,6 +11,7 @@ import { VerifierControlsPanel } from "./verifier-controls-panel";
 import { VerifierPathsPanel } from "./verifier-paths-panel";
 import { PromptVersionPanel } from "./prompt-version-panel";
 import { ProbePanel } from "./probe-panel";
+import { ExternalAnswersPanel } from "./external-answers-panel";
 import { ChallengerPanel } from "./challenger-panel";
 import { FinderPanel } from "./finder-panel";
 import { Explain, PageLinks } from "./explain";
@@ -189,8 +190,9 @@ export function AutonomyPage() {
         <ChallengerPanel />
       </div>
 
-      <div id="known-answers" className="scroll-mt-20">
+      <div id="known-answers" className="scroll-mt-20 space-y-6">
         <ProbePanel />
+        <ExternalAnswersPanel />
       </div>
 
       <div id="finders" className="scroll-mt-20">

@@ -3,6 +3,7 @@ import { createPostgresEvaluationLock } from "@/shared/infra/postgres/evaluation
 import {
   createPostgresAdjudicationStore,
   createPostgresCorpusVersions,
+  createPostgresExternalAnswerStore,
   createPostgresGitCorpusStore,
   createPostgresHarvestStore,
 } from "@/shared/infra/postgres/evaluation-repo-corpus.server";
@@ -18,6 +19,7 @@ export function createPostgresEvaluationRepo(): EvaluationRepo {
     ...createPostgresHarvestStore(),
     ...createPostgresAdjudicationStore(),
     ...createPostgresPendingFixtureStore(),
+    ...createPostgresExternalAnswerStore(),
     ...createPostgresEvaluationReportStore(),
   };
 }

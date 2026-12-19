@@ -211,6 +211,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "verifier_path_released",
   "verifier_paths_run",
   "degraded_read_requeued",
+  "external_answer_added",
+  "external_answer_withdrawn",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
@@ -242,6 +244,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   extraction_hint_unapplied: "extraction_hint_applied",
   duplicate_distinct_withdrawn: "duplicate_marked_distinct",
   verifier_path_released: "verifier_path_held",
+  external_answer_withdrawn: "external_answer_added",
 };
 
 /**

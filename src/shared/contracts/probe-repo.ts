@@ -32,10 +32,11 @@ export interface ProbeRow extends ProbeCheck {
   probedAt: string;
   fixtureId: string;
   /**
-   * A git fixture as written, a variant of a positive one (probe-mutations.ts), or a post from the
-   * audit seed set with the claims a person answered.
+   * A git fixture as written, a variant of a positive one (probe-mutations.ts), a post from the
+   * audit seed set with the claims a person answered, or an external answer (a figure Wikidata
+   * states, on a post that quotes it; external-answers.ts).
    */
-  fixtureKind: "positive" | "negative" | "mutation" | "seed";
+  fixtureKind: "positive" | "negative" | "mutation" | "seed" | "external";
   /** textLanguage of the post: en, uk, ru, other. */
   language: string;
   /** The model route the probe ran on (probeRoute). */
@@ -50,7 +51,8 @@ export interface ProbeRepo {
   /** Every row probed in the last `days` days, newest first. */
   since(days: number): Promise<ProbeRow[]>;
   /**
-   * The rows a loop may read, newest first: graded checks of the git corpus and its variants in
+   * The rows a loop may read, newest first: graded checks of the git corpus, its variants and the
+   * external answers in
    * the last `days` days, with the pipeline version and the check digest they were stamped with,
    * and the `error` row of a probe the chain threw on. Never a row from the audit seed set or a
    * row written before the stamps.

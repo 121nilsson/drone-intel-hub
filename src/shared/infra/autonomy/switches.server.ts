@@ -208,6 +208,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the loop hold a way the identity check passes claims when constructed errors pass it too often on real posts. Held claims turn unconfirmed and go to the second reader until a later verifier version measures within budget or the owner releases the path. Off: nothing is measured, held or released, and every marker comes off at the next hourly run.",
   },
+  external_answers: {
+    env: "EXTERNAL_ANSWERS",
+    default: true,
+    description:
+      "Lets the system add known answers from Wikidata: where an item that is a drone or counter-drone class shares a name with exactly one catalogue entry (and, when both name a maker, the same maker) and states a single figure that a catalogue claim also gives, the post that claim quotes becomes a known answer with Wikidata's value and the shared name, at most three posts per item and a per-run cap that grows with answers that stand. The known-answer probes then grade the chain on it. An answer is withdrawn when Wikidata stops stating that figure or the item stops matching; the owner can take one back on the Ledger, and that item and post are not paired again. Every addition and withdrawal is written to the ledger. Off: nothing is fetched or added, and the probes leave the external answers out.",
+  },
   degraded_reread: {
     env: "DEGRADED_REREAD",
     default: true,
