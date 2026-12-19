@@ -1,7 +1,8 @@
 # Plan: verifier paths — a known-answer gate, a rule id, a loop that only brakes
 
-Status 2026-12-19 (`deterministic-27`): step 0 is built; steps 1 to 3 are not. `-27` changed the
-statement check only; the identity code is as in `-26`, so the table below stands.
+Status 2026-12-19 (`deterministic-27`): steps 0 and 1 are built; steps 2 and 3 are not. `-27`
+changed the statement check only; the identity code is as in `-26`, so the table below stands,
+with the corrections step 1 made to it ("As built" under step 1).
 Delete this file when the last step is merged.
 
 ## Why
@@ -9,8 +10,8 @@ Delete this file when the last step is merged.
 1. **No gate before merge measures the verifier against known answers.** A `VERIFIER_VERSION` bump
    re-verifies the whole catalogue on the next backfill, and `evaluation:probes` runs the
    extraction chain, not `verifyClaim`.
-2. **Each verifier version is measured by a one-off script** (`scripts/verify-anaphora-dryrun.ts`),
-   for one path, when someone runs it.
+2. **Each verifier version was measured by a one-off script** for one path, when someone ran it
+   (step 1 replaced it with `scripts/verifier-diff.ts`, which measures every claim and path).
 3. **A stored verdict does not say which branch reached it.** The path is in the free-text
    `detail`; `IdentityDiagnosis.resolutionPath` exists only in the dry run. So nothing can count
    per path, hold one, or set the audit beside it.
@@ -34,7 +35,7 @@ sibling the post does not name, and the distractor variants).
 | pass `post`                | 28 / 3                              | 11 / 1              | 11 / 0              |
 | pass `antecedent`          | 6 / 0                               | 6 / 0               | 6 / 0               |
 | pass `context_anchor`      | no cases (fixtures carry no anchor) | no cases            | no cases            |
-| fail, another system named | 0 / 58                              | 0 / 58              | 0 / 58              |
+| fail, another system named | 0 / 58 (see "As built")             | 0 / 58              | 0 / 58              |
 
 - The subject reader in `deterministic-25` removed two of the three constructed errors the `post`
   path passed; `-26` removed the third (step 0).
@@ -43,7 +44,8 @@ sibling the post does not name, and the distractor variants).
   80 km/h ...", and Ukrainian bullet lines ("• Швидкість: до 150 км/год"). They go to the second
   reader; nothing measured that cost before the merge. Step 1 is what would have.
 - A wrong-system case can fail or stay uncertain and nothing else: the post does not name the
-  sibling, so no pass path is open to it. The 58 that failed show the fail branch works and say
+  sibling, so no pass path is open to it. Of the 77 right quotes filed under a sibling, step 1
+  finds 19 failed and 58 uncertain, not 58 failed. The 19 show the fail branch works; they say
   nothing about a pass path.
 - With a 5 % budget and `errorRateUpperBound` (one-sided 95 %), a rate is shown within budget
   after 59 cases without an error, or 94 with one; 25 of 25 gives 11.3 %. It is proven over
@@ -61,7 +63,8 @@ sentence's figure filed under Shahed-136:
 | "The Zarnitsa drone has a range of 56 km."                            | uncertain            |
 | "For comparison, the Zarnitsa has a range of 56 km."                  | uncertain            |
 
-Every pass path that has cases passes a constructed error. The zeros in the first table are the
+Every pass path that has cases passes a constructed error (`context_anchor` had none; step 1
+built them and it passes them too, the fourth gap). The zeros in the first table are the
 corpus's doing: `sentence()` in `probe-mutations.ts` writes every distractor with "For
 comparison", "Для порівняння" or "Для сравнения". The gaps:
 
@@ -72,6 +75,10 @@ comparison", "Для порівняння" or "Для сравнения". The g
   uncertain).
 - `antecedent`: a continuation word ("Its") opens a sentence about something else. "Its rival
   has a range of 56 km." passes as well; the mid-sentence "by contrast" is not what does it.
+- `context_anchor` (found by step 1): a verbatim anchor sentence that names the system, then a
+  sentence about a subject the catalogue does not hold ("The Zarnitsa has a range of 56 km.").
+  The check asks that nothing between the anchor and the quote names another catalogued system
+  or shifts the subject, and that sentence is the quote itself.
 
 ## Step 0: comparison openers (done, `deterministic-26`)
 
@@ -82,11 +89,11 @@ comparison", "By contrast", "Unlike", "Compared with", "As opposed to", "Для 
 predecessor, it has ..." is held too: the words after the comma cannot tell it from "Unlike the
 Tyr with its 56 km range, it is slow", and a held figure only waits for the second reader.
 
-Still open: the three gaps above. For short names, making them distinctive everywhere would match
+Still open: the four gaps above. For short names, making them distinctive everywhere would match
 "San" in "San Diego"; counting them only with a class noun or as a sentence's grammatical subject
 are the options.
 
-## Step 1: a known-answer gate for the verifier
+## Step 1: a known-answer gate for the verifier (built)
 
 First, so that step 2, which touches every branch of every check, is done under it.
 
@@ -117,17 +124,43 @@ First, so that step 2, which touches every branch of every check, is done under 
   a stricter rule now holds are its cost. It adds a known leak only for a case that is new in the
   same change, and refuses to turn a caught case into a leak; doing that by hand is making the
   verifier more lenient, which the review of the change looks for.
-- The three gaps of 2026-12-19 enter as known leaks. Closing one is its own change: a leak
+- The gaps of 2026-12-19 (and the fourth, `context_anchor`, which step 1 found) enter as known leaks. Closing one is its own change: a leak
   leaves the list, and the right cases it newly holds show beside it.
 - The gate says caught or leaked per case, never "within budget". The corpus is 68 posts, cases
   from one post are not independent, and 59 posts without a leak are what a 5 % bound needs. The
   rate is step 3's, on real posts.
 
-**Against the database, locally.** `scripts/verify-anaphora-dryrun.ts` becomes
-`scripts/verifier-diff.ts`: stored verdict against the new code's verdict for every claim, a
+**Against the database, locally.** `scripts/verifier-diff.ts` (the old anaphora dry run, renamed
+and widened): stored verdict against the new code's verdict for every claim, a
 transition matrix (verified, uncertain, rejected) per path, language and attribute family, and a
 stratified CSV sample from every changed cell, at most one claim per post as today. Read-only. It
 warns when the stored verdicts are of mixed versions.
+
+**As built** (`verifier-known-answers.ts`, `verifier-baseline.ts`, `scripts/verifier-baseline.ts`,
+`src/test/verifier-known-answers.test.ts`, `scripts/verifier-diff.ts`). What the build showed, and
+where it differs from the text above:
+
+- The right cases are the 77 of the spike, to the figure (20 `direct`, 11 `post`, 6 `antecedent`,
+  40 uncertain): of 81 figures stated once, four are in posts that name no system or several.
+  The wrong-system invariants are 19 failed and 58 uncertain, not 58 failed. The spike's 120
+  constructed errors are not reproducible from its description; step 1 builds 154 invariant and
+  178 path-aimed wrong cases.
+- The corpus has 50 English and 18 Ukrainian posts and no Russian one: the Russian wording is
+  built and tested on a hand-made post, and no real Russian case is in the baseline.
+- `antecedent` has six bases, all Ukrainian, so the three antecedent mutations are also built
+  from a post whose figure sentence names the system (`direct`): the walk reads only the
+  sentences before the figure, and the block begins with a sentence that names the system.
+  `context_anchor` has no base of its own and takes `direct` ones.
+- The probes' `LABELS` has no line for `speed.stated` and the dimensions, which are most of the
+  Ukrainian figures; `verifier-known-answers.ts` keeps its own few lines for them.
+- `npm run verifier:baseline` runs `npx tsx`: `tsx` is not a dependency (every script here
+  fetches it on demand) and adding it would change `package-lock.json`.
+- The script refuses one more thing than written above: a new wrong case that leaks only
+  because its right case, not verified at the baseline, is verified now. Otherwise a change that
+  makes the verifier accept more right figures would add its new leaks as "new cases".
+- A new mutation's name goes in `MUTATIONS`; step 3 builds on real posts from the same table
+  (`build` takes a context, not a fixture), not from `buildKnownAnswerCases`, which reads
+  fixtures.
 
 ## Step 2: a rule id on every check
 
@@ -179,8 +212,8 @@ measured under the current version.
 
 **What holds.** A mutation kind with a known leak on that path in the step 1 baseline is measured
 and shown, and does not count towards a hold. CI already knows it, and counting it would hold
-`post`, `antecedent` and `direct` in the first three runs as the code stands: every machine
-verdict uncertain until the second reader has read it, which is deleting the three paths with
+`post`, `antecedent`, `direct` and `context_anchor` in the first four runs as the code stands: every machine
+verdict uncertain until the second reader has read it, which is deleting the four paths with
 more steps. What counts is a leak of a kind the git corpus says the path catches: a fix fitted on
 68 git posts that does not carry to real ones.
 
@@ -260,4 +293,4 @@ the confidence. The loop needs none of it.
   without the marker is not held.
 - The corpus is small: 68 posts, 5 of them expecting no figure; of 107 expected figures 81 are
   stated exactly once and 26 are skipped (20 stated more than once, 6 that `figureOccurrences`
-  does not find).
+  does not find). Of the 81, 77 are right cases.
