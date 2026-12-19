@@ -6,6 +6,7 @@ import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { AutonomyStatus } from "@/shared/infra/evaluation/rule-sandbox.server";
 import { EVENT_CATEGORIES, eventCategory, eventLabel } from "./event-labels";
+import { ReleasePathHold } from "./release-path-hold";
 import { RepairRemoved } from "./repair-removed";
 import { repairRemovals } from "./repair-removals";
 
@@ -244,6 +245,9 @@ export function LedgerPage({
                 subtitle={[e.reason, coverageChange(e.before, e.after)].filter(Boolean).join(" · ")}
                 {...(e.action === "catalog_repaired" && repairRemovals(e.before).length
                   ? { below: <RepairRemoved event={e} /> }
+                  : {})}
+                {...(e.action === "verifier_path_held" && !e.reversedBy
+                  ? { actions: <ReleasePathHold rule={e.targetId} onDone={() => load(null)} /> }
                   : {})}
                 meta={
                   <>

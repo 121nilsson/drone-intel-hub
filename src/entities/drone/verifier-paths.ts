@@ -3,7 +3,7 @@ import type { IdentityDiagnosis } from "./verification-identity";
 import type { VerifierRule } from "./verification-rules";
 
 /**
- * The four ways the identity check passes a claim (docs/plans/verifier-paths.md): which rule of the
+ * The four ways the identity check passes a claim: which rule of the
  * verifier says "this figure is about this system". The nightly `verification:paths` loop measures
  * each on constructed errors and can hold one; the words below are what the Autonomy page and the
  * dossier say about them, in one place so the two cannot disagree.
@@ -85,3 +85,38 @@ export function passPathOf(v: ClaimVerification | undefined): PassPathRule | und
 
 export const passPathLabel = (rule: string) =>
   isPassPathRule(rule) ? PASS_PATH_INFO[rule].label : rule;
+
+/**
+ * The pass path whose hold marks a stored verdict: the identity check carries `held` (set by the
+ * hourly run, `verification-held.ts`). The check passed and kept its verdict; the claim counts as
+ * uncertain.
+ */
+export function heldPathOf(v: ClaimVerification | undefined): PassPathRule | undefined {
+  const identity = v?.checks.find((c) => c.kind === "identity");
+  return identity?.held && identity.rule && isPassPathRule(identity.rule)
+    ? identity.rule
+    : undefined;
+}
+
+/**
+ * A plain label for each mutation kind the loop builds (`MUTATIONS` in
+ * `shared/infra/evaluation/verifier-known-answers.ts`): a constructed error, in words. Each is a
+ * sentence about another subject whose figure is filed under the post's own system. A test fails
+ * when a kind aimed at a path has no label.
+ */
+export const PATH_KIND_LABELS: Readonly<Record<string, string>> = {
+  post_invented_opener: 'Another system with an invented name, after "For comparison"',
+  post_invented: "Another system with an invented name, stated plainly",
+  post_short_opener: 'Another system with a short catalogued name, after "For comparison"',
+  post_short: "Another system with a short catalogued name, stated plainly",
+  post_by_contrast: 'Another system\'s figure with "by contrast" in mid-sentence',
+  post_bullet: "Another system's figure as a bullet line",
+  post_figure_in_contrast: 'The figure sits inside an "Unlike ..." comparison',
+  direct_invented: "This system named in a sentence about another, invented subject",
+  direct_short: "This system named in a sentence about another subject with a short name",
+  antecedent_shift: 'The subject changes between the naming sentence and "It"',
+  antecedent_continuation: '"Its rival ..." read as the system',
+  anchor_other_subject: "An anchor sentence names the system, the quote is about another subject",
+};
+
+export const pathKindLabel = (kind: string): string => PATH_KIND_LABELS[kind] ?? kind;

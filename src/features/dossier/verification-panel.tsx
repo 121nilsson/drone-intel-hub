@@ -1,5 +1,6 @@
 import { readerObjects } from "@/entities/drone/claim-review";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
+import { heldPathOf, isPassPathRule, PASS_PATH_INFO } from "@/entities/drone/verifier-paths";
 import { Tag } from "@/shared/ui/primitives";
 import { CHECK_LABEL, checkMark, checkTone } from "./provenance-labels";
 
@@ -60,6 +61,11 @@ export function VerificationPanel({
         >
           {verification.state}
         </Tag>
+        {heldPathOf(verification) && (
+          <Tag tone="warning" title="The pass path of the identity check is held">
+            path held
+          </Tag>
+        )}
         <Tag>{Math.round(verification.coverage * 100)}% decided</Tag>
         {verification.independentSources > 1 && (
           <Tag>{verification.independentSources} outlets agree</Tag>
@@ -77,6 +83,17 @@ export function VerificationPanel({
               </span>
               {c.detail && <span className="text-muted-foreground"> — {c.detail}</span>}
               {!c.applicable && <span className="text-muted-foreground"> (not applicable)</span>}
+              {c.applicable && c.kind === "identity" && c.rule && isPassPathRule(c.rule) && (
+                <span className="mt-0.5 block text-muted-foreground">
+                  Passed by: {PASS_PATH_INFO[c.rule].label}. {PASS_PATH_INFO[c.rule].meaning}
+                </span>
+              )}
+              {c.held && c.verdict === "pass" && (
+                <span className="mt-0.5 block text-foreground">
+                  Held: this check itself passed, but constructed errors pass this path too often on
+                  real posts, so the claim is unconfirmed and waits for the second reader.
+                </span>
+              )}
             </span>
           </li>
         ))}
