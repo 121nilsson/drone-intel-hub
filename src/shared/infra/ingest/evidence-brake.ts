@@ -38,37 +38,43 @@ export async function applyEvidenceBrake(
     ...(extraction.specs ? [extraction.specs] : []),
     ...(extraction.systemExtractions ?? []).map((s) => s.specs),
   ];
-  // A spec can sit in both the primary list and a system list: each figure is judged once.
-  const failing = new Set<ExtractedSpec>();
+  // A figure can sit in both the primary list and a system list, as one object or as two equal
+  // copies (the model returns the primary's figures at the top level too): each figure is judged,
+  // counted and repaired once, by what it says.
+  const failing = new Map<string, ExtractedSpec>();
   for (const group of groups)
-    for (const spec of group) if (!holdsIn(folded, spec)) failing.add(spec);
+    for (const spec of group)
+      if (!holdsIn(folded, spec) && !failing.has(figureKey(spec)))
+        failing.set(figureKey(spec), spec);
   if (failing.size === 0) return { dropped: 0, requoted: 0 };
 
   const aiExtraction = engine === "ai" || engine === "combined";
-  const askable = [...failing].filter((spec) => aiExtraction && producedByAi(spec));
-  const repairs = new Map<ExtractedSpec, ExtractedSpec>();
+  const askable = [...failing.values()].filter((spec) => aiExtraction && producedByAi(spec));
+  /** The accepted repaired quote per figure. */
+  const repairs = new Map<string, string>();
   if (requoter && askable.length > 0) {
     const batch = askable.slice(0, REQUOTE_MAX_ITEMS);
     const items: RequoteItem[] = batch.map((spec, i) => ({
       ref: String(i + 1),
       label: spec.label,
       value: `${spec.value}${spec.unit ? ` ${spec.unit}` : ""}`,
-      quote: String(spec.evidence ?? spec.raw),
+      quote: String(spec.evidence ?? spec.raw ?? spec.value),
     }));
     const replies = await requestQuotes(requoter, raw, items);
     const byRef = new Map(replies.map((r) => [r.ref, r.quote]));
     batch.forEach((spec, i) => {
       const quote = byRef.get(String(i + 1));
-      if (quote && quoteAccepted(folded, quote, spec))
-        repairs.set(spec, { ...spec, evidence: quote });
+      if (quote && quoteAccepted(folded, quote, spec)) repairs.set(figureKey(spec), quote);
     });
   }
 
   const keep = (group: ExtractedSpec[]): ExtractedSpec[] =>
     group.flatMap((spec) => {
-      if (!failing.has(spec)) return [spec];
-      const repaired = repairs.get(spec);
-      return repaired ? [repaired] : [];
+      const key = figureKey(spec);
+      if (!failing.has(key)) return [spec];
+      const repaired = repairs.get(key);
+      // Each copy keeps its own fields (its producer, its provenance) and takes the repaired quote.
+      return repaired ? [{ ...spec, evidence: repaired }] : [];
     });
   if (extraction.specs) extraction.specs = keep(extraction.specs);
   if (extraction.systemExtractions)
@@ -139,9 +145,18 @@ export function brakeObservations(raw: string, extraction: Extraction): number {
   return dropped;
 }
 
-/** A spec with no proof passes; otherwise its quote must occur in the post. */
+/** What a figure says, so two equal copies of it are one figure to judge and repair. */
+const figureKey = (s: ExtractedSpec) =>
+  JSON.stringify([s.key, s.label, String(s.value), s.unit ?? "", s.evidence ?? s.raw ?? ""]);
+
+/**
+ * A spec with no proof passes; otherwise its quote must occur in the post. A text value is its
+ * own proof: the brake runs before normalization, which used to set `raw` to it, so a text figure
+ * with no quote was checked by its wording and still is.
+ */
 function holdsIn(folded: string, spec: ExtractedSpec): boolean {
-  const proof = spec.evidence ?? spec.raw;
+  const proof =
+    spec.evidence ?? spec.raw ?? (typeof spec.value === "string" ? spec.value : undefined);
   if (!proof) return true;
   return folded.includes(fold(String(proof)));
 }

@@ -135,6 +135,32 @@ describe("evidence brake: every system of a multi-system post", () => {
     ],
   });
 
+  it("judges and repairs the primary's figure once when the model also returns it at the top level", async () => {
+    const shape = twoSystems();
+    const bad = spec({ evidence: "range of forty kilometres" });
+    shape.specs = [structuredClone(bad)];
+    shape.systemExtractions![0]!.specs = [structuredClone(bad)];
+    const requote = vi.fn(async (_raw: string, items: RequoteItem[]) =>
+      items.map((i) => ({ ref: i.ref, quote: null })),
+    );
+    const res = await runTwoTier(TWO, "src", deps(aiTier(shape, requote)));
+    expect(res.trace?.droppedForEvidence).toBe(2);
+    expect(requote.mock.calls[0]![1].map((i) => i.value)).toEqual(["40 km", "5 kg"]);
+  });
+
+  it("drops a text figure with no quote whose wording is not in the post", async () => {
+    const text = spec({
+      key: "guidance",
+      label: "Guidance",
+      value: "laser beam riding",
+    });
+    delete text.evidence;
+    delete text.unit;
+    const res = await runTwoTier(POST, "src", deps(aiTier(extraction([text]))));
+    expect(res.trace?.droppedForEvidence).toBe(1);
+    expect(res.candidate.extraction.specs).toHaveLength(0);
+  });
+
   it("drops a figure and an observation of a related system whose quote is not in the post", async () => {
     const d = deps(aiTier(twoSystems()));
     const res = await runTwoTier(TWO, "src", d);
