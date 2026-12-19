@@ -79,6 +79,54 @@ export function healthAfterFetch(
   };
 }
 
+/** How many sources must fail to reach their host, with none answering, to call it our network. */
+export const OUTAGE_MIN_SOURCES = 3;
+
+/**
+ * A failure in which no host answered (DNS, socket, timeout). A status the host returned, such as
+ * "HTTP 403" or "Telegram 404", is that host's own answer and never matches.
+ */
+export function isUnreachable(error: string | undefined): boolean {
+  return !!error && /fetch failed|timeout|network|econn|enotfound|eai_again|socket/i.test(error);
+}
+
+/**
+ * This host's own network being down, read from one run: no source answered at all, and at least
+ * OUTAGE_MIN_SOURCES could not be reached. `errors` holds one entry per fetched source, undefined
+ * for one that answered. Such a run says nothing about any source, so it must not count towards a
+ * pause: on 2026-12-17 one outage here paused 70 of 98 sources for a week.
+ *
+ * A run with fewer sources cannot tell the two apart and counts as before.
+ */
+export function fleetUnreachable(errors: (string | undefined)[]): boolean {
+  return errors.length >= OUTAGE_MIN_SOURCES && errors.every(isUnreachable);
+}
+
+export interface FetchOutcome {
+  /** The source as it was before this run's fetch. */
+  s: MonitoredSource;
+  error: string | undefined;
+  fetched: number;
+}
+
+/**
+ * The health patch per source after one collection run; empty when the run was an outage on this
+ * host, so every streak stays where it was.
+ */
+export function healthAfterRun(
+  outcomes: FetchOutcome[],
+  now = Date.now(),
+): { offline: boolean; patches: { id: string; patch: Partial<MonitoredSource> }[] } {
+  if (fleetUnreachable(outcomes.map((o) => o.error))) return { offline: true, patches: [] };
+  return {
+    offline: false,
+    patches: outcomes.map((o) => ({
+      id: o.s.id,
+      patch: healthAfterFetch(o.s, o.error, now, o.fetched),
+    })),
+  };
+}
+
 /** Turning a source on by hand starts it with a clean record. */
 export function reenable(): Partial<MonitoredSource> {
   return {
