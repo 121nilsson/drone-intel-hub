@@ -13,7 +13,7 @@ import sourceSyncTask from "../../tasks/sources/sync";
 vi.mock("nitro/task", () => ({ defineTask: (task: unknown) => task }));
 vi.mock("@/shared/infra/postgres/migrate.server", () => ({ ensureMigrated: async () => {} }));
 vi.mock("@/shared/infra/task-runs.server", () => ({
-  ranOutcome: () => {},
+  syncOutcome: () => {},
   recordTaskRun: async (_name: string, _origin: string, run: () => unknown) => run(),
 }));
 

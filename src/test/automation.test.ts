@@ -3,6 +3,7 @@ import {
   FAILURES_BEFORE_PAUSE,
   PAUSE_MS,
   SILENT_RUNS,
+  collectionStall,
   healthAfterFetch,
   healthAfterRun,
   isCollectable,
@@ -101,6 +102,64 @@ describe("source health", () => {
       const r = healthAfterRun([outcome("a", "fetch failed"), outcome("b", "fetch failed")], NOW);
       expect(r.offline).toBe(false);
       expect(r.patches).toHaveLength(2);
+    });
+  });
+
+  describe("collection that has stopped", () => {
+    const HOUR = 3_600_000;
+    const answered = (id: string, hoursAgo: number, over: Partial<MonitoredSource> = {}) =>
+      source({ id, lastFetched: iso(NOW - hoursAgo * HOUR), ...over });
+    const paused = (id: string) =>
+      answered(id, 40, { pausedUntil: iso(NOW + 5 * DAY), lastError: "fetch failed" });
+
+    it("says nothing while sources answer and few are paused", () => {
+      expect(collectionStall([answered("a", 0.2), answered("b", 30), paused("c")], NOW)).toBeNull();
+      expect(collectionStall([], NOW)).toBeNull();
+      // A list nothing was ever fetched from has no reading yet.
+      expect(collectionStall([source({ id: "a" }), source({ id: "b" })], NOW)).toBeNull();
+    });
+
+    it("names the pause when half of the sources that are on are paused", () => {
+      const list = [paused("a"), paused("b"), paused("c"), answered("d", 0.2), answered("e", 0.2)];
+      expect(collectionStall(list, NOW)).toBe(
+        `Collection stalled: 3 of 5 sources are stopped after failing (3 paused, the first until ${iso(
+          NOW + 5 * DAY,
+        )
+          .slice(0, 16)
+          .replace("T", " ")} UTC; 0 switched off by the system)`,
+      );
+      // A pause that has ended, a source switched off and X do not count.
+      const over = { pausedUntil: iso(NOW - DAY) };
+      expect(
+        collectionStall(
+          [
+            answered("a", 0.2, over),
+            answered("b", 0.2, over),
+            answered("c", 0.2, over),
+            { ...paused("d"), autoSync: false },
+            { ...paused("e"), platform: "X" },
+          ],
+          NOW,
+        ),
+      ).toBeNull();
+    });
+
+    it("counts a source the system switched off for failing as stopped", () => {
+      const off = (id: string) =>
+        answered(id, 0.2, { autoSync: false, disabledReason: "Turned off: still failing" });
+      const stall = collectionStall([off("a"), off("b"), off("c"), answered("d", 0.2)], NOW);
+      expect(stall).toContain("3 of 4 sources are stopped after failing");
+      expect(stall).toContain("3 switched off by the system");
+    });
+
+    it("names the silence when no source has answered for three hours", () => {
+      const failing = (id: string) => answered(id, 0.1, { lastError: "fetch failed" });
+      expect(collectionStall([answered("a", 2.9), failing("b")], NOW)).toBeNull();
+      expect(collectionStall([answered("a", 3.1), failing("b")], NOW)).toBe(
+        `Collection stalled: no source has answered since ${iso(NOW - 3.1 * HOUR)
+          .slice(0, 16)
+          .replace("T", " ")} UTC`,
+      );
     });
   });
 

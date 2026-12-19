@@ -4,7 +4,7 @@ import {
   runAutoSync,
   runScheduledAutoSync,
 } from "../../src/shared/infra/sources/source-sync.server";
-import { ranOutcome, recordTaskRun } from "../../src/shared/infra/task-runs.server";
+import { recordTaskRun, syncOutcome } from "../../src/shared/infra/task-runs.server";
 
 /**
  * Scheduled auto-ingest. Nitro drives this on the cron in vite.config.ts.
@@ -32,7 +32,7 @@ export default defineTask({
       "sources:sync",
       "schedule",
       () => (scheduled ? runScheduledAutoSync(minIntervalMs) : runAutoSync({ minIntervalMs })),
-      ranOutcome,
+      syncOutcome,
     );
     console.log(`[sources:sync] ${res.ran ? "ran" : "skipped"} - ${res.reason}`);
     return { result: res.reason };

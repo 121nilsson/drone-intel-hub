@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { readSyncState, type SyncState } from "../sync-state-read.server";
 import { runAutoSync } from "./source-sync.server";
-import { ranOutcome, recordTaskRun } from "../task-runs.server";
+import { recordTaskRun, syncOutcome } from "../task-runs.server";
 
 export type { SyncState } from "../sync-state-read.server";
 
@@ -16,5 +16,5 @@ export const triggerAutoSync = createServerFn({ method: "POST" })
     force: d?.force === true,
   }))
   .handler(async ({ data }) =>
-    recordTaskRun("sources:sync", "manual", () => runAutoSync(data), ranOutcome),
+    recordTaskRun("sources:sync", "manual", () => runAutoSync(data), syncOutcome),
   );

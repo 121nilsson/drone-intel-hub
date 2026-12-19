@@ -34,8 +34,12 @@ export type { Fetcher } from "@/shared/infra/ingest/collect";
 export { processPending } from "@/shared/infra/ingest/process-pending";
 export { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 export {
+  DEGRADED_REREAD_WAIT_MS,
+  MAX_DEGRADED_REREADS,
   REANALYSIS_BATCH,
+  degradedRereadDueAt,
   isStale,
+  requeueDegraded,
   requeueFailed,
   requeueStale,
 } from "@/shared/infra/ingest/requeue";

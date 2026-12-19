@@ -61,6 +61,29 @@ async function readJobs(): Promise<JobHealth[]> {
   });
 }
 
+/**
+ * The source sync's own finding that collection has stopped, from its newest run that ran.
+ * Exported for its test.
+ */
+export function stallFrom(
+  rows: readonly { task: string; startedAt: Date; status: string; summary?: string | null }[],
+): NotableInput["collectionStall"] {
+  const runs = rows
+    .filter((r) => r.task === "sources:sync" && r.status !== "skipped" && r.status !== "running")
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
+  if (runs[0]?.status !== "alert") return undefined;
+  let first = runs[0];
+  for (const r of runs) {
+    if (r.status !== "alert") break;
+    first = r;
+  }
+  return {
+    since: first.startedAt.toISOString(),
+    // The task summary is the stall sentence, then the run's usual line.
+    summary: (runs[0].summary ?? "Collection stalled").split(". Collected ")[0]! + ".",
+  };
+}
+
 async function readPaused(now: Date): Promise<PausedLoop[]> {
   const out: PausedLoop[] = [];
   for (const c of BREAKER_CATEGORIES) {
@@ -109,7 +132,7 @@ async function tolerate<T>(what: string, read: () => Promise<T>, empty: T): Prom
 
 export async function readNotableInput(now: Date): Promise<NotableInput> {
   const services = serverServices();
-  const [events, jobs, paused, ceilings, cooldown, backups, budgets, rereadHold] =
+  const [events, jobs, paused, ceilings, cooldown, backups, budgets, rereadHold, stall] =
     await Promise.all([
       tolerate(
         "the ledger",
@@ -131,6 +154,11 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
       tolerate("the backup runs", () => services.ops.backupRuns(BACKUP_RUNS_READ), null),
       tolerate("provider budgets", budgetSummary, []),
       tolerate("the archive re-read hold", () => rereadHoldInForce(now), undefined),
+      tolerate(
+        "the source sync runs",
+        async () => stallFrom(await services.taskRuns.recent()),
+        undefined,
+      ),
     ]);
   return {
     budgets,
@@ -142,6 +170,7 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
     ...(cooldown ? { providerOutage: cooldown } : {}),
     ...(backups ? { backups } : {}),
     ...(rereadHold ? { rereadHold } : {}),
+    ...(stall ? { collectionStall: stall } : {}),
   };
 }
 

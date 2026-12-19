@@ -127,6 +127,56 @@ export function healthAfterRun(
   };
 }
 
+/** How long with no source answering before the sync says collection has stopped. */
+export const STALL_MS = 3 * 3_600_000;
+
+/**
+ * Why collection has stopped or is about to, in one sentence; null while it runs. Read after a
+ * sync from the sources as stored, so the job that polls them cannot report "ok" while it polls
+ * nothing: on 2026-12-17 every source was paused and the sync ran green for 36 hours.
+ *
+ * Two readings, either is enough:
+ *  - at least half of the sources meant to be collected are paused or were switched off by the
+ *    system for failing (and at least OUTAGE_MIN_SOURCES of them): both are per source, so that
+ *    many at once is a fleet event;
+ *  - no source has answered for STALL_MS (`lastFetched` without `lastError` is an answer).
+ *
+ * Sources an analyst switched off and X (collected only by hand) are not counted. A list where nothing was
+ * ever fetched says nothing yet.
+ */
+export function collectionStall(
+  sources: readonly MonitoredSource[],
+  now = Date.now(),
+): string | null {
+  // A source the system turned off for failing (it wrote `disabledReason`) is still one that was
+  // meant to be collected: a second outage after the pause turns the fleet off, not on pause.
+  const systemOff = (s: MonitoredSource) => s.autoSync === false && !!s.disabledReason;
+  const on = sources.filter((s) => s.platform !== "X" && (s.autoSync !== false || systemOff(s)));
+  if (!on.length) return null;
+  const parts: string[] = [];
+  const paused = on.filter((s) => !systemOff(s) && isPaused(s, now));
+  const off = on.filter(systemOff);
+  const stopped = paused.length + off.length;
+  if (stopped >= OUTAGE_MIN_SOURCES && stopped * 2 >= on.length) {
+    const first = paused.map((s) => s.pausedUntil!).sort()[0];
+    parts.push(
+      `${stopped} of ${on.length} sources are stopped after failing (${paused.length} paused${first ? `, the first until ${first.slice(0, 16).replace("T", " ")} UTC` : ""}; ${off.length} switched off by the system)`,
+    );
+  }
+  const answered = on
+    .filter((s) => s.lastFetched && !s.lastError)
+    .map((s) => Date.parse(s.lastFetched!))
+    .filter(Number.isFinite);
+  if (answered.length) {
+    const last = Math.max(...answered);
+    if (now - last >= STALL_MS)
+      parts.push(
+        `no source has answered since ${new Date(last).toISOString().slice(0, 16).replace("T", " ")} UTC`,
+      );
+  }
+  return parts.length ? `Collection stalled: ${parts.join("; ")}` : null;
+}
+
 /** Turning a source on by hand starts it with a clean record. */
 export function reenable(): Partial<MonitoredSource> {
   return {
