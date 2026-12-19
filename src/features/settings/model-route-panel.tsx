@@ -271,7 +271,7 @@ function Candidate({ c, max }: { c: RouteCandidateRow; max: number }) {
         </div>
       </div>
       <Btn
-        variant="ghost"
+        variant="quiet"
         size="sm"
         aria-expanded={open}
         aria-controls={open ? detailsId : undefined}
