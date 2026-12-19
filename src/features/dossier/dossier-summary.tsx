@@ -7,6 +7,7 @@ import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 import { awaitingBrief, summaryView } from "./summary-view";
 import { type Drone } from "@/entities/drone/types";
 import { Collapsible } from "@/shared/ui/collapsible";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Prose } from "@/shared/ui/prose";
 import { Btn, Eyebrow } from "@/shared/ui/primitives";
 import { SummaryText } from "@/shared/ui/summary-text";
@@ -94,6 +95,7 @@ export function DossierSummary({
   const [error, setError] = useState<string | null>(null);
   const [briefGenerating, setBriefGenerating] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
+  const [originalOpen, setOriginalOpen] = useState(false);
   const briefAttempted = useRef<string | null>(null);
   // Missing, changed facts, or a parser failure; age alone is not a reason (shared with the job).
   const status = briefStatus(drone);
@@ -238,14 +240,21 @@ export function DossierSummary({
         <Collapsible lines={BRIEF_LINES} className="max-w-3xl text-base leading-relaxed">
           <p className="[overflow-wrap:anywhere]">{english}</p>
         </Collapsible>
-        <details className="font-mono text-xs text-muted-foreground">
-          <summary className="cursor-pointer">
-            Original ({likelyEnglish ? "English" : "source language"})
-          </summary>
-          <p className="mt-1 max-w-3xl leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+        <DisclosureRow
+          as="div"
+          size="sm"
+          className="max-w-3xl"
+          title={
+            <span className="font-mono text-xs font-normal text-muted-foreground">Original</span>
+          }
+          meta={likelyEnglish ? "English" : "source language"}
+          open={originalOpen}
+          onToggle={() => setOriginalOpen((o) => !o)}
+        >
+          <p className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
             {summary}
           </p>
-        </details>
+        </DisclosureRow>
         {(briefGenerating || (ready && holdTranslation)) && (
           <p className="animate-pulse font-mono text-xs text-muted-foreground">
             Generating intelligence summary...

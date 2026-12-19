@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { toast } from "sonner";
 import { retiredInForce } from "@/entities/drone/identity-group";
 import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn, Tag } from "@/shared/ui/primitives";
-import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 
 /**
  * The entries the system retired because their name is not a system's (entities/drone/
@@ -15,6 +16,7 @@ export function RetiredEntries() {
   const attached = useAttached();
   // Subscribes to the repository, so a restore redraws the list.
   useDrones();
+  const [open, setOpen] = useState(false);
   if (!attached) return null;
   const retired = svc.drones
     .list()
@@ -29,11 +31,14 @@ export function RetiredEntries() {
   };
 
   return (
-    <details className="border border-border bg-background/50 p-3">
-      <summary className={eyebrowClass({ className: "cursor-pointer select-none" })}>
-        Retired by the system ({retired.length})
-      </summary>
-      <p className="mt-2 text-xs text-muted-foreground">
+    <DisclosureRow
+      as="div"
+      title="Retired by the system"
+      count={retired.length}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <p className="text-xs text-muted-foreground">
         These names are not systems by the rules that keep such names out of the catalogue. Each
         entry keeps its claims. Restoring one puts it back and the system never retires it again.
       </p>
@@ -60,6 +65,6 @@ export function RetiredEntries() {
           </li>
         ))}
       </ul>
-    </details>
+    </DisclosureRow>
   );
 }

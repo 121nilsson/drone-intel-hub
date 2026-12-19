@@ -4,6 +4,7 @@ import { ChartPanel } from "@/shared/ui/charts/chart-panel";
 import { num } from "@/shared/ui/charts/plot-utils";
 import { useReport } from "@/shared/ui/charts/use-report";
 import { DataTable } from "@/shared/ui/data-table";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn, Panel } from "@/shared/ui/primitives";
 import { useState } from "react";
@@ -18,6 +19,8 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
   const list = (name: string) => options.find(([k]) => k === name)?.[1] ?? [];
   const result = correlation(list(x), list(y), lag, rank);
   const [pick, set] = useState("");
+  const [recordsOpen, openRecords] = useState(false),
+    [matrixOpen, openMatrix] = useState(false);
   const end = Math.floor(q.end / day) * day;
   const { data, error } = useReport({ ...q, end, start: end - 14 * day, resolution: "day" });
   const weekly = asSeries(data?.charts[0]?.points ?? []);
@@ -61,29 +64,36 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
               );
             })}
         </div>
-        <details className="mt-4 text-xs">
-          <summary className="cursor-pointer text-primary">
-            Records and milestones · selected range
-          </summary>
-          {options
-            .filter(([k]) => measures.includes(k))
-            .map(([k, a]) => {
-              const peak = a.reduce((p, v) => (v.value > p.value ? v : p));
-              let total = 0;
-              const marks = a.flatMap((p) => {
-                const prev = total;
-                total += p.value;
-                return [10, 100, 1000, 10000, 100000, 1000000]
-                  .filter((n) => prev < n && total >= n)
-                  .map((n) => num(n) + " on " + p.label);
-              });
-              return (
-                <p key={k} className="mt-2">
-                  {k} · peak {num(peak.value)} on {peak.label} · {marks.join(" / ")}
-                </p>
-              );
-            })}
-        </details>
+        <DisclosureRow
+          as="div"
+          size="sm"
+          className="mt-4"
+          title="Records and milestones"
+          meta="selected range"
+          open={recordsOpen}
+          onToggle={() => openRecords((o) => !o)}
+        >
+          <div className="text-xs">
+            {options
+              .filter(([k]) => measures.includes(k))
+              .map(([k, a]) => {
+                const peak = a.reduce((p, v) => (v.value > p.value ? v : p));
+                let total = 0;
+                const marks = a.flatMap((p) => {
+                  const prev = total;
+                  total += p.value;
+                  return [10, 100, 1000, 10000, 100000, 1000000]
+                    .filter((n) => prev < n && total >= n)
+                    .map((n) => num(n) + " on " + p.label);
+                });
+                return (
+                  <p key={k} className="mt-2 first:mt-0">
+                    {k} · peak {num(peak.value)} on {peak.label} · {marks.join(" / ")}
+                  </p>
+                );
+              })}
+          </div>
+        </DisclosureRow>
       </Panel>
       <div className="lg:col-span-2">
         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
@@ -139,10 +149,15 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
             result.pairs,
           )}
         />
-        <details className="mt-3">
-          <summary className="cursor-pointer text-xs text-primary">
-            Correlation matrix {pick}
-          </summary>
+        <DisclosureRow
+          as="div"
+          size="sm"
+          className="mt-3"
+          title="Correlation matrix"
+          meta={pick || undefined}
+          open={matrixOpen}
+          onToggle={() => openMatrix((o) => !o)}
+        >
           <div className="overflow-auto">
             <DataTable
               label="Correlation coefficients"
@@ -185,7 +200,7 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
               ]}
             />
           </div>
-        </details>
+        </DisclosureRow>
       </div>
     </>
   );

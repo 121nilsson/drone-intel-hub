@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { useCandidates, useDrones, useServices } from "@/shared/infra/use-services";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn, Panel, Segmented } from "@/shared/ui/primitives";
 import { evaluateHeuristic, type EvalReport } from "@/shared/infra/evaluation/evaluation";
 import { triggerEvaluation } from "@/shared/infra/evaluation/evaluation.functions";
@@ -15,6 +16,7 @@ export function RunEvaluationPanel({ onReport }: { onReport: (report: EvalReport
   const [discarded, setDiscarded] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const run = async () => {
     setRunning(true);
@@ -86,29 +88,37 @@ export function RunEvaluationPanel({ onReport }: { onReport: (report: EvalReport
       <p className="mt-2 font-mono text-xs text-muted-foreground">
         {candidates.length} candidates available · only texts ≥ 50 chars · contract values excluded
       </p>
-      <details className="mt-3 text-xs text-muted-foreground">
-        <summary className="cursor-pointer">How to read the results</summary>
-        <p className="mt-2">
-          <strong>P (precision)</strong> = share of the heuristic&apos;s values that the stored
-          reading also has (fewer false positives). <strong>R (recall)</strong> = share of stored
-          values the heuristic found (fewer misses). <strong>F1</strong> balances the two
-          (2·P·R/(P+R)); 1.0 is perfect.
-        </p>
-        <p className="mt-2">
-          <strong>tp</strong> = hits, <strong>fp</strong> = false positives, <strong>fn</strong> =
-          misses. Mismatch types: <em>exact/semantic</em> = match, <em>differentReading</em> = same
-          value read differently (&quot;up to 120 km&quot;), <em>wrongKey</em> = right value under
-          the wrong attribute, <em>falsePositive</em> = the heuristic found something the stored
-          reading does not have, <em>rejected</em> = AI saw the heuristic&apos;s value and dropped
-          it, <em>miss</em> = the stored reading has something the heuristic missed.
-        </p>
-        <p className="mt-2">
-          <strong>Reference coverage</strong> is the share of the comparison that rests on a
-          verified claim (machine-verified, or an analyst&apos;s verdict). Claims the verifier could
-          not decide are excluded from the scores rather than counted as misses, and everything else
-          falls back to the stored reading — so an F1 on low coverage says little.
-        </p>
-      </details>
+      <DisclosureRow
+        as="div"
+        size="sm"
+        className="mt-3"
+        title="How to read the results"
+        open={guideOpen}
+        onToggle={() => setGuideOpen((o) => !o)}
+      >
+        <div className="text-xs text-muted-foreground">
+          <p>
+            <strong>P (precision)</strong> = share of the heuristic&apos;s values that the stored
+            reading also has (fewer false positives). <strong>R (recall)</strong> = share of stored
+            values the heuristic found (fewer misses). <strong>F1</strong> balances the two
+            (2·P·R/(P+R)); 1.0 is perfect.
+          </p>
+          <p className="mt-2">
+            <strong>tp</strong> = hits, <strong>fp</strong> = false positives, <strong>fn</strong> =
+            misses. Mismatch types: <em>exact/semantic</em> = match, <em>differentReading</em> =
+            same value read differently (&quot;up to 120 km&quot;), <em>wrongKey</em> = right value
+            under the wrong attribute, <em>falsePositive</em> = the heuristic found something the
+            stored reading does not have, <em>rejected</em> = AI saw the heuristic&apos;s value and
+            dropped it, <em>miss</em> = the stored reading has something the heuristic missed.
+          </p>
+          <p className="mt-2">
+            <strong>Reference coverage</strong> is the share of the comparison that rests on a
+            verified claim (machine-verified, or an analyst&apos;s verdict). Claims the verifier
+            could not decide are excluded from the scores rather than counted as misses, and
+            everything else falls back to the stored reading — so an F1 on low coverage says little.
+          </p>
+        </div>
+      </DisclosureRow>
     </Panel>
   );
 }

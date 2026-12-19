@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
+
 /**
  * Worked cases for the judgements that come up again and again. The question is whether the
  * claim reads the post correctly, not whether the post is true - so the examples keep the two apart.
@@ -91,16 +94,20 @@ const ANSWER_EXAMPLES: { claim: string; post: string; answer: string; why: strin
 ];
 
 export function AnswerGuide() {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="border-t border-border pt-3 text-xs">
-      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-        How to answer - examples
-      </summary>
-      <p className="mt-2 text-muted-foreground">
+    <DisclosureRow
+      as="div"
+      size="sm"
+      title="How to answer - examples"
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <p className="text-xs text-muted-foreground">
         You are judging the reading, not the post: Yes when the post states this value, with this
         unit, for this attribute of this system.
       </p>
-      <ul className="mt-2 space-y-2">
+      <ul className="mt-2 space-y-2 text-xs">
         {ANSWER_EXAMPLES.map((ex) => (
           <li key={ex.claim} className="space-y-0.5">
             <p>
@@ -114,6 +121,6 @@ export function AnswerGuide() {
           </li>
         ))}
       </ul>
-    </details>
+    </DisclosureRow>
   );
 }

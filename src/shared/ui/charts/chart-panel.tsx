@@ -9,6 +9,7 @@ import {
 import { ChartNoAxesCombined, Maximize2, Minimize2, Pin, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buttonClass } from "../button-class";
+import { DisclosureRow } from "../disclosure-row";
 import { Select } from "../fields";
 import { Btn, Panel } from "../primitives";
 import { exportChart } from "./export";
@@ -72,7 +73,8 @@ export function ChartPanel({
     [page, setPage] = useState(0),
     [chosen, setChosen] = useState("");
   const [frame, setFrame] = useState(-1),
-    [play, setPlay] = useState(false);
+    [play, setPlay] = useState(false),
+    [outliersOpen, setOutliersOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const names = series(c.points),
     race = c.form === "race";
@@ -288,14 +290,24 @@ export function ChartPanel({
           </div>
         )}
         {outliers.length > 0 && (
-          <details className="my-1 text-xs text-warning">
-            <summary>{outliers.length} unusual observations · robust z &gt; 3.5</summary>
-            {outliers.map((p) => (
-              <button className="mr-3" key={p.label} onClick={() => pick(p)}>
-                {p.label}
-              </button>
-            ))}
-          </details>
+          <DisclosureRow
+            as="div"
+            size="sm"
+            className="my-1"
+            title={<span className="text-warning">Unusual observations</span>}
+            count={outliers.length}
+            meta="robust z > 3.5"
+            open={outliersOpen}
+            onToggle={() => setOutliersOpen((o) => !o)}
+          >
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-warning">
+              {outliers.map((p) => (
+                <button type="button" key={p.label} onClick={() => pick(p)}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </DisclosureRow>
         )}
         {!!overlay.length && (
           <p className="text-xs">

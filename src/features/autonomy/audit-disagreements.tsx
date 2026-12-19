@@ -5,6 +5,7 @@ import {
   recordSecondLook,
 } from "@/shared/infra/verification/verification.functions";
 import type { AuditDisagreement, AuditSecondLook } from "@/shared/contracts/verification";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { SystemChip } from "@/shared/ui/links";
 import { Btn, EmptyNote, Panel, Tag } from "@/shared/ui/primitives";
 import { PostWithQuote } from "./audit-post-quote";
@@ -30,6 +31,7 @@ function Case({
   busy: boolean;
   onLook: (id: string, look: AuditSecondLook | null) => void;
 }) {
+  const [postOpen, setPostOpen] = useState(false);
   return (
     <li className="space-y-2 py-3">
       <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -65,14 +67,17 @@ function Case({
         </p>
       )}
       {d.postText && (
-        <details className="text-xs">
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-            Read the post
-          </summary>
-          <div className="mt-2 inset-panel p-3">
+        <DisclosureRow
+          as="div"
+          size="sm"
+          title="Read the post"
+          open={postOpen}
+          onToggle={() => setPostOpen((o) => !o)}
+        >
+          <div className="text-xs">
             <PostWithQuote text={d.postText} quote={d.evidence} />
           </div>
-        </details>
+        </DisclosureRow>
       )}
       <div className="flex flex-wrap gap-2">
         {(Object.keys(LOOK_LABEL) as AuditSecondLook[]).map((look) => (

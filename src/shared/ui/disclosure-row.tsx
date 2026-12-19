@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
  * A row that opens: chevron, title, an optional count and meta on the right, an optional muted
  * sentence under it, and its content below once open. The one disclosure look of the app, so a
  * queue standing, a candidate and a set-aside list open the same way. Its content is rendered only
- * while open, so a long list stays a small DOM.
+ * while open, so a long list stays a small DOM; `keepMounted` keeps it rendered and hidden instead,
+ * for content that holds state of its own (a translation already fetched).
  */
 export function DisclosureRow({
   title,
@@ -18,6 +19,7 @@ export function DisclosureRow({
   children,
   size = "md",
   as: Tag = "li",
+  keepMounted = false,
   className,
 }: {
   title: ReactNode;
@@ -30,29 +32,22 @@ export function DisclosureRow({
   /** `sm` for rows nested inside another row. */
   size?: "sm" | "md";
   as?: "li" | "div";
+  keepMounted?: boolean;
   className?: string | undefined;
 }) {
   const id = useId();
   return (
     <Tag className={cn("min-w-0 inset-panel", className)}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={onToggle}
+      <DisclosureButton
+        open={open}
+        onToggle={onToggle}
+        controls={open ? id : undefined}
         className={cn(
-          "flex w-full min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-[inherit] text-left transition-colors hover:bg-secondary/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+          "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-[inherit]",
           size === "sm" ? "px-2.5 py-2" : "px-3 py-3",
         )}
       >
-        <ChevronRight
-          aria-hidden
-          strokeWidth={1.5}
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-90",
-          )}
-        />
+        <DisclosureChevron open={open} />
         <span className="min-w-0 flex-1 break-words text-sm font-medium text-foreground sm:flex-none">
           {title}
         </span>
@@ -69,12 +64,63 @@ export function DisclosureRow({
             {description}
           </span>
         )}
-      </button>
-      {open && (
-        <div id={id} className={cn("border-t border-border", size === "sm" ? "p-2" : "p-3")}>
+      </DisclosureButton>
+      {(open || keepMounted) && (
+        <div
+          id={id}
+          hidden={!open}
+          className={cn("border-t border-border", size === "sm" ? "p-2" : "p-3")}
+        >
           {children}
         </div>
       )}
     </Tag>
+  );
+}
+
+/** The chevron of every disclosure: points right when closed, down when open. */
+export function DisclosureChevron({ open }: { open: boolean }) {
+  return (
+    <ChevronRight
+      aria-hidden
+      strokeWidth={1.5}
+      className={cn(
+        "size-4 shrink-0 text-muted-foreground transition-transform",
+        open && "rotate-90",
+      )}
+    />
+  );
+}
+
+/**
+ * The toggle of a disclosure without a layout of its own, for a row that must keep the columns of
+ * a table (the dossier's key figures). Put a DisclosureChevron in its first cell.
+ */
+export function DisclosureButton({
+  open,
+  onToggle,
+  controls,
+  className,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  controls?: string | undefined;
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+      className={cn(
+        "w-full cursor-pointer text-left transition-colors hover:bg-secondary/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+        className,
+      )}
+    >
+      {children}
+    </button>
   );
 }

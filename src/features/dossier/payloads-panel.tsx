@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
 import { consensus } from "@/entities/drone/consensus";
 import { groupPayloads } from "@/entities/drone/payload-kind";
@@ -12,40 +14,44 @@ export function PayloadsPanel({
 }) {
   // One row per kind of payload; the observations stay as written, folded under the row.
   const groups = groupPayloads(d.payloads ?? []);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (kind: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(kind)) next.add(kind);
+      return next;
+    });
   return (
     <Panel id="payloads" title="Payload configurations">
       <ul className="space-y-2 text-sm">
         {groups.map((g) => (
-          <li key={g.kind}>
-            <details>
-              <summary className="cursor-pointer">
-                {g.label}
-                <span className="ml-2 font-mono text-xs text-muted-foreground">
-                  {g.reports} report{g.reports === 1 ? "" : "s"}
-                </span>
-              </summary>
-              <ul className="mt-1 space-y-2 border-l pl-3">
-                {g.observations.map((p, i) => (
-                  <li key={`${p.name}-${i}`}>
-                    <p>
-                      {p.name}
-                      {p.quantity ? ` × ${p.quantity}` : ""}
-                    </p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {[p.category, p.weightKg ? `${p.weightKg} kg` : undefined]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                    {p.evidence && (
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        “{p.evidence}”
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </li>
+          <DisclosureRow
+            key={g.kind}
+            size="sm"
+            title={g.label}
+            count={`${g.reports} report${g.reports === 1 ? "" : "s"}`}
+            open={open.has(g.kind)}
+            onToggle={() => toggle(g.kind)}
+          >
+            <ul className="space-y-2">
+              {g.observations.map((p, i) => (
+                <li key={`${p.name}-${i}`}>
+                  <p>
+                    {p.name}
+                    {p.quantity ? ` × ${p.quantity}` : ""}
+                  </p>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {[p.category, p.weightKg ? `${p.weightKg} kg` : undefined]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {p.evidence && (
+                    <p className="text-xs leading-relaxed text-muted-foreground">“{p.evidence}”</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </DisclosureRow>
         ))}
         {!d.payloads?.length && !payloadFacts.length && (
           <li>
