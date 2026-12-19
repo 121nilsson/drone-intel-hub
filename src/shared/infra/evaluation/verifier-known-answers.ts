@@ -11,6 +11,7 @@ import {
   type ControlCandidate,
 } from "@/entities/drone/verifier-controls";
 import { figuresIn } from "@/entities/drone/value-in-quote";
+import { fnv1a } from "@/shared/contracts/proposals";
 import type { EvalFixture } from "./evaluation-types";
 import {
   close,
@@ -67,7 +68,23 @@ export interface KnownAnswerResult {
   identity: "pass" | "fail" | "uncertain" | "n/a";
   /** `resolutionPath` of `diagnoseIdentity`; null when no pass path took the claim. */
   path: IdentityPath | null;
+  /** A short hash of what the case is made of, so an edited case shows up as one. */
+  content: string;
 }
+
+/** The post, the figure with its unit and quote, and the system it is filed under. */
+const contentOf = (c: KnownAnswerCase) =>
+  fnv1a(
+    JSON.stringify([
+      c.text,
+      c.claim.value,
+      c.spec.semantic,
+      c.spec.unit,
+      c.claim.evidence,
+      c.claim.contextAnchor ?? "",
+      c.drone.id,
+    ]),
+  );
 
 /** Fixed so a result never depends on when it was computed. */
 const AT = "2026-01-01T00:00:00.000Z";
@@ -91,6 +108,7 @@ export function evaluateCase(c: KnownAnswerCase, catalog: readonly Drone[]): Kno
     state: verdict.state,
     identity: diag.check.applicable ? diag.check.verdict : "n/a",
     path: diag.resolutionPath ?? null,
+    content: contentOf(c),
   };
 }
 
@@ -157,7 +175,9 @@ interface Figure {
 
 const figureKey = (f: Pick<Figure, "semantic" | "value" | "unit">) =>
   `${f.semantic}:${f.value}${f.unit}`;
-const stem = (f: Figure) => `${f.fx.id.slice(0, 8)}:${figureKey(f)}`;
+/** The part of a case id that names its fixture. */
+export const fixturePrefix = (fixtureId: string) => fixtureId.slice(0, 8);
+const stem = (f: Figure) => `${fixturePrefix(f.fx.id)}:${figureKey(f)}`;
 
 /** Posts about one system and the figures they state exactly once. */
 function figuresOf(fixtures: readonly EvalFixture[], catalog: readonly Drone[]): Figure[] {

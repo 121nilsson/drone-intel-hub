@@ -2,11 +2,17 @@
  * Rewrites src/test/fixtures/verifier-known-answers.baseline.json, the only writer of that file.
  * It builds the known answers (src/shared/infra/evaluation/verifier-known-answers.ts), runs the
  * verifier on each, and writes the result unless that would make the verifier more lenient: a
- * wrong case caught at the baseline that verifies now, an invariant case that verifies, or a new
- * leak whose right case the verifier only started to accept (see `decideBaseline`). Then it exits
- * 1, lists the cases and writes nothing.
+ * wrong case caught at the baseline that verifies now, an invariant case that verifies, a caught
+ * case that is no longer built while its fixture is in the corpus, a case that changes kind, or a
+ * new leak whose right case the verifier changed its mind about (see `decideBaseline`). Then it
+ * exits 1, lists the cases and writes nothing. Removing or renaming a mutation on purpose is an
+ * edit of the baseline file by hand, so that the review of the change sees it.
  *
  *   npm run verifier:baseline
+ *   npm run verifier:baseline -- --init     (no baseline yet: every leak becomes a known leak)
+ *
+ * A missing, unreadable or empty baseline is an error, not a first baseline: a deleted file must
+ * not turn every leak into a known one.
  *
  * Right cases changing state are written freely: that is a stricter rule's cost, and it shows as
  * the diff of the file in the PR.
@@ -16,10 +22,11 @@ import { resolve } from "node:path";
 import { format, resolveConfig } from "prettier";
 import type { Drone } from "@/entities/drone/types";
 import type { EvalFixture } from "@/shared/infra/evaluation/evaluation-types";
-import { decideBaseline, type BaselineEntry } from "@/shared/infra/evaluation/verifier-baseline";
+import { decideBaseline, parseBaseline } from "@/shared/infra/evaluation/verifier-baseline";
 import {
   buildKnownAnswerCases,
   evaluateCases,
+  fixturePrefix,
 } from "@/shared/infra/evaluation/verifier-known-answers";
 
 const FIXTURES = resolve("src/test/fixtures");
@@ -30,13 +37,24 @@ const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, "utf8")) 
 async function main() {
   const fixtures = readJson<EvalFixture[]>(resolve(FIXTURES, "eval-corpus.json"));
   const catalog = readJson<Drone[]>(resolve(FIXTURES, "eval-catalog.json"));
-  const existing = existsSync(FILE) ? readJson<{ cases: BaselineEntry[] }>(FILE).cases : undefined;
+  const existing = parseBaseline(existsSync(FILE) ? readFileSync(FILE, "utf8") : undefined);
+  if (!existing && !process.argv.includes("--init")) {
+    console.error(
+      `The baseline ${FILE} is missing, unreadable or has no cases. It was not rewritten: a first baseline accepts every leak as known. If this is the first one, run with --init.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
   const results = evaluateCases(buildKnownAnswerCases(fixtures, catalog), catalog);
-  const decision = decideBaseline(existing, results);
+  const decision = decideBaseline(
+    process.argv.includes("--init") ? undefined : existing,
+    results,
+    new Set(fixtures.map((f) => fixturePrefix(f.id))),
+  );
   if (!decision.ok) {
     console.error(
-      `Refused: the verifier got more lenient. The baseline was not written.\n${decision.refusals.map((r) => `  ${r.message}`).join("\n")}\n` +
-        "Fix the verifier. A leak added by hand is a more lenient verifier, which only its owner accepts.",
+      `Refused, the baseline was not written: the verifier got more lenient, or a caught case was lost.\n${decision.refusals.map((r) => `  ${r.message}`).join("\n")}\n` +
+        "Fix the verifier. A leak added by hand, or a mutation removed or renamed by hand, is a change the review of the PR has to see.",
     );
     process.exitCode = 1;
     return;

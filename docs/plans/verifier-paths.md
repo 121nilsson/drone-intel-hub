@@ -155,9 +155,18 @@ where it differs from the text above:
   Ukrainian figures; `verifier-known-answers.ts` keeps its own few lines for them.
 - `npm run verifier:baseline` runs `npx tsx`: `tsx` is not a dependency (every script here
   fetches it on demand) and adding it would change `package-lock.json`.
-- The script refuses one more thing than written above: a new wrong case that leaks only
-  because its right case, not verified at the baseline, is verified now. Otherwise a change that
-  makes the verifier accept more right figures would add its new leaks as "new cases".
+- The script refuses more than written above, because every way round it was tried on the real
+  baseline: a caught wrong or invariant case that is no longer built while its fixture is in the
+  corpus (a renamed or dropped mutation, or a right case moving to another path, whose old cases
+  vanish); a case that changes kind; and a new leak whose right case is not new and does not have
+  the same state and identity path as at the baseline. A mutation removed or renamed on purpose is
+  an edit of the baseline by hand, which the review sees. A missing, unparseable or empty baseline
+  is an error unless `--init` is given. Each case carries a short hash of its post, figure, quote,
+  anchor and system, and an edited case shows as "case content changed". A new mutation over
+  unchanged bases, and a stricter rule's cost, are still written freely.
+- Known weaknesses of the right cases, left as the corpus has them: `5f42ec78` is a
+  connection-loss speed filed under "Ukrinform", a news agency in the catalogue, and `1660ef39`
+  and `82fe61e2` have identical text.
 - A new mutation's name goes in `MUTATIONS`; step 3 builds on real posts from the same table
   (`build` takes a context, not a fixture), not from `buildKnownAnswerCases`, which reads
   fixtures.

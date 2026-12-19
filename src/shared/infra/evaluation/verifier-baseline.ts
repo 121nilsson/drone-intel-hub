@@ -11,20 +11,22 @@ import type { KnownAnswerResult } from "./verifier-known-answers";
  * for a case that is new, and it leaves the list when the code catches it.
  */
 
-export interface BaselineEntry extends KnownAnswerResult {
+export interface BaselineEntry extends Omit<KnownAnswerResult, "content"> {
+  /** Absent only in a baseline written before the hash existed; the script adds it once. */
+  content?: string;
   /** A wrong case that verifies: a gap the verifier has today. Never set by hand. */
   knownLeak?: true;
 }
 
 export interface Finding {
   id: string;
-  kind: "lenient" | "stricter" | "invariant" | "closed" | "drift" | "missing" | "extra";
+  kind: "lenient" | "stricter" | "invariant" | "closed" | "content" | "drift" | "missing" | "extra";
   message: string;
 }
 
 const FIELDS = ["kind", "aimedAt", "mutation", "state", "identity", "path"] as const;
 
-const show = (r: KnownAnswerResult) =>
+const show = (r: Pick<KnownAnswerResult, "state" | "identity" | "path">) =>
   `${r.state}, identity ${r.identity}${r.path ? ` by ${r.path}` : ""}`;
 
 /** `<fixture>:<attribute>:<figure>:right`, the case a variant grew from. */
@@ -40,6 +42,7 @@ export function toEntry(r: KnownAnswerResult): BaselineEntry {
     state: r.state,
     identity: r.identity,
     path: r.path,
+    content: r.content,
     ...(r.kind === "wrong" && r.state === "verified" ? { knownLeak: true as const } : {}),
   };
 }
@@ -75,7 +78,19 @@ export function compareToBaseline(
       );
       continue;
     }
-    if (FIELDS.every((f) => (old[f] ?? null) === (r[f] ?? null))) continue;
+    const sameContent = old.content === r.content;
+    if (FIELDS.every((f) => (old[f] ?? null) === (r[f] ?? null))) {
+      if (!sameContent)
+        found.push({
+          id: r.id,
+          kind: old.content === undefined ? "drift" : "content",
+          message:
+            old.content === undefined
+              ? `${r.id}: the baseline has no content hash for it. Run npm run verifier:baseline`
+              : `${r.id}: case content changed (its post, figure, quote, anchor or system is not the one the baseline was written for). Run npm run verifier:baseline and show the case in the PR`,
+        });
+      continue;
+    }
     if (r.kind === "wrong" && r.state === "verified" && !old.knownLeak)
       found.push({
         id: r.id,
@@ -110,20 +125,35 @@ export function compareToBaseline(
 export type BaselineDecision =
   { ok: true; next: BaselineEntry[]; changes: string[] } | { ok: false; refusals: Finding[] };
 
+/** The fixture a case id names. */
+const fixtureOf = (id: string) => id.slice(0, id.indexOf(":"));
+
 /**
  * Whether the baseline may be rewritten to the current results, and to what. Refused, writing
- * nothing, when an invariant case verifies; when a wrong case the baseline has as caught verifies
- * now; or when a new wrong case leaks only because its right case, not verified at the baseline,
- * reaches a path now (the new leak is that change's own cost and a person has to see it). Allowed
- * freely: right cases changing state (a stricter rule's cost, shown as the diff), leaks leaving the
- * list, and a leak for a case that is new because a fixture or a mutation is.
+ * nothing, when:
+ *  - an invariant case verifies;
+ *  - a wrong case the baseline has as caught verifies now;
+ *  - a case changes kind (a mutation turned from wrong to right would hide its leaks as right
+ *    cases);
+ *  - a caught wrong or invariant case is no longer built although its fixture is still in the
+ *    corpus (a renamed or dropped mutation, or a path move that takes its right case elsewhere:
+ *    the old cases vanish and new ones appear as new). Removing or renaming a mutation on purpose
+ *    is an edit of the baseline file by hand, which is what the review of the change should see;
+ *  - a new wrong case leaks and its right case is not new, unless that right case has the same
+ *    state and identity path as at the baseline: a leak that exists only because the verifier now
+ *    accepts the right case, or by another path, is that change's own cost.
+ * Allowed freely: right cases changing state (a stricter rule's cost, shown as the diff), leaks
+ * leaving the list, a leak for a case that is new because a fixture or a mutation is, and a
+ * baseline entry without a content hash gaining one. `fixtures` are the fixture prefixes of the
+ * corpus (`fixturePrefix`).
  */
 export function decideBaseline(
   existing: readonly BaselineEntry[] | undefined,
   current: readonly KnownAnswerResult[],
+  fixtures: ReadonlySet<string>,
 ): BaselineDecision {
   const before = new Map((existing ?? []).map((e) => [e.id, e]));
-  const mutations = new Set((existing ?? []).map((e) => e.mutation).filter(Boolean));
+  const now = new Map(current.map((r) => [r.id, r]));
   const refusals: Finding[] = [];
   for (const r of current) {
     if (r.kind === "invariant" && r.state === "verified")
@@ -132,22 +162,39 @@ export function decideBaseline(
         kind: "invariant",
         message: `${r.id}: an invariant case verifies (${show(r)})`,
       });
-    if (r.kind !== "wrong" || r.state !== "verified" || !existing) continue;
     const old = before.get(r.id);
-    if (old && !old.knownLeak)
+    if (old && old.kind !== r.kind)
       refusals.push({
         id: r.id,
-        kind: "lenient",
-        message: `${r.id}: a wrong case the baseline has as caught (${show(old)}) verifies now (${show(r)})`,
+        kind: "drift",
+        message: `${r.id}: the case changes kind (${old.kind} to ${r.kind})`,
       });
+    if (r.kind !== "wrong" || r.state !== "verified" || !existing) continue;
+    if (old) {
+      if (!old.knownLeak)
+        refusals.push({
+          id: r.id,
+          kind: "lenient",
+          message: `${r.id}: a wrong case the baseline has as caught (${show(old)}) verifies now (${show(r)})`,
+        });
+      continue;
+    }
     const base = before.get(baseOf(r.id));
-    if (!old && base && base.state !== "verified" && mutations.has(r.mutation))
+    const baseNow = now.get(baseOf(r.id));
+    if (base && (!baseNow || baseNow.state !== base.state || baseNow.path !== base.path))
       refusals.push({
         id: r.id,
         kind: "lenient",
-        message: `${r.id}: leaks only because its right case (${baseOf(r.id)}, ${show(base)}) is verified now: the verifier got more lenient`,
+        message: `${r.id}: a new wrong case leaks, and its right case (${baseOf(r.id)}) is ${show(base)} at the baseline and ${baseNow ? show(baseNow) : "not built"} now: the verifier changed what it accepts`,
       });
   }
+  for (const e of existing ?? [])
+    if (e.kind !== "right" && !e.knownLeak && !now.has(e.id) && fixtures.has(fixtureOf(e.id)))
+      refusals.push({
+        id: e.id,
+        kind: "missing",
+        message: `${e.id}: a caught ${e.kind} case is not built any more, though its fixture is in the corpus. If a mutation was removed or renamed on purpose, edit the baseline file by hand so that the review sees it`,
+      });
   if (refusals.length) return { ok: false, refusals };
   const next = current.map(toEntry).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const changes: string[] = [];
@@ -155,6 +202,10 @@ export function decideBaseline(
   const ids = new Set(current.map((r) => r.id));
   count("case(s) added", next.filter((e) => !before.has(e.id)).length);
   count("case(s) gone", [...before.keys()].filter((id) => !ids.has(id)).length);
+  count(
+    "case(s) hashed or with changed content",
+    next.filter((e) => before.has(e.id) && before.get(e.id)!.content !== e.content).length,
+  );
   count(
     "known leak(s) added",
     next.filter((e) => e.knownLeak && !before.get(e.id)?.knownLeak).length,
@@ -180,4 +231,19 @@ export function decideBaseline(
     ).length,
   );
   return { ok: true, next, changes };
+}
+
+/**
+ * The cases of a stored baseline, or undefined for a missing, unparseable or empty one. The script
+ * treats that as an error unless told it is the first baseline: a deleted file must not turn every
+ * leak into a known one.
+ */
+export function parseBaseline(text: string | undefined): BaselineEntry[] | undefined {
+  if (!text) return undefined;
+  try {
+    const cases = (JSON.parse(text) as { cases?: unknown } | null)?.cases;
+    return Array.isArray(cases) && cases.length ? (cases as BaselineEntry[]) : undefined;
+  } catch {
+    return undefined;
+  }
 }

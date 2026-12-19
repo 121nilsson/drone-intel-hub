@@ -473,6 +473,11 @@ async function main() {
     }
   }
 
+  // The seed freezes a sample only if the rows come in a fixed order, and a database returns them
+  // in whatever order it likes.
+  const key = (r: Row) =>
+    `${r.claim.id ?? ""}|${r.drone.id}|${r.spec.key}|${r.claim.sourceId ?? ""}|${r.quote}`;
+  rows.sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0));
   const changedRows = rows.filter((r) => r.stored !== r.next.state);
   const byCell = new Map<string, Row[]>();
   for (const r of changedRows) byCell.set(cellOf(r), [...(byCell.get(cellOf(r)) ?? []), r]);
