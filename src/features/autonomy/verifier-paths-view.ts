@@ -77,9 +77,9 @@ export function statusExplanation(
   const s = pathStatus(row);
   switch (s.key) {
     case "within":
-      return "The bound is within the budget: this path is not held, and a hold on it would end.";
+      return "The bound is within the budget: nothing here holds the path, and a hold made under an earlier verifier version ends.";
     case "over":
-      return `Constructed errors pass on more real posts than a rate within the ${pct(budget)} budget allows: this path is held unless the owner released it under this version.`;
+      return `Constructed errors pass on more real posts than a rate within the ${pct(budget)} budget allows: this path is held (one path a night) unless the owner released it under this version.`;
     case "unproven":
       return "The bound is above the budget, but the count is not high enough to prove the rate is over it. Nothing is held.";
     case "nothing_counts":
