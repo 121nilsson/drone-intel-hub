@@ -83,7 +83,7 @@ export function statusExplanation(
     case "unproven":
       return "The bound is above the budget, but the count is not high enough to prove the rate is over it. Nothing is held.";
     case "nothing_counts":
-      return "Every kind of constructed error aimed at this path is already a known leak in the known-answer baseline, so none counts towards a hold and the path cannot be held.";
+      return "Every kind of constructed error aimed at this path is one the test suite already knows the path lets through, so none counts towards a hold and the path cannot be held.";
     case "too_few": {
       const n = row.look.usablePosts ?? 0;
       return `The last run${row.look.lookedAt ? ` (${dateTime(row.look.lookedAt)})` : ""} found ${n} usable post${n === 1 ? "" : "s"} for this path; ${minPosts} are needed, so nothing is decided. A post is usable when a constructed error can be built on one of its claims.`;
@@ -121,7 +121,7 @@ export function kindLines(row: VerifierPathRow): KindLine[] {
 /** What the path steers, said for this path (a path that cannot be held steers nothing yet). */
 export function steersSentence(row: VerifierPathRow): string {
   if (row.nothingCounts)
-    return "Steers nothing until a kind of error aimed at it stops passing in the baseline.";
+    return "Steers nothing until a kind of error aimed at it stops passing in the test suite.";
   return "A measurement over budget holds the path: its claims become unconfirmed and go to the second reader. A hold ends under a later verifier version measured within budget, or when it is released here.";
 }
 

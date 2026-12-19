@@ -186,7 +186,13 @@ const figureKey = (f: Pick<Figure, "semantic" | "value" | "unit">) =>
 export const fixturePrefix = (fixtureId: string) => fixtureId.slice(0, 8);
 const stem = (f: Figure) => `${fixturePrefix(f.fx.id)}:${figureKey(f)}`;
 
-/** Posts about one system and the figures they state exactly once. */
+/**
+ * Posts about one system and the figures they state exactly once. These right cases are the
+ * corpus's own expectations, written by the owner or an agent, not independent answers, and a few
+ * are weak: `5f42ec78` is a connection-loss speed filed under "Ukrinform", a news agency in the
+ * catalogue, and `1660ef39` and `82fe61e2` are two fixtures with the same text. Nobody should read
+ * a right case as certainly right, or two of them as two observations.
+ */
 function figuresOf(fixtures: readonly EvalFixture[], catalog: readonly Drone[]): Figure[] {
   const out: Figure[] = [];
   for (const fx of fixtures) {

@@ -26,7 +26,11 @@ import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 import { runServerVerification } from "@/shared/infra/verification/verify.server";
-import { auditByRule, buildStatus } from "@/shared/infra/verification/verifier-paths-status.server";
+import {
+  auditByRule,
+  buildStatus,
+  heldVerifierPaths,
+} from "@/shared/infra/verification/verifier-paths-status.server";
 import type { AuditRow } from "@/shared/contracts/audit-repo";
 
 const POST_RULE: PassPathRule = "identity.post";
@@ -605,6 +609,80 @@ describe("the held set the hourly run reads", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await readHeldSet()).toBeUndefined();
     spy.mockRestore();
+  });
+});
+
+describe("the held paths the Briefing's line reads", () => {
+  const held = (rule: string, id = `h-${rule}`): AutonomyEvent => ({
+    id,
+    at: "2026-12-01T00:00:00.000Z",
+    action: "verifier_path_held",
+    actor: "verification:paths",
+    actorKind: "system",
+    targetCollection: "verifier_paths",
+    targetId: rule,
+    reversible: true,
+    after: {
+      version: VERIFIER_VERSION,
+      rule,
+      counted: [],
+      claims: 120,
+      posts: 60,
+      leaks: 8,
+      bound: 0.2,
+    },
+  });
+  const released = (rule: string): AutonomyEvent => ({
+    ...held(rule, `r-${rule}`),
+    at: "2026-12-02T00:00:00.000Z",
+    action: "verifier_path_released",
+    reversible: false,
+    after: { version: VERIFIER_VERSION, rule, basis: "owner", heldSince: null, heldVersion: null },
+  });
+
+  it("is the held pass rules with since, version and the claim count of the hold, from the ledger alone", async () => {
+    const env = await setup(catalogue(0), {
+      ledger: [
+        held(POST_RULE),
+        held("identity.direct"),
+        released("identity.direct"),
+        held("identity.gone"),
+      ],
+    });
+    const read = vi.spyOn(env.store, "load");
+    expect(await heldVerifierPaths()).toEqual({
+      available: true,
+      switchOn: true,
+      held: [
+        {
+          rule: POST_RULE,
+          since: "2026-12-01T00:00:00.000Z",
+          version: VERIFIER_VERSION,
+          claims: 120,
+        },
+      ],
+    });
+    // No catalogue is read.
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("says the switch is off while keeping what the ledger holds", async () => {
+    await setup(catalogue(0), { ledger: [held(POST_RULE)] });
+    vi.stubEnv("VERIFIER_PATH_BRAKE", "off");
+    expect(await heldVerifierPaths()).toMatchObject({ available: true, switchOn: false });
+  });
+
+  it("tells no database from a failed read by a field, not by its text", async () => {
+    await setup(catalogue(0), { sql: false });
+    expect(await heldVerifierPaths()).toMatchObject({ available: false, cause: "no_database" });
+    setServerServices(null);
+    const env = await setup(catalogue(0));
+    vi.spyOn(env.ledger.repo, "byActions").mockRejectedValue(new Error("db down"));
+    expect(await heldVerifierPaths()).toEqual({
+      available: false,
+      cause: "failed",
+      reason: "db down",
+    });
   });
 });
 

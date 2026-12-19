@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { isPassPathRule } from "@/entities/drone/verifier-paths";
-import type { VerifierPathsStatus } from "@/shared/contracts/verifier-paths";
+import type { HeldVerifierPaths, VerifierPathsStatus } from "@/shared/contracts/verifier-paths";
 
 /** The Autonomy page's "Verifier paths" panel. Read-only. */
 export const fetchVerifierPaths = createServerFn({ method: "GET" }).handler(
@@ -25,3 +25,14 @@ export const undoVerifierPathHold = createServerFn({ method: "POST" })
     const { undoPathHold } = await import("@/shared/infra/evaluation/verifier-path-brake.server");
     return await undoPathHold(data.rule);
   });
+
+/**
+ * The Briefing's line: which paths are held and whether the switch is on, from the ledger alone.
+ * Light on purpose; the panel's `fetchVerifierPaths` reads the catalogue and the audit as well.
+ */
+export const fetchHeldVerifierPaths = createServerFn({ method: "GET" }).handler(
+  async (): Promise<HeldVerifierPaths> => {
+    const { heldVerifierPaths } = await import("./verifier-paths-status.server");
+    return await heldVerifierPaths();
+  },
+);

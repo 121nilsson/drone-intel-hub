@@ -173,18 +173,18 @@ describe("Verifier paths panel", () => {
     );
     const table = within(
       screen.getByRole("table", {
-        name: "Kinds of constructed error aimed at The only system the post names",
+        name: "Kinds of constructed error aimed at \u201cThe only system the post names\u201d",
       }),
     );
     expect(table.getByText(pathKindLabel(kinds[0]!))).toBeInTheDocument();
     const leaking = table.getByText(pathKindLabel(kinds[1]!)).closest("tr") as HTMLElement;
     expect(leaking).toHaveTextContent("66 posts");
     expect(leaking).toHaveTextContent("9 posts");
-    expect(leaking).toHaveTextContent("known leak");
+    expect(leaking).toHaveTextContent("already known");
     expect(leaking).toHaveTextContent("shown, does not count");
     const counting = table.getByText(pathKindLabel(kinds[0]!)).closest("tr") as HTMLElement;
     expect(counting).toHaveTextContent("counts");
-    expect(counting).not.toHaveTextContent("known leak");
+    expect(counting).not.toHaveTextContent("already known");
   });
 
   it("marks a measurement over budget", async () => {
@@ -238,7 +238,11 @@ describe("Verifier paths panel", () => {
     );
     const b = within(block("identity.antecedent"));
     expect(b.getByText("Nothing counts")).toBeInTheDocument();
-    expect(b.getByText(/already a known leak.*the path cannot be held/)).toBeInTheDocument();
+    expect(
+      b.getByText(
+        /one the test suite already knows the path lets through.*the path cannot be held/,
+      ),
+    ).toBeInTheDocument();
     expect(b.getByText(/Steers nothing/)).toBeInTheDocument();
     // No "passed on 0 of 80" line that would read as a clean record.
     expect(b.queryByText(/Constructed errors that count passed/)).not.toBeInTheDocument();
@@ -423,11 +427,11 @@ describe("Verifier paths panel", () => {
       await screen.findByRole("list");
       fireEvent.click(screen.getByRole("button", { name: "Release" }));
       expect(undo).not.toHaveBeenCalled();
-      expect(
-        screen.getByText(
-          /Its claims are verified again at the next hourly run, and the path is not held again under deterministic-28/,
-        ),
-      ).toBeInTheDocument();
+      // The label is set in quotes inside the sentence, so the whole sentence is read as one.
+      const ask = screen.getByRole("button", { name: "Confirm release" }).previousElementSibling!;
+      expect(ask).toHaveTextContent(
+        "Release this path (\u201cThe only system the post names\u201d)? Its claims are verified again at the next hourly run, and the path is not held again under deterministic-28.",
+      );
       fetchPaths.mockResolvedValue(statusOf());
       fireEvent.click(screen.getByRole("button", { name: "Confirm release" }));
       await waitFor(() => expect(undo).toHaveBeenCalledWith({ data: { rule: "identity.post" } }));

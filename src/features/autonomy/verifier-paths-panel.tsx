@@ -53,7 +53,7 @@ function kindColumns(): readonly Column<KindLine>[] {
           <Tag tone="success">counts</Tag>
         ) : (
           <span>
-            <Tag tone="muted">known leak</Tag>
+            <Tag tone="muted">already known</Tag>
             <span className="ml-1 text-[11px] text-muted-foreground">shown, does not count</span>
           </span>
         ),
@@ -164,7 +164,7 @@ function PathBlock({
 
       <DataTable
         bare
-        label={`Kinds of constructed error aimed at ${row.label}`}
+        label={`Kinds of constructed error aimed at “${row.label}”`}
         columns={kindColumns()}
         rows={lines}
         rowKey={(k) => k.name}

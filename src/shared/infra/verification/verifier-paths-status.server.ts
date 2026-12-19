@@ -22,6 +22,7 @@ import {
   type PathLookView,
   type PathMeasurement,
   type PathRunRecord,
+  type HeldVerifierPaths,
   type PathStanding,
   type VerifierPathRow,
   type VerifierPathsStatus,
@@ -30,6 +31,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import {
   PATH_EVENT_KINDS,
   brakeState,
+  heldRules,
   lookKey,
   parsePathEvents,
   versionNumber,
@@ -244,7 +246,7 @@ export function buildStatus(input: {
     confidence: AUDIT_CONFIDENCE,
     minPosts: PATH_MIN_POSTS,
     maxPosts: PATH_MAX_POSTS,
-    measuredAgainst: `Constructed errors: the wrong cases of the known-answer corpus aimed at the path, built on up to ${PATH_MAX_POSTS} real posts per verifier version (fewer than ${PATH_MIN_POSTS} is too few to tell). The rate is the share of posts on which one passes. A kind the baseline already knows as a leak is shown and does not count.`,
+    measuredAgainst: `Constructed errors: the wrong cases of the known-answer corpus aimed at the path, built on up to ${PATH_MAX_POSTS} real posts per verifier version (fewer than ${PATH_MIN_POSTS} is too few to tell). The rate is the share of posts on which one passes. A kind the test suite already knows the path lets through is shown and does not count.`,
     steers:
       "A path proven over the budget is held: its claims turn uncertain (unconfirmed) and go to the second reader, until a later verifier version measures within budget or the owner undoes the hold. It never makes the verifier more lenient.",
     paths,
@@ -280,6 +282,43 @@ export async function verifierPathsStatus(): Promise<VerifierPathsStatus> {
     return {
       ...buildStatus({ events: [], drones: [], auditRows: null, switchOn }),
       available: false,
+      reason: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
+/**
+ * The held paths and nothing else, for the Briefing's line: the hold events of the ledger replayed
+ * by the loop's own pure reader. No catalogue and no audit read, so it is cheap enough for a page
+ * that opens often. A storage failure is returned as `failed`, never as "nothing held".
+ */
+export async function heldVerifierPaths(): Promise<HeldVerifierPaths> {
+  const services = serverServices();
+  if (!services.backend.capabilities.sql)
+    return { available: false, cause: "no_database", reason: "no database configured" };
+  try {
+    const events = await services.ledger.byActions(
+      ["verifier_path_held", "verifier_path_released"],
+      EVENTS_READ,
+    );
+    const state = brakeState(parsePathEvents(events));
+    const rules = heldRules(state);
+    return {
+      available: true,
+      switchOn: autonomySwitchEnabled("verifier_path_brake"),
+      held: [...state.held.values()]
+        .filter((h) => rules.has(h.rule as PassPathRule))
+        .map((h) => ({
+          rule: h.rule as PassPathRule,
+          since: h.since,
+          version: h.version,
+          claims: h.claims,
+        })),
+    };
+  } catch (e) {
+    return {
+      available: false,
+      cause: "failed",
       reason: e instanceof Error ? e.message : String(e),
     };
   }

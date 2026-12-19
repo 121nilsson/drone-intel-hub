@@ -7,6 +7,12 @@
  * is the measurement against real claims; the gate that runs in CI is the known-answer test
  * (src/test/verifier-known-answers.test.ts), which says nothing about how often a change matters.
  *
+ * What the gate does not cover: its constructed errors are about identity (a figure about another
+ * subject filed under this system). The wrong post-path verdicts found in real data so far were
+ * statement errors (an advance payment, a production timeline, a delivery year, a target), which no
+ * identity mutation builds. The sample this script draws from the changed cells is what finds that
+ * kind.
+ *
  * It prints the stored-to-new transition matrix (verified, uncertain, rejected), overall and per
  * identity rule of the new verdict (the branch of the identity check that made it: the four pass
  * paths, and also each way it ends uncertain or failed), per deciding rule (`decidedBy`), language

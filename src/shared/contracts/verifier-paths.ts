@@ -204,3 +204,25 @@ export interface VerifierPathsStatus {
   /** When the loop last ran, from its heartbeat. */
   lastRunAt: string | null;
 }
+
+/**
+ * What the Briefing's line reads: only the held paths, from the ledger alone (no catalogue and no
+ * audit read). `available: false` says why in a field the caller can switch on: `no_database` is
+ * not an error (there is no ledger to hold anything), `failed` is a storage failure to show.
+ */
+export type HeldVerifierPaths =
+  | {
+      available: true;
+      /** The switch `verifier_path_brake`. Off: no marker stands, whatever the ledger holds. */
+      switchOn: boolean;
+      held: {
+        rule: PassPathRule;
+        /** When the hold event was written. */
+        since: string;
+        /** The verifier version current then. */
+        version: string;
+        /** Claims the hold turned uncertain, as recorded in the hold event. */
+        claims: number;
+      }[];
+    }
+  | { available: false; cause: "no_database" | "failed"; reason: string };

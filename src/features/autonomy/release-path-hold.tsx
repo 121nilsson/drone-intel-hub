@@ -54,8 +54,8 @@ export function ReleasePathHold({
       {confirming ? (
         <div className="flex min-w-0 flex-wrap items-center gap-2 border border-destructive/60 px-3 py-2 text-xs">
           <span className="min-w-0">
-            Release <strong>{passPathLabel(rule)}</strong>? Its claims are verified again at the
-            next hourly run, and the path is not held again under {version}.
+            Release this path (<strong>“{passPathLabel(rule)}”</strong>)? Its claims are verified
+            again at the next hourly run, and the path is not held again under {version}.
           </span>
           <Btn size="sm" variant="danger" disabled={busy} onClick={release}>
             {busy ? "Releasing…" : "Confirm release"}
