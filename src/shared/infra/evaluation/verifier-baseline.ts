@@ -3,8 +3,7 @@ import { PASS_PATH_RULES, RULE_OF_PATH, type PassPathRule } from "@/entities/dro
 import type { KnownAnswerResult } from "./verifier-known-answers";
 
 /**
- * The baseline of the known-answer gate and the two decisions made on it (step 1 of
- * docs/plans/verifier-paths.md). Pure: the test reads the file and calls `compareToBaseline`; the
+ * The baseline of the known-answer gate and the two decisions made on it. Pure: the test reads the file and calls `compareToBaseline`; the
  * script that is the file's only writer calls `decideBaseline` and writes only when it says ok.
  *
  * What the gate protects is principle 7: the verifier is the ruler other loops are scored by, so

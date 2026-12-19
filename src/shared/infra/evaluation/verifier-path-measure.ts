@@ -28,7 +28,7 @@ import {
 import { KNOWN_LEAK_KINDS } from "./verifier-known-leaks";
 
 /**
- * The measurement of one pass path on real posts (step 3 of docs/plans/verifier-paths.md). Pure:
+ * The measurement of one pass path on real posts. Pure:
  * claims, their posts and the catalogue come in as arguments; no clock, no randomness (the draw is
  * a hash of the version, the rule and the post id), no I/O.
  *
@@ -55,7 +55,11 @@ export const aimedKinds = (rule: PassPathRule): string[] =>
 /**
  * The kinds that count towards a hold for a path: those aimed at it that the known-answer baseline
  * does not know as a leak. A leak CI already knows is measured and shown, never counted: it would
- * hold every path in the first runs, which is deleting the paths.
+ * hold `post`, `direct`, `antecedent` and `context_anchor` in the first four runs as the code
+ * stands, every machine verdict uncertain until the second reader has read it, which is deleting
+ * the four paths with more steps. What counts is a leak of a kind the git corpus says the path
+ * catches: a fix fitted on 68 git posts that does not carry to real ones. Counting known leaks
+ * towards a hold is the owner's decision (AGENTS.md, open item 1); it is this one function.
  */
 export const countingKinds = (rule: PassPathRule): string[] =>
   aimedKinds(rule).filter((k) => !KNOWN_LEAK_KINDS[rule].includes(k));

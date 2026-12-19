@@ -3,7 +3,7 @@ import type { AuditTally } from "@/shared/contracts/verification";
 
 /**
  * The verifier's identity pass paths as the loop `verification:paths` measures and holds them and
- * as the Autonomy page shows them (docs/plans/verifier-paths.md, step 3). The event payloads are
+ * as the Autonomy page shows them. The event payloads are
  * what the three ledger kinds carry in `after`; the ledger is the loop's only state.
  */
 

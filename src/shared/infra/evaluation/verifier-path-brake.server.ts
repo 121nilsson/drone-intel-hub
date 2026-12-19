@@ -44,7 +44,7 @@ import {
 } from "./verifier-path-measure";
 
 /**
- * The nightly loop `verification:paths` (docs/plans/verifier-paths.md, step 3): the server side of
+ * The nightly loop `verification:paths`: the server side of
  * verifier-path-brake.ts. It reads its own ledger events, measures the paths that have no look
  * under this verifier version, releases the holds whose reason has stopped, and holds at most one
  * path. The ledger is its only state, and it changes no claim itself: the hourly verification run

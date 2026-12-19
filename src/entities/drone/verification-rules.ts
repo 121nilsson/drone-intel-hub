@@ -3,7 +3,7 @@
  * The rule is stored on the check (`VerificationCheck.rule`) so that a verdict says which branch
  * reached it, and `ClaimVerification.decidedBy` names the one that decided the claim. Without it
  * the branch is only in the free-text `detail`, and nothing can count a path, hold it or set the
- * audit beside it (docs/plans/verifier-paths.md, step 2).
+ * audit beside it.
  *
  * Closed on purpose: a new branch of a check is a new entry here, or it does not compile
  * (`check()` requires a rule), and a test fails for an entry no case can reach.

@@ -67,7 +67,7 @@ describe("the verifier against its known answers", () => {
       expect(results.filter((r) => r.mutation === m.name).length, m.name).toBeGreaterThan(0);
   });
 
-  // The gaps of 2026-12-19 and the fourth step 1 found (docs/plans/verifier-paths.md). When one is closed in code, its
+  // The four gaps found on 2026-12-19, one per pass path (AGENTS.md, open item 1). When one is closed in code, its
   // line goes in the same change; the baseline then has no leak of that path and this would fail.
   it.each<IdentityPath>(["post", "direct", "antecedent", "context_anchor"])(
     "knows the %s gap as a leak",

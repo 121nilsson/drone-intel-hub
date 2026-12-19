@@ -3,7 +3,7 @@ import type { ClaimVerification, SpecClaim, VerificationCheck } from "./types";
 import { conclude } from "./verification-claim";
 
 /**
- * A held pass path, as the stored verdicts carry it (docs/plans/verifier-paths.md, step 3). A path
+ * A held pass path, as the stored verdicts carry it. A path
  * is held by the nightly `verification:paths` loop; the hourly verification run applies the held
  * set to every machine claim with the functions below.
  *

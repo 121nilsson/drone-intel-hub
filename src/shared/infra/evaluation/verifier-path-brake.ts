@@ -8,12 +8,17 @@ import type { PathReleaseBasis, PathVerdict } from "@/shared/contracts/verifier-
 
 /**
  * What the loop `verification:paths` may do tonight, decided from its own ledger events and
- * nothing else (docs/plans/verifier-paths.md, step 3). Pure, on the pattern of reread-hold.ts: the
+ * nothing else. Pure, on the pattern of reread-hold.ts: the
  * reader of the ledger, the measurement and the writes are in verifier-path-brake.server.ts.
  *
  * The ledger is the loop's only state:
  *  - `verifier_path_measured`: the one look a path gets under a verifier version. Once it exists
- *    the path is not measured again under that version, whatever the claims look like later;
+ *    the path is not measured again under that version, whatever the claims look like later. A
+ *    fresh draw every night would be a new test every night: at a true rate of 4 %, 10 leaks in
+ *    100 turn up in one run in 150, so in about one month in five, and the hold would stay until
+ *    the next version. (`auditDecision` in entities/drone/audit.ts decides at fixed draws for the
+ *    same reason.) A look needs 60 usable posts: with fewer it is "too few to tell", nothing is
+ *    decided, and the next night looks again;
  *  - `verifier_path_held`: the path is held until a release;
  *  - `verifier_path_released`: the hold ends. By the loop when a later version's measurement is
  *    within budget or the rule is gone, by the owner from the Ledger (then the path is not held

@@ -26,7 +26,7 @@ import {
 } from "./probe-mutations";
 
 /**
- * Known answers for the deterministic verifier (step 1 of docs/plans/verifier-paths.md). A case is
+ * Known answers for the deterministic verifier. A case is
  * a claim whose right answer is known by construction, from the git corpus and the catalogue and
  * nothing else; this module never reads the audit. Pure: fixtures and catalogue come in as
  * arguments, no clock, no randomness (every choice is a hash of the case's own id).
