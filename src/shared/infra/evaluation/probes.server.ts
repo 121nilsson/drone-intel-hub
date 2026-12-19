@@ -103,6 +103,9 @@ async function seedProbes(): Promise<ProbeFixture[]> {
 
 const CORPUS_FILES = [
   { file: "src/test/fixtures/eval-corpus.json", kind: "positive" as const },
+  // Real posts that name several systems, each figure answered with its own system: written by
+  // two agents apart and kept where both agreed (scripts/probe-answers-merge.ts).
+  { file: "src/test/fixtures/eval-multi.json", kind: "positive" as const },
   { file: "src/test/fixtures/eval-mismatches.json", kind: "negative" as const },
 ];
 

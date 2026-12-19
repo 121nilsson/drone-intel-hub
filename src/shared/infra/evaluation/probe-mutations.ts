@@ -12,11 +12,14 @@ import type { EvalFixture } from "./evaluation-types";
  *    the post's other figures, still in the text, must be.
  *  - distractor: a sentence giving another system's figure for the same attribute is added. That
  *    figure must not land on the post's system; the post's own figures still must.
+ *  - invented: the same, but the other system is a made-up name no catalogue holds ("Veltrane-7").
+ *    The verifier's `post` and `direct` paths cannot see an uncatalogued name (open item 1), so
+ *    here only the extractor's attribution stands between the figure and a false claim.
  * One of each kind per post at most, on the first figure that qualifies, so the corpus grows by a
  * bounded number and every variant is reproducible from the fixture alone. Pure.
  */
 
-export type MutationKind = "unit" | "removal" | "distractor";
+export type MutationKind = "unit" | "removal" | "distractor" | "invented";
 
 export interface ProbeVariant extends EvalFixture {
   /** Figures that must not land on the post's own system (a distractor's). */
@@ -191,14 +194,28 @@ export function pick<T>(xs: readonly T[], seed: string): T | undefined {
   return xs[h % xs.length];
 }
 
-function distractorVariant(fx: EvalFixture, otherNames: readonly string[]): ProbeVariant | null {
+/**
+ * Names no catalogue holds and no post uses, in the post's script, for the `invented` variant. A
+ * name that ever turns up in the catalogue is replaced here.
+ */
+const INVENTED: Record<Lang, readonly string[]> = {
+  en: ["Veltrane-7", "Korvalis M2", "Strelkor-9", "Ombrix-4"],
+  uk: ["Велтран-7", "Корваліс М2", "Стрелкор-9", "Омбрікс-4"],
+  ru: ["Велтран-7", "Корвалис М2", "Стрелкор-9", "Омбрикс-4"],
+};
+
+function distractorVariant(
+  fx: EvalFixture,
+  otherNames: readonly string[],
+  kind: "distractor" | "invented" = "distractor",
+): ProbeVariant | null {
   const own = fx.expectNames ?? [];
   if (!own.length) return null;
   const lang = textLanguage(fx.text);
   if (lang === "other") return null;
   const lower = fx.text.toLowerCase();
   const ownKeys = new Set(own.map(phoneticKey));
-  const others = otherNames.filter(
+  const others = (kind === "invented" ? INVENTED[lang] : otherNames).filter(
     (n) => !ownKeys.has(phoneticKey(n)) && !lower.includes(n.toLowerCase()),
   );
   const other = pick(others, fx.id);
@@ -215,11 +232,11 @@ function distractorVariant(fx: EvalFixture, otherNames: readonly string[]): Prob
     if (clash) continue;
     return {
       ...fx,
-      id: `${fx.id}~distractor`,
+      id: `${fx.id}~${kind}`,
       text: `${fx.text.trimEnd()}\n\n${sentence(lang, other, label, String(v), unit)}`,
       forbidOnTarget: [{ semantic: e.semantic, value: v, ...(e.unit ? { unit: e.unit } : {}) }],
       mutation: {
-        kind: "distractor",
+        kind,
         of: `${other}: ${e.semantic} ${v}${e.unit ? ` ${e.unit}` : ""}`,
       },
     };
@@ -231,8 +248,11 @@ function distractorVariant(fx: EvalFixture, otherNames: readonly string[]): Prob
 export function mutateFixtures(positives: readonly EvalFixture[]): ProbeVariant[] {
   const names = [...new Set(positives.flatMap((f) => f.expectNames ?? []))].sort();
   return positives.flatMap((fx) =>
-    [unitVariant(fx), removalVariant(fx), distractorVariant(fx, names)].filter(
-      (v): v is ProbeVariant => v !== null,
-    ),
+    [
+      unitVariant(fx),
+      removalVariant(fx),
+      distractorVariant(fx, names),
+      distractorVariant(fx, names, "invented"),
+    ].filter((v): v is ProbeVariant => v !== null),
   );
 }

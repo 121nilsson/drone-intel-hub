@@ -248,16 +248,19 @@ export function ProbePanel() {
           </p>
           <p>
             Against what: the git corpus (eval-corpus.json and eval-mismatches.json), written and
-            checked by hand; the posts of the audit seed set, with the figures a person said each
-            post states (expected) or does not state (must not be produced), shown as seed-…; and
+            checked by hand; real posts that name several systems (eval-multi.json), each figure
+            answered with the system it belongs to, kept where two annotating agents that worked
+            apart agreed; the posts of the audit seed set, with the figures a person said each post
+            states (expected) or does not state (must not be produced), shown as seed-…; and
             variants of the git posts whose answer follows from the change alone, with no model
             asked (shown as post~kind): a figure rewritten in another unit (km to miles, kg to lb,
             km/h to mph, m to ft; English posts), the sentence carrying a figure cut (that figure
             must then not be produced), and a sentence added that gives another system&apos;s figure
-            for the same attribute (it must not land on the post&apos;s system). Fixtures the system
-            harvested from its own agreeing readers are left out, since they are not an independent
-            answer, and the corpus export (scripts/eval-export.mjs) leaves them out too. No loop
-            reads a seed-set result: the two that act on the probes read the git posts only.
+            for the same attribute (it must not land on the post&apos;s system), once with a
+            catalogued system&apos;s name and once with a made-up one no catalogue holds. Fixtures
+            the system harvested from its own agreeing readers are left out, since they are not an
+            independent answer, and the corpus export (scripts/eval-export.mjs) leaves them out too.
+            No loop reads a seed-set result: the two that act on the probes read the git posts only.
           </p>
           <p>
             Results: ok; missed (not produced, which loses a fact); wrong (a forbidden figure

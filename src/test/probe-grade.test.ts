@@ -45,6 +45,35 @@ const fx = (f: Partial<EvalFixture>): EvalFixture => ({
   ...f,
 });
 
+describe("grading a figure on its own system, on a post that names several", () => {
+  const twoSystems = fx({
+    expectNames: ["Geran-2", "Lancet-3"],
+    expect: [
+      { semantic: "range.max", value: 2500, unit: "km", system: "Geran-2" },
+      { semantic: "range.max", value: 40, unit: "km", system: "Lancet-3" },
+    ],
+  });
+  const outcome = (shahedRange: number, lancetRange: number) => ({
+    candidates: [
+      cand({ name: "Geran-2", matchId: "shahed-136", specs: [spec("range", shahedRange, "km")] }),
+      cand({ name: "Lancet-3", matchId: "lancet-3", specs: [spec("range", lancetRange, "km")] }),
+    ],
+    entryNames,
+  });
+  const figures = (o: ReturnType<typeof outcome>) =>
+    gradeProbe(twoSystems, o)
+      .filter((c) => c.kind === "figure")
+      .map((c) => c.result);
+
+  it("passes each figure on the system it belongs to", () => {
+    expect(figures(outcome(2500, 40))).toEqual(["ok", "ok"]);
+  });
+
+  it("calls a figure filed under the other expected system wrong, not right", () => {
+    expect(figures(outcome(40, 2500))).toEqual(["wrong", "wrong"]);
+  });
+});
+
 describe("grading a known-answer probe", () => {
   it("passes a post filed under the system it names, with its figure on that system", () => {
     const checks = gradeProbe(

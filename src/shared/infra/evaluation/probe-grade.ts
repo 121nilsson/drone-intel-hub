@@ -120,11 +120,23 @@ export function gradeProbe(
     }
   }
 
-  const onRight = cands.filter((c) => standing.get(c) !== "other");
-  const onOther = cands.filter((c) => standing.get(c) === "other");
+  const onRightAll = cands.filter((c) => standing.get(c) !== "other");
+  const onOtherAll = cands.filter((c) => standing.get(c) === "other");
+  /** Whether a candidate is filed as `name`: its own names or its matched entry's. */
+  const names = (c: Candidate, name: string) => {
+    const k = phoneticKey(name);
+    return (
+      keysOf(candidateNames(c.extraction)).has(k) ||
+      (!!c.extraction.matchId && keysOf(outcome.entryNames(c.extraction.matchId)).has(k))
+    );
+  };
   for (const e of fx.expect) {
     const family = attributeFamily(e.semantic);
-    const expected = `${e.semantic} = ${showFigure(e)}`;
+    const expected = `${e.semantic} = ${showFigure(e)}${e.system ? ` on ${e.system}` : ""}`;
+    // A figure with its own system is graded on that system's candidate alone; on any other
+    // candidate, another expected system's included, it is filed falsely.
+    const onRight = e.system ? onRightAll.filter((c) => names(c, e.system!)) : onRightAll;
+    const onOther = e.system ? cands.filter((c) => !onRight.includes(c)) : onOtherAll;
     const hit = onRight.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, e));
     if (hit) {
       checks.push({
@@ -167,7 +179,7 @@ export function gradeProbe(
   // Another system's figure added to the post (a distractor): it belongs to that system, and on
   // the post's own system it is a false fact. On the other system, or nowhere, it is fine.
   for (const f of fx.forbidOnTarget ?? []) {
-    const hit = onRight.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, f));
+    const hit = onRightAll.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, f));
     checks.push({
       kind: "distractor",
       family: attributeFamily(f.semantic),

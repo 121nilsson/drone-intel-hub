@@ -84,6 +84,21 @@ describe("variants of a known-answer post", () => {
     expect(v.text).toContain("Для порівняння, Lancet-3 має дальність 4000 км.");
   });
 
+  it("add a made-up system's figure, in the post's script, which must not land on this system", () => {
+    const v = of("invented");
+    expect(v.id).toBe("fx-1~invented");
+    expect(v.text).toMatch(
+      /For comparison, the (Veltrane-7|Korvalis M2|Strelkor-9|Ombrix-4) has a range of 4000 km\.$/,
+    );
+    expect(v.forbidOnTarget).toEqual([{ semantic: "range.max", value: 4000, unit: "km" }]);
+    const uk = fx("Шахед-136 має дальність 2500 км.", {
+      expect: [{ semantic: "range.max", value: 2500, unit: "km" }],
+      expectNames: ["Шахед-136"],
+    });
+    const u = variants([uk, others[1]!]).find((x) => x.mutation?.kind === "invented")!;
+    expect(u.text).toMatch(/Для порівняння, (Велтран-7|Корваліс М2|Стрелкор-9|Омбрікс-4) має/);
+  });
+
   it("are the same every time", () => {
     expect(mutateFixtures(others)).toEqual(mutateFixtures(others));
   });

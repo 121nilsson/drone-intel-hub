@@ -97,7 +97,7 @@ describe("known-answer probes", () => {
     const kinds = new Set(
       fixtures.filter((f) => f.kind === "mutation").map((f) => f.mutation?.kind),
     );
-    expect([...kinds].sort()).toEqual(["distractor", "removal", "unit"]);
+    expect([...kinds].sort()).toEqual(["distractor", "invented", "removal", "unit"]);
   });
 
   it("probe the posts probed longest ago first, never-probed before all", () => {
