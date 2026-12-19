@@ -1,28 +1,31 @@
-# Plan: verifier paths — a rule id, a known-answer gate, a loop that only brakes
+# Plan: verifier paths — a known-answer gate, a rule id, a loop that only brakes
 
-Status 2026-12-18 (`deterministic-26`): step 0 is built; steps 1 to 3 are not.
+Status 2026-12-19 (`deterministic-27`): step 0 is built; steps 1 to 3 are not. `-27` changed the
+statement check only; the identity code is as in `-26`, so the table below stands.
 Delete this file when the last step is merged.
 
 ## Why
 
-1. **Nothing reads the confidence.** `ClaimVerification.confidence` is read only by `conclude()`
-   and `sameVerification()` (`src/entities/drone/verification-claim.ts`); everything that steers
-   reads `state`. Calibrating the numbers changes nothing until they steer something, so step 3
-   ties them to whether a path may pass.
-2. **The confidences are hand-set.** Identity passes at 0.8 (direct), 0.75 (anchor), 0.6
-   (antecedent), 0.5 (post), whatever the paths actually get right.
-3. **Each verifier version is measured by a one-off script** (`scripts/verify-anaphora-dryrun.ts`),
-   for one path, when someone runs it.
-4. **A `VERIFIER_VERSION` bump re-verifies the whole catalogue** on the next backfill, and no gate
-   before merge measures the verifier against known answers: `evaluation:probes` runs the
+1. **No gate before merge measures the verifier against known answers.** A `VERIFIER_VERSION` bump
+   re-verifies the whole catalogue on the next backfill, and `evaluation:probes` runs the
    extraction chain, not `verifyClaim`.
+2. **Each verifier version is measured by a one-off script** (`scripts/verify-anaphora-dryrun.ts`),
+   for one path, when someone runs it.
+3. **A stored verdict does not say which branch reached it.** The path is in the free-text
+   `detail`; `IdentityDiagnosis.resolutionPath` exists only in the dry run. So nothing can count
+   per path, hold one, or set the audit beside it.
+4. **The confidences are hand-set and nothing reads them.** Identity passes at 0.8 (direct), 0.75
+   (anchor), 0.6 (antecedent), 0.5 (post); `ClaimVerification.confidence` is read only by
+   `conclude()` and `sameVerification()` (`src/entities/drone/verification-claim.ts`), and
+   everything that steers reads `state`. This plan leaves them alone (see "Dropped"): what steers
+   is whether a path may pass.
 
-## What a spike found
+## What the spikes found
 
-`diagnoseIdentity` was run on known answers built from the git corpus (`eval-corpus.json`,
-`eval-catalog.json`, `mutateFixtures`; an ad hoc script that step 2 replaces with a committed
-module): 77 correct claims (a figure stated once, filed under the
-post's system, its sentence as the quote) and 120 constructed errors (the same quote filed under a
+**On the git corpus (2026-12-18).** `diagnoseIdentity` was run on known answers built from
+`eval-corpus.json`, `eval-catalog.json` and `mutateFixtures` (an ad hoc script that step 1
+replaces with a committed module): 77 correct claims (a figure stated once, filed under the post's
+system, its sentence as the quote) and 120 constructed errors (the same quote filed under a
 sibling the post does not name, and the distractor variants).
 
 | Identity path              | `deterministic-24` right / wrong    | `-25` right / wrong | `-26` right / wrong |
@@ -34,16 +37,41 @@ sibling the post does not name, and the distractor variants).
 | fail, another system named | 0 / 58                              | 0 / 58              | 0 / 58              |
 
 - The subject reader in `deterministic-25` removed two of the three constructed errors the `post`
-  path passed. The one left is "For comparison, the Tyr has a range of 56 km.": "Tyr" is shorter
-  than four letters, so `distinctive()` does not count it as another system, and the sentence has
-  no class noun for the subject reader to place. A system the catalogue does not hold, named
-  without a class noun, passes the same way.
+  path passed; `-26` removed the third (step 0).
 - It also holds 17 correct figures uncertain that `deterministic-24` passed, among them "The
   quadcopter designed UAV has an endurance of 60 minutes ...", "The company lists a top speed of
   80 km/h ...", and Ukrainian bullet lines ("• Швидкість: до 150 км/год"). They go to the second
-  reader; nothing measured that cost before the merge. Step 2 is what would have.
-- With a 5 % budget and `errorRateUpperBound` (one-sided 95 %), a path needs 59 cases without an
-  error to be shown within budget. 25 of 25 gives 11.3 %. No path has that many known answers.
+  reader; nothing measured that cost before the merge. Step 1 is what would have.
+- A wrong-system case can fail or stay uncertain and nothing else: the post does not name the
+  sibling, so no pass path is open to it. The 58 that failed show the fail branch works and say
+  nothing about a pass path.
+- With a 5 % budget and `errorRateUpperBound` (one-sided 95 %), a rate is shown within budget
+  after 59 cases without an error, or 94 with one; 25 of 25 gives 11.3 %. It is proven over
+  budget by 6 errors in 50, 7 in 60 or 10 in 100.
+
+**With wording the corpus does not have (2026-12-19, `-27`).** One hand-built post ("Russia
+launched Shahed-136 drones overnight. The warhead weighs 50 kg."), a sentence appended, the
+sentence's figure filed under Shahed-136:
+
+| Appended sentence                                                     | Identity             |
+| --------------------------------------------------------------------- | -------------------- |
+| "The Zarnitsa has a range of 56 km." (and "The Tyr has ...")          | passes, `post`       |
+| "The Zarnitsa, which outranges the Shahed-136, has a range of 56 km." | passes, `direct`     |
+| "Its rival, by contrast, has a range of 56 km."                       | passes, `antecedent` |
+| "The Zarnitsa drone has a range of 56 km."                            | uncertain            |
+| "For comparison, the Zarnitsa has a range of 56 km."                  | uncertain            |
+
+Every pass path that has cases passes a constructed error. The zeros in the first table are the
+corpus's doing: `sentence()` in `probe-mutations.ts` writes every distractor with "For
+comparison", "Для порівняння" or "Для сравнения". The gaps:
+
+- `post`: a name the catalogue does not hold or holds as too short to count (`distinctive()`
+  wants four letters or a digit), with no class noun and no digit for the subject reader.
+- `direct`: the sentence names this system, but not as its subject, and its subject is a name
+  the catalogue does not hold or holds as too short (a catalogued one makes it "names both",
+  uncertain).
+- `antecedent`: a continuation word ("Its") opens a sentence about something else. "Its rival
+  has a range of 56 km." passes as well; the mid-sentence "by contrast" is not what does it.
 
 ## Step 0: comparison openers (done, `deterministic-26`)
 
@@ -54,118 +82,182 @@ comparison", "By contrast", "Unlike", "Compared with", "As opposed to", "Для 
 predecessor, it has ..." is held too: the words after the comma cannot tell it from "Unlike the
 Tyr with its 56 km range, it is slow", and a held figure only waits for the second reader.
 
-On the git known answers the `post` path now passes 11 correct figures and no constructed error,
-and no correct figure changed. That zero overstates the fix: `sentence()` in `probe-mutations.ts`
-writes every distractor with "For comparison", "Для порівняння" or "Для сравнения", and "The Tyr
-has a range of 56 km." without an opener still passes. Step 2 must vary the distractor wording
-(no opener, a mid-sentence "by contrast", a bullet line, a figure inside the contrast).
+Still open: the three gaps above. For short names, making them distinctive everywhere would match
+"San" in "San Diego"; counting them only with a class noun or as a sentence's grammatical subject
+are the options.
 
-Still open: a name under four letters with no class noun ("Tyr", "San") is not seen as another
-system. Making short names distinctive everywhere would match "San" in "San Diego"; counting them
-only with a class noun or as a sentence's grammatical subject are the options.
+## Step 1: a known-answer gate for the verifier
 
-## Step 1: a rule id on every check
-
-- New field `rule` on `VerificationCheck`; `id` stays as it is (stable per kind, used in
-  comparisons). `ClaimVerification` gets `decidedBy`: the rule of the check that decided the state
-  (the first fail, else the weakest pass or uncertain).
-- `VerifierRule` is a closed union in `verification-check.ts`, one value per code branch:
-  `identity.direct`, `identity.anchor`, `identity.antecedent`, `identity.post`,
-  `identity.other_named`, `identity.both_named`, `identity.blocked_by_other`,
-  `identity.subject_shift` (today shown as "the post names this one"; split out from the block
-  reasons), `identity.post_names_this`, `identity.post_names_other`,
-  `identity.no_name`, `identity.no_text`, and the same for evidence, unit, bounds, target,
-  value_in_quote, attribute_words, statement and image_text. `IdentityDiagnosis.resolutionPath`
-  already names the identity passes.
-- Tests: the whole git corpus verified before and after has identical `state`, `confidence` and
-  `coverage`; every `VerifierRule` value is reached by at least one case.
-- `sameVerification` compares `rule`, so the version is bumped and the backfill rewrites the
-  catalogue (no AI tokens; the verifier is deterministic).
-- `verification_audit` gets a `verifier_rule` column filled at draw (a new migration), like the
-  reader's at-draw snapshot. Nothing that learns reads it.
-
-## Step 2: a known-answer gate for the verifier
+First, so that step 2, which touches every branch of every check, is done under it.
 
 **In CI.**
 
 - A pure module, `src/shared/infra/evaluation/verifier-known-answers.ts`, builds the cases from
-  the git corpus and `mutateFixtures`, and never reads `verification_audit`: right (a figure
-  stated once, via `figureOccurrences`), wrong system (`wrongSystemFor`), distractor, altered
-  figure (`alteredReading`).
-- New mutations aimed at the paths, until each pass path has at least 60 right and 20 wrong
-  cases: a pronoun in place of the name (English only), a `contextAnchor`, a subject shift before
-  the figure, a distractor with an invented name, and one variant per figure instead of one per
-  post.
-- `src/test/fixtures/verifier-known-answers.baseline.json` holds, per rule, how many right and
-  wrong cases pass, stay uncertain and fail. A test fails `npm run green` when a rule passes more
-  wrong cases or fewer right ones than the baseline. `npm run verifier:baseline` rewrites it, which
-  shows as a diff in the PR.
-- Variants of one post always fall in the same half (step 3).
+  the git corpus and `mutateFixtures`, and never reads `verification_audit`. A right case is a
+  figure stated once (`figureOccurrences`), filed under the post's system.
+- **A wrong case is aimed at a path**: it is built from a right case that path passes, by a change
+  that path could let through. New mutations, each in English, Ukrainian and Russian where the
+  wording exists, one variant per figure instead of one per post:
+  - `post`: a distractor with an invented name, with a catalogued short name, without an opener,
+    with a mid-sentence "by contrast", as a bullet line, with the figure inside the contrast;
+  - `direct`: this system named in the sentence of another subject's figure ("X, which outranges
+    the Shahed-136, has ..."), X invented or a catalogued short name;
+  - `antecedent`: a pronoun in place of the name (English only), then a subject shift between
+    the name and the figure, and a continuation word that opens a sentence about something else;
+  - `context_anchor`: a `contextAnchor` on a right case, then the same anchor before a figure
+    that follows another subject.
+- **Wrong-system (`wrongSystemFor`) and altered-figure (`alteredReading`) cases are invariants**,
+  not part of any path's count: none may verify, and one that does fails the build.
+- `src/test/fixtures/verifier-known-answers.baseline.json` holds **each case** with its state and
+  its identity path (`resolutionPath`; the rule once step 2 lands), and the wrong cases that
+  verify today as known leaks. A test fails `npm run green` when a wrong case verifies that is
+  not a known leak, or a right case that was verified no longer is. Counts per path would not do:
+  a change that catches one error and lets another through leaves them equal.
+- `npm run verifier:baseline` rewrites the file, which shows per case in the PR: the right cases
+  a stricter rule now holds are its cost. It adds a known leak only for a case that is new in the
+  same change, and refuses to turn a caught case into a leak; doing that by hand is making the
+  verifier more lenient, which the review of the change looks for.
+- The three gaps of 2026-12-19 enter as known leaks. Closing one is its own change: a leak
+  leaves the list, and the right cases it newly holds show beside it.
+- The gate says caught or leaked per case, never "within budget". The corpus is 68 posts, cases
+  from one post are not independent, and 59 posts without a leak are what a 5 % bound needs. The
+  rate is step 3's, on real posts.
 
 **Against the database, locally.** `scripts/verify-anaphora-dryrun.ts` becomes
 `scripts/verifier-diff.ts`: stored verdict against the new code's verdict for every claim, a
-transition matrix (verified, uncertain, rejected) per rule, language and attribute family, and a
-stratified CSV sample from every changed cell. Read-only, as today. It warns when the stored
-verdicts are of mixed versions.
+transition matrix (verified, uncertain, rejected) per path, language and attribute family, and a
+stratified CSV sample from every changed cell, at most one claim per post as today. Read-only. It
+warns when the stored verdicts are of mixed versions.
 
-## Step 3: calibration that steers
+## Step 2: a rule id on every check
 
-**Table.** The known answers are split by a hash of the fixture id into a calibration half and a
-check half. `scripts/calibrate-verifier.ts` counts per rule on the calibration half (decided,
-errors, `errorRateUpperBound`; within, over, or too few under `STRATUM_MIN`) and writes the
-committed file `src/entities/drone/verifier-calibration.json`. A test regenerates it and fails on
-a difference. The check half only shows whether the table holds.
+- New field `rule` on `VerificationCheck`; `id` stays as it is (stable per kind, used in
+  comparisons). `ClaimVerification` gets `decidedBy`, set in `conclude()` so that `recheckBounds`
+  carries it too: the rule of the first failed check; else of the first uncertain one, in check
+  order; else, for a verified claim, of its identity check. Not "the weakest pass": that would
+  read the hand-set confidences, and it is a tie for a directly named claim (the target and
+  attribute-word passes are at 0.8, as `direct` is).
+- `VerifierRule` is a closed union in `verification-check.ts`, one value per code branch:
+  `identity.direct`, `identity.anchor`, `identity.antecedent`, `identity.post`,
+  `identity.other_named`, `identity.both_named`, `identity.blocked_by_other`,
+  `identity.competitor_anchor`, `identity.subject_shift`, `identity.price` (the post path
+  refuses `cost.unit`), `identity.post_names_this`, `identity.post_names_other`,
+  `identity.no_name`, `identity.no_text`, and the same for the other kinds: `evidence_span`,
+  `unit_dimension`, `bounds`, `target`, `value_in_quote`, `attribute_words` (whose branches are
+  the altitude, speed and statement checks) and `image_text`. `subject_shift`, `price` and
+  `competitor_anchor` end today in the last uncertain branch, under whatever the post names;
+  `postLeadsTo` returns a boolean and has to return why.
+- Tests: the step 1 baseline is unchanged but for the rule added to each case (same `state`,
+  `confidence` and `coverage` on every case), and every `VerifierRule` value is reached by at
+  least one case.
+- `sameVerification` compares `rule`, so the version is bumped and the backfill rewrites the
+  catalogue (no AI tokens; the verifier is deterministic). A claim whose post has left the
+  archive keeps its older verdict (`reverifiable` in `backfill.ts`) and so has no rule: step 3
+  cannot hold it, and the panel says how many there are.
+- `verification_audit` gets a `verifier_rule` column filled at draw (a new migration), like the
+  reader's at-draw snapshot. Nothing that learns reads it.
 
-**Confidence.** A pass takes its rule's lower bound of the share right. With too few cases it
-keeps today's constant, marked `calibrated: false`.
+## Step 3: the loop `verification:paths`, which only brakes
 
-**The loop: `verification:paths`, which only brakes.** Nightly after `evaluation:probes`, switch
-`verifier_path_brake`, no tokens.
+Nightly after `evaluation:probes`, switch `verifier_path_brake`, no tokens.
 
-- Up to 50 real claims a pass path passes are drawn, and from each, cases wrong by construction
-  are built on the real post: a comparison sentence with another catalogued system's figure filed
-  under this one, a subject shift before the quote, the quote filed under a sibling the post does
-  not name, an altered figure. The path must pass none of them. The verifier's own verdicts on real
-  claims are never taken as answers: that would be grading itself.
-- **Hold**: when the lower error bound of a path is over budget, the path returns `uncertain`
-  ("held: cases wrong by construction pass this path too often"). The verifier stays pure: held
-  paths are passed in as `heldPaths`, and the backfill redoes only the claims whose `decidedBy`
-  is that path. Event `verifier_path_held` with the measurement; the ledger is the loop's only
-  state; one path a run. Before holding, the claims that would turn uncertain and the second
-  reader's cost for them are counted against the daily ceiling; over it, the path is held anyway
-  and `ops:notify` warns.
-- **Release** (`verifier_path_released`) when the upper error bound on fresh cases is within
-  budget, at the earliest 7 days later and after `VERIFIER_VERSION` changed. The loop releases only
-  what it held. Undo from the Ledger row; a path the owner released is not held again under the
-  same version.
-- Never makes a path more lenient than the code, never reads `verification_audit` or the check
-  half, and is in the nightly invariants and breaker.
+**What it measures.** Per pass path, up to 100 posts, one claim each whose `decidedBy` is that
+path, passing or held (one a post, as `planControls` draws). On each post the step 1 mutations
+aimed at that path are built; the post leaks when any of them verifies. A path's rate is leaking
+posts over posts drawn. It is the share of real posts on which a constructed error passes, **not
+the path's error rate on real claims**: a wording the path cannot see leaks on nearly every
+post, however rare that wording is in what people write. The verifier's own verdicts on real
+claims are never taken as answers: that would be grading itself.
+
+**One look a version.** A path is measured once per `VERIFIER_VERSION`, on a draw seeded by the
+version and the rule, when it has at least 60 posts; under that it is "too few to tell" and
+nothing is decided. A fresh draw every night would be a new test every night: at a true rate of
+4 %, 10 leaks in 100 turn up in one run in 150, so in about one month in five, and the hold
+would stay until the next version (`auditDecision` in `src/entities/drone/audit.ts` decides at
+fixed draws for the same reason). The loop runs nightly and has work only for a path not yet
+measured under the current version.
+
+**What holds.** A mutation kind with a known leak on that path in the step 1 baseline is measured
+and shown, and does not count towards a hold. CI already knows it, and counting it would hold
+`post`, `antecedent` and `direct` in the first three runs as the code stands: every machine
+verdict uncertain until the second reader has read it, which is deleting the three paths with
+more steps. What counts is a leak of a kind the git corpus says the path catches: a fix fitted on
+68 git posts that does not carry to real ones.
+
+- **Hold** when that rate is proven over budget (`binomialUpperTail(posts, leaks, AUDIT_BUDGET)`
+  under 0.05 in `src/entities/drone/audit.ts`: 7 of 60, 10 of 100). One path a run. Event
+  `verifier_path_held` with the measurement; the ledger is the loop's only state, read as
+  `src/shared/infra/evaluation/reread-hold.ts` reads its events.
+- **How a hold reaches the claims.** The checks are not touched. The hourly `verification:run`
+  applies the held set to stored verdicts: the identity check of a claim whose `decidedBy` is a
+  held path gets the marker `held: true` and keeps its verdict, confidence, detail and `rule`,
+  and `conclude()` counts a held pass as uncertain. Nothing is overwritten, so taking the marker
+  off restores the verdict exactly, without the post: identity cannot be redone without it, and
+  a claim whose post has left the archive is never re-verified. Today that run only looks at
+  claims of an older version (`needsVerification`); it has to pass over every claim for this. A
+  claim ingested on a held path (`verifyNewClaims`, four call sites in `shared/infra/ingest`) is
+  verified for at most an hour. Browser storage has no ledger and runs its own backfill
+  (`src/shared/infra/services.tsx`): no holds there.
+- **Cost.** Before holding, the claims that would turn uncertain and the second reader's cost
+  for them are counted against the daily ceiling; over it, the path is held anyway and
+  `ops:notify` warns.
+- **Release** (`verifier_path_released`) when a later version's measurement is within budget (no
+  leak in 59 posts or more, at most one in 94 or more; hence up to 100). Nothing is released
+  under the version that was held: its one look is spent, and a waiting period would add
+  nothing. A kind that leaked keeps counting for that path until it is released, whatever the
+  baseline says by then. A path whose rule the code no longer has is released as it is found.
+  Released claims lose the marker in the next hourly run. The loop releases only what it held.
+  Undo from the Ledger row; a path the owner released is not held again under the same version.
+- Never makes a path more lenient than the code, never reads `verification_audit`, and is in the
+  nightly invariants and breaker.
 - Follows the `autonomy-change` skill: switch, `SCHEDULED_TASKS` entry, `recordTaskRun`, both
-  event kinds in the same change, a test that the switch off changes nothing.
+  event kinds in the same change, a test that the switch off changes nothing, and
+  `sameVerification` compares `held`.
+
+**Decision for the owner.** Counting known leaks towards a hold is the other reading of "a loop
+that holds a path that lets constructed errors through". It is one line in the loop, and it turns
+the three paths off until their gaps are closed.
 
 **Measured against the audit.** A report sets `verification_audit` answers per `verifier_rule`
-beside the table's estimate, like `seed-agreement.server.ts`. It writes and feeds nothing.
+beside the loop's rate, like `seed-agreement.server.ts`. It is the only reading of a path on real
+claims. It writes and feeds nothing.
 
 **UI.** A panel "Verifier paths" on the Autonomy page, on the pattern of
-`verifier-controls-panel.tsx`: per rule what it means in plain words, what it is measured against,
-"X of Y right" with the lower bound, _Within budget_ / _Over budget_ / _Too few to tell_ (no
-percentage under 20), what it steers (passes, held), how many claims it decides now, and the audit
-beside it where there is one. The dossier's claim chip shows the path and its "X of Y". The
-Briefing gets one line.
+`verifier-controls-panel.tsx`: per path what it means in plain words, "constructed errors passed
+on X of Y real posts" with its bound, _Within budget_ / _Over budget_ / _Too few to tell_ (no
+percentage under 20), the known leaks by kind, what it steers (passing, or held since when and by
+which measurement), how many claims it decides now and how many carry no rule, and the audit
+beside it where there is one. The dossier's claim chip shows the path, and "held" when it is.
+The Briefing gets one line.
+
+## Dropped (2026-12-19)
+
+The calibration table, the calibration and check halves, and a confidence taken from the table.
+The 60 right cases a path was to have give 30 a half, and 0 errors in 30 is a bound of 9.5 %: no
+path could be shown within a 5 % budget, and every path without an error would get the same
+0.905, a number about how many cases were built. The share right among a path's passes also
+follows the mix of right and wrong cases someone chose to build, not the path. And nothing reads
+the confidence. The loop needs none of it.
 
 ## Order
 
 1. Step 0.
-2. Step 1 (rule id, `decidedBy`, migration). No behaviour change.
-3. Step 2 (known answers, mutations, baseline test, `verifier-diff.ts`).
-4. Step 3 (table, confidence, the braking loop, audit report, panel).
+2. Step 1 (known answers, mutations, per-case baseline, `verifier-diff.ts`).
+3. Step 2 (rule id, `decidedBy`, migration). No behaviour change, shown by the gate.
+4. Step 3 (the braking loop, audit report, panel).
 
 ## Risks
 
-- Constructed cases are kinder than real posts: they hold the error patterns someone thought of.
-  That is why the loop only brakes and the audit report runs beside it.
-- Holding `direct` would turn much of the catalogue uncertain at once: one path a run, the cost
+- A leak rate is about the mutations someone thought of, and they are in the repo: a fix can be
+  fitted to them. A release says "no longer passes these", and the audit report is what runs
+  beside it.
+- The four wrong post-path verdicts found in real data so far (`-27`: an advance payment, a
+  production timeline, a delivery year, a target) were statement errors. No identity mutation
+  builds those; the `verifier-diff.ts` sample is what finds them.
+- A hold of `direct` turns much of the catalogue uncertain at once: one path a run, the cost
   check, notify and undo.
-- Each step bumps `VERIFIER_VERSION` and rewrites every claim's verdict.
-- The corpus is small: 68 posts, 5 without a catalogued system, 26 figures stated more than once
-  and skipped.
+- Step 2 bumps `VERIFIER_VERSION` and rewrites every claim's verdict. Step 3 does not: a verdict
+  without the marker is not held.
+- The corpus is small: 68 posts, 5 of them expecting no figure; of 107 expected figures 81 are
+  stated exactly once and 26 are skipped (20 stated more than once, 6 that `figureOccurrences`
+  does not find).

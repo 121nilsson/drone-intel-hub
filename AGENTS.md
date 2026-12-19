@@ -67,7 +67,7 @@ field `does`) and in the switch descriptions. The Autonomy and Ledger pages show
    better.
    - A loop may make the verifier stricter (hold an existing pass path as uncertain) on evidence
      it cannot write itself, with switch, ledger, undo and cap, and release only what it held.
-   - Making the verifier more lenient is a code change. Once step 2 of
+   - Making the verifier more lenient is a code change. Once step 1 of
      `docs/plans/verifier-paths.md` lands it must pass the known-answer gate in CI; until then,
      measure it with `scripts/verify-anaphora-dryrun.ts`.
    - Nothing that learns reads the frozen holdout or the human seed set (`verification_audit`),
@@ -91,7 +91,8 @@ Ordered by what removes the most human dependence. Done means built, acting, and
    constructed error, and holds 17 correct figures uncertain that `deterministic-24` passed ("The
    quadcopter designed UAV has ..."). The zero is partly the corpus's doing: every distractor opens
    with "For comparison", and the same sentence without the opener ("The Tyr has a range of 56
-   km.") still passes, because a name under four letters with no class noun is not seen.
+   km.") still passes, because a name under four letters with no class noun is not seen. `direct`
+   and `antecedent` each pass a constructed error the corpus does not hold as well (2026-12-19).
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.
