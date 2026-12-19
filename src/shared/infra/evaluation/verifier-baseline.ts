@@ -135,10 +135,13 @@ const fixtureOf = (id: string) => id.slice(0, id.indexOf(":"));
  *  - a wrong case the baseline has as caught verifies now;
  *  - a case changes kind (a mutation turned from wrong to right would hide its leaks as right
  *    cases);
- *  - a caught wrong or invariant case is no longer built although its fixture is still in the
- *    corpus (a renamed or dropped mutation, or a path move that takes its right case elsewhere:
- *    the old cases vanish and new ones appear as new). Removing or renaming a mutation on purpose
- *    is an edit of the baseline file by hand, which is what the review of the change should see;
+ *  - a caught wrong case is no longer built although its fixture is in the corpus and its right
+ *    case is still verified (a renamed or dropped mutation, or a path move: the old cases vanish
+ *    and new ones appear as new). When the verifier now holds the right case, there is nothing
+ *    left for that path to let through and the case goes freely. A caught invariant case is built
+ *    from every right case whatever its state, so it never goes while its fixture is there.
+ *    Removing or renaming a mutation on purpose is an edit of the baseline file by hand, which is
+ *    what the review of the change should see;
  *  - a new wrong case leaks and its right case is not new, unless that right case has the same
  *    state and identity path as at the baseline: a leak that exists only because the verifier now
  *    accepts the right case, or by another path, is that change's own cost.
@@ -188,13 +191,18 @@ export function decideBaseline(
         message: `${r.id}: a new wrong case leaks, and its right case (${baseOf(r.id)}) is ${show(base)} at the baseline and ${baseNow ? show(baseNow) : "not built"} now: the verifier changed what it accepts`,
       });
   }
-  for (const e of existing ?? [])
-    if (e.kind !== "right" && !e.knownLeak && !now.has(e.id) && fixtures.has(fixtureOf(e.id)))
-      refusals.push({
-        id: e.id,
-        kind: "missing",
-        message: `${e.id}: a caught ${e.kind} case is not built any more, though its fixture is in the corpus. If a mutation was removed or renamed on purpose, edit the baseline file by hand so that the review sees it`,
-      });
+  for (const e of existing ?? []) {
+    if (e.kind === "right" || e.knownLeak || now.has(e.id) || !fixtures.has(fixtureOf(e.id)))
+      continue;
+    // A wrong case is built from a right case a path passes; one the verifier holds has none.
+    const base = e.kind === "wrong" ? now.get(baseOf(e.id)) : undefined;
+    if (base && base.state !== "verified") continue;
+    refusals.push({
+      id: e.id,
+      kind: "missing",
+      message: `${e.id}: a caught ${e.kind} case is not built any more, though its fixture is in the corpus${e.kind === "wrong" ? " and its right case is still verified" : ""}. If a mutation was removed or renamed on purpose, edit the baseline file by hand so that the review sees it`,
+    });
+  }
   if (refusals.length) return { ok: false, refusals };
   const next = current.map(toEntry).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const changes: string[] = [];

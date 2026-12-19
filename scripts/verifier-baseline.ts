@@ -3,7 +3,8 @@
  * It builds the known answers (src/shared/infra/evaluation/verifier-known-answers.ts), runs the
  * verifier on each, and writes the result unless that would make the verifier more lenient: a
  * wrong case caught at the baseline that verifies now, an invariant case that verifies, a caught
- * case that is no longer built while its fixture is in the corpus, a case that changes kind, or a
+ * wrong case that is no longer built while its right case is still verified (one the verifier
+ * now holds may go), an invariant that is no longer built, a case that changes kind, or a
  * new leak whose right case the verifier changed its mind about (see `decideBaseline`). Then it
  * exits 1, lists the cases and writes nothing. Removing or renaming a mutation on purpose is an
  * edit of the baseline file by hand, so that the review of the change sees it.

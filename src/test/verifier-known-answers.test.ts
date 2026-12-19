@@ -362,6 +362,23 @@ describe("the decisions on the baseline", () => {
     expect(decideBaseline(existing, [r(wrongId, "verified")], new Set(["g"])).ok).toBe(true);
   });
 
+  it("lets a caught wrong case go with a right case the verifier holds now, but not an invariant", () => {
+    const caught = r("f:range.max:35km:post_invented_opener", "uncertain");
+    const inv = r("f:range.max:35km:wrong_system", "uncertain", { kind: "invariant" });
+    const existing = [toEntry(right(rightId, "verified")), toEntry(caught), toEntry(inv)];
+    const held = decide(existing, [right(rightId, "uncertain"), inv]);
+    expect(held.ok && held.changes).toEqual([
+      "1 case(s) gone",
+      "1 right case(s) no longer verified",
+    ]);
+    // The right case is as verified as before: the case is lost, not held.
+    expect(decide(existing, [right(rightId, "verified"), inv]).ok).toBe(false);
+    // An invariant is built from every right case, whatever its state.
+    expect(
+      refusalsOf(decide(existing, [right(rightId, "uncertain"), caught])).map((x) => x.id),
+    ).toEqual([inv.id]);
+  });
+
   it("reads a baseline only when it holds cases", () => {
     for (const text of [undefined, "", "not json", "null", "{}", '{"cases":[]}'])
       expect(parseBaseline(text), String(text)).toBeUndefined();
@@ -401,6 +418,24 @@ describe("the decisions on the baseline", () => {
       const refused = refusalsOf(decideReal(renamed));
       expect(caught.length).toBeGreaterThan(0);
       expect(refused.filter((x) => x.kind === "missing")).toHaveLength(caught.length);
+    });
+
+    it("writes a stricter verifier freely: a right case held takes its caught wrong cases along", () => {
+      const base = entries.find((e) => e.kind === "right" && !e.mutation && e.path === "post")!;
+      const stem = base.id.slice(0, base.id.lastIndexOf(":"));
+      const held = now()
+        .filter(
+          (x) =>
+            !(x.id.startsWith(`${stem}:post_`) && !entries.find((e) => e.id === x.id)!.knownLeak),
+        )
+        .map((x) =>
+          x.id === base.id
+            ? { ...x, state: "uncertain" as const, identity: "uncertain" as const, path: null }
+            : x,
+        );
+      const d = decideReal(held);
+      expect(d.ok).toBe(true);
+      expect(d.ok && d.changes).toContain("1 right case(s) no longer verified");
     });
 
     it("refuses to drop caught cases", () => {
