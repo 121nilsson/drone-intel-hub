@@ -9,7 +9,8 @@ import { Panel } from "@/shared/ui/primitives";
 const amount = (n: number) => n.toLocaleString("en", { maximumFractionDigits: 2 });
 const utc = (iso: string) => iso.slice(0, 16).replace("T", " ") + " UTC";
 
-export function BudgetPanel() {
+/** `bare`: without a panel of its own, inside a fold of another panel. */
+export function BudgetPanel({ bare = false }: { bare?: boolean } = {}) {
   const { budgetSummary } = useServices();
   const [rows, setRows] = useState<FleetRow[]>([]);
   const [failed, setFailed] = useState(false);
@@ -35,15 +36,8 @@ export function BudgetPanel() {
     };
   }, [budgetSummary]);
   if (!rows.length && !failed) return null;
-  return (
-    <Panel
-      title="Provider budgets"
-      right={
-        <Link to="/ai-performance" className="text-xs text-primary">
-          View charts →
-        </Link>
-      }
-    >
+  const body = (
+    <>
       {failed && (
         <p role="alert">
           Budget refresh failed. Any displayed balances are from the last successful read.
@@ -116,6 +110,19 @@ export function BudgetPanel() {
           </div>
         ))}
       </div>
+    </>
+  );
+  if (bare) return <div className="space-y-3">{body}</div>;
+  return (
+    <Panel
+      title="Provider budgets"
+      right={
+        <Link to="/ai-performance" className="text-xs text-primary">
+          View charts →
+        </Link>
+      }
+    >
+      {body}
     </Panel>
   );
 }

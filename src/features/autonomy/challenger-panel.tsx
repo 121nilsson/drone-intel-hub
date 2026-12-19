@@ -1,14 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AUDIT_BUDGET } from "@/entities/drone/audit";
 import type { ControlStratum } from "@/entities/drone/verifier-controls";
-import { decidedStillNeeded } from "@/entities/drone/verifier-controls";
-import type { ChallengerStatus } from "@/shared/contracts/challenger-report";
-import { fetchChallengerStatus } from "@/shared/infra/verification/challenger.functions";
+import { decidedStillNeeded, STRATUM_MIN } from "@/entities/drone/verifier-controls";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { pct, pctPrecise } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { Panel, Tag } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
-import { Stat } from "./stat";
+import { Figures, Stat } from "./stat";
+import { useChallenger } from "./use-autonomy-status";
 
 /**
  * The challenger (entities/drone/challenger.ts): a model of another family that reads, blind, the
@@ -66,45 +66,59 @@ const columns: readonly Column<Row>[] = [
   },
 ];
 
+/** "provider:provider/model" as the panel shows it: the provider, then the model's own name. */
+function modelChip(option: string) {
+  const [provider, ...rest] = option.split(":");
+  const model = rest.join(":").split("/").pop() ?? option;
+  return (
+    <li
+      key={option}
+      className="rounded-md border border-border px-2.5 py-1 font-mono text-xs"
+      title={option}
+    >
+      <span className="text-muted-foreground">{provider}</span> {model}
+    </li>
+  );
+}
+
 export function ChallengerPanel() {
-  const [status, setStatus] = useState<ChallengerStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchChallengerStatus().then(
-      (s) => {
-        if (!cancelled) setStatus(s);
-      },
-      (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
+  const { data: status, error } = useChallenger();
+  const [open, setOpen] = useState(false);
   const rows: Row[] =
     status?.families.flatMap((f) => f.strata.map((s) => ({ ...s, model: f.family }))) ?? [];
 
+  const counting = rows.filter((r) => r.votes.objection).length;
+  const mostDecided = rows.reduce(
+    (m, r) => Math.max(m, r.trueControls.supported + r.trueControls.falseObjections),
+    0,
+  );
+
   return (
-    <Panel title="Challenger">
-      {error && <p className="text-sm text-destructive">{error}</p>}
+    <Panel
+      title="Challenger"
+      right={
+        <span className="text-xs text-muted-foreground">
+          A third model family, asked when the second reader contradicts
+        </span>
+      }
+    >
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load the challenger ({error}).
+        </p>
+      )}
+      {!status && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
       {status && (
         <>
-          <p className="text-sm">
-            {status.options.length
-              ? `May challenge: ${status.options.join(", ")}. For each claim, the first whose model family is neither the second reader's nor an extractor's.`
-              : "No model is configured that could challenge."}
-          </p>
-          <CardGrid cols={2} className="mt-4">
+          <Figures cols={3} className="-mt-(--panel-pad) border-t-0">
             <Stat
+              flat
               label="Waiting for a challenge"
               value={String(status.waiting)}
               hint="contradicted by the second reader, with no objection of its own"
             />
             <Stat
+              flat
               label="Challenged"
               value={String(status.challenged)}
               hint={
@@ -114,13 +128,40 @@ export function ChallengerPanel() {
               }
             />
             <Stat
-              label="Taken out of the count on the challenger's record"
+              flat
+              label="Taken out of the count"
               value={String(status.backed)}
-              hint="shown on the dossier, not counted in consensus"
+              hint="on the challenger's record; still shown on the dossier"
             />
-          </CardGrid>
+          </Figures>
+          <div className="mt-4 space-y-2">
+            {status.options.length ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  May challenge, for each claim the first whose model family is neither the second
+                  reader&apos;s nor an extractor&apos;s
+                </p>
+                <ul className="flex flex-wrap gap-2">{status.options.map(modelChip)}</ul>
+              </>
+            ) : (
+              <p className="text-sm">No model is configured that could challenge.</p>
+            )}
+          </div>
           {rows.length > 0 && (
-            <div className="mt-6">
+            <DisclosureRow
+              as="div"
+              className="mt-4"
+              title={`${rows.length} model, attribute and language groups`}
+              description={
+                counting
+                  ? `${counting} count${counting === 1 ? "s" : ""}: its contradiction takes a claim out`
+                  : mostDecided < STRATUM_MIN
+                    ? `None counts yet: the most decided has ${mostDecided} of ${STRATUM_MIN} true controls`
+                    : "None counts yet: where enough are decided, false objections are over budget"
+              }
+              open={open}
+              onToggle={() => setOpen((o) => !o)}
+            >
               <DataTable
                 bare
                 cards={false}
@@ -129,7 +170,7 @@ export function ChallengerPanel() {
                 rows={rows}
                 rowKey={(r) => `${r.model}|${r.family}|${r.language}`}
               />
-            </div>
+            </DisclosureRow>
           )}
         </>
       )}

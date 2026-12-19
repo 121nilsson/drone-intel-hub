@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useDrones, useServices } from "@/shared/infra/use-services";
-import { readerObjects } from "@/entities/drone/claim-review";
-import { readerOpposes } from "@/entities/drone/entailment-verdict";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { readerCounts } from "./reader-counts";
+import { SplitBar } from "./split-bar";
 import type { TokenUsageToday } from "@/shared/contracts/verification";
-import { Btn, Card, CardGrid, Panel, Tag } from "@/shared/ui/primitives";
-import { Stat } from "./stat";
+import { Btn, Panel } from "@/shared/ui/primitives";
+import { Figures, Stat } from "./stat";
 import { Explain } from "./explain";
 
 /**
@@ -23,27 +24,9 @@ export function SecondReaderPanel() {
   const drones = useDrones();
   const [usage, setUsage] = useState<TokenUsageToday | null>(null);
   const [busy, setBusy] = useState(false);
+  const [budgetsOpen, setBudgetsOpen] = useState(false);
 
-  const counts = useMemo(() => {
-    // "unsupported" here is every way the reader opposed a claim: contradicted, not found, and the
-    // legacy verdict that never said which.
-    const c = { supported: 0, unsupported: 0, uncertain: 0, objected: 0 };
-    for (const d of drones)
-      for (const s of d.specs)
-        for (const claim of s.claims) {
-          const verdict = claim.entailment?.verdict;
-          if (!verdict) continue;
-          if (readerObjects(claim)) c.objected++;
-          c[
-            verdict === "supported"
-              ? "supported"
-              : readerOpposes(verdict)
-                ? "unsupported"
-                : "uncertain"
-          ]++;
-        }
-    return c;
-  }, [drones]);
+  const counts = useMemo(() => readerCounts(drones), [drones]);
   const read = counts.supported + counts.unsupported + counts.uncertain;
 
   const { verification } = svc;
@@ -78,10 +61,8 @@ export function SecondReaderPanel() {
     <Panel
       title="Second reader"
       right={
-        <div className="flex items-center gap-2">
-          <Tag tone="muted" mono>
-            votes and objections where controls allow
-          </Tag>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-muted-foreground">Votes where controls allow</span>
           {svc.verificationOnServer && (
             <Btn size="sm" onClick={run} disabled={busy}>
               {busy ? "Reading…" : "Run now"}
@@ -95,7 +76,7 @@ export function SecondReaderPanel() {
         states each claim the checks above left uncertain. It confirms or objects only where the
         controls below earn it a vote.
       </p>
-      <div className="mt-2">
+      <div className="mt-2 mb-4">
         <Explain>
           <p>
             It is not shown the extractor&apos;s quote, and it must point at the passage it relied
@@ -127,25 +108,56 @@ export function SecondReaderPanel() {
           Runs on the server; this catalogue has no server database.
         </p>
       ) : (
-        <CardGrid cols={3} className="mt-4">
+        <Figures cols={3}>
           <Stat
-            label="Catalogue readings"
-            value={`${read}`}
-            hint={`${counts.supported} supported · ${counts.unsupported} unsupported · ${counts.uncertain} uncertain · ${counts.objected} objected, not counted`}
+            flat
+            label="Readings of the catalogue"
+            value={read.toLocaleString("en-US")}
+            hint={
+              <>
+                <SplitBar
+                  className="my-1.5 max-w-sm"
+                  label="What the second reader said"
+                  parts={[
+                    { n: counts.supported, label: "supported", tone: "primary" },
+                    { n: counts.unsupported, label: "unsupported", tone: "muted" },
+                    { n: counts.uncertain, label: "uncertain", tone: "faint" },
+                  ]}
+                />
+                {counts.supported} supported · {counts.unsupported} unsupported · {counts.uncertain}{" "}
+                uncertain · {counts.objected} objected, not counted
+              </>
+            }
           />
           <Stat
-            label="Shared input today"
+            flat
+            label="Input today"
             value={usage ? `${k(usage.input)} / ${k(usage.ceiling.input)}` : "—"}
-            hint="Raw tokens for verification, controls, identity, jury and relevance"
+            hint="raw tokens, shared with verification, controls, identity, jury and relevance"
           />
           <Stat
-            label="Shared output today"
+            flat
+            label="Output today"
             value={usage ? `${k(usage.output)} / ${k(usage.ceiling.output)}` : "—"}
             hint="a reasoning model's thinking counts here"
           />
-        </CardGrid>
+        </Figures>
       )}
-      <BudgetPanel />
+      <DisclosureRow
+        as="div"
+        className="mt-4"
+        title="Provider budgets"
+        open={budgetsOpen}
+        onToggle={() => setBudgetsOpen((o) => !o)}
+      >
+        <BudgetPanel bare />
+        <Link
+          to="/ai-performance"
+          className="mt-3 inline-block text-xs text-primary hover:underline"
+        >
+          Charts of what each provider spent →
+        </Link>
+      </DisclosureRow>
     </Panel>
   );
 }

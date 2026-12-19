@@ -118,6 +118,9 @@ const statusOf = (
 const open = async (status: VerifierPathsStatus) => {
   fetchPaths.mockResolvedValue(status);
   render(<VerifierPathsPanel />);
+  // The summary table is always there; each path's detail opens below it.
+  const detail = await screen.findByRole("button", { name: /Each path in detail/ });
+  if (detail.getAttribute("aria-expanded") === "false") fireEvent.click(detail);
   await screen.findByRole("list");
 };
 

@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { VerifierPathRow, VerifierPathsStatus } from "@/shared/contracts/verifier-paths";
-import { fetchVerifierPaths } from "@/shared/infra/verification/verifier-paths.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
-import { dateTime, pct } from "@/shared/ui/format";
+import { dateTime, pct, pctPrecise } from "@/shared/ui/format";
+import { STRATUM_MIN } from "@/entities/drone/verifier-controls";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
+import { useVerifierPaths } from "./use-autonomy-status";
 import { Explain } from "./explain";
 import { ReleasePathHold } from "./release-path-hold";
 import {
@@ -181,7 +183,97 @@ function PathBlock({
   );
 }
 
+/** One line per path: what it decides, whether it is held, and where its measurement stands. */
+const summaryColumns: readonly Column<VerifierPathRow>[] = [
+  {
+    id: "path",
+    header: "Path",
+    cell: (r) => (
+      <>
+        {r.label}
+        <div className="font-mono text-xs text-muted-foreground">{r.rule}</div>
+      </>
+    ),
+  },
+  {
+    id: "decides",
+    header: "Decides now",
+    cell: (r) => r.claims.verified.toLocaleString("en-US"),
+    align: "right",
+    className: "font-mono",
+  },
+  {
+    id: "passes",
+    header: "Passes the check",
+    cell: (r) => r.claims.onPath.toLocaleString("en-US"),
+    align: "right",
+    className: "font-mono",
+  },
+  {
+    id: "held",
+    header: "Held",
+    cell: (r) => r.claims.held.toLocaleString("en-US"),
+    align: "right",
+    className: "font-mono",
+  },
+  {
+    id: "kinds",
+    header: "Constructed errors",
+    cell: (r) => {
+      const counting = r.aimedKinds.filter((k) => !k.knownLeak).length;
+      const n = r.aimedKinds.length;
+      return (
+        <span className="text-xs text-muted-foreground">
+          {n} kind{n === 1 ? "" : "s"},{" "}
+          {counting === 0
+            ? n === 1
+              ? "a known leak"
+              : "all known leaks"
+            : `${counting} count${counting === 1 ? "s" : ""} towards a hold`}
+        </span>
+      );
+    },
+  },
+  {
+    id: "measured",
+    header: "Latest measurement",
+    cell: (r) => {
+      const m = r.look.measurement;
+      if (!m) return <span className="text-xs text-muted-foreground">none yet</span>;
+      return (
+        <span className="text-xs">
+          <span className="font-mono tabular-nums">
+            {m.leaks} of {m.posts} posts
+          </span>
+          <span className="text-muted-foreground">
+            {m.posts >= STRATUM_MIN ? `, bound ${pctPrecise(m.bound)}` : ", too few for a bound"}
+            {r.look.current ? "" : `, under ${m.version}`}
+          </span>
+        </span>
+      );
+    },
+  },
+  {
+    id: "state",
+    header: "State",
+    cell: (r) => {
+      const tag = pathStatus(r);
+      const held = r.standing.kind === "held";
+      return (
+        <span className="text-xs">
+          <span className={held ? "font-medium text-destructive" : "font-medium"}>
+            {held ? "Held" : "Passing"}
+          </span>
+          <span className="text-muted-foreground">, {tag.label.toLowerCase()}</span>
+        </span>
+      );
+    },
+  },
+];
+
 function Body({ status, onChanged }: { status: VerifierPathsStatus; onChanged: () => void }) {
+  // A held path's release control is inside its detail, so the detail opens on its own then.
+  const [open, setOpen] = useState(() => status.paths.some((p) => p.standing.kind === "held"));
   const nothingYet = status.lastRunAt === null && status.paths.every((p) => !p.look.measurement);
   const withoutRuleAudit = status.paths.find((p) => p.audit.drawnWithoutRule)?.audit
     .drawnWithoutRule;
@@ -200,11 +292,29 @@ function Body({ status, onChanged }: { status: VerifierPathsStatus; onChanged: (
           looked at once per verifier version ({status.version}).
         </p>
       )}
-      <ul className="mt-4 space-y-4">
-        {status.paths.map((row) => (
-          <PathBlock key={row.rule} row={row} status={status} onChanged={onChanged} />
-        ))}
-      </ul>
+      <div className="mt-4">
+        <DataTable
+          bare
+          label="Verifier paths"
+          columns={summaryColumns}
+          rows={status.paths}
+          rowKey={(r) => r.rule}
+        />
+      </div>
+      <DisclosureRow
+        as="div"
+        className="mt-3"
+        title="Each path in detail"
+        description="Its latest measurement, each kind of constructed error aimed at it, and its audit"
+        open={open}
+        onToggle={() => setOpen((o) => !o)}
+      >
+        <ul className="space-y-4">
+          {status.paths.map((row) => (
+            <PathBlock key={row.rule} row={row} status={status} onChanged={onChanged} />
+          ))}
+        </ul>
+      </DisclosureRow>
       <p className="mt-3 text-xs text-muted-foreground">
         {status.claimsWithoutRule} of {status.claimsWithVerdict} machine claims with a verdict carry
         no rule: verdicts older than deterministic-28 whose post has left the archive, and, right
@@ -220,37 +330,15 @@ function Body({ status, onChanged }: { status: VerifierPathsStatus; onChanged: (
 }
 
 export function VerifierPathsPanel() {
-  const [status, setStatus] = useState<VerifierPathsStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  // Keeps what is shown while it reloads, so a release does not blank the panel.
-  const load = useCallback(() => {
-    let cancelled = false;
-    fetchVerifierPaths().then(
-      (s) => {
-        if (!cancelled) {
-          setStatus(s);
-          setError(null);
-        }
-      },
-      (e: unknown) => {
-        if (!cancelled) setError(message(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => load(), [load]);
+  const { data: status, error, reload: load } = useVerifierPaths();
 
   return (
     <Panel
       title="Verifier paths"
       right={
-        <Tag tone="muted" mono>
-          brakes paths
-        </Tag>
+        <span className="text-xs text-muted-foreground">
+          Brakes a path that passes too many constructed errors
+        </span>
       }
     >
       <p className="text-xs text-muted-foreground">
