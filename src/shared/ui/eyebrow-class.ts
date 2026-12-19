@@ -10,8 +10,8 @@ const eyebrowTones: Record<EyebrowTone, string> = {
 };
 
 /**
- * The label look as a class string, for an element that must stay its own tag (a <summary>, a
- * table head) but should read as the same label as Eyebrow.
+ * The label look as a class string, for an element that must stay its own tag (a table head,
+ * a select) but should read as the same label as Eyebrow.
  */
 export function eyebrowClass({
   tone = "muted",

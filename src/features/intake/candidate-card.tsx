@@ -124,7 +124,11 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
             as="div"
             size="sm"
             className="mt-2"
-            title="Why it needs review"
+            title={
+              <span className="font-mono text-2xs font-normal text-muted-foreground">
+                Why it needs review
+              </span>
+            }
             {...(reasons.length ? { count: reasons.length } : {})}
             open={reasonsOpen}
             onToggle={() => setReasonsOpen((o) => !o)}
@@ -157,6 +161,7 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
           size="sm"
           className="mt-3"
           title="Decide yourself"
+          keepMounted
           open={decideOpen}
           onToggle={() => setDecideOpen((o) => !o)}
         >

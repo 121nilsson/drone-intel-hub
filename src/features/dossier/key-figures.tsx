@@ -1,8 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import type { Consensus } from "@/entities/drone/consensus";
 
 import type { SpecAttribute } from "@/entities/drone/types";
+import { DisclosureButton, DisclosureChevron } from "@/shared/ui/disclosure-row";
 import { ConfidenceTag, Tag, StandingTag } from "@/shared/ui/primitives";
 import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 import { asOf, previously, stepSources } from "./figure-change";
@@ -78,26 +78,15 @@ function FigureRow({
   const id = useId();
   return (
     <div className={open ? "bg-secondary/30" : undefined}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={onToggle}
-        className={
-          grid +
-          " w-full cursor-pointer py-2 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-        }
+      <DisclosureButton
+        open={open}
+        onToggle={onToggle}
+        controls={open ? id : undefined}
+        className={grid + " py-2"}
       >
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="flex items-center gap-1">
-            <ChevronRight
-              aria-hidden
-              strokeWidth={1.5}
-              className={
-                "size-4 shrink-0 text-muted-foreground transition-transform" +
-                (open ? " rotate-90" : "")
-              }
-            />
+            <DisclosureChevron open={open} />
             {s.label}
           </span>
           <OwnSideTag support={c.support} />
@@ -126,7 +115,7 @@ function FigureRow({
           <span className="sr-only">Confidence </span>
           <ConfidenceTag level={c.confidence} />
         </span>
-      </button>
+      </DisclosureButton>
       {open && (
         <div id={id} className="space-y-1 pb-3 pl-5 text-xs text-muted-foreground">
           {s.discoveredBy === "ai" && <Tag tone="accent">AI-discovered</Tag>}

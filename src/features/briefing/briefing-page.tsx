@@ -380,10 +380,10 @@ function Briefing() {
                   size="sm"
                   className="flex-1 basis-64"
                   title={
-                    <>
-                      <Clock3 className="mr-1 inline size-3.5 text-muted-foreground" aria-hidden />
+                    <span className="text-xs font-normal text-muted-foreground">
+                      <Clock3 className="mr-1 inline size-3.5" aria-hidden />
                       {basis?.text ?? "Summary details"}
-                    </>
+                    </span>
                   }
                   open={basisOpen}
                   onToggle={() => setBasisOpen((o) => !o)}

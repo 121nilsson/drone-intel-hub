@@ -244,7 +244,9 @@ export function DossierSummary({
           as="div"
           size="sm"
           className="max-w-3xl"
-          title="Original"
+          title={
+            <span className="font-mono text-xs font-normal text-muted-foreground">Original</span>
+          }
           meta={likelyEnglish ? "English" : "source language"}
           open={originalOpen}
           onToggle={() => setOriginalOpen((o) => !o)}
