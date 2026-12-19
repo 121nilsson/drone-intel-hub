@@ -86,13 +86,13 @@ When a principle stops making sense, change it here, with its reason. Do not wor
 
 Ordered by what removes the most human dependence. Done means built, acting, and shown in the UI.
 
-1. **Verifier paths**: a rule id on every check, and a loop that holds a path that lets
-   constructed errors through (plan: `docs/plans/verifier-paths.md`). The known-answer gate is
-   built (correct figures and constructed errors aimed at each of the four pass paths), and every
-   path lets some through: "The Zarnitsa has a range of 56 km." appended to a
-   post that names one system passes `post` (a name the catalogue lacks or holds under four
-   letters, no "For comparison"), and `direct`, `antecedent` and `context_anchor` have
-   their own. The baseline lists them as known leaks; closing one is its own change.
+1. **Verifier paths**: a loop that holds a path that lets constructed errors through (plan:
+   `docs/plans/verifier-paths.md`). Built: every check names its rule and every verdict the rule
+   that decided it (`decidedBy`, `deterministic-28`), and the known-answer gate (correct figures and
+   constructed errors aimed at each of the four pass paths). Every path lets some through: "The
+   Zarnitsa has a range of 56 km." appended to a post that names one system passes `post` (a name
+   the catalogue lacks or holds under four letters, no "For comparison"), and `direct`,
+   `antecedent` and `context_anchor` have their own. The baseline lists them as known leaks; closing one is its own change.
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.

@@ -1,4 +1,5 @@
 import type { VerificationCheck, VerificationKind, VerificationVerdict } from "./types";
+import type { VerifierRule } from "./verification-rules";
 
 /**
  * Bumping this re-verifies the whole catalogue on the next backfill. 2: identity anchored to the
@@ -59,11 +60,18 @@ import type { VerificationCheck, VerificationKind, VerificationVerdict } from ".
  * as program figures, and reads plans and targets in Ukrainian and Russian ("планує", "намерены",
  * "скоротити … до"). The post-path sample of 26 verified "advance payment €560 million" (Patriot),
  * "production timeline 18" (Leopard 2A8), "delivery year 2027" (Giraffe 1X) and a FENNEK AIR target.
+ * 28: no state changes. Every check names the branch that produced it (`rule`, verification-rules.ts)
+ * and every verdict the rule that decided it (`decidedBy`), so a path can be counted and held
+ * (docs/plans/verifier-paths.md step 2). The rewrite is for those two fields and for three
+ * identity details that now say why the post path refused (a subject shift, a price, a
+ * competitor anchor): `state`, `confidence` and `coverage` of every claim are as in 27.
  */
-export const VERIFIER_VERSION = "deterministic-27";
+export const VERIFIER_VERSION = "deterministic-28";
 
 interface CheckInput {
   kind: VerificationKind;
+  /** Required, so that a branch cannot be written without a name (verification-rules.ts). */
+  rule: VerifierRule;
   verdict: VerificationVerdict;
   applicable: boolean;
   detail?: string;
@@ -76,6 +84,7 @@ interface CheckInput {
 
 export const check = ({
   kind,
+  rule,
   verdict,
   applicable,
   detail,
@@ -87,6 +96,7 @@ export const check = ({
 }: CheckInput): VerificationCheck => ({
   id: kind,
   kind,
+  rule,
   verdict,
   applicable,
   ...(confidence !== undefined ? { confidence } : {}),

@@ -242,6 +242,35 @@ describe("drawing through the AuditRepo port", () => {
     }
     // No claim carried a reading, so no reader row is appended.
     expect(fake.log.readerRows).toEqual([]);
+    // The claim's verdict names no rule (written before them): the column stays null.
+    for (const r of fake.log.rows) expect(r.verifier_rule).toBeNull();
+  });
+
+  it("freezes the rule that decided the verdict with the draw", async () => {
+    const decided = claim({
+      verification: {
+        state: "verified",
+        verifierVersion: "deterministic-28",
+        decidedBy: "identity.post",
+        checks: [{ kind: "unit_dimension", verdict: "pass" }],
+      },
+    });
+    const decidedDrone = {
+      ...drone,
+      specs: [{ ...drone.specs[0]!, claims: [decided] }],
+    } as unknown as Drone;
+    const fake = fakeAudit({ drones: [decidedDrone], posts: { p1: POST } });
+    use(fake.repo);
+
+    await drawMore(5);
+
+    expect(fake.log.rows.filter((r) => r.role === "audit")).toEqual([
+      expect.objectContaining({
+        claim_id: "c1",
+        verifier_version: "deterministic-28",
+        verifier_rule: "identity.post",
+      }),
+    ]);
   });
 
   it("skips claims that were already drawn, and says so when none is left", async () => {

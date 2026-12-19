@@ -1,5 +1,6 @@
 import { expectedUnit } from "./unit-policy";
 import type { SpecAttribute } from "./types";
+import type { VerifierRule } from "./verification-rules";
 
 /**
  * Whether a figure is stated as a property of the system. The other checks ask whether the quote is
@@ -22,7 +23,7 @@ import type { SpecAttribute } from "./types";
 
 export type StatementVerdict =
   | { applicable: false }
-  | { applicable: true; verdict: "uncertain"; detail: string; clause: string };
+  | { applicable: true; rule: VerifierRule; verdict: "uncertain"; detail: string; clause: string };
 
 /** Attributes that describe an order, a program or its schedule, not the system's own properties. */
 const PROGRAM_KEY =
@@ -60,8 +61,9 @@ export function statementVerdict(
   value: string,
   passage: string,
 ): StatementVerdict {
-  const uncertain = (detail: string, clause = passage): StatementVerdict => ({
+  const uncertain = (rule: VerifierRule, detail: string, clause = passage): StatementVerdict => ({
     applicable: true,
+    rule,
     verdict: "uncertain",
     detail,
     clause: clause.slice(0, 300),
@@ -69,35 +71,50 @@ export function statementVerdict(
   const key = spec.key.toLowerCase().replace(/[^a-z0-9]+/g, "_");
   if (PROGRAM_KEY.test(key))
     return uncertain(
+      "attribute_words.program_figure",
       "a program or order figure, not a property of the system: it says what was ordered, built or planned",
     );
   const plan = PLAN.exec(passage);
   if (plan && /\d|\p{L}/u.test(value))
     return uncertain(
+      "attribute_words.plan",
       `the sentence states a plan or a target ("${plan[0].trim()}"), not a property`,
     );
   const wider = WIDER.exec(passage);
-  if (wider) return uncertain("the sentence is about the wider platform or family, not this entry");
+  if (wider)
+    return uncertain(
+      "attribute_words.wider_platform",
+      "the sentence is about the wider platform or family, not this entry",
+    );
 
   if (/cost|price/.test(key) && !/per|shot|engagement|operating|hour|flight/.test(key)) {
     const use = PER_USE.exec(passage);
     if (use)
-      return uncertain(`the figure is a cost of use ("${use[0].trim()}"), not the unit's price`);
+      return uncertain(
+        "attribute_words.cost_of_use",
+        `the figure is a cost of use ("${use[0].trim()}"), not the unit's price`,
+      );
   }
 
   // An attribute with no unit anywhere that holds a bare number is a count of whatever the quote
   // counts ("fielded three Corsair drone boats" as a unit weight), not a measurement.
   if (!spec.unit && !expectedUnit(spec) && MEASURE_KEY.test(key) && BARE_COUNT.test(value))
-    return uncertain("a bare count with no unit, not a measurement");
+    return uncertain("attribute_words.bare_count", "a bare count with no unit, not a measurement");
 
   const numeric = Boolean(expectedUnit(spec)) || /price|cost|budget/.test(key);
   if (numeric && latinOnly(value)) {
     if (/^\s*(?:long|wide|high|tall|heavy)(?!\p{L})/iu.test(value))
-      return uncertain("the value is the tail of a sentence, not a figure");
+      return uncertain(
+        "attribute_words.sentence_tail",
+        "the value is the tail of a sentence, not a figure",
+      );
     if (/(?<!\p{L})(?:of which|including)(?!\p{L})/iu.test(value))
-      return uncertain("the figure covers a whole, and the value names a part of it");
+      return uncertain(
+        "attribute_words.covers_whole",
+        "the figure covers a whole, and the value names a part of it",
+      );
     if (!/\d/.test(value) && !NUMBER_WORD.test(value))
-      return uncertain("the value has no figure in it");
+      return uncertain("attribute_words.no_figure", "the value has no figure in it");
   }
   return { applicable: false };
 }

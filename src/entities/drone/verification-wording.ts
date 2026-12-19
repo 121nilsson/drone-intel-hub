@@ -22,9 +22,17 @@ export function targetCheck(
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const passage = (text && quote && evidencePassages(text, quote)[0]) || fold(quote);
   const v = targetVerdict(spec, String(claim.raw ?? claim.value), passage);
-  if (!v.applicable) return check({ kind: "target", verdict: "uncertain", applicable: false, at });
+  if (!v.applicable)
+    return check({
+      kind: "target",
+      rule: "target.not_applicable",
+      verdict: "uncertain",
+      applicable: false,
+      at,
+    });
   return check({
     kind: "target",
+    rule: v.verdict === "fail" ? "target.other_target" : "target.names_target",
     verdict: v.verdict,
     applicable: true,
     confidence: v.verdict === "fail" ? 0.9 : 0.8,
@@ -56,9 +64,17 @@ export function wordsCheck(
   // Last, because it only ever doubts: a figure the words above judged keeps that judgement.
   const v = measured.applicable ? measured : statementVerdict(spec, value, passage);
   if (!v.applicable)
-    return check({ kind: "attribute_words", verdict: "uncertain", applicable: false, at });
+    return check({
+      kind: "attribute_words",
+      rule: "attribute_words.not_applicable",
+      verdict: "uncertain",
+      applicable: false,
+      at,
+    });
   return check({
     kind: "attribute_words",
+    // The branch that judged it (altitude, speed or statement) names itself.
+    rule: v.rule,
     verdict: v.verdict,
     applicable: true,
     confidence: v.verdict === "fail" ? 0.9 : 0.8,
@@ -79,6 +95,7 @@ export function valueCheck(claim: SpecClaim, at: string): VerificationCheck {
   if (readsAsSentence(claim.value, claim.raw))
     return check({
       kind: "value_in_quote",
+      rule: "value_in_quote.sentence_reading",
       verdict: "uncertain",
       applicable: true,
       confidence: 0.2,
@@ -92,9 +109,16 @@ export function valueCheck(claim: SpecClaim, at: string): VerificationCheck {
   const v = quote ? valueInQuote(value, quote) : ({ applicable: false } as const);
   // Without a quote of its own the claim's evidence is its raw value, which states itself.
   if (!v.applicable)
-    return check({ kind: "value_in_quote", verdict: "uncertain", applicable: false, at });
+    return check({
+      kind: "value_in_quote",
+      rule: "value_in_quote.not_applicable",
+      verdict: "uncertain",
+      applicable: false,
+      at,
+    });
   return check({
     kind: "value_in_quote",
+    rule: `value_in_quote.${v.basis}_${v.stated ? "stated" : "missing"}`,
     verdict: v.stated ? "pass" : "uncertain",
     applicable: true,
     confidence: v.stated ? 0.9 : 0.3,

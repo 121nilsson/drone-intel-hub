@@ -71,8 +71,10 @@ export function readsAsSentence(value: unknown, raw: string | undefined): boolea
   return figure && !!raw && raw.trim().split(/\s+/).length >= SENTENCE_WORDS;
 }
 
+/** `basis`: whether the value was read as figures or as words, which are two different readings. */
 export type ValueInQuote =
-  { applicable: false } | { applicable: true; stated: boolean; detail: string };
+  | { applicable: false }
+  | { applicable: true; basis: "figure" | "words"; stated: boolean; detail: string };
 
 /**
  * `value` is the claim as the source worded it (`raw`, else the stored value). A value written
@@ -89,14 +91,24 @@ export function valueInQuote(value: string, quote: string): ValueInQuote {
       readings.some((n) => quoted.some((q) => same(n, q))),
     );
     return stated
-      ? { applicable: true, stated, detail: "the quote states this figure" }
-      : { applicable: true, stated, detail: "the quote does not state this figure" };
+      ? { applicable: true, basis: "figure", stated, detail: "the quote states this figure" }
+      : {
+          applicable: true,
+          basis: "figure",
+          stated,
+          detail: "the quote does not state this figure",
+        };
   }
   const words = contentWords(value);
   if (words.length === 0) return { applicable: false };
   const inQuote = new Set(contentWords(quote));
   const stated = words.filter((w) => inQuote.has(w)).length / words.length >= TEXT_OVERLAP;
   return stated
-    ? { applicable: true, stated, detail: "the quote states this value" }
-    : { applicable: true, stated, detail: "the quote does not contain this value's words" };
+    ? { applicable: true, basis: "words", stated, detail: "the quote states this value" }
+    : {
+        applicable: true,
+        basis: "words",
+        stated,
+        detail: "the quote does not contain this value's words",
+      };
 }

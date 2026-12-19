@@ -177,6 +177,9 @@ async function insertBatch(
     family: item.family,
     state_at_draw: item.state,
     verifier_version: item.claim.verification?.verifierVersion ?? null,
+    // The rule that decided the verdict being drawn, for the report that sets answers per rule
+    // (verifier-paths step 3). Only written here: a loop that learns must not read it.
+    verifier_rule: item.claim.verification?.decidedBy ?? null,
     // With its unit: a bare "40" cannot be judged (40 knots is not 40 km/h). A control shows
     // its altered figure; the snapshot is all the page ever reads, so the catalogue is untouched.
     value:

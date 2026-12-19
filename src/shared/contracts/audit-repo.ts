@@ -130,6 +130,8 @@ export interface AuditInsertRow {
   family: string;
   state_at_draw: "verified" | "uncertain" | "rejected";
   verifier_version: string | null;
+  /** `ClaimVerification.decidedBy` at the draw (migrations/047); written here, read by no one. */
+  verifier_rule: string | null;
   value: string;
   control_kind: ControlKind | null;
   evidence: string | null;

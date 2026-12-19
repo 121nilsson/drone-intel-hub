@@ -6,6 +6,7 @@ import type {
   SpecClaim,
   VerificationCheck,
 } from "./types";
+import type { VerifierRule } from "./verification-rules";
 import { evidenceCheck } from "./verification-evidence";
 import { identityCheck } from "./verification-identity";
 import { attributeSemantic } from "./spec-engine";
@@ -69,8 +70,35 @@ export function verifyClaim(input: {
   };
 }
 
-/** What a set of checks adds up to: the state, how sure it is, and how much of it is settled. */
-function conclude(checks: readonly VerificationCheck[]) {
+/**
+ * The rule that decided the state. Which check decides is a matter of the verdicts only, never of
+ * the hand-set confidences: a pass has none that is "weakest" in any way that holds across paths
+ * (the target and attribute-word passes sit at 0.8, as `direct` does).
+ *  1. The first failed applicable check, in check order: what rejected the claim.
+ *  2. Else the first applicable uncertain one: what is holding it back.
+ *  3. Else, for a verified claim, the identity check: which path said the figure is this system's.
+ *     When identity is not applicable (no post and no quote), the first applicable check.
+ * Absent when the chosen check carries no rule: a verdict written before `deterministic-28`, or one
+ * whose bounds check alone was redone by `recheckBounds`.
+ */
+function decidingRule(
+  applicable: readonly VerificationCheck[],
+  state: ClaimVerification["state"],
+): VerifierRule | undefined {
+  const failed = applicable.find((c) => c.verdict === "fail");
+  if (failed) return failed.rule;
+  const uncertain = applicable.find((c) => c.verdict === "uncertain");
+  if (uncertain) return uncertain.rule;
+  if (state !== "verified") return undefined;
+  return (applicable.find((c) => c.kind === "identity") ?? applicable[0])?.rule;
+}
+
+/**
+ * What a set of checks adds up to: the state, how sure it is, how much of it is settled, and the
+ * rule that decided it. Exported for the test of that precedence, not for callers: a verdict is made
+ * by `verifyClaim`.
+ */
+export function conclude(checks: readonly VerificationCheck[]) {
   const applicable = checks.filter((c) => c.applicable);
   const failed = applicable.find((c) => c.verdict === "fail");
   const state: ClaimVerification["state"] = failed
@@ -90,7 +118,8 @@ function conclude(checks: readonly VerificationCheck[]) {
   const coverage = applicable.length
     ? applicable.filter((c) => c.verdict !== "uncertain").length / applicable.length
     : 0;
-  return { state, confidence, coverage };
+  const decidedBy = decidingRule(applicable, state);
+  return { state, confidence, coverage, ...(decidedBy ? { decidedBy } : {}) };
 }
 
 /**
@@ -114,7 +143,9 @@ export function recheckBounds(
   const checks = old
     ? stored.checks.map((c) => (c === old ? fresh : c))
     : [...stored.checks, fresh];
-  return { ...stored, ...conclude(checks), checks, at };
+  // Not spread over `stored`: a `decidedBy` the new checks no longer give must not survive.
+  const { decidedBy: _before, ...rest } = stored;
+  return { ...rest, ...conclude(checks), checks, at };
 }
 
 /** Same verdict, ignoring when it was computed. Keeps a stable catalogue from being rewritten. */
@@ -127,6 +158,7 @@ export function sameVerification(
     a.state === b.state &&
     a.confidence === b.confidence &&
     a.coverage === b.coverage &&
+    a.decidedBy === b.decidedBy &&
     a.independentSources === b.independentSources &&
     a.verifierVersion === b.verifierVersion &&
     a.checks.length === b.checks.length &&
@@ -135,6 +167,7 @@ export function sameVerification(
       return (
         !!d &&
         c.kind === d.kind &&
+        c.rule === d.rule &&
         c.verdict === d.verdict &&
         c.applicable === d.applicable &&
         c.confidence === d.confidence &&
@@ -153,6 +186,7 @@ export function sameVerification(
 function imageTextCheck(at: string, reader: string | undefined): VerificationCheck {
   return check({
     kind: "image_text",
+    rule: "image_text.model_read",
     verdict: "uncertain",
     applicable: true,
     confidence: 0.3,
