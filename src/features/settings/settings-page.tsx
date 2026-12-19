@@ -96,7 +96,6 @@ function Providers({ env }: { env: ProviderEnvConfig | null | undefined }) {
           </span>
         )
       }
-      contentClassName={r ? "p-0" : undefined}
     >
       {r ? (
         <DataTable
