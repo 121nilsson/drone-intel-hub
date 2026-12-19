@@ -73,6 +73,9 @@ function fakeRepo(state: FakeState): EvaluationRepo {
     listPending: async (limit) => state.pending.slice(0, limit),
     countAutoApproved: async () => 0,
     listAutoApproved: async () => [],
+    externalAnswers: async () => [],
+    insertExternalAnswer: async () => false,
+    withdrawExternalAnswer: async () => false,
     decide: async (id, version, status) => {
       state.decisions.push({ id, version, status });
       return state.pending.some((p) => p.id === id && p.version === version);

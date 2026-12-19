@@ -58,6 +58,34 @@ export interface AdjudicationStore {
   revokeAutonomousApprovals(): Promise<void>;
 }
 
+/** A stored external known answer (origin 'external', loop evaluation:external). */
+export interface ExternalAnswerRow {
+  id: string;
+  /** approved: in force; superseded: its source stopped saying it; rejected: the owner took it back. */
+  status: string;
+  fixture: unknown;
+  observedAt: Date;
+  decidedAt: Date | null;
+  decidedBy: string | null;
+}
+
+/** The external known answers: written by the loop, withdrawn by it or by the owner. */
+export interface ExternalAnswerStore {
+  /** The latest version of every external answer, in any status, newest first. */
+  externalAnswers(): Promise<ExternalAnswerRow[]>;
+  /**
+   * Stores an approved external answer, as a new version when its latest one was superseded; false
+   * when it is in force or was rejected.
+   */
+  insertExternalAnswer(row: { id: string; fixture: unknown; decidedBy: string }): Promise<boolean>;
+  /** Withdraws an approved external answer; false when it was not approved any more. */
+  withdrawExternalAnswer(
+    id: string,
+    status: "superseded" | "rejected",
+    decidedBy: string,
+  ): Promise<boolean>;
+}
+
 /** A corpus row as the review panel lists it. */
 export interface CorpusFixtureRow {
   id: string;
@@ -134,4 +162,5 @@ export interface EvaluationRepo
     HarvestStore,
     AdjudicationStore,
     PendingFixtureStore,
+    ExternalAnswerStore,
     EvaluationReportStore {}

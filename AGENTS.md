@@ -101,9 +101,14 @@ Ordered by what removes the most human dependence. Done means built, acting, and
    kind on nearly every post, so counting them is expected to hold all four paths until the gaps are
    closed. The mutations are in the repo (`MUTATIONS`), so a fix can be fitted to them: the audit
    per rule, shown beside each path, is the only reading on real claims.
-2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
-   becomes a known answer (`origin = external`). Today every known answer was written by the owner
-   or an agent.
+2. **External answers**: Wikidata is built: the loop `evaluation:external` (switch
+   `external_answers`, `src/shared/infra/evaluation/external-answers.ts`) turns a catalogue figure
+   that a matching Wikidata item also states into a known answer (`eval_corpus` with origin
+   `external`) on the post its claim quotes; the probes grade the chain on it (the rule sandbox
+   does not), and the Autonomy page and the Ledger show it, with an undo. Still open: a maker's
+   datasheet as a second source; posts the chain never read right (every external answer is on a
+   post it once read right, so it measures getting worse, not the error rate); and a post that is
+   both a git fixture and an external answer can count twice in the probe brake.
 3. **External finder**: the finder of a withdrawal is read from its actor
    (`src/shared/infra/autonomy/finders.ts`) and only independent finders count towards an error
    rate, but `external` (an outside reference contradicting a decision) is not wired.

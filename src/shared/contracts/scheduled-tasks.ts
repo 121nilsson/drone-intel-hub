@@ -260,6 +260,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     does: "Compares the catalogue with the Wikidata and Wikipedia reference of Ukrainian and Russian unmanned systems and asks the whole archive whether each missing one was ever named, so a pipeline miss (a post names it, no entry exists) is told apart from a collection miss (no kept post names it). Changes no catalogue data. The list of missing systems is what a gap-collection loop searches for.",
   },
   {
+    name: "evaluation:external",
+    cron: "17 2 * * *",
+    label: "External answers",
+    every: "daily 02:17",
+    does: "Reads Wikidata for catalogue entries (about 250 a night, in turn, so the catalogue is covered every week): an item that is a drone or counter-drone class (directly or up to three superclass steps), whose label or alias shares a name key of at least four characters with exactly one entry, and whose maker, when both name one, is the entry's. Each single, unqualified figure it states for range, speed, cruise speed, ceiling, payload, wingspan, length, height, width or diameter is converted to the catalogue's unit; where a catalogue claim gives the same figure and its quote is in its post, with a name both sides answer to, that post becomes a known answer: Wikidata's value, the shared name, the post's text, origin external. At most three posts per item; the run's cap grows by one per ten answers that stood a day and falls when they are taken back. Every answer in force is checked again against Wikidata each night and withdrawn when the item no longer states the figure or no longer matches. The known-answer probes read these answers beside the git corpus, and the probe brake counts them. An analyst's rejection of the claim keeps its post out. No AI call; only Wikidata's API is fetched.",
+    switch: "external_answers",
+  },
+  {
     name: "evaluation:probes",
     cron: "50 2 * * *",
     label: "Known answers",

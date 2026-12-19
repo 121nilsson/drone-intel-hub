@@ -1,5 +1,6 @@
 import type {
   AdjudicationStore,
+  ExternalAnswerStore,
   CorpusVersions,
   GitCorpusStore,
   HarvestStore,
@@ -85,6 +86,50 @@ export function createPostgresAdjudicationStore(): AdjudicationStore {
       await db()`
     update eval_corpus set status = 'pending', decided_at = null, decided_by = null
     where origin = 'adjudication' and decided_by = 'autonomous' and status = 'approved'`;
+    },
+  };
+}
+
+export function createPostgresExternalAnswerStore(): ExternalAnswerStore {
+  return {
+    async externalAnswers() {
+      // The latest version of each: a superseded answer that came back is stored as a new one.
+      const rows = await db()`
+    select * from (
+      select distinct on (id) id, status, fixture, observed_at, decided_at, decided_by
+      from eval_corpus where origin = 'external' order by id, version desc
+    ) latest order by observed_at desc, id`;
+      return rows.map((r) => ({
+        id: r["id"] as string,
+        status: r["status"] as string,
+        fixture: r["fixture"],
+        observedAt: r["observed_at"] as Date,
+        decidedAt: (r["decided_at"] as Date | null) ?? null,
+        decidedBy: (r["decided_by"] as string | null) ?? null,
+      }));
+    },
+
+    async insertExternalAnswer({ id, fixture, decidedBy }) {
+      // A new version only where the id is unknown or its latest version was superseded: an answer
+      // in force is not doubled, and one the owner rejected never comes back.
+      const rows = await db()`
+        insert into eval_corpus (id, version, kind, fixture, status, origin, observed_at, decided_at, decided_by)
+        select ${id}, coalesce(max(version), 0) + 1, 'positive',
+               ${db().json(sanitizeJson(fixture as unknown as JSONValue))}, 'approved', 'external',
+               now(), now(), ${decidedBy}
+        from eval_corpus where id = ${id}
+        having coalesce(bool_and(status = 'superseded'), true)
+        on conflict (id, version) do nothing
+        returning id`;
+      return rows.length > 0;
+    },
+
+    async withdrawExternalAnswer(id, status, decidedBy) {
+      const rows = await db()`
+        update eval_corpus set status = ${status}, decided_at = now(), decided_by = ${decidedBy}
+        where id = ${id} and origin = 'external' and status = 'approved'
+        returning id`;
+      return rows.length > 0;
     },
   };
 }

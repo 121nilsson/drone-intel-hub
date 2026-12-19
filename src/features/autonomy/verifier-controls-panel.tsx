@@ -1,17 +1,16 @@
-import { useEffect, useState } from "react";
-import { AUDIT_BUDGET } from "@/entities/drone/audit";
-import { useServices } from "@/shared/infra/use-services";
-import type { VerifierControlsStatus } from "@/shared/contracts/verification";
+import { useState } from "react";
 import { DataTable, type Column } from "@/shared/ui/data-table";
-import { pct, pctPrecise } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { pctPrecise } from "@/shared/ui/format";
+import { Panel } from "@/shared/ui/primitives";
 import {
   decidedStillNeeded,
   overBudgetReason,
+  STRATUM_MIN,
   type ControlStratum,
 } from "@/entities/drone/verifier-controls";
-import { Stat } from "./stat";
 import { Explain } from "./explain";
+import { useControls } from "./use-autonomy-status";
 
 /**
  * The second reader on claims whose answer is known (plan Section 4.5): a figure altered to be
@@ -37,34 +36,34 @@ const STATUS: Record<
  * lacks answers - "0 of 22 · Over budget" read as a reader that errs.
  */
 function rate(errors: number, decided: number, bound: number, status: ControlStratum["status"]) {
-  if (decided === 0) return <span className="text-muted-foreground">none decided yet</span>;
+  if (decided === 0) return <span className="text-xs text-muted-foreground">none decided yet</span>;
+  const count = (
+    <span className="font-mono whitespace-nowrap tabular-nums">
+      {errors} of {decided}
+    </span>
+  );
+  const note = (text: string) => <div className="text-xs text-muted-foreground">{text}</div>;
   if (status === "too_few")
     return (
       <span title={STATUS.too_few.label}>
-        {errors} of {decided}
-        <span className="text-muted-foreground">
-          {" "}
-          · {STATUS.too_few.label}, {decidedStillNeeded(decided, errors)} more needed
-        </span>
+        {count}
+        {note(`too few, ${decidedStillNeeded(decided, errors)} more needed`)}
       </span>
     );
   const over = status === "over" ? overBudgetReason(decided, errors) : null;
   if (over?.kind === "short")
     return (
       <span title={`bound ${pctPrecise(bound)}`}>
-        {errors} of {decided}
-        <span className="text-muted-foreground">
-          {" "}
-          · within budget so far, {over.more} more needed to show it
-        </span>
+        {count}
+        {note(`within so far, ${over.more} more to show it`)}
       </span>
     );
   return (
     <span title={STATUS[status].label}>
-      {errors} of {decided} ({pctPrecise(bound)})
-      {status !== "within" && (
-        <span className="text-muted-foreground"> · {STATUS[status].label}</span>
-      )}
+      <span className="font-mono whitespace-nowrap tabular-nums">
+        {errors} of {decided} ({pctPrecise(bound)})
+      </span>
+      {status !== "within" && note(STATUS[status].label)}
     </span>
   );
 }
@@ -74,18 +73,22 @@ function holds(s: ControlStratum) {
   const { votes } = s;
   const held = [votes.support && "support", votes.objection && "objection"].filter(Boolean);
   return (
-    <div className="space-y-0.5">
-      <Tag tone={held.length ? "success" : "muted"} mono>
-        {held.length ? held.join(" + ") : "neither"}
-      </Tag>
-      <p className="text-[11px] text-muted-foreground">Support: {votes.supportWhy}.</p>
-      <p className="text-[11px] text-muted-foreground">Objection: {votes.objectionWhy}.</p>
+    <div className="min-w-56 space-y-0.5">
+      <span className={held.length ? "font-medium text-primary" : "text-muted-foreground"}>
+        {held.length ? held.join(" and ") : "None"}
+      </span>
+      {!votes.support && (
+        <p className="text-xs text-muted-foreground">Support: {votes.supportWhy}.</p>
+      )}
+      {!votes.objection && (
+        <p className="text-xs text-muted-foreground">Objection: {votes.objectionWhy}.</p>
+      )}
     </div>
   );
 }
 
 const columns: readonly Column<ControlStratum>[] = [
-  { id: "family", header: "Family", cell: (s) => s.family },
+  { id: "family", header: "Family", cell: (s) => s.family, className: "whitespace-nowrap" },
   { id: "language", header: "Language", cell: (s) => s.language, className: "font-mono" },
   {
     id: "asked",
@@ -96,13 +99,12 @@ const columns: readonly Column<ControlStratum>[] = [
   },
   {
     id: "altered",
-    header: "False support, altered figure",
+    header: "Supports an altered figure",
     cell: (s) => rate(s.supported, s.supported + s.unsupported, s.falseSupportBound, s.status),
-    className: "font-mono",
   },
   {
     id: "wrongSystem",
-    header: "False support, wrong system",
+    header: "Supports a wrong system",
     cell: (s) =>
       rate(
         s.wrongSystem.supported,
@@ -110,11 +112,10 @@ const columns: readonly Column<ControlStratum>[] = [
         s.wrongSystem.falseSupportBound,
         s.wrongSystem.status,
       ),
-    className: "font-mono",
   },
   {
     id: "trueControls",
-    header: "False objection, true claims",
+    header: "Objects to a true claim",
     cell: (s) =>
       rate(
         s.trueControls.falseObjections,
@@ -122,49 +123,54 @@ const columns: readonly Column<ControlStratum>[] = [
         s.trueControls.falseObjectionBound,
         s.trueControls.status,
       ),
-    className: "font-mono",
   },
-  { id: "votes", header: "Votes held", cell: holds },
+  { id: "votes", header: "Vote", cell: holds },
 ];
 
-export function VerifierControlsPanel() {
-  const { autonomyInsights } = useServices();
-  const [status, setStatus] = useState<VerifierControlsStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/**
+ * A stratum is near a vote once it has the decided controls a bound needs, or holds one already.
+ * Those are shown; the rest, most of them a handful of controls each, fold into one row.
+ */
+const near = (s: ControlStratum) =>
+  s.votes.support ||
+  s.votes.objection ||
+  s.supported + s.unsupported >= STRATUM_MIN ||
+  s.wrongSystem.supported + s.wrongSystem.unsupported >= STRATUM_MIN ||
+  s.trueControls.supported + s.trueControls.falseObjections >= STRATUM_MIN;
 
-  useEffect(() => {
-    let cancelled = false;
-    autonomyInsights.controls().then(
-      (s) => {
-        if (!cancelled) setStatus(s);
-      },
-      (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [autonomyInsights]);
+/** Holding a vote first, then the fewest controls still needed, then the most asked. */
+function order(a: ControlStratum, b: ControlStratum) {
+  const held = (s: ControlStratum) => (s.votes.support || s.votes.objection ? 0 : 1);
+  const away = (s: ControlStratum) => {
+    const r =
+      s.status === "over" ? overBudgetReason(s.supported + s.unsupported, s.supported) : null;
+    return r?.kind === "short" ? r.more : s.status === "over" ? Infinity : 0;
+  };
+  return held(a) - held(b) || away(a) - away(b) || b.asked - a.asked;
+}
+
+export function VerifierControlsPanel() {
+  const { data: status, error } = useControls();
+  const [restOpen, setRestOpen] = useState(false);
 
   const summary = status?.summary;
   const wrong = status?.wrongSystem;
   const right = status?.trueControls;
   const total = summary ? summary.asked + (wrong?.asked ?? 0) + (right?.asked ?? 0) : 0;
+  const strata = [...(status?.strata ?? [])].sort(order);
+  const shown = strata.filter(near);
+  const rest = strata.filter((s) => !near(s));
+  const voting = strata.filter((s) => s.votes.support || s.votes.objection).length;
 
   return (
     <Panel
       title="Second reader on injected errors"
-      right={
-        <Tag tone="muted" mono>
-          grants the votes
-        </Tag>
-      }
+      right={<span className="text-xs text-muted-foreground">Decides where it holds a vote</span>}
     >
       <p className="text-xs text-muted-foreground">
         Claims with a known answer, asked as a real question is. They measure how often the second
         reader supports something false or objects to something true, and that decides where it
-        holds a vote.
+        holds a vote. Its error rates over all controls are in Error budgets above.
       </p>
       <div className="mt-2">
         <Explain>
@@ -186,7 +192,9 @@ export function VerifierControlsPanel() {
         </Explain>
       </div>
       {error ? (
-        <p className="mt-3 text-sm text-destructive">Could not load the controls ({error}).</p>
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          Could not load the controls ({error}).
+        </p>
       ) : !summary ? (
         <p className="mt-3 text-sm text-muted-foreground">Loading…</p>
       ) : total === 0 ? (
@@ -195,33 +203,45 @@ export function VerifierControlsPanel() {
         </p>
       ) : (
         <>
-          <CardGrid cols={3} className="mt-4">
-            <Stat
-              label="False supports, altered figure"
-              value={`${summary.supported} of ${summary.asked}`}
-              hint={`bound ${pctPrecise(summary.falseSupportBound)} against a ${pct(AUDIT_BUDGET)} budget · ${summary.uncertain} uncertain`}
-            />
-            <Stat
-              label="False supports, wrong system"
-              value={`${wrong?.supported ?? 0} of ${wrong?.asked ?? 0}`}
-              hint={`bound ${pctPrecise(wrong?.falseSupportBound ?? 1)} · ${wrong?.uncertain ?? 0} uncertain`}
-            />
-            <Stat
-              label="False objections, true claims"
-              value={`${right?.falseObjections ?? 0} of ${right?.asked ?? 0}`}
-              hint={`bound ${pctPrecise(right?.falseObjectionBound ?? 1)} · ${right?.missed ?? 0} missed, not objections`}
-            />
-          </CardGrid>
-          {status.strata.length > 0 && (
-            <div className="mt-4">
+          <p className="mt-4 text-sm">
+            Holds a vote in <span className="font-mono tabular-nums">{voting}</span> of{" "}
+            <span className="font-mono tabular-nums">{strata.length}</span> families and languages.{" "}
+            <span className="text-muted-foreground">
+              {total.toLocaleString("en-US")} controls asked in all.
+            </span>
+          </p>
+          {shown.length > 0 && (
+            <div className="mt-3">
               <DataTable
                 bare
                 label="Second reader strata"
                 columns={columns}
-                rows={status.strata}
+                rows={shown}
                 rowKey={(s) => `${s.family}|${s.language}`}
               />
             </div>
+          )}
+          {rest.length > 0 && (
+            <DisclosureRow
+              as="div"
+              className="mt-3"
+              title={
+                shown.length
+                  ? `${rest.length} more with under ${STRATUM_MIN} decided controls of any kind`
+                  : `${rest.length} families and languages, each under ${STRATUM_MIN} decided controls of any kind`
+              }
+              description="None of them can hold a vote yet; most asked first"
+              open={restOpen}
+              onToggle={() => setRestOpen((o) => !o)}
+            >
+              <DataTable
+                bare
+                label="Second reader strata with too few controls"
+                columns={columns}
+                rows={rest}
+                rowKey={(s) => `${s.family}|${s.language}`}
+              />
+            </DisclosureRow>
           )}
         </>
       )}

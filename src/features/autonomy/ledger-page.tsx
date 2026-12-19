@@ -22,6 +22,7 @@ import {
 } from "./ledger-view";
 import { RuleLifecycle } from "./rule-lifecycle";
 import { ReleasePathHold } from "./release-path-hold";
+import { TakeBackExternalAnswer } from "./take-back-external-answer";
 import { RepairRemoved } from "./repair-removed";
 import { repairRemovals } from "./repair-removals";
 
@@ -481,6 +482,9 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
         )}
         {e.action === "verifier_path_held" && !e.reversedBy && (
           <ReleasePathHold rule={e.targetId} onDone={onReleased} />
+        )}
+        {e.action === "external_answer_added" && !e.reversedBy && (
+          <TakeBackExternalAnswer id={e.targetId} onDone={onReleased} />
         )}
       </div>
       <Actor event={e} />

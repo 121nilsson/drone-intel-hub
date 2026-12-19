@@ -35,15 +35,16 @@ import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
  * (the transport orders each call as the extraction call it stands in for), prompt, normalization
  * with the stored taxonomy, evidence brake and matching against the catalogue - and graded
  * (probe-grade.ts). This is the measurement of the whole chain that does not grade itself:
- * the answer comes from the git corpus, never from the system's own output.
+ * the answer comes from the git corpus or from Wikidata, never from the system's own output.
  *
  * Read-only by construction. The pipeline runs against a snapshot of the catalogue with a
  * per-probe overlay that is thrown away (probe-snapshot.ts); no taxonomy-candidate or procurement
  * repository is handed to it. Only `probe_results` and the token count are written.
  *
  * The probes are the git corpus (src/test/fixtures/eval-corpus.json, positive, and
- * eval-mismatches.json, figures that must not be produced). Harvested fixtures are left out: two
- * readers agreeing is not an independent answer.
+ * eval-mismatches.json, figures that must not be produced) and the external answers: figures
+ * Wikidata states, on posts that quote them (external-answers.ts, switch `external_answers`).
+ * Harvested fixtures are left out: two readers agreeing is not an independent answer.
  *
  * Two loops read the graded results, through probe-standing.server.ts and never the seed rows: a
  * model route is withdrawn, and the archive re-read after a new pipeline version held, when the
@@ -80,7 +81,7 @@ export const probeCeiling = () => ({
 export const probeUsageToday = () => serverServices().verification.usedToday([PROBE_PURPOSE]);
 
 export interface ProbeFixture extends ProbeVariant {
-  kind: "positive" | "negative" | "mutation" | "seed";
+  kind: "positive" | "negative" | "mutation" | "seed" | "external";
 }
 
 /**
@@ -97,6 +98,24 @@ async function seedProbes(): Promise<ProbeFixture[]> {
       .map((fx) => ({ ...fx, kind: "seed" as const }));
   } catch (e) {
     console.error("[evaluation:probes] could not read the seed set; probing without it", e);
+    return [];
+  }
+}
+
+/**
+ * The external answers in force (external-answers.server.ts): figures Wikidata states, on posts
+ * that quote them. Left out with the switch `external_answers` off. A failed read leaves them out
+ * of this run.
+ */
+async function externalProbes(): Promise<ProbeFixture[]> {
+  try {
+    const { externalProbeFixtures } = await import("./external-answers.server");
+    return (await externalProbeFixtures()).map((fx) => ({ ...fx, kind: "external" as const }));
+  } catch (e) {
+    console.error(
+      "[evaluation:probes] could not read the external answers; probing without them",
+      e,
+    );
     return [];
   }
 }
@@ -286,7 +305,11 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
   if (!services.backend.capabilities.sql) return { ...report, reason: "no database configured" };
   const clock = opts.clock ?? Date.now;
   const startedAt = clock();
-  const fixtures = opts.fixtures ?? [...loadProbeFixtures(), ...(await seedProbes())];
+  const fixtures = opts.fixtures ?? [
+    ...loadProbeFixtures(),
+    ...(await seedProbes()),
+    ...(await externalProbes()),
+  ];
   if (!fixtures.length) return { ...report, reason: "no fixtures in the git corpus" };
 
   const chosen = pickProbes(

@@ -76,6 +76,7 @@ describe("autonomy switch definitions", () => {
       "autocorrect",
       "brief_refresh",
       "degraded_reread",
+      "external_answers",
       "extraction_hints",
       "gap_collection",
       "identity_autoapply",
@@ -128,6 +129,7 @@ describe("scheduled jobs and their switches", () => {
     const switched = SCHEDULED_TASKS.filter((t) => t.switch !== undefined);
     expect(switched.map((t) => t.name).sort()).toEqual([
       "dossier:briefs",
+      "evaluation:external",
       "evaluation:hints",
       "evaluation:routes",
       "evaluation:rules",

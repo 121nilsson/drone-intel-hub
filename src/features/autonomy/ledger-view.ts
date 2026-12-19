@@ -67,6 +67,7 @@ const COLLECTION_NAMES: Record<string, string> = {
   verifier_controls: "Verifier control",
   taxonomy_candidates: "Taxonomy candidate",
   notifications: "Notification",
+  eval_corpus: "Known answer",
 };
 
 const words = (s: string) => s.replace(/_/g, " ");

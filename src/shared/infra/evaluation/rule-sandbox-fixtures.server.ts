@@ -10,11 +10,13 @@ import {
   judgedCandidates,
 } from "@/shared/infra/evaluation/rule-sandbox-candidates.server";
 import { rulesRepo } from "@/shared/infra/evaluation/rule-sandbox-store.server";
+import { EXTERNAL_ANSWER_PREFIX } from "@/shared/infra/evaluation/external-answers";
 import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Approved + pending_fix fixtures: latest DB version per id, then git files not in the DB, then
+ * Approved + pending_fix fixtures (the external answers left out): latest DB version per id, then
+ * git files not in the DB, then
  * the fixtures derived live and never stored: Queue decisions (queueFixtures) and the catalogue's
  * verified claims (verifiedFixtures - analyst verdicts keep their "review-" ids, machine
  * verification gets "verified-").
@@ -25,6 +27,9 @@ export async function loadFixtures(drones: readonly Drone[]): Promise<EvalFixtur
   for (const r of rows) {
     const status = r.status;
     if (status !== "approved" && status !== "pending_fix") continue;
+    // The known answers from Wikidata are the probes' only (switch external_answers): no rule is
+    // sandboxed or broken against them.
+    if (r.id.startsWith(EXTERNAL_ANSWER_PREFIX)) continue;
     const fx = r.fixture as EvalFixture;
     byId.set(r.id, { ...fx, status });
   }
