@@ -50,8 +50,15 @@ export interface ScaleStop {
   label: string;
 }
 
-/** Stops closer than this share a label line, so the earlier one is anchored left of its mark. */
-const CROWDED = 0.08;
+/** A stop this close to the one before it puts its label on a second line. */
+const CROWDED = 0.12;
+
+/** Labels near an edge grow inwards, so they never stick out of the scale. */
+function anchorAt(at: number): string {
+  if (at < 0.1) return "translate-x-0";
+  if (at > 0.88) return "-translate-x-full";
+  return "-translate-x-1/2";
+}
 
 /**
  * The 0..100 band with the thresholds that act on a value marked along it, and an optional marker
@@ -71,22 +78,28 @@ export function ThresholdScale({
   const sorted = [...stops].sort((a, b) => a.at - b.at);
   const edges = [0, ...sorted.map((s) => s.at), 1];
   const shades = ["bg-destructive/20", "bg-secondary", "bg-border", "bg-input/50", "bg-input/70"];
-  const anchor = (i: number) => {
-    const s = sorted[i]!;
-    if (i < sorted.length - 1 && sorted[i + 1]!.at - s.at < CROWDED) return "-translate-x-full";
-    if (i > 0 && s.at - sorted[i - 1]!.at < CROWDED) return "translate-x-0";
-    return "-translate-x-1/2";
-  };
+  // A crowded stop drops to the second label line; the line after that goes back to the first.
+  const lines: number[] = [];
+  sorted.forEach((s, i) => {
+    const crowded = i > 0 && s.at - sorted[i - 1]!.at < CROWDED;
+    lines.push(crowded && lines[i - 1] === 0 ? 1 : 0);
+  });
+  const twoLines = lines.includes(1);
   const pct = (x: number) => `${Math.min(100, Math.max(0, x * 100))}%`;
   return (
     <figure className="m-0" aria-label={label}>
-      <div className="relative h-12">
-        <div className="absolute inset-x-0 top-4 flex h-2.5 gap-0.5 overflow-hidden rounded-sm">
+      <div className={cn("relative", twoLines ? "h-16" : "h-12")}>
+        {/* Bands placed by position, not flowed, so their edges sit exactly under the marks. */}
+        <div className="absolute inset-x-0 top-4 h-2.5 overflow-hidden rounded-sm">
           {edges.slice(1).map((end, i) => (
             <span
               key={i}
-              className={shades[Math.min(i, shades.length - 1)]}
-              style={{ width: pct(end - edges[i]!) }}
+              className={cn(
+                "absolute inset-y-0",
+                i > 0 && "border-l-2 border-card",
+                shades[Math.min(i, shades.length - 1)],
+              )}
+              style={{ left: pct(edges[i]!), width: pct(end - edges[i]!) }}
             />
           ))}
         </div>
@@ -94,8 +107,9 @@ export function ThresholdScale({
           <span
             key={s.label}
             className={cn(
-              "absolute top-8 whitespace-nowrap font-mono text-2xs text-muted-foreground",
-              anchor(i),
+              "absolute whitespace-nowrap font-mono text-2xs text-muted-foreground",
+              lines[i] === 1 ? "top-12" : "top-8",
+              anchorAt(s.at),
             )}
             style={{ left: pct(s.at) }}
           >
@@ -110,7 +124,10 @@ export function ThresholdScale({
               style={{ left: pct(marker.at) }}
             />
             <span
-              className="absolute -top-2 -translate-x-1/2 whitespace-nowrap font-mono text-2xs text-primary"
+              className={cn(
+                "absolute -top-2 whitespace-nowrap font-mono text-2xs text-primary",
+                anchorAt(marker.at),
+              )}
               style={{ left: pct(marker.at) }}
             >
               {marker.label}

@@ -296,7 +296,9 @@ describe("physical AI attempt metering", () => {
     expect(rows.find((r) => r.provider === "deeprelay" && r.model === model)?.roles).toEqual(
       expect.arrayContaining(["Verifier", "Challenger", "Jury"]),
     );
-  });
+    // tariffInventory imports every provider module cold: about 2.5 s alone, over the default 5 s
+    // when the whole suite loads the machine.
+  }, 20_000);
 });
 describe("server-funded budget checks", () => {
   it("skips a blocked provider before sending and uses the free fallback", async () => {

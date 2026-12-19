@@ -267,8 +267,11 @@ export function IntakePage({
     { at: `below ${pct(autoDiscardThreshold)}`, then: "Discarded as low confidence" },
     { at: `below ${pct(escalationThreshold)}`, then: "Read again by Tier 2 first" },
     { at: `below ${pct(autoMergeThreshold)}`, then: "Queued under a standing" },
-    { at: `${pct(autoMergeThreshold)} and up`, then: "Merged into the matched system" },
-    { at: `${pct(autoPromoteThreshold)} and up`, then: "Promoted, when the name is new" },
+    { at: `${pct(autoMergeThreshold)} and up`, then: "Merged, when it matches a system" },
+    {
+      at: `${pct(autoPromoteThreshold)} and up`,
+      then: "Promoted, when the name is new and unique",
+    },
   ];
   const resolvingNext = groups
     .filter((g) => g.next.kind === "sync")
@@ -277,6 +280,7 @@ export function IntakePage({
     detectedLang &&
       `${detectedLang} script, ${raw.trim().length.toLocaleString("en-US")} characters`,
     bareUrl && "a link, read on the server when ingested",
+    possibleDuplicate && "possibly ingested before",
   ]
     .filter(Boolean)
     .join(", ");
@@ -303,7 +307,7 @@ export function IntakePage({
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <Panel
           title="Paste a dispatch"
-          className="lg:sticky lg:top-20"
+          className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
           right={
             <span
               className="min-w-0 truncate font-mono text-2xs text-muted-foreground"
@@ -319,12 +323,11 @@ export function IntakePage({
             value={raw}
             onChange={setRaw}
             status={
-              <>
-                {status && status[0]!.toUpperCase() + status.slice(1)}
-                {possibleDuplicate && (
-                  <span className="text-warning">{status ? ", " : ""}possibly ingested before</span>
-                )}
-              </>
+              status && (
+                <span className={cn(possibleDuplicate && "text-warning")}>
+                  {status[0]!.toUpperCase() + status.slice(1)}
+                </span>
+              )
             }
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +342,7 @@ export function IntakePage({
               Sample
             </Btn>
             <Btn onClick={submit} disabled={busy || !raw.trim()}>
-              {busy ? "Reading…" : "Ingest"}
+              {busy ? "Reading…" : deep ? "Ingest with Tier 2" : "Ingest"}
             </Btn>
           </div>
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -347,8 +350,8 @@ export function IntakePage({
             Always run Tier 2, slower and costs more
           </label>
           {busy && startedAt && (
-            <p className="font-mono text-xs text-muted-foreground" aria-live="polite">
-              {deep ? "Heuristic, Tier 1, Tier 2" : "Heuristic, Tier 1, gates"},{" "}
+            <p className="font-mono text-xs text-muted-foreground">
+              {msg ?? (deep ? "Heuristic, Tier 1, Tier 2" : "Heuristic, Tier 1, gates")},{" "}
               {Math.max(1, Math.round((nowTick - startedAt) / 1000))}s
             </p>
           )}

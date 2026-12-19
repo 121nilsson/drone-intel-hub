@@ -107,6 +107,8 @@ describe("the standings, soonest first", () => {
     expect(second.next).toEqual({ kind: "date", due: NOW + 20 * DAY });
     expect(second.nextCount).toBe(2);
     expect(nextLine(second)).toBe("2 on 2027-01-01");
+    expect(nextLine(second, NOW + 20 * DAY + 3_600_000)).toBe("2 today");
+    expect(nextLine(second, NOW)).toBe("2 on 2027-01-01");
     expect(nextLine(groups[0]!)).toBe("1 on the next sync");
     expect(nextLine({ next: { kind: "analyst" }, nextCount: 0, count: 4 })).toBe(
       "4 wait for an analyst",
