@@ -1,3 +1,5 @@
+import { ArrowRight, Info, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { probeSentence, type ProbeSummary } from "@/shared/infra/evaluation/probe-strata";
@@ -22,13 +24,30 @@ export function KnownAnswersLine() {
     };
   }, []);
   if (!summary || summary.total.checks === 0) return null;
-  const over = summary.strata.some((s) => s.status === "over" && !s.short);
+  const over = [summary.total, ...summary.strata].some((s) => s.status === "over" && !s.short);
+  const Icon = over ? TriangleAlert : Info;
   return (
-    <p className="font-mono text-xs text-muted-foreground" role="status">
-      <span className={over ? "text-destructive" : undefined}>{probeSentence(summary)}</span>{" "}
-      <Link to="/autonomy" hash="known-answers" className="text-primary hover:underline">
-        Details →
+    <div
+      role="status"
+      className={cn(
+        "flex flex-wrap items-center gap-2 rounded-md border p-3 text-[13px]",
+        over ? "border-warning/30 bg-warning/10 text-warning" : "bg-muted text-muted-foreground",
+      )}
+    >
+      <div className="flex flex-1 basis-96 items-start gap-2">
+        <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <div>
+          <p className="font-semibold">{over ? "Known answers above budget" : "Known answers"}</p>
+          <p className="text-foreground">{probeSentence(summary)}</p>
+        </div>
+      </div>
+      <Link
+        to="/autonomy"
+        hash="known-answers"
+        className="ml-auto inline-flex items-center gap-1 font-medium hover:underline"
+      >
+        Details <ArrowRight className="size-3.5" aria-hidden />
       </Link>
-    </p>
+    </div>
   );
 }

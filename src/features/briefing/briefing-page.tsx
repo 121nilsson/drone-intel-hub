@@ -1,15 +1,34 @@
 import { Link } from "@tanstack/react-router";
 import { ExternalSourceLink, SystemChip } from "@/shared/ui/links";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DOMAINS } from "@/entities/drone/types";
+import {
+  ArrowUpRight,
+  Box,
+  CalendarDays,
+  Check,
+  Clock3,
+  Copy,
+  FileText,
+  History,
+  ListFilter,
+  Newspaper,
+  Radar,
+  RefreshCw,
+  ScanLine,
+  Sparkles,
+  CalendarRange,
+  type LucideIcon,
+} from "lucide-react";
+import { DomainCoverage } from "./domain-coverage";
+import { BriefingPanel } from "./briefing-panel";
 import type { Drone } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
 import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
 import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
 import { KnownAnswersLine } from "@/features/briefing/known-answers-line";
-import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
 import { VerifierPathsLine } from "@/features/briefing/verifier-paths-line";
+import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
 import { summaryBasis } from "@/features/briefing/summary-basis";
 import {
   BRIEFING_SUMMARY_TTL_MS,
@@ -20,7 +39,7 @@ import {
   fetchBriefingExecutiveSummary,
   storeBriefingExecutiveSummary,
 } from "@/shared/infra/briefing.functions";
-import { Btn, Loading, Num, Panel, Tag, Card, EmptyNote } from "@/shared/ui/primitives";
+import { Btn, Loading, Num, Tag, Card, EmptyNote } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
 import { Collapsible } from "@/shared/ui/collapsible";
@@ -28,7 +47,8 @@ import { SummaryText } from "@/shared/ui/summary-text";
 import { EVENT_KIND_LABEL, eventDateText } from "@/shared/ui/event-labels";
 
 /** Lines of the executive summary shown before "Show more". */
-const BRIEFING_LINES = 12;
+const BRIEFING_LINES = 11;
+const columns = "grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(22rem,1fr)]";
 
 export function BriefingPage() {
   const [mounted, setMounted] = useState(false);
@@ -45,24 +65,39 @@ export function BriefingPage() {
  * cannot be opened as a list is plain, so nothing that looks clickable is a dead end.
  */
 function Tile({
+  icon: Icon,
   label,
   children,
   open,
 }: {
+  icon: LucideIcon;
   label: string;
   children: React.ReactNode;
   open?: ((content: React.ReactNode) => React.ReactNode) | undefined;
 }) {
   const body = (
-    <div className="p-4">
-      <p className="flex justify-between font-mono text-xs uppercase tracking-widest text-muted-foreground">
-        {label}
-        {open && <span aria-hidden="true">→</span>}
-      </p>
-      <p className="mt-2 font-mono text-3xl text-primary">{children}</p>
+    <div className="flex items-center gap-3 p-3 sm:p-4">
+      <span className="hidden size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary sm:grid">
+        <Icon aria-hidden className="size-6" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-mono text-[10px] font-medium tracking-wide text-muted-foreground uppercase sm:text-2xs">
+          {label}
+        </p>
+        <p className="mt-1 font-mono text-2xl font-semibold tracking-tight sm:text-3xl">
+          {children}
+        </p>
+      </div>
+      {open && (
+        <ArrowUpRight aria-hidden className="size-4 shrink-0 self-start text-muted-foreground" />
+      )}
     </div>
   );
-  return <Card interactive={!!open}>{open ? open(body) : body}</Card>;
+  return (
+    <Card className="rounded-lg bg-card shadow-xs" interactive={!!open}>
+      {open ? open(body) : body}
+    </Card>
+  );
 }
 
 const tileClass =
@@ -99,11 +134,7 @@ function Briefing() {
   // Memoised so unrelated re-renders never rebuild the context (and with it, the summary request).
   const brief = useMemo(() => buildBriefing(drones, dispatches, now), [drones, dispatches, now]);
   const { context } = brief;
-  const pulse = DOMAINS.map((dom) => ({
-    dom,
-    total: drones.filter((d) => d.domain === dom).length,
-    reported: brief.reported.filter((r) => r.drone.domain === dom).length,
-  }));
+  const headlineOutlets = new Set(brief.headlines.map((h) => h.outlet)).size;
   const [summary, setSummary] = useState<string | null>(
     () => readBriefingSummaryCache()?.summary ?? null,
   );
@@ -186,22 +217,38 @@ function Briefing() {
     };
   }, [context, regenKey]);
 
+  const CopyIcon = copied ? Check : Copy;
+
   // Until the store attaches, the brief reads as an empty week — hold a loading state instead.
   if (!attached) return <Loading label="Loading briefing…" />;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="font-mono text-xs uppercase tracking-widest text-primary">
-          7-day tactical intelligence briefing
-        </p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight md:text-4xl">
-          Unmanned systems: weekly shifts
-        </h1>
+    <div className="space-y-4 pb-4">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-widest text-primary">
+            7-day tactical intelligence briefing
+          </p>
+          <h1 className="mt-1 text-[1.65rem] leading-tight font-semibold tracking-tight text-balance md:text-[2rem]">
+            Unmanned systems: weekly shifts
+          </h1>
+        </div>
+        <time
+          dateTime={new Date(now).toISOString()}
+          className="mb-1 flex items-center gap-2 text-[13px] text-muted-foreground"
+        >
+          <CalendarDays className="size-4" aria-hidden />
+          {new Date(now).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })}
+        </time>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
         <Tile
+          icon={Box}
           label="New systems"
           open={
             brief.newSystems.length
@@ -216,6 +263,7 @@ function Briefing() {
           <Num>{brief.newSystems.length}</Num>
         </Tile>
         <Tile
+          icon={ListFilter}
           label="Spec changes"
           open={
             brief.newClaims.length
@@ -230,6 +278,7 @@ function Briefing() {
           <Num>{brief.newClaims.length}</Num>
         </Tile>
         <Tile
+          icon={ScanLine}
           label="Reported systems"
           open={
             brief.reported.length
@@ -244,6 +293,7 @@ function Briefing() {
           <Num>{brief.reported.length}</Num>
         </Tile>
         <Tile
+          icon={Newspaper}
           label="Reports / outlets"
           open={
             brief.reports
@@ -260,121 +310,158 @@ function Briefing() {
         </Tile>
       </div>
 
-      <Panel
-        title="Executive summary"
-        right={
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Tag tone={aiConfigured ? "primary" : "default"}>
-              {aiConfigured ? settings.tier2Model : "local engine"}
-            </Tag>
-            <Btn
-              variant="ghost"
-              disabled={!summary}
-              onClick={async () => {
-                if (!summary) return;
-                try {
-                  await navigator.clipboard.writeText(summary);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-                } catch {
-                  /* clipboard may be unavailable */
-                }
-              }}
-            >
-              {copied ? "Copied" : "Copy"}
-            </Btn>
-            <Btn
-              variant="ghost"
-              disabled={generating}
-              onClick={() => {
-                forceRegenRef.current = true;
-                setRegenKey((k) => k + 1);
-              }}
-            >
-              {generating ? "Regenerating…" : "Regenerate"}
-            </Btn>
-          </div>
-        }
-      >
-        {err && (
-          <p className="mb-3 text-sm text-destructive" role="alert">
-            {summary ? `Could not refresh the summary: ${err}` : err}
-          </p>
-        )}
-        {summary ? (
-          <>
-            <Collapsible lines={BRIEFING_LINES} className="text-sm leading-relaxed">
+      <div className={columns}>
+        <BriefingPanel
+          icon={FileText}
+          className="flex flex-col"
+          contentClassName="flex flex-1 flex-col"
+          title="Executive summary"
+          right={
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Btn
+                size="sm"
+                variant="quiet"
+                title={copied ? "Copied" : "Copy"}
+                aria-label={copied ? "Copied" : "Copy"}
+                disabled={!summary}
+                onClick={async () => {
+                  if (!summary) return;
+                  try {
+                    await navigator.clipboard.writeText(summary);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  } catch {
+                    /* clipboard may be unavailable */
+                  }
+                }}
+              >
+                <CopyIcon className="size-3.5" aria-hidden />
+                <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
+              </Btn>
+              <Btn
+                variant="ghost"
+                size="sm"
+                className="border-input"
+                aria-label={generating ? "Regenerating…" : "Regenerate"}
+                title={generating ? "Regenerating…" : "Regenerate"}
+                disabled={generating}
+                onClick={() => {
+                  forceRegenRef.current = true;
+                  setRegenKey((k) => k + 1);
+                }}
+              >
+                <RefreshCw
+                  className={generating ? "size-3.5 animate-spin" : "size-3.5"}
+                  aria-hidden
+                />
+                <span className="hidden sm:inline">
+                  {generating ? "Regenerating…" : "Regenerate"}
+                </span>
+              </Btn>
+            </div>
+          }
+        >
+          {err && (
+            <p className="mb-3 text-sm text-destructive" role="alert">
+              {summary ? `Could not refresh the summary: ${err}` : err}
+            </p>
+          )}
+          {summary ? (
+            <Collapsible lines={BRIEFING_LINES} className="briefing-summary text-[.9375rem]">
               <SummaryText text={summary} />
             </Collapsible>
-            {summaryAt && (
-              <p className="mt-3 font-mono text-[11px] text-muted-foreground">
-                {basis && <span className="block text-foreground/80">{basis.text}</span>}
-                {summaryShared ? "Shared summary" : "Summary"} generated{" "}
-                {new Date(summaryAt).toLocaleString()} · cached until{" "}
-                {new Date(summaryAt + BRIEFING_SUMMARY_TTL_MS).toLocaleString()} (refreshes about
-                twice per day)
+          ) : (
+            !err && (
+              <p className="animate-pulse font-mono text-sm text-muted-foreground">
+                Compiling briefing…
               </p>
-            )}
-          </>
-        ) : (
-          !err && (
-            <p className="animate-pulse font-mono text-sm text-muted-foreground">
-              Compiling briefing…
-            </p>
-          )
-        )}
-      </Panel>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {pulse.map((p) => (
-          <Card key={p.dom} className="p-4">
-            <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-              {p.dom} domain
-            </p>
-            <p className="mt-2 font-mono text-3xl text-primary">{p.total}</p>
-            <p className="font-mono text-xs text-muted-foreground">
-              systems · <span className="text-accent">{p.reported} reported/7d</span>
-            </p>
-          </Card>
-        ))}
+            )
+          )}
+          <div className="mt-auto pt-4">
+            <div className="-mx-4 -mb-4 flex flex-wrap items-center justify-between gap-2 rounded-b-lg border-t bg-muted px-4 py-3 text-xs text-muted-foreground">
+              {summary && summaryAt && (
+                <details className="min-w-0 flex-1 basis-64">
+                  <summary className="cursor-pointer hover:text-foreground">
+                    <Clock3 className="mr-1 inline size-3.5" aria-hidden />
+                    {basis?.text ?? "Summary details"}
+                  </summary>
+                  <p className="mt-2">
+                    {summaryShared ? "Shared summary" : "Summary"} generated{" "}
+                    {new Date(summaryAt).toLocaleString()} · cached until{" "}
+                    {new Date(summaryAt + BRIEFING_SUMMARY_TTL_MS).toLocaleString()} (refreshes
+                    about twice per day)
+                  </p>
+                </details>
+              )}
+              <Tag
+                tone={aiConfigured ? "info" : "default"}
+                mono={false}
+                caps={false}
+                className="bg-chart-3/5 text-xs"
+              >
+                <Sparkles aria-hidden className="size-3.5 shrink-0" />
+                <span className="min-w-0">
+                  {aiConfigured ? settings.tier2Model : "Local engine"}
+                </span>
+              </Tag>
+            </div>
+          </div>
+        </BriefingPanel>
+        <DomainCoverage systems={drones} reported={brief.reported} />
       </div>
 
-      <AutonomyPanel since={now - WEEK_MS} />
-      <KnownAnswersLine />
-      <VerifierPathsLine />
+      <div className="space-y-3 rounded-lg border bg-card p-4 shadow-xs empty:hidden">
+        <AutonomyPanel since={now - WEEK_MS} />
+        <KnownAnswersLine />
+        <VerifierPathsLine />
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Panel title="Latest reports" className="lg:col-span-2">
-          <ul className="space-y-2.5">
+      <div className={columns}>
+        <BriefingPanel
+          title="Latest reports"
+          icon={Newspaper}
+          right={
+            <span className="text-xs text-muted-foreground">
+              {headlineOutlets} outlet{headlineOutlets === 1 ? "" : "s"} shown
+            </span>
+          }
+        >
+          <ul className="divide-y">
             {brief.headlines.map((h) => (
-              <Card as="li" key={h.id} className="p-3">
+              <li key={h.id} className="py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <ExternalSourceLink href={h.url} className="font-mono text-xs">
+                  <ExternalSourceLink href={h.url} className="text-sm font-semibold">
                     {h.outlet}
                   </ExternalSourceLink>
-                  <TimeAgo iso={h.date} className="font-mono text-xs text-muted-foreground" />
+                  <TimeAgo iso={h.date} className="text-xs text-muted-foreground" />
                 </div>
-                <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">{h.excerpt}</p>
+                <p className="my-2 text-[.9375rem] leading-relaxed">{h.excerpt}</p>
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {h.systems.map((s) => (
-                    <SystemChip key={s.id} id={s.id} name={s.name} />
+                    <SystemChip
+                      className="bg-muted font-sans font-medium text-muted-foreground"
+                      key={s.id}
+                      id={s.id}
+                      name={s.name}
+                    />
                   ))}
                 </div>
-              </Card>
+              </li>
             ))}
             {!brief.headlines.length && (
               <li>
-                <EmptyNote>No reports this week.</EmptyNote>
+                <EmptyNote>No reports linked to catalogued systems this week.</EmptyNote>
               </li>
             )}
           </ul>
-        </Panel>
+        </BriefingPanel>
         <NewClaimsPanel claims={brief.newClaims} />
       </div>
 
-      <Panel
+      <BriefingPanel
+        icon={CalendarRange}
         title="Events"
-        right={<span className="font-mono text-xs text-muted-foreground">reported this week</span>}
+        right={<span className="text-xs text-muted-foreground">reported this week</span>}
       >
         <ul className="space-y-2">
           {brief.events.slice(0, 12).map((w) => (
@@ -386,7 +473,7 @@ function Briefing() {
               <SystemChip id={w.drone.id} name={w.drone.name} />
               {w.event.place && <span>{w.event.place}</span>}
               {w.event.country && <CountryBadge code={w.event.country} />}
-              <span className="font-mono text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {eventDateText(w.event)} ·{" "}
                 {w.outlets === 1 ? "single source" : `${w.outlets} outlets`}
               </span>
@@ -398,15 +485,15 @@ function Briefing() {
             </li>
           )}
         </ul>
-      </Panel>
+      </BriefingPanel>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Panel
+      <div className={columns}>
+        <BriefingPanel
+          icon={Radar}
           title="Most reported this week"
-          className="lg:col-span-2"
           contentClassName="max-h-[min(22rem,45vh)] overflow-y-auto"
           right={
-            <span className="font-mono text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {brief.reports} reports · {brief.outlets} outlets
             </span>
           }
@@ -421,7 +508,7 @@ function Briefing() {
                 >
                   {r.drone.name}
                 </Link>
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {r.posts} report{r.posts === 1 ? "" : "s"} · {r.outlets.slice(0, 3).join(", ")}
                   {r.outlets.length > 3 ? ` +${r.outlets.length - 3}` : ""}
                 </span>
@@ -433,12 +520,13 @@ function Briefing() {
               </li>
             )}
           </ul>
-        </Panel>
-        <Panel
+        </BriefingPanel>
+        <BriefingPanel
+          icon={Box}
           id="new-systems"
           title="First seen in reporting"
           right={
-            <span className="font-mono text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {brief.newSystems.length} this week
             </span>
           }
@@ -452,19 +540,17 @@ function Briefing() {
               <li className="text-sm text-muted-foreground">None this week.</li>
             )}
           </ul>
-        </Panel>
+        </BriefingPanel>
       </div>
 
-      <Panel title="Catalog changes">
+      <BriefingPanel icon={History} title="Catalog changes">
         <ul className="space-y-2.5">
           {brief.drift.slice(0, 30).map((e, i) => {
             const tone =
               e.kind === "frequency" ? "accent" : e.kind === "payload" ? "danger" : "primary";
             return (
               <li key={i} className="flex flex-wrap items-baseline gap-2 text-sm">
-                <span className="font-mono text-xs text-muted-foreground">
-                  {e.date.slice(5, 10)}
-                </span>
+                <span className="text-xs text-muted-foreground">{e.date.slice(5, 10)}</span>
                 <Link
                   to="/systems/$id"
                   params={{ id: e.drone.id }}
@@ -483,7 +569,7 @@ function Briefing() {
             </li>
           )}
         </ul>
-      </Panel>
+      </BriefingPanel>
     </div>
   );
 }

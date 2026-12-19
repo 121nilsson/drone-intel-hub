@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Menu, Plus, Search, X, Radar } from "lucide-react";
 import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
@@ -6,12 +6,14 @@ import { droneHaystack } from "@/shared/infra/storage/local-repository";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { buttonClass } from "@/shared/ui/button-class";
 import { CommandSearch } from "@/shared/ui/command-search";
+import { ThemeToggle } from "./theme";
 import { DesktopNav, MobileNav } from "@/shared/ui/main-nav";
 import { MobileDrawer } from "@/shared/ui/mobile-drawer";
 import { Btn } from "@/shared/ui/primitives";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const svc = useServices();
+  const briefing = useRouterState({ select: (s) => s.location.pathname === "/" });
   const attached = useAttached();
   const [cmd, setCmd] = useState(false);
   const [drawer, setDrawer] = useState(false);
@@ -27,7 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", h);
   }, []);
   return (
-    <div className="min-h-screen">
+    <div className={briefing ? "briefing-shell min-h-screen" : "min-h-screen"}>
       <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4">
           <Link
@@ -44,6 +46,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Search className="h-3.5 w-3.5" /> Search <kbd className="text-[10px]">⌘K</kbd>
             </button>
+            {briefing && (
+              <ThemeToggle
+                iconOnly
+                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground pointer-coarse:size-10"
+              />
+            )}
             <Link to="/intake" className={buttonClass()}>
               <Plus className="h-3.5 w-3.5" /> Ingest
             </Link>

@@ -2,6 +2,7 @@
 @source "../src";
 @import "tw-animate-css";
 @import "flag-icons/css/flag-icons.min.css";
+@import "./shared/ui/briefing-theme.css";
 
 @custom-variant dark (&:is(.dark *));
 
