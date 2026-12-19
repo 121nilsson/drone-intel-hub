@@ -58,8 +58,8 @@ function restateKey(s: ExtractedSpec): string {
 }
 
 /**
- * Union of both sides' specs. When `judged` (the refinement is an AI that was shown `a` as
- * deterministic observations and told to drop what the text does not support), each claim also
+ * Union of both sides' specs. When `judged` (the refinement is an AI, shown the heuristic's part of
+ * `a` as deterministic observations and told to drop what the text does not support), each claim also
  * records the verdict in `provenance` - the only place that verdict survives, since the union
  * itself never removes a deterministic fact.
  */
@@ -89,6 +89,19 @@ function mergeSpecs(a: ExtractedSpec[], b: ExtractedSpec[], judged = false): Ext
   return out;
 }
 
+/**
+ * "Lancet 3", "Lancet-3" and "LANCET-3" are one name. Tier 2 reads blind of tier 1 (pipeline-run),
+ * so its spelling of a system tier 1 found is no veto on it, and the two slices are one system.
+ */
+const nameKey = (s: string) =>
+  s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+/** A system's own name and the aliases its reader gave it, as name keys. */
+const keysOf = (s: { name: string; aliases?: readonly string[] }) =>
+  [s.name, ...(s.aliases ?? [])].map(nameKey).filter(Boolean);
+
 function mergeSystems(
   a: SystemExtraction[],
   b: SystemExtraction[],
@@ -96,10 +109,10 @@ function mergeSystems(
 ): SystemExtraction[] {
   const out = a.map((s) => ({ ...s, specs: [...s.specs] }));
   for (const incoming of b) {
+    const incomingKeys = new Set(keysOf(incoming));
     const hit = out.find(
       (s) =>
-        (s.matchId && s.matchId === incoming.matchId) ||
-        s.name.toLowerCase() === incoming.name.toLowerCase(),
+        (s.matchId && s.matchId === incoming.matchId) || keysOf(s).some((k) => incomingKeys.has(k)),
     );
     if (!hit) {
       out.push(incoming);
@@ -134,12 +147,10 @@ export function combineExtractions(base: Extraction, refinement: Extraction): Ex
   const aiJudged = refinement.metadata?.engine === "ai";
   const models = [...new Set([...modelsOf(base), ...modelsOf(refinement)])];
   const confirmed = new Set(
-    [...(refinement.systems ?? []), ...(refinement.systemExtractions ?? [])].map((s) =>
-      s.name.toLowerCase(),
-    ),
+    [...(refinement.systems ?? []), ...(refinement.systemExtractions ?? [])].flatMap(keysOf),
   );
-  const kept = (s: { name: string; matchId?: string }) =>
-    !aiJudged || !!s.matchId || confirmed.has(s.name.toLowerCase());
+  const kept = (s: { name: string; matchId?: string; aliases?: readonly string[] }) =>
+    !aiJudged || !!s.matchId || keysOf(s).some((k) => confirmed.has(k));
   const baseSystems = (base.systems ?? []).filter(kept);
   const systemExtractions = mergeSystems(
     (base.systemExtractions ?? []).filter(kept),
@@ -151,8 +162,7 @@ export function combineExtractions(base: Extraction, refinement: Extraction): Ex
     ...(refinement.systems ?? []).filter(
       (x) =>
         !baseSystems.some(
-          (s) =>
-            (s.matchId && s.matchId === x.matchId) || s.name.toLowerCase() === x.name.toLowerCase(),
+          (s) => (s.matchId && s.matchId === x.matchId) || nameKey(s.name) === nameKey(x.name),
         ),
     ),
   ];

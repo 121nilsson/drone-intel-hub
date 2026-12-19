@@ -26,7 +26,12 @@ import {
 } from "./ai-providers";
 import { parseModelJson } from "./model-json";
 import { startAttempt } from "./ai-usage.server";
-import { outputOptions, rejectsOutputLimit } from "./ai-output.server";
+import {
+  outputOptions,
+  rejectsOutputLimit,
+  rejectsTemperature,
+  samplingOptions,
+} from "./ai-output.server";
 import { routedChain } from "./model-route.server";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { detectLanguageWithEvidence } from "@/entities/normalization/language";
@@ -181,6 +186,9 @@ const modelKey = (provider: string, model: string) => `${provider}:${model}`;
  */
 const limitRejected = new Set<string>();
 
+/** Provider + model pairs that refused `temperature: 0`; sent without it from then on. */
+const temperatureRejected = new Set<string>();
+
 /** Consecutive timeouts per provider + model; any HTTP response resets the count. */
 const consecutiveTimeouts = new Map<string, number>();
 /** Two timeouts in a row means the model is overloaded, not that one post was too long. */
@@ -206,6 +214,7 @@ export function resetProviderState() {
   cooldowns.clear();
   consecutiveTimeouts.clear();
   limitRejected.clear();
+  temperatureRejected.clear();
 }
 
 /** Reserve this caller's start slot on `provider` and wait for it. */
@@ -648,10 +657,14 @@ async function callSingleProvider(
     baseUrl === configuredUrl && !limitRejected.has(mk)
       ? outputOptions(name, d.purpose, d.prompt.length)
       : {};
+  // Like the limit, only for the configured endpoint: a caller's own endpoint may not take it.
+  let sampling =
+    baseUrl === configuredUrl && !temperatureRejected.has(mk) ? samplingOptions(name, d.json) : {};
   const bodyWith = (cap: object) =>
     JSON.stringify({
       model: d.model,
       ...cap,
+      ...sampling,
       messages: [
         { role: "system", content: d.system },
         {
@@ -862,6 +875,20 @@ async function callSingleProvider(
     error = statusError(res.status, res.statusText);
     const hint = failureHint(res.status);
     lastFailure = `HTTP ${res.status}${said ? `: ${said}` : ""}${hint ? ` (${hint})` : ""}`;
+    if (
+      "temperature" in sampling &&
+      rejectsTemperature(res.status, said) &&
+      attempt < ATTEMPTS - 1
+    ) {
+      temperatureRejected.add(mk);
+      console.warn(
+        `[ai-proxy] provider refused temperature 0 (${lastFailure}); sending once more without it — ${label}`,
+      );
+      sampling = {};
+      body = bodyWith(limit);
+      owed = 0;
+      continue;
+    }
     if (limited() && rejectsOutputLimit(res.status, said) && attempt < ATTEMPTS - 1) {
       limitRejected.add(mk);
       dropLimit(`provider refused the output limit (${lastFailure})`);

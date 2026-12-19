@@ -234,7 +234,12 @@ export async function runEntailment(): Promise<SecondReaderRun> {
       // A reading is only current for the claim it was given on: a changed figure under an
       // unchanged post is read again, and so is a reading that never recorded the claim.
       const due = targets.filter((t) =>
-        needsEntailment(t.claim, hash, claimFingerprint(t.drone, t.spec, t.claim, text)),
+        needsEntailment(
+          t.claim,
+          hash,
+          claimFingerprint(t.drone, t.spec, t.claim, text),
+          text.length,
+        ),
       );
       return due.length ? [{ id, text: post.text, at: +post.created_at, hash, due }] : [];
     })

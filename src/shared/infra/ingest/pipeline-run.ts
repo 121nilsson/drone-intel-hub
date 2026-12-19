@@ -54,6 +54,12 @@ export async function runTwoTier(
     extraction = await heuristic.extract(raw, catalog);
     engines.push("heuristic");
   }
+  /**
+   * What tier 2 is shown as "deterministic observations": the heuristic's reading only. Shown
+   * tier 1's answer as well, it anchored on tier 1's mistakes, and a figure both tiers read was
+   * one reading confirmed by itself rather than two.
+   */
+  const observations = extraction;
 
   const fastGate = extraction
     ? needsFastAI(extraction, d.escalationThreshold)
@@ -103,7 +109,10 @@ export async function runTwoTier(
   if (deepGate.needed && !tier2IsSameHeuristic) {
     tier = 2;
     try {
-      extraction = combineExtractions(extraction, await d.tier2.extract(raw, catalog, extraction));
+      extraction = combineExtractions(
+        extraction,
+        await d.tier2.extract(raw, catalog, observations),
+      );
       engines.push("t2");
       if (extraction.metadata) {
         extraction.metadata.escalationReasons = [

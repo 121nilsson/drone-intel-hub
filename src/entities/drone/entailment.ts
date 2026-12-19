@@ -51,12 +51,19 @@ export function textHash(text: string): string {
 /**
  * Whether the reader has to be asked about this claim against this post. A reading also goes stale
  * when the claim itself changed under an unchanged post, and a reading written without a
- * fingerprint cannot be shown to describe the claim as it is now.
+ * fingerprint cannot be shown to describe the claim as it is now. A reading given on a cut post is
+ * asked again once the reader would see the whole of it (`postLength`), since the window grew.
  */
-export const needsEntailment = (claim: SpecClaim, hash: string, claimFingerprint: string) =>
+export const needsEntailment = (
+  claim: SpecClaim,
+  hash: string,
+  claimFingerprint: string,
+  postLength?: number,
+) =>
   claim.entailment?.version !== ENTAILMENT_VERSION ||
   claim.entailment.textHash !== hash ||
-  claim.entailment.claimFingerprint !== claimFingerprint;
+  claim.entailment.claimFingerprint !== claimFingerprint ||
+  (claim.entailment.truncated === true && postLength !== undefined && postLength <= MAX_POST_CHARS);
 
 /** One claim as the reader sees it: no quote, no confidence, no rationale. */
 export interface EntailmentQuestion {
@@ -102,10 +109,14 @@ export interface EntailmentAnswer {
 }
 
 /**
- * Posts are long; the reader sees the beginning, where the figures nearly always are. Past it the
- * reader cannot see, so on a cut post its "not_found" is read as uncertain (readEntailmentReply).
+ * The reader is shown as much of the post as the extractor read (EXTRACT_PROMPT_CHARS in
+ * openai-compatible-ai.ts). At 12,000 a figure the extractor found further down could never be
+ * confirmed and stayed unconfirmed for good. Past it the reader cannot see, so on a cut post its
+ * "not_found" is read as uncertain (readEntailmentReply). The whole post, not an excerpt around
+ * the claim: a window would hide a contradiction stated elsewhere in it, and the sentence that
+ * names the system a figure belongs to.
  */
-const MAX_POST_CHARS = 12000;
+const MAX_POST_CHARS = 30_000;
 /** Names listed per system; the catalogue keeps many spellings, and the first few carry it. */
 const MAX_ALIASES = 6;
 

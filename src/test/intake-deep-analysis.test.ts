@@ -114,6 +114,26 @@ describe("forceDeepAnalysis", () => {
     expect(r.candidate.tier).toBe(2);
   });
 
+  it("shows tier 2 the heuristic's reading, never tier 1's answer", async () => {
+    const seen: (Extraction | undefined)[] = [];
+    const heuristicReading = { ...confident(), rationale: "heuristic", confidence: 0.1 };
+    const { deps: d } = deps({
+      heuristicFirst: true,
+      forceDeepAnalysis: true,
+      heuristic: { tier: 1, label: "heuristic", extract: async () => heuristicReading },
+      tier2: {
+        tier: 2,
+        label: "tier2",
+        extract: async (_raw, _catalog, context) => {
+          seen.push(context);
+          return confident();
+        },
+      },
+    });
+    await runTwoTier("a report", "Analyst paste", d);
+    expect(seen).toEqual([heuristicReading]);
+  });
+
   it("records why it escalated, so a forced run is not mistaken for a gate", async () => {
     const { deps: d } = deps({ forceDeepAnalysis: true });
     const r = await runTwoTier("a report", "Analyst paste", d);

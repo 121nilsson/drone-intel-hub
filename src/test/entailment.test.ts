@@ -66,9 +66,26 @@ describe("naming the system", () => {
     expect(prompt).toContain('system "Shahed-136" (also called "Герань-2", "Geran-2")');
   });
 
-  it("says when the post was cut", () => {
-    expect(entailmentPrompt("x".repeat(20_000), []).truncated).toBe(true);
+  it("sees as much of the post as the extractor read, and says when it was cut", () => {
+    const late = `${"x ".repeat(10_000)}The Lancet-3 has a range of 40 km.`;
+    expect(entailmentPrompt(late, []).prompt).toContain("range of 40 km");
+    expect(entailmentPrompt(late, []).truncated).toBe(false);
+    expect(entailmentPrompt("x".repeat(30_001), []).truncated).toBe(true);
     expect(entailmentPrompt(POST, []).truncated).toBe(false);
+  });
+
+  it("asks again about a reading given on a cut post once the whole post fits", () => {
+    const claim = {
+      entailment: {
+        version: ENTAILMENT_VERSION,
+        textHash: "h",
+        claimFingerprint: "fp",
+        truncated: true,
+      },
+    } as SpecClaim;
+    expect(needsEntailment(claim, "h", "fp", 20_000)).toBe(true);
+    expect(needsEntailment(claim, "h", "fp", 40_000)).toBe(false);
+    expect(needsEntailment(claim, "h", "fp")).toBe(false);
   });
 });
 

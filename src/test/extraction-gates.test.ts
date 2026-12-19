@@ -81,6 +81,45 @@ describe("combineExtractions: the AI decides identity", () => {
     expect(c.confidence).toBe(0.8);
   });
 
+  it("keeps a system the AI names in another spelling or as an alias, as one system", () => {
+    const found: Extraction = {
+      ...unnamed({ specs: [] }),
+      name: "Lancet-3",
+      systems: [{ name: "Lancet-3" }],
+      systemExtractions: [
+        {
+          name: "Lancet-3",
+          specs: [{ key: "range", label: "Range", value: 40, unit: "km" }],
+          rfBands: [],
+          confidence: 0.5,
+        },
+      ],
+      metadata: { schemaVersion: 2, engine: "ai", analyzedAt: "" },
+    };
+    const spelled = combineExtractions(
+      found,
+      ai({
+        name: "Lancet 3",
+        systems: [{ name: "Lancet 3" }],
+        systemExtractions: [{ name: "Lancet 3", specs: [], rfBands: [], confidence: 0.6 }],
+      }),
+    );
+    expect(spelled.systems).toHaveLength(1);
+    expect(spelled.systemExtractions).toHaveLength(1);
+    expect(spelled.systemExtractions?.[0]?.specs.map((s) => s.value)).toEqual([40]);
+    const aliased = combineExtractions(
+      found,
+      ai({
+        name: "Ланцет-3",
+        systemExtractions: [
+          { name: "Ланцет-3", aliases: ["Lancet-3"], specs: [], rfBands: [], confidence: 0.6 },
+        ],
+      }),
+    );
+    expect(aliased.systemExtractions).toHaveLength(1);
+    expect(aliased.systems?.map((s) => s.name)).toContain("Lancet-3");
+  });
+
   it("keeps a heuristic system the AI confirms, without duplicating it", () => {
     const c = combineExtractions(
       noisy,
