@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { fromImage, imageVouches, readerObjects } from "@/entities/drone/claim-review";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
+import { effectiveVerdict } from "@/entities/drone/verification-check";
+import { heldPathOf, passPathLabel, passPathOf } from "@/entities/drone/verifier-paths";
 import { ChipButton } from "@/shared/ui/primitives";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
 import { ISSUE_LABEL } from "./provenance-labels";
@@ -12,9 +14,25 @@ import { SourceProfileTag } from "./source-profile-tag";
  */
 function verificationMark(v: ClaimVerification | undefined, reviewed: boolean): ReactNode {
   if (!v || reviewed || v.state === "verified") return null;
+  const heldPath = heldPathOf(v);
+  if (heldPath && v.state === "uncertain") {
+    // The identity check passed and kept its verdict; the path it passed by is held, so the claim
+    // is unconfirmed until the second reader has read it. Any other reason is named too.
+    const other = v.checks.find(
+      (c) => c.applicable && c.kind !== "identity" && effectiveVerdict(c) !== "pass",
+    );
+    return (
+      <span
+        className="shrink-0 opacity-70"
+        title={`Deterministic check: uncertain. The identity check passed by "${passPathLabel(heldPath)}", a path the verifier holds because constructed errors get through it too often on real posts. The claim waits for the second reader.${other?.detail ? ` Also: ${other.detail}` : ""}`}
+      >
+        {`? held · ${passPathLabel(heldPath)}`}
+      </span>
+    );
+  }
   const reason =
     v.checks.find((c) => c.verdict === "fail")?.detail ??
-    v.checks.find((c) => c.verdict === "uncertain" && c.applicable)?.detail;
+    v.checks.find((c) => effectiveVerdict(c) === "uncertain" && c.applicable)?.detail;
   return (
     <span
       className={`shrink-0 ${v.state === "rejected" ? "text-destructive" : "opacity-70"}`}
@@ -32,8 +50,15 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
   const fix = claim.review ? undefined : claim.autoCorrection;
   const verdict = claim.review || fix?.applied ? undefined : claim.adjudication;
   const rejected = claim.review?.verdict === "rejected";
+  // A verified claim shows no badge, but the tooltip says which path of the identity check passed it.
+  const path =
+    claim.verification?.state === "verified" ? passPathOf(claim.verification) : undefined;
   return (
-    <ChipButton onClick={onOpen} dim={rejected} title={`Open provenance: ${claim.source}`}>
+    <ChipButton
+      onClick={onOpen}
+      dim={rejected}
+      title={`Open provenance: ${claim.source}${path ? ` · verified: ${passPathLabel(path)}` : ""}`}
+    >
       {/* min-w-0: a flex item's default min-width is its content size, so without this the
           source string refuses to shrink and the ellipsis never appears. */}
       <span className="min-w-0 truncate">{claim.source}</span>

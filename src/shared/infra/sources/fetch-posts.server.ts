@@ -85,6 +85,7 @@ import {
   recordQueueDrain,
 } from "@/shared/infra/autonomy/catalog-decisions.server";
 import { recordInjectionSuspects } from "@/shared/infra/ingest/injection-ledger.server";
+import { readHeldSet } from "@/shared/infra/evaluation/verifier-path-brake.server";
 
 /** AI time per run. Under the 10-minute cron period so a run never overlaps the next tick. */
 const AI_WINDOW_MS = 8 * 60_000;
@@ -217,12 +218,16 @@ export async function fetchAllSources(
   // The extractors, gates and thresholds live in one place, which the known-answer probes share.
   const model = await serverModelConfig();
   const { useRemote, cfg } = model;
+  // The held verifier pass paths, read once for the run: a claim the sync adds on one is written
+  // held. Undefined when the ledger cannot be read: nothing is marked then (verification-held.ts).
+  const held = await readHeldSet();
   const deps = {
     drones,
     candidates,
     procurements,
     taxonomies,
     taxonomyCandidates,
+    ...(held ? { held } : {}),
     ...(await serverExtraction(chatCompletionOnce, model)),
   };
 
@@ -462,7 +467,7 @@ export async function fetchAllSources(
   const postById = new Map(dispatches.list().map((x) => [x.id, x]));
   const handedBack = new Set<string>();
   const triage = await autoTriage(
-    { drones, candidates, taxonomies },
+    { drones, candidates, taxonomies, ...(held ? { held } : {}) },
     {
       drain,
       reference,

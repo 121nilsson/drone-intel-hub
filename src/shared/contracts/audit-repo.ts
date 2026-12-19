@@ -30,6 +30,11 @@ export interface AuditRow {
   evidence: string | null;
   source: string;
   source_id: string | null;
+  /**
+   * The rule that decided the claim's verdict when it was drawn (migration 047); null for a row
+   * drawn before it existed. Read by the verifier paths report (display only), by no loop.
+   */
+  verifier_rule?: string | null;
   /** Selected only for the claim on screen; the status read would otherwise carry every post. */
   post_text?: string | null;
   answer: AuditAnswer | null;
@@ -130,7 +135,7 @@ export interface AuditInsertRow {
   family: string;
   state_at_draw: "verified" | "uncertain" | "rejected";
   verifier_version: string | null;
-  /** `ClaimVerification.decidedBy` at the draw (migrations/047); written here, read by no one. */
+  /** `ClaimVerification.decidedBy` at the draw (migrations/047); read only by the paths report. */
   verifier_rule: string | null;
   value: string;
   control_kind: ControlKind | null;

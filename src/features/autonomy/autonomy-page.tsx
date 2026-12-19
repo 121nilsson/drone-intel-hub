@@ -8,6 +8,7 @@ import { Stat } from "./stat";
 import { verificationReport } from "@/shared/infra/verification/run";
 import { SecondReaderPanel } from "./second-reader-panel";
 import { VerifierControlsPanel } from "./verifier-controls-panel";
+import { VerifierPathsPanel } from "./verifier-paths-panel";
 import { PromptVersionPanel } from "./prompt-version-panel";
 import { ProbePanel } from "./probe-panel";
 import { ChallengerPanel } from "./challenger-panel";
@@ -83,6 +84,7 @@ export function AutonomyPage() {
         <a href="#verification">Verification</a>
         <a href="#second-reader">Second reader</a>
         <a href="#controls">Controls</a>
+        <a href="#verifier-paths">Verifier paths</a>
         <a href="#challenger">Challenger</a>
         <a href="#known-answers">Known answers</a>
         <a href="#finders">Who found the errors</a>
@@ -177,6 +179,10 @@ export function AutonomyPage() {
 
       <div id="controls" className="scroll-mt-20">
         <VerifierControlsPanel />
+      </div>
+
+      <div id="verifier-paths" className="scroll-mt-20">
+        <VerifierPathsPanel />
       </div>
 
       <div id="challenger" className="scroll-mt-20">

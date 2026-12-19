@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import { fetchLedgerCounts, fetchLedgerPage } from "@/shared/infra/autonomy/autonomy.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
+import { undoVerifierPathHold } from "@/shared/infra/verification/verifier-paths.functions";
 import { LedgerPage } from "@/features/autonomy/ledger-page";
 
 vi.mock("@/shared/infra/autonomy/autonomy.functions", () => ({
@@ -11,6 +12,10 @@ vi.mock("@/shared/infra/autonomy/autonomy.functions", () => ({
   fetchLedgerCounts: vi.fn(),
 }));
 vi.mock("@/shared/infra/evaluation/evaluation.functions", () => ({ fetchAutonomy: vi.fn() }));
+vi.mock("@/shared/infra/verification/verifier-paths.functions", () => ({
+  undoVerifierPathHold: vi.fn(),
+  fetchVerifierPaths: vi.fn(),
+}));
 const restoreCounterpart = vi.fn();
 const restorePayload = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
@@ -24,6 +29,7 @@ vi.mock("@tanstack/react-router", () => ({
 const page = vi.mocked(fetchLedgerPage);
 const counts = vi.mocked(fetchLedgerCounts);
 const rules = vi.mocked(fetchAutonomy);
+const undoHold = vi.mocked(undoVerifierPathHold);
 
 const event: AutonomyEvent = {
   id: "e1",
@@ -107,5 +113,56 @@ describe("LedgerPage", () => {
     open();
     expect(await screen.findByRole("alert")).toHaveTextContent("connection refused");
     expect(screen.queryByText(/No decisions recorded yet/)).not.toBeInTheDocument();
+  });
+
+  describe("a held verifier path", () => {
+    const held: AutonomyEvent = {
+      ...event,
+      id: "h1",
+      action: "verifier_path_held",
+      actor: "verifier-paths",
+      targetCollection: "verifier_path",
+      targetId: "identity.post",
+      verdict: "held",
+      reason:
+        "Verifier path identity.post (The only system the post names) held: 120 claim(s) turn uncertain until a later verifier version is within budget.",
+    };
+
+    it("offers Release on a hold nobody has undone, and releases it after a confirmation", async () => {
+      counts.mockResolvedValue({ verifier_path_held: 1 });
+      page.mockResolvedValue({ events: [held], nextCursor: null });
+      undoHold.mockResolvedValue({ released: true, reason: "released" });
+      open();
+      expect(await screen.findByText(/120 claim\(s\) turn uncertain/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Release" }));
+      expect(undoHold).not.toHaveBeenCalled();
+      page.mockResolvedValue({ events: [{ ...held, reversedBy: "r1" }], nextCursor: null });
+      fireEvent.click(screen.getByRole("button", { name: "Confirm release" }));
+      await waitFor(() =>
+        expect(undoHold).toHaveBeenCalledWith({ data: { rule: "identity.post" } }),
+      );
+      // The list is read again, so the row shows what is stored: reversed, with no action.
+      expect(await screen.findByText("reversed")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+    });
+
+    it("shows why a release failed and leaves the action in place", async () => {
+      counts.mockResolvedValue({ verifier_path_held: 1 });
+      page.mockResolvedValue({ events: [held], nextCursor: null });
+      undoHold.mockRejectedValue(new Error("database is down"));
+      open();
+      fireEvent.click(await screen.findByRole("button", { name: "Release" }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm release" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Not released: database is down");
+    });
+
+    it("offers nothing on a hold that was released, nor on other kinds of row", async () => {
+      counts.mockResolvedValue({ verifier_path_held: 1, merge_auto_applied: 1 });
+      page.mockResolvedValue({ events: [{ ...held, reversedBy: "r1" }, event], nextCursor: null });
+      open();
+      expect(await screen.findByText("reversed")).toBeInTheDocument();
+      expect(screen.getByText("two sources agree")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+    });
   });
 });

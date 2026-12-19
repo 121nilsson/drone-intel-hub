@@ -9,6 +9,7 @@ import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
 import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
 import { KnownAnswersLine } from "@/features/briefing/known-answers-line";
 import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
+import { VerifierPathsLine } from "@/features/briefing/verifier-paths-line";
 import { summaryBasis } from "@/features/briefing/summary-basis";
 import {
   BRIEFING_SUMMARY_TTL_MS,
@@ -340,6 +341,7 @@ function Briefing() {
 
       <AutonomyPanel since={now - WEEK_MS} />
       <KnownAnswersLine />
+      <VerifierPathsLine />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Latest reports" className="lg:col-span-2">

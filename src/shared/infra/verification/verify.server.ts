@@ -1,8 +1,10 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { ANALYST_SOURCE } from "@/entities/drone/claim-review";
+import { applyHeldToClaim } from "@/entities/drone/verification-held";
 import type { Drone, SpecClaim } from "@/entities/drone/types";
 import type { VerificationRunReport } from "@/shared/contracts/verification";
 import { recordVerificationRunEvent } from "@/shared/infra/autonomy/ledger.server";
+import { readHeldSet } from "@/shared/infra/evaluation/verifier-path-brake.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import { needsVerification } from "./backfill";
@@ -18,6 +20,12 @@ import { runCatalogueVerification, verificationReport } from "./run";
  *
  * Writes go through the drone repository, so each one carries the revision it read and a conflict
  * with an analyst's edit replays verification onto the stored copy instead of overwriting it.
+ *
+ * The same pass applies the held verifier paths (verification-held.ts): the nightly
+ * `verification:paths` loop holds a pass path in the ledger, and this run, which is the only
+ * writer of verdicts on stored claims, marks the claims on it and takes the marker off when the
+ * hold ends. A claim whose verdict is also outdated is written once, with both. That needs no post,
+ * so a claim that only needs a marker is not "pending" in the sense of `postsFor`.
  */
 
 /** A claim this run must look at: a machine claim the current verifier has not judged. */
@@ -59,14 +67,24 @@ export async function postsFor(drones: readonly Drone[]): Promise<RawDispatch[]>
   );
 }
 
+/** A machine claim whose stored verdict needs its held marker put on or taken off. */
+const needsMarker = (held: ReadonlySet<string> | undefined) => (c: SpecClaim) =>
+  !!held && applyHeldToClaim(c, held) !== c;
+
 export async function runServerVerification(): Promise<VerificationRunReport> {
   const { backend } = serverServices();
   if (!backend.capabilities.sql)
     throw new Error("Server verification needs DATABASE_URL (PostgreSQL)");
   const drones = new LocalDroneRepository();
   await drones.attach(await backend.documents());
-  if (!drones.list().some((d) => d.specs.some((s) => s.claims.some(pending))))
-    // Nothing for this verifier to judge: report the stored coverage, read nothing, write nothing.
+  // Undefined when the ledger cannot be read: the markers then stay as they are.
+  const held = await readHeldSet();
+  const marker = needsMarker(held);
+  if (
+    !drones.list().some((d) => d.specs.some((s) => s.claims.some((c) => pending(c) || marker(c))))
+  )
+    // Nothing for this verifier to judge or mark: report the stored coverage, read nothing, write
+    // nothing.
     return verificationReport(drones.list(), {
       at: new Date().toISOString(),
       checked: 0,
@@ -79,7 +97,7 @@ export async function runServerVerification(): Promise<VerificationRunReport> {
   try {
     const posts = await postsFor(drones.list());
     const report = await runCatalogueVerification(
-      { drones, dispatches: { list: () => posts } },
+      { drones, dispatches: { list: () => posts }, ...(held ? { held } : {}) },
       recordVerificationRunEvent,
     );
     // The writes are queued by the repository; the task is not done until they have landed.

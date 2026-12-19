@@ -1,5 +1,7 @@
 import { ANALYST_SOURCE } from "./claim-review";
 import type { Drone, SpecClaim } from "./types";
+import { effectiveVerdict } from "./verification-check";
+import { stateWithoutHolds } from "./verification-held";
 
 export interface VerificationCoverage {
   total: number;
@@ -60,6 +62,8 @@ export interface PromptVerificationRow {
 /**
  * Machine claims counted by the prompt that produced them, so a prompt change can be judged by
  * what the verifier later said about its claims. A claim without lineage is "unknown", not zero.
+ * A held verifier path moves every claim on it to uncertain, which is the verifier's ruling on its
+ * own path and not something the prompt did, so the state is read without holds.
  */
 export function verificationByPromptVersion(drones: readonly Drone[]): PromptVerificationRow[] {
   const rows = new Map<string, PromptVerificationRow>();
@@ -75,7 +79,7 @@ export function verificationByPromptVersion(drones: readonly Drone[]): PromptVer
         }
         row.total++;
         if (!claim.verification) row.unverified++;
-        else row[claim.verification.state]++;
+        else row[stateWithoutHolds(claim.verification)]++;
       }
   return [...rows.values()].sort((a, b) =>
     a.promptVersion === "unknown"
@@ -104,7 +108,7 @@ export function verificationExceptions(drones: readonly Drone[]) {
             /** The failed or uncertain check that matters most. */
             check:
               v.checks.find((c) => c.verdict === "fail") ??
-              v.checks.find((c) => c.verdict === "uncertain" && c.applicable),
+              v.checks.find((c) => effectiveVerdict(c) === "uncertain" && c.applicable),
           },
         ];
       }),

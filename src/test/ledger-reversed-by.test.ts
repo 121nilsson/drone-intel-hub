@@ -54,6 +54,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       model_route_unapplied: "model_route_applied",
       extraction_hint_unapplied: "extraction_hint_applied",
       duplicate_distinct_withdrawn: "duplicate_marked_distinct",
+      verifier_path_released: "verifier_path_held",
     });
     for (const [withdrawal, applied] of Object.entries(WITHDRAWAL_OF)) {
       expect(AUTONOMY_EVENT_KINDS).toContain(withdrawal);

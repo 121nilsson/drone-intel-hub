@@ -208,6 +208,7 @@ export function applyRelatedSystems(
             catalogueOf(d.drones),
             undefined,
             candidate.imageText,
+            d.held,
           );
         const merged = applyMerge(target);
         d.drones.upsert(merged, applyMerge);

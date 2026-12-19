@@ -17,6 +17,11 @@ import { catalogueOf } from "@/shared/infra/catalog-view";
  *   later attach that can no longer find its text;
  * - repeated attaches are idempotent and rewrite nothing;
  * - bumping `VERIFIER_VERSION` is the single switch that re-runs the catalogue.
+ *
+ * The one thing it does to a claim that is already current is the held set (verification-held.ts):
+ * given, it puts the marker of a held pass path on a claim and takes it off one that is not on a
+ * held path any more, in the same pass, so a claim is written once. Not given (the browser, which
+ * has no ledger), a claim that is current is left alone and the markers it carries stay.
  */
 
 /** Resolve a claim's own source text from the dispatch archive, by the id stored on the claim. */
@@ -232,6 +237,7 @@ export function backfillDrones(
   originsFor: (claim: SpecClaim) => string[] | undefined = () => undefined,
   photosFor: (claim: SpecClaim) => string[] | undefined = () => undefined,
   imageFor?: ClaimTextResolver,
+  held?: ReadonlySet<string>,
 ): BackfillResult {
   let checked = 0;
   let missingText = 0;
@@ -248,7 +254,7 @@ export function backfillDrones(
         if (claim.sourceId && !textFor(claim) && !imageFor?.(claim)) missingText++;
         if (shouldVerify(claim)) checked++;
       }
-    const verified = verifyDrone(drone, textFor, catalog, at, shouldVerify, imageFor);
+    const verified = verifyDrone(drone, textFor, catalog, at, shouldVerify, imageFor, held);
     if (verified !== stored) changed.push(verified);
     return verified;
   });
@@ -273,6 +279,8 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve
 export async function backfillCatalogue(deps: {
   drones: Pick<DroneRepository, "list" | "upsert">;
   dispatches: Pick<DispatchRepository, "list">;
+  /** The held pass paths (verification-held.ts); absent where nothing can say which are held. */
+  held?: ReadonlySet<string>;
 }): Promise<BackfillResult> {
   const posts = deps.dispatches.list();
   const textFor = dispatchTextResolver(posts);
@@ -294,6 +302,7 @@ export async function backfillCatalogue(deps: {
       undefined,
       reverifiable(textFor, imageFor),
       imageFor,
+      deps.held,
     );
   const at = new Date().toISOString();
   const total: BackfillResult = { drones: [], changed: [], checked: 0, missingText: 0 };
@@ -318,12 +327,31 @@ export async function backfillCatalogue(deps: {
       originsFor,
       photosFor,
       imageFor,
+      deps.held,
     );
     for (const drone of part.changed) deps.drones.upsert(drone, replay);
     total.drones.push(...part.drones);
     total.changed.push(...part.changed);
     total.checked += part.checked;
     total.missingText += part.missingText;
+  }
+  if (deps.held) {
+    // Merged-away entries are not in the catalogue the loop above walks, but their claims are
+    // stored and counted (coverage, the dossier of a split), so the held set reaches them too: the
+    // marker only, never a re-verification, which needs the catalogue entry they were merged into.
+    const held = deps.held;
+    const inCatalogue = new Set(ids);
+    const apply = (d: Drone) => verifyDrone(d, textFor, catalog, at, () => false, imageFor, held);
+    const donors = deps.drones.list().filter((d) => !inCatalogue.has(d.id));
+    for (let i = 0; i < donors.length; i += CHUNK) {
+      if (i > 0) await yieldToEventLoop();
+      for (const stored of donors.slice(i, i + CHUNK)) {
+        const marked = apply(stored);
+        if (marked === stored) continue;
+        deps.drones.upsert(marked, apply);
+        total.changed.push(marked);
+      }
+    }
   }
   return total;
 }

@@ -13,7 +13,7 @@ import { attributeSemantic } from "./spec-engine";
 import { boundsCheck, unitCheck } from "./verification-measure";
 import { independentSourceCount } from "./verification-sources";
 import { targetCheck, valueCheck, wordsCheck } from "./verification-wording";
-import { check, VERIFIER_VERSION } from "./verification-check";
+import { check, effectiveVerdict, VERIFIER_VERSION } from "./verification-check";
 import { imageReaderOf } from "@/entities/dispatch/post-text";
 
 /**
@@ -80,6 +80,8 @@ export function verifyClaim(input: {
  *     When identity is not applicable (no post and no quote), the first applicable check.
  * Absent when the chosen check carries no rule: a verdict written before `deterministic-28`, or one
  * whose bounds check alone was redone by `recheckBounds`.
+ * A pass held by the path brake (`VerificationCheck.held`) counts as uncertain here, as everywhere
+ * in `conclude`.
  */
 function decidingRule(
   applicable: readonly VerificationCheck[],
@@ -87,7 +89,7 @@ function decidingRule(
 ): VerifierRule | undefined {
   const failed = applicable.find((c) => c.verdict === "fail");
   if (failed) return failed.rule;
-  const uncertain = applicable.find((c) => c.verdict === "uncertain");
+  const uncertain = applicable.find((c) => effectiveVerdict(c) === "uncertain");
   if (uncertain) return uncertain.rule;
   if (state !== "verified") return undefined;
   return (applicable.find((c) => c.kind === "identity") ?? applicable[0])?.rule;
@@ -103,7 +105,7 @@ export function conclude(checks: readonly VerificationCheck[]) {
   const failed = applicable.find((c) => c.verdict === "fail");
   const state: ClaimVerification["state"] = failed
     ? "rejected"
-    : applicable.length > 0 && applicable.every((c) => c.verdict === "pass")
+    : applicable.length > 0 && applicable.every((c) => effectiveVerdict(c) === "pass")
       ? "verified"
       : "uncertain";
   const confidence =
@@ -113,10 +115,12 @@ export function conclude(checks: readonly VerificationCheck[]) {
         ? Math.min(...applicable.map((c) => c.confidence ?? 0.5))
         : Math.min(
             0.5,
-            ...applicable.filter((c) => c.verdict === "uncertain").map((c) => c.confidence ?? 0.3),
+            ...applicable
+              .filter((c) => effectiveVerdict(c) === "uncertain")
+              .map((c) => c.confidence ?? 0.3),
           );
   const coverage = applicable.length
-    ? applicable.filter((c) => c.verdict !== "uncertain").length / applicable.length
+    ? applicable.filter((c) => effectiveVerdict(c) !== "uncertain").length / applicable.length
     : 0;
   const decidedBy = decidingRule(applicable, state);
   return { state, confidence, coverage, ...(decidedBy ? { decidedBy } : {}) };
@@ -126,7 +130,8 @@ export function conclude(checks: readonly VerificationCheck[]) {
  * The stored verdict with only its bounds check redone, for when what counts as plausible changed
  * (the analyst set a flight profile). Every other check keeps what it found: they read the post,
  * which this has no need of, and re-running them without it would only lower the evidence check.
- * Undefined when the claim has no verdict yet or its bounds are unchanged.
+ * Undefined when the claim has no verdict yet or its bounds are unchanged. A held marker on the
+ * identity check stays on it: the checks are kept as they are and `conclude` reads the marker.
  */
 export function recheckBounds(
   drone: Drone,
@@ -172,7 +177,8 @@ export function sameVerification(
         c.applicable === d.applicable &&
         c.confidence === d.confidence &&
         c.detail === d.detail &&
-        c.reader === d.reader
+        c.reader === d.reader &&
+        !!c.held === !!d.held
       );
     })
   );

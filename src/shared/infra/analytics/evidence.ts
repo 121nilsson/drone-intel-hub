@@ -16,6 +16,7 @@ import {
 } from "@/entities/analytics/charts";
 import { catalogueView } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
+import { effectiveVerdict } from "@/entities/drone/verification-check";
 import type { EventRow, Observation } from "@/shared/contracts/analytics";
 import { HEARTBEAT_EVENT_KINDS, WITHDRAWAL_OF } from "@/shared/contracts/verification";
 
@@ -213,7 +214,7 @@ export function evidence(
       "Applicable uncertain checks on currently uncertain claims · reasons can overlap",
       tally(
         uncertain.flatMap((c) =>
-          c.verification!.checks.filter((t) => t.applicable && t.verdict === "uncertain"),
+          c.verification!.checks.filter((t) => t.applicable && effectiveVerdict(t) === "uncertain"),
         ),
         (c) => c.kind,
       ),

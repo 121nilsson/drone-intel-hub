@@ -1,0 +1,9 @@
+{
+  "about": "Written by npm run verifier:baseline from the known leaks of the baseline, read by the path brake (verifier-path-measure.ts): a mutation kind listed here does not count towards holding a path. Checked against the baseline by src/test/verifier-path-brake-data.test.ts.",
+  "kinds": {
+    "identity.direct": ["direct_invented", "direct_short"],
+    "identity.anchor": ["anchor_other_subject"],
+    "identity.antecedent": ["antecedent_continuation", "antecedent_shift"],
+    "identity.post": ["post_bullet", "post_by_contrast", "post_invented", "post_short"]
+  }
+}

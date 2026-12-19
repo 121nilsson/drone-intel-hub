@@ -1,4 +1,5 @@
 import type { ClaimIssue, VerificationCheck, VerificationKind } from "@/entities/drone/types";
+import { effectiveVerdict } from "@/entities/drone/verification-check";
 
 /** Why a claim was ruled out, as the analyst reads it on the tag. */
 export const ISSUE_LABEL: Record<ClaimIssue, string> = {
@@ -31,14 +32,24 @@ export const CHECK_LABEL: Record<VerificationKind, string> = {
   image_text: "Quote is in the post's own words",
 };
 
+/**
+ * A check as the claim's verdict counts it: a pass whose path is held (`effectiveVerdict`) is a
+ * "?", not a ✓, because the claim it belongs to is unconfirmed.
+ */
 export const checkMark = (c: VerificationCheck) =>
-  !c.applicable ? "·" : c.verdict === "pass" ? "✓" : c.verdict === "fail" ? "✕" : "?";
+  !c.applicable
+    ? "·"
+    : effectiveVerdict(c) === "pass"
+      ? "✓"
+      : effectiveVerdict(c) === "fail"
+        ? "✕"
+        : "?";
 
 export const checkTone = (c: VerificationCheck) =>
   !c.applicable
     ? "text-muted-foreground"
-    : c.verdict === "pass"
+    : effectiveVerdict(c) === "pass"
       ? "text-primary"
-      : c.verdict === "fail"
+      : effectiveVerdict(c) === "fail"
         ? "text-destructive"
         : "text-muted-foreground";

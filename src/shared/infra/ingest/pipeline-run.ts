@@ -324,6 +324,7 @@ export async function runTwoTier(
         catalogueOf(d.drones),
         undefined,
         context.imageText,
+        d.held,
       );
     const merged = applyMerge(target);
     d.drones.upsert(merged, applyMerge);

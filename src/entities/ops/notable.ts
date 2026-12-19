@@ -293,6 +293,7 @@ export const RECORD_TITLES: Readonly<Record<string, string>> = {
   alias_auto_demoted: "Stored alias returned to candidate",
   relation_auto_applied: "Variant relation approved",
   catalog_repaired: "Catalogue repaired",
+  verifier_path_held: "Verifier pass path held",
 };
 
 /** Withdrawals that are one claim's vote or correction: counted in the digest, not listed. */
@@ -325,6 +326,7 @@ const WITHDRAWAL_WORDS: Readonly<Record<string, string>> = {
   relevance_hint_withdrawn: "Relevance hint withdrawn",
   model_route_unapplied: "Model route withdrawn",
   duplicate_distinct_withdrawn: "Two-systems mark withdrawn",
+  verifier_path_released: "Verifier pass path released",
 };
 
 export function recordTitle(action: string): string {

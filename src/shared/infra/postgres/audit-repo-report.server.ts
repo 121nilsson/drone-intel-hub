@@ -13,7 +13,7 @@ export function reportPart(): AuditReports {
     async statusRows() {
       return await db()<AuditRow[]>`select a.id, a.batch_id, a.position, a.role, a.in_seed,
       a.drone_id, a.drone_name, a.spec_label, a.claim_id, a.language, a.family, a.value, a.evidence,
-      a.source, a.source_id, a.answer, a.obviously_wrong, a.read_via, a.drawn_at, a.control_kind,
+      a.source, a.source_id, a.verifier_rule, a.answer, a.obviously_wrong, a.read_via, a.drawn_at, a.control_kind,
       a.control_disputed_at, a.audit_batch_id, a.sampling_purpose, a.sample_unit_id,
       u.stratum as unit_stratum
     from verification_audit a left join audit_sample_units u on u.id = a.sample_unit_id`;

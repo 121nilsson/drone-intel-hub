@@ -6,7 +6,8 @@ import {
   type TimingSample,
   type quotaCost,
 } from "@/entities/ops/route-performance";
-import type { VerificationState } from "./types";
+import type { VerificationCheck, VerificationState } from "./types";
+import { stateWithoutHolds } from "./verification-held";
 import { wilson } from "./wilson";
 
 /**
@@ -78,7 +79,9 @@ export interface YieldClaim {
   producer?: (ModelPair & { tier: YieldTier }) | null | undefined;
   model?: string | undefined;
   models?: readonly string[] | undefined;
-  verification?: { state: VerificationState; at: string } | undefined;
+  verification?:
+    | { state: VerificationState; at: string; checks?: readonly VerificationCheck[] | undefined }
+    | undefined;
 }
 
 export interface SpendRow {
@@ -197,7 +200,8 @@ export function countVerdicts(
       attribution.unmatched++;
       continue;
     }
-    counts.get(key(owners[0]!))![v.state]++;
+    // The state the code gave it: a held pass path is the verifier's ruling, not the model's doing.
+    counts.get(key(owners[0]!))![stateWithoutHolds(v)]++;
     if (!claim.producer) attribution.inferred = (attribution.inferred ?? 0) + 1;
     attribution.attributed++;
   }

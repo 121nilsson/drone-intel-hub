@@ -1,9 +1,9 @@
 import type { VerifierRule } from "@/entities/drone/verification-rules";
+import { PASS_PATH_RULES, RULE_OF_PATH, type PassPathRule } from "@/entities/drone/verifier-paths";
 import type { KnownAnswerResult } from "./verifier-known-answers";
 
 /**
- * The baseline of the known-answer gate and the two decisions made on it (step 1 of
- * docs/plans/verifier-paths.md). Pure: the test reads the file and calls `compareToBaseline`; the
+ * The baseline of the known-answer gate and the two decisions made on it. Pure: the test reads the file and calls `compareToBaseline`; the
  * script that is the file's only writer calls `decideBaseline` and writes only when it says ok.
  *
  * What the gate protects is principle 7: the verifier is the ruler other loops are scored by, so
@@ -269,6 +269,27 @@ export function decideBaseline(
     ).length,
   );
   return { ok: true, next, changes };
+}
+
+/**
+ * The mutation kinds with a known leak, per pass rule: what the path brake does not count towards
+ * a hold (verifier-path-measure.ts). CI already knows these gaps; counting them would hold the
+ * paths in the first runs. `npm run verifier:baseline` writes it next to the known answers
+ * (verifier-known-leaks.json) because runtime code must not import from `src/test`, and a test
+ * fails when the file and the baseline disagree. A kind counts as a known leak when any of its
+ * cases is one.
+ */
+export type KnownLeakKinds = Record<PassPathRule, string[]>;
+
+export function knownLeakKinds(entries: readonly BaselineEntry[]): KnownLeakKinds {
+  const out = Object.fromEntries(PASS_PATH_RULES.map((r) => [r, new Set<string>()])) as Record<
+    PassPathRule,
+    Set<string>
+  >;
+  for (const e of entries)
+    if (e.kind === "wrong" && e.knownLeak && e.aimedAt && e.mutation)
+      out[RULE_OF_PATH[e.aimedAt]].add(e.mutation);
+  return Object.fromEntries(PASS_PATH_RULES.map((r) => [r, [...out[r]].sort()])) as KnownLeakKinds;
 }
 
 /**

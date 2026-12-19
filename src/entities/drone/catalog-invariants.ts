@@ -14,6 +14,7 @@ import {
 import { organisationIndex } from "./organisation-country";
 import { isRelationActive, lineage, relationProblem, storedEdges } from "./system-hierarchy";
 import type { Drone, SystemRelationClaim } from "./types";
+import { strayMarkers } from "./verification-held";
 
 /**
  * What must stay true of the catalogue however it got there, checked nightly by
@@ -35,6 +36,7 @@ export const INVARIANT_NAMES = [
   "family_unsupported",
   "phonetic_twin",
   "distinct_auto_in_group",
+  "held_marker_stray",
 ] as const;
 export type InvariantName = (typeof INVARIANT_NAMES)[number];
 
@@ -91,7 +93,15 @@ export function catalogInvariants(
   stored: readonly Drone[],
   view: readonly Drone[],
   /** What the origin count may know (origin-audit.ts); without it an outlet is what counts. */
-  opts: { origin?: OriginEvidence } = {},
+  opts: {
+    origin?: OriginEvidence;
+    /**
+     * The verifier pass paths held now (verification-held.ts). Given, no claim may carry a held
+     * marker for a rule outside it. Without it the check is skipped: a caller that cannot read the
+     * ledger must not call every marker stray.
+     */
+    held?: ReadonlySet<string>;
+  } = {},
 ): Violation[] {
   const byId = new Map(stored.map((d) => [d.id, d]));
   const group = (id: string) => canonicalId(id, byId);
@@ -395,6 +405,22 @@ export function catalogInvariants(
         ...(fill.counted === "sources" ? {} : { recount: true as const }),
       },
     });
+  }
+
+  // A held marker the held set does not allow: the hourly verification run puts markers on and
+  // takes them off, so one that stands at this hour is a run that did not finish, or a path whose
+  // hold ended in the last hour. No decision of the identity loops owns it, so it is reported, and
+  // the next hourly run is what fixes it.
+  if (opts.held) {
+    const byDrone = new Map<string, number>();
+    for (const s of strayMarkers(stored, opts.held))
+      byDrone.set(s.droneId, (byDrone.get(s.droneId) ?? 0) + 1);
+    for (const [id, n] of byDrone)
+      out.push({
+        invariant: "held_marker_stray",
+        targets: [id],
+        detail: `${n} claim(s) of ${byId.get(id)?.name ?? id} carry a verifier path-hold marker that no held path allows`,
+      });
   }
 
   return out;

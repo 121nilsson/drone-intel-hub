@@ -2,6 +2,7 @@ import { normalizeQuantity } from "@/entities/normalization/units";
 import { attributeSemantic } from "./spec-engine";
 import { canonicalJsonStringify } from "./claim-fingerprint";
 import type { ClaimReview, Drone, SpecAttribute, SpecClaim } from "./types";
+import { effectiveVerdict } from "./verification-check";
 
 /**
  * Analyst verdicts on individual spec claims. A verdict never deletes or rewrites the claim -
@@ -176,7 +177,7 @@ export const imageVouches = (c: SpecClaim): boolean =>
   !!c.imageVote &&
   !c.review &&
   (c.verification?.checks ?? []).every(
-    (k) => !k.applicable || k.verdict !== "uncertain" || k.kind === "image_text",
+    (k) => !k.applicable || effectiveVerdict(k) !== "uncertain" || k.kind === "image_text",
   );
 
 export function claimGrade(c: SpecClaim): ClaimGrade {

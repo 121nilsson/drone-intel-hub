@@ -57,7 +57,14 @@ export function verificationReport(
     source: e.claim.source,
     date: e.claim.date,
     state: e.verification.state,
-    ...(e.check ? { checkKind: e.check.kind, detail: e.check.detail } : {}),
+    ...(e.check
+      ? {
+          checkKind: e.check.kind,
+          detail: e.check.held
+            ? `its pass path (${e.check.rule}) is held by the verifier path brake: ${e.check.detail ?? "passed"}`
+            : e.check.detail,
+        }
+      : {}),
     ...(e.check?.evidence ? { evidence: e.check.evidence } : {}),
     ...(e.claim.sourceId ? { sourceId: e.claim.sourceId } : {}),
     independentSources: e.verification.independentSources,
@@ -125,6 +132,8 @@ export async function runCatalogueVerification(
   deps: {
     drones: Pick<DroneRepository, "list" | "upsert">;
     dispatches: Pick<DispatchRepository, "list">;
+    /** The held pass paths the run applies (verification-held.ts); absent: markers stay as they are. */
+    held?: ReadonlySet<string>;
   },
   record: (run: VerificationRunRecord) => Promise<void>,
 ): Promise<VerificationRunReport> {

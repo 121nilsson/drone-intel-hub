@@ -25,6 +25,7 @@ import { DRONE_HINT, buildCatalogPattern } from "@/shared/infra/ingest/ingest-re
 import { readHintState, refreshLearnedHints } from "@/shared/infra/ingest/relevance-hints.server";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { readProviderEnvConfig } from "@/shared/infra/provider-env.server";
+import { stateWithoutHolds } from "@/entities/drone/verification-held";
 import { serverServices } from "@/shared/infra/server-services.server";
 import {
   LocalDispatchRepository,
@@ -160,7 +161,9 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
     for (const d of drones.list())
       for (const s of d.specs)
         for (const c of s.claims)
-          if (c.sourceId && c.verification?.state === "verified") verified.add(c.sourceId);
+          // Without holds: a post that gave a claim the code verified was relevant, held path or not.
+          if (c.sourceId && c.verification && stateWithoutHolds(c.verification) === "verified")
+            verified.add(c.sourceId);
 
     const queue = [
       ...drawControls(posts(), verified, MAX_CONTROLS).map((d) => ({ d, control: true })),

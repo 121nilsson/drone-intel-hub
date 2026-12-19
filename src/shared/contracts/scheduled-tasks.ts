@@ -267,6 +267,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names; the audit seed set's answered claims; and variants of the git posts made without a model: a figure in another unit, a figure's sentence cut, another system's figure added) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily token ceiling, apart from the readers'. It changes nothing itself. Two things read its graded results, never the seed-set posts (switch probe_brake): a model route is withdrawn when the posts probed before and after it read worse, and the re-read of the archive after a new pipeline version waits for the probes and is held while they read worse.",
   },
   {
+    name: "verification:paths",
+    cron: "53 2 * * *",
+    label: "Verifier paths",
+    every: "daily 02:53",
+    does: "Once per verifier version, builds constructed errors on up to 100 real posts for each of the four ways the identity check passes a claim (under 60: too few to tell). A path they pass too often on is held: its claims turn unconfirmed and go to the second reader. Errors the test suite already knows a path lets through are shown, not counted. A hold ends under a later verifier version measured within budget, or when the owner releases it. No AI call.",
+    switch: "verifier_path_brake",
+  },
+  {
     name: "evaluation:routes",
     cron: "40 4 * * *",
     label: "Model routing",

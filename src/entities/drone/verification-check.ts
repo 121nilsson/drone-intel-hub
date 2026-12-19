@@ -107,3 +107,11 @@ export const check = ({
   verifierVersion: VERIFIER_VERSION,
   at,
 });
+
+/**
+ * What a check counts as when a verdict is added up: a pass whose path is held
+ * (`VerificationCheck.held`) counts as uncertain, anything else as it says. Every reader of a stored
+ * check's verdict that asks "is this check holding the claim back" goes through this.
+ */
+export const effectiveVerdict = (c: Pick<VerificationCheck, "verdict" | "held">) =>
+  c.held && c.verdict === "pass" ? "uncertain" : c.verdict;

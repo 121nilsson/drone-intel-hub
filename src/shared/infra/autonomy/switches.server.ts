@@ -202,6 +202,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the known-answer probes act as a brake, on posts whose answer is in git and never on the audit seed set. A model route is withdrawn when the posts probed both before and after it was applied read worse (a one-sided sign test at 1 % over at least 20 posts, a post and its variants counting once), and that pair is not chosen again until the pipeline version changes. After a new pipeline version the sync's re-read of the archive waits for the probes, at most 36 hours, and is held while the same posts read worse than under the version the archive is in, at most 7 days, then it runs anyway; new posts are never held. While either comparison is waited for, a probe run reads the posts it needs first. Every withdrawal, hold and release is written to the ledger. Off: the probes only measure, and the re-read starts at once.",
   },
+  verifier_path_brake: {
+    env: "VERIFIER_PATH_BRAKE",
+    default: true,
+    description:
+      "Lets the loop hold a way the identity check passes claims when constructed errors pass it too often on real posts. Held claims turn unconfirmed and go to the second reader until a later verifier version measures within budget or the owner releases the path. Off: nothing is measured, held or released, and every marker comes off at the next hourly run.",
+  },
   queue_drain: {
     env: "QUEUE_DRAIN",
     default: true,

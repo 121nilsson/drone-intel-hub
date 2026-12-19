@@ -282,11 +282,27 @@ export interface VerificationCheck {
   rule?: VerifierRule;
   verdict: VerificationVerdict;
   /**
+   * Set by the hourly verification run on the identity check of a claim whose pass path is held
+   * (`verifier_path_held`, verification-held.ts). The check keeps its verdict, confidence, detail
+   * and rule, so that taking the marker off restores the verdict exactly and without the post;
+   * `conclude()` counts a held pass as uncertain. Only ever set on a pass.
+   */
+  held?: true;
+  /**
    * False when the check has nothing to say about this claim (a text value has no unit, a
    * seed claim has no source post). An inapplicable check is reported but never lowers coverage.
    */
   applicable: boolean;
-  /** How sure the check is of its own verdict, 0..1. */
+  /**
+   * How sure the check is of its own verdict, 0..1. Hand-set per branch (identity passes at 0.8
+   * direct, 0.75 anchor, 0.6 antecedent, 0.5 post) and read only by `conclude()` and
+   * `sameVerification()`; everything that steers reads `state`. It is deliberately not calibrated
+   * per pass path: 60 right cases a path would give 30 a half, and 0 errors in 30 is a bound of
+   * 9.5 %, so no path could be shown within a 5 % budget, and every path without an error would
+   * get the same 0.905, a number about how many cases were built. The share right among a path's
+   * passes also follows the mix of right and wrong cases someone chose to build. What steers is
+   * whether a path may pass at all (`verification:paths`), not a number on the check.
+   */
   confidence?: number;
   /** Check `image_text` only: the vision reader (provider/model) whose transcription carries the quote. */
   reader?: string;
