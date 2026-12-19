@@ -243,6 +243,9 @@ export async function processPending(
                     ? { droppedForEvidence: r.trace.droppedForEvidence }
                     : {}),
                   ...(r.trace?.requoted ? { requoted: r.trace.requoted } : {}),
+                  ...(r.trace?.droppedObservations
+                    ? { droppedObservations: r.trace.droppedObservations }
+                    : {}),
                 },
               }
             : {}),

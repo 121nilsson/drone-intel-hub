@@ -1,4 +1,11 @@
-import type { ExtractedEvent, ExtractedSpec, Extraction } from "@/entities/drone/types";
+import type {
+  ExtractedEvent,
+  ExtractedSpec,
+  Extraction,
+  PayloadObservation,
+  SensorObservation,
+  SupplyComponent,
+} from "@/entities/drone/types";
 import { fold } from "@/entities/drone/verification-evidence";
 import type { IntelExtractor, RequoteItem, RequoteReply } from "@/shared/contracts/ai";
 
@@ -92,6 +99,43 @@ export function brakeEvents(raw: string, extraction: Extraction): number {
     extraction.systemExtractions = extraction.systemExtractions.map((s) =>
       s.events ? { ...s, events: keep(s.events) } : s,
     );
+  return dropped;
+}
+
+/**
+ * The same brake for the observation arrays (components, payloads, sensors), on the whole
+ * extraction and every system slice. Their quote is optional in the schema, so the spec rule
+ * applies: one with no quote passes, one whose quote is not in the post is dropped. No repair call:
+ * the repair asks for a figure's value, and these are named parts, not figures. Mutates in place.
+ */
+export function brakeObservations(raw: string, extraction: Extraction): number {
+  const folded = fold(raw);
+  let dropped = 0;
+  const keep = <T extends { evidence?: string }>(list: T[] | undefined): T[] | undefined =>
+    list?.filter((o) => {
+      const ok = !o.evidence?.trim() || folded.includes(fold(o.evidence));
+      if (!ok) dropped++;
+      return ok;
+    });
+  const brake = <
+    E extends {
+      components?: SupplyComponent[];
+      payloads?: PayloadObservation[];
+      sensors?: SensorObservation[];
+    },
+  >(
+    e: E,
+  ): E => ({
+    ...e,
+    ...(e.components ? { components: keep(e.components) } : {}),
+    ...(e.payloads ? { payloads: keep(e.payloads) } : {}),
+    ...(e.sensors ? { sensors: keep(e.sensors) } : {}),
+  });
+  if (extraction.components) extraction.components = keep(extraction.components)!;
+  if (extraction.payloads) extraction.payloads = keep(extraction.payloads)!;
+  if (extraction.sensors) extraction.sensors = keep(extraction.sensors)!;
+  if (extraction.systemExtractions)
+    extraction.systemExtractions = extraction.systemExtractions.map(brake);
   return dropped;
 }
 
