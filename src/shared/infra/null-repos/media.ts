@@ -38,4 +38,7 @@ export const nullMediaRepo: MediaRepo = {
   async resembling() {
     return [];
   },
+  async setVerdict() {
+    return null;
+  },
 };

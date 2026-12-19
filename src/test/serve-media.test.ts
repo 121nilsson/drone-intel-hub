@@ -7,7 +7,11 @@ import { nullMediaRepo } from "@/shared/infra/null-repos/media";
 import { setMediaStore } from "@/shared/infra/media/select.server";
 import { serveMedia } from "@/shared/infra/media/serve-media.server";
 import { encodePng } from "@/shared/infra/media/image-kit.server";
-import { lookupAssets, removeImageAsset } from "@/shared/infra/media/media-status.server";
+import {
+  lookupAssets,
+  removeImageAsset,
+  setImageVerdict,
+} from "@/shared/infra/media/media-status.server";
 import { setServerServices } from "@/shared/infra/server-services.server";
 
 const ID = "a".repeat(64);
@@ -66,6 +70,15 @@ beforeEach(() => {
       markRemoved: async (id, by, at) => {
         const a = records.get(id);
         if (a) records.set(id, { ...a, removed: { at, by } });
+      },
+      setVerdict: async (id, droneId, verdict, at) => {
+        const a = records.get(id);
+        if (!a) return null;
+        const verdicts = { ...a.verdicts };
+        if (verdict) verdicts[droneId] = { verdict, at };
+        else delete verdicts[droneId];
+        records.set(id, { ...a, verdicts });
+        return verdicts;
       },
     },
   });
@@ -145,5 +158,36 @@ describe("media server functions", () => {
     );
     expect(many.every(isAssetId)).toBe(true);
     await expect(lookupAssets(many)).rejects.toThrow();
+  });
+
+  it("setImageVerdict places a picture on one entry's page, writes one event, and is taken back", async () => {
+    records.set(ID, asset(ID));
+    const set = await setImageVerdict(ID, "lancet", "not_this");
+    expect(set).toMatchObject({ ok: true, verdicts: { lancet: { verdict: "not_this" } } });
+    expect(records.get(ID)?.removed).toBeUndefined();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      action: "image_verdict_set",
+      actorKind: "analyst",
+      targetId: ID,
+      category: "image_placement",
+      verdict: "not_this",
+      reversible: true,
+      before: { droneId: "lancet", verdict: null },
+      after: { droneId: "lancet", verdict: "not_this" },
+    });
+    // The same thumb again changes nothing and writes nothing.
+    await setImageVerdict(ID, "lancet", "not_this");
+    expect(events).toHaveLength(1);
+    expect(await setImageVerdict(ID, "lancet", null)).toEqual({ ok: true, verdicts: {} });
+    expect(events[1]).toMatchObject({ verdict: "cleared", before: { verdict: "not_this" } });
+  });
+
+  it("setImageVerdict refuses a bad id, an unknown image and a removed one without an event", async () => {
+    records.set(OTHER, asset(OTHER, { at: "2026-12-02T00:00:00Z", by: "analyst" }));
+    expect((await setImageVerdict("../x", "lancet", "fits")).ok).toBe(false);
+    expect((await setImageVerdict(ID, "lancet", "fits")).ok).toBe(false);
+    expect((await setImageVerdict(OTHER, "lancet", "fits")).ok).toBe(false);
+    expect(events).toHaveLength(0);
   });
 });

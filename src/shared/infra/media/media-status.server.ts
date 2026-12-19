@@ -1,9 +1,10 @@
 import { samePhoto } from "@/entities/media/phash";
 import { unlinkImages } from "@/entities/media/same-picture";
-import { isAssetId, type DispatchMedia } from "@/entities/media/types";
+import { isAssetId, type DispatchMedia, type ImageVerdictValue } from "@/entities/media/types";
 import {
   MAX_ASSET_LOOKUP,
   MAX_RESEMBLING,
+  type ImageVerdictResult,
   type MediaAsset,
   type MediaStatus,
   type RemoveImageResult,
@@ -147,4 +148,54 @@ export async function removeImageAsset(id: string): Promise<RemoveImageResult> {
     reason: `removed by an analyst; not stored again${others.length ? `; ${others.length} other stored size(s) of the same picture went with it` : ""}`,
   });
   return { ok: true, removed: linked.assets, posts: linked.posts };
+}
+
+const VERDICT_WORDS: Record<ImageVerdictValue, string> = {
+  fits: "shows this system",
+  not_this: "does not belong on this system's page",
+};
+
+/**
+ * An analyst's optional thumb: whether a picture belongs on one entry's page, or `null` to take
+ * the thumb back. It places the picture on that page only (entities/media/placement.ts); nothing
+ * is deleted and no other page changes. Each change is one ledger event, so the thumbs can later
+ * be counted against what the reader placed.
+ */
+export async function setImageVerdict(
+  id: string,
+  droneId: string,
+  verdict: ImageVerdictValue | null,
+): Promise<ImageVerdictResult> {
+  if (!isAssetId(id)) return { ok: false, reason: "not an asset id" };
+  const media = serverServices().media;
+  const existing = await media.get(id);
+  if (!existing) return { ok: false, reason: "no such image" };
+  if (existing.removed?.by === "analyst") return { ok: false, reason: "the image was removed" };
+  const before = existing.verdicts?.[droneId];
+  if ((before?.verdict ?? null) === verdict) return { ok: true, verdicts: existing.verdicts ?? {} };
+  const at = new Date().toISOString();
+  const verdicts = await media.setVerdict(id, droneId, verdict, at);
+  if (!verdicts) return { ok: false, reason: "no such image" };
+  await recordAutonomyEvent({
+    action: "image_verdict_set",
+    actor: "analyst",
+    actorKind: "analyst",
+    targetCollection: "media",
+    targetId: id,
+    category: "image_placement",
+    verdict: verdict ?? "cleared",
+    before: {
+      droneId,
+      verdict: before?.verdict ?? null,
+      reading: existing.reading
+        ? { kind: existing.reading.kind, resembles: existing.reading.resembles?.droneId ?? null }
+        : null,
+    },
+    after: { droneId, verdict },
+    reason: verdict
+      ? `an analyst says this picture ${VERDICT_WORDS[verdict]} (${droneId}); only that page changes`
+      : `an analyst took back the thumb on ${droneId}; the reader places the picture again`,
+    reversible: true,
+  });
+  return { ok: true, verdicts };
 }
