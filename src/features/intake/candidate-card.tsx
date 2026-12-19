@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useServices } from "@/shared/infra/use-services";
 import { ConfidenceMeter } from "@/shared/ui/confidence";
 import { Btn, ChipButton, Tag, Eyebrow } from "@/shared/ui/primitives";
-import { eyebrowClass } from "@/shared/ui/eyebrow-class";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
@@ -23,6 +23,8 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
   const [name, setName] = useState(e.name ?? systems.find((s) => !s.matchId)?.name ?? "");
   const [deepError, setDeepError] = useState<string | null>(null);
   const [deepAnalyzing, setDeepAnalyzing] = useState(false);
+  const [reasonsOpen, setReasonsOpen] = useState(false);
+  const [decideOpen, setDecideOpen] = useState(false);
   const pending = c.status === "pending";
 
   const handleDeepAnalysis = async () => {
@@ -118,11 +120,16 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
         ];
         if (!reasons.length && !c.quality) return null;
         return (
-          <details className="mt-2 font-mono text-2xs text-muted-foreground">
-            <summary className="cursor-pointer select-none hover:text-foreground">
-              Why it needs review{reasons.length ? ` (${reasons.length})` : ""}
-            </summary>
-            <div className="mt-1.5 space-y-1.5 border-l-2 border-border pl-3">
+          <DisclosureRow
+            as="div"
+            size="sm"
+            className="mt-2"
+            title="Why it needs review"
+            {...(reasons.length ? { count: reasons.length } : {})}
+            open={reasonsOpen}
+            onToggle={() => setReasonsOpen((o) => !o)}
+          >
+            <div className="space-y-1.5 font-mono text-2xs text-muted-foreground">
               {reasons.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {reasons.map((r) => (
@@ -141,20 +148,20 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
               )}
               {e.metadata?.model && <p>Model: {e.metadata.model}</p>}
             </div>
-          </details>
+          </DisclosureRow>
         );
       })()}
       {pending ? (
-        <details className="mt-3 border-t border-border pt-2">
-          <summary
-            className={eyebrowClass({
-              className: "cursor-pointer select-none hover:text-foreground",
-            })}
-          >
-            Decide yourself
-          </summary>
+        <DisclosureRow
+          as="div"
+          size="sm"
+          className="mt-3"
+          title="Decide yourself"
+          open={decideOpen}
+          onToggle={() => setDecideOpen((o) => !o)}
+        >
           {systems.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[11px] uppercase text-muted-foreground">
                 Detected:
               </span>
@@ -177,7 +184,7 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
               ))}
             </div>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {c.raw.trim() && <TranslateButton text={c.raw} />}
             <Btn
               variant="ghost"
@@ -195,7 +202,7 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
             target={target}
             setTarget={setTarget}
           />
-        </details>
+        </DisclosureRow>
       ) : (
         <>
           {c.raw.trim() && (

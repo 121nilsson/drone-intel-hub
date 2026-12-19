@@ -1,6 +1,7 @@
 import { pct } from "@/shared/ui/format";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Select, Textarea } from "@/shared/ui/fields";
 import { SourceRef } from "@/shared/ui/links";
 import { Btn, Card, Panel, Tag } from "@/shared/ui/primitives";
@@ -198,6 +199,7 @@ export function RulesPanel() {
   const [language, setLanguage] = useState<RuleLanguage>("all");
   const [payload, setPayload] = useState(EXAMPLES.add_stopword);
   const [lastVerdict, setLastVerdict] = useState<string | null>(null);
+  const [newRuleOpen, setNewRuleOpen] = useState(false);
 
   const reload = useCallback(() => {
     fetchRules()
@@ -339,9 +341,14 @@ export function RulesPanel() {
       </div>
       {autonomy && <Autonomy a={autonomy} />}
 
-      <details className="mb-3 inset-panel p-3">
-        <summary className="cursor-pointer text-sm">New rule (analyst)</summary>
-        <div className="mt-2 flex flex-wrap gap-2">
+      <DisclosureRow
+        as="div"
+        className="mb-3"
+        title="New rule (analyst)"
+        open={newRuleOpen}
+        onToggle={() => setNewRuleOpen((o) => !o)}
+      >
+        <div className="flex flex-wrap gap-2">
           <Select
             aria-label="Rule kind"
             value={kind}
@@ -375,7 +382,7 @@ export function RulesPanel() {
         <Btn disabled={!!busy} onClick={propose}>
           Propose and test in the sandbox
         </Btn>
-      </details>
+      </DisclosureRow>
 
       {rules.length === 0 && <p className="text-sm text-muted-foreground">No rules yet.</p>}
       <ul className="space-y-2">

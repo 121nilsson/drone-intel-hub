@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
 import { consensus } from "@/entities/drone/consensus";
 import { groupSensors } from "@/entities/drone/sensor-kind";
@@ -13,35 +15,39 @@ export function SensorsPanel({
   // One row per kind of sensor: reports write the same one many ways, in several languages. The
   // observations stay as written, folded under the row with their quotes.
   const groups = groupSensors(d.sensors ?? []);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (kind: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(kind)) next.add(kind);
+      return next;
+    });
   return (
     <Panel id="sensors" title="Sensors & cameras">
       <ul className="space-y-2 text-sm">
         {groups.map((g) => (
-          <li key={g.kind}>
-            <details>
-              <summary className="cursor-pointer">
-                {g.label}
-                <span className="ml-2 font-mono text-xs text-muted-foreground">
-                  {g.reports} report{g.reports === 1 ? "" : "s"}
-                </span>
-              </summary>
-              <ul className="mt-1 space-y-2 border-l pl-3">
-                {g.observations.map((s, i) => (
-                  <li key={`${s.name}-${i}`}>
-                    <p>{s.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {[s.model, s.manufacturer].filter(Boolean).join(" · ")}
-                    </p>
-                    {s.evidence && (
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        “{s.evidence}”
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </li>
+          <DisclosureRow
+            key={g.kind}
+            size="sm"
+            title={g.label}
+            count={`${g.reports} report${g.reports === 1 ? "" : "s"}`}
+            open={open.has(g.kind)}
+            onToggle={() => toggle(g.kind)}
+          >
+            <ul className="space-y-2">
+              {g.observations.map((s, i) => (
+                <li key={`${s.name}-${i}`}>
+                  <p>{s.name}</p>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {[s.model, s.manufacturer].filter(Boolean).join(" · ")}
+                  </p>
+                  {s.evidence && (
+                    <p className="text-xs leading-relaxed text-muted-foreground">“{s.evidence}”</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </DisclosureRow>
         ))}
         {!d.sensors?.length && !sensorFacts.length && (
           <li>

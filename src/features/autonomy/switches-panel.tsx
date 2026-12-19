@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SwitchesReport } from "@/shared/contracts/switches-report";
 import { fetchSwitches } from "@/shared/infra/autonomy/switches.functions";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, Tag } from "@/shared/ui/primitives";
 
 /**
@@ -47,6 +48,7 @@ function toRows(report: SwitchesReport): Row[] {
 }
 
 function SwitchRow({ r }: { r: Row }) {
+  const [open, setOpen] = useState(false);
   return (
     <li className="space-y-1 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -59,11 +61,16 @@ function SwitchRow({ r }: { r: Row }) {
           <span className="min-w-0 text-xs text-muted-foreground">Gates: {r.jobs.join(", ")}</span>
         )}
       </div>
-      <details className="text-xs">
-        <summary className="cursor-pointer text-muted-foreground">Description</summary>
-        <p className="mt-1 break-words text-muted-foreground">{r.description}</p>
+      <DisclosureRow
+        as="div"
+        size="sm"
+        title="Description"
+        open={open}
+        onToggle={() => setOpen((o) => !o)}
+      >
+        <p className="break-words text-xs text-muted-foreground">{r.description}</p>
         <p className="mt-1 font-mono text-[11px] text-muted-foreground">{r.env}</p>
-      </details>
+      </DisclosureRow>
     </li>
   );
 }

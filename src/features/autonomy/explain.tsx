@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 
 /**
  * The long explanation of a panel, closed until asked for. The autonomy pages explain every number
@@ -12,11 +13,17 @@ export function Explain({
   summary?: string;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="text-xs text-muted-foreground">
-      <summary className="cursor-pointer select-none hover:text-foreground">{summary}</summary>
-      <div className="mt-2 space-y-2">{children}</div>
-    </details>
+    <DisclosureRow
+      as="div"
+      size="sm"
+      title={summary}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <div className="space-y-2 text-xs text-muted-foreground">{children}</div>
+    </DisclosureRow>
   );
 }
 

@@ -44,11 +44,11 @@ describe("claim selection in the specification table", () => {
     const maximum = spec("Maximum speed", "speed.max", "first", "First report");
     const drone = { id: "system", name: "System", specs: [cruise, maximum] } as Drone;
     const { container } = render(<SpecTable drone={drone} preview />);
-    const rows = container.querySelectorAll("summary");
+    const rows = container.querySelectorAll("button[aria-expanded]");
     expect(rows[0]).toHaveTextContent("Maximum speed");
     expect(rows[1]).toHaveTextContent("Cruise speed");
     fireEvent.click(rows[1]!);
-    expect(rows[1]?.parentElement).toHaveAttribute("open");
+    expect(rows[1]).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: /second report/i }));
     expect(screen.getByLabelText("Selected claim")).toHaveTextContent("Cruise speed: second");
   });
@@ -63,7 +63,7 @@ describe("claim selection in the specification table", () => {
     ];
     const drone = { id: "system", name: "System", specs } as Drone;
     const { container, rerender } = render(<SpecTable drone={drone} preview />);
-    expect(container.querySelectorAll("summary")).toHaveLength(7);
+    expect(container.querySelectorAll("button[aria-expanded]")).toHaveLength(7);
     expect(screen.getByText("Unit cost")).toBeInTheDocument();
     expect(screen.queryByText("Speed 8")).toBeNull();
     rerender(<SpecTable drone={drone} />);

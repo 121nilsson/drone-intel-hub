@@ -3,6 +3,7 @@ import { Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetchTaskStatus } from "@/shared/infra/evaluation/evaluation.functions";
 import type { TaskRun, TaskStatus } from "@/shared/infra/task-runs.server";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, Sparkline, Tag } from "@/shared/ui/primitives";
 
 const REFRESH_MS = 30_000;
@@ -75,6 +76,7 @@ function Job({ t }: { t: TaskStatus }) {
   const last = t.last;
   // Keep the earlier run that did work visible alongside a recorded skip.
   const lastWorked = last?.status === "skipped" ? t.lastWorked : undefined;
+  const [open, setOpen] = useState(false);
   return (
     <li className="min-h-(--row-height) space-y-1.5 py-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -106,11 +108,14 @@ function Job({ t }: { t: TaskStatus }) {
           {t.recentFailures} of the last 20 runs failed or were cut off.
         </p>
       )}
-      <details className="text-xs">
-        <summary className="w-fit cursor-pointer rounded-sm font-medium text-primary hover:underline">
-          Details
-        </summary>
-        <div className="mt-2 space-y-1.5 rounded-md bg-muted p-3">
+      <DisclosureRow
+        as="div"
+        size="sm"
+        title="Details"
+        open={open}
+        onToggle={() => setOpen((o) => !o)}
+      >
+        <div className="space-y-1.5 text-xs">
           <p className="text-muted-foreground">{t.does}</p>
           {t.switch && (
             <p className="font-mono text-[11px] text-muted-foreground">
@@ -136,7 +141,7 @@ function Job({ t }: { t: TaskStatus }) {
             </p>
           )}
         </div>
-      </details>
+      </DisclosureRow>
     </li>
   );
 }

@@ -6,6 +6,7 @@ import { mediaUrl, type DispatchMedia, type MediaAsset } from "@/entities/media/
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { removeImage } from "@/shared/infra/media/media.functions";
+import { DisclosureRow } from "../disclosure-row";
 import { dateTime } from "../format";
 import { ExternalSourceLink } from "../links";
 import { Btn } from "../primitives";
@@ -47,6 +48,7 @@ function AlsoPublished({ group }: { group: PhotoGroup }) {
  */
 function Reading({ asset }: { asset: MediaAsset }) {
   const r = asset.reading;
+  const [textOpen, setTextOpen] = useState(false);
   if (!r) return null;
   const res = r.resembles;
   const w = res?.withdrawn;
@@ -67,14 +69,17 @@ function Reading({ asset }: { asset: MediaAsset }) {
         </p>
       )}
       {r.text && (
-        <details>
-          <summary className="cursor-pointer text-muted-foreground">
-            Text a model read in this image
-          </summary>
-          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words border border-border bg-secondary/40 p-2 font-mono text-2xs">
+        <DisclosureRow
+          as="div"
+          size="sm"
+          title="Text a model read in this image"
+          open={textOpen}
+          onToggle={() => setTextOpen((o) => !o)}
+        >
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border border-border bg-secondary/40 p-2 font-mono text-2xs">
             {r.text}
           </pre>
-        </details>
+        </DisclosureRow>
       )}
       {!!r.injectionPatterns?.length && <p className="text-warning">{IMAGE_INJECTION_NOTE}</p>}
     </div>
