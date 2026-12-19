@@ -161,7 +161,23 @@ export interface MediaAsset {
   reading?: ImageReading;
   /** A reading was tried and failed this many times; it is not tried a third time. */
   readAttempts?: number;
+  /**
+   * An analyst's optional thumb, per catalogue entry: whether the picture belongs on that entry's
+   * page. It outranks the reader's placement (`placementOf`) on that page only; the picture and its
+   * other pages are untouched. Nothing waits for it: without one the reader places the picture.
+   */
+  verdicts?: Record<string, ImageVerdict>;
 }
+
+/** "fits": the picture shows this system. "not_this": it does not belong on this system's page. */
+export type ImageVerdictValue = "fits" | "not_this";
+
+export interface ImageVerdict {
+  verdict: ImageVerdictValue;
+  at: string;
+}
+
+export const IMAGE_VERDICT_VALUES: readonly ImageVerdictValue[] = ["fits", "not_this"];
 
 const HEX64 = /^[0-9a-f]{64}$/;
 /** An asset id is exactly a lower-case SHA-256. Checked wherever an id becomes a path or a URL. */

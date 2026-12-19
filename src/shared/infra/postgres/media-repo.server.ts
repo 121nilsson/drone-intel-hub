@@ -1,5 +1,5 @@
 import type { JSONValue } from "postgres";
-import type { ImageMime, ImageReading, MediaAsset } from "@/entities/media/types";
+import type { ImageMime, ImageReading, ImageVerdict, MediaAsset } from "@/entities/media/types";
 import type { MediaRepo } from "@/shared/contracts/media-store";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
 import { db } from "@/shared/infra/postgres/db.server";
@@ -18,10 +18,14 @@ interface Row {
   removed_by: "analyst" | "sweep" | null;
   reading: ImageReading | null;
   read_attempts: number;
+  verdicts: Record<string, ImageVerdict> | null;
 }
 
 const COLUMNS = `id, mime, bytes, width, height, phash, thumb, stored_at, first_dispatch_id,
-  removed_at, removed_by, reading, read_attempts`;
+  removed_at, removed_by, reading, read_attempts, verdicts`;
+
+const someVerdicts = (v: Record<string, ImageVerdict> | null | undefined) =>
+  v && Object.keys(v).length ? v : undefined;
 
 const toAsset = (r: Row): MediaAsset => ({
   id: r.id,
@@ -38,6 +42,7 @@ const toAsset = (r: Row): MediaAsset => ({
     : {}),
   ...(r.reading ? { reading: r.reading } : {}),
   ...(r.read_attempts ? { readAttempts: r.read_attempts } : {}),
+  ...(someVerdicts(r.verdicts) ? { verdicts: r.verdicts! } : {}),
 });
 
 /** PostgreSQL adapter for MediaRepo (migrations/036). */
@@ -190,6 +195,24 @@ export function createPostgresMediaRepo(): MediaRepo {
            and not (reading->'resembles' ? 'withdrawn')
          order by read_at desc nulls last limit ${limit}`;
       return rows.map(toAsset);
+    },
+
+    async setVerdict(id, droneId, verdict, at) {
+      // One key per entry, changed in place, so two thumbs on two pages never overwrite each other.
+      const rows = verdict
+        ? await sql()<{ verdicts: Record<string, ImageVerdict> | null }[]>`
+            update media_assets
+               set verdicts = coalesce(verdicts, '{}'::jsonb)
+                   || jsonb_build_object(${droneId}::text,
+                        jsonb_build_object('verdict', ${verdict}::text, 'at', ${at}::text))
+             where id = ${id}
+         returning verdicts`
+        : await sql()<{ verdicts: Record<string, ImageVerdict> | null }[]>`
+            update media_assets
+               set verdicts = nullif(coalesce(verdicts, '{}'::jsonb) - ${droneId}::text, '{}'::jsonb)
+             where id = ${id}
+         returning verdicts`;
+      return rows[0] ? (rows[0].verdicts ?? {}) : null;
     },
   };
 }

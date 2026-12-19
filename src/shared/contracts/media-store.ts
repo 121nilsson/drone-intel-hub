@@ -1,4 +1,10 @@
-import type { ImageMime, ImageReading, MediaAsset } from "@/entities/media/types";
+import type {
+  ImageMime,
+  ImageReading,
+  ImageVerdict,
+  ImageVerdictValue,
+  MediaAsset,
+} from "@/entities/media/types";
 
 /**
  * Where image bytes live, and what is recorded about them. Two ports: the bytes (`MediaStore`, a
@@ -83,4 +89,14 @@ export interface MediaRepo {
   withResemblance(limit: number): Promise<MediaAsset[]>;
   /** Stored assets whose reading resembles this entry and is not withdrawn, newest reading first. */
   resembling(droneId: string, limit: number): Promise<MediaAsset[]>;
+  /**
+   * Sets an analyst's thumb on the picture for one entry, or clears it (`null`). Returns the
+   * thumbs the picture holds afterwards, or null when there is no such record.
+   */
+  setVerdict(
+    id: string,
+    droneId: string,
+    verdict: ImageVerdictValue | null,
+    at: string,
+  ): Promise<Record<string, ImageVerdict> | null>;
 }
