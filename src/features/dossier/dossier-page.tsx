@@ -5,7 +5,7 @@ import { ExternalSourceLink } from "@/shared/ui/links";
 import { OriginControl } from "./origin-control";
 import { ScopeBadge } from "./scope-badge";
 import { CountryBadge } from "@/shared/ui/country-badge";
-import { Panel, Tag, Loading } from "@/shared/ui/primitives";
+import { Panel, PageTitle, Tag, Loading } from "@/shared/ui/primitives";
 import {
   useDrones,
   useServices,
@@ -124,12 +124,12 @@ export function DossierPage({ id }: { id: string }) {
         className="space-y-4 [--panel-scroll-offset:calc(var(--app-header-height)+56px)]"
       >
         <div className="space-y-2">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="min-w-0 text-[1.65rem] leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] md:text-[2rem]">
-              {d.name} {d.cyrillic && <span className="text-muted-foreground">{d.cyrillic}</span>}
-            </h1>
-            <DeleteSystem key={d.id} drone={d} />
-          </div>
+          <PageTitle
+            className="items-start [overflow-wrap:anywhere]"
+            aside={<DeleteSystem key={d.id} drone={d} />}
+          >
+            {d.name} {d.cyrillic && <span className="text-muted-foreground">{d.cyrillic}</span>}
+          </PageTitle>
 
           <div className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
             <Tag tone="primary">{d.domain}</Tag>

@@ -6,6 +6,7 @@ import { useServices } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { PageTitle, Panel, Tag } from "@/shared/ui/primitives";
 import { DensityToggle } from "@/shared/ui/density";
+import { ThresholdScale } from "@/shared/ui/confidence";
 import { ThemeToggle } from "@/shared/ui/theme";
 import { ModelRoutePanel } from "./model-route-panel";
 import type { AIProviderSettings, ProviderEnvConfig, ProviderStatus } from "@/shared/contracts/ai";
@@ -298,6 +299,17 @@ export function SettingsPage() {
               </div>
             ))}
           </dl>
+          <div className="mt-4 border-t border-border pt-4">
+            <ThresholdScale
+              label="Confidence thresholds that route an extracted post"
+              stops={[
+                { at: settings.autoDiscardThreshold, label: "discard" },
+                { at: settings.escalationThreshold, label: "tier 2" },
+                { at: settings.autoMergeThreshold, label: "merge" },
+                { at: settings.autoPromoteThreshold, label: "new" },
+              ]}
+            />
+          </div>
           <p className="mt-3 text-xs text-muted-foreground">
             These defaults apply to scheduled sync and manual intake.
           </p>

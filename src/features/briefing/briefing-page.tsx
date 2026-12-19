@@ -38,7 +38,7 @@ import {
   fetchBriefingExecutiveSummary,
   storeBriefingExecutiveSummary,
 } from "@/shared/infra/briefing.functions";
-import { Btn, Loading, Num, Tag, Card, EmptyNote, Panel, Eyebrow } from "@/shared/ui/primitives";
+import { Btn, Loading, Num, Tag, Card, EmptyNote, Panel, PageTitle } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
 import { Collapsible } from "@/shared/ui/collapsible";
@@ -219,25 +219,25 @@ function Briefing() {
 
   return (
     <div className="space-y-4 pb-4">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <Eyebrow tone="primary">7-day tactical intelligence briefing</Eyebrow>
-          <h1 className="mt-1 text-[1.65rem] leading-tight font-semibold tracking-tight text-balance md:text-[2rem]">
-            Unmanned systems: weekly shifts
-          </h1>
-        </div>
-        <time
-          dateTime={new Date(now).toISOString()}
-          className="mb-1 flex items-center gap-2 text-[13px] text-muted-foreground"
-        >
-          <CalendarDays className="size-4" aria-hidden />
-          {new Date(now).toLocaleDateString("en-GB", {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          })}
-        </time>
-      </div>
+      <PageTitle
+        className="mb-5"
+        subtitle="7-day tactical intelligence briefing"
+        aside={
+          <time
+            dateTime={new Date(now).toISOString()}
+            className="flex items-center gap-2 text-[13px] text-muted-foreground"
+          >
+            <CalendarDays className="size-4" aria-hidden />
+            {new Date(now).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })}
+          </time>
+        }
+      >
+        Unmanned systems: weekly shifts
+      </PageTitle>
 
       <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
         <Tile

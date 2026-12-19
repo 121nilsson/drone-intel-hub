@@ -13,7 +13,7 @@ import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
 import { getStoreStatus } from "@/shared/infra/storage/store.functions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/shared/ui/fields";
-import { Btn, Loading, Panel } from "@/shared/ui/primitives";
+import { Btn, Loading, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
 import {
   collectSource,
   fetchingProgress,
@@ -256,6 +256,20 @@ export function SourcesPage() {
 
   return (
     <div className="space-y-4">
+      <PageTitle
+        subtitle="Monitored channels and sites, how much each yields, and the collection that reads them"
+        aside={
+          <PageFigures
+            items={[
+              { label: "Sources", value: sources.length.toLocaleString("en-US") },
+              { label: "Produced posts", value: productiveSources.toLocaleString("en-US") },
+              { label: "Posts waiting", value: counts.pending.toLocaleString("en-US") },
+            ]}
+          />
+        }
+      >
+        Sources
+      </PageTitle>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto max-w-full flex-wrap">
           <TabsTrigger value="watchlist">Watchlist</TabsTrigger>
