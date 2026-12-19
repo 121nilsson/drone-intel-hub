@@ -68,6 +68,7 @@ describe("physical AI attempt metering", () => {
       expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({
         model,
         max_tokens: purpose === "extraction_tier2" ? 16384 : 8192,
+        temperature: 0,
         messages: [
           { role: "system", content: data.system },
           { role: "user", content: data.prompt },
@@ -184,6 +185,41 @@ describe("physical AI attempt metering", () => {
     await chatCompletionOnce({ ...data, purpose: "extraction_tier2" });
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(body(2)).not.toHaveProperty("max_tokens");
+  });
+
+  it("reads JSON at temperature 0, leaves prose and caller endpoints at the default", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply("a summary"));
+    vi.stubGlobal("fetch", fetch);
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    await chatCompletionOnce({ ...data, purpose: "extraction_tier1" });
+    expect(body(0).temperature).toBe(0);
+    await chatCompletionOnce({ ...data, json: false, purpose: "briefing" });
+    expect(body(1)).not.toHaveProperty("temperature");
+    await chatCompletionOnce({ ...data, apiKey: "test", baseUrl: "https://example.invalid" });
+    expect(body(2)).not.toHaveProperty("temperature");
+    vi.stubEnv("DEEPRELAY_JSON_TEMPERATURE", "default");
+    await chatCompletionOnce({ ...data, purpose: "extraction_tier1" });
+    expect(body(3)).not.toHaveProperty("temperature");
+  });
+
+  it("drops a temperature the model refuses and remembers it, keeping the output limit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const message =
+      "Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported.";
+    const refusal = new Response(JSON.stringify({ error: { message } }), { status: 400 });
+    const fetch = vi
+      .fn(async (_url: string, _init: RequestInit) => reply())
+      .mockResolvedValueOnce(refusal);
+    vi.stubGlobal("fetch", fetch);
+    const result = await chatCompletionOnce({ ...data, purpose: "entailment" });
+    expect(result).toMatchObject({ ok: true, provider: "deeprelay" });
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    expect(body(0).temperature).toBe(0);
+    expect(body(1)).not.toHaveProperty("temperature");
+    expect(body(1).max_tokens).toBe(8192);
+    await chatCompletionOnce({ ...data, purpose: "entailment" });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(body(2)).not.toHaveProperty("temperature");
   });
 
   it("gives up on a 400 that has nothing to do with the output limit", async () => {

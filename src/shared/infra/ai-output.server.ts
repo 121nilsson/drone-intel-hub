@@ -41,6 +41,27 @@ export function outputOptions(provider: string, purpose?: AiPurpose, promptChars
   return provider === "groq" ? { max_completion_tokens: limit } : { max_tokens: limit };
 }
 
+/**
+ * A structured reading (every JSON call: extraction, requote, the second reader, controls, probes)
+ * is asked at temperature 0. At the provider's default the same post could be read two ways, and
+ * that noise lands in the probes' before/after comparison and in the reader's verdicts. Prose
+ * (briefings) keeps the default. Some reasoning models refuse the parameter: such a refusal is
+ * sent once more without it (ai-proxy.server.ts), like the output limit; a provider whose refusal
+ * does not name the parameter is switched off with `<PROVIDER>_JSON_TEMPERATURE=default`.
+ */
+export function samplingOptions(
+  provider: string,
+  json: boolean | undefined,
+): { temperature?: number } {
+  const setting = process.env[provider.toUpperCase() + "_JSON_TEMPERATURE"]?.trim().toLowerCase();
+  return json && setting !== "default" ? { temperature: 0 } : {};
+}
+
+/** The provider rejected the request because of the temperature it was given. */
+export function rejectsTemperature(status: number, said: string): boolean {
+  return (status === 400 || status === 422) && /temperature/i.test(said);
+}
+
 /** The provider rejected the request because of the output limit, or limit plus prompt. */
 export function rejectsOutputLimit(status: number, said: string): boolean {
   return (
