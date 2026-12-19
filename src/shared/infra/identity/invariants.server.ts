@@ -41,6 +41,7 @@ import {
 } from "@/shared/infra/autonomy/extraction-hint-loop.server";
 import { decisionKey, decisionWithdrawal, type DecisionRef } from "./withdraw-decision.server";
 import { serverServices } from "@/shared/infra/server-services.server";
+import { readHeldSet } from "@/shared/infra/evaluation/verifier-path-brake.server";
 
 /**
  * The nightly check of the catalogue (docs/self-healing-identity-plan.md, section 9), and the
@@ -266,8 +267,10 @@ export async function runInvariantsAndBreaker(
   const maxWithdrawals = opts.maxWithdrawals ?? MAX_WITHDRAWALS;
   const tried = new Set<string>();
   let byInvariants = 0;
+  const held = await readHeldSet();
   const violations = catalogInvariants(stored(), catalogueView(stored()), {
     origin: await originEvidenceFor(documents, stored(), now),
+    ...(held ? { held } : {}),
   });
   for (const v of violations) {
     report.violations[v.invariant]++;

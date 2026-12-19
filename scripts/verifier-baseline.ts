@@ -1,5 +1,7 @@
 /**
- * Rewrites src/test/fixtures/verifier-known-answers.baseline.json, the only writer of that file.
+ * Rewrites src/test/fixtures/verifier-known-answers.baseline.json, the only writer of that file, and
+ * beside it src/shared/infra/evaluation/verifier-known-leaks.json (the known-leak kinds per pass
+ * rule, which the runtime path brake reads and may not take from src/test).
  * It builds the known answers (src/shared/infra/evaluation/verifier-known-answers.ts), runs the
  * verifier on each, and writes the result unless that would make the verifier more lenient: a
  * wrong case caught at the baseline that verifies now, an invariant case that verifies, a caught
@@ -23,7 +25,11 @@ import { resolve } from "node:path";
 import { format, resolveConfig } from "prettier";
 import type { Drone } from "@/entities/drone/types";
 import type { EvalFixture } from "@/shared/infra/evaluation/evaluation-types";
-import { decideBaseline, parseBaseline } from "@/shared/infra/evaluation/verifier-baseline";
+import {
+  decideBaseline,
+  knownLeakKinds,
+  parseBaseline,
+} from "@/shared/infra/evaluation/verifier-baseline";
 import {
   buildKnownAnswerCases,
   evaluateCases,
@@ -32,6 +38,8 @@ import {
 
 const FIXTURES = resolve("src/test/fixtures");
 const FILE = resolve(FIXTURES, "verifier-known-answers.baseline.json");
+/** What the runtime path brake reads: the same leaks, per pass rule, next to the known answers. */
+const LEAKS_FILE = resolve("src/shared/infra/evaluation/verifier-known-leaks.json");
 
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, "utf8")) as T;
 
@@ -71,6 +79,20 @@ async function main() {
     filepath: FILE,
   });
   writeFileSync(FILE, text, "utf8");
+  const leaksJson = JSON.stringify({
+    about:
+      "Written by npm run verifier:baseline from the known leaks of the baseline, read by the path brake (verifier-path-measure.ts): a mutation kind listed here does not count towards holding a path. Checked against the baseline by src/test/verifier-path-brake-data.test.ts.",
+    kinds: knownLeakKinds(decision.next),
+  });
+  writeFileSync(
+    LEAKS_FILE,
+    await format(leaksJson, {
+      ...(await resolveConfig(LEAKS_FILE)),
+      parser: "json",
+      filepath: LEAKS_FILE,
+    }),
+    "utf8",
+  );
   const leaks = decision.next.filter((e) => e.knownLeak).length;
   console.log(
     `Wrote ${decision.next.length} case(s), ${leaks} known leak(s): ${decision.changes.join(", ") || "no change"}.`,

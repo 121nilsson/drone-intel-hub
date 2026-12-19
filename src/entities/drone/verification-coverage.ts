@@ -1,5 +1,6 @@
 import { ANALYST_SOURCE } from "./claim-review";
 import type { Drone, SpecClaim } from "./types";
+import { effectiveVerdict } from "./verification-check";
 
 export interface VerificationCoverage {
   total: number;
@@ -104,7 +105,7 @@ export function verificationExceptions(drones: readonly Drone[]) {
             /** The failed or uncertain check that matters most. */
             check:
               v.checks.find((c) => c.verdict === "fail") ??
-              v.checks.find((c) => c.verdict === "uncertain" && c.applicable),
+              v.checks.find((c) => effectiveVerdict(c) === "uncertain" && c.applicable),
           },
         ];
       }),

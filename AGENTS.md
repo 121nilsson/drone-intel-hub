@@ -93,6 +93,11 @@ Ordered by what removes the most human dependence. Done means built, acting, and
    Zarnitsa has a range of 56 km." appended to a post that names one system passes `post` (a name
    the catalogue lacks or holds under four letters, no "For comparison"), and `direct`,
    `antecedent` and `context_anchor` have their own. The baseline lists them as known leaks; closing one is its own change.
+   The loop `verification:paths` (switch `verifier_path_brake`) is built on the server: it measures
+   each path on constructed errors, holds one that is proven over budget, releases it when a later
+   verifier version measures within budget, and has an undo. Only `post` has a kind of error that
+   counts today. Its panel on the Autonomy page, the dossier chip and the Briefing line are not
+   built, so this stays open.
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.

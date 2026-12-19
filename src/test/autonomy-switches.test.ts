@@ -106,6 +106,7 @@ describe("autonomy switch definitions", () => {
       "spec_key_review",
       "taxonomy_drain",
       "taxonomy_healing",
+      "verifier_path_brake",
     ]);
     for (const name of AUTONOMY_SWITCH_NAMES) {
       const s = AUTONOMY_SWITCHES[name];
@@ -155,6 +156,7 @@ describe("scheduled jobs and their switches", () => {
       "verification:ai",
       "verification:challenge",
       "verification:controls",
+      "verification:paths",
     ]);
     for (const t of switched)
       expect(AUTONOMY_SWITCH_NAMES).toContain(t.switch as (typeof AUTONOMY_SWITCH_NAMES)[number]);

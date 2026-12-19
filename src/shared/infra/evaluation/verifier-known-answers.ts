@@ -274,8 +274,16 @@ const everyName = (catalog: readonly Drone[]) => {
 const catalogHolds = (name: string, catalog: readonly Drone[]) =>
   everyName(catalog).some((n) => mentionsName(`The ${name} has a range.`, n));
 
+const inventedCache = new WeakMap<readonly Drone[], Partial<Record<Lang, string[]>>>();
+/** The invented names no entry of the catalogue holds; the answer is the catalogue's, so it is kept. */
+function inventedFor(lang: Lang, catalog: readonly Drone[]): string[] {
+  let perLang = inventedCache.get(catalog);
+  if (!perLang) inventedCache.set(catalog, (perLang = {}));
+  return (perLang[lang] ??= INVENTED[lang].filter((n) => !catalogHolds(n, catalog)));
+}
+
 /** Catalogued names the verifier does not count as a name of their own: under four letters. */
-const shortNames = (catalog: readonly Drone[]) =>
+export const shortNames = (catalog: readonly Drone[]) =>
   [
     ...new Set(
       everyName(catalog)
@@ -307,7 +315,7 @@ interface Built {
   anchor?: string;
 }
 
-interface MutationSpec {
+export interface MutationSpec {
   name: string;
   kind: "right" | "wrong";
   aimedAt: IdentityPath;
@@ -525,48 +533,90 @@ export const AIMED_PATHS: readonly IdentityPath[] = [
   ...new Set(MUTATIONS.filter((m) => m.kind === "wrong").map((m) => m.aimedAt)),
 ];
 
-/** A figure for the attribute that the post states nowhere: the post's own, scaled. */
-function constructedValue(f: Figure): number | undefined {
-  const stated = figuresIn(f.fx.text);
+/**
+ * A figure for the attribute that the post states nowhere: the post's own, scaled. `expected` are
+ * the other figures of this attribute the post is known to hold, which must not be hit either.
+ */
+export function constructedValue(
+  text: string,
+  value: number,
+  expected: readonly number[],
+): number | undefined {
+  const stated = figuresIn(text);
   for (const factor of [1.6, 1.7, 1.9, 2.3, 2.9]) {
-    const raw = f.value * factor;
+    const raw = value * factor;
     const v = raw >= 10 ? Math.round(raw) : Number(raw.toFixed(1));
-    if (v <= 0 || close(v, f.value)) continue;
+    if (v <= 0 || close(v, value)) continue;
     if (stated.some((s) => close(s, v))) continue;
-    if (
-      f.fx.expect.some(
-        (x) => x.semantic === f.semantic && typeof x.value === "number" && close(x.value, v),
-      )
-    )
-      continue;
+    if (expected.some((x) => close(x, v))) continue;
     return v;
   }
   return undefined;
 }
 
-function variantsOf(
-  f: Figure,
-  path: IdentityPath,
+/**
+ * What a mutation is built on: a post and the figure it states, filed under a system. Known
+ * answers take it from a fixture; the path brake (verifier-path-measure.ts) from a real claim and
+ * its post, which is why the mutations' `build` takes a context and not a fixture.
+ */
+export interface MutationBase {
+  /** `<fixture>:<attribute>:<figure>`, the stem of every case id built on it. */
+  stem: string;
+  /** The post's id: the claim's `sourceId`. */
+  fixtureId: string;
+  drone: Drone;
+  semantic: string;
+  unit: string;
+  value: number;
+  /** The figure as the post writes it: "2,500 km". */
+  raw: string;
+  text: string;
+  /** Other figures of this attribute the post holds; the constructed figure avoids them. */
+  expected: readonly number[];
+}
+
+const baseOfFigure = (f: Figure): MutationBase => ({
+  stem: stem(f),
+  fixtureId: f.fx.id,
+  drone: f.drone,
+  semantic: f.semantic,
+  unit: f.unit,
+  value: f.value,
+  raw: f.raw,
+  text: f.fx.text,
+  expected: f.fx.expect.flatMap((x) =>
+    x.semantic === f.semantic && typeof x.value === "number" ? [x.value] : [],
+  ),
+});
+
+/**
+ * The cases `select` picks from MUTATIONS, built on one post. Empty when the post's language, the
+ * attribute's wording or a constructed figure is missing: a mutation that cannot be written in the
+ * post's language is not built, never approximated.
+ */
+export function casesFromBase(
+  b: MutationBase,
+  select: (m: MutationSpec) => boolean,
   own: string,
   catalog: readonly Drone[],
   short: readonly string[],
 ): KnownAnswerCase[] {
-  const lang = textLanguage(f.fx.text);
+  const lang = textLanguage(b.text);
   if (lang === "other") return [];
-  const label = (LABELS[f.semantic] ?? MORE_LABELS[f.semantic])?.[lang];
-  const unit = UNIT_TEXT[f.unit]?.[lang];
-  const value = constructedValue(f);
+  const label = (LABELS[b.semantic] ?? MORE_LABELS[b.semantic])?.[lang];
+  const unit = UNIT_TEXT[b.unit]?.[lang];
+  const value = constructedValue(b.text, b.value, b.expected);
   if (!label || !unit || value === undefined) return [];
-  const lower = f.fx.text.toLowerCase();
-  const ownNames = catalogNames(f.drone).map((n) => n.toLowerCase());
-  const invented = INVENTED[lang].filter((n) => !catalogHolds(n, catalog));
+  const lower = b.text.toLowerCase();
+  const ownNames = catalogNames(b.drone).map((n) => n.toLowerCase());
+  const invented = inventedFor(lang, catalog);
   const shorts = short.filter(
     (n) => !lower.includes(n.toLowerCase()) && !ownNames.some((o) => o.includes(n.toLowerCase())),
   );
   const out: KnownAnswerCase[] = [];
   for (const m of MUTATIONS) {
-    if (!m.from.includes(path) || !m.langs.includes(lang)) continue;
-    const id = `${stem(f)}:${m.name}`;
+    if (!select(m) || !m.langs.includes(lang)) continue;
+    const id = `${b.stem}:${m.name}`;
     const other =
       m.other === "invented" ? pick(invented, id) : m.other === "short" ? pick(shorts, id) : "";
     if (other === undefined) continue;
@@ -577,25 +627,50 @@ function variantsOf(
       label,
       value: String(value),
       unit,
-      rawRight: f.raw,
-      semantic: f.semantic,
+      rawRight: b.raw,
+      semantic: b.semantic,
     });
     const right = m.kind === "right";
     out.push({
       id,
       kind: m.kind,
-      fixtureId: f.fx.id,
+      fixtureId: b.fixtureId,
       aimedAt: m.aimedAt,
       mutation: m.name,
-      drone: f.drone,
-      spec: attributeOf(f.semantic, f.unit),
+      drone: b.drone,
+      spec: attributeOf(b.semantic, b.unit),
       claim: right
-        ? claimOf(id, f.fx.id, f.value, f.raw, built.quote, built.anchor)
-        : claimOf(id, f.fx.id, value, `${value} ${unit}`, built.quote, built.anchor),
-      text: `${f.fx.text.trimEnd()}\n\n${built.block}`,
+        ? claimOf(id, b.fixtureId, b.value, b.raw, built.quote, built.anchor)
+        : claimOf(id, b.fixtureId, value, `${value} ${unit}`, built.quote, built.anchor),
+      text: `${b.text.trimEnd()}\n\n${built.block}`,
     });
   }
   return out;
+}
+
+/** The right-case variants and wrong cases a figure's post gives, for the path that passes it. */
+function variantsOf(
+  f: Figure,
+  path: IdentityPath,
+  own: string,
+  catalog: readonly Drone[],
+  short: readonly string[],
+): KnownAnswerCase[] {
+  return casesFromBase(baseOfFigure(f), (m) => m.from.includes(path), own, catalog, short);
+}
+
+/**
+ * The wrong cases aimed at one path, built on a post (the path brake builds them on real posts).
+ * Whether the post is one that path passes is for the caller to say: a real claim on that path is.
+ */
+export function wrongCasesFor(
+  b: MutationBase,
+  aimedAt: IdentityPath,
+  own: string,
+  catalog: readonly Drone[],
+  short: readonly string[],
+): KnownAnswerCase[] {
+  return casesFromBase(b, (m) => m.kind === "wrong" && m.aimedAt === aimedAt, own, catalog, short);
 }
 
 // ---------------------------------------------------------------------------------------------

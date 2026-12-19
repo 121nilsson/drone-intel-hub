@@ -202,6 +202,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the known-answer probes act as a brake, on posts whose answer is in git and never on the audit seed set. A model route is withdrawn when the posts probed both before and after it was applied read worse (a one-sided sign test at 1 % over at least 20 posts, a post and its variants counting once), and that pair is not chosen again until the pipeline version changes. After a new pipeline version the sync's re-read of the archive waits for the probes, at most 36 hours, and is held while the same posts read worse than under the version the archive is in, at most 7 days, then it runs anyway; new posts are never held. While either comparison is waited for, a probe run reads the posts it needs first. Every withdrawal, hold and release is written to the ledger. Off: the probes only measure, and the re-read starts at once.",
   },
+  verifier_path_brake: {
+    env: "VERIFIER_PATH_BRAKE",
+    default: true,
+    description:
+      "Lets the nightly loop hold a pass path of the verifier's identity check that lets constructed errors through. Each of the four paths (the quote names the system, an anchor sentence does, a pronoun follows a naming sentence, or the post names only this system) is measured once per verifier version: up to 100 real posts get the step-one mutations built on them (a sentence about another subject, its figure filed under the post's own system), and a kind of error the known-answer baseline does not already know as a leak counts. A path is held when those errors pass on so many posts that a 5 % rate is unlikely (7 of 60, 10 of 100); one path a night, the one with the highest rate. The claims it decided turn uncertain (unconfirmed, read by the second reader) and are marked, with no verdict overwritten, by the hourly verification run. A hold ends when a later verifier version's measurement is within budget, when the rule is gone, or when the owner undoes it from the Ledger; the owner's release stands for that version. It never makes the verifier more lenient, and never reads the audit. Every measurement, hold and release is written to the ledger. Off: nothing is measured, held or released, the hourly run treats the held set as empty so every marker comes off at its next run, and turning it on puts them back.",
+  },
   queue_drain: {
     env: "QUEUE_DRAIN",
     default: true,

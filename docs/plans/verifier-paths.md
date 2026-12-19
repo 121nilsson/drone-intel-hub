@@ -1,6 +1,8 @@
 # Plan: verifier paths — a known-answer gate, a rule id, a loop that only brakes
 
-Status 2026-12-19 (`deterministic-28`): steps 0 to 2 are built; step 3 is not. `-27` changed the
+Status 2026-12-19 (`deterministic-28`): steps 0 to 2 are built; step 3 is built on the server (the
+loop, the hold, the report and the panel's server function, "As built" under step 3), and its
+panel, dossier chip and Briefing line are not. `-27` changed the
 statement check only and `-28` changed no state (it names the rules, and three identity details
 say why the post path refused), so identity passes what it passed in `-26` and the table below
 stands, with the corrections step 1 made to it ("As built" under step 1).
@@ -245,8 +247,9 @@ the text above:
 
 Nightly after `evaluation:probes`, switch `verifier_path_brake`, no tokens.
 
-**What it measures.** Per pass path, up to 100 posts, one claim each whose `decidedBy` is that
-path, passing or held (one a post, as `planControls` draws). On each post the step 1 mutations
+**What it measures.** Per pass path, up to 100 posts, one claim each whose identity check passes by
+that path's rule (the check's own `rule`, not `decidedBy`, which names another check for a claim
+that check holds uncertain), passing or held (one a post, as `planControls` draws). On each post the step 1 mutations
 aimed at that path are built; the post leaks when any of them verifies. A path's rate is leaking
 posts over posts drawn. It is the share of real posts on which a constructed error passes, **not
 the path's error rate on real claims**: a wording the path cannot see leaks on nearly every
@@ -273,8 +276,8 @@ more steps. What counts is a leak of a kind the git corpus says the path catches
   `verifier_path_held` with the measurement; the ledger is the loop's only state, read as
   `src/shared/infra/evaluation/reread-hold.ts` reads its events.
 - **How a hold reaches the claims.** The checks are not touched. The hourly `verification:run`
-  applies the held set to stored verdicts: the identity check of a claim whose `decidedBy` is a
-  held path gets the marker `held: true` and keeps its verdict, confidence, detail and `rule`,
+  applies the held set to stored verdicts: the identity check of a claim on a held path (rule and
+  `pass`) gets the marker `held: true` and keeps its verdict, confidence, detail and `rule`,
   and `conclude()` counts a held pass as uncertain. Nothing is overwritten, so taking the marker
   off restores the verdict exactly, without the post: identity cannot be redone without it, and
   a claim whose post has left the archive is never re-verified. Today that run only looks at
@@ -293,14 +296,76 @@ more steps. What counts is a leak of a kind the git corpus says the path catches
   Released claims lose the marker in the next hourly run. The loop releases only what it held.
   Undo from the Ledger row; a path the owner released is not held again under the same version.
 - Never makes a path more lenient than the code, never reads `verification_audit`, and is in the
-  nightly invariants and breaker.
+  nightly invariants (see "As built" for what fits there and why the breaker does not).
 - Follows the `autonomy-change` skill: switch, `SCHEDULED_TASKS` entry, `recordTaskRun`, both
   event kinds in the same change, a test that the switch off changes nothing, and
   `sameVerification` compares `held`.
 
+**As built (server side, 2026-12-19).**
+
+- **Which claims.** A claim is on path P when its identity check has rule P and the verdict
+  `pass`: `passPathOf` in `src/entities/drone/verifier-paths.ts`. Machine claims of the
+  current version only, no claim an image reading supplied, canonical entries as the hourly run
+  verifies them.
+- **The marker.** `VerificationCheck.held`, set and removed by `applyHeldSet`
+  (`src/entities/drone/verification-held.ts`, pure). `conclude` counts a held pass as
+  uncertain; `sameVerification` compares it; `recheckBounds` keeps it. No `VERIFIER_VERSION`
+  bump. `verifyClaim` is hold-unaware, so a held path cannot make it more lenient.
+- **The hourly run** (`verify.server.ts`) reads the held set from the ledger
+  (`readHeldSet`) and applies it in the same pass as the backfill: a claim is written once,
+  with its fresh verdict and its marker. It acts when only a marker has to change, needs no post
+  for that, and also reaches the stored entries merged away (`backfillCatalogue`), which the
+  catalogue view hides. `verifyNewClaims` at ingest is not threaded: a claim on a held path is
+  verified for at most an hour. The browser has no ledger: "no held set given" leaves markers
+  alone, which is not "an empty set" (that takes them off). Switch off is the empty set, so the
+  markers come off at the next run and come back when it is on.
+- **The loop** (`src/shared/infra/evaluation/verifier-path-brake.server.ts`, task file
+  `tasks/verification/paths.ts`, `verification:paths`, 02:53, switch `verifier_path_brake`).
+  The decision is `verifier-path-brake.ts` (pure, from its own ledger events, as
+  `reread-hold.ts`) and the measurement `verifier-path-measure.ts` (pure; the draw is a hash of
+  version, rule and post id, read from the archive a batch at a time until 100 posts are usable).
+  Order in a night: look at each path without a look under this version, release what a later
+  version's look (tonight's too) finds within budget or whose rule is gone, then hold at most one
+  path from the stored measurements, so a second path over budget is held the next night without
+  a new look. A post is usable when a mutation can be built on one of its claims: a figure, a
+  unit, wording for its attribute and the system's name in the post.
+- **Known leaks** are a committed file written by `npm run verifier:baseline`
+  (`src/shared/infra/evaluation/verifier-known-leaks.json`), and a test fails when it and the
+  baseline disagree. Today only `post` has kinds that count (`post_invented_opener`,
+  `post_short_opener`, `post_figure_in_contrast`); `direct`, `anchor` and `antecedent` are
+  measured and shown, "nothing counts", and cannot be held. A missing entry makes the brake
+  stricter, not more lenient.
+- **Events.** `verifier_path_measured` (the one look, not a heartbeat), `verifier_path_held` (a
+  notable event for `ops:notify`, the claim count first in its text; the measurement, the claims
+  that turn uncertain and the second reader's cost against its daily ceiling in the payload),
+  `verifier_path_released` (in `WITHDRAWAL_OF`, so the hold gets `reversed_by` and the
+  finder report sees who ended it) and, beyond this plan, the heartbeat `verifier_paths_run`
+  (one row a night), which is how the panel can say "too few to tell, N usable posts" when no
+  measurement is recorded.
+- **Cost.** The second reader's own estimate (`entailmentPrompt`, characters over
+  `CHARS_PER_TOKEN`, `OUTPUT_RESERVE` a call) over the claims that turn uncertain, against
+  `CEILING` and `usedToday` (`verifier-path-cost.ts`). It is an upper estimate: a claim the
+  reader has already read is not read again. Over the ceiling the path is held anyway; if the
+  estimate fails, the claim count is recorded and the payload says so.
+- **Undo.** `undoVerifierPathHold` (`verifier-paths.functions.ts`) writes a release with the
+  owner as actor. A button on the Ledger row is for the UI step: no Ledger row has one today.
+- **Invariants and breaker.** The nightly invariants get `held_marker_stray`: a claim carries a
+  marker that no held path allows. It has no owner, so it is reported, and the next hourly run is
+  what fixes it; it can show once for an hour after an owner undo. The breaker is not wired: its
+  cap counts reversals of what a loop applied, and this loop's normal end of a hold (a later
+  version within budget) is a release, which would count against a healthy loop. The per-run cap
+  is structural: one hold a night, at most four holds in all.
+- **Measured against the audit.** `verifier-paths-status.server.ts` counts the answers of
+  `verification_audit` by `verifier_rule` (rows of the audit role, answers a failed control
+  voided left out), display only. The loop does not import it, and
+  `src/test/verifier-path-brake-data.test.ts` fails if a loop module touches the audit.
+  `fetchVerifierPaths` returns `VerifierPathsStatus` (`src/shared/contracts/verifier-paths.ts`).
+- **Covered by doubles only:** the loop's ledger writes, the hourly run's writes, the undo and
+  the SQL of the audit read (`a.verifier_rule` in `statusRows`): none ran on PostgreSQL.
+
 **Decision for the owner.** Counting known leaks towards a hold is the other reading of "a loop
 that holds a path that lets constructed errors through". It is one line in the loop, and it turns
-the three paths off until their gaps are closed.
+the four paths off until their gaps are closed.
 
 **Measured against the audit.** A report sets `verification_audit` answers per `verifier_rule`
 beside the loop's rate, like `seed-agreement.server.ts`. It is the only reading of a path on real

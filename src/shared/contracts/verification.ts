@@ -205,6 +205,10 @@ export const AUTONOMY_EVENT_KINDS = [
   "image_reader_control_run",
   "notification_sent",
   "catalog_repaired",
+  "verifier_path_measured",
+  "verifier_path_held",
+  "verifier_path_released",
+  "verifier_paths_run",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
@@ -235,6 +239,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   model_route_unapplied: "model_route_applied",
   extraction_hint_unapplied: "extraction_hint_applied",
   duplicate_distinct_withdrawn: "duplicate_marked_distinct",
+  verifier_path_released: "verifier_path_held",
 };
 
 /**
@@ -249,6 +254,7 @@ export const HEARTBEAT_EVENT_KINDS: readonly AutonomyEventKind[] = [
   "media_sweep_run",
   "image_reading_run",
   "image_reader_control_run",
+  "verifier_paths_run",
 ];
 
 /** Mirrors the actor_kind check constraint in migrations/018. */

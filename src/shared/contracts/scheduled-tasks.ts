@@ -267,6 +267,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names; the audit seed set's answered claims; and variants of the git posts made without a model: a figure in another unit, a figure's sentence cut, another system's figure added) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily token ceiling, apart from the readers'. It changes nothing itself. Two things read its graded results, never the seed-set posts (switch probe_brake): a model route is withdrawn when the posts probed before and after it read worse, and the re-read of the archive after a new pipeline version waits for the probes and is held while they read worse.",
   },
   {
+    name: "verification:paths",
+    cron: "53 2 * * *",
+    label: "Verifier paths",
+    every: "daily 02:53",
+    does: "Measures the four ways the verifier's identity check passes a claim on real posts, once per verifier version each: on up to 100 posts that use the path (60 at least, else \"too few to tell\" and nothing is decided) it builds the known-answer mutations aimed at the path (a sentence about another subject, its figure filed under the post's own system) and counts the posts on which one verifies. A kind the known-answer baseline already knows as a leak is shown and does not count, so a path whose every kind is a known leak is measured and cannot be held. A path is held when those errors pass on so many posts that a 5 % rate is unlikely (7 of 60, 10 of 100), one path a night, the highest rate first: the claims it decided turn uncertain, marked by the hourly verification run with their verdicts kept, and are read by the second reader. A hold ends when a later verifier version's measurement is within budget (no leak in 59 posts or more, at most one in 94), when its rule is gone, or when the owner undoes it. The owner's release stands for that verifier version. It never makes the verifier more lenient, never reads the audit seed set or the frozen holdout, and judges only constructed claims, never the verifier's verdict on a real one. Each measurement, hold and release is one ledger event; a hold tells the operator with its claim count and the second reader's cost set against its daily ceiling. No AI call.",
+    switch: "verifier_path_brake",
+  },
+  {
     name: "evaluation:routes",
     cron: "40 4 * * *",
     label: "Model routing",

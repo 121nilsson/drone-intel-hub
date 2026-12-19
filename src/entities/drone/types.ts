@@ -282,6 +282,13 @@ export interface VerificationCheck {
   rule?: VerifierRule;
   verdict: VerificationVerdict;
   /**
+   * Set by the hourly verification run on the identity check of a claim whose pass path is held
+   * (`verifier_path_held`, verification-held.ts). The check keeps its verdict, confidence, detail
+   * and rule, so that taking the marker off restores the verdict exactly and without the post;
+   * `conclude()` counts a held pass as uncertain. Only ever set on a pass.
+   */
+  held?: true;
+  /**
    * False when the check has nothing to say about this claim (a text value has no unit, a
    * seed claim has no source post). An inapplicable check is reported but never lowers coverage.
    */
