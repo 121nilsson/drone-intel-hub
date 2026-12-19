@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchTaskStatus } from "@/shared/infra/evaluation/evaluation.functions";
 import type { TaskStatus } from "@/shared/infra/task-runs.server";
@@ -51,6 +51,7 @@ describe("Automation status disclosures", () => {
     const { container } = render(<JobStatusPanel />);
 
     expect(await screen.findByText("Recorded outcome: skipped")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByText("Last recorded run that did work started")).toBeInTheDocument();
     expect(Array.from(container.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
       skippedAt,
@@ -98,13 +99,13 @@ describe("Automation status disclosures", () => {
 
   it("keeps the description and the next run behind the details", async () => {
     readJobs.mockResolvedValue([{ ...recordedJob, nextRunAt: "2026-01-01T10:00:00.000Z" }]);
-    const { container } = render(<JobStatusPanel />);
+    render(<JobStatusPanel />);
 
     await screen.findByText("Recorded outcome: ok");
-    const details = container.querySelector("details");
-    expect(details).not.toBeNull();
-    expect(details).toHaveTextContent("Files demo documents.");
-    expect(details).toHaveTextContent("Reported next scheduled run");
+    expect(screen.queryByText("Files demo documents.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("Files demo documents.")).toBeInTheDocument();
+    expect(screen.getByText(/Reported next scheduled run/)).toBeInTheDocument();
   });
 
   it("makes an unavailable initial read visible without inventing run records", async () => {

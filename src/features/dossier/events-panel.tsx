@@ -15,6 +15,7 @@ import {
 import { independentOutlets, sourceUrl, timeline } from "@/entities/drone/reported-events";
 import type { ReportedEvent } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { ExternalSourceLink } from "@/shared/ui/links";
 import { EVENT_KIND_LABEL, eventDateText } from "@/shared/ui/event-labels";
 import { EmptyNote, Panel, Tag } from "@/shared/ui/primitives";
@@ -40,6 +41,13 @@ export function EventsPanel({
   const { hidden, onRemoved } = useRemovedImages();
   const [blur] = useImageBlur();
   const [open, setOpen] = useState<LightboxItem | null>(null);
+  const [reportsOpen, setReportsOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggleReports = (id: string) =>
+    setReportsOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   // The first evidence picture of each report that is a stored post.
   const pictureOf = useMemo(() => {
     const byId = new Map(dispatches.map((d) => [d.id, d]));
@@ -91,11 +99,16 @@ export function EventsPanel({
                     {outlets === 1 ? "single source" : `${outlets} outlets`}
                   </span>
                 </p>
-                <details className="mt-1">
-                  <summary className="cursor-pointer text-xs text-muted-foreground">
-                    {e.sources.length} {e.sources.length === 1 ? "report" : "reports"}
-                  </summary>
-                  <ul className="mt-1 space-y-1.5">
+                <DisclosureRow
+                  as="div"
+                  size="sm"
+                  className="mt-2"
+                  title={e.sources.length === 1 ? "Report" : "Reports"}
+                  count={e.sources.length}
+                  open={reportsOpen.has(e.id)}
+                  onToggle={() => toggleReports(e.id)}
+                >
+                  <ul className="space-y-1.5">
                     {e.sources.map((s, i) => {
                       const url = sourceUrl(s.source);
                       const outlet = s.source.split(" · ")[0];
@@ -133,7 +146,7 @@ export function EventsPanel({
                       );
                     })}
                   </ul>
-                </details>
+                </DisclosureRow>
               </li>
             );
           })}

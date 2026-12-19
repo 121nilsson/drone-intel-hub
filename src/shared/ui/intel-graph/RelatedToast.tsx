@@ -18,6 +18,7 @@ import {
 import { Tag } from "@/shared/ui/primitives";
 import type { GraphEdge, GraphEdgeType, DeepLink } from "./intel-graph.contracts";
 import { EDGE_TYPE_LABELS, EDGE_TYPE_ICONS, edgeFigure } from "./intel-graph.contracts";
+import { DisclosureRow } from "../disclosure-row";
 import { Eyebrow } from "../primitives";
 
 interface RelatedToastProps {
@@ -178,6 +179,7 @@ export function RelatedInlineToast({
   sourceLabel: string;
   maxVisible?: number;
 }) {
+  const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const navigate = useNavigate();
 
@@ -203,21 +205,16 @@ export function RelatedInlineToast({
   };
 
   return (
-    <details className="group border border-border/50 bg-background/50 rounded p-2">
-      <summary className="flex items-center gap-2 cursor-pointer list-none">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          Related intel
-        </span>
-        <span className="font-mono text-xs text-primary">{sourceLabel}</span>
-        <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-          {edges.length} connection{edges.length === 1 ? "" : "s"}
-        </span>
-        <ChevronRight
-          className={`text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`}
-        />
-      </summary>
-
-      <ul className="mt-2 space-y-1.5 animate-slide-down">
+    <DisclosureRow
+      as="div"
+      size="sm"
+      title="Related intel"
+      count={`${edges.length} connection${edges.length === 1 ? "" : "s"}`}
+      meta={<span className="text-primary">{sourceLabel}</span>}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <ul className="space-y-1.5">
         {visibleEdges.map((edge) => (
           <li key={`${edge.type}:${edge.targetId}`}>
             <Link
@@ -254,6 +251,6 @@ export function RelatedInlineToast({
           </button>
         )}
       </ul>
-    </details>
+    </DisclosureRow>
   );
 }

@@ -211,8 +211,9 @@ describe("MediaLightbox", () => {
       />,
     );
     expect(screen.getByText(/photograph of a system/)).toBeTruthy();
-    const block = screen.getByText("Text a model read in this image").closest("details")!;
-    expect(block.hasAttribute("open")).toBe(false);
+    const toggle = screen.getByRole("button", { name: "Text a model read in this image" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("ABC-12")).toBeNull();
   });
 
   it("renders the text a model read as text, never as markup", () => {
@@ -228,6 +229,7 @@ describe("MediaLightbox", () => {
         assets={new Map([[A, a]])}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Text a model read in this image" }));
     expect(screen.getByText(hostile)).toBeTruthy();
     expect(document.querySelector("img[onerror]")).toBeNull();
     expect(document.querySelectorAll("img")).toHaveLength(1);

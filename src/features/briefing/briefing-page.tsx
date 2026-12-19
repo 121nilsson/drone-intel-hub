@@ -22,6 +22,7 @@ import {
 import { DomainCoverage } from "./domain-coverage";
 import type { Drone } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
 import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
 import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
@@ -145,6 +146,7 @@ function Briefing() {
   const [regenKey, setRegenKey] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [basisOpen, setBasisOpen] = useState(false);
   const forceRegenRef = useRef(false);
   const summarizerRef = useRef(summarizer);
   summarizerRef.current = summarizer;
@@ -373,18 +375,26 @@ function Briefing() {
           <div className="mt-auto pt-4">
             <div className="-mx-(--panel-pad) -mb-(--panel-pad) flex flex-wrap items-center justify-between gap-2 rounded-b-lg border-t bg-muted px-(--panel-pad) py-3 text-xs text-muted-foreground">
               {summary && summaryAt && (
-                <details className="min-w-0 flex-1 basis-64">
-                  <summary className="cursor-pointer hover:text-foreground">
-                    <Clock3 className="mr-1 inline size-3.5" aria-hidden />
-                    {basis?.text ?? "Summary details"}
-                  </summary>
-                  <p className="mt-2">
+                <DisclosureRow
+                  as="div"
+                  size="sm"
+                  className="flex-1 basis-64"
+                  title={
+                    <span className="text-xs font-normal text-muted-foreground">
+                      <Clock3 className="mr-1 inline size-3.5" aria-hidden />
+                      {basis?.text ?? "Summary details"}
+                    </span>
+                  }
+                  open={basisOpen}
+                  onToggle={() => setBasisOpen((o) => !o)}
+                >
+                  <p className="text-xs text-muted-foreground">
                     {summaryShared ? "Shared summary" : "Summary"} generated{" "}
                     {new Date(summaryAt).toLocaleString()} · cached until{" "}
                     {new Date(summaryAt + BRIEFING_SUMMARY_TTL_MS).toLocaleString()} (refreshes
                     about twice per day)
                   </p>
-                </details>
+                </DisclosureRow>
               )}
               <Tag
                 tone={aiConfigured ? "info" : "default"}
