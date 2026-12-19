@@ -15,6 +15,10 @@ import {
 import { catalogInvariants } from "@/entities/drone/catalog-invariants";
 import { conclude } from "@/entities/drone/verification-claim";
 import {
+  verificationByPromptVersion,
+  verificationCoverage,
+} from "@/entities/drone/verification-coverage";
+import {
   applyHeldSet,
   applyHeldToClaim,
   carryHeld,
@@ -383,5 +387,36 @@ describe("the nightly invariant on stray held markers", () => {
     expect(stray[0]!.owner).toBeUndefined();
     // Without a held set (a caller that cannot read the ledger) the check is skipped.
     expect(found()).toEqual([]);
+  });
+});
+
+describe("a prompt version is scored by what the claims were before any hold", () => {
+  it("counts a claim on a held path as verified for its prompt, and as uncertain for coverage", () => {
+    const stored = verdict([
+      identity(),
+      check({ kind: "unit_dimension", rule: "unit_dimension.match" }),
+    ]);
+    const held = applyHeldSet(stored, HELD);
+    expect(held.state).toBe("uncertain");
+    const drone = {
+      id: "d1",
+      name: "D1",
+      aliases: [],
+      specs: [
+        {
+          key: "range",
+          label: "Range",
+          claims: [
+            claim(held, { id: "a", lineage: { promptVersion: "v9" } } as Partial<SpecClaim>),
+            claim(stored, { id: "b", lineage: { promptVersion: "v9" } } as Partial<SpecClaim>),
+          ],
+        },
+      ],
+    } as unknown as Drone;
+    expect(verificationByPromptVersion([drone])).toEqual([
+      { promptVersion: "v9", verified: 2, uncertain: 0, rejected: 0, unverified: 0, total: 2 },
+    ]);
+    // What an analyst may trust still sees the hold.
+    expect(verificationCoverage([drone])).toMatchObject({ verified: 1, uncertain: 1 });
   });
 });

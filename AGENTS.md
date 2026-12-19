@@ -86,20 +86,21 @@ When a principle stops making sense, change it here, with its reason. Do not wor
 
 Ordered by what removes the most human dependence. Done means built, acting, and shown in the UI.
 
-1. **Verifier paths, four known gaps**: the loop `verification:paths` (switch
-   `verifier_path_brake`) measures each pass path of the identity check on constructed errors and
-   holds one that is proven over budget; the Autonomy panel, the Ledger undo, the dossier and the
-   Briefing show it. Each path still passes one kind of constructed error, written down as a known
-   leak in `src/test/fixtures/verifier-known-answers.baseline.json` and closed one at a time in
-   code (the leak leaves the list in the same change): `post` ("The Zarnitsa has a range of 56
-   km." in a post that names one system: a name the catalogue lacks or holds under four letters),
-   `direct` (this system named in a sentence about another subject, which is not catalogued),
-   `antecedent` ("Its rival ..." after a naming sentence) and `context_anchor` (an anchor, then a
-   sentence about an uncatalogued subject). Known leaks do not count towards a hold, so only
-   `post` can be held today. Whether they should count is the owner's decision; it would hold all
-   four paths until the gaps are closed. The mutations are in the repo (`MUTATIONS`), so a fix can
-   be fitted to them: the audit per rule, shown beside each path, is the only reading on real
-   claims.
+1. **Verifier paths, known gaps**: the loop `verification:paths` (switch `verifier_path_brake`)
+   measures each pass path of the identity check on constructed errors and holds one that is proven
+   over budget; the Autonomy panel, the Ledger undo, the dossier and the Briefing show it. Each path
+   still passes at least one kind of constructed error (`post` four, `direct` and `antecedent`
+   two, `context_anchor` one), written down as known leaks in
+   `src/test/fixtures/verifier-known-answers.baseline.json` and closed one at a time in code (a leak
+   leaves the list in the same change): `post` ("The Zarnitsa has a range of 56 km." in a post that
+   names one system: a name the catalogue lacks or holds under four letters), `direct` (this system
+   named in a sentence about another subject, which is not catalogued), `antecedent` ("Its rival
+   ..." after a naming sentence) and `context_anchor` (an anchor, then a sentence about an
+   uncatalogued subject). Known leaks do not count towards a hold, so only `post` can be held today.
+   Whether they should count is the owner's decision; on the git corpus every path leaks a known
+   kind on nearly every post, so counting them is expected to hold all four paths until the gaps are
+   closed. The mutations are in the repo (`MUTATIONS`), so a fix can be fitted to them: the audit
+   per rule, shown beside each path, is the only reading on real claims.
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.

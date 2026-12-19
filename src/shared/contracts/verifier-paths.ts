@@ -201,6 +201,11 @@ export interface VerifierPathsStatus {
   claimsWithoutRule: number;
   /** Machine claims with a verdict. */
   claimsWithVerdict: number;
+  /**
+   * False when the audit could not be read (a storage failure): each path's `audit` is then empty
+   * because nothing was read, not because nothing was audited.
+   */
+  auditAvailable: boolean;
   /** When the loop last ran, from its heartbeat. */
   lastRunAt: string | null;
 }

@@ -68,22 +68,36 @@ export function measurementSentence(
   return `Constructed errors that count passed on ${m.leaks} of ${m.posts} real posts${rateOf(m.leaks, m.posts)}. ${boundAgainstBudget(m, status.budget, status.confidence)}`;
 }
 
-/** What the tag means, for the line under it. */
+/**
+ * What the tag means, for the line under it. It says what this measurement does; whether the path
+ * is held is the standing's, and `steersSentence` says how a hold ends. A path held under an
+ * earlier version stays held whatever a later measurement says until it is within budget, so none
+ * of these says "nothing is held".
+ */
 export function statusExplanation(
   row: VerifierPathRow,
-  status: Pick<VerifierPathsStatus, "budget" | "minPosts" | "version">,
+  status: Pick<VerifierPathsStatus, "budget" | "minPosts" | "version" | "switchOn">,
 ): string {
   const { minPosts, version, budget } = status;
   const s = pathStatus(row);
+  const held = row.standing.kind === "held";
   switch (s.key) {
     case "within":
-      return "The bound is within the budget: nothing here holds the path, and a hold made under an earlier verifier version ends.";
-    case "over":
-      return `Constructed errors pass on more real posts than a rate within the ${pct(budget)} budget allows: this path is held (one path a night) unless the owner released it under this version.`;
+      return held
+        ? "The bound is within the budget, so the hold made under an earlier verifier version ends at the next nightly run."
+        : "The bound is within the budget: this measurement does not hold the path.";
+    case "over": {
+      const over = `Constructed errors pass on more real posts than a rate within the ${pct(budget)} budget allows.`;
+      if (held) return `${over} The path is held.`;
+      if (!status.switchOn) return `${over} The switch is off, so nothing is held now.`;
+      if (row.ownerReleased)
+        return `${over} The owner released it under ${version}, so it is not held again under this version.`;
+      return `${over} It is held at the next nightly run: one path is held a night, so another path over budget may be ahead of it.`;
+    }
     case "unproven":
-      return "The bound is above the budget, but the count is not high enough to prove the rate is over it. Nothing is held.";
+      return "The bound is above the budget, but the count is not high enough to prove the rate is over it, so this measurement holds nothing.";
     case "nothing_counts":
-      return "Every kind of constructed error aimed at this path is one the test suite already knows the path lets through, so none counts towards a hold and the path cannot be held.";
+      return "Every kind of constructed error aimed at this path is one the test suite already knows the path lets through, so none counts towards a hold: no measurement of this path can hold it.";
     case "too_few": {
       const n = row.look.usablePosts ?? 0;
       return `The last run${row.look.lookedAt ? ` (${dateTime(row.look.lookedAt)})` : ""} found ${n} usable post${n === 1 ? "" : "s"} for this path; ${minPosts} are needed, so nothing is decided. A post is usable when a constructed error can be built on one of its claims.`;
@@ -120,6 +134,8 @@ export function kindLines(row: VerifierPathRow): KindLine[] {
 
 /** What the path steers, said for this path (a path that cannot be held steers nothing yet). */
 export function steersSentence(row: VerifierPathRow): string {
+  if (row.standing.kind === "held")
+    return "The hold stays until a later verifier version measures within budget or the owner releases it.";
   if (row.nothingCounts)
     return "Steers nothing until a kind of error aimed at it stops passing in the test suite.";
   return "A measurement over budget holds the path: its claims become unconfirmed and go to the second reader. A hold ends under a later verifier version measured within budget, or when it is released here.";
@@ -132,7 +148,8 @@ export interface AuditLine {
 }
 
 /** The audit's answers for the claims this path decided, with the count behind them. */
-export function auditLine(row: VerifierPathRow): AuditLine {
+export function auditLine(row: VerifierPathRow, auditAvailable = true): AuditLine {
+  if (!auditAvailable) return { text: "The audit could not be read.", any: false };
   const a = row.audit;
   if (a.answered === 0 && a.cannotTell === 0)
     return { text: "No audited claim of this path yet.", any: false };

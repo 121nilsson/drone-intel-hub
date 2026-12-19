@@ -127,7 +127,7 @@ function PathBlock({
 }) {
   const tag = pathStatus(row);
   const m = row.look.measurement;
-  const audit = auditLine(row);
+  const audit = auditLine(row, status.auditAvailable);
   const lines = kindLines(row);
   const held = row.standing.kind === "held";
   return (
@@ -209,8 +209,9 @@ function Body({ status, onChanged }: { status: VerifierPathsStatus; onChanged: (
       </ul>
       <p className="mt-3 text-xs text-muted-foreground">
         {status.claimsWithoutRule} of {status.claimsWithVerdict} machine claims with a verdict carry
-        no rule: verdicts older than deterministic-28 whose post has left the archive, which a hold
-        cannot reach.
+        no rule: verdicts older than deterministic-28 whose post has left the archive, and, right
+        after a verifier upgrade, claims the hourly run has not reached yet. A hold cannot reach
+        them.
         {withoutRuleAudit
           ? ` ${withoutRuleAudit} audited claims were drawn before the rule was recorded and belong to no path above.`
           : ""}{" "}

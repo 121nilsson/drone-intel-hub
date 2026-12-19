@@ -252,6 +252,7 @@ export function buildStatus(input: {
     paths,
     claimsWithoutRule: counts.withoutRule,
     claimsWithVerdict: counts.withVerdict,
+    auditAvailable: input.auditRows !== null,
     lastRunAt: runs[0]?.at ?? null,
   };
 }

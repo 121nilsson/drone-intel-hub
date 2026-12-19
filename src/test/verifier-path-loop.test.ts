@@ -21,6 +21,8 @@ import {
   runVerifierPathBrake,
   undoPathHold,
 } from "@/shared/infra/evaluation/verifier-path-brake.server";
+import { KNOWN_LEAK_KINDS } from "@/shared/infra/evaluation/verifier-known-leaks";
+import { aimedKinds } from "@/shared/infra/evaluation/verifier-path-measure";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -309,17 +311,17 @@ describe("the nightly loop", () => {
       posts: 70,
       leaks: 70,
     });
-    expect(measurement.counted.sort()).toEqual([
-      "post_figure_in_contrast",
-      "post_invented_opener",
-      "post_short_opener",
-    ]);
-    // Kinds the baseline knows as leaks are shown, and do not count.
-    expect(measurement.kinds["post_invented"]).toMatchObject({
-      counts: false,
-      knownLeak: true,
-      leaked: 70,
-    });
+    // What counts is what the committed known-leak data does not list for the path; what it lists
+    // is shown, and does not count. Closing a leak changes the data, not this test.
+    const known = KNOWN_LEAK_KINDS[POST_RULE];
+    const aimed = aimedKinds(POST_RULE);
+    expect(known.length, "the test needs a known leak to show").toBeGreaterThan(0);
+    expect(known.length, "the test needs a kind that counts, or nothing can be held").toBeLessThan(
+      aimed.length,
+    );
+    expect(measurement.counted.sort()).toEqual(aimed.filter((k) => !known.includes(k)).sort());
+    for (const k of known)
+      expect(measurement.kinds[k], k).toMatchObject({ counts: false, knownLeak: true, leaked: 70 });
 
     const [h] = env.ledger.kinds("verifier_path_held");
     expect(h).toMatchObject({
@@ -847,14 +849,32 @@ describe("what the panel reads", () => {
       leaked: 70,
     });
     expect(post.claims).toEqual({ onPath: 70, verified: 70, held: 0 });
-    expect(post.nothingCounts).toBe(false);
+    expect(post.nothingCounts).toBe(
+      aimedKinds(POST_RULE).every((k) => KNOWN_LEAK_KINDS[POST_RULE].includes(k)),
+    );
     const direct = status.paths.find((p) => p.rule === "identity.direct")!;
-    expect(direct).toMatchObject({ nothingCounts: true, standing: { kind: "passing" } });
+    expect(direct).toMatchObject({ standing: { kind: "passing" } });
     expect(direct.look).toMatchObject({ look: "too_few", usablePosts: 0 });
-    expect(direct.aimedKinds.every((k) => k.knownLeak)).toBe(true);
+    // A path is shown as unable to be held exactly when every kind aimed at it is a known leak.
+    const directKnown = KNOWN_LEAK_KINDS["identity.direct"];
+    expect(direct.nothingCounts).toBe(
+      aimedKinds("identity.direct").every((k) => directKnown.includes(k)),
+    );
+    expect(direct.aimedKinds.map((k) => [k.name, k.knownLeak])).toEqual(
+      aimedKinds("identity.direct").map((k) => [k, directKnown.includes(k)]),
+    );
     expect(status.claimsWithVerdict).toBe(70);
     expect(status.claimsWithoutRule).toBe(0);
     expect(status.lastRunAt).not.toBeNull();
+  });
+
+  it("tells an audit that could not be read from an audit with no answers", async () => {
+    const env = await setup(catalogue(0));
+    const events = await env.ledger.repo.byActions(["verifier_paths_run"], 10);
+    const read = (auditRows: AuditRow[] | null) =>
+      buildStatus({ events, drones: [], auditRows, switchOn: true });
+    expect(read(null).auditAvailable).toBe(false);
+    expect(read([]).auditAvailable).toBe(true);
   });
 });
 
@@ -910,14 +930,26 @@ describe("the loop with the real verifier", () => {
     expect(r.held).toBeNull();
     const [m] = env.ledger.kinds("verifier_path_measured");
     const measurement = m!.after as unknown as PathMeasurement;
-    expect(measurement).toMatchObject({ posts: 70, leaks: 0, verdict: "within" });
+    expect(measurement).toMatchObject({
+      posts: 70,
+      leaks: 0,
+      verdict: aimedKinds(POST_RULE).every((k) => KNOWN_LEAK_KINDS[POST_RULE].includes(k))
+        ? "nothing_counts"
+        : "within",
+    });
     const tally = (k: string) => measurement.kinds[k]!;
-    // What the baseline says leaks today leaks here, on posts of a different wording; what it
-    // says is caught is caught. A wording that made a counting kind leak would hold the path.
-    for (const k of ["post_invented", "post_short", "post_by_contrast", "post_bullet"])
-      expect(tally(k), k).toMatchObject({ counts: false, knownLeak: true, built: 70, leaked: 70 });
-    for (const k of ["post_invented_opener", "post_short_opener", "post_figure_in_contrast"])
-      expect(tally(k), k).toMatchObject({ counts: true, knownLeak: false, built: 70, leaked: 0 });
+    // What the committed known-leak data lists for the path leaks here on every built post, on
+    // posts of a different wording; what it does not list is caught on every one. A wording that
+    // made a counting kind leak would hold the path. Closing a leak edits the data, not this test.
+    const known = KNOWN_LEAK_KINDS[POST_RULE];
+    const aimed = aimedKinds(POST_RULE);
+    expect(aimed.length).toBeGreaterThan(0);
+    for (const k of aimed)
+      expect(tally(k), k).toMatchObject(
+        known.includes(k)
+          ? { counts: false, knownLeak: true, built: 70, leaked: 70 }
+          : { counts: true, knownLeak: false, built: 70, leaked: 0 },
+      );
     expect(env.ledger.kinds("verifier_path_held")).toEqual([]);
   });
 });

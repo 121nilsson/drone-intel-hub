@@ -110,6 +110,7 @@ const statusOf = (
   paths: PASS_PATH_RULES.map((r) => rows[r] ?? row(r)),
   claimsWithoutRule: 0,
   claimsWithVerdict: 0,
+  auditAvailable: true,
   lastRunAt: "2026-12-19T02:53:00.000Z",
   ...over,
 });
@@ -217,7 +218,7 @@ describe("Verifier paths panel", () => {
     );
     const b = within(block("identity.anchor"));
     expect(b.getByText("Not proven either way")).toBeInTheDocument();
-    expect(b.getByText(/Nothing is held/)).toBeInTheDocument();
+    expect(b.getByText(/so this measurement holds nothing/)).toBeInTheDocument();
   });
 
   it("says in words that a path whose every kind is a known leak cannot be held", async () => {
@@ -240,7 +241,7 @@ describe("Verifier paths panel", () => {
     expect(b.getByText("Nothing counts")).toBeInTheDocument();
     expect(
       b.getByText(
-        /one the test suite already knows the path lets through.*the path cannot be held/,
+        /one the test suite already knows the path lets through.*no measurement of this path can hold it/,
       ),
     ).toBeInTheDocument();
     expect(b.getByText(/Steers nothing/)).toBeInTheDocument();
@@ -343,11 +344,20 @@ describe("Verifier paths panel", () => {
     ).toBeInTheDocument();
   });
 
+  it("says the audit could not be read, instead of that no claim was audited", async () => {
+    await open(statusOf({ auditAvailable: false }));
+    expect(
+      within(block("identity.direct")).getByText("The audit could not be read."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No audited claim of this path yet.")).not.toBeInTheDocument();
+  });
+
   it("says how many machine claims carry no rule, which a hold cannot reach", async () => {
     await open(statusOf({ claimsWithoutRule: 312, claimsWithVerdict: 9000 }));
     expect(
       screen.getByText(/312 of 9000 machine claims with a verdict carry no rule/),
     ).toBeInTheDocument();
+    expect(screen.getByText(/the hourly run has not reached yet/)).toBeInTheDocument();
   });
 
   it("says so when nothing has been measured, and still lists the four paths", async () => {
@@ -430,7 +440,7 @@ describe("Verifier paths panel", () => {
       // The label is set in quotes inside the sentence, so the whole sentence is read as one.
       const ask = screen.getByRole("button", { name: "Confirm release" }).previousElementSibling!;
       expect(ask).toHaveTextContent(
-        "Release this path (\u201cThe only system the post names\u201d)? Its claims are verified again at the next hourly run, and the path is not held again under deterministic-28.",
+        "Release this path (\u201cThe only system the post names\u201d)? The hold comes off at the next hourly run and each claim gets back the verdict its checks give. The path is not held again under deterministic-28.",
       );
       fetchPaths.mockResolvedValue(statusOf());
       fireEvent.click(screen.getByRole("button", { name: "Confirm release" }));
@@ -477,6 +487,116 @@ describe("Verifier paths panel", () => {
         within(block("identity.post")).getByText(/The switch is off, so no marker stands now/),
       ).toBeInTheDocument();
     });
+  });
+});
+
+describe("what the text under the tag says about the hold", () => {
+  const heldRow = (rule: PassPathRule, m: PathMeasurement) =>
+    row(rule, {
+      standing: {
+        kind: "held",
+        since: "2026-12-18T03:00:00.000Z",
+        version: "deterministic-27",
+        measurementId: "m1",
+        posts: 60,
+        leaks: 8,
+        bound: 0.24,
+        claimsAtHold: 12,
+      },
+      look: measured(m),
+    });
+  const STAYS =
+    "The hold stays until a later verifier version measures within budget or the owner releases it.";
+
+  it("never says nothing is held for a path held under an earlier version and not over budget now", async () => {
+    await open(
+      statusOf(
+        {},
+        {
+          "identity.post": heldRow(
+            "identity.post",
+            measurement("identity.post", "unproven", 61, 2, 0.1),
+          ),
+          "identity.direct": {
+            ...heldRow(
+              "identity.direct",
+              measurement("identity.direct", "nothing_counts", 80, 0, 1),
+            ),
+            nothingCounts: true,
+          },
+        },
+      ),
+    );
+    for (const rule of ["identity.post", "identity.direct"] as const) {
+      const b = block(rule);
+      expect(within(b).getByText("Held")).toBeInTheDocument();
+      expect(within(b).getByText(STAYS)).toBeInTheDocument();
+      expect(b).not.toHaveTextContent(/Nothing is held|cannot be held|steers nothing/i);
+    }
+    expect(block("identity.post")).toHaveTextContent("so this measurement holds nothing");
+  });
+
+  it("says a held path within budget under a later version is released at the next nightly run", async () => {
+    await open(
+      statusOf(
+        {},
+        {
+          "identity.post": heldRow(
+            "identity.post",
+            measurement("identity.post", "within", 70, 0, 0.04),
+          ),
+        },
+      ),
+    );
+    expect(block("identity.post")).toHaveTextContent(
+      "the hold made under an earlier verifier version ends at the next nightly run",
+    );
+  });
+
+  it("says an over-budget path that is held is held", async () => {
+    await open(
+      statusOf(
+        {},
+        {
+          "identity.post": heldRow(
+            "identity.post",
+            measurement("identity.post", "over", 60, 8, 0.24),
+          ),
+        },
+      ),
+    );
+    expect(block("identity.post")).toHaveTextContent("The path is held.");
+    expect(block("identity.post")).toHaveTextContent(STAYS);
+  });
+
+  const overRow = (over: Partial<VerifierPathRow> = {}) =>
+    row("identity.post", {
+      look: measured(measurement("identity.post", "over", 60, 8, 0.24)),
+      ...over,
+    });
+
+  it("says an over-budget path that is not held yet waits for its turn", async () => {
+    await open(statusOf({}, { "identity.post": overRow() }));
+    const b = block("identity.post");
+    expect(within(b).getByText("Passing")).toBeInTheDocument();
+    expect(b).toHaveTextContent(
+      "It is held at the next nightly run: one path is held a night, so another path over budget may be ahead of it.",
+    );
+    expect(b).not.toHaveTextContent("The path is held.");
+  });
+
+  it("says an over-budget path the owner released is not held again under this version", async () => {
+    await open(statusOf({}, { "identity.post": overRow({ ownerReleased: true }) }));
+    expect(block("identity.post")).toHaveTextContent(
+      "The owner released it under deterministic-28, so it is not held again under this version.",
+    );
+    expect(block("identity.post")).not.toHaveTextContent("held at the next nightly run");
+  });
+
+  it("says nothing is held while the switch is off", async () => {
+    await open(statusOf({ switchOn: false }, { "identity.post": overRow() }));
+    expect(block("identity.post")).toHaveTextContent("The switch is off, so nothing is held now.");
+    expect(block("identity.post")).not.toHaveTextContent("held at the next nightly run");
   });
 });
 
