@@ -10,7 +10,7 @@ import {
 import { fetchProbeReport } from "@/shared/infra/evaluation/probes.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { dateTime, pct, pctPrecise } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
+import { CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
 import { Stat } from "./stat";
 
@@ -206,9 +206,9 @@ export function ProbePanel() {
                 />
               </CardGrid>
               <div className="mt-6">
-                <h3 className="mb-1 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+                <Eyebrow as="h3" className="mb-1">
                   Per attribute family, language and model route
-                </h3>
+                </Eyebrow>
                 <DataTable
                   bare
                   cards={false}
@@ -220,9 +220,9 @@ export function ProbePanel() {
               </div>
               {report.problems.length > 0 && (
                 <div className="mt-6">
-                  <h3 className="mb-1 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+                  <Eyebrow as="h3" className="mb-1">
                     Checks that did not come out right (latest reading, wrong first)
-                  </h3>
+                  </Eyebrow>
                   <DataTable
                     bare
                     cards={false}

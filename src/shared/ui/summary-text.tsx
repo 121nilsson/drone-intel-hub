@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { Eyebrow } from "./primitives";
 import { Prose } from "./prose";
 import { parseSummary, type SummaryInline } from "./summary-markdown";
 
@@ -21,16 +22,13 @@ function Inline({ parts }: { parts: SummaryInline[] }) {
 /** A generated summary as headed sections, bullets and paragraphs. */
 export function SummaryText({ text }: { text: string }) {
   return (
-    <Prose>
+    <Prose className="summary-text">
       {parseSummary(text).map((block, i) => {
         if (block.type === "heading")
           return (
-            <h3
-              key={i}
-              className="pt-1 font-mono text-[11px] uppercase tracking-widest text-primary first:pt-0"
-            >
+            <Eyebrow key={i} as="h3" tone="primary" className="pt-1 first:pt-0">
               <Inline parts={block.inline} />
-            </h3>
+            </Eyebrow>
           );
         if (block.type === "list")
           return (

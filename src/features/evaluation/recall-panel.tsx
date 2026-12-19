@@ -3,7 +3,7 @@ import type { MissingSystem, Ratio, RecallRow } from "@/entities/drone/recall";
 import { fetchRecall, type RecallView } from "@/shared/infra/evaluation/recall.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { pct } from "@/shared/ui/format";
-import { EmptyNote, Panel, Segmented, Sparkline, Tag } from "@/shared/ui/primitives";
+import { EmptyNote, Panel, Segmented, Sparkline, Tag, Eyebrow } from "@/shared/ui/primitives";
 
 /** A rate is never shown without the count it comes from; no denominator, no rate. */
 function Rate({ r, atLeast = false }: { r: Ratio; atLeast?: boolean }) {
@@ -189,9 +189,7 @@ export function RecallPanel() {
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
-          Missing systems ({rows.length})
-        </h3>
+        <Eyebrow as="h3">Missing systems ({rows.length})</Eyebrow>
         <Segmented<OutcomeFilter>
           label="Filter missing systems by outcome"
           value={filter}

@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { NAV_GROUPS, SETTINGS, type NavPage } from "./nav-pages";
+import { Eyebrow } from "./primitives";
 
 const onPath = (path: string, to: string) =>
   to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`);
@@ -17,44 +18,43 @@ function usePath() {
 }
 
 const triggerCls =
-  "inline-flex items-center gap-1 px-2 py-1.5 font-mono text-xs tracking-wide transition-colors";
+  "inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent pt-0.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:-outline-offset-2";
+const activeTrigger = "border-primary text-foreground";
 
 /** Desktop: one menu per group; the group holding the current page reads as active. */
 export function DesktopNav() {
   const path = usePath();
   return (
-    <nav aria-label="Main" className="hidden flex-1 items-center gap-1 lg:flex">
+    <nav aria-label="Main" className="hidden min-w-0 flex-1 gap-4 self-stretch lg:flex xl:gap-6">
       {NAV_GROUPS.map((g) => {
-        const active = [...g.pages.map((p) => p.to), ...(g.also ?? [])].some((to) =>
-          onPath(path, to),
-        );
         const current = g.pages.find((p) => onPath(path, p.to));
+        const active = current || g.also?.some((to) => onPath(path, to));
         return (
           <DropdownMenu key={g.label} modal={false}>
             <DropdownMenuTrigger
               className={cn(
                 triggerCls,
-                active ? "text-primary" : "text-muted-foreground hover:text-foreground",
+                "cursor-pointer data-[state=open]:text-foreground",
+                active && activeTrigger,
               )}
+              title={current ? `${g.label} / ${current.label}` : undefined}
             >
-              {g.label}
-              {current && <span className="text-muted-foreground">· {current.label}</span>}
-              <ChevronDown className="size-3.5 opacity-70" aria-hidden />
+              <span className="shrink-0">{g.label}</span>
+              {current && <span className="truncate">/ {current.label}</span>}
+              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              className="min-w-64 rounded-none border-border bg-card p-1"
-            >
+            <DropdownMenuContent align="start" className="w-72">
               {g.pages.map((p) => (
-                <DropdownMenuItem
-                  key={p.to}
-                  asChild
-                  className="rounded-none focus:bg-secondary focus:text-foreground"
-                >
-                  <Link to={p.to} className="flex flex-col items-start gap-0">
-                    <span className={cn("text-sm", onPath(path, p.to) && "text-primary")}>
-                      {p.label}
-                    </span>
+                <DropdownMenuItem key={p.to} asChild>
+                  <Link
+                    to={p.to}
+                    activeOptions={{ exact: p.to === "/" }}
+                    className={cn(
+                      "flex min-w-0 flex-col items-start gap-0",
+                      onPath(path, p.to) && "bg-selected",
+                    )}
+                  >
+                    <span className="font-medium">{p.label}</span>
                     <span className="text-xs text-muted-foreground">{p.hint}</span>
                   </Link>
                 </DropdownMenuItem>
@@ -63,15 +63,7 @@ export function DesktopNav() {
           </DropdownMenu>
         );
       })}
-      <Link
-        to={SETTINGS.to}
-        className={cn(
-          triggerCls,
-          onPath(path, SETTINGS.to)
-            ? "text-primary"
-            : "text-muted-foreground hover:text-foreground",
-        )}
-      >
+      <Link to={SETTINGS.to} className={cn(triggerCls, onPath(path, SETTINGS.to) && activeTrigger)}>
         {SETTINGS.label}
       </Link>
     </nav>
@@ -85,10 +77,13 @@ export function MobileNav({ onNavigate }: { onNavigate: () => void }) {
     <Link
       key={p.to}
       to={p.to}
+      activeOptions={{ exact: p.to === "/" }}
       onClick={onNavigate}
       className={cn(
-        "block px-2 py-2 text-sm",
-        onPath(path, p.to) ? "bg-primary/10 text-primary" : "text-foreground/90 hover:bg-secondary",
+        "flex min-h-9 items-center rounded-md px-2 text-sm transition-colors pointer-coarse:min-h-11",
+        onPath(path, p.to)
+          ? "bg-selected font-medium text-primary"
+          : "text-foreground hover:bg-secondary",
       )}
     >
       {p.label}
@@ -98,9 +93,7 @@ export function MobileNav({ onNavigate }: { onNavigate: () => void }) {
     <nav aria-label="Main" className="space-y-4">
       {NAV_GROUPS.map((g) => (
         <div key={g.label}>
-          <p className="mb-1 px-2 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
-            {g.label}
-          </p>
+          <Eyebrow className="mb-1 px-2">{g.label}</Eyebrow>
           {g.pages.map(item)}
         </div>
       ))}

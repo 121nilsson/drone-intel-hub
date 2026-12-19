@@ -2,14 +2,13 @@ import { useState } from "react";
 import { ChartPie } from "lucide-react";
 import { DOMAINS, type Domain } from "@/entities/drone/types";
 import { DataTable } from "@/shared/ui/data-table";
-import { Segmented } from "@/shared/ui/primitives";
-import { BriefingPanel } from "./briefing-panel";
+import { Panel, Segmented } from "@/shared/ui/primitives";
 
 const colors: Record<Domain, string> = {
-  Air: "text-lime-700 dark:text-primary",
-  Land: "text-blue-600 dark:text-chart-3",
-  Sea: "text-teal-600 dark:text-teal-400",
-  Multi: "text-violet-500 dark:text-violet-400",
+  Air: "text-chart-1",
+  Land: "text-chart-3",
+  Sea: "text-chart-2",
+  Multi: "text-chart-5",
 };
 
 type SystemDomain = { domain: Domain };
@@ -31,7 +30,7 @@ export function DomainCoverage({
   const total = catalog ? systems.length : reported.length;
 
   return (
-    <BriefingPanel
+    <Panel
       icon={ChartPie}
       title="Domain coverage"
       right={
@@ -108,7 +107,6 @@ export function DomainCoverage({
               id: "week",
               header: (
                 <span>
-                  {" "}
                   <span className="hidden sm:inline">Reported / </span>7d
                 </span>
               ),
@@ -130,6 +128,6 @@ export function DomainCoverage({
           ]}
         />
       </div>
-    </BriefingPanel>
+    </Panel>
   );
 }

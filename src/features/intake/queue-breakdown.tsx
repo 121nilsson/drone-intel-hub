@@ -26,12 +26,12 @@ export function QueueBreakdown({
       {groups.map((g) => {
         const isOpen = open === g.standing;
         return (
-          <li key={g.standing} className="border border-border bg-background/50">
+          <li key={g.standing} className="inset-panel">
             <Btn
               variant="quiet"
               aria-expanded={isOpen}
               onClick={() => onToggle(isOpen ? null : g.standing)}
-              className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 p-3 font-sans"
+              className="flex w-full flex-wrap items-baseline justify-start gap-x-3 gap-y-1 p-3 font-sans"
             >
               <span className="font-mono text-xs" aria-hidden>
                 {isOpen ? "▾" : "▸"}

@@ -15,7 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Tag } from "@/shared/ui/primitives";
+import { Tag, Eyebrow } from "@/shared/ui/primitives";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import { claimKey } from "@/entities/drone/claim-review";
 import type { ClaimSelection } from "./provenance-types";
@@ -81,9 +81,7 @@ export function ProvenanceSheet({
             </SheetHeader>
             <div className="mt-4 space-y-4 text-sm">
               <div className="border-l-2 border-primary/50 pl-3">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                  Claimed value
-                </p>
+                <Eyebrow>Claimed value</Eyebrow>
                 <p className="mt-1 font-mono text-primary">
                   {cleanReading(selection.spec, claim)}
                   {n?.canonicalValue !== undefined && claim.raw
@@ -98,9 +96,7 @@ export function ProvenanceSheet({
                 )}
               </div>
               {claim.evidence && (
-                <blockquote className="border border-border bg-secondary/40 p-3 italic">
-                  “{claim.evidence}”
-                </blockquote>
+                <blockquote className="inset-panel p-3 italic">“{claim.evidence}”</blockquote>
               )}
               <div className="flex flex-wrap gap-1.5">
                 {claim.model && <Tag>{claim.model}</Tag>}
@@ -127,9 +123,9 @@ export function ProvenanceSheet({
               />
               {dispatch ? (
                 <div className="space-y-2 border-t border-border pt-4">
-                  <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  <Eyebrow>
                     Source post · {dispatch.sourceName} · {dispatch.publishedAt?.slice(0, 10)}
-                  </p>
+                  </Eyebrow>
                   {dispatch.text ? (
                     <p className="whitespace-pre-wrap break-words leading-relaxed">
                       {dispatch.text}

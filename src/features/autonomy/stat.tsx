@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Card } from "@/shared/ui/primitives";
+import { Card, Eyebrow } from "@/shared/ui/primitives";
 
 /** One figure on the autonomy pages: a label, the value, and what it is measured against. */
 export function Stat({
@@ -13,9 +13,7 @@ export function Stat({
 }) {
   return (
     <Card className="gap-1 p-3">
-      <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-        {label}
-      </span>
+      <Eyebrow as="span">{label}</Eyebrow>
       <span className="font-mono text-xl tabular-nums text-foreground">{value}</span>
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </Card>

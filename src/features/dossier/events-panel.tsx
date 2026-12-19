@@ -1,3 +1,4 @@
+import { History } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useRemovedImages } from "./use-removed-images";
 import { SectionLink } from "./dossier-navigation";
@@ -68,8 +69,8 @@ export function EventsPanel({
   return (
     <Panel
       id={preview ? "recent-events" : "events"}
+      icon={History}
       title={preview ? "Recent events" : "Reported events"}
-      className="scroll-mt-28"
       right={preview && <SectionLink id="events">View timeline</SectionLink>}
     >
       {rows.length ? (

@@ -4,7 +4,7 @@ import { type Drone } from "@/entities/drone/types";
 
 export function EvolutionTimeline({ drone: d }: { drone: Drone }) {
   return (
-    <Panel id="timeline" title="Spec evolution timeline" className="scroll-mt-28">
+    <Panel id="timeline" title="Spec evolution timeline">
       <ol className="relative ml-2 border-l border-border">
         {[...d.evolution]
           .sort((a, b) => b.date.localeCompare(a.date))

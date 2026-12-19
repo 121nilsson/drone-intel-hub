@@ -2,7 +2,7 @@ import type { Query } from "@/entities/analytics/charts";
 import { ChartPanel } from "@/shared/ui/charts/chart-panel";
 import { useReport } from "@/shared/ui/charts/use-report";
 import { Select } from "@/shared/ui/fields";
-import { Btn } from "@/shared/ui/primitives";
+import { Btn, EmptyState } from "@/shared/ui/primitives";
 import type { Widget, useDashboards } from "./use-dashboards";
 import { inputClass, periods, range } from "./ranges";
 
@@ -20,14 +20,17 @@ function WidgetView({ w, q, now }: { w: Widget; q: Query; now: number }) {
   return (
     <>
       {data?.notices.map((n) => (
-        <p key={n} className="text-xs text-warning">
+        <p
+          key={n}
+          className="mb-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-warning"
+        >
           {n}
         </p>
       ))}
       {chart ? (
         <ChartPanel chart={chart} events={data?.events} />
       ) : (
-        (error ?? (data ? "No chart data" : "Loading…"))
+        <EmptyState>{error ?? (data ? "No chart data" : "Loading…")}</EmptyState>
       )}
     </>
   );
@@ -55,7 +58,7 @@ export function Dashboard({
   return (
     <>
       {!wall && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 rounded-lg border border-border bg-card p-(--panel-pad)">
           <Select
             className={inputClass}
             aria-label="Dashboard"
@@ -74,9 +77,9 @@ export function Dashboard({
         </div>
       )}
       {!items.length && (
-        <p className="text-sm">
+        <EmptyState>
           Pin charts from any section to save them in {board.name} on this browser.
-        </p>
+        </EmptyState>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
         {items.map((w, i) => {

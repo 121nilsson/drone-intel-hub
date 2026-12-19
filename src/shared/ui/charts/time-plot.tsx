@@ -1,5 +1,16 @@
 import { groups, stamp, sum, type Point } from "@/entities/analytics/charts";
-import { describe, labels, mark, num, series, short, tone, type PlotProps } from "./plot-utils";
+import {
+  axisNum,
+  describe,
+  isDashedSeries,
+  labels,
+  mark,
+  num,
+  series,
+  short,
+  tone,
+  type PlotProps,
+} from "./plot-utils";
 export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
   const ps = c.points,
     scatter = c.form === "scatter",
@@ -38,14 +49,14 @@ export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
         return (
           <g key={t}>
             <path stroke="var(--border)" strokeDasharray="3 4" d={"M54 " + y(v) + "H568"} />
-            <text x="48" y={y(v) + 4} textAnchor="end">
-              {num(v)}
+            <text x="48" y={y(v) + 4} textAnchor="end" fill="var(--muted-foreground)">
+              {axisNum(v)}
             </text>
           </g>
         );
       })}
       {(scatter || survival
-        ? ticks.map((t) => ({ x: x(xmax * t), s: num(xmax * t) }))
+        ? ticks.map((t) => ({ x: x(xmax * t), s: axisNum(xmax * t) }))
         : axis
             .filter((_, i) => i % Math.max(1, Math.ceil(axis.length / 5)) === 0)
             .map((k) => ({
@@ -53,7 +64,7 @@ export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
               s: short(k.replace(/^\d{4}-/, ""), 10),
             }))
       ).map((v, i) => (
-        <text key={i} x={v.x} y={226} textAnchor="middle">
+        <text key={i} x={v.x} y={226} textAnchor="middle" fill="var(--muted-foreground)">
           {v.s}
         </text>
       ))}
@@ -114,10 +125,10 @@ export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
                 fill="none"
                 stroke={col}
                 strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 d={path}
-                strokeDasharray={
-                  key.includes("Previous") || key === "Projection" ? "5 4" : undefined
-                }
+                strokeDasharray={isDashedSeries(key) ? "5 4" : undefined}
               />
             )}
             {points.map(({ p, x: cx, y: cy, b }, j) => (

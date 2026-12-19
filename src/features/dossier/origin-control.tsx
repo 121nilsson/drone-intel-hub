@@ -101,7 +101,7 @@ export function OriginControl({ drone }: { drone: Drone }) {
         </form>
       )}
       {proposal && !editing && (
-        <div className="flex w-full flex-wrap items-center gap-2 rounded border border-border p-2 text-sm">
+        <div className="flex w-full flex-wrap items-center gap-2 inset-panel p-2 text-sm">
           <span>
             {proposal.support} of {proposal.total} outlets give the origin as{" "}
             <CountryBadge code={proposal.country} />

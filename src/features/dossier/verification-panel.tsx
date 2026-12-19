@@ -1,7 +1,7 @@
 import { readerObjects } from "@/entities/drone/claim-review";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { heldPathOf, isPassPathRule, PASS_PATH_INFO } from "@/entities/drone/verifier-paths";
-import { Tag } from "@/shared/ui/primitives";
+import { Tag, Eyebrow } from "@/shared/ui/primitives";
 import { CHECK_LABEL, checkMark, checkTone } from "./provenance-labels";
 
 /**
@@ -36,9 +36,7 @@ export function VerificationPanel({
   if (!verification)
     return (
       <div className="border-t border-border pt-4">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          Deterministic check
-        </p>
+        <Eyebrow>Deterministic check</Eyebrow>
         <p className="mt-1 text-xs text-muted-foreground">
           No machine check on this claim — an analyst entered it, or it predates the verifier.
         </p>
@@ -47,9 +45,7 @@ export function VerificationPanel({
   return (
     <div className="border-t border-border pt-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          Deterministic check
-        </p>
+        <Eyebrow>Deterministic check</Eyebrow>
         <Tag
           tone={
             verification.state === "verified"

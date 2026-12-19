@@ -18,6 +18,7 @@ import {
 import { Tag } from "@/shared/ui/primitives";
 import type { GraphEdge, GraphEdgeType, DeepLink } from "./intel-graph.contracts";
 import { EDGE_TYPE_LABELS, EDGE_TYPE_ICONS, edgeFigure } from "./intel-graph.contracts";
+import { Eyebrow } from "../primitives";
 
 interface RelatedToastProps {
   edges: GraphEdge[];
@@ -81,9 +82,7 @@ export function RelatedToast({ edges, sourceLabel, maxItems = 5, onDismiss }: Re
     <div className="border-l-2 border-primary/40 bg-primary/5 rounded-lg p-3 animate-slide-in">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
-          <p className="font-mono text-xs uppercase tracking-widest text-primary">
-            Related to {sourceLabel}
-          </p>
+          <Eyebrow tone="primary">Related to {sourceLabel}</Eyebrow>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {edges.length} connection{edges.length === 1 ? "" : "s"} found
           </p>

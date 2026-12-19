@@ -4,7 +4,7 @@ import type { VerifierPathRow, VerifierPathsStatus } from "@/shared/contracts/ve
 import { fetchVerifierPaths } from "@/shared/infra/verification/verifier-paths.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { dateTime, pct } from "@/shared/ui/format";
-import { Panel, Tag } from "@/shared/ui/primitives";
+import { Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
 import { ReleasePathHold } from "./release-path-hold";
 import {
@@ -131,7 +131,7 @@ function PathBlock({
   const lines = kindLines(row);
   const held = row.standing.kind === "held";
   return (
-    <li className="space-y-3 border border-border p-4" aria-label={row.label}>
+    <li className="space-y-3 inset-panel p-4" aria-label={row.label}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-medium">{row.label}</h3>
         <Tag tone={held ? "danger" : "success"}>{held ? "Held" : "Passing"}</Tag>
@@ -143,9 +143,7 @@ function PathBlock({
       <Standing row={row} status={status} onChanged={onChanged} />
 
       <div className="space-y-1 text-xs">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          Latest measurement
-        </p>
+        <Eyebrow>Latest measurement</Eyebrow>
         <p className="text-muted-foreground">{statusExplanation(row, status)}</p>
         {m && (
           <p>

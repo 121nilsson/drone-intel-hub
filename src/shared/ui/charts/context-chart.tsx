@@ -20,13 +20,13 @@ export function ContextChart({ id, label }: { id: number; label: string }) {
   return (
     <details
       onToggle={(e) => set(e.currentTarget.open ? Date.now() : 0)}
-      className="min-w-0 border border-border p-3 text-xs"
+      className="min-w-0 rounded-lg border border-border bg-card text-sm"
     >
-      <summary className="cursor-pointer font-mono text-primary">
+      <summary className="cursor-pointer rounded-lg px-(--panel-pad) py-2.5 font-medium text-primary hover:bg-muted">
         Analytics · {label} · 30 days
       </summary>
       {end > 0 && (
-        <div className="mt-3">
+        <div className="space-y-2 border-t border-border p-(--panel-pad) text-sm text-muted-foreground">
           {c &&
             r.data?.notices.map((n) => (
               <p className="text-warning" key={n}>
@@ -36,7 +36,10 @@ export function ContextChart({ id, label }: { id: number; label: string }) {
           <Suspense fallback="Loading chart…">
             {c ? <ChartPanel chart={c} /> : (r.error ?? r.data?.notices[0] ?? "Loading…")}
           </Suspense>
-          <a className="text-primary" href={"/analytics?section=" + Math.ceil(id / 8)}>
+          <a
+            className="inline-flex text-xs font-semibold text-primary underline-offset-[3px] hover:underline"
+            href={"/analytics?section=" + Math.ceil(id / 8)}
+          >
             Open Analytics ↗
           </a>
         </div>

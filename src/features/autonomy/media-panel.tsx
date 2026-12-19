@@ -6,7 +6,7 @@ import { fetchMediaStatus } from "@/shared/infra/media/media.functions";
 import { useDispatches } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { bytes } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
+import { CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
 import { Stat } from "./stat";
 
@@ -41,9 +41,9 @@ function Browser() {
   }, [dispatches]);
   return (
     <div className="mt-6">
-      <h3 className="mb-1 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+      <Eyebrow as="h3" className="mb-1">
         In the posts loaded here
-      </h3>
+      </Eyebrow>
       <CardGrid cols={3}>
         <Stat label="Posts with images" value={`${t.withImages} of ${dispatches.length}`} />
         <Stat label="Images stored" value={t.stored} />
@@ -156,9 +156,9 @@ export function MediaPanel() {
                 <Stat label="Removed by an analyst" value={status.stats.removed} />
               </CardGrid>
               <div className="mt-6">
-                <h3 className="mb-1 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+                <Eyebrow as="h3" className="mb-1">
                   Stored per day, last 14 days
-                </h3>
+                </Eyebrow>
                 {status.stats.byDay.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Nothing stored in this time.</p>
                 ) : (

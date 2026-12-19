@@ -18,6 +18,7 @@ import { Tag } from "@/shared/ui/primitives";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import type { GraphEdge, GraphEdgeType, DeepLink } from "./intel-graph.contracts";
 import { EDGE_TYPE_LABELS, EDGE_TYPE_ICONS, edgeFigure } from "./intel-graph.contracts";
+import { Eyebrow } from "../primitives";
 
 interface RelatedRailProps {
   edges: GraphEdge[];
@@ -110,9 +111,9 @@ export function RelatedRail({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h4 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        <Eyebrow as="h4">
           {title} ({edges.length})
-        </h4>
+        </Eyebrow>
         {edges.length > maxItems && (
           <span className="font-mono text-[10px] text-muted-foreground">
             +{edges.length - maxItems} more

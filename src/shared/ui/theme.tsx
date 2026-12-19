@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { Moon, Sun } from "lucide-react";
+import { buttonClass } from "./button-class";
 
 export type Theme = "dark" | "light";
 
@@ -66,14 +67,24 @@ export function ThemeToggle({
 }) {
   const { theme, toggle } = useTheme();
   const label = theme === "dark" ? "Light mode" : "Dark mode";
+  const action = `Switch to ${label.toLowerCase()}`;
   const Icon = theme === "dark" ? Sun : Moon;
   return (
     <button
       type="button"
       onClick={toggle}
-      className={className}
-      aria-label={iconOnly ? "Switch to " + label.toLowerCase() : undefined}
+      className={
+        iconOnly
+          ? buttonClass({
+              size: "icon",
+              variant: "quiet",
+              className: `size-(--control) rounded-md pointer-coarse:size-11 ${className ?? ""}`,
+            })
+          : className
+      }
+      aria-label={iconOnly ? action : undefined}
       aria-pressed={iconOnly ? undefined : theme === "light"}
+      title={iconOnly ? action : undefined}
     >
       {iconOnly ? <Icon className="size-4" aria-hidden /> : label}
     </button>

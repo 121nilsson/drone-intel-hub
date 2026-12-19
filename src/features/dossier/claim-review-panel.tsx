@@ -3,7 +3,7 @@ import type { ClaimIssue, SpecAttribute } from "@/entities/drone/types";
 import { specIdentity } from "@/entities/drone/claim-review";
 import { useDrones, useServices } from "@/shared/infra/use-services";
 import { Input, Select } from "@/shared/ui/fields";
-import { Btn, Tag } from "@/shared/ui/primitives";
+import { Btn, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
 import { CorrectionActions } from "@/shared/ui/correction-actions";
 import { ISSUE_BUTTON, ISSUE_LABEL } from "./provenance-labels";
@@ -149,9 +149,7 @@ export function ClaimReviewPanel({
     : undefined;
   return (
     <div className="space-y-2 border-t border-border pt-4">
-      <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-        Analyst review
-      </p>
+      <Eyebrow>Analyst review</Eyebrow>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -163,7 +161,7 @@ export function ClaimReviewPanel({
         </Btn>
       )}
       {fix && !review && (
-        <div className="space-y-2 border border-border bg-secondary/40 p-3">
+        <div className="space-y-2 inset-panel p-3">
           <p className="text-xs">
             <span className="font-mono text-primary">{correctionMark(fix)}</span> —{" "}
             {describeCorrection(fix)}

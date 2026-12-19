@@ -5,7 +5,7 @@ import type { AliasClaim, Drone } from "@/entities/drone/types";
 import { claimKey } from "@/entities/drone/claim-review";
 import { splitSuggestion } from "@/entities/drone/variant-split";
 import { useServices } from "@/shared/infra/use-services";
-import { Btn } from "@/shared/ui/primitives";
+import { Btn, Eyebrow } from "@/shared/ui/primitives";
 
 /**
  * Split a variant this entry has been carrying into an entry of its own, named by one alias.
@@ -61,16 +61,14 @@ export function VariantSplitPanel({
   };
 
   return (
-    <div className="space-y-3 border border-border bg-secondary/40 p-3 font-sans text-sm">
+    <div className="space-y-3 inset-panel p-3 font-sans text-sm">
       <p>
         Make <strong>{claim.alias}</strong> its own entry, a variant of {drone.name}. What is ticked
         moves with it and stays here as moved, so it can be returned.
       </p>
       {aliases.length > 0 && (
         <fieldset className="space-y-1">
-          <legend className="text-xs uppercase tracking-widest text-muted-foreground">
-            Aliases
-          </legend>
+          <Eyebrow as="legend">Aliases</Eyebrow>
           {aliases.map((a) => (
             <label key={a.id} className="flex items-center gap-2">
               <input
@@ -84,9 +82,7 @@ export function VariantSplitPanel({
         </fieldset>
       )}
       <fieldset className="space-y-1">
-        <legend className="text-xs uppercase tracking-widest text-muted-foreground">
-          Claims whose quote names {claim.alias}
-        </legend>
+        <Eyebrow as="legend">Claims whose quote names {claim.alias}</Eyebrow>
         {suggestion.claims.length ? (
           suggestion.claims.map(({ specKey, claim: c }) => {
             const key = claimKey(c);

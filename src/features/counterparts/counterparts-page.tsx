@@ -13,7 +13,15 @@ import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { DataTable } from "@/shared/ui/data-table";
 import { Select } from "@/shared/ui/fields";
-import { Loading, Panel, Tag, EmptyNote } from "@/shared/ui/primitives";
+import {
+  EmptyNote,
+  Eyebrow,
+  Loading,
+  PageTitle,
+  Panel,
+  StandingTag,
+  Tag,
+} from "@/shared/ui/primitives";
 
 function overlap(a: Drone, b: Drone) {
   const shared: string[] = [];
@@ -40,10 +48,10 @@ function EwColumn({ target, attacker }: { target: Drone; attacker: Drone }) {
   const m = ewMatrix(target, attacker);
   return (
     <div>
-      <p className="mb-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+      <Eyebrow className="mb-2">
         {target.name} vs {attacker.name} EW
         {m.antiJam && <span className="ml-2 text-accent">· anti-jam fitted</span>}
-      </p>
+      </Eyebrow>
       {!m.rows.length ? (
         <EmptyNote>No jammer recorded on {attacker.name}.</EmptyNote>
       ) : (
@@ -77,9 +85,9 @@ function KineticColumn({ target, defender }: { target: Drone; defender: Drone })
   if (!rows.length) return null;
   return (
     <div>
-      <p className="mb-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+      <Eyebrow className="mb-2">
         {target.name} vs {defender.name} kinetic envelope
-      </p>
+      </Eyebrow>
       <ul className="space-y-2">
         {rows.map((r) => (
           <li key={r.check} className={`border-l-2 p-2.5 ${KINETIC[r.verdict].cls}`}>
@@ -121,7 +129,7 @@ function SystemPanel({
           onChange={(e) => onPick(e.target.value)}
           aria-label={label}
           size="sm"
-          className="max-w-full"
+          className="max-w-full font-medium"
         >
           {options.map((x) => (
             <option key={x.id} value={x.id} className="bg-card">
@@ -165,7 +173,7 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
   if (drones.length < 2)
     return (
       <div className="space-y-6">
-        <h1 className="text-3xl font-semibold">Counterpart comparison</h1>
+        <PageTitle>Counterpart comparison</PageTitle>
         <p className="text-sm text-muted-foreground">
           Needs at least two catalogued systems to compare. Add or promote a system first.
         </p>
@@ -187,7 +195,7 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold md:text-3xl">Counterpart comparison</h1>
+      <PageTitle>Counterpart comparison</PageTitle>
       <div className="grid gap-4 md:grid-cols-2">
         <SystemPanel
           d={A}
@@ -256,11 +264,7 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
                 return (
                   <>
                     {c ? c.display : "—"}
-                    {c?.disputed && (
-                      <Tag tone="danger" className="ml-1">
-                        Disputed
-                      </Tag>
-                    )}
+                    {c?.disputed && <StandingTag state="disputed" className="ml-1" />}
                   </>
                 );
               },

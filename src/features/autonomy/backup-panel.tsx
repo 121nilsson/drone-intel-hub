@@ -4,7 +4,7 @@ import type { OpsStatus } from "@/shared/contracts/ops-report";
 import { fetchOpsStatus } from "@/shared/infra/ops/ops.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { bytes, dateTime } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
+import { CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
 import { Stat } from "./stat";
 
@@ -188,9 +188,9 @@ export function BackupPanel() {
                 />
               </CardGrid>
               <div className="mt-6">
-                <h3 className="mb-1 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+                <Eyebrow as="h3" className="mb-1">
                   Last {status.backups.runs.length} runs
-                </h3>
+                </Eyebrow>
                 <DataTable
                   bare
                   cards={false}

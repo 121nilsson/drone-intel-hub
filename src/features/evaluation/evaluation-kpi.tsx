@@ -1,13 +1,11 @@
-import { Card, Tag } from "@/shared/ui/primitives";
+import { Card, Tag, Eyebrow } from "@/shared/ui/primitives";
 import type { Prf, ReferenceCoverage } from "@/shared/infra/evaluation/evaluation";
 import { pct } from "@/shared/ui/format";
 
 export function Kpi({ label, v }: { label: string; v: Prf }) {
   return (
     <Card className="p-3">
-      <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-        {label}
-      </div>
+      <Eyebrow as="div">{label}</Eyebrow>
       <div className="mt-1 text-2xl font-semibold">F1 {v.f1.toFixed(2)}</div>
       <div className="font-mono text-xs text-muted-foreground">
         P {pct(v.precision)} · R {pct(v.recall)}

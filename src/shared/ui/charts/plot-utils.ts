@@ -5,6 +5,12 @@ export const num = (v: number) =>
     maximumFractionDigits: 2,
     ...(Math.abs(v) >= 10000 ? { notation: "compact" } : {}),
   });
+/** An axis tick: short enough for the 48px gutter ("2.7K", not "2,709.75"). */
+export const axisNum = (v: number) =>
+  v.toLocaleString("en-US", {
+    maximumFractionDigits: Math.abs(v) >= 1000 ? 1 : Math.abs(v) >= 10 ? 0 : 2,
+    ...(Math.abs(v) >= 1000 ? { notation: "compact" } : {}),
+  });
 export const paint = (i: number) =>
   i < 5 ? "var(--chart-" + (i + 1) + ")" : "hsl(" + ((i * 137) % 360) + " 64% 59%)";
 export const tone = (s: string, i: number) =>
@@ -15,6 +21,7 @@ export const tone = (s: string, i: number) =>
       : /^(ok|verified|success|processed)$/i.test(s)
         ? "var(--success)"
         : paint(i);
+export const isDashedSeries = (name: string) => name.includes("Previous") || name === "Projection";
 export const describe = (p: Point) =>
   [
     p.label,

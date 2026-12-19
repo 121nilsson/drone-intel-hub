@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonClass, type BtnSize, type BtnVariant } from "./button-class";
+import { eyebrowClass, type EyebrowTone } from "./eyebrow-class";
 
 export function Panel({
   id,
   title,
+  icon: Icon,
   right,
   children,
   className,
@@ -12,28 +15,30 @@ export function Panel({
 }: {
   id?: string;
   title?: ReactNode;
+  icon?: LucideIcon | undefined;
   right?: ReactNode;
   children: ReactNode;
-  className?: string;
-  contentClassName?: string;
+  className?: string | undefined;
+  contentClassName?: string | undefined;
 }) {
   return (
     <section
       id={id}
       className={cn(
-        "min-w-0 scroll-mt-20 border border-border bg-card/80 backdrop-blur",
+        "min-w-0 scroll-mt-[var(--panel-scroll-offset,5rem)] rounded-lg border border-border bg-card shadow-xs [overflow-wrap:anywhere]",
         className,
       )}
     >
       {title && (
-        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-2">
-          <h2 className="min-w-0 break-words font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            {title}
+        <header className="flex min-h-[54px] flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-(--panel-pad) py-2.5">
+          <h2 className="flex min-w-0 items-center gap-2.5 font-sans text-base font-semibold tracking-tight text-foreground">
+            {Icon && <Icon aria-hidden className="size-[18px] shrink-0 text-primary" />}
+            <span className="min-w-0">{title}</span>
           </h2>
           {right}
         </header>
       )}
-      <div className={cn("min-w-0 p-4", contentClassName)}>{children}</div>
+      <div className={cn("min-w-0 p-(--panel-pad)", contentClassName)}>{children}</div>
     </section>
   );
 }
@@ -43,31 +48,31 @@ export function Tag({
   tone = "default",
   className,
   title,
-  caps = true,
-  mono = true,
+  caps = false,
+  mono = false,
 }: {
   children: ReactNode;
   tone?: "default" | "primary" | "accent" | "danger" | "success" | "warning" | "info" | "muted";
-  className?: string;
-  title?: string;
+  className?: string | undefined;
+  title?: string | undefined;
   caps?: boolean;
   mono?: boolean;
 }) {
   const tones = {
-    default: "border-border text-muted-foreground",
-    primary: "border-primary/50 text-primary",
-    accent: "border-accent/50 text-accent",
-    danger: "border-destructive/50 text-destructive",
-    success: "border-success/50 text-success",
-    warning: "border-warning/50 text-warning",
-    info: "border-chart-3/50 text-chart-3",
-    muted: "border-border/60 text-muted-foreground/80",
+    default: "border-border bg-muted text-muted-foreground",
+    primary: "border-primary/25 bg-selected text-primary",
+    accent: "border-accent/25 bg-accent/10 text-accent",
+    danger: "border-destructive/25 bg-destructive/10 text-destructive",
+    success: "border-success/25 bg-success/10 text-success",
+    warning: "border-warning/25 bg-warning/10 text-warning",
+    info: "border-info/25 bg-info/10 text-info",
+    muted: "border-border bg-card text-muted-foreground",
   };
   return (
     <span
       title={title}
       className={cn(
-        "inline-flex max-w-full items-center gap-1 border px-1.5 py-0.5 text-[11px] [overflow-wrap:anywhere]",
+        "inline-flex max-w-full items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs leading-[18px] font-medium [overflow-wrap:anywhere]",
         mono ? "font-mono" : "font-sans",
         caps && "uppercase",
         tones[tone],
@@ -79,11 +84,53 @@ export function Tag({
   );
 }
 
-export function ConfidenceTag({ level }: { level: "high" | "medium" | "low" }) {
+const STANDING = {
+  disputed: { tone: "danger", label: "Disputed", title: "Sources disagree on this figure" },
+  unconfirmed: {
+    tone: "warning",
+    label: "Unconfirmed",
+    title: "No check has confirmed this figure",
+  },
+} as const;
+
+/**
+ * How firmly a figure stands, the same everywhere it is shown: "Disputed" when sources disagree,
+ * "Unconfirmed" when no check could confirm it (claimGrade). One look, so the state is recognised
+ * on the catalogue, the dossier and the briefing alike.
+ */
+export function StandingTag({
+  state,
+  title,
+  className,
+}: {
+  state: keyof typeof STANDING;
+  title?: string | undefined;
+  className?: string | undefined;
+}) {
+  const s = STANDING[state];
   return (
-    <Tag tone={level === "high" ? "primary" : level === "medium" ? "accent" : "danger"}>
-      {level}
+    <Tag tone={s.tone} title={title ?? s.title} className={cn("align-middle", className)}>
+      {s.label}
     </Tag>
+  );
+}
+
+export function ConfidenceTag({ level }: { level: "high" | "medium" | "low" }) {
+  const confidence = {
+    high: "text-success [&>span]:bg-current",
+    medium: "text-info [&>span]:border-l-4",
+    low: "text-warning",
+  };
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-[13px] leading-5 font-medium capitalize",
+        confidence[level],
+      )}
+    >
+      <span aria-hidden className="size-[7px] shrink-0 rounded-full border border-current" />
+      {level}
+    </span>
   );
 }
 
@@ -101,8 +148,10 @@ export function PageTitle({
   className?: string;
 }) {
   return (
-    <header className={cn("space-y-1", className)}>
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">{children}</h1>
+    <header className={cn("min-w-0 space-y-1.5", className)}>
+      <h1 className="font-sans text-[27px] leading-tight font-semibold tracking-[-0.043em] text-foreground sm:text-[32px]">
+        {children}
+      </h1>
       {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
     </header>
   );
@@ -166,10 +215,14 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
     <div role="status" className="space-y-4">
       <p className="font-mono text-xs text-muted-foreground">{label}</p>
-      <div className="h-7 w-1/3 animate-pulse bg-secondary" />
+      <div className="h-7 w-1/3 animate-pulse rounded-sm bg-foreground/8" />
       <div className="space-y-2">
         {[92, 78, 85, 64, 88, 72].map((w, i) => (
-          <div key={i} className="h-10 animate-pulse bg-secondary/70" style={{ width: `${w}%` }} />
+          <div
+            key={i}
+            className="h-10 animate-pulse rounded-md bg-foreground/5"
+            style={{ width: w + "%" }}
+          />
         ))}
       </div>
     </div>
@@ -202,18 +255,21 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div className="inline-flex shrink-0 border border-border" role="group" aria-label={label}>
-      {options.map((o, i) => (
+    <div
+      className="inline-flex max-w-full flex-wrap gap-0.5 rounded-[8px] border border-border bg-muted p-[3px]"
+      role="group"
+      aria-label={label}
+    >
+      {options.map((o) => (
         <button
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "px-2 py-1 font-mono text-2xs transition-colors pointer-coarse:min-h-9",
-            i > 0 && "border-l border-border",
+            "inline-flex min-h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[5px] border border-transparent px-2.5 text-[13px] font-medium transition-colors pointer-coarse:min-h-11",
             value === o.value
-              ? "bg-primary/15 text-primary"
+              ? "border-border bg-card text-foreground shadow-xs [&>svg]:text-primary"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
@@ -237,7 +293,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-start gap-3 border border-dashed border-border p-6 text-sm text-muted-foreground",
+        "flex flex-col items-start gap-3 rounded-lg border border-dashed border-border bg-card p-(--panel-pad) text-sm text-muted-foreground",
         className,
       )}
     >
@@ -271,7 +327,7 @@ export function ChipButton({
       title={title}
       disabled={disabled}
       className={cn(
-        "inline-flex min-w-0 max-w-full items-center gap-1 bg-secondary/60 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary disabled:cursor-default disabled:hover:bg-secondary/60 disabled:hover:text-muted-foreground pointer-coarse:min-h-8",
+        "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground transition-colors hover:bg-selected hover:text-primary disabled:cursor-default disabled:hover:bg-muted disabled:hover:text-muted-foreground pointer-coarse:min-h-10",
         dim && "opacity-60",
       )}
     >
@@ -310,7 +366,7 @@ export function Callout({
       onClick={onClick}
       aria-expanded={expanded}
       className={cn(
-        "flex w-full items-center justify-between gap-3 border px-3 py-2.5 text-left text-sm transition-colors",
+        "flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left text-sm transition-colors pointer-coarse:min-h-11",
         tones[tone],
       )}
     >
@@ -318,7 +374,7 @@ export function Callout({
         <span className="font-semibold">{title}</span>
         {children && <span className="block text-muted-foreground">{children}</span>}
       </span>
-      <span className="shrink-0 font-mono text-2xs uppercase tracking-wider">{action}</span>
+      <span className="shrink-0 text-xs font-semibold">{action}</span>
     </button>
   );
 }
@@ -336,21 +392,22 @@ export function Eyebrow({
   children,
   className,
   tone = "muted",
+  as: Tag = "p",
+  id,
+  title,
 }: {
   children: ReactNode;
-  className?: string;
-  tone?: "muted" | "accent";
+  className?: string | undefined;
+  tone?: EyebrowTone;
+  /** The element: a heading when it heads a section, dt in a description list, legend in a fieldset. */
+  as?: "p" | "h2" | "h3" | "h4" | "dt" | "legend" | "span" | "div";
+  id?: string;
+  title?: string;
 }) {
   return (
-    <p
-      className={cn(
-        "font-mono text-2xs uppercase tracking-widest",
-        tone === "accent" ? "text-accent" : "text-muted-foreground",
-        className,
-      )}
-    >
+    <Tag id={id} title={title} className={eyebrowClass({ tone, className })}>
       {children}
-    </p>
+    </Tag>
   );
 }
 
@@ -369,8 +426,8 @@ export function Card({
   return (
     <Tag
       className={cn(
-        "flex min-w-0 max-w-full flex-col overflow-hidden border border-border bg-card/80 [overflow-wrap:anywhere]",
-        interactive && "transition-colors hover:border-primary",
+        "flex min-w-0 max-w-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xs [overflow-wrap:anywhere]",
+        interactive && "transition-colors hover:border-input focus-within:border-primary",
         className,
       )}
     >
@@ -392,7 +449,7 @@ export function CardGrid({
   return (
     <div
       className={cn(
-        "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3",
+        "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:gap-[18px]",
         cols === 2 ? "md:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3",
         className,
       )}
@@ -432,7 +489,7 @@ export function ListRow({
   return (
     <li
       className={cn(
-        "flex min-w-0 flex-col gap-2 py-3",
+        "flex min-h-(--row-height) min-w-0 flex-col gap-2 py-2",
         !stacked && "sm:flex-row sm:items-center sm:gap-3",
         className,
       )}

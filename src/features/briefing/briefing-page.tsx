@@ -20,7 +20,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { DomainCoverage } from "./domain-coverage";
-import { BriefingPanel } from "./briefing-panel";
 import type { Drone } from "@/entities/drone/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
@@ -39,7 +38,7 @@ import {
   fetchBriefingExecutiveSummary,
   storeBriefingExecutiveSummary,
 } from "@/shared/infra/briefing.functions";
-import { Btn, Loading, Num, Tag, Card, EmptyNote } from "@/shared/ui/primitives";
+import { Btn, Loading, Num, Tag, Card, EmptyNote, Panel, Eyebrow } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
 import { Collapsible } from "@/shared/ui/collapsible";
@@ -77,7 +76,7 @@ function Tile({
 }) {
   const body = (
     <div className="flex items-center gap-3 p-3 sm:p-4">
-      <span className="hidden size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary sm:grid">
+      <span className="hidden size-11 shrink-0 place-items-center rounded-md bg-selected text-primary sm:grid">
         <Icon aria-hidden className="size-6" />
       </span>
       <div className="min-w-0 flex-1">
@@ -93,11 +92,7 @@ function Tile({
       )}
     </div>
   );
-  return (
-    <Card className="rounded-lg bg-card shadow-xs" interactive={!!open}>
-      {open ? open(body) : body}
-    </Card>
-  );
+  return <Card interactive={!!open}>{open ? open(body) : body}</Card>;
 }
 
 const tileClass =
@@ -226,9 +221,7 @@ function Briefing() {
     <div className="space-y-4 pb-4">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-primary">
-            7-day tactical intelligence briefing
-          </p>
+          <Eyebrow tone="primary">7-day tactical intelligence briefing</Eyebrow>
           <h1 className="mt-1 text-[1.65rem] leading-tight font-semibold tracking-tight text-balance md:text-[2rem]">
             Unmanned systems: weekly shifts
           </h1>
@@ -311,7 +304,7 @@ function Briefing() {
       </div>
 
       <div className={columns}>
-        <BriefingPanel
+        <Panel
           icon={FileText}
           className="flex flex-col"
           contentClassName="flex flex-1 flex-col"
@@ -367,7 +360,7 @@ function Briefing() {
             </p>
           )}
           {summary ? (
-            <Collapsible lines={BRIEFING_LINES} className="briefing-summary text-[.9375rem]">
+            <Collapsible lines={BRIEFING_LINES} className="text-[.9375rem] leading-6">
               <SummaryText text={summary} />
             </Collapsible>
           ) : (
@@ -378,7 +371,7 @@ function Briefing() {
             )
           )}
           <div className="mt-auto pt-4">
-            <div className="-mx-4 -mb-4 flex flex-wrap items-center justify-between gap-2 rounded-b-lg border-t bg-muted px-4 py-3 text-xs text-muted-foreground">
+            <div className="-mx-(--panel-pad) -mb-(--panel-pad) flex flex-wrap items-center justify-between gap-2 rounded-b-lg border-t bg-muted px-(--panel-pad) py-3 text-xs text-muted-foreground">
               {summary && summaryAt && (
                 <details className="min-w-0 flex-1 basis-64">
                   <summary className="cursor-pointer hover:text-foreground">
@@ -397,7 +390,7 @@ function Briefing() {
                 tone={aiConfigured ? "info" : "default"}
                 mono={false}
                 caps={false}
-                className="bg-chart-3/5 text-xs"
+                className="text-xs"
               >
                 <Sparkles aria-hidden className="size-3.5 shrink-0" />
                 <span className="min-w-0">
@@ -406,18 +399,18 @@ function Briefing() {
               </Tag>
             </div>
           </div>
-        </BriefingPanel>
+        </Panel>
         <DomainCoverage systems={drones} reported={brief.reported} />
       </div>
 
-      <div className="space-y-3 rounded-lg border bg-card p-4 shadow-xs empty:hidden">
+      <div className="space-y-3 rounded-lg border bg-card p-(--panel-pad) shadow-xs empty:hidden">
         <AutonomyPanel since={now - WEEK_MS} />
         <KnownAnswersLine />
         <VerifierPathsLine />
       </div>
 
       <div className={columns}>
-        <BriefingPanel
+        <Panel
           title="Latest reports"
           icon={Newspaper}
           right={
@@ -454,11 +447,11 @@ function Briefing() {
               </li>
             )}
           </ul>
-        </BriefingPanel>
+        </Panel>
         <NewClaimsPanel claims={brief.newClaims} />
       </div>
 
-      <BriefingPanel
+      <Panel
         icon={CalendarRange}
         title="Events"
         right={<span className="text-xs text-muted-foreground">reported this week</span>}
@@ -485,10 +478,10 @@ function Briefing() {
             </li>
           )}
         </ul>
-      </BriefingPanel>
+      </Panel>
 
       <div className={columns}>
-        <BriefingPanel
+        <Panel
           icon={Radar}
           title="Most reported this week"
           contentClassName="max-h-[min(22rem,45vh)] overflow-y-auto"
@@ -520,8 +513,8 @@ function Briefing() {
               </li>
             )}
           </ul>
-        </BriefingPanel>
-        <BriefingPanel
+        </Panel>
+        <Panel
           icon={Box}
           id="new-systems"
           title="First seen in reporting"
@@ -540,10 +533,10 @@ function Briefing() {
               <li className="text-sm text-muted-foreground">None this week.</li>
             )}
           </ul>
-        </BriefingPanel>
+        </Panel>
       </div>
 
-      <BriefingPanel icon={History} title="Catalog changes">
+      <Panel icon={History} title="Catalog changes">
         <ul className="space-y-2.5">
           {brief.drift.slice(0, 30).map((e, i) => {
             const tone =
@@ -569,7 +562,7 @@ function Briefing() {
             </li>
           )}
         </ul>
-      </BriefingPanel>
+      </Panel>
     </div>
   );
 }

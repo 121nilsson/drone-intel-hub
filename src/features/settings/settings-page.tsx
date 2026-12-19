@@ -1,3 +1,5 @@
+import { Cpu, Palette, Server, SlidersHorizontal } from "lucide-react";
+import { buttonClass } from "@/shared/ui/button-class";
 import { ModelTariffs } from "./model-tariffs";
 import type { ReactNode } from "react";
 import { useServices } from "@/shared/infra/use-services";
@@ -70,7 +72,7 @@ function ProviderRouting({ env }: { env: ProviderEnvConfig | null | undefined })
   const r = env?.routing;
   if (!env || !r) {
     return (
-      <Panel title="Providers">
+      <Panel icon={Server} title="Providers">
         <p className="text-xs text-muted-foreground">
           The server did not report a provider table. Check that the server environment is loaded.
         </p>
@@ -97,6 +99,7 @@ function ProviderRouting({ env }: { env: ProviderEnvConfig | null | undefined })
 
   return (
     <Panel
+      icon={Server}
       title="Providers"
       right={
         <Tag tone={r.multiProvider ? "accent" : "default"}>
@@ -232,6 +235,7 @@ export function SettingsPage() {
         Settings
       </PageTitle>
       <Panel
+        icon={Palette}
         title="Appearance"
         right={<span className="text-xs text-muted-foreground">Saved in this browser</span>}
         contentClassName="grid gap-5 sm:grid-cols-2"
@@ -242,11 +246,12 @@ export function SettingsPage() {
         </div>
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Theme</h3>
-          <ThemeToggle className="border border-border px-3 py-1 font-mono text-xs hover:bg-secondary" />
+          <ThemeToggle className={buttonClass({ variant: "ghost" })} />
         </div>
       </Panel>
       <div className="grid gap-4 xl:grid-cols-2">
         <Panel
+          icon={Cpu}
           title="Inference"
           right={
             <Tag tone={aiConfigured ? "accent" : "default"}>
@@ -279,7 +284,7 @@ export function SettingsPage() {
             </p>
           </details>
         </Panel>
-        <Panel title="Extraction thresholds">
+        <Panel icon={SlidersHorizontal} title="Extraction thresholds">
           <dl className="divide-y divide-border">
             {THRESHOLDS.map((t) => (
               <div key={t.key} className="flex items-baseline justify-between gap-4 py-2.5">

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { eyebrowClass } from "./eyebrow-class";
 
 export interface Column<T> {
   id: string;
@@ -15,7 +16,9 @@ export interface Column<T> {
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <span className="font-mono text-2xs uppercase tracking-widest text-accent">{children}</span>
+    <span className="font-mono text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+      {children}
+    </span>
   );
 }
 
@@ -28,7 +31,7 @@ function HeaderCell<T>({ c }: { c: Column<T> }) {
         c.sort ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined
       }
       className={cn(
-        "whitespace-nowrap px-3 py-2 font-mono text-2xs font-normal uppercase tracking-wider text-muted-foreground",
+        "h-(--control) whitespace-nowrap px-3 py-2 font-mono text-2xs font-medium uppercase tracking-wider text-muted-foreground first:pl-(--panel-pad) last:pr-(--panel-pad)",
         c.align === "right" && "text-right",
         dir && "text-primary",
       )}
@@ -37,7 +40,7 @@ function HeaderCell<T>({ c }: { c: Column<T> }) {
         <button
           type="button"
           onClick={c.sort.onSort}
-          className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-primary"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-sm uppercase tracking-wider hover:text-primary"
         >
           {c.header}
           {dir && <span aria-hidden>{dir === "asc" ? "↑" : "↓"}</span>}
@@ -62,7 +65,11 @@ function RowCard<T>({ columns, row }: { columns: readonly Column<T>[]; row: T })
       <dl className="space-y-1 text-xs">
         {rest.map((c) => (
           <div key={c.id} className="flex items-baseline justify-between gap-3">
-            <dt className="shrink-0 font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+            <dt
+              className={eyebrowClass({
+                className: "min-w-0 max-w-[45%] [overflow-wrap:anywhere]",
+              })}
+            >
               {c.header}
             </dt>
             <dd className="min-w-0 text-right">{c.cell(row)}</dd>
@@ -162,7 +169,7 @@ export function DataTable<T>({
             key={rowKey(row)}
             className={cn(
               "min-w-0 [overflow-wrap:anywhere]",
-              bare ? "py-3 first:pt-0" : "border border-border bg-card/80 p-3",
+              bare ? "py-3 first:pt-0" : "rounded-lg border border-border bg-card p-(--panel-pad)",
             )}
           >
             {drawCard(row)}
@@ -178,13 +185,13 @@ export function DataTable<T>({
       <div
         className={cn(
           "overflow-x-auto",
-          !bare && "border border-border bg-card/80",
+          !bare && "rounded-lg border border-border bg-card",
           both && "hidden md:block",
         )}
       >
         <table
           className={cn(
-            "w-full border-collapse text-sm",
+            "w-full border-collapse text-sm tabular-nums",
             fixed && "table-fixed",
             // Bare tables align with the panel's own padding instead of indenting the edges.
             bare && "[&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0",
@@ -214,19 +221,22 @@ export function DataTable<T>({
                   <th
                     colSpan={columns.length}
                     scope="colgroup"
-                    className="px-3 pb-1 pt-5 text-left font-normal"
+                    className="px-3 pb-1 pt-4 text-left font-normal first:pl-(--panel-pad)"
                   >
                     <SectionLabel>{g.label}</SectionLabel>
                   </th>
                 </tr>
               )}
               {g.rows.map((row) => (
-                <tr key={rowKey(row)} className="align-top transition-colors hover:bg-secondary/40">
+                <tr
+                  key={rowKey(row)}
+                  className="h-(--row-height) align-middle transition-colors hover:bg-muted"
+                >
                   {columns.map((c) => (
                     <td
                       key={c.id}
                       className={cn(
-                        "min-w-0 px-3 py-2.5",
+                        "min-w-0 px-3 py-2 first:pl-(--panel-pad) last:pr-(--panel-pad)",
                         c.align === "right" && "text-right",
                         c.className,
                       )}

@@ -1,6 +1,6 @@
 import type { FamilyAttribute } from "@/entities/drone/family-figures";
 import { SystemChip } from "@/shared/ui/links";
-import { Tag } from "@/shared/ui/primitives";
+import { Tag, StandingTag } from "@/shared/ui/primitives";
 import { backing } from "./family-figures-text";
 
 /**
@@ -22,8 +22,8 @@ export function VariantLines({ attribute }: { attribute: FamilyAttribute }) {
           <SystemChip id={l.id} name={l.name} />
           <span className="font-mono text-primary">{l.consensus.display}</span>
           <span className="text-muted-foreground">{backing(l)}</span>
-          {l.consensus.disputed && <Tag tone="danger">Disputed</Tag>}
-          {l.consensus.unconfirmed && <Tag tone="muted">Unconfirmed</Tag>}
+          {l.consensus.disputed && <StandingTag state="disputed" />}
+          {l.consensus.unconfirmed && <StandingTag state="unconfirmed" />}
         </li>
       ))}
     </ul>

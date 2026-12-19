@@ -9,7 +9,7 @@ import {
 } from "@/shared/contracts/cost-report";
 import { fetchCostReport } from "@/shared/infra/autonomy/cost-report.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
-import { Btn, CardGrid, Panel, Tag } from "@/shared/ui/primitives";
+import { Btn, CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { Stat } from "./stat";
 
 /**
@@ -127,9 +127,9 @@ function CeilingUse({ c }: { c: CostCeiling }) {
 function Ceilings({ ceilings }: { ceilings: CostCeiling[] }) {
   return (
     <div className="mt-4">
-      <h3 className="mb-1 font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+      <Eyebrow as="h3" className="mb-1">
         Daily ceilings
-      </h3>
+      </Eyebrow>
       <ul className="divide-y divide-border text-sm">
         {ceilings.map((c) => (
           <li key={c.id} className="grid gap-x-4 gap-y-1 py-2 md:grid-cols-[14rem_1fr_1fr]">
@@ -243,9 +243,7 @@ function DailyTable({ report }: { report: CostReport }) {
   return (
     <div className="mt-6">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <h3 className="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
-          Tokens per day, thousands (input plus output, UTC days)
-        </h3>
+        <Eyebrow as="h3">Tokens per day, thousands (input plus output, UTC days)</Eyebrow>
         <Btn size="sm" variant="ghost" onClick={() => setWide((w) => !w)}>
           {wide ? "7 days" : "14 days"}
         </Btn>

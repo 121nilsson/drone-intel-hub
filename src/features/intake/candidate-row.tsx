@@ -21,12 +21,12 @@ export function CandidateRow({
   const [open, setOpen] = useState(false);
   const row = rowSummary(c, standing, now);
   return (
-    <li className="min-w-0 border border-border bg-background/50">
+    <li className="min-w-0 inset-panel">
       <Btn
         variant="quiet"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 p-2 font-sans"
+        className="flex w-full min-w-0 flex-wrap items-center justify-start gap-x-3 gap-y-1 p-2 font-sans"
       >
         <span className="font-mono text-xs" aria-hidden>
           {open ? "▾" : "▸"}

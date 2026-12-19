@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useServices } from "@/shared/infra/use-services";
-import { Btn, ChipButton, Tag } from "@/shared/ui/primitives";
+import { Btn, ChipButton, Tag, Eyebrow } from "@/shared/ui/primitives";
+import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
@@ -49,7 +50,7 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
   };
 
   return (
-    <div className="min-w-0 break-words border border-border bg-background/50 p-4">
+    <div className="min-w-0 break-words inset-panel p-4">
       <div className="flex flex-wrap items-center gap-2">
         <Tag tone={c.tier === 2 ? "accent" : "default"}>Tier {c.tier}</Tag>
         <Tag tone={e.confidence > 0.75 ? "primary" : e.confidence > 0.5 ? "accent" : "danger"}>
@@ -89,9 +90,7 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
       </div>
       {e.systemExtractions && e.systemExtractions.length > 0 && (
         <div className="mt-3 space-y-2 border-l-2 border-accent/30 pl-3">
-          <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-            Per-system attribution
-          </p>
+          <Eyebrow>Per-system attribution</Eyebrow>
           {e.systemExtractions.map((system) => (
             <div key={`${system.matchId ?? system.name}`} className="text-xs">
               <p className="font-semibold">
@@ -144,7 +143,11 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
       })()}
       {pending ? (
         <details className="mt-3 border-t border-border pt-2">
-          <summary className="cursor-pointer select-none font-mono text-xs uppercase tracking-widest text-muted-foreground hover:text-foreground">
+          <summary
+            className={eyebrowClass({
+              className: "cursor-pointer select-none hover:text-foreground",
+            })}
+          >
             Decide yourself
           </summary>
           {systems.length > 0 && (

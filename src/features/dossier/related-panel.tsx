@@ -1,3 +1,4 @@
+import { Network } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { EDGE_TYPE_LABELS, RelatedRail, type GraphEdge } from "@/shared/ui/intel-graph";
@@ -19,7 +20,7 @@ export function RelatedPanel({
   return (
     <Panel
       id={preview ? "related-preview" : "related"}
-      className="scroll-mt-28"
+      icon={Network}
       title="Related intelligence"
       right={
         preview ? (

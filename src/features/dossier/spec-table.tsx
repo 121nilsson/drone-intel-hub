@@ -4,7 +4,7 @@ import { familyFigures, familyGroups, familyHeadlines } from "@/entities/drone/f
 import { groupSpecs, topSpecs } from "@/entities/drone/spec-groups";
 import { locateClaim, specIdentity } from "@/entities/drone/claim-review";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
-import { ConfidenceTag, Tag } from "@/shared/ui/primitives";
+import { ConfidenceTag, Tag, Eyebrow, StandingTag } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { displayUnit } from "@/entities/normalization/units";
 import { KeyFigures } from "./key-figures";
@@ -78,9 +78,9 @@ export function SpecTable({
               <summary className="cursor-pointer">
                 {a.spec.label} <span className="font-mono text-primary">{rangeText(a)}</span> ·{" "}
                 {a.lines.length} variant{a.lines.length === 1 ? "" : "s"}
-                {a.lines.some((l) => l.consensus.disputed) && <Tag tone="danger">Disputed</Tag>}
+                {a.lines.some((l) => l.consensus.disputed) && <StandingTag state="disputed" />}
                 {a.lines.some((l) => l.consensus.unconfirmed) && (
-                  <Tag tone="muted">Unconfirmed</Tag>
+                  <StandingTag state="unconfirmed" />
                 )}
               </summary>
               <VariantLines attribute={a} />
@@ -91,14 +91,10 @@ export function SpecTable({
   return (
     <div className="space-y-6" data-testid="family-specs">
       <section aria-label="Figures by variant">
-        <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-          By variant ({family.variants.map((v) => v.name).join(", ")})
-        </p>
+        <Eyebrow>By variant ({family.variants.map((v) => v.name).join(", ")})</Eyebrow>
         {familyGroups(family).map((g) => (
           <div key={g.id} className="mt-3">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-              {g.label}
-            </p>
+            <Eyebrow>{g.label}</Eyebrow>
             <ul className="divide-y divide-border">
               {g.attributes.map((a) => (
                 <li key={a.spec.key} className="py-2" data-testid={`family-spec-${a.spec.key}`}>
@@ -122,9 +118,7 @@ export function SpecTable({
       </section>
       {drone.specs.length > 0 && (
         <section aria-label="Reported for the family as a whole">
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Reported for the family as a whole
-          </p>
+          <Eyebrow>Reported for the family as a whole</Eyebrow>
           <p className="text-xs text-muted-foreground">
             Posts that name the family and not one variant. These are reports, not a figure for any
             one aircraft, so no consensus is shown.
@@ -235,16 +229,8 @@ function OwnSpecTable({
                     {asOf(c.stepChange)} · {previously(c.stepChange)}
                   </span>
                 )}
-                {c.disputed && (
-                  <Tag tone="danger" className="ml-1">
-                    Disputed
-                  </Tag>
-                )}
-                {c.unconfirmed && (
-                  <Tag tone="muted" className="ml-1" title="No check has confirmed this figure">
-                    Unconfirmed
-                  </Tag>
-                )}
+                {c.disputed && <StandingTag state="disputed" className="ml-1" />}
+                {c.unconfirmed && <StandingTag state="unconfirmed" className="ml-1" />}
                 <OwnSideTag support={c.support} />
               </>
             );
@@ -362,20 +348,8 @@ function OwnSpecTable({
                 </div>
                 <p className="mt-1 font-mono text-lg text-primary">
                   {c.display}
-                  {c.disputed && (
-                    <Tag tone="danger" className="ml-2 align-middle">
-                      Disputed
-                    </Tag>
-                  )}
-                  {c.unconfirmed && (
-                    <Tag
-                      tone="muted"
-                      className="ml-2 align-middle"
-                      title="No check has confirmed this figure"
-                    >
-                      Unconfirmed
-                    </Tag>
-                  )}
+                  {c.disputed && <StandingTag state="disputed" className="ml-2" />}
+                  {c.unconfirmed && <StandingTag state="unconfirmed" className="ml-2" />}
                   <OwnSideTag support={c.support} />
                 </p>
                 {c.stepChange && (

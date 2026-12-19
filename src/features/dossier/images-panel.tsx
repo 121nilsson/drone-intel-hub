@@ -1,3 +1,4 @@
+import { Images } from "lucide-react";
 import { useMemo, useState } from "react";
 import { groupMembers } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
@@ -89,7 +90,7 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
   if (preview && !visible.length) return null;
   if (visible.length === 0 && extra.length === 0)
     return (
-      <Panel id="images" title="Images" className="scroll-mt-28 lg:col-span-2">
+      <Panel id="images" icon={Images} title="Images" className="lg:col-span-2">
         <p className="text-sm text-muted-foreground">
           No stored image from a post about this system. Images are kept from posts collected after
           image collection was turned on.
@@ -160,6 +161,7 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
     const indexOf = (g: PhotoGroup) => items.findIndex((x) => x.media.asset === g.asset);
     return (
       <Panel
+        icon={Images}
         title="Images"
         right={
           <div className="flex items-center gap-3">
@@ -212,8 +214,9 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
   return (
     <Panel
       id="images"
+      icon={Images}
       title="Images"
-      className="scroll-mt-28 lg:col-span-2"
+      className="lg:col-span-2"
       right={<ImageBlurToggle />}
     >
       <div className="space-y-4">

@@ -8,7 +8,7 @@ import { awaitingBrief, summaryView } from "./summary-view";
 import { type Drone } from "@/entities/drone/types";
 import { Collapsible } from "@/shared/ui/collapsible";
 import { Prose } from "@/shared/ui/prose";
-import { Btn } from "@/shared/ui/primitives";
+import { Btn, Eyebrow } from "@/shared/ui/primitives";
 import { SummaryText } from "@/shared/ui/summary-text";
 import { TimeAgo } from "@/shared/ui/time-ago";
 
@@ -23,9 +23,7 @@ function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
       <SummaryText text={brief.overview} />
       {brief.verified.length ? (
         <section>
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Verified facts
-          </p>
+          <Eyebrow>Verified facts</Eyebrow>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {brief.verified.map((item, i) => (
               <li key={i}>{item}</li>
@@ -35,9 +33,7 @@ function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
       ) : null}
       {brief.caveats.length ? (
         <section>
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Caveats and uncertainty
-          </p>
+          <Eyebrow>Caveats and uncertainty</Eyebrow>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {brief.caveats.map((item, i) => (
               <li key={i}>{item}</li>
@@ -47,9 +43,7 @@ function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
       ) : null}
       {brief.provenance.length ? (
         <section>
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Sources and provenance
-          </p>
+          <Eyebrow>Sources and provenance</Eyebrow>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {brief.provenance.map((item, i) => (
               <li key={i}>{item}</li>
@@ -59,9 +53,7 @@ function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
       ) : null}
       {brief.nextChecks.length ? (
         <section>
-          <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            Suggested next checks
-          </p>
+          <Eyebrow>Suggested next checks</Eyebrow>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {brief.nextChecks.map((item, i) => (
               <li key={i}>{item}</li>

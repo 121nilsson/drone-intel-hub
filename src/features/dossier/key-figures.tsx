@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import type { Consensus } from "@/entities/drone/consensus";
 
 import type { SpecAttribute } from "@/entities/drone/types";
-import { ConfidenceTag, Tag } from "@/shared/ui/primitives";
+import { ConfidenceTag, Tag, StandingTag } from "@/shared/ui/primitives";
+import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 import { asOf, previously, stepSources } from "./figure-change";
 import { OwnSideTag } from "./source-profile-tag";
 import { supportDetail } from "./source-profiles";
@@ -26,13 +27,7 @@ export function KeyFigures({
     return <p className="text-sm text-muted-foreground">No specifications recorded.</p>;
   return (
     <div className="mb-3 divide-y divide-border border-b border-border text-sm [overflow-wrap:anywhere]">
-      <div
-        aria-hidden
-        className={
-          grid +
-          " hidden pb-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground sm:grid"
-        }
-      >
+      <div aria-hidden className={eyebrowClass({ className: grid + " hidden pb-2 sm:grid" })}>
         <span className="pl-5">Attribute</span>
         <span>Value</span>
         <span>Spread</span>
@@ -69,8 +64,8 @@ export function KeyFigures({
                 >
                   {c.display}
                 </span>
-                {c.disputed && <Tag tone="danger">Disputed</Tag>}
-                {c.unconfirmed && <Tag tone="muted">Unconfirmed</Tag>}
+                {c.disputed && <StandingTag state="disputed" />}
+                {c.unconfirmed && <StandingTag state="unconfirmed" />}
                 {c.stepChange && (
                   <span className="text-xs text-muted-foreground">{asOf(c.stepChange)}</span>
                 )}

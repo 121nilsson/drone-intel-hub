@@ -85,14 +85,14 @@ export function AnalyticsPage({ initial }: { initial: number }) {
   const dates = (a: string, b: string, one: (v: string) => void, two: (v: string) => void) => (
     <>
       <Input
-        className={inputClass}
+        className="w-auto max-w-full"
         aria-label="From"
         type="date"
         value={a}
         onChange={(e) => one(e.target.value)}
       />
       <Input
-        className={inputClass}
+        className="w-auto max-w-full"
         aria-label="Through"
         type="date"
         value={b}
@@ -121,8 +121,14 @@ export function AnalyticsPage({ initial }: { initial: number }) {
         <div className="flex flex-wrap items-center gap-2">
           {wall && (
             <>
-              <label className="text-xs">
-                <input type="checkbox" checked={rotate} onChange={() => cycle(!rotate)} /> Rotate
+              <label className="inline-flex items-center gap-1.5 text-xs">
+                <input
+                  className="size-4 accent-primary"
+                  type="checkbox"
+                  checked={rotate}
+                  onChange={() => cycle(!rotate)}
+                />{" "}
+                Rotate
               </label>
               <Select
                 aria-label="Refresh interval"
@@ -168,7 +174,7 @@ export function AnalyticsPage({ initial }: { initial: number }) {
             ))}
           </Select>
           <nav
-            className="hidden md:flex flex-wrap gap-1 border-y border-border py-2"
+            className="hidden flex-wrap gap-x-4 border-b border-border md:flex"
             aria-label="Analytics sections"
           >
             {[...sections, "Dashboards"].map((k, i) => (
@@ -177,10 +183,10 @@ export function AnalyticsPage({ initial }: { initial: number }) {
                 size="sm"
                 key={k}
                 className={
-                  "px-3 py-2 text-xs font-medium " +
+                  "rounded-none border-x-0 border-t-0 border-b-2 px-0 py-2 text-sm " +
                   (section === i
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-secondary")
+                    ? "border-primary text-foreground hover:bg-transparent"
+                    : "border-transparent text-muted-foreground hover:bg-transparent hover:text-foreground")
                 }
                 aria-pressed={section === i}
                 onClick={() => change(i)}
@@ -189,26 +195,34 @@ export function AnalyticsPage({ initial }: { initial: number }) {
               </Btn>
             ))}
           </nav>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {periods.map((k) => (
-              <Btn
-                variant="quiet"
-                size="sm"
-                key={k}
-                className={
-                  "px-2 py-1 font-mono " +
-                  (period === k ? "bg-secondary text-primary" : "text-muted-foreground")
-                }
-                aria-pressed={period === k}
-                onClick={() => {
-                  setPeriod(k);
-                  if (k === "All") setCompare("Off");
-                  setResolution(k === "24h" ? "hour" : k === "All" ? "month" : "day");
-                }}
-              >
-                {k}
-              </Btn>
-            ))}
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-(--panel-pad) text-sm">
+            <div
+              className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-border bg-muted p-0.5"
+              role="group"
+              aria-label="Time range"
+            >
+              {periods.map((k) => (
+                <Btn
+                  variant="quiet"
+                  size="sm"
+                  key={k}
+                  className={
+                    "min-h-7 px-2 py-0.5 " +
+                    (period === k
+                      ? "border-border bg-card text-foreground shadow-xs hover:bg-card"
+                      : "text-muted-foreground")
+                  }
+                  aria-pressed={period === k}
+                  onClick={() => {
+                    setPeriod(k);
+                    if (k === "All") setCompare("Off");
+                    setResolution(k === "24h" ? "hour" : k === "All" ? "month" : "day");
+                  }}
+                >
+                  {k}
+                </Btn>
+              ))}
+            </div>
             {period === "Custom" && dates(from, to, start, end)}
             <Select
               className={inputClass}
@@ -221,7 +235,7 @@ export function AnalyticsPage({ initial }: { initial: number }) {
               ))}
             </Select>
             {section <= 10 && (
-              <label>
+              <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                 Compare{" "}
                 <Select
                   className={inputClass}
@@ -260,19 +274,35 @@ export function AnalyticsPage({ initial }: { initial: number }) {
                 ))}
               </Select>
             )}
-            <label>
-              <input type="checkbox" checked={events} onChange={() => toggle(!events)} /> Events
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input
+                className="size-4 accent-primary"
+                type="checkbox"
+                checked={events}
+                onChange={() => toggle(!events)}
+              />{" "}
+              Events
             </label>
           </div>
         </>
       )}
-      {state.warning && <p role="alert">{state.warning}</p>}
+      {state.warning && (
+        <p
+          role="alert"
+          className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning"
+        >
+          {state.warning}
+        </p>
+      )}
       {section === 11 ? (
         <Dashboard state={state} q={q} now={now} wall={wall} />
       ) : (
         <>
           {(main.error || other.error) && (
-            <p role="alert" className="text-warning">
+            <p
+              role="alert"
+              className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning"
+            >
               {main.error ?? other.error}
             </p>
           )}

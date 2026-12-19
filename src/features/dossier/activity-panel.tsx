@@ -45,7 +45,7 @@ export function ActivityPanel({ activity }: { activity: readonly ActivityRecord[
     [activity],
   );
   return (
-    <Panel id="activity" title="Reported activity" className="scroll-mt-28">
+    <Panel id="activity" title="Reported activity">
       {rows.length ? (
         <ul className="space-y-3 text-sm">
           {rows.map((r) => (
