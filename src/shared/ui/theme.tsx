@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Toaster } from "@/components/ui/sonner";
 import { Moon, Sun } from "lucide-react";
 import { buttonClass } from "./button-class";
+import { Segmented } from "./primitives";
 
 export type Theme = "dark" | "light";
 
@@ -88,6 +89,22 @@ export function ThemeToggle({
     >
       {iconOnly ? <Icon className="size-4" aria-hidden /> : label}
     </button>
+  );
+}
+
+/** Light or dark as a two-way switch, for a settings page where both choices should be visible. */
+export function ThemeChoice() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <Segmented<Theme>
+      label="Theme"
+      value={theme}
+      onChange={setTheme}
+      options={[
+        { value: "light", label: "Light" },
+        { value: "dark", label: "Dark" },
+      ]}
+    />
   );
 }
 

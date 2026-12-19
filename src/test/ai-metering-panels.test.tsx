@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { AttemptPanel } from "@/features/autonomy/attempt-panel";
 import { ModelTariffs } from "@/features/settings/model-tariffs";
-import type { AttemptSummary } from "@/shared/contracts/ai-attempts";
+import type { AttemptSummary, ModelTariff } from "@/shared/contracts/ai-attempts";
 
 const row: AttemptSummary = {
   provider: "test",
@@ -38,7 +38,7 @@ const svc = {
       { ...row, purpose: "extraction_tier2" },
     ],
   })),
-  modelTariffs: vi.fn(async () => [
+  modelTariffs: vi.fn(async (): Promise<ModelTariff[]> => [
     {
       provider: "test",
       model: "m",
@@ -52,12 +52,41 @@ const svc = {
   ]),
 };
 vi.mock("@/shared/infra/use-services", () => ({ useServices: () => svc }));
-it("shows configured and default factors separately", async () => {
+it("shows input and output weights apart when they differ, with where each came from", async () => {
   render(<ModelTariffs />);
-  expect((await screen.findAllByText("(configured)"))[0]?.parentElement?.textContent).toContain(
-    "12×",
-  );
-  expect(screen.getAllByText("(default)")[0]?.parentElement?.textContent).toContain("1×");
+  const cell = (await screen.findByText("Verifier")).closest("tr")!;
+  expect(cell.textContent).toContain("In 1× default, out 12× configured");
+});
+it("folds free models into one row and keeps a paused provider in view", async () => {
+  svc.modelTariffs.mockResolvedValueOnce([
+    {
+      provider: "groq",
+      model: "a",
+      account: "groq",
+      roles: ["Tier 1"],
+      input: 0,
+      output: 0,
+      inputSource: "free",
+      outputSource: "free",
+    },
+    {
+      provider: "nvidia",
+      model: "b",
+      account: "nvidia",
+      roles: ["Tier 2"],
+      input: 0,
+      output: 0,
+      inputSource: "free",
+      outputSource: "free",
+      budgetInvalid: true,
+    },
+  ]);
+  render(<ModelTariffs />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Provider paused");
+  expect(screen.getByRole("button", { name: /1 free model/ })).toBeTruthy();
+  expect(screen.queryByText("Tier 1")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /1 free model/ }));
+  expect(screen.getByText("Tier 1")).toBeTruthy();
 });
 it("totals filtered reader traffic separately from extraction and caller keys", async () => {
   render(<AttemptPanel />);

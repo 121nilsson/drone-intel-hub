@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { useServices } from "@/shared/infra/use-services";
 import type { ProviderEnvConfig, ProviderStatus } from "@/shared/contracts/ai";
 
 /**
- * The routing panel is diagnostics, so what it must never do is quietly mislead: no provider with
- * a key, or a fallback that cannot resolve the model id, both have to be visible rather than
- * inferred. Rendering it is the only way to be sure the facts reach the operator.
+ * The routing panels are diagnostics, so what they must never do is quietly mislead: no provider
+ * with a key, or a tier that silently changes model when its provider goes down, both have to be
+ * visible rather than inferred. Rendering is the only way to be sure the facts reach the operator.
  */
 
 vi.mock("@/shared/infra/use-services", () => ({ useServices: () => mockServices }));
+// The page reads the model choice report; it stays loading here, off the network.
+vi.mock("@/shared/infra/autonomy/model-route-report.functions", () => ({
+  fetchModelRouteReport: () => new Promise(() => {}),
+}));
 
 vi.mock("@/shared/infra/services", () => ({
   DEFAULT_SETTINGS: {
@@ -79,35 +83,58 @@ const renderWith = (providerEnv: ProviderEnvConfig | null) => {
   return render(<SettingsPage />);
 };
 
-// Scope provider assertions to the desktop table, excluding the routing summary.
+// Scope provider assertions to the provider table, apart from the model chain above it.
 const providerTable = () => within(screen.getByRole("table", { name: "Providers" }));
+/** A role's line in the model chain, as text. */
+const chain = (role: string) =>
+  screen.getByText(role, { selector: "dt" }).nextElementSibling?.textContent ?? "";
+const NAMESPACE_NOTE = /only in .* catalogue/;
 
-describe("Settings: provider routing panel", () => {
-  it("lists every provider with its base URL, default model and credential", () => {
+describe("Settings: providers and the model chain", () => {
+  it("lists every provider with its base URL, default model and whether its key is set", () => {
     renderWith({ hasKey: true, routing: routing() });
 
     const table = providerTable();
     expect(table.getByText("nvidia")).toBeTruthy();
     expect(table.getByText("groq")).toBeTruthy();
     expect(table.getByText("https://nvidia.test/v1")).toBeTruthy();
-    expect(table.getByText("nvidia/default-model")).toBeTruthy();
-    expect(table.getByText("NVIDIA_API_KEY set")).toBeTruthy();
+    // The provider has its own column, so its namespace is not repeated on the model.
+    expect(table.getAllByText("default-model")).toHaveLength(2);
+    expect(table.getAllByText("Set")).toHaveLength(2);
+    expect(table.getByText("NVIDIA_API_KEY")).toBeTruthy();
   });
 
-  it("shows the requested models and the configured order", () => {
-    const { container } = renderWith({
+  it("shows each tier's model first and the fallbacks in the order they are tried", () => {
+    renderWith({
       hasKey: true,
       tier1Model: "nvidia/nemotron-3-super-120b-a12b",
       routing: routing(),
     });
 
-    // The id also appears in the drift note, so scope to the summary line.
-    expect(container.textContent).toContain(
-      "Tier 1 requests nvidia/nemotron-3-super-120b-a12b — first tried on nvidia",
+    // The first provider is handed the configured model; each fallback its own model.
+    expect(chain("Tier 1")).toBe(
+      "nvidianemotron-3-super-120b-a12b(tried first)thengroqtier1-model",
     );
-    // The chain asks each provider for its OWN model, which is the point of the panel.
-    expect(container.textContent).toContain("groq → groq/tier1-model");
-    expect(screen.getByText(/tier1 configured order \(not used for routing\)/)).toBeTruthy();
+    expect(chain("Tier 2")).toBe("nvidiatier2-model(tried first)thengroqtier2-model");
+  });
+
+  it("greys out a provider with a key that the server skips, and counts only those in use", () => {
+    renderWith({
+      hasKey: true,
+      routing: routing({ available: ["groq"], multiProvider: false }),
+    });
+
+    expect(providerTable().getByText("Set, skipped by AI_SKIP_PROVIDERS")).toBeTruthy();
+    expect(screen.getByText("Providers in use").nextElementSibling?.textContent).toBe("1 of 2");
+    expect(chain("Tier 1")).toBe("groqtier1-model(tried first)");
+  });
+
+  it("keeps the configured order, which routing does not use, behind a disclosure", () => {
+    renderWith({ hasKey: true, routing: routing() });
+
+    expect(screen.queryByText("groq → nvidia")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Configured order, not used for routing/ }));
+    expect(screen.getByText("groq → nvidia")).toBeTruthy();
   });
 
   it("warns that a namespaced model quietly changes when its provider goes down", () => {
@@ -117,21 +144,16 @@ describe("Settings: provider routing panel", () => {
       routing: routing(),
     });
 
-    // The old wording claimed fallback could not resolve the id. That is fixed: each provider now
-    // gets its own model. The residual risk is silent model drift, which is what this states.
-    expect(screen.getByText(/quietly switches to the fallback models above/)).toBeTruthy();
-    expect(screen.queryByText(/doomed request/)).toBeNull();
+    expect(screen.getByText(NAMESPACE_NOTE).textContent).toContain(
+      "switches to the fallbacks above without a notice",
+    );
   });
 
   it("does not raise that warning for a bare model id", () => {
-    const { container } = renderWith({
-      hasKey: true,
-      tier1Model: "gpt-4o-mini",
-      routing: routing(),
-    });
+    renderWith({ hasKey: true, tier1Model: "gpt-4o-mini", routing: routing() });
 
-    expect(container.textContent).toContain("Tier 1 requests gpt-4o-mini");
-    expect(screen.queryByText(/quietly switches to the fallback models above/)).toBeNull();
+    expect(chain("Tier 1")).toContain("gpt-4o-mini");
+    expect(screen.queryByText(NAMESPACE_NOTE)).toBeNull();
   });
 
   it("does not raise it when only one provider is configured", () => {
@@ -145,8 +167,8 @@ describe("Settings: provider routing panel", () => {
       }),
     });
 
-    expect(screen.getByText("single provider")).toBeTruthy();
-    expect(screen.queryByText(/quietly switches to the fallback models above/)).toBeNull();
+    expect(screen.getByText("Single provider")).toBeTruthy();
+    expect(screen.queryByText(NAMESPACE_NOTE)).toBeNull();
   });
 
   it("says plainly when no provider has a key", () => {
@@ -160,13 +182,15 @@ describe("Settings: provider routing panel", () => {
     });
 
     expect(screen.getByText(/No provider has a key set/)).toBeTruthy();
-    expect(providerTable().getByText("no key")).toBeTruthy();
+    expect(providerTable().getByText("No key")).toBeTruthy();
+    expect(chain("Tier 1")).toBe("Built-in local extraction");
   });
 
   it("explains itself when the server reported no provider table", () => {
     renderWith({ hasKey: false });
 
     expect(screen.getByText(/did not report a provider table/)).toBeTruthy();
+    expect(screen.getByText(/did not report its providers, so fallbacks are unknown/)).toBeTruthy();
   });
 
   // A provider without a key must still be listed - an operator cannot set a variable for a
@@ -182,6 +206,6 @@ describe("Settings: provider routing panel", () => {
     });
 
     expect(providerTable().getByText("groq")).toBeTruthy();
-    expect(providerTable().getByText("no key")).toBeTruthy();
+    expect(providerTable().getByText("No key")).toBeTruthy();
   });
 });
