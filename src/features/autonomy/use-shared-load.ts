@@ -9,6 +9,8 @@ interface Entry {
   data: unknown;
   error: string | null;
   pending: Promise<void> | null;
+  /** The fetch the readers use now. Services swap after hydration; a new one reads again. */
+  source: () => Promise<unknown>;
   /** Readers mounted now; the reading is dropped when the last one leaves. */
   readers: number;
 }
@@ -18,9 +20,10 @@ const listeners = new Map<string, Set<() => void>>();
 
 const notify = (key: string) => listeners.get(key)?.forEach((l) => l());
 
-function load(key: string, entry: Entry, fetch: () => Promise<unknown>): void {
+function load(key: string, entry: Entry): void {
   if (entry.pending) return;
-  entry.pending = fetch()
+  const source = entry.source;
+  entry.pending = source()
     .then(
       (data) => {
         entry.data = data;
@@ -32,6 +35,8 @@ function load(key: string, entry: Entry, fetch: () => Promise<unknown>): void {
     )
     .finally(() => {
       entry.pending = null;
+      // The source changed while this was in flight: what came back is the old one's answer.
+      if (entry.source !== source && entry.readers > 0) return load(key, entry);
       // The next visit reads afresh rather than showing what this one read.
       if (entry.readers === 0 && entries.get(key) === entry) entries.delete(key);
       notify(key);
@@ -51,7 +56,7 @@ export function useShared<T>(key: string, fetch: () => Promise<T>): Loaded<T> {
   useEffect(() => {
     let entry = entries.get(key);
     if (!entry) {
-      entry = { data: null, error: null, pending: null, readers: 0 };
+      entry = { data: null, error: null, pending: null, source: fetch, readers: 0 };
       entries.set(key, entry);
     }
     const own = entry;
@@ -60,7 +65,10 @@ export function useShared<T>(key: string, fetch: () => Promise<T>): Loaded<T> {
     const set = listeners.get(key) ?? new Set<() => void>();
     set.add(listener);
     listeners.set(key, set);
-    if (own.data === null && !own.error) load(key, own, fetch);
+    if (own.source !== fetch) {
+      own.source = fetch;
+      load(key, own);
+    } else if (own.data === null && !own.error) load(key, own);
     else listener();
     return () => {
       set.delete(listener);
@@ -70,8 +78,8 @@ export function useShared<T>(key: string, fetch: () => Promise<T>): Loaded<T> {
   }, [key, fetch]);
   const reload = useCallback(() => {
     const entry = entries.get(key);
-    if (entry) load(key, entry, fetch);
-  }, [key, fetch]);
+    if (entry) load(key, entry);
+  }, [key]);
   const entry = entries.get(key);
   return { data: (entry?.data as T | undefined) ?? null, error: entry?.error ?? null, reload };
 }
