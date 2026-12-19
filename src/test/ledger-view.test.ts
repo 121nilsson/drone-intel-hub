@@ -6,6 +6,7 @@ import {
   dayLabel,
   groupByDay,
   reasonText,
+  shortId,
   ruleTracks,
   shadowDays,
   subjectOf,
@@ -147,6 +148,12 @@ describe("what a row is about", () => {
       subjectOf(merged("", "hyp-add_stopword-67o0df", { targetCollection: "dynamic_rules" })),
     ).toEqual({ name: "Rule", id: "hyp-add_stopword-67o0df" });
     expect(collectionName("candidates")).toBe("Intake queue");
+    expect(subjectOf(merged("", "queue", { targetCollection: "candidates" }))).toEqual({
+      name: "Intake queue",
+    });
+    expect(shortId("f5ce80b0f18632383b2a0de2c5211162603cf2649619176ed26379145d727a17")).toBe(
+      "f5ce80b0f186…",
+    );
     expect(collectionName("brand_new_things")).toBe("Brand new things");
   });
 });

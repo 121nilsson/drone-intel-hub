@@ -93,7 +93,10 @@ function namePrefix(e: AutonomyEvent): string | undefined {
 
 export function subjectOf(e: AutonomyEvent): LedgerSubject {
   if (e.targetCollection !== "drones") {
-    return { name: collectionName(e.targetCollection), id: e.targetId };
+    const name = collectionName(e.targetCollection);
+    // "queue" on the intake queue says nothing the name does not.
+    const repeats = name.toLowerCase().split(" ").includes(e.targetId.toLowerCase());
+    return repeats ? { name } : { name, id: e.targetId };
   }
   if (WHOLE.has(e.targetId)) return { name: sentence(e.targetId) };
   const [first, second] = e.targetId.split("/");
@@ -110,6 +113,11 @@ export function reasonText(e: AutonomyEvent): string | undefined {
   if (!e.reason) return undefined;
   const rest = namePrefix(e) ? e.reason.slice(e.reason.indexOf(": ") + 2) : e.reason;
   return sentence(rest) || undefined;
+}
+
+/** A long id (an image hash) cut to its first characters; the whole id stays in the tooltip. */
+export function shortId(id: string): string {
+  return id.length > 24 ? `${id.slice(0, 12)}…` : id;
 }
 
 export type LedgerLine =

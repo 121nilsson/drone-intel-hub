@@ -15,6 +15,7 @@ import {
   coverageOf,
   groupByDay,
   reasonText,
+  shortId,
   subjectOf,
   type Coverage,
   type LedgerLine,
@@ -449,9 +450,9 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
             )}
             {s.field && <span className="text-muted-foreground"> {s.field}</span>}
             {s.id && (
-              <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+              <span className="font-mono text-[13px] text-muted-foreground" title={s.id}>
                 {" "}
-                {s.id}
+                {shortId(s.id)}
               </span>
             )}
             {e.reversedBy && (
