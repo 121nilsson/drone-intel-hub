@@ -1,4 +1,4 @@
-import type { MediaAsset } from "@/entities/media/types";
+import type { ImageVerdict, MediaAsset } from "@/entities/media/types";
 import type { MediaStats } from "./media-store";
 
 /** What the Operations page shows about stored images. Read by `fetchMediaStatus`. */
@@ -46,5 +46,12 @@ export const MAX_RESEMBLING_IDS = 20;
  */
 export type RemoveImageResult =
   { ok: true; removed: string[]; posts: number } | { ok: false; reason: string };
+
+/**
+ * `setImageVerdict`: an analyst's optional thumb on a picture for one entry's page, or `null` to
+ * take it back. `verdicts` is every thumb the picture holds afterwards.
+ */
+export type ImageVerdictResult =
+  { ok: true; verdicts: Record<string, ImageVerdict> } | { ok: false; reason: string };
 
 export type { MediaAsset, MediaStats };

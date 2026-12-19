@@ -198,6 +198,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "queue_set_aside",
   "alias_set_aside",
   "image_removed",
+  "image_verdict_set",
   "image_resemblance_withdrawn",
   "media_sweep_run",
   "image_reading_run",

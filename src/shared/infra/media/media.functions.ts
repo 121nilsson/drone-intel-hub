@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
-import { isAssetId } from "@/entities/media/types";
+import { IMAGE_VERDICT_VALUES, isAssetId, type ImageVerdictValue } from "@/entities/media/types";
 import {
   MAX_ASSET_LOOKUP,
   MAX_RESEMBLING_IDS,
+  type ImageVerdictResult,
   type MediaAsset,
   type MediaStatus,
   type RemoveImageResult,
@@ -55,6 +56,26 @@ export const fetchResemblances = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<MediaAsset[]> => {
     const { resemblingAssets } = await import("./media-status.server");
     return await resemblingAssets(data.droneIds);
+  });
+
+const checkVerdict = (
+  d: unknown,
+): { id: string; droneId: string; verdict: ImageVerdictValue | null } => {
+  const o = (d ?? {}) as { id?: unknown; droneId?: unknown; verdict?: unknown };
+  if (!isAssetId(o.id)) throw new Error("not an asset id");
+  if (typeof o.droneId !== "string" || o.droneId.length === 0 || o.droneId.length > 200)
+    throw new Error("droneId must be an entry id");
+  if (o.verdict !== null && !IMAGE_VERDICT_VALUES.includes(o.verdict as ImageVerdictValue))
+    throw new Error("verdict must be fits, not_this or null");
+  return { id: o.id, droneId: o.droneId, verdict: o.verdict as ImageVerdictValue | null };
+};
+
+/** An analyst's optional thumb on a picture for one entry's page, or null to take it back. */
+export const setImageVerdict = createServerFn({ method: "POST" })
+  .validator(checkVerdict)
+  .handler(async ({ data }): Promise<ImageVerdictResult> => {
+    const { setImageVerdict: set } = await import("./media-status.server");
+    return await set(data.id, data.droneId, data.verdict);
   });
 
 /** An analyst deletes an image for good; it is not stored again. */
