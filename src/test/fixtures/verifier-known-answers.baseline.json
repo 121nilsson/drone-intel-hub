@@ -8,6 +8,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "y2yjo1"
     },
     {
@@ -16,6 +18,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "7tb3h7"
     },
     {
@@ -25,6 +29,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "145pknu"
     },
     {
@@ -34,6 +40,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1ov7yxy"
     },
     {
@@ -42,6 +50,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "lzlzbs"
     },
     {
@@ -51,6 +61,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1udlz94"
     },
     {
@@ -60,6 +72,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1trkg99"
     },
     {
@@ -70,6 +84,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "qxmxw",
       "knownLeak": true
     },
@@ -81,6 +97,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1svdy1k",
       "knownLeak": true
     },
@@ -92,6 +110,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "olibwc"
     },
     {
@@ -102,6 +122,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "7td6y4",
       "knownLeak": true
     },
@@ -113,6 +135,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1090eww"
     },
     {
@@ -123,6 +147,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "r0ljp8",
       "knownLeak": true
     },
@@ -134,6 +160,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "mcz1p8"
     },
     {
@@ -142,6 +170,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1i8d8to"
     },
     {
@@ -151,6 +181,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1nmy972"
     },
     {
@@ -160,6 +192,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "14zulwz"
     },
     {
@@ -170,6 +204,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1jnkmrd",
       "knownLeak": true
     },
@@ -181,6 +217,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "54k4kl",
       "knownLeak": true
     },
@@ -192,6 +230,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "j34jdf"
     },
     {
@@ -202,6 +242,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "igzetj",
       "knownLeak": true
     },
@@ -213,6 +255,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "i9qax3"
     },
     {
@@ -223,6 +267,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "5z6er7",
       "knownLeak": true
     },
@@ -234,6 +280,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1jmzrf7"
     },
     {
@@ -242,6 +290,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1nc1lxl"
     },
     {
@@ -251,6 +301,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "9r2zki"
     },
     {
@@ -260,6 +312,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "mr1nk2"
     },
     {
@@ -268,6 +322,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "ianfjr"
     },
     {
@@ -277,6 +333,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "fdkz3e"
     },
     {
@@ -286,6 +344,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "jfbep2"
     },
     {
@@ -294,6 +354,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1b872pb"
     },
     {
@@ -303,6 +365,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1ernq5u"
     },
     {
@@ -312,6 +376,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "dp6ypv"
     },
     {
@@ -322,6 +388,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1wj4f5v",
       "knownLeak": true
     },
@@ -333,6 +401,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1vumc8n",
       "knownLeak": true
     },
@@ -344,6 +414,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "i8h9ml"
     },
     {
@@ -354,6 +426,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1t5r2fn",
       "knownLeak": true
     },
@@ -365,6 +439,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "jjm3n7"
     },
     {
@@ -375,6 +451,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "2j0bzn",
       "knownLeak": true
     },
@@ -386,6 +464,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1yqq61b"
     },
     {
@@ -394,6 +474,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "4pwjx3"
     },
     {
@@ -403,6 +485,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "13ub339"
     },
     {
@@ -412,6 +496,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1pliprs"
     },
     {
@@ -422,6 +508,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1ifufw4",
       "knownLeak": true
     },
@@ -433,6 +521,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "ayoetw"
     },
     {
@@ -443,6 +533,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "452rho",
       "knownLeak": true
     },
@@ -454,6 +546,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1xi8yi",
       "knownLeak": true
     },
@@ -465,6 +559,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "f7u3uq",
       "knownLeak": true
     },
@@ -474,6 +570,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "nnkoz3"
     },
     {
@@ -483,6 +581,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "wo9zz9"
     },
     {
@@ -492,6 +592,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "359pqv"
     },
     {
@@ -502,6 +604,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "pv428t",
       "knownLeak": true
     },
@@ -513,6 +617,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "rmpjlf"
     },
     {
@@ -523,6 +629,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "467x31",
       "knownLeak": true
     },
@@ -534,6 +642,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "bmnf93",
       "knownLeak": true
     },
@@ -545,6 +655,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "158kg2d",
       "knownLeak": true
     },
@@ -554,6 +666,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1lu14by"
     },
     {
@@ -563,6 +677,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "xu2j5r"
     },
     {
@@ -572,6 +688,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1xno8id"
     },
     {
@@ -582,6 +700,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1m1rtog",
       "knownLeak": true
     },
@@ -593,6 +713,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "zq4nsl"
     },
     {
@@ -603,6 +725,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "vm4ljw",
       "knownLeak": true
     },
@@ -614,6 +738,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "15295lp"
     },
     {
@@ -624,6 +750,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "eg6yx6",
       "knownLeak": true
     },
@@ -635,6 +763,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "zx9snk",
       "knownLeak": true
     },
@@ -646,6 +776,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "nxn698",
       "knownLeak": true
     },
@@ -655,6 +787,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "v7k3np"
     },
     {
@@ -664,6 +798,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "15d3gnr"
     },
     {
@@ -673,6 +809,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "w8tzdo"
     },
     {
@@ -683,6 +821,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "12sue2t",
       "knownLeak": true
     },
@@ -694,6 +834,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "4yig2u"
     },
     {
@@ -704,6 +846,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "gn7yjb",
       "knownLeak": true
     },
@@ -715,6 +859,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "ampqw1",
       "knownLeak": true
     },
@@ -726,6 +872,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "ul1sa5",
       "knownLeak": true
     },
@@ -735,6 +883,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "d6egx9"
     },
     {
@@ -744,6 +894,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "q4h8ex"
     },
     {
@@ -753,6 +905,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1v3hq73"
     },
     {
@@ -763,6 +917,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "867gdt",
       "knownLeak": true
     },
@@ -772,6 +928,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1fwm5sz"
     },
     {
@@ -781,6 +939,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "1f9v3cj"
     },
     {
@@ -790,6 +950,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "92oyzc"
     },
     {
@@ -800,6 +962,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "11tda30",
       "knownLeak": true
     },
@@ -809,6 +973,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "d3kj1j"
     },
     {
@@ -818,6 +984,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "it7j48"
     },
     {
@@ -827,6 +995,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "15ly2zp"
     },
     {
@@ -837,6 +1007,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "k46nzv",
       "knownLeak": true
     },
@@ -848,6 +1020,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "l73lrs"
     },
     {
@@ -858,6 +1032,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1k4mndm",
       "knownLeak": true
     },
@@ -869,6 +1045,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1xkyv47"
     },
     {
@@ -879,6 +1057,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "3e0hne",
       "knownLeak": true
     },
@@ -890,6 +1070,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1no4oa7",
       "knownLeak": true
     },
@@ -901,6 +1083,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "p1ntft",
       "knownLeak": true
     },
@@ -910,6 +1094,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1c4nftl"
     },
     {
@@ -919,6 +1105,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "p2mpq"
     },
     {
@@ -928,6 +1116,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "y3bkj1"
     },
     {
@@ -936,6 +1126,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1jlqwtu"
     },
     {
@@ -945,6 +1137,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "pl7hkm"
     },
     {
@@ -954,6 +1148,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "10mgkh2"
     },
     {
@@ -962,6 +1158,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1rsucml"
     },
     {
@@ -971,6 +1169,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "14gpdpc"
     },
     {
@@ -980,6 +1180,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "7u535x"
     },
     {
@@ -988,6 +1190,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "oz33mw"
     },
     {
@@ -997,6 +1201,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "anla2m"
     },
     {
@@ -1006,6 +1212,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1i1o699"
     },
     {
@@ -1014,6 +1222,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1x4pyen"
     },
     {
@@ -1023,6 +1233,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1e9pmf9"
     },
     {
@@ -1032,6 +1244,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "1556ami"
     },
     {
@@ -1040,6 +1254,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "1awcswf"
     },
     {
@@ -1049,6 +1265,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "ucddcp"
     },
     {
@@ -1058,6 +1276,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "98fj77"
     },
     {
@@ -1066,6 +1286,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1l67v4g"
     },
     {
@@ -1075,6 +1297,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1n55ocg"
     },
     {
@@ -1084,6 +1308,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1ak1nhk"
     },
     {
@@ -1094,6 +1320,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "67rbpu",
       "knownLeak": true
     },
@@ -1105,6 +1333,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "ht8cr5"
     },
     {
@@ -1115,6 +1345,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "ldgeh3",
       "knownLeak": true
     },
@@ -1126,6 +1358,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1o73u12"
     },
     {
@@ -1136,6 +1370,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "52fy0u",
       "knownLeak": true
     },
@@ -1147,6 +1383,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "q2fkra",
       "knownLeak": true
     },
@@ -1158,6 +1396,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "am6bx0",
       "knownLeak": true
     },
@@ -1167,6 +1407,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "zumr1p"
     },
     {
@@ -1176,6 +1418,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "1983mcx"
     },
     {
@@ -1185,6 +1429,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "80w8xu"
     },
     {
@@ -1195,6 +1441,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "rxiwkd",
       "knownLeak": true
     },
@@ -1206,6 +1454,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1sd51gv",
       "knownLeak": true
     },
@@ -1217,6 +1467,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "dzjoet"
     },
     {
@@ -1227,6 +1479,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1h9erm5",
       "knownLeak": true
     },
@@ -1238,6 +1492,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1e5vvnp"
     },
     {
@@ -1248,6 +1504,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1p3sa4x",
       "knownLeak": true
     },
@@ -1259,6 +1517,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1qc7r9v"
     },
     {
@@ -1267,6 +1527,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1dtb8ha"
     },
     {
@@ -1276,6 +1538,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1ne0lfm"
     },
     {
@@ -1285,6 +1549,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "gruqnh"
     },
     {
@@ -1295,6 +1561,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "19g67ms",
       "knownLeak": true
     },
@@ -1306,6 +1574,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "dk0g2s",
       "knownLeak": true
     },
@@ -1317,6 +1587,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "y6mm7o"
     },
     {
@@ -1327,6 +1599,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "hy7gd4",
       "knownLeak": true
     },
@@ -1338,6 +1612,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "arthyy"
     },
     {
@@ -1348,6 +1624,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "191mdyg",
       "knownLeak": true
     },
@@ -1359,6 +1637,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "16bfolg"
     },
     {
@@ -1367,6 +1647,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "18lao25"
     },
     {
@@ -1376,6 +1658,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "49tgl1"
     },
     {
@@ -1385,6 +1669,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1j2i3si"
     },
     {
@@ -1393,6 +1679,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "44m1dy"
     },
     {
@@ -1402,6 +1690,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.no_name",
+      "decidedBy": "identity.no_name",
       "content": "r14xd9"
     },
     {
@@ -1411,6 +1701,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1heufzb"
     },
     {
@@ -1419,6 +1711,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "182shik"
     },
     {
@@ -1428,6 +1722,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "8k7211"
     },
     {
@@ -1437,6 +1733,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "18pegla"
     },
     {
@@ -1447,6 +1745,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "o7wozw",
       "knownLeak": true
     },
@@ -1458,6 +1758,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "10pz2ze",
       "knownLeak": true
     },
@@ -1469,6 +1771,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1towr3q"
     },
     {
@@ -1479,6 +1783,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "167fq5k",
       "knownLeak": true
     },
@@ -1490,6 +1796,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "fnhpks"
     },
     {
@@ -1500,6 +1808,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "wsbymq",
       "knownLeak": true
     },
@@ -1511,6 +1821,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "fnauto"
     },
     {
@@ -1519,6 +1831,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "12e7wzr"
     },
     {
@@ -1528,6 +1842,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "4x0gel"
     },
     {
@@ -1537,6 +1853,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "6nnejx"
     },
     {
@@ -1545,6 +1863,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "zuybcm"
     },
     {
@@ -1554,6 +1874,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "fuw526"
     },
     {
@@ -1563,6 +1885,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "rqov6o"
     },
     {
@@ -1571,6 +1895,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1j1nu7o"
     },
     {
@@ -1580,6 +1906,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "22jk9j"
     },
     {
@@ -1589,6 +1917,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "zgku0h"
     },
     {
@@ -1597,6 +1927,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "2gyvbe"
     },
     {
@@ -1606,6 +1938,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "nbjkgh"
     },
     {
@@ -1615,6 +1949,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "13tntq8"
     },
     {
@@ -1623,6 +1959,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1xljndv"
     },
     {
@@ -1632,6 +1970,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1g685yi"
     },
     {
@@ -1641,6 +1981,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "ssthgm"
     },
     {
@@ -1651,6 +1993,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "vlgn85",
       "knownLeak": true
     },
@@ -1662,6 +2006,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "u26ly9"
     },
     {
@@ -1672,6 +2018,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1ujjen6",
       "knownLeak": true
     },
@@ -1683,6 +2031,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1e09gwp",
       "knownLeak": true
     },
@@ -1694,6 +2044,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "13y9bax",
       "knownLeak": true
     },
@@ -1703,6 +2055,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1wzlj5d"
     },
     {
@@ -1712,6 +2066,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "38s06r"
     },
     {
@@ -1721,6 +2077,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "dk1ezk"
     },
     {
@@ -1729,6 +2087,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "lc0pa4"
     },
     {
@@ -1738,6 +2098,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "hs0g4h"
     },
     {
@@ -1747,6 +2109,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "y3bkj1"
     },
     {
@@ -1755,6 +2119,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1jlqwtu"
     },
     {
@@ -1764,6 +2130,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "10nv5sg"
     },
     {
@@ -1773,6 +2141,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "10mgkh2"
     },
     {
@@ -1781,6 +2151,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1rsucml"
     },
     {
@@ -1790,6 +2162,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "14gpdpc"
     },
     {
@@ -1799,6 +2173,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "7u535x"
     },
     {
@@ -1807,6 +2183,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "oz33mw"
     },
     {
@@ -1816,6 +2194,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "anla2m"
     },
     {
@@ -1825,6 +2205,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1agsqvd"
     },
     {
@@ -1835,6 +2217,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "nyfbre",
       "knownLeak": true
     },
@@ -1846,6 +2230,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1degdss"
     },
     {
@@ -1856,6 +2242,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "l9rscf",
       "knownLeak": true
     },
@@ -1867,6 +2255,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "eq97av"
     },
     {
@@ -1877,6 +2267,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "vz7fti",
       "knownLeak": true
     },
@@ -1888,6 +2280,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "q014g8",
       "knownLeak": true
     },
@@ -1899,6 +2293,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "y35ufq",
       "knownLeak": true
     },
@@ -1908,6 +2304,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "c1nz22"
     },
     {
@@ -1917,6 +2315,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "uyjjop"
     },
     {
@@ -1926,6 +2326,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1e5frm8"
     },
     {
@@ -1936,6 +2338,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "drd3on",
       "knownLeak": true
     },
@@ -1947,6 +2351,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "69nwml"
     },
     {
@@ -1957,6 +2363,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "a30cqg",
       "knownLeak": true
     },
@@ -1968,6 +2376,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1oo7sjw"
     },
     {
@@ -1978,6 +2388,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1hnqqkd",
       "knownLeak": true
     },
@@ -1989,6 +2401,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1355ecv",
       "knownLeak": true
     },
@@ -2000,6 +2414,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1kb3iv",
       "knownLeak": true
     },
@@ -2009,6 +2425,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "10r2pki"
     },
     {
@@ -2018,6 +2436,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "wfy8mz"
     },
     {
@@ -2027,6 +2447,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1pliprs"
     },
     {
@@ -2037,6 +2459,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1hgvtxe",
       "knownLeak": true
     },
@@ -2048,6 +2472,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "ayoetw"
     },
     {
@@ -2058,6 +2484,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "452rho",
       "knownLeak": true
     },
@@ -2069,6 +2497,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "12n0jtm",
       "knownLeak": true
     },
@@ -2080,6 +2510,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1bhgj8a",
       "knownLeak": true
     },
@@ -2089,6 +2521,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "nnkoz3"
     },
     {
@@ -2098,6 +2532,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "17ulzmj"
     },
     {
@@ -2107,6 +2543,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1vosvan"
     },
     {
@@ -2117,6 +2555,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "2cx3rf",
       "knownLeak": true
     },
@@ -2128,6 +2568,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1lkgp0z",
       "knownLeak": true
     },
@@ -2139,6 +2581,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "13vqh03"
     },
     {
@@ -2149,6 +2593,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "rwxheb",
       "knownLeak": true
     },
@@ -2160,6 +2606,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1q4zmt7"
     },
     {
@@ -2170,6 +2618,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "4plk63",
       "knownLeak": true
     },
@@ -2181,6 +2631,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "zfsu1d"
     },
     {
@@ -2189,6 +2641,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1cybkia"
     },
     {
@@ -2198,6 +2652,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "f2dury"
     },
     {
@@ -2207,6 +2663,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "94jm27"
     },
     {
@@ -2217,6 +2675,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "bqy1ke"
     },
     {
@@ -2227,6 +2687,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "14qjknd"
     },
     {
@@ -2237,6 +2699,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1a32wgm"
     },
     {
@@ -2247,6 +2711,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "h2e3bd"
     },
     {
@@ -2257,6 +2723,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "nm3aih"
     },
     {
@@ -2267,6 +2735,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "12nzqfu",
       "knownLeak": true
     },
@@ -2278,6 +2748,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "i3b68q",
       "knownLeak": true
     },
@@ -2287,6 +2759,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1mfyojp"
     },
     {
@@ -2296,6 +2770,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "1vbojmb"
     },
     {
@@ -2305,6 +2781,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1ycvgc4"
     },
     {
@@ -2315,6 +2793,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "wm7zy7"
     },
     {
@@ -2325,6 +2805,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "7fzcdc"
     },
     {
@@ -2335,6 +2817,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "o3hbjd"
     },
     {
@@ -2345,6 +2829,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "pvigq6"
     },
     {
@@ -2355,6 +2841,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1poi6g6"
     },
     {
@@ -2365,6 +2853,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "nmg3an",
       "knownLeak": true
     },
@@ -2376,6 +2866,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1dh95bt",
       "knownLeak": true
     },
@@ -2385,6 +2877,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "6i0be0"
     },
     {
@@ -2394,6 +2888,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "13xtrh2"
     },
     {
@@ -2403,6 +2899,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1y8oc7a"
     },
     {
@@ -2413,6 +2911,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "wcjkpn"
     },
     {
@@ -2423,6 +2923,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "197l0g6"
     },
     {
@@ -2433,6 +2935,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1unux4d"
     },
     {
@@ -2443,6 +2947,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1tysei0"
     },
     {
@@ -2453,6 +2959,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "awtfvx"
     },
     {
@@ -2463,6 +2971,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1gj3sj1",
       "knownLeak": true
     },
@@ -2474,6 +2984,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "vrohe5",
       "knownLeak": true
     },
@@ -2483,6 +2995,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1kdu4xg"
     },
     {
@@ -2492,6 +3006,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "elie1b"
     },
     {
@@ -2501,6 +3017,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "13w91kx"
     },
     {
@@ -2511,6 +3029,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "3xbb49",
       "knownLeak": true
     },
@@ -2522,6 +3042,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1t0khuj"
     },
     {
@@ -2532,6 +3054,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1z0wdq6",
       "knownLeak": true
     },
@@ -2543,6 +3067,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "97g0sq"
     },
     {
@@ -2553,6 +3079,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "3co90h",
       "knownLeak": true
     },
@@ -2564,6 +3092,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "19iwpap",
       "knownLeak": true
     },
@@ -2575,6 +3105,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "280afz",
       "knownLeak": true
     },
@@ -2584,6 +3116,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1dvzv6r"
     },
     {
@@ -2593,6 +3127,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "1wfxvxb"
     },
     {
@@ -2602,6 +3138,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "10kwzjq"
     },
     {
@@ -2612,6 +3150,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "7nr17b",
       "knownLeak": true
     },
@@ -2623,6 +3163,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "xq9ff2"
     },
     {
@@ -2633,6 +3175,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "mjqpa4",
       "knownLeak": true
     },
@@ -2644,6 +3188,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "zw5qwp"
     },
     {
@@ -2654,6 +3200,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1fc18r2",
       "knownLeak": true
     },
@@ -2665,6 +3213,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "cc72of",
       "knownLeak": true
     },
@@ -2676,6 +3226,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "6gn1of",
       "knownLeak": true
     },
@@ -2685,6 +3237,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "inqab8"
     },
     {
@@ -2694,6 +3248,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "113nmi4"
     },
     {
@@ -2703,6 +3259,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1xagwwp"
     },
     {
@@ -2711,6 +3269,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "tow53g"
     },
     {
@@ -2720,6 +3280,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "rys2br"
     },
     {
@@ -2729,6 +3291,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1iij940"
     },
     {
@@ -2737,6 +3301,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1v58yb3"
     },
     {
@@ -2746,6 +3312,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "ty78mc"
     },
     {
@@ -2755,6 +3323,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "8cg93j"
     },
     {
@@ -2763,6 +3333,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1b93ef5"
     },
     {
@@ -2772,6 +3344,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "l0ydnw"
     },
     {
@@ -2781,6 +3355,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1ogypdc"
     },
     {
@@ -2789,6 +3365,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1kuzpan"
     },
     {
@@ -2798,6 +3376,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1w4sqsk"
     },
     {
@@ -2807,6 +3387,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1attjz2"
     },
     {
@@ -2815,6 +3397,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "235x54"
     },
     {
@@ -2824,6 +3408,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1cj0589"
     },
     {
@@ -2833,6 +3419,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "1ldo3qq"
     },
     {
@@ -2841,6 +3429,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "7iqke7"
     },
     {
@@ -2850,6 +3440,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "15qdicf"
     },
     {
@@ -2859,6 +3451,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "ezlrbq"
     },
     {
@@ -2867,6 +3461,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "bc8zmv"
     },
     {
@@ -2876,6 +3472,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "4vqurl"
     },
     {
@@ -2885,6 +3483,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "tngl78"
     },
     {
@@ -2893,6 +3493,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "1vnb0in"
     },
     {
@@ -2902,6 +3504,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "ifrdxo"
     },
     {
@@ -2911,6 +3515,8 @@
       "state": "rejected",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "bounds.outside",
       "content": "stm28o"
     },
     {
@@ -2919,6 +3525,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "vrmpg5"
     },
     {
@@ -2928,6 +3536,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1slu5bm"
     },
     {
@@ -2937,6 +3547,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "1ez38dr"
     },
     {
@@ -2945,6 +3557,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "1uqer4d"
     },
     {
@@ -2954,6 +3568,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "17qafw9"
     },
     {
@@ -2963,6 +3579,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "1ez38dr"
     },
     {
@@ -2971,6 +3589,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_this",
+      "decidedBy": "identity.post_names_this",
       "content": "l7mxvh"
     },
     {
@@ -2980,6 +3600,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "pb4pt5"
     },
     {
@@ -2989,6 +3611,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "tysuwn"
     },
     {
@@ -2997,6 +3621,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "kgge71"
     },
     {
@@ -3006,6 +3632,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1mt4k7l"
     },
     {
@@ -3015,6 +3643,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "y2yjo1"
     },
     {
@@ -3023,6 +3653,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "7tb3h7"
     },
     {
@@ -3032,6 +3664,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1i07mp7"
     },
     {
@@ -3041,6 +3675,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1ov7yxy"
     },
     {
@@ -3049,6 +3685,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "lzlzbs"
     },
     {
@@ -3058,6 +3696,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1iiekcs"
     },
     {
@@ -3067,6 +3707,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.both_named",
+      "decidedBy": "identity.both_named",
       "content": "1mmknjk"
     },
     {
@@ -3075,6 +3717,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.both_named",
+      "decidedBy": "identity.both_named",
       "content": "1ghzqas"
     },
     {
@@ -3084,6 +3728,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "1rytqqn"
     },
     {
@@ -3093,6 +3739,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1q6cjym"
     },
     {
@@ -3103,6 +3751,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1js71gm",
       "knownLeak": true
     },
@@ -3114,6 +3764,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1th3gbr"
     },
     {
@@ -3124,6 +3776,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "d4yj91",
       "knownLeak": true
     },
@@ -3135,6 +3789,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "192an4k"
     },
     {
@@ -3145,6 +3801,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "i2lzby",
       "knownLeak": true
     },
@@ -3156,6 +3814,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "a852ky",
       "knownLeak": true
     },
@@ -3167,6 +3827,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1453nc8",
       "knownLeak": true
     },
@@ -3176,6 +3838,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "n0yo09"
     },
     {
@@ -3185,6 +3849,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "11hhynz"
     },
     {
@@ -3194,6 +3860,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1pbvjgo"
     },
     {
@@ -3204,6 +3872,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "i7b3o6",
       "knownLeak": true
     },
@@ -3213,6 +3883,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1poqzl9"
     },
     {
@@ -3222,6 +3894,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "bla7ca"
     },
     {
@@ -3231,6 +3905,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "18vxo96"
     },
     {
@@ -3241,6 +3917,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1w8c6s9",
       "knownLeak": true
     },
@@ -3252,6 +3930,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "16cud75",
       "knownLeak": true
     },
@@ -3263,6 +3943,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "12iewyp"
     },
     {
@@ -3273,6 +3955,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "3iu29t",
       "knownLeak": true
     },
@@ -3284,6 +3968,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "18b8tsp"
     },
     {
@@ -3294,6 +3980,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "16casox",
       "knownLeak": true
     },
@@ -3305,6 +3993,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1kt5flb"
     },
     {
@@ -3313,6 +4003,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "bc26qh"
     },
     {
@@ -3322,6 +4014,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1iozihu"
     },
     {
@@ -3331,6 +4025,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1qhpbcy"
     },
     {
@@ -3341,6 +4037,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1cl354f",
       "knownLeak": true
     },
@@ -3352,6 +4050,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "qpjabl",
       "knownLeak": true
     },
@@ -3363,6 +4063,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "jufv59"
     },
     {
@@ -3373,6 +4075,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "155d0jd",
       "knownLeak": true
     },
@@ -3384,6 +4088,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1ixhehp"
     },
     {
@@ -3394,6 +4100,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1lvrf4x",
       "knownLeak": true
     },
@@ -3405,6 +4113,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "ffnjux"
     },
     {
@@ -3413,6 +4123,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1q0f88o"
     },
     {
@@ -3422,6 +4134,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1l0f8e7"
     },
     {
@@ -3431,6 +4145,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "i4eijz"
     },
     {
@@ -3441,6 +4157,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1pnkddl",
       "knownLeak": true
     },
@@ -3452,6 +4170,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1svhgsm"
     },
     {
@@ -3462,6 +4182,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "vmmefl",
       "knownLeak": true
     },
@@ -3473,6 +4195,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "uym1kc"
     },
     {
@@ -3483,6 +4207,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "rplk27",
       "knownLeak": true
     },
@@ -3494,6 +4220,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "bywdex",
       "knownLeak": true
     },
@@ -3505,6 +4233,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1g61t3t",
       "knownLeak": true
     },
@@ -3514,6 +4244,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "170l036"
     },
     {
@@ -3523,6 +4255,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "1afv4xy"
     },
     {
@@ -3532,6 +4266,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "185mrbz"
     },
     {
@@ -3542,6 +4278,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "18wshod",
       "knownLeak": true
     },
@@ -3551,6 +4289,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "e6b7bn"
     },
     {
@@ -3560,6 +4300,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "1tzsliv"
     },
     {
@@ -3569,6 +4311,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "f8rz0k"
     },
     {
@@ -3579,6 +4323,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "rzuw4j",
       "knownLeak": true
     },
@@ -3588,6 +4334,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "746hbp"
     },
     {
@@ -3597,6 +4345,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "get57p"
     },
     {
@@ -3606,6 +4356,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "13hul71"
     },
     {
@@ -3616,6 +4368,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "13pi5wr",
       "knownLeak": true
     },
@@ -3625,6 +4379,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "nix8rr"
     },
     {
@@ -3634,6 +4390,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.blocked_by_other",
+      "decidedBy": "identity.blocked_by_other",
       "content": "19z0p95"
     },
     {
@@ -3643,6 +4401,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "nrulc8"
     },
     {
@@ -3651,6 +4411,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "h2en8q"
     },
     {
@@ -3660,6 +4422,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "14j7ru2"
     },
     {
@@ -3669,6 +4433,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1hupvzw"
     },
     {
@@ -3677,6 +4443,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "19jnrlk"
     },
     {
@@ -3686,6 +4454,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "mexchr"
     },
     {
@@ -3695,6 +4465,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "hxuybb"
     },
     {
@@ -3705,6 +4477,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1ajfvk2",
       "knownLeak": true
     },
@@ -3716,6 +4490,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1mvycpo"
     },
     {
@@ -3726,6 +4502,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "lgvxe1",
       "knownLeak": true
     },
@@ -3737,6 +4515,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "10hnrhx"
     },
     {
@@ -3747,6 +4527,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "16qjr5g",
       "knownLeak": true
     },
@@ -3758,6 +4540,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "tq8pzo",
       "knownLeak": true
     },
@@ -3769,6 +4553,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "19smn00",
       "knownLeak": true
     },
@@ -3778,6 +4564,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "7d2h0o"
     },
     {
@@ -3787,6 +4575,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "evdej0"
     },
     {
@@ -3796,6 +4586,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1eqz5sx"
     },
     {
@@ -3806,6 +4598,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "1oya069",
       "knownLeak": true
     },
@@ -3817,6 +4611,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "5du73n"
     },
     {
@@ -3827,6 +4623,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "f5c2i6",
       "knownLeak": true
     },
@@ -3838,6 +4636,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "p09rd8"
     },
     {
@@ -3848,6 +4648,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "646ao0",
       "knownLeak": true
     },
@@ -3859,6 +4661,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "h2yal5",
       "knownLeak": true
     },
@@ -3870,6 +4674,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "rt7c4b",
       "knownLeak": true
     },
@@ -3879,6 +4685,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "4xxg30"
     },
     {
@@ -3888,6 +4696,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "1ybxob3"
     },
     {
@@ -3897,6 +4707,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "16nt4zs"
     },
     {
@@ -3907,6 +4719,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "unccf1",
       "knownLeak": true
     },
@@ -3918,6 +4732,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "y1urz3",
       "knownLeak": true
     },
@@ -3929,6 +4745,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "j394bh"
     },
     {
@@ -3939,6 +4757,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1xjbt1t",
       "knownLeak": true
     },
@@ -3950,6 +4770,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "n2d0qh"
     },
     {
@@ -3960,6 +4782,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1tc6rj9",
       "knownLeak": true
     },
@@ -3971,6 +4795,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "tcmztl"
     },
     {
@@ -3979,6 +4805,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "yf1ynr"
     },
     {
@@ -3988,6 +4816,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "v7yfx6"
     },
     {
@@ -3997,6 +4827,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "1kwjpa8"
     },
     {
@@ -4007,6 +4839,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "cpxcg9",
       "knownLeak": true
     },
@@ -4018,6 +4852,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "2k8dol",
       "knownLeak": true
     },
@@ -4029,6 +4865,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "u96k1d"
     },
     {
@@ -4039,6 +4877,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1kkkevt",
       "knownLeak": true
     },
@@ -4050,6 +4890,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1uxabcj"
     },
     {
@@ -4060,6 +4902,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1jpb2oh",
       "knownLeak": true
     },
@@ -4071,6 +4915,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "9u1oe1"
     },
     {
@@ -4079,6 +4925,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "post",
+      "rule": "identity.post",
+      "decidedBy": "identity.post",
       "content": "1774r16"
     },
     {
@@ -4088,6 +4936,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "srqlac"
     },
     {
@@ -4097,6 +4947,8 @@
       "state": "uncertain",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
       "content": "xt3yh1"
     },
     {
@@ -4107,6 +4959,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "w7d8u7",
       "knownLeak": true
     },
@@ -4118,6 +4972,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
       "content": "aak4cn"
     },
     {
@@ -4128,6 +4984,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1cy0t1t",
       "knownLeak": true
     },
@@ -4139,6 +4997,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1d51k8z"
     },
     {
@@ -4149,6 +5009,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
       "content": "1fdqyck",
       "knownLeak": true
     },
@@ -4160,6 +5022,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "8bnqcb",
       "knownLeak": true
     },
@@ -4171,6 +5035,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "1m1v4lf",
       "knownLeak": true
     },
@@ -4180,6 +5046,8 @@
       "state": "verified",
       "identity": "pass",
       "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
       "content": "ilbyh4"
     },
     {
@@ -4189,6 +5057,8 @@
       "state": "rejected",
       "identity": "fail",
       "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
       "content": "zksta3"
     },
     {
@@ -4198,6 +5068,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1ce6in6"
     },
     {
@@ -4206,6 +5078,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "gcdltp"
     },
     {
@@ -4215,6 +5089,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "1sfa1ky"
     },
     {
@@ -4224,6 +5100,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "12vicx3"
     },
     {
@@ -4232,6 +5110,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "m6d2q2"
     },
     {
@@ -4241,6 +5121,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "zlgirc"
     },
     {
@@ -4250,6 +5132,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1yqsjde"
     },
     {
@@ -4258,6 +5142,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.subject_shift",
+      "decidedBy": "identity.subject_shift",
       "content": "1urlvt7"
     },
     {
@@ -4267,6 +5153,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
       "content": "4rgl3b"
     }
   ]

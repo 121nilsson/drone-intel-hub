@@ -58,6 +58,8 @@ describe("the PostgreSQL audit adapter", () => {
       "select count(*)::int as n from verification_audit where in_seed",
     );
     expect(hoisted.log[2]!.sql).toContain("retry_of_audit_id");
+    // A retried presentation keeps the rule its claim was drawn under (migrations/047).
+    expect(hoisted.log[2]!.sql.match(/verifier_rule/g)).toHaveLength(2);
   });
 
   it("reads outside a transaction on the pool", async () => {

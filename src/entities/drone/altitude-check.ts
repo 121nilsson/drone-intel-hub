@@ -1,4 +1,5 @@
 import { clauseAround, figureDigits } from "./target-check";
+import type { VerifierRule } from "./verification-rules";
 
 /**
  * Whether a figure filed as an altitude is one. "Hit targets up to 2,000 km (1,240 miles) away"
@@ -33,7 +34,13 @@ const NEAR = 32;
 
 export type AltitudeVerdict =
   | { applicable: false }
-  | { applicable: true; verdict: "pass" | "fail"; detail: string; clause: string };
+  | {
+      applicable: true;
+      rule: VerifierRule;
+      verdict: "pass" | "fail";
+      detail: string;
+      clause: string;
+    };
 
 /** `semantic` is the attribute's (altitude.max, altitude.target_max, …); `passage` its sentence. */
 export function altitudeVerdict(semantic: string, value: string, passage: string): AltitudeVerdict {
@@ -49,10 +56,17 @@ export function altitudeVerdict(semantic: string, value: string, passage: string
   const before = passage.slice(Math.max(0, at - NEAR), at);
   const after = passage.slice(at + digits.length, at + digits.length + NEAR);
   if (ALTITUDE.test(before + after) || FLIGHT_LEVEL.test(before))
-    return { applicable: true, verdict: "pass", detail: "the figure is a height", clause };
+    return {
+      applicable: true,
+      rule: "attribute_words.altitude_height",
+      verdict: "pass",
+      detail: "the figure is a height",
+      clause,
+    };
   if (DISTANCE.test(after) || STRIKE.test(before))
     return {
       applicable: true,
+      rule: "attribute_words.altitude_distance",
       verdict: "fail",
       detail: "the figure's clause is a distance to a target, not a height",
       clause,

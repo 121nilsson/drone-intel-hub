@@ -1,5 +1,6 @@
 import { cue } from "@/shared/lexicons";
 import { figureDigits } from "./target-check";
+import type { VerifierRule } from "./verification-rules";
 
 /**
  * Whether a figure filed as a cruise or a top speed is that kind of speed. The extraction prompt
@@ -23,7 +24,13 @@ const NEAR = 32;
 
 export type SpeedVerdict =
   | { applicable: false }
-  | { applicable: true; verdict: "pass" | "fail"; detail: string; clause: string };
+  | {
+      applicable: true;
+      rule: VerifierRule;
+      verdict: "pass" | "fail";
+      detail: string;
+      clause: string;
+    };
 
 /** `semantic` is the attribute's (speed.cruise, speed.max, …); `passage` the sentence. */
 export function speedVerdict(semantic: string, value: string, passage: string): SpeedVerdict {
@@ -39,6 +46,7 @@ export function speedVerdict(semantic: string, value: string, passage: string): 
     if (cruise)
       return {
         applicable: true,
+        rule: "attribute_words.cruise_speed",
         verdict: "pass",
         detail: "the figure is a cruise speed",
         clause: near,
@@ -46,6 +54,7 @@ export function speedVerdict(semantic: string, value: string, passage: string): 
     if (top)
       return {
         applicable: true,
+        rule: "attribute_words.top_speed_as_cruise",
         verdict: "fail",
         detail: "the figure's words make it a top speed, not a cruise speed",
         clause: near,
@@ -55,11 +64,18 @@ export function speedVerdict(semantic: string, value: string, passage: string): 
   if (cruise && !top)
     return {
       applicable: true,
+      rule: "attribute_words.cruise_speed_as_top",
       verdict: "fail",
       detail: "the figure's words make it a cruise speed, not a top speed",
       clause: near,
     };
   if (top)
-    return { applicable: true, verdict: "pass", detail: "the figure is a top speed", clause: near };
+    return {
+      applicable: true,
+      rule: "attribute_words.top_speed",
+      verdict: "pass",
+      detail: "the figure is a top speed",
+      clause: near,
+    };
   return { applicable: false };
 }

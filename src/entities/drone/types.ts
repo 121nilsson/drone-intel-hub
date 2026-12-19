@@ -4,6 +4,7 @@ import type { Money, MoneyRange } from "@/entities/normalization/currency";
 import type { QuantityRange } from "@/entities/normalization/numeric";
 import type { NormalizedRFLink } from "@/entities/normalization/rf";
 import type { NormalizedQuantity } from "@/entities/normalization/units";
+import type { VerifierRule } from "./verification-rules";
 
 export type Domain = "Air" | "Land" | "Sea" | "Multi";
 export const DOMAINS: Domain[] = ["Air", "Land", "Sea", "Multi"];
@@ -273,6 +274,12 @@ export interface VerificationCheck {
   /** Stable per kind, so a recomputation can be compared without looking at the timestamp. */
   id: string;
   kind: VerificationKind;
+  /**
+   * The code branch that produced this check (verification-rules.ts). Absent on a verdict written
+   * before `deterministic-28`, and on one whose post has left the archive since: those keep their
+   * older verdict and are never re-verified.
+   */
+  rule?: VerifierRule;
   verdict: VerificationVerdict;
   /**
    * False when the check has nothing to say about this claim (a text value has no unit, a
@@ -298,6 +305,11 @@ export interface ClaimVerification {
   confidence: number;
   /** Share of applicable checks that reached a definite pass or fail. */
   coverage: number;
+  /**
+   * The rule of the check that decided the state: the first failed one, else the first uncertain
+   * one, else (verified) the identity check's. Absent when that check carries no rule.
+   */
+  decidedBy?: VerifierRule;
   /** Distinct outlets whose claims on the same attribute state the same figure. */
   independentSources: number;
   verifierVersion: string;

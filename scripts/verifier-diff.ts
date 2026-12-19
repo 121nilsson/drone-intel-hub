@@ -8,17 +8,20 @@
  * (src/test/verifier-known-answers.test.ts), which says nothing about how often a change matters.
  *
  * It prints the stored-to-new transition matrix (verified, uncertain, rejected), overall and per
- * identity path (the one the new code decides by), language and attribute family, and warns when
- * the stored verdicts are of mixed verifier versions. It exports a stratified sample (by language)
- * of the claims in every changed cell, and, for each `--path`, a sample of every claim that
- * verifies through that identity path whatever its stored verdict: the claims the path vouches for
- * now, not only the ones it newly unlocks. Samples take at most one claim per source post, so one
+ * identity rule of the new verdict (the branch of the identity check that made it: the four pass
+ * paths, and also each way it ends uncertain or failed), per deciding rule (`decidedBy`), language
+ * and attribute family, and warns when the stored verdicts are of mixed verifier versions. It
+ * exports a stratified sample (by language) of the claims in every changed cell, and, for each
+ * `--path`, a sample of every claim that verifies through that identity path (or ends in that
+ * identity rule, or is decided by that rule) whatever its stored verdict: the claims the path
+ * vouches for now, not only the ones it newly unlocks. Samples take at most one claim per source post, so one
  * post's figures do not fill them and agree with each other, and are frozen by `--seed`.
  *
  *   npx tsx --env-file=.env.local scripts/verifier-diff.ts
  *   npx tsx scripts/verifier-diff.ts --file dump.json
  *   npx tsx scripts/verifier-diff.ts --file drones.json --posts dispatches.json --sample 30
  *   npx tsx scripts/verifier-diff.ts --file dump.json --path post,antecedent --seed 7
+ *   npx tsx scripts/verifier-diff.ts --file dump.json --path identity.subject_shift,bounds.outside
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -36,6 +39,7 @@ import type {
 } from "@/entities/drone/types";
 import { VERIFIER_VERSION, verifyClaim } from "@/entities/drone/verification";
 import { diagnoseIdentity, type IdentityDiagnosis } from "@/entities/drone/verification-identity";
+import { VERIFIER_RULES, type VerifierRule } from "@/entities/drone/verification-rules";
 import type { DetectedLanguage } from "@/entities/normalization/language";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 import { fnv1a } from "@/shared/contracts/proposals";
@@ -46,6 +50,21 @@ type Path = NonNullable<IdentityDiagnosis["resolutionPath"]>;
 const STATES: readonly VerdictState[] = ["verified", "uncertain", "rejected"];
 const PATHS: readonly Path[] = ["direct", "context_anchor", "antecedent", "post"];
 
+/** The rule the identity check of each pass path carries (verification-rules.ts). */
+const PATH_RULE: Record<Path, VerifierRule> = {
+  direct: "identity.direct",
+  context_anchor: "identity.anchor",
+  antecedent: "identity.antecedent",
+  post: "identity.post",
+};
+const PASS_RULES: readonly VerifierRule[] = Object.values(PATH_RULE);
+
+/** What `--path` accepts: a pass path, or any rule by its name. */
+const isSampleToken = (t: string) =>
+  PATHS.includes(t as Path) || (VERIFIER_RULES as readonly string[]).includes(t);
+const ruleOfToken = (t: string): VerifierRule =>
+  PATHS.includes(t as Path) ? PATH_RULE[t as Path] : (t as VerifierRule);
+
 interface CliOptions {
   file?: string;
   posts?: string;
@@ -53,7 +72,8 @@ interface CliOptions {
   /** Claims sampled from each changed cell, and from each path's passes. */
   sample: number;
   seed: string;
-  paths: Path[];
+  /** Pass paths or rules, as typed. */
+  paths: string[];
 }
 
 interface LoadedData {
@@ -74,6 +94,8 @@ interface Row {
   storedVersion: string;
   next: ClaimVerification;
   diag: IdentityDiagnosis;
+  /** The rule of the identity check of the new verdict; "none" for a verdict without one. */
+  identityRule: VerifierRule | "none";
   language: DetectedLanguage;
   family: string;
 }
@@ -83,14 +105,18 @@ const DEFAULT_SAMPLE = 30;
 const DEFAULT_SEED = "verifier-diff-v1";
 
 const USAGE = `Usage: tsx scripts/verifier-diff.ts [--file dump.json] [--posts posts.json]
-  [--sample N] [--seed S] [--path post,antecedent] [--out file.csv]
+  [--sample N] [--seed S] [--path post,identity.subject_shift] [--out file.csv]
 
 Read-only: verifies every stored claim again with the current code and compares the verdicts.
   --file     JSON or JSON-lines dump of the drones (default: DATABASE_URL)
   --posts    JSON or JSON-lines dump of the posts ({ id, text }) for a dump without them
   --sample   claims per changed cell, and per path (default ${DEFAULT_SAMPLE})
   --seed     freezes which claims are sampled (default ${DEFAULT_SEED})
-  --path     identity paths whose passes are sampled: ${PATHS.join(", ")} (default post)
+  --path     what to sample besides the changed cells (default post): a pass path
+             (${PATHS.join(", ")}), whose verified claims are sampled, or a rule by its name
+             (identity.subject_shift, bounds.outside, ...), whose claims are sampled whatever
+             their state: those whose identity check ends in it, or, for another kind, those it
+             decided (decidedBy)
   --out      the changed-cell sample (default ${DEFAULT_OUT}); a path's goes beside it`;
 
 function parseArgs(argv: readonly string[]): CliOptions {
@@ -110,8 +136,9 @@ function parseArgs(argv: readonly string[]): CliOptions {
     throw new Error("--sample must be a non-negative integer");
   }
   const paths = (readFlag("--path") ?? "post").split(",").map((p) => p.trim());
-  const unknown = paths.filter((p) => !PATHS.includes(p as Path));
-  if (unknown.length) throw new Error(`--path: unknown identity path ${unknown.join(", ")}`);
+  const unknown = paths.filter((p) => !isSampleToken(p));
+  if (unknown.length)
+    throw new Error(`--path: unknown identity path or rule ${unknown.join(", ")}`);
   const file = readFlag("--file");
   const posts = readFlag("--posts");
   return {
@@ -120,7 +147,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     out: readFlag("--out") ?? DEFAULT_OUT,
     sample,
     seed: readFlag("--seed") ?? DEFAULT_SEED,
-    paths: paths as Path[],
+    paths,
   };
 }
 
@@ -321,7 +348,8 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-const pathOf = (r: Row): string => r.diag.resolutionPath ?? "none";
+const ruleOf = (r: Row): string => r.identityRule;
+const decidedOf = (r: Row): string => r.next.decidedBy ?? "none";
 const cellOf = (r: Row): string => `${r.stored} -> ${r.next.state}`;
 const identityDetail = (r: Row): string => r.diag.check.detail ?? "";
 
@@ -329,7 +357,8 @@ function toCsv(rows: readonly Row[]): string {
   const header = [
     "transition",
     "stored_version",
-    "identity_path",
+    "identity_rule",
+    "decided_by",
     "drone_name",
     "spec_key",
     "spec_value",
@@ -345,7 +374,8 @@ function toCsv(rows: readonly Row[]): string {
     [
       cellOf(r),
       r.storedVersion,
-      pathOf(r),
+      ruleOf(r),
+      decidedOf(r),
       r.drone.name,
       r.spec.key,
       r.claim.raw ?? String(r.claim.value),
@@ -398,7 +428,7 @@ function printMatrix(title: string, matrix: ReadonlyMap<string, ReadonlyMap<stri
       .filter(Boolean)
       .join(", ");
     console.log(
-      `  ${group.padEnd(16)} ${String(total).padStart(6)} claims, ${changed.reduce((a, [, n]) => a + n, 0)} changed: ${line}`,
+      `  ${group.padEnd(28)} ${String(total).padStart(6)} claims, ${changed.reduce((a, [, n]) => a + n, 0)} changed: ${line}`,
     );
   }
 }
@@ -455,6 +485,7 @@ async function main() {
         const next = verifyClaim({ drone, spec, claim, text, catalog, at });
         if (!next) continue;
         const diag = diagnoseIdentity(drone, claim, text, catalog, at, attributeSemantic(spec));
+        const identityRule = next.checks.find((c) => c.kind === "identity")?.rule ?? "none";
         const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
         rows.push({
           drone,
@@ -466,6 +497,7 @@ async function main() {
           storedVersion,
           next,
           diag,
+          identityRule,
           language: detectLanguagePreD0(text || quote),
           family: attributeFamily(attributeSemantic(spec)),
         });
@@ -494,9 +526,15 @@ async function main() {
     );
   writeFileSync(outPath, toCsv(sampled), "utf8");
   const pathSamples = opts.paths.map((p) => {
-    const through = rows.filter((r) => r.next.state === "verified" && r.diag.resolutionPath === p);
+    const rule = ruleOfToken(p);
+    // A pass path vouches only where the claim verified; any other rule is sampled in every state.
+    const through = rows.filter((r) =>
+      rule.startsWith("identity.")
+        ? r.identityRule === rule && (!PASS_RULES.includes(rule) || r.next.state === "verified")
+        : r.next.decidedBy === rule,
+    );
     const posts = onePerPost(through, `${opts.seed}:${p}`);
-    const file = opts.out.replace(/(\.csv)?$/, `-${p}-path.csv`);
+    const file = opts.out.replace(/(\.csv)?$/, `-${p.replace(/\./g, "_")}-path.csv`);
     const sample = stratifiedSample(posts, opts.sample, `${opts.seed}:${p}`);
     writeFileSync(resolve(file), toCsv(sample), "utf8");
     return { p, through: through.length, posts: posts.length, sample: sample.length, file };
@@ -537,7 +575,8 @@ async function main() {
     "All claims",
     transitionMatrix(rows, () => "all"),
   );
-  printMatrix("By identity path of the new verdict", transitionMatrix(rows, pathOf));
+  printMatrix("By identity rule of the new verdict", transitionMatrix(rows, ruleOf));
+  printMatrix("By the rule that decided the new verdict", transitionMatrix(rows, decidedOf));
   printMatrix(
     "By language",
     transitionMatrix(rows, (r) => r.language),
@@ -555,7 +594,7 @@ async function main() {
     console.log(`  ${cell}: ${cellRows.length} claim(s)`);
   for (const s of pathSamples)
     console.log(
-      `Wrote ${s.sample} claim(s) of the ${s.p} path (${s.through} claims verify through it, from ${s.posts} post(s)) to: ${s.file}`,
+      `Wrote ${s.sample} claim(s) of ${s.p} (${s.through} claims, from ${s.posts} post(s)) to: ${s.file}`,
     );
 }
 

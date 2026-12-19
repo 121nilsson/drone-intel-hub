@@ -250,6 +250,8 @@ describe("the decisions on the baseline", () => {
       state,
       identity: state === "verified" ? "pass" : "uncertain",
       path: state === "verified" ? "post" : null,
+      rule: state === "verified" ? "identity.post" : "identity.subject_shift",
+      decidedBy: state === "verified" ? "identity.post" : "identity.subject_shift",
       content: "h1",
       ...over,
     }) as KnownAnswerResult;
@@ -347,6 +349,26 @@ describe("the decisions on the baseline", () => {
     );
     const d = decide([bare], [right(rightId, "verified")]);
     expect(d.ok && d.next[0]!.content).toBe("h1");
+  });
+
+  it("gives a baseline without rules one once, and shows a verdict that moved to another rule", () => {
+    const old = toEntry(right(rightId, "verified"));
+    const { rule: _rule, decidedBy: _decidedBy, ...bare } = old;
+    const missing = compareToBaseline([bare], [right(rightId, "verified")]);
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toMatchObject({ kind: "drift" });
+    expect(missing[0]!.message).toContain("no rule");
+    const d = decide([bare], [right(rightId, "verified")]);
+    expect(d.ok && d.next[0]).toMatchObject({ rule: "identity.post", decidedBy: "identity.post" });
+    expect(d.ok && d.changes).toContain("1 case(s) given a rule or with another one");
+    // The same state and path, reached by another rule: a drift, written freely.
+    const moved = compareToBaseline(
+      [old],
+      [{ ...right(rightId, "verified"), decidedBy: "bounds.within" }],
+    );
+    expect(moved).toHaveLength(1);
+    expect(moved[0]!.message).toContain("decided by identity.post");
+    expect(compareToBaseline([old], [right(rightId, "verified")])).toEqual([]);
   });
 
   it("refuses a case that changes kind, and one that is no longer built while its fixture is", () => {

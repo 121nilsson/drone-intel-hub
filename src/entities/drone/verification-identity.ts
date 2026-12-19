@@ -2,6 +2,7 @@ import { catalogNames } from "./catalog-names";
 import { mentionsName } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
 import { check } from "./verification-check";
+import type { VerifierRule } from "./verification-rules";
 import {
   evidencePassagesWithContext,
   fold,
@@ -202,30 +203,40 @@ function anchorLeadsTo(
 }
 
 /**
+ * Why an occurrence of the quote did not open the post path. `subject_shift`: a
+ * subject the catalogue cannot see, or a shift word, stands in the passage, between it and the
+ * naming sentence, or in the naming sentence. `not_named_before`: no sentence before the passage
+ * names this system at all (it is named only after the quote, or the passage has no place in the
+ * post).
+ */
+type PostRefusal = "subject_shift" | "not_named_before";
+
+/**
  * Whether the post names this system before this occurrence of the passage, with no subject shift
  * ("Another drone was tested", "Meanwhile ...", "A new missile was shown") in the passage, between
  * it and that mention, or in the sentence that holds the mention. The whole post, not the bounded
  * window the antecedent walk reads: what it vouches for is a post about one system, so a mention
  * in its headline counts. Each occurrence is read at its own place: the same sentence can stand
  * once after the system's name and again after a shift. `parts` are `sentencesOf` the post, the
- * sentences `p.at` counts.
+ * sentences `p.at` counts. Undefined when it does; otherwise why not.
  */
-function postLeadsTo(
+function postRefusal(
   parts: readonly string[],
   p: PassageWithContext,
   drone: Drone,
   catalog: readonly Drone[],
-): boolean {
-  if (!p.at) return false;
+): PostRefusal | undefined {
+  if (!p.at) return "not_named_before";
   const { index, sentences } = p.at;
   for (let k = index; k < index + sentences; k++)
-    if (shiftsSubject(parts[k]!, drone, catalog)) return false;
+    if (shiftsSubject(parts[k]!, drone, catalog)) return "subject_shift";
   for (let k = index - 1; k >= 0; k--) {
     const s = parts[k]!;
-    if (naming(s, drone, catalog).own) return !shiftsSubject(s, drone, catalog);
-    if (shiftsSubject(s, drone, catalog)) return false;
+    if (naming(s, drone, catalog).own)
+      return shiftsSubject(s, drone, catalog) ? "subject_shift" : undefined;
+    if (shiftsSubject(s, drone, catalog)) return "subject_shift";
   }
-  return false;
+  return "not_named_before";
 }
 
 type Naming = { own: boolean; other?: Drone };
@@ -333,6 +344,7 @@ function evaluateIdentity(
     return {
       check: check({
         kind: "identity",
+        rule: "identity.no_text",
         verdict: "uncertain",
         applicable: false,
         detail: "no evidence text to check identity against",
@@ -354,6 +366,7 @@ function evaluateIdentity(
     return {
       check: check({
         kind: "identity",
+        rule: "identity.direct",
         verdict: "pass",
         applicable: true,
         confidence: 0.8,
@@ -372,6 +385,7 @@ function evaluateIdentity(
     return {
       check: check({
         kind: "identity",
+        rule: "identity.other_named",
         verdict: "fail",
         applicable: true,
         confidence: 0.7,
@@ -387,6 +401,7 @@ function evaluateIdentity(
     return {
       check: check({
         kind: "identity",
+        rule: "identity.both_named",
         verdict: "uncertain",
         applicable: true,
         confidence: 0.3,
@@ -417,6 +432,7 @@ function evaluateIdentity(
     return {
       check: check({
         kind: "identity",
+        rule: "identity.anchor",
         verdict: "pass",
         applicable: true,
         confidence: 0.75,
@@ -447,6 +463,7 @@ function evaluateIdentity(
     return {
       check: check({
         kind: "identity",
+        rule: "identity.antecedent",
         verdict: "pass",
         applicable: true,
         confidence: 0.6,
@@ -484,22 +501,19 @@ function evaluateIdentity(
   // named anywhere in the post, by a preceding sentence or by an anchor; when the quote is not in
   // the post; and when, for any occurrence of the quote, the system is not named before it, or a
   // subject the catalogue cannot see stands in the quote, between, or in the naming sentence
-  // (postLeadsTo, verification-subject.ts). A price never passes so: the money a post quotes beside
+  // (postRefusal, verification-subject.ts). A price never passes so: the money a post quotes beside
   // one system is as often a fine, a barrel of oil or a contract (the two wrong claims of 60
   // sampled were both of these).
   const parts = post.own && !post.other ? sentencesOf(text!) : [];
-  if (
-    post.own &&
-    !post.other &&
-    !blocked &&
-    !competitorAnchor &&
-    semantic !== "cost.unit" &&
-    found.length &&
-    found.every((p) => postLeadsTo(parts, p, drone, catalog))
-  )
+  const postOpen = post.own && !post.other && !blocked && !competitorAnchor;
+  const mayPost = postOpen && semantic !== "cost.unit" && found.length > 0;
+  // Why each occurrence of the quote was refused, read only where nothing else has closed the path.
+  const refusals = mayPost ? found.map((p) => postRefusal(parts, p, drone, catalog)) : [];
+  if (mayPost && refusals.every((r) => r === undefined))
     return {
       check: check({
         kind: "identity",
+        rule: "identity.post",
         verdict: "pass",
         applicable: true,
         confidence: 0.5,
@@ -514,7 +528,40 @@ function evaluateIdentity(
       blockReasons: [],
     };
 
-  // Still uncertain, never a pass: an antecedent, a context anchor or the post names another system.
+  // Still uncertain, never a pass. Several reasons can hold at once; the first of these that holds
+  // names the rule, and a test pins the order. Reasons 1 and 2 come first because they are about
+  // this claim's own context; 3 to 7 follow the order in which the post path tests its conditions
+  // above:
+  //  1. `blocked_by_other`: the antecedent walk met another system.
+  //  2. `competitor_anchor`: the claim's own context anchor names another system and not this one.
+  //  3. `post_names_other`: the post names another catalogued system anywhere (also when it names
+  //     this one too: that other system is what closes the path). Or, when the post names no
+  //     system at all, `no_name`.
+  //  4. `price`: the attribute is a unit cost; the post path never passes one.
+  //  5. `quote_not_located`: the quote is in no run of four sentences (evidence_span has its own
+  //     verdict on that), so there is no place to read it at.
+  //  6. `subject_shift`: for some occurrence of the quote a subject the catalogue cannot see, or a
+  //     shift word, stands in the passage, between it and the naming sentence, or in that sentence.
+  //  7. `post_names_this`: the post names this system and nothing above applies, for instance
+  //     because it is named only after the quote.
+  // 4 to 7 are only reached when the post names this system and no other, so each says what stopped
+  // a path that was otherwise open. The pass paths sit above and are not part of this order. The
+  // detail says why for 1, 2, 4 and 6; the others keep the wording they had.
+  const rule: VerifierRule = blocked
+    ? "identity.blocked_by_other"
+    : competitorAnchor
+      ? "identity.competitor_anchor"
+      : post.other
+        ? "identity.post_names_other"
+        : !post.own
+          ? "identity.no_name"
+          : semantic === "cost.unit"
+            ? "identity.price"
+            : !found.length
+              ? "identity.quote_not_located"
+              : refusals.includes("subject_shift")
+                ? "identity.subject_shift"
+                : "identity.post_names_this";
   const blockedDetail = blocked
     ? blocked.steps === 1
       ? `the evidence sentence names no system; the sentence before it names ${
@@ -527,11 +574,20 @@ function evaluateIdentity(
   return {
     check: check({
       kind: "identity",
+      rule,
       verdict: "uncertain",
       applicable: true,
       confidence: post.own ? 0.5 : 0.2,
       detail:
         blockedDetail ??
+        // These three used to read as "names this one" or "names no system" and now say why.
+        (rule === "identity.competitor_anchor"
+          ? `the evidence sentence names no system; its context anchor names ${anchorNaming!.other!.name}`
+          : rule === "identity.price"
+            ? "the evidence sentence names no system; a price is not taken from the post as a whole"
+            : rule === "identity.subject_shift"
+              ? "the evidence sentence names no system; another subject comes in before the figure"
+              : undefined) ??
         (post.own
           ? "the evidence sentence names no system; the post names this one"
           : post.other

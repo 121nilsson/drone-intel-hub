@@ -4,6 +4,7 @@ import { mentionsName, phoneticKey } from "@/entities/drone/name-key";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { ClaimVerification, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { verifyClaim } from "@/entities/drone/verification";
+import type { VerifierRule } from "@/entities/drone/verification-rules";
 import { diagnoseIdentity, type IdentityDiagnosis } from "@/entities/drone/verification-identity";
 import {
   alteredControlValue,
@@ -68,6 +69,10 @@ export interface KnownAnswerResult {
   identity: "pass" | "fail" | "uncertain" | "n/a";
   /** `resolutionPath` of `diagnoseIdentity`; null when no pass path took the claim. */
   path: IdentityPath | null;
+  /** The identity check's rule: also names the branch of an uncertain or failed identity check. */
+  rule: VerifierRule;
+  /** The rule that decided the verdict (`ClaimVerification.decidedBy`). */
+  decidedBy: VerifierRule | null;
   /** A short hash of what the case is made of, so an edited case shows up as one. */
   content: string;
 }
@@ -108,6 +113,8 @@ export function evaluateCase(c: KnownAnswerCase, catalog: readonly Drone[]): Kno
     state: verdict.state,
     identity: diag.check.applicable ? diag.check.verdict : "n/a",
     path: diag.resolutionPath ?? null,
+    rule: diag.check.rule!,
+    decidedBy: verdict.decidedBy ?? null,
     content: contentOf(c),
   };
 }

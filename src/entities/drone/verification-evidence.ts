@@ -13,6 +13,7 @@ export function evidenceCheck(
   if (!proof)
     return check({
       kind: "evidence_span",
+      rule: "evidence_span.no_quote",
       verdict: "uncertain",
       applicable: true,
       confidence: 0.2,
@@ -22,6 +23,12 @@ export function evidenceCheck(
   if (!text)
     return check({
       kind: "evidence_span",
+      // The same three gaps as the detail below, in the same order of testing.
+      rule: claim.sourceId
+        ? "evidence_span.post_gone"
+        : claim.extractionEngine === "reference"
+          ? "evidence_span.reference_import"
+          : "evidence_span.no_source_post",
       verdict: "uncertain",
       applicable: true,
       confidence: 0.2,
@@ -40,6 +47,7 @@ export function evidenceCheck(
   const found = fold(text).includes(fold(proof));
   return check({
     kind: "evidence_span",
+    rule: found ? "evidence_span.found" : "evidence_span.not_found",
     verdict: found ? "pass" : "fail",
     applicable: true,
     confidence: 1,

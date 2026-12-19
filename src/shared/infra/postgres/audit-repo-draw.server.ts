@@ -67,13 +67,13 @@ function drawTx(sql: Sql): AuditDrawTx {
     async insertRetryRows({ batchId, seed, ids }) {
       await sql`insert into verification_audit
         (batch_id, position, draw_seed, role, in_seed, drone_id, drone_name, spec_key, spec_label,
-         claim_id, language, family, state_at_draw, verifier_version, value, evidence, source,
-         source_id, post_text, audit_batch_id, sampling_purpose, sample_unit_id, retry_of_audit_id,
-         claim_fingerprint, source_text_hash, reader_state_at_draw)
+         claim_id, language, family, state_at_draw, verifier_version, verifier_rule, value,
+         evidence, source, source_id, post_text, audit_batch_id, sampling_purpose, sample_unit_id,
+         retry_of_audit_id, claim_fingerprint, source_text_hash, reader_state_at_draw)
       select ${batchId}, row_number() over (order by a.id) - 1, ${seed}, 'audit', false, a.drone_id,
              a.drone_name, a.spec_key, a.spec_label, a.claim_id, a.language, a.family,
-             a.state_at_draw, a.verifier_version, a.value, a.evidence, a.source, a.source_id,
-             a.post_text, a.audit_batch_id, 'formal_eval', a.sample_unit_id, a.id,
+             a.state_at_draw, a.verifier_version, a.verifier_rule, a.value, a.evidence, a.source,
+             a.source_id, a.post_text, a.audit_batch_id, 'formal_eval', a.sample_unit_id, a.id,
              a.claim_fingerprint, a.source_text_hash, a.reader_state_at_draw
         from verification_audit a where a.id = any(${[...ids]})`;
     },

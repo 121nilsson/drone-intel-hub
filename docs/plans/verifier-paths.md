@@ -1,8 +1,9 @@
 # Plan: verifier paths — a known-answer gate, a rule id, a loop that only brakes
 
-Status 2026-12-19 (`deterministic-27`): steps 0 and 1 are built; steps 2 and 3 are not. `-27`
-changed the statement check only; the identity code is as in `-26`, so the table below stands,
-with the corrections step 1 made to it ("As built" under step 1).
+Status 2026-12-19 (`deterministic-28`): steps 0 to 2 are built; step 3 is not. `-27` changed the
+statement check only and `-28` changed no verdict (it names the rules), so the identity code is
+as in `-26` and the table below stands, with the corrections step 1 made to it ("As built" under
+step 1).
 Delete this file when the last step is merged.
 
 ## Why
@@ -116,7 +117,8 @@ First, so that step 2, which touches every branch of every check, is done under 
 - **Wrong-system (`wrongSystemFor`) and altered-figure (`alteredReading`) cases are invariants**,
   not part of any path's count: none may verify, and one that does fails the build.
 - `src/test/fixtures/verifier-known-answers.baseline.json` holds **each case** with its state and
-  its identity path (`resolutionPath`; the rule once step 2 lands), and the wrong cases that
+  its identity path (`resolutionPath`; since step 2 also the identity check's `rule` and
+  `decidedBy`), and the wrong cases that
   verify today as known leaks. A test fails `npm run green` when a wrong case verifies that is
   not a known leak, or a right case that was verified no longer is. Counts per path would not do:
   a change that catches one error and lets another through leaves them equal.
@@ -172,7 +174,7 @@ where it differs from the text above:
   (`build` takes a context, not a fixture), not from `buildKnownAnswerCases`, which reads
   fixtures.
 
-## Step 2: a rule id on every check
+## Step 2: a rule id on every check (built)
 
 - New field `rule` on `VerificationCheck`; `id` stays as it is (stable per kind, used in
   comparisons). `ClaimVerification` gets `decidedBy`, set in `conclude()` so that `recheckBounds`
@@ -180,16 +182,17 @@ where it differs from the text above:
   order; else, for a verified claim, of its identity check. Not "the weakest pass": that would
   read the hand-set confidences, and it is a tie for a directly named claim (the target and
   attribute-word passes are at 0.8, as `direct` is).
-- `VerifierRule` is a closed union in `verification-check.ts`, one value per code branch:
+- `VerifierRule` is a closed union in `verification-rules.ts`, one value per code branch:
   `identity.direct`, `identity.anchor`, `identity.antecedent`, `identity.post`,
   `identity.other_named`, `identity.both_named`, `identity.blocked_by_other`,
   `identity.competitor_anchor`, `identity.subject_shift`, `identity.price` (the post path
   refuses `cost.unit`), `identity.post_names_this`, `identity.post_names_other`,
-  `identity.no_name`, `identity.no_text`, and the same for the other kinds: `evidence_span`,
+  `identity.no_name`, `identity.no_text` (and `identity.quote_not_located`, found in the build),
+  and the same for the other kinds: `evidence_span`,
   `unit_dimension`, `bounds`, `target`, `value_in_quote`, `attribute_words` (whose branches are
   the altitude, speed and statement checks) and `image_text`. `subject_shift`, `price` and
   `competitor_anchor` end today in the last uncertain branch, under whatever the post names;
-  `postLeadsTo` returns a boolean and has to return why.
+  `postLeadsTo` returned a boolean and had to say why (now `postRefusal`).
 - Tests: the step 1 baseline is unchanged but for the rule added to each case (same `state`,
   `confidence` and `coverage` on every case), and every `VerifierRule` value is reached by at
   least one case.
@@ -199,6 +202,44 @@ where it differs from the text above:
   cannot hold it, and the panel says how many there are.
 - `verification_audit` gets a `verifier_rule` column filled at draw (a new migration), like the
   reader's at-draw snapshot. Nothing that learns reads it.
+
+**As built** (`verification-rules.ts`, `verification-claim.ts`, `verification-identity.ts`,
+`migrations/047_audit_verifier_rule.sql`, `src/test/verifier-rules.test.ts`). Where it differs from
+the text above:
+
+- `VERIFIER_RULES` (the list the union is made from) is in `verification-rules.ts`, not in
+  `verification-check.ts`, so that `types.ts` can name it. It holds 62 rules: evidence_span 6,
+  unit_dimension 8, bounds 8, identity 15, target 3, value_in_quote 6, attribute_words 15 and
+  image_text 1. `rule` is required by `check()` and optional on the stored check.
+- More rules than the text lists, because the code tells more branches apart: the evidence check's
+  three gaps (`post_gone`, `reference_import`, `no_source_post`), the unit check's reasons, the
+  figure and the words reading of `value_in_quote`, each reason of the altitude, speed and
+  statement checks, and `identity.quote_not_located` (a quote in no run of four sentences, which
+  the evidence check can still find). Two identical bounds branches (an applied "implausible"
+  fix and a plain miss) were one verdict and are one rule, `bounds.outside`.
+- `ai_entailment`, `cross_source` and `reference` are in `VerificationKind` and nothing produces a
+  check of those kinds, so they have no rule; one is added with its producer.
+- The last uncertain identity branch has a fixed precedence, in the comment of
+  `evaluateIdentity`: `blocked_by_other`, `competitor_anchor`, `post_names_other` (also when the
+  post names this system too) or `no_name`, `price`, `quote_not_located`, `subject_shift`,
+  `post_names_this`. The post path now says why it refused (`postRefusal`: a subject shift, or
+  the system named only after the quote). The detail of the three new branches says why; nothing
+  else was reworded, and `state`, `confidence` and `coverage` are as in `-27` for every input
+  (compared on 3 381 inputs: the 444 known answers, 39 hand-built claims, each with and without
+  the post, the image text and the quote).
+- `decidedBy` is set in `conclude()` as written above, from the verdicts and never the
+  confidences, and is dropped when the deciding check has no rule. For a claim whose identity
+  passes by a path while another check holds it uncertain, `decidedBy` is that check's rule, not
+  the path: 37 of the 239 baseline cases whose identity check passes are decided by
+  `value_in_quote.figure_missing`. The identity check's own `rule` is what says which path it
+  was. `recheckBounds` carries `decidedBy` and drops a stale one.
+- The baseline file keeps `rule` (identity check) and `decidedBy` per case beside `state` and
+  `path`. A baseline written before them is accepted once and filled in, as one without a content
+  hash is; the same verdict reached by another rule shows as a drift.
+- `verification_audit.verifier_rule` is written at draw (also by a retry, which copies it) and
+  read by nothing.
+- `scripts/verifier-diff.ts` keys its matrix by the identity rule of the new verdict and has a
+  second one by `decidedBy`; `--path` takes a pass path or any rule.
 
 ## Step 3: the loop `verification:paths`, which only brakes
 

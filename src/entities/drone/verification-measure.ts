@@ -50,6 +50,7 @@ export function unitCheck(spec: SpecAttribute, claim: SpecClaim, at: string): Ve
     const d = source.disagreement;
     return check({
       kind: "unit_dimension",
+      rule: "unit_dimension.conflict",
       verdict: "fail",
       applicable: true,
       confidence: 1,
@@ -63,6 +64,7 @@ export function unitCheck(spec: SpecAttribute, claim: SpecClaim, at: string): Ve
   if (!expected)
     return check({
       kind: "unit_dimension",
+      rule: "unit_dimension.no_unit_attribute",
       verdict: "uncertain",
       applicable: false,
       detail: "attribute has no canonical measurement unit",
@@ -74,6 +76,10 @@ export function unitCheck(spec: SpecAttribute, claim: SpecClaim, at: string): Ve
   if (standing === "unknown" || standing === "unverified")
     return check({
       kind: "unit_dimension",
+      rule:
+        standing === "unverified"
+          ? "unit_dimension.unit_unconfirmed"
+          : "unit_dimension.unit_missing",
       verdict: "uncertain",
       applicable: true,
       confidence: 0.3,
@@ -88,6 +94,7 @@ export function unitCheck(spec: SpecAttribute, claim: SpecClaim, at: string): Ve
     const numeric = typeof claim.value === "number" || Number.isFinite(Number(claim.raw));
     return check({
       kind: "unit_dimension",
+      rule: numeric ? "unit_dimension.value_no_unit" : "unit_dimension.value_not_measurement",
       verdict: "uncertain",
       applicable: numeric,
       confidence: 0.3,
@@ -100,6 +107,7 @@ export function unitCheck(spec: SpecAttribute, claim: SpecClaim, at: string): Ve
   if (parsed.canonicalUnit !== expected && parsed.canonicalUnit !== canonicalUnitFor(expected))
     return check({
       kind: "unit_dimension",
+      rule: "unit_dimension.mismatch",
       verdict: "fail",
       applicable: true,
       confidence: 1,
@@ -108,6 +116,7 @@ export function unitCheck(spec: SpecAttribute, claim: SpecClaim, at: string): Ve
     });
   return check({
     kind: "unit_dimension",
+    rule: "unit_dimension.match",
     verdict: "pass",
     applicable: true,
     confidence: 1,
@@ -147,6 +156,7 @@ export function boundsCheck(
   if (!feedsNumbers(unitStanding(spec, claim)))
     return check({
       kind: "bounds",
+      rule: "bounds.unit_unevidenced",
       verdict: "uncertain",
       applicable: false,
       detail: "the figure's unit is not evidenced, so it cannot be held against bounds",
@@ -156,6 +166,7 @@ export function boundsCheck(
   if (!bounds)
     return check({
       kind: "bounds",
+      rule: "bounds.no_bounds",
       verdict: "uncertain",
       applicable: false,
       detail: "no plausibility bounds for this attribute",
@@ -165,6 +176,7 @@ export function boundsCheck(
   if (unit && unit !== bounds.unit)
     return check({
       kind: "bounds",
+      rule: "bounds.unit_mismatch",
       verdict: "uncertain",
       applicable: false,
       detail: `bounds are stated in ${bounds.unit}, attribute in ${unit}`,
@@ -174,6 +186,7 @@ export function boundsCheck(
   if (!values)
     return check({
       kind: "bounds",
+      rule: "bounds.no_reading",
       verdict: "uncertain",
       applicable: false,
       detail: "no point or range reading to bound",
@@ -183,6 +196,7 @@ export function boundsCheck(
   if (!outside.length)
     return check({
       kind: "bounds",
+      rule: "bounds.within",
       verdict: "pass",
       applicable: true,
       confidence: 0.9,
@@ -194,6 +208,7 @@ export function boundsCheck(
   if (fix?.kind === "unit" && fix.applied)
     return check({
       kind: "bounds",
+      rule: "bounds.slip_corrected",
       verdict: "pass",
       applicable: true,
       confidence: 0.9,
@@ -203,23 +218,18 @@ export function boundsCheck(
   if (fix?.kind === "unit" && fix.value !== undefined && inBounds(fix.value, bounds))
     return check({
       kind: "bounds",
+      rule: "bounds.slip_proposed",
       verdict: "uncertain",
       applicable: true,
       confidence: 0.4,
       detail: `outside ${bounds.min}–${bounds.max} ${bounds.unit}; a unit correction to ${fix.value} ${fix.unit ?? bounds.unit} is proposed`,
       at,
     });
-  if (fix?.kind === "implausible")
-    return check({
-      kind: "bounds",
-      verdict: "fail",
-      applicable: true,
-      confidence: 1,
-      detail: `outside what the catalogue accepts for ${semantic} (${bounds.min}–${bounds.max} ${bounds.unit})`,
-      at,
-    });
+  // Also what a figure the corrector marked "implausible" ends in: the verdict is the same, so it
+  // is one rule.
   return check({
     kind: "bounds",
+    rule: "bounds.outside",
     verdict: "fail",
     applicable: true,
     confidence: 1,

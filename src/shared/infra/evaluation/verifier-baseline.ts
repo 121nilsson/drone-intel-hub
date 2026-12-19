@@ -1,3 +1,4 @@
+import type { VerifierRule } from "@/entities/drone/verification-rules";
 import type { KnownAnswerResult } from "./verifier-known-answers";
 
 /**
@@ -11,9 +12,12 @@ import type { KnownAnswerResult } from "./verifier-known-answers";
  * for a case that is new, and it leaves the list when the code catches it.
  */
 
-export interface BaselineEntry extends Omit<KnownAnswerResult, "content"> {
+export interface BaselineEntry extends Omit<KnownAnswerResult, "content" | "rule" | "decidedBy"> {
   /** Absent only in a baseline written before the hash existed; the script adds it once. */
   content?: string;
+  /** Absent only in a baseline written before the rule ids (`deterministic-28`); filled in once. */
+  rule?: VerifierRule;
+  decidedBy?: VerifierRule | null;
   /** A wrong case that verifies: a gap the verifier has today. Never set by hand. */
   knownLeak?: true;
 }
@@ -42,6 +46,8 @@ export function toEntry(r: KnownAnswerResult): BaselineEntry {
     state: r.state,
     identity: r.identity,
     path: r.path,
+    rule: r.rule,
+    decidedBy: r.decidedBy,
     content: r.content,
     ...(r.kind === "wrong" && r.state === "verified" ? { knownLeak: true as const } : {}),
   };
@@ -80,6 +86,15 @@ export function compareToBaseline(
     }
     const sameContent = old.content === r.content;
     if (FIELDS.every((f) => (old[f] ?? null) === (r[f] ?? null))) {
+      // The same verdict reached by another branch, or a baseline from before the rules existed.
+      if (sameContent && !(old.rule === r.rule && (old.decidedBy ?? null) === r.decidedBy))
+        found.push({
+          id: r.id,
+          kind: "drift",
+          message: old.rule
+            ? `${r.id}: decided by ${old.decidedBy ?? "nothing"} (identity ${old.rule}) at the baseline, by ${r.decidedBy ?? "nothing"} (identity ${r.rule}) now. Run npm run verifier:baseline`
+            : `${r.id}: the baseline has no rule for it. Run npm run verifier:baseline`,
+        });
       if (!sameContent)
         found.push({
           id: r.id,
@@ -213,6 +228,21 @@ export function decideBaseline(
   count(
     "case(s) hashed or with changed content",
     next.filter((e) => before.has(e.id) && before.get(e.id)!.content !== e.content).length,
+  );
+  // A rule that moved with the verdict is the verdict's own change and is counted above; this is a
+  // rule that appeared, or another branch reaching the same state by the same path.
+  count(
+    "case(s) given a rule or with another one",
+    next.filter((e) => {
+      const old = before.get(e.id);
+      if (!old) return false;
+      if (old.rule === undefined) return true;
+      return (
+        old.state === e.state &&
+        old.path === e.path &&
+        (old.rule !== e.rule || (old.decidedBy ?? null) !== e.decidedBy)
+      );
+    }).length,
   );
   count(
     "known leak(s) added",
