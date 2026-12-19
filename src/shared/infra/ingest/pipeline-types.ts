@@ -46,6 +46,12 @@ export interface PipelineDeps {
   hintStamp?: (raw: string) => import("@/entities/drone/extraction-hints").HintStamp | undefined;
   drones: DroneRepository;
   candidates: CandidateRepository;
+  /**
+   * The verifier pass paths held now (verification-held.ts). Set only by the server entry of
+   * ingest, from the ledger: a new claim on a held path is written held. Absent in the browser,
+   * which has no ledger, and then nothing is marked.
+   */
+  held?: ReadonlySet<string>;
   /** When set, unknown propulsion terms are queued for an analyst. Absent in tests and older callers. */
   taxonomyCandidates?: TaxonomyCandidateRepository;
   /**

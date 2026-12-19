@@ -47,7 +47,7 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  *
  * The audit part is display only. The loop that holds paths (verifier-path-brake.server.ts) never
  * imports this module and never reads the audit: a person's sample would then steer the judge it
- * is meant to check (AGENTS.md, principle 7; src/test/verifier-path-isolation.test.ts).
+ * is meant to check (AGENTS.md, principle 7; src/test/verifier-path-brake-data.test.ts).
  */
 
 const EVENTS_READ = 1000;

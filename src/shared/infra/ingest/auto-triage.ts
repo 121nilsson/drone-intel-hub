@@ -139,7 +139,7 @@ export interface TriagePosts {
 }
 
 export async function autoTriage(
-  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies">,
+  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies" | "held">,
   opts: {
     now?: number;
     adjudicate?: Adjudicator;

@@ -241,6 +241,8 @@ const catalogue = (
     range(0, n).map((i) => claim(i, over(claim(i), i))),
   ),
   drone("orlan-10", "Orlan-10", []),
+  // A name under four letters is what the short-name mutations are built from.
+  drone("tyr", "Tyr", []),
 ];
 
 const everyConstructedClaimPasses = (() => ({ state: "verified" })) as never;
@@ -818,5 +820,138 @@ describe("the audit's answers by path (display only)", () => {
       errors: 0,
       drawnWithoutRule: 1,
     });
+  });
+});
+
+describe("the loop with the real verifier", () => {
+  it("judges constructed claims with verifyClaim: counting kinds are caught, the baseline's known leaks pass, per kind", async () => {
+    const env = await setup(catalogue(70));
+    // No `verify` given: the real verdict on every constructed claim passes through the loop.
+    const r = await runVerifierPathBrake();
+    expect(r.measured).toEqual([POST_RULE]);
+    expect(r.held).toBeNull();
+    const [m] = env.ledger.kinds("verifier_path_measured");
+    const measurement = m!.after as unknown as PathMeasurement;
+    expect(measurement).toMatchObject({ posts: 70, leaks: 0, verdict: "within" });
+    const tally = (k: string) => measurement.kinds[k]!;
+    // What the baseline says leaks today leaks here, on posts of a different wording; what it
+    // says is caught is caught. A wording that made a counting kind leak would hold the path.
+    for (const k of ["post_invented", "post_short", "post_by_contrast", "post_bullet"])
+      expect(tally(k), k).toMatchObject({ counts: false, knownLeak: true, built: 70, leaked: 70 });
+    for (const k of ["post_invented_opener", "post_short_opener", "post_figure_in_contrast"])
+      expect(tally(k), k).toMatchObject({ counts: true, knownLeak: false, built: 70, leaked: 0 });
+    expect(env.ledger.kinds("verifier_path_held")).toEqual([]);
+  });
+});
+
+describe("two runs of the loop at once", () => {
+  const ev = (
+    id: string,
+    at: string,
+    action: AutonomyEvent["action"],
+    rule: string,
+    after: AutonomyEvent["after"],
+    actor = "verification:paths",
+  ): AutonomyEvent => ({
+    id,
+    at,
+    action,
+    actor,
+    actorKind: actor === "analyst" ? "analyst" : "system",
+    targetCollection: "verifier_paths",
+    targetId: rule,
+    reversible: action === "verifier_path_held",
+    ...(after ? { after } : {}),
+  });
+  const over = ev("m1", "2026-12-09T00:00:00.000Z", "verifier_path_measured", POST_RULE, {
+    version: VERIFIER_VERSION,
+    rule: POST_RULE,
+    verdict: "over",
+    posts: 100,
+    leaks: 20,
+    rate: 0.2,
+    bound: 0.28,
+    counted: ["post_invented_opener"],
+  });
+  const heldBefore = ev("h1", "2026-12-09T00:00:01.000Z", "verifier_path_held", POST_RULE, {
+    version: VERIFIER_VERSION,
+    rule: POST_RULE,
+    measurementId: "m1",
+    measurementVersion: VERSION_NOW(),
+    counted: ["post_invented_opener"],
+    posts: 100,
+    leaks: 20,
+    bound: 0.28,
+    claims: 3,
+  });
+
+  function VERSION_NOW() {
+    return VERIFIER_VERSION;
+  }
+
+  /** The first read of the ledger comes back as it was when this run started, without `hidden`. */
+  const staleFirstRead = (env: Env, hidden: string[]) => {
+    const real = env.ledger.repo.byActions.bind(env.ledger.repo);
+    let first = true;
+    vi.spyOn(env.ledger.repo, "byActions").mockImplementation(async (actions, limit) => {
+      const all = await real(actions, limit);
+      if (!first) return all;
+      first = false;
+      return all.filter((e) => !hidden.includes(e.id));
+    });
+  };
+
+  it("does not write a second hold for a path another run held after this one read the ledger", async () => {
+    const env = await setup(catalogue(0), { ledger: [over, heldBefore] });
+    staleFirstRead(env, ["h1"]);
+    const r = await runVerifierPathBrake({ verify: nothingPasses });
+    expect(r.held).toBeNull();
+    expect(r.waiting).toEqual([]);
+    expect(env.ledger.kinds("verifier_path_held")).toHaveLength(1);
+  });
+
+  it("does not hold a path the owner undid after this one read the ledger", async () => {
+    const undone = ev(
+      "r1",
+      "2026-12-09T00:00:02.000Z",
+      "verifier_path_released",
+      POST_RULE,
+      { version: VERIFIER_VERSION, rule: POST_RULE, basis: "owner" },
+      "analyst",
+    );
+    const env = await setup(catalogue(0), { ledger: [over, heldBefore, undone] });
+    staleFirstRead(env, ["h1", "r1"]);
+    const r = await runVerifierPathBrake({ verify: nothingPasses });
+    expect(r.held).toBeNull();
+    expect(env.ledger.kinds("verifier_path_held")).toHaveLength(1);
+  });
+
+  it("does not write a second release for a hold another run already ended", async () => {
+    const earlier = `deterministic-${Number(/\d+$/.exec(VERIFIER_VERSION)![0]) - 1}`;
+    const oldHold = {
+      ...heldBefore,
+      after: { ...(heldBefore.after as object), version: earlier, measurementVersion: earlier },
+    } as AutonomyEvent;
+    const within = ev("m2", "2026-12-09T00:00:00.500Z", "verifier_path_measured", POST_RULE, {
+      version: VERIFIER_VERSION,
+      rule: POST_RULE,
+      verdict: "within",
+      posts: 100,
+      leaks: 0,
+      rate: 0,
+      bound: 0.03,
+      counted: ["post_invented_opener"],
+    });
+    const ended = ev("r2", "2026-12-09T00:00:03.000Z", "verifier_path_released", POST_RULE, {
+      version: VERIFIER_VERSION,
+      rule: POST_RULE,
+      basis: "within",
+      measurementId: "m2",
+    });
+    const env = await setup(catalogue(0), { ledger: [oldHold, within, ended] });
+    staleFirstRead(env, ["r2"]);
+    const r = await runVerifierPathBrake({ verify: nothingPasses });
+    expect(r.released).toEqual([]);
+    expect(env.ledger.kinds("verifier_path_released")).toHaveLength(1);
   });
 });

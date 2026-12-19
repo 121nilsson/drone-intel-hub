@@ -315,8 +315,11 @@ more steps. What counts is a leak of a kind the git corpus says the path catches
   (`readHeldSet`) and applies it in the same pass as the backfill: a claim is written once,
   with its fresh verdict and its marker. It acts when only a marker has to change, needs no post
   for that, and also reaches the stored entries merged away (`backfillCatalogue`), which the
-  catalogue view hides. `verifyNewClaims` at ingest is not threaded: a claim on a held path is
-  verified for at most an hour. The browser has no ledger: "no held set given" leaves markers
+  catalogue view hides. Ingest is threaded too: `PipelineDeps.held` is set only by the server sync
+  (`fetch-posts.server.ts` reads `readHeldSet()` once a run) and passed to `verifyNewClaims`,
+  so a claim the sync adds on a held path is written held; `held` is plain parameter passing
+  through the four call sites and `autoTriage`, with no server import in shared modules. The
+  browser has no ledger: "no held set given" leaves markers
   alone, which is not "an empty set" (that takes them off). Switch off is the empty set, so the
   markers come off at the next run and come back when it is on.
 - **The loop** (`src/shared/infra/evaluation/verifier-path-brake.server.ts`, task file
@@ -329,6 +332,19 @@ more steps. What counts is a leak of a kind the git corpus says the path catches
   path from the stored measurements, so a second path over budget is held the next night without
   a new look. A post is usable when a mutation can be built on one of its claims: a figure, a
   unit, wording for its attribute and the system's name in the post.
+- **Who sees the hold.** A hold moves `verification.state`, so each reader of it is on one
+  side. Without holds (`stateWithoutHolds`, what the code said), because they grade a producer:
+  `countVerdicts` in `model-yield.ts` (model routes and their withdrawal), the extraction hint
+  loop's verified count, the cost report's "claims verified", the relevance recovery's controls
+  and `verifiedVerdicts` in `evaluation/reference.ts`. With the hold (uncertain), because they
+  say what an analyst may trust or feed the second reader: `claimGrade` and consensus, coverage,
+  analytics, the audit draw, the second reader's and the challenger's queues, the reader vote and
+  the verifier controls. `outlet-accuracy` reads only `rejected`, which a hold never makes.
+- **Two runs at once.** The loop re-reads the ledger right before it writes a hold or a release
+  and skips the write when the path is already held (or the owner undid it) or already released.
+  The evaluation lock is not used: it is one lock for every evaluation job. This narrows the
+  window to the gap between that read and the write; a second hold row would not change the held
+  set.
 - **Known leaks** are a committed file written by `npm run verifier:baseline`
   (`src/shared/infra/evaluation/verifier-known-leaks.json`), and a test fails when it and the
   baseline disagree. Today only `post` has kinds that count (`post_invented_opener`,

@@ -28,6 +28,7 @@ import { readHintInstances } from "@/shared/infra/ingest/extraction-hints.server
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { admitProposal, mayAutoApply } from "@/shared/infra/proposals/admit";
 import { PROBE_FINDER_ACTOR } from "@/shared/infra/proposals/model-route-apply.server";
+import { stateWithoutHolds } from "@/entities/drone/verification-held";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -95,7 +96,7 @@ interface Building {
  * Every post a server extractor stamped, with how its figures fared: the evidence brake's count
  * from the post, the verified figures and the unit checks from the claims filed under it.
  */
-async function readPosts(): Promise<HintPost[]> {
+export async function readPosts(): Promise<HintPost[]> {
   const store = await serverServices().backend.documents();
   const posts = new Map<string, Building>();
   for (const { doc } of (await store.load("dispatches")) ?? []) {
@@ -117,7 +118,8 @@ async function readPosts(): Promise<HintPost[]> {
       for (const claim of spec.claims ?? []) {
         const post = claim.sourceId ? posts.get(claim.sourceId) : undefined;
         if (!post || !claim.verification) continue;
-        if (claim.verification.state === "verified") post.verified++;
+        // Without holds: a held path is not the hint's doing.
+        if (stateWithoutHolds(claim.verification) === "verified") post.verified++;
         if (
           claim.verification.checks.some(
             (c) => c.kind === "unit_dimension" && c.applicable && c.verdict !== "pass",

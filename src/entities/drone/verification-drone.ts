@@ -78,6 +78,11 @@ export function recheckDroneBounds(drone: Drone, at = new Date().toISOString()):
 /**
  * Verify only the claims a post just added, against that post's text.
  *
+ * `held` is the held set of verifier pass paths (verification-held.ts), given by the server entry
+ * of ingest only: a new claim on a held path is written held, so no loop reads it as verified for
+ * the hour before the next verification run would mark it. Not given (the browser), nothing is
+ * marked.
+ *
  * `known` is the set of claim ids that existed before the write, so a merge never re-checks an
  * older claim against a newer post's text - a unit or an identity that fails there is a fact about
  * the wrong article, not about the claim. Claims without an id are new by definition.
@@ -89,6 +94,7 @@ export function verifyNewClaims(
   catalog: readonly Drone[] = [],
   at = new Date().toISOString(),
   imageText?: string,
+  held?: ReadonlySet<string>,
 ): Drone {
   return verifyDrone(
     drone,
@@ -97,5 +103,6 @@ export function verifyNewClaims(
     at,
     (claim) => !claim.id || !known.has(claim.id),
     imageText ? () => imageText : undefined,
+    held,
   );
 }

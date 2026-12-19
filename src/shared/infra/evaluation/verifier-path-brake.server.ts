@@ -23,6 +23,7 @@ import {
   brakeState,
   countedFor,
   heldRules,
+  lookKey,
   parsePathEvents,
   planHold,
   planReleases,
@@ -50,7 +51,7 @@ import {
  * (verification/verify.server.ts) applies the held set it reads from here.
  *
  * It judges constructed claims only. It never reads `verification_audit`, the audit seed set or the
- * frozen holdout (src/test/verifier-path-isolation.test.ts keeps it so), and the verifier's verdict
+ * frozen holdout (src/test/verifier-path-brake-data.test.ts keeps it so), and the verifier's verdict
  * on a real claim is never an answer: the real claim supplies the post, the system and the
  * attribute, and which path it is on.
  */
@@ -317,6 +318,17 @@ async function costOf(claims: readonly HeldClaim[]): Promise<PathHoldCost | null
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * The ledger as it is right now, read again immediately before a hold or a release is written.
+ * Two runs of the loop (a manual trigger over the cron, a slow run overtaken by the next) would
+ * otherwise each plan from the events they read at the start and write a hold each, and the
+ * ledger's second row would be a hold of a path already held. The evaluation lock is not used:
+ * it is one lock for every evaluation job, held for ten minutes, and this loop must not wait on
+ * or block them. This narrows the window to the gap between this read and the write, which is
+ * enough for an event the ledger replays by rule: a second hold row would not change the held set.
+ */
+const ledgerNow = async () => brakeState((await readEvents()).events);
+
+/**
  * One nightly run. Switch off, or no database: nothing is read or written. Otherwise, in order: a
  * look at each path that has none under this verifier version; the releases that are due (a rule
  * that is gone, or a later version's measurement within budget, tonight's included); at most one hold, the highest rate
@@ -400,6 +412,8 @@ export async function runVerifierPathBrake(
   // just now.
   for (const plan of planReleases(state, known)) {
     const held = state.held.get(plan.rule)!;
+    // Already released by another run or by the owner since this run read the ledger.
+    if (!(await ledgerNow()).held.has(plan.rule)) continue;
     const record: PathReleaseRecord = {
       version,
       rule: plan.rule,
@@ -451,7 +465,11 @@ export async function runVerifierPathBrake(
       cost,
       overCeiling: cost ? overCeiling(cost) : false,
     };
-    if (await writeHeld(record)) {
+    const fresh = await ledgerNow();
+    if (fresh.held.has(rule) || fresh.ownerReleased.has(lookKey(version, rule))) {
+      // Held by another run, or undone by the owner, since this run read the ledger.
+      report.waiting = report.waiting.filter((r) => r !== rule);
+    } else if (await writeHeld(record)) {
       report.held = rule;
       report.waiting = report.waiting.filter((r) => r !== rule);
     }

@@ -68,7 +68,7 @@ const provenanceOf = (c: Candidate) => ({
 
 export function promote(
   c: Candidate,
-  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies">,
+  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies" | "held">,
   nameOverride?: string,
   application: "processing" | "later_resolution" = "later_resolution",
 ): Drone {
@@ -150,6 +150,7 @@ export function promote(
     catalogueOf(d.drones),
     undefined,
     c.imageText,
+    d.held,
   );
   d.drones.upsert(drone);
   // A promoted system often arrives alongside ones already catalogued ("Shahed-136 seen
@@ -183,7 +184,7 @@ export function promote(
 export function mergeInto(
   c: Candidate,
   droneId: string,
-  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies">,
+  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies" | "held">,
 ) {
   const target = storedEntry(d.drones, droneId);
   if (!target) return;
@@ -226,6 +227,7 @@ export function mergeInto(
       catalogueOf(d.drones),
       undefined,
       c.imageText,
+      d.held,
     );
   };
   d.drones.upsert(applyMerge(target), applyMerge);

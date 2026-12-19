@@ -1,5 +1,6 @@
 import type { Candidate, ClaimIssue, Drone, VerificationState } from "@/entities/drone/types";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
+import { stateWithoutHolds } from "@/entities/drone/verification-held";
 import { comparableSpecs, numbersClose, type Norm } from "./compare";
 
 /**
@@ -71,7 +72,8 @@ export function verifiedVerdicts(catalog: readonly Drone[]): ReferenceVerdicts {
           value: String(c.value),
           canonical: c.normalized?.canonicalValue,
           canonicalUnit: c.normalized?.canonicalUnit,
-          ...(c.verification ? { verification: c.verification.state } : {}),
+          // Without holds: this grades extractors against what the code said.
+          ...(c.verification ? { verification: stateWithoutHolds(c.verification) } : {}),
           ...(c.review ? { verdict: c.review.verdict, issue: c.review.issue } : {}),
         });
         out.set(c.source, list);

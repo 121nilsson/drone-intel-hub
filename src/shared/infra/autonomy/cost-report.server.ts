@@ -13,6 +13,7 @@ import {
 } from "@/shared/contracts/cost-report";
 import type { AutonomyEvent, TokenUsageToday } from "@/shared/contracts/verification";
 import type { Drone } from "@/entities/drone/types";
+import { stateWithoutHolds } from "@/entities/drone/verification-held";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -80,7 +81,9 @@ export function outcomesFor(inputs: OutcomeInputs, start: number): Map<string, P
         const tier = producingTier(c);
         if (
           tier &&
-          c.verification?.state === "verified" &&
+          // Without holds: this counts what the extraction tier produced, which a hold does not change.
+          c.verification &&
+          stateWithoutHolds(c.verification) === "verified" &&
           inWindow(c.verification.at) &&
           (c.producer || (c.extractionEngine && !NOT_AI_ENGINE.has(c.extractionEngine)))
         )

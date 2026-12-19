@@ -98,3 +98,21 @@ export function strayMarkers(
       }
   return out;
 }
+
+/**
+ * The state a verdict had before any hold, which is what the code said about the claim. Readers
+ * that grade a producer of claims (an extraction model, a hint, a relevance filter, a rule) use
+ * this: a held path moves every claim on it to uncertain, and that is the verifier's ruling on its
+ * own paths, not something the producer did, so letting it move a producer's score would withdraw
+ * a model route or a hint for what the model did not do. Readers that decide what an analyst may
+ * trust (consensus, `claimGrade`, coverage, the second reader's queue, the audit draw) read
+ * `verification.state`, which sees the hold.
+ */
+export function stateWithoutHolds(v: {
+  state: ClaimVerification["state"];
+  /** Absent on a reader's narrow view of a verdict: then there is no marker to look for. */
+  checks?: readonly VerificationCheck[] | undefined;
+}): ClaimVerification["state"] {
+  if (!v.checks?.some((c) => c.held)) return v.state;
+  return conclude(v.checks.map(({ held: _held, ...rest }) => rest)).state;
+}
