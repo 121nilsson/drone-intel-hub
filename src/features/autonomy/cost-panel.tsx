@@ -9,6 +9,7 @@ import {
 } from "@/shared/contracts/cost-report";
 import { fetchCostReport } from "@/shared/infra/autonomy/cost-report.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn, CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { Stat } from "./stat";
 
@@ -83,11 +84,17 @@ const modelColumns: readonly Column<CostModelRow>[] = [
 
 /** The model split of one purpose, opened from its row. */
 function ModelSplit({ row }: { row: CostRow }) {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="mt-1">
-      <summary className="cursor-pointer text-xs text-muted-foreground">
-        {row.models.length} {row.models.length === 1 ? "model" : "models"}
-      </summary>
+    <DisclosureRow
+      as="div"
+      size="sm"
+      className="mt-1"
+      title={row.models.length === 1 ? "Model" : "Models"}
+      count={row.models.length}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
       <DataTable
         bare
         cards={false}
@@ -96,7 +103,7 @@ function ModelSplit({ row }: { row: CostRow }) {
         rows={row.models}
         rowKey={(m) => `${m.provider}:${m.model}`}
       />
-    </details>
+    </DisclosureRow>
   );
 }
 

@@ -6,6 +6,7 @@ import { locateClaim, specIdentity } from "@/entities/drone/claim-review";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 import { ConfidenceTag, Tag, Eyebrow, StandingTag } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { displayUnit } from "@/entities/normalization/units";
 import { KeyFigures } from "./key-figures";
 import { ClaimChip } from "./claim-chip";
@@ -61,31 +62,56 @@ export function SpecTable({
 }) {
   const options = useConsensusOptions(drone);
   const family = useMemo(() => familyFigures(drone, catalog, options), [drone, catalog, options]);
+  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(new Set());
+  const toggleLine = (key: string) =>
+    setOpenLines((was) => {
+      const next = new Set(was);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   if (!family) return <OwnSpecTable drone={drone} preview={preview} />;
   if (preview)
     return (
       <section aria-label="Figures by variant">
         <p className="font-mono text-xs uppercase text-muted-foreground">By variant</p>
-        {Array.from(
-          new Set([
-            ...familyHeadlines(family, 7),
-            ...familyGroups(family).flatMap((g) => g.attributes),
-          ]),
-        )
-          .slice(0, 7)
-          .map((a, i) => (
-            <details className="border-b border-border py-2 text-sm" key={i}>
-              <summary className="cursor-pointer">
-                {a.spec.label} <span className="font-mono text-primary">{rangeText(a)}</span> ·{" "}
-                {a.lines.length} variant{a.lines.length === 1 ? "" : "s"}
-                {a.lines.some((l) => l.consensus.disputed) && <StandingTag state="disputed" />}
-                {a.lines.some((l) => l.consensus.unconfirmed) && (
-                  <StandingTag state="unconfirmed" />
-                )}
-              </summary>
-              <VariantLines attribute={a} />
-            </details>
-          ))}
+        <div className="mt-2 space-y-2">
+          {Array.from(
+            new Set([
+              ...familyHeadlines(family, 7),
+              ...familyGroups(family).flatMap((g) => g.attributes),
+            ]),
+          )
+            .slice(0, 7)
+            .map((a, i) => {
+              const disputed = a.lines.some((l) => l.consensus.disputed);
+              const unconfirmed = a.lines.some((l) => l.consensus.unconfirmed);
+              return (
+                <DisclosureRow
+                  as="div"
+                  size="sm"
+                  key={i}
+                  title={
+                    <>
+                      {a.spec.label} <span className="font-mono text-primary">{rangeText(a)}</span>
+                    </>
+                  }
+                  count={`${a.lines.length} variant${a.lines.length === 1 ? "" : "s"}`}
+                  meta={
+                    disputed || unconfirmed ? (
+                      <>
+                        {disputed && <StandingTag state="disputed" />}
+                        {unconfirmed && <StandingTag state="unconfirmed" />}
+                      </>
+                    ) : undefined
+                  }
+                  open={openLines.has(String(i))}
+                  onToggle={() => toggleLine(String(i))}
+                >
+                  <VariantLines attribute={a} />
+                </DisclosureRow>
+              );
+            })}
+        </div>
       </section>
     );
   return (

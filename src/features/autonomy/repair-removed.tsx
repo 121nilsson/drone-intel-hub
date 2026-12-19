@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import { useAttached, useServices } from "@/shared/infra/use-services";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn } from "@/shared/ui/primitives";
 import { repairRemovals, type RepairRemoval } from "./repair-removals";
 
@@ -14,6 +15,7 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
   const svc = useServices();
   const attached = useAttached();
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState(false);
   const removals = repairRemovals(event.before);
   if (!removals.length) return null;
 
@@ -35,14 +37,18 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
   };
 
   return (
-    <details className="text-xs">
-      <summary className="cursor-pointer select-none text-muted-foreground">
-        Taken out by this run ({removals.length})
-      </summary>
-      <p className="mt-1 text-muted-foreground">
+    <DisclosureRow
+      as="div"
+      size="sm"
+      title="Taken out by this run"
+      count={removals.length}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <p className="mb-2 text-xs text-muted-foreground">
         Putting one back makes it yours: the repair does not take it out again.
       </p>
-      <ul className="mt-2 space-y-1">
+      <ul className="space-y-1 text-xs">
         {removals.map((r) => (
           <li key={r.key} className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="min-w-0 [overflow-wrap:anywhere]">
@@ -61,6 +67,6 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
           </li>
         ))}
       </ul>
-    </details>
+    </DisclosureRow>
   );
 }

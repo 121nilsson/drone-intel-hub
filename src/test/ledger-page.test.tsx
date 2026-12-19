@@ -74,7 +74,7 @@ describe("LedgerPage", () => {
     restoreCounterpart.mockReturnValue({ name: "Geran" });
     restorePayload.mockReturnValue(undefined);
     open();
-    expect(await screen.findByText("Taken out by this run (2)")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Taken out by this run 2" }));
     const buttons = screen.getAllByRole("button", { name: "Put it back" });
     fireEvent.click(buttons[0]!);
     expect(restoreCounterpart).toHaveBeenCalledWith("geran", "geran-2");

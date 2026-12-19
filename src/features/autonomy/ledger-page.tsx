@@ -181,10 +181,12 @@ export function LedgerPage({
           {counts ? (
             <ul className="space-y-0.5">
               <li>
-                <CategoryButton picked={!category} onClick={() => pickCategory(null)}>
-                  <span>All</span>
-                  <span className="font-mono tabular-nums">{fmt(allTotal)}</span>
-                </CategoryButton>
+                <CategoryButton
+                  picked={!category}
+                  onClick={() => pickCategory(null)}
+                  label="All"
+                  count={fmt(allTotal)}
+                />
               </li>
               {categories.map((c) => (
                 <li key={c}>
@@ -194,12 +196,9 @@ export function LedgerPage({
                       ? { open: category === c }
                       : {})}
                     onClick={() => pickCategory(category === c && !kind ? null : c)}
-                  >
-                    <span className="min-w-0">{c}</span>
-                    <span className="font-mono text-muted-foreground tabular-nums">
-                      {fmt(categoryTotals.get(c) ?? 0)}
-                    </span>
-                  </CategoryButton>
+                    label={c}
+                    count={fmt(categoryTotals.get(c) ?? 0)}
+                  />
                   {category === c && kindsInCategory.length > 1 && (
                     <ul className="mt-0.5 mb-1 ml-3 space-y-0.5 border-l border-border pl-2">
                       {kindsInCategory.map((k) => (
@@ -208,12 +207,9 @@ export function LedgerPage({
                             small
                             picked={kind === k}
                             onClick={() => onChange({ kind: kind === k ? undefined : k, target })}
-                          >
-                            <span className="min-w-0">{eventLabel(k)}</span>
-                            <span className="font-mono text-muted-foreground tabular-nums">
-                              {fmt(counts[k] ?? 0)}
-                            </span>
-                          </CategoryButton>
+                            label={eventLabel(k)}
+                            count={fmt(counts[k] ?? 0)}
+                          />
                         </li>
                       ))}
                     </ul>
@@ -336,13 +332,15 @@ function CategoryButton({
   open,
   small,
   onClick,
-  children,
+  label,
+  count,
 }: {
   picked: boolean;
   open?: boolean;
   small?: boolean;
   onClick: () => void;
-  children: React.ReactNode;
+  label: string;
+  count: string;
 }) {
   return (
     <Btn
@@ -352,12 +350,21 @@ function CategoryButton({
       {...(open !== undefined ? { "aria-expanded": open } : {})}
       onClick={onClick}
       className={cn(
-        "h-auto w-full justify-between gap-3 border-transparent px-2.5 text-left font-normal",
+        "h-auto w-full items-start justify-between gap-3 border-transparent px-2.5 text-left font-normal whitespace-normal",
         small ? "py-1 text-[13px]" : "py-1.5 text-sm",
         picked && "bg-selected font-medium text-foreground ring-1 ring-border ring-inset",
       )}
     >
-      {children}
+      <span className="min-w-0 flex-1 break-words">{label}</span>{" "}
+      {/* The count never shrinks, so a long label wraps instead of breaking the figure apart. */}
+      <span
+        className={cn(
+          "shrink-0 font-mono whitespace-nowrap tabular-nums",
+          !picked && "text-muted-foreground",
+        )}
+      >
+        {count}
+      </span>
     </Btn>
   );
 }

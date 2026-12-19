@@ -7,6 +7,7 @@ import type {
   DuplicatePairStanding,
 } from "@/entities/drone/duplicate-standing";
 import { useServices } from "@/shared/infra/use-services";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Select } from "@/shared/ui/fields";
 import { Btn, Panel } from "@/shared/ui/primitives";
 
@@ -57,6 +58,7 @@ export function DuplicatesPanel({
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState<string | null>(null);
   const [merging, setMerging] = useState(false);
+  const [apartOpen, setApartOpen] = useState(false);
   return (
     <Panel title={`Possible duplicates (${open.length})`} contentClassName="p-0">
       <ul className="divide-y divide-border">
@@ -165,20 +167,26 @@ export function DuplicatesPanel({
         })}
       </ul>
       {keptApart.length > 0 && (
-        <details className="border-t border-border p-4 text-xs">
-          <summary className="cursor-pointer font-medium">
-            Kept apart ({keptApart.length} pair{keptApart.length === 1 ? "" : "s"})
-          </summary>
-          <ul className="mt-2 space-y-1">
-            {keptApart.map((p) => (
-              <li key={`${p.a.id}|${p.b.id}`}>
-                <span className="font-medium">{pairLabel(p)}: </span>
-                <span className="text-muted-foreground">{p.reason}</span>
-                {markNote(p)}
-              </li>
-            ))}
-          </ul>
-        </details>
+        <div className="border-t border-border p-4">
+          <DisclosureRow
+            as="div"
+            size="sm"
+            title="Kept apart"
+            count={`${keptApart.length} pair${keptApart.length === 1 ? "" : "s"}`}
+            open={apartOpen}
+            onToggle={() => setApartOpen((o) => !o)}
+          >
+            <ul className="space-y-1 text-xs">
+              {keptApart.map((p) => (
+                <li key={`${p.a.id}|${p.b.id}`}>
+                  <span className="font-medium">{pairLabel(p)}: </span>
+                  <span className="text-muted-foreground">{p.reason}</span>
+                  {markNote(p)}
+                </li>
+              ))}
+            </ul>
+          </DisclosureRow>
+        </div>
       )}
     </Panel>
   );

@@ -1,5 +1,6 @@
 import { day, sections, type Query, type Resolution } from "@/entities/analytics/charts";
 import { ChartPanel } from "@/shared/ui/charts/chart-panel";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { useReport } from "@/shared/ui/charts/use-report";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn, Loading, PageTitle } from "@/shared/ui/primitives";
@@ -29,7 +30,8 @@ export function AnalyticsPage({ initial }: { initial: number }) {
   const [filter, setFilter] = useState(""),
     [metric, setMetric] = useState(""),
     [events, toggle] = useState(true),
-    [cursor, select] = useState("");
+    [cursor, select] = useState(""),
+    [eventsOpen, openEvents] = useState(false);
   const [wall, setWall] = useState(false),
     [seconds, interval] = useState(60),
     [rotate, cycle] = useState(true);
@@ -326,16 +328,20 @@ export function AnalyticsPage({ initial }: { initial: number }) {
                   </p>
                 ))}
                 {events && !!data.events.length && (
-                  <details>
-                    <summary className="cursor-pointer">
-                      Timeline events · {data.events.length}
-                    </summary>
+                  <DisclosureRow
+                    as="div"
+                    size="sm"
+                    title="Timeline events"
+                    count={data.events.length}
+                    open={eventsOpen}
+                    onToggle={() => openEvents((o) => !o)}
+                  >
                     {data.events.map((e, i) => (
                       <p key={i}>
                         {new Date(e.at).toISOString()} · {e.label}
                       </p>
                     ))}
-                  </details>
+                  </DisclosureRow>
                 )}
               </div>
               <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
