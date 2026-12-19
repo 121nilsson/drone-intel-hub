@@ -95,10 +95,21 @@ export function groupByStanding(
   });
 }
 
-/** One line of a group's header: "12 on 2027-01-10", "3 on the next sync", "5 wait for an analyst". */
-export function nextLine(g: Pick<StandingGroup, "next" | "nextCount" | "count">): string {
+/**
+ * One line of a group's header: "12 on 2027-01-10", "7 today", "3 on the next sync", "5 wait for
+ * an analyst". Given `now`, a date that is today reads "today".
+ */
+export function nextLine(
+  g: Pick<StandingGroup, "next" | "nextCount" | "count">,
+  now?: number,
+): string {
   if (g.next.kind === "sync") return `${g.nextCount} on the next sync`;
-  if (g.next.kind === "date") return `${g.nextCount} on ${day(g.next.due)}`;
+  if (g.next.kind === "date") {
+    const due = day(g.next.due);
+    return now !== undefined && due === day(now)
+      ? `${g.nextCount} today`
+      : `${g.nextCount} on ${due}`;
+  }
   return `${g.count} wait for an analyst`;
 }
 

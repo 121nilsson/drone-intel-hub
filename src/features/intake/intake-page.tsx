@@ -16,8 +16,19 @@ import { fetchSwitches } from "@/shared/infra/autonomy/switches.functions";
 import { QueueBreakdown } from "./queue-breakdown";
 import { SetAsideSection } from "./set-aside";
 import { fetchIntakeArticle, isBareUrl } from "@/shared/infra/sources/intake-fetch.functions";
-import { Input, Textarea } from "@/shared/ui/fields";
-import { Btn, Loading, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
+import { Input } from "@/shared/ui/fields";
+import {
+  Btn,
+  EmptyNote,
+  Eyebrow,
+  Loading,
+  PageFigures,
+  PageTitle,
+  Panel,
+} from "@/shared/ui/primitives";
+import { ThresholdScale } from "@/shared/ui/confidence";
+import { FileDropZone } from "@/shared/ui/file-drop-zone";
+import { cn } from "@/lib/utils";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
 import { evidencePhotos } from "@/entities/media/types";
@@ -63,8 +74,10 @@ export function IntakePage({
   const [busy, setBusy] = useState(false);
   const [deep, setDeep] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  // The last paste's confidence, marked on the routing scale.
+  const [lastConfidence, setLastConfidence] = useState<number | null>(null);
   const visible = page * INTAKE_PAGE_SIZE;
-  const [dragOver, setDragOver] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
   const dispatches = useDispatches();
@@ -85,6 +98,7 @@ export function IntakePage({
     setBusy(true);
     setStartedAt(Date.now());
     setMsg(null);
+    setFailed(false);
     try {
       const {
         escalationThreshold,
@@ -95,9 +109,10 @@ export function IntakePage({
       } = svc.settings;
       let text = raw;
       if (isBareUrl(raw)) {
-        setMsg("Fetching article from link…");
+        setMsg("Reading the linked article");
         const fetched = await intakeFetch({ data: { url: raw } });
         if (!fetched.ok) {
+          setFailed(true);
           setMsg(
             `Could not read the link: ${fetched.error}. Paste the article text directly instead.`,
           );
@@ -123,18 +138,21 @@ export function IntakePage({
         // failing the paste.
         ...(deep ? { forceDeepAnalysis: true } : {}),
       });
-      const conf = `Tier ${r.candidate.tier}, ${Math.round(r.candidate.extraction.confidence * 100)}%`;
+      const conf = r.candidate.extraction.confidence;
+      const by = `at ${Math.round(conf * 100)}% by Tier ${r.candidate.tier}`;
+      setLastConfidence(conf);
       setMsg(
         r.kind === "auto-merged"
-          ? `Auto-merged into ${r.droneId} (${conf}).`
+          ? `Merged into ${r.droneId} ${by}`
           : r.kind === "auto-promoted"
-            ? `Auto-promoted as new system ${r.droneId} (${conf}).`
+            ? `Promoted as the new system ${r.droneId} ${by}`
             : r.kind === "auto-discarded"
-              ? `Auto-discarded as low confidence (${conf}).`
-              : `Queued for triage (${conf}).`,
+              ? `Discarded as low confidence ${by}`
+              : `Queued for triage ${by}`,
       );
       setRaw("");
     } catch (e) {
+      setFailed(true);
       setMsg(`Extraction failed: ${(e as Error).message}`);
     }
     setBusy(false);
@@ -241,178 +259,250 @@ export function IntakePage({
 
   if (!attached) return <Loading label="Loading queue…" />;
 
+  const { autoDiscardThreshold, escalationThreshold, autoMergeThreshold, autoPromoteThreshold } =
+    svc.settings;
+  const thresholds = { discardBelow: autoDiscardThreshold, mergeFrom: autoMergeThreshold };
+  const pct = (x: number) => Math.round(x * 100);
+  const route: { at: string; then: string }[] = [
+    { at: `below ${pct(autoDiscardThreshold)}`, then: "Discarded as low confidence" },
+    { at: `below ${pct(escalationThreshold)}`, then: "Read again by Tier 2 first" },
+    { at: `below ${pct(autoMergeThreshold)}`, then: "Queued under a standing" },
+    { at: `${pct(autoMergeThreshold)} and up`, then: "Merged, when it matches a system" },
+    {
+      at: `${pct(autoPromoteThreshold)} and up`,
+      then: "Promoted, when the name is new and unique",
+    },
+  ];
+  const resolvingNext = groups
+    .filter((g) => g.next.kind === "sync")
+    .reduce((n, g) => n + g.nextCount, 0);
+  const status = [
+    detectedLang &&
+      `${detectedLang} script, ${raw.trim().length.toLocaleString("en-US")} characters`,
+    bareUrl && "a link, read on the server when ingested",
+    possibleDuplicate && "possibly ingested before",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-      <Panel
-        title="Quick-paste intake"
-        className="min-w-0"
-        right={
-          <Tag className="hidden max-w-full break-all sm:inline-flex">
-            {svc.tier1.label} → {svc.tier2.label}
-          </Tag>
+    <div className="space-y-6">
+      <PageTitle
+        subtitle="Paste a dispatch and see where the queue's rules send it"
+        aside={
+          <PageFigures
+            items={[
+              { label: "Pending", value: allPending.length.toLocaleString("en-US") },
+              { label: "Resolve next sync", value: resolvingNext.toLocaleString("en-US") },
+              {
+                label: "Queue drain",
+                value: drainOn === null ? "–" : drainOn ? "On" : "Off",
+              },
+            ]}
+          />
         }
       >
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            const file = e.dataTransfer.files?.[0];
-            if (file) {
-              const reader = new FileReader();
-              reader.onload = () => setRaw(String(reader.result ?? ""));
-              reader.readAsText(file);
-              return;
-            }
-            const text = e.dataTransfer.getData("text/plain");
-            if (text) setRaw(text);
-          }}
-          className={`border ${dragOver ? "border-primary bg-primary/5" : "border-border"} bg-background`}
+        Intake
+      </PageTitle>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <Panel
+          title="Paste a dispatch"
+          className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
+          right={
+            <span
+              className="min-w-0 truncate font-mono text-2xs text-muted-foreground"
+              title={`Tier 1 ${svc.tier1.label}, Tier 2 ${svc.tier2.label}`}
+            >
+              {svc.tier1.label} → {svc.tier2.label}
+            </span>
+          }
+          contentClassName="space-y-4"
         >
-          <Textarea
+          <FileDropZone
+            label="Dispatch text, a link or a dropped file"
             value={raw}
-            onChange={(e) => setRaw(e.target.value)}
-            rows={9}
-            placeholder="Paste a dispatch, link, or raw text… (or drop a file)"
-            aria-label="Dispatch text"
-            className="border-0 bg-transparent p-3 hover:border-0"
+            onChange={setRaw}
+            status={
+              status && (
+                <span className={cn(possibleDuplicate && "text-warning")}>
+                  {status[0]!.toUpperCase() + status.slice(1)}
+                </span>
+              )
+            }
           />
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {detectedLang && <Tag tone="default">{detectedLang}</Tag>}
-          {bareUrl && <Tag tone="accent">URL - article will be fetched on ingest</Tag>}
-          {possibleDuplicate && <Tag tone="danger">Possible duplicate dispatch</Tag>}
-          {dragOver && <Tag tone="primary">Drop to load</Tag>}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Input
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-            className="w-auto min-w-40 flex-1 text-xs"
-            placeholder="Source"
-            aria-label="Source"
-          />
-          <Btn variant="ghost" onClick={() => setRaw(SAMPLE)}>
-            Sample
-          </Btn>
-          <Btn onClick={submit} disabled={busy || !raw.trim()}>
-            {busy ? "Analyzing…" : deep ? "Ingest (tier 2)" : "Ingest"}
-          </Btn>
-        </div>
-        {busy && startedAt && (
-          <p className="mt-2 font-mono text-xs text-muted-foreground">
-            Step: {deep ? "Heuristic → Tier 1 → Tier 2" : "Heuristic → Tier 1 (gates)"} ·{" "}
-            {Math.max(1, Math.round((nowTick - startedAt) / 1000))}s elapsed
-          </p>
-        )}
-        <label className="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={deep}
-            onChange={(e) => setDeep(e.target.checked)}
-          />
-          <span>
-            Always run Tier 2 ({svc.tier2.label}). Off, Tier 2 is reached only when the gates below
-            say the result is low-confidence or ambiguous. Tier 2 costs more and is slower, but on a
-            hand-pasted report it is usually the difference between a merge and a triage queue item.
-            Both tiers use the same provider fallback chain.
-          </span>
-        </label>
-        {msg && <p className="mt-3 break-words font-mono text-xs text-accent">{msg}</p>}
-        <p className="mt-4 break-words text-xs text-muted-foreground">
-          Pasting a bare http(s) link fetches and reads the article server-side first. Local
-          deterministic extraction runs first; Tier 1 fills unresolved fields and Tier 2 is reserved
-          for low-confidence or ambiguous attribution below{" "}
-          {Math.round(svc.settings.escalationThreshold * 100)}%, unless you tick the box above.{" "}
-          Matches above {Math.round(svc.settings.autoMergeThreshold * 100)}% auto-merge; new,
-          uniquely named systems above {Math.round(svc.settings.autoPromoteThreshold * 100)}%
-          auto-promote; anything below {Math.round(svc.settings.autoDiscardThreshold * 100)}% is
-          auto-discarded. If the AI provider is unreachable, ingestion falls back to the built-in
-          heuristic engine and the candidate is marked degraded.
-        </p>
-      </Panel>
-      <div className="min-w-0 space-y-6">
-        <Panel title={`Waiting in the queue · ${allPending.length} candidates`}>
-          <p className="mb-3 text-xs text-muted-foreground">
-            The queue is worked by rules: each standing below says what resolves its candidates and
-            when. Open one to see them; decide a candidate yourself only to override.
-          </p>
-          {drainOn === false && (
-            <p className="mb-3 border border-accent/40 p-2 text-xs text-accent">
-              The queue drain is switched off: nothing below is set aside automatically.
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              className="w-auto min-w-40 flex-1"
+              placeholder="Source"
+              aria-label="Source"
+            />
+            <Btn variant="ghost" onClick={() => setRaw(SAMPLE)}>
+              Sample
+            </Btn>
+            <Btn onClick={submit} disabled={busy || !raw.trim()}>
+              {busy ? "Reading…" : deep ? "Ingest with Tier 2" : "Ingest"}
+            </Btn>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} />
+            Always run Tier 2, slower and costs more
+          </label>
+          {busy && startedAt && (
+            <p className="font-mono text-xs text-muted-foreground">
+              {msg ?? (deep ? "Heuristic, Tier 1, Tier 2" : "Heuristic, Tier 1, gates")},{" "}
+              {Math.max(1, Math.round((nowTick - startedAt) / 1000))}s
             </p>
           )}
-          <QueueBreakdown
-            groups={groups}
-            open={openStanding}
-            onToggle={(s) => {
-              setOpenStanding(s);
-              // Each group starts from its first page.
-              if (page > 1) onPageChange(1);
-            }}
-          >
-            {() => (
-              <>
-                {shown.families.length > 0 && (
-                  <div className="mb-4 space-y-3">
-                    <Eyebrow>Unresolved variant families</Eyebrow>
-                    {shown.families.map((family) => (
-                      <div
-                        key={family.map((c) => c.id).join(":")}
-                        className="border border-accent/40 bg-background/50 p-3"
-                      >
-                        <p className="font-mono text-xs text-accent">
-                          {familyNames(family).join(" / ")}
-                          {family.some((c) => (c.extraction.systems ?? []).some((s) => s.variantOf))
-                            ? " - resolve one as the base and one as its variant"
-                            : " - choose whether one is a variant of the other"}
-                        </p>
-                        <ul className="mt-3 space-y-2">
-                          {family.map((c) => (
-                            <CandidateRow key={c.id} c={c} now={now} {...standingProp(c.id)} />
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <ul className="space-y-2">
-                  {shown.singles.map((c) => (
-                    <CandidateRow key={c.id} c={c} now={now} {...standingProp(c.id)} />
-                  ))}
-                </ul>
-                {/* One shared page across both lists, so a backlog of multi-system reports cannot
-                    push the rest of the group out of reach. */}
-                {shown.hiddenRemaining > 0 && (
-                  <div className="mt-4 flex items-center gap-3">
-                    <Btn variant="ghost" onClick={() => onPageChange(page + 1)}>
-                      Show {Math.min(INTAKE_PAGE_SIZE, shown.hiddenRemaining)} more
-                    </Btn>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {shown.shownCount} of {queueItems} items · a family counts as one
-                    </span>
-                  </div>
-                )}
-              </>
-            )}
-          </QueueBreakdown>
-          {!allPending.length && <p className="text-sm text-muted-foreground">Queue clear.</p>}
-        </Panel>
-        <SetAsideSection candidates={candidates} />
-        {resolved.length > 0 && (
-          <Panel title="Resolved">
-            <ul className="space-y-3">
-              {resolved.slice(0, 10).map((c) => (
-                <CandidateRow key={c.id} c={c} now={now} />
+          {msg && !busy && (
+            <p
+              aria-live="polite"
+              className={cn(
+                "rounded-md px-3 py-2 text-sm [overflow-wrap:anywhere]",
+                failed ? "bg-destructive/10 text-destructive" : "bg-selected text-foreground",
+              )}
+            >
+              {msg}
+            </p>
+          )}
+          <div className="space-y-3 border-t border-border pt-4">
+            <h3 className="text-sm font-medium text-foreground">Where a result goes</h3>
+            <ThresholdScale
+              label="Confidence thresholds that route a pasted dispatch"
+              stops={[
+                { at: autoDiscardThreshold, label: "discard" },
+                { at: escalationThreshold, label: "tier 2" },
+                { at: autoMergeThreshold, label: "merge" },
+                { at: autoPromoteThreshold, label: "new" },
+              ]}
+              marker={
+                lastConfidence === null
+                  ? undefined
+                  : { at: lastConfidence, label: `last ${pct(lastConfidence)}` }
+              }
+            />
+            <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+              {route.map((r) => (
+                <div key={r.at} className="contents">
+                  <dt className="font-mono text-xs leading-5 text-muted-foreground">{r.at}</dt>
+                  <dd className="text-foreground">{r.then}</dd>
+                </div>
               ))}
-            </ul>
+            </dl>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              A bare link is fetched and read on the server first. If no AI provider answers, the
+              built-in heuristic reads the dispatch and the candidate is marked degraded.
+            </p>
+          </div>
+        </Panel>
+        <div className="min-w-0 space-y-6">
+          <Panel
+            title="Queue"
+            right={
+              <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                {allPending.length.toLocaleString("en-US")} pending
+              </span>
+            }
+          >
+            <p className="mb-3 text-sm text-muted-foreground">
+              Rules work the queue. Each standing says what resolves it and when; decide a candidate
+              yourself only to override.
+            </p>
+            {drainOn === false && (
+              <p className="mb-3 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
+                The queue drain is switched off: nothing below is set aside automatically.
+              </p>
+            )}
+            <QueueBreakdown
+              groups={groups}
+              open={openStanding}
+              now={now}
+              onToggle={(s) => {
+                setOpenStanding(s);
+                // Each group starts from its first page.
+                if (page > 1) onPageChange(1);
+              }}
+            >
+              {() => (
+                <div className="space-y-2">
+                  {shown.families.length > 0 && (
+                    <div className="mb-4 space-y-2">
+                      <Eyebrow>Unresolved variant families</Eyebrow>
+                      {shown.families.map((family) => (
+                        <div
+                          key={family.map((c) => c.id).join(":")}
+                          className="space-y-2 rounded-md border border-border p-2.5"
+                        >
+                          <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <span className="text-sm font-medium text-foreground">
+                              {familyNames(family).join(" / ")}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {family.some((c) =>
+                                (c.extraction.systems ?? []).some((s) => s.variantOf),
+                              )
+                                ? "Resolve one as the base, one as its variant"
+                                : "Choose whether one is a variant of the other"}
+                            </span>
+                          </p>
+                          <ul className="space-y-1.5">
+                            {family.map((c) => (
+                              <CandidateRow
+                                key={c.id}
+                                c={c}
+                                now={now}
+                                thresholds={thresholds}
+                                {...standingProp(c.id)}
+                              />
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <ul className="space-y-1.5">
+                    {shown.singles.map((c) => (
+                      <CandidateRow
+                        key={c.id}
+                        c={c}
+                        now={now}
+                        thresholds={thresholds}
+                        {...standingProp(c.id)}
+                      />
+                    ))}
+                  </ul>
+                  {/* One shared page across both lists, so a backlog of multi-system reports cannot
+                      push the rest of the group out of reach. */}
+                  {shown.hiddenRemaining > 0 && (
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
+                      <Btn variant="ghost" onClick={() => onPageChange(page + 1)}>
+                        Show {Math.min(INTAKE_PAGE_SIZE, shown.hiddenRemaining)} more
+                      </Btn>
+                      <span className="text-xs text-muted-foreground">
+                        Showing {shown.shownCount} of {queueItems}, a family counts as one
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </QueueBreakdown>
+            {!allPending.length && <EmptyNote>Queue clear</EmptyNote>}
           </Panel>
-        )}
+          <SetAsideSection candidates={candidates} />
+          {resolved.length > 0 && (
+            <Panel
+              title="Resolved"
+              right={<span className="font-mono text-xs text-muted-foreground">latest 10</span>}
+            >
+              <ul className="space-y-1.5">
+                {resolved.slice(0, 10).map((c) => (
+                  <CandidateRow key={c.id} c={c} now={now} thresholds={thresholds} />
+                ))}
+              </ul>
+            </Panel>
+          )}
+        </div>
       </div>
     </div>
   );

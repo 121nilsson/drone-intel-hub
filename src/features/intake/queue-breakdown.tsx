@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Btn } from "@/shared/ui/primitives";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import type { QueueStandingKind } from "@/entities/drone/queue-standing";
 import { nextLine, type StandingGroup } from "./queue-plan";
 
@@ -12,11 +12,14 @@ export function QueueBreakdown({
   groups,
   open,
   onToggle,
+  now,
   children,
 }: {
   groups: readonly StandingGroup[];
   open: QueueStandingKind | null;
   onToggle: (standing: QueueStandingKind | null) => void;
+  /** The page's clock, so a date that falls today reads "today". */
+  now?: number;
   /** The candidates of the open group. */
   children: (group: StandingGroup) => ReactNode;
 }) {
@@ -26,23 +29,17 @@ export function QueueBreakdown({
       {groups.map((g) => {
         const isOpen = open === g.standing;
         return (
-          <li key={g.standing} className="inset-panel">
-            <Btn
-              variant="quiet"
-              aria-expanded={isOpen}
-              onClick={() => onToggle(isOpen ? null : g.standing)}
-              className="flex w-full flex-wrap items-baseline justify-start gap-x-3 gap-y-1 p-3 font-sans"
-            >
-              <span className="font-mono text-xs" aria-hidden>
-                {isOpen ? "▾" : "▸"}
-              </span>
-              <span className="text-sm font-semibold text-foreground">{g.label}</span>
-              <span className="font-mono text-sm tabular-nums text-foreground">{g.count}</span>
-              <span className="ml-auto font-mono text-xs">{nextLine(g)}</span>
-              <span className="basis-full break-words text-xs">{g.resolves}</span>
-            </Btn>
-            {isOpen && <div className="border-t border-border p-3">{children(g)}</div>}
-          </li>
+          <DisclosureRow
+            key={g.standing}
+            title={g.label}
+            count={g.count.toLocaleString("en-US")}
+            meta={nextLine(g, now)}
+            description={g.resolves}
+            open={isOpen}
+            onToggle={() => onToggle(isOpen ? null : g.standing)}
+          >
+            {isOpen && children(g)}
+          </DisclosureRow>
         );
       })}
     </ul>
