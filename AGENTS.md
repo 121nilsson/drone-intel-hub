@@ -118,9 +118,7 @@ Ordered by what removes the most human dependence. Done means built, acting, and
 6. **Canary and the 30-day escape-rate window** (autonomy Phase 3) are not built.
 7. **Extraction quality**: re-benchmark the configured models on the probe corpus; the last
    benchmark (2026-11-06) had none above 2 of 4.
-8. **Evidence brake gaps**: observation arrays (`components`, `payloads`, `sensors`) and the
-   candidates for the other systems of a multi-system post skip the evidence check.
-9. **Database writes without an integration test** (`startProbation`, `replayRule`,
+8. **Database writes without an integration test** (`startProbation`, `replayRule`,
    `runVerifierControls`).
 
 ## Rules that fail the build or corrupt data

@@ -148,6 +148,8 @@ export interface RawDispatch {
     droppedForEvidence?: number;
     /** Dropped specs a repair call re-quoted and kept. Written only when non-zero. */
     requoted?: number;
+    /** Components, payloads and sensors dropped because their quote is not in the post. */
+    droppedObservations?: number;
     /** The post's arm per extraction hint (entities/drone/extraction-hints.ts). */
     hints?: import("../drone/extraction-hints").HintStamp;
   };

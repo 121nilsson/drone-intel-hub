@@ -29,7 +29,7 @@ import {
 import { collidesWithCatalog, notASystemName, suppressedNameKeys } from "./pipeline-triage";
 import { applyRelatedSystems, extractionForSystem } from "./pipeline-slice";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
-import { applyEvidenceBrake, brakeEvents } from "./evidence-brake";
+import { applyEvidenceBrake, brakeEvents, brakeObservations } from "./evidence-brake";
 import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
 
 export async function runTwoTier(
@@ -130,9 +130,19 @@ export async function runTwoTier(
       extraction = annotate(extraction, degraded.at(-1)!);
     }
   }
-  // Events are judged against the post before the extraction is split by system, so every
-  // system's events (not only the primary's) are held to the evidence brake (evidence-brake.ts).
+  // Autonomy brake (evidence-brake.ts): a model-produced figure, event or observation is only
+  // actionable if its quote appears in the original post; one AI repair attempt may re-quote a
+  // figure. Run on the whole extraction before it is split by system and before deal figures are
+  // routed to procurement, so every system's slice is held to it, not only the primary's, and a
+  // deal figure is quoted before it becomes a record. Counted, so a drop is visible.
   brakeEvents(raw, extraction);
+  const droppedObservations = brakeObservations(raw, extraction);
+  const brake = await applyEvidenceBrake(
+    raw,
+    extraction,
+    extraction.metadata?.engine,
+    tier === 2 ? d.tier2 : d.tier1,
+  );
   const fullExtraction: Extraction = extraction;
   // Built once and attached to whichever outcome is returned. `specsMerged` is filled in on the
   // merge path below, where the pre- and post-merge catalog entry are both in hand.
@@ -201,12 +211,9 @@ export async function runTwoTier(
       for (const p of records) d.procurements.add(p);
     }
   }
-  // Autonomy brake: a model-produced figure is only actionable if its evidence appears in the
-  // original post; one AI repair attempt may re-quote it. Counted, so a drop is visible.
-  const requoter = tier === 2 ? d.tier2 : d.tier1;
-  const brake = await applyEvidenceBrake(raw, extraction, extraction.metadata?.engine, requoter);
   if (brake.dropped) trace.droppedForEvidence = brake.dropped;
   if (brake.requoted) trace.requoted = brake.requoted;
+  if (droppedObservations) trace.droppedObservations = droppedObservations;
   for (const unknown of normalized.unknowns) {
     d.taxonomyCandidates?.record(unknown.rawTerm, unknown.taxonomy, { source });
   }
