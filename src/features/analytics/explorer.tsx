@@ -51,10 +51,10 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
               const n = sum(recent.map((p) => p.value)),
                 old = sum(before.map((p) => p.value));
               return (
-                <div key={k} className="border-l-2 border-primary/60 pl-3">
+                <div key={k} className="border-l border-border pl-3">
                   <p className="text-xs text-muted-foreground">{k}</p>
-                  <p className="font-mono text-2xl">{num(n)}</p>
-                  <p className="text-xs">
+                  <p className="font-mono text-2xl font-semibold tracking-tight">{num(n)}</p>
+                  <p className="text-xs text-muted-foreground">
                     Previous week · {before.length ? num(old) : "No observations"}
                   </p>
                 </div>

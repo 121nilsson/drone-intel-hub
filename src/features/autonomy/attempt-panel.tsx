@@ -131,7 +131,7 @@ function AttemptTable({ report }: { report: AttemptReport }) {
             {readers.map((r) => {
               const plan = report.accounts.find((a) => a.account === r.account);
               return (
-                <div key={r.account + "|" + r.purpose} className="border border-border p-3 text-xs">
+                <div key={r.account + "|" + r.purpose} className="inset-panel p-3 text-xs">
                   <div className="font-mono text-accent">
                     {r.account} · {r.purpose}
                   </div>

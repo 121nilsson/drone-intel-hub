@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Btn } from "./primitives";
 
@@ -58,12 +59,16 @@ export function Collapsible({
         <Btn
           size="sm"
           variant="quiet"
-          className="-ml-2 mt-1"
+          className="-ml-2.5 mt-1 text-primary hover:text-primary"
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded((v) => !v)}
         >
           {expanded ? lessLabel : moreLabel}
+          <ChevronDown
+            aria-hidden
+            className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-180")}
+          />
         </Btn>
       )}
     </div>

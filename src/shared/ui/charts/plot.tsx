@@ -1,4 +1,5 @@
-import { labels, series, short, tone, type PlotProps } from "./plot-utils";
+import { cn } from "@/lib/utils";
+import { isDashedSeries, labels, series, short, tone, type PlotProps } from "./plot-utils";
 import { Heat, RowPlot } from "./row-plot";
 import { Flow, Network, Radial, Tree } from "./special-plot";
 import { TimePlot } from "./time-plot";
@@ -55,10 +56,17 @@ export function Plot(props: PlotProps) {
         </svg>
       </div>
       {legend.length > 0 && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {legend.slice(0, 10).map((s, i) => (
-            <span className="inline-flex items-center gap-1" key={s}>
-              <i className="inline-block h-2 w-2" style={{ background: tone(s, i) }} />
+            <span className="inline-flex items-center gap-1.5" key={s}>
+              <span
+                className={cn(
+                  "w-3.5 border-t-2",
+                  isDashedSeries(s) ? "border-dashed" : "rounded-sm",
+                )}
+                style={{ borderColor: tone(s, i) }}
+                aria-hidden
+              />
               {short(s, 26)}
             </span>
           ))}

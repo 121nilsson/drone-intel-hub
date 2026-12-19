@@ -25,7 +25,7 @@ export function PageLinks({ children }: { children: ReactNode }) {
   return (
     <nav
       aria-label="On this page"
-      className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground [&_a:hover]:text-foreground [&_a]:underline [&_a]:underline-offset-2"
+      className="flex flex-wrap gap-1.5 text-xs font-medium text-muted-foreground [&_a]:inline-flex [&_a]:items-center [&_a]:rounded-sm [&_a]:border [&_a]:border-border [&_a]:bg-muted [&_a]:px-2 [&_a]:py-0.5 [&_a]:transition-colors [&_a]:pointer-coarse:min-h-8 [&_a:hover]:border-primary/25 [&_a:hover]:bg-selected [&_a:hover]:text-primary"
     >
       {children}
     </nav>

@@ -18,7 +18,7 @@ import type {
   SystemClass,
 } from "@/entities/drone/types";
 import { useServices } from "@/shared/infra/use-services";
-import { Btn, EmptyNote, Panel, Tag } from "@/shared/ui/primitives";
+import { Btn, EmptyNote, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { SystemChip } from "@/shared/ui/links";
 import { Input, Select } from "@/shared/ui/fields";
 import {
@@ -106,7 +106,7 @@ export function SystemRelationsPanel({
   }, [edges]);
 
   return (
-    <Panel id="variants" title="Relations" className="scroll-mt-28">
+    <Panel id="variants" title="Relations">
       <div className="space-y-4 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">Kind of system</span>
@@ -185,9 +185,7 @@ export function SystemRelationsPanel({
         {groups.length ? (
           groups.map(([display, list]) => (
             <div key={display}>
-              <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                {RELATION_LABEL[display as keyof typeof RELATION_LABEL].many}
-              </p>
+              <Eyebrow>{RELATION_LABEL[display as keyof typeof RELATION_LABEL].many}</Eyebrow>
               <ul className="mt-1 space-y-1">
                 {list.map((e) => (
                   <li
@@ -236,9 +234,7 @@ export function SystemRelationsPanel({
 
         {pending.length > 0 && (
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-              Suggested by reports
-            </p>
+            <Eyebrow>Suggested by reports</Eyebrow>
             <ul className="mt-1 space-y-2">
               {pending.map((r) => {
                 const t = byId.get(r.targetSystemId);

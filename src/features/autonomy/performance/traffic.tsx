@@ -136,7 +136,7 @@ export function Traffic({ report }: { report: PerformanceReport }) {
         <Panel>No server-funded attempts in this window.</Panel>
       ) : (
         <>
-          <div className="grid grid-cols-2 border border-border bg-card/70 sm:grid-cols-4">
+          <div className="grid grid-cols-2 rounded-lg border border-border bg-card shadow-xs sm:grid-cols-4">
             {[
               [unit + " " + (flow === "both" ? "total" : flow), compact(data.total)],
               ["Attempts", exact(data.sent)],

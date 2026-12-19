@@ -11,7 +11,7 @@ export function CounterpartsPanel({
   counterparts: Drone[];
 }) {
   return (
-    <Panel id="counterparts" title="Counterparts" className="scroll-mt-28">
+    <Panel id="counterparts" title="Counterparts">
       {counterparts.map((c) => (
         <Link
           data-testid={`counterpart-link-${c.id}`}

@@ -2,6 +2,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { translateText } from "@/shared/infra/ai-proxy.functions";
 import { Btn } from "@/shared/ui/primitives";
+import { Eyebrow } from "./primitives";
 
 /**
  * Translates a post into English on demand.
@@ -18,9 +19,7 @@ export function TranslateButton({ text }: { text: string }) {
   if (out)
     return (
       <div className="mt-2 min-w-0 border-l-2 border-primary/30 pl-3">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          English translation
-        </p>
+        <Eyebrow>English translation</Eyebrow>
         <p className="mt-0.5 break-words text-sm">{out}</p>
       </div>
     );

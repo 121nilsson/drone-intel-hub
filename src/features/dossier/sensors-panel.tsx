@@ -14,7 +14,7 @@ export function SensorsPanel({
   // observations stay as written, folded under the row with their quotes.
   const groups = groupSensors(d.sensors ?? []);
   return (
-    <Panel id="sensors" title="Sensors & cameras" className="scroll-mt-28">
+    <Panel id="sensors" title="Sensors & cameras">
       <ul className="space-y-2 text-sm">
         {groups.map((g) => (
           <li key={g.kind}>

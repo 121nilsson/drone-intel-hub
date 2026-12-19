@@ -1,19 +1,19 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Menu, Plus, Search, X, Radar } from "lucide-react";
-import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
-import { droneHaystack } from "@/shared/infra/storage/local-repository";
-import { CountryBadge } from "@/shared/ui/country-badge";
+import { useAttached, useServices } from "@/shared/infra/use-services";
 import { buttonClass } from "@/shared/ui/button-class";
 import { CommandSearch } from "@/shared/ui/command-search";
 import { ThemeToggle } from "./theme";
 import { DesktopNav, MobileNav } from "@/shared/ui/main-nav";
 import { MobileDrawer } from "@/shared/ui/mobile-drawer";
 import { Btn } from "@/shared/ui/primitives";
+import { cn } from "@/lib/utils";
+
+const shellWidth = "mx-auto w-[calc(100%-28px)] max-w-[85rem] sm:w-[94%]";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const svc = useServices();
-  const briefing = useRouterState({ select: (s) => s.location.pathname === "/" });
   const attached = useAttached();
   const [cmd, setCmd] = useState(false);
   const [drawer, setDrawer] = useState(false);
@@ -21,87 +21,119 @@ export function AppShell({ children }: { children: ReactNode }) {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setDrawer(false);
         setCmd((v) => !v);
       }
-      if (e.key === "Escape") setCmd(false);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
   return (
-    <div className={briefing ? "briefing-shell min-h-screen" : "min-h-screen"}>
-      <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4">
+    <div className="min-h-screen [--app-header-height:61px] sm:[--app-header-height:67px]">
+      <header className="sticky top-0 z-40 h-(--app-header-height) border-b border-border bg-card">
+        <div className={cn(shellWidth, "flex h-full items-center gap-2 lg:gap-6 xl:gap-8")}>
           <Link
             to="/"
-            className="flex items-center gap-2 font-mono text-sm font-bold tracking-widest text-primary"
+            activeOptions={{ exact: true }}
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-sm font-bold tracking-[0.055em] text-foreground max-[360px]:text-xs sm:gap-2.5 sm:text-base lg:border-r lg:border-border lg:pr-5"
           >
-            <Radar className="h-5 w-5" /> DRONE//INT
+            <Radar className="size-5 shrink-0 text-primary sm:size-[26px]" aria-hidden />
+            <span>
+              DRONE<span className="text-primary">//</span>INT
+            </span>
           </Link>
           <DesktopNav />
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              onClick={() => setCmd(true)}
-              className="hidden items-center gap-2 border border-border px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground lg:flex"
+          <div className="ml-auto flex shrink-0 items-center gap-1 max-[360px]:gap-0 sm:gap-2">
+            <CommandSearch
+              open={cmd}
+              onOpenChange={setCmd}
+              trigger={
+                <button
+                  type="button"
+                  aria-label="Search"
+                  aria-keyshortcuts="Control+K Meta+K"
+                  className={buttonClass({
+                    size: "icon",
+                    variant: "quiet",
+                    className:
+                      "size-(--control) gap-2 rounded-md pointer-coarse:size-11 lg:w-[clamp(7.5rem,12.5vw,10.625rem)] lg:justify-start lg:border lg:border-input lg:bg-muted lg:px-2.5 lg:font-sans lg:text-[13px]",
+                  })}
+                >
+                  <Search className="size-4 shrink-0" aria-hidden />
+                  <span className="hidden lg:inline">Search</span>
+                  <kbd
+                    className="ml-auto hidden rounded-sm border border-border bg-card px-1.5 py-0.5 text-2xs leading-none xl:inline"
+                    aria-hidden
+                  >
+                    ⌘ K
+                  </kbd>
+                </button>
+              }
+            />
+            <ThemeToggle iconOnly />
+            <Link
+              to="/intake"
+              aria-label="Ingest"
+              className={buttonClass({
+                className:
+                  "justify-center whitespace-nowrap rounded-md px-2.5 pointer-coarse:min-h-11 max-[360px]:size-(--control) max-[360px]:p-0 max-[360px]:pointer-coarse:size-11 sm:px-3",
+              })}
             >
-              <Search className="h-3.5 w-3.5" /> Search <kbd className="text-[10px]">⌘K</kbd>
-            </button>
-            {briefing && (
-              <ThemeToggle
-                iconOnly
-                className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground pointer-coarse:size-10"
-              />
-            )}
-            <Link to="/intake" className={buttonClass()}>
-              <Plus className="h-3.5 w-3.5" /> Ingest
+              <Plus className="size-4" aria-hidden />{" "}
+              <span className="max-[360px]:hidden">Ingest</span>
             </Link>
-            <Btn
-              size="icon"
-              variant="quiet"
-              className="lg:hidden"
-              onClick={() => setCmd(true)}
-              aria-label="Search"
+            <MobileDrawer
+              open={drawer}
+              onOpenChange={setDrawer}
+              title="Menu"
+              trigger={
+                <button
+                  type="button"
+                  className={buttonClass({
+                    size: "icon",
+                    variant: "quiet",
+                    className: "size-(--control) rounded-md pointer-coarse:size-11 lg:hidden",
+                  })}
+                  aria-label="Open menu"
+                >
+                  <Menu className="size-5" aria-hidden />
+                </button>
+              }
             >
-              <Search className="size-4" />
-            </Btn>
-            <button className="lg:hidden" onClick={() => setDrawer(true)} aria-label="Open menu">
-              <Menu className="h-5 w-5" />
-            </button>
+              <Btn
+                variant="ghost"
+                onClick={() => {
+                  setDrawer(false);
+                  setCmd(true);
+                }}
+              >
+                <Search className="size-4" aria-hidden /> Search
+              </Btn>
+              <MobileNav onNavigate={() => setDrawer(false)} />
+            </MobileDrawer>
           </div>
         </div>
       </header>
       {svc.storageWarning && (
-        <div role="status" className="border-b border-amber-500/40 bg-amber-500/10">
-          <div className="mx-auto flex max-w-7xl items-start gap-3 px-4 py-2 text-xs">
-            <span className="font-mono uppercase tracking-wider text-amber-500">Storage</span>
+        <div role="status" className="border-b border-warning/40 bg-warning/10">
+          <div className={cn(shellWidth, "flex items-start gap-3 py-2 text-xs")}>
+            <span className="font-mono uppercase tracking-wider text-warning">Storage</span>
             <span className="flex-1 text-foreground/90">{svc.storageWarning}</span>
-            <button
+            <Btn
               onClick={svc.clearStorageWarning}
-              className="text-muted-foreground hover:text-foreground"
+              size="icon"
+              variant="quiet"
               aria-label="Dismiss storage warning"
             >
               <X className="h-3.5 w-3.5" />
-            </button>
+            </Btn>
           </div>
         </div>
       )}
-      <MobileDrawer open={drawer} onOpenChange={setDrawer} title="Menu">
-        <button
-          onClick={() => {
-            setDrawer(false);
-            setCmd(true);
-          }}
-          className="flex items-center gap-2 border border-border px-2 py-2 font-mono text-xs"
-        >
-          <Search className="h-4 w-4" /> Search
-        </button>
-        <MobileNav onNavigate={() => setDrawer(false)} />
-      </MobileDrawer>
-      <CommandSearch open={cmd} onClose={() => setCmd(false)} />
       {svc.storageError && !attached ? (
         <section role="alert" className="mx-auto max-w-2xl px-4 py-16">
-          <div className="border border-destructive/40 bg-destructive/5 p-6">
-            <h1 className="font-mono text-sm uppercase tracking-widest text-destructive">
+          <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-6">
+            <h1 className="text-lg font-semibold tracking-tight text-destructive">
               Catalog unavailable
             </h1>
             <p className="mt-3 text-sm text-muted-foreground">{svc.storageError}</p>
@@ -119,7 +151,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         // overflow-x-clip is the safety net: one wide element cannot make the whole page wider,
         // which on a phone widens the layout the fixed menu is placed in and pushes it off screen.
         // Clip, unlike hidden, makes no scroll container, so the sticky bars inside still stick.
-        <main className="mx-auto max-w-7xl overflow-x-clip px-4 py-6">{children}</main>
+        <main className={cn(shellWidth, "min-w-0 overflow-x-clip py-6 sm:py-7")}>{children}</main>
       )}
     </div>
   );

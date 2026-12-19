@@ -30,7 +30,7 @@ export function FailedControls({
       </p>
       <ul className="space-y-2">
         {controls.map((c) => (
-          <li key={c.id} className="rounded border border-border p-2">
+          <li key={c.id} className="inset-panel p-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{c.droneName}</span>
               <span className="text-muted-foreground">

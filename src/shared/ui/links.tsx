@@ -21,7 +21,7 @@ export function ExternalSourceLink({
       rel="noreferrer"
       title={href}
       className={cn(
-        "inline-flex min-w-0 max-w-full items-center gap-1 text-primary hover:underline",
+        "inline-flex min-w-0 max-w-full items-center gap-1 font-medium text-primary underline-offset-[3px] hover:underline",
         className,
       )}
     >
@@ -32,6 +32,10 @@ export function ExternalSourceLink({
     </a>
   );
 }
+
+/** The chip look for a link to somewhere in the app (a dossier, the queue): SystemChip and the like. */
+export const chipLinkClass =
+  "inline-flex min-w-0 max-w-full items-center rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/25 hover:bg-selected hover:text-primary pointer-coarse:min-h-8";
 
 /** Compact chip linking to a system dossier; long names truncate. */
 export function SystemChip({
@@ -44,15 +48,7 @@ export function SystemChip({
   className?: string | undefined;
 }) {
   return (
-    <Link
-      to="/systems/$id"
-      params={{ id }}
-      title={name}
-      className={cn(
-        "inline-flex min-w-0 max-w-full items-center border border-border bg-card px-2 py-0.5 font-mono text-xs hover:border-primary hover:text-primary",
-        className,
-      )}
-    >
+    <Link to="/systems/$id" params={{ id }} title={name} className={cn(chipLinkClass, className)}>
       <span className="truncate">{name}</span>
     </Link>
   );

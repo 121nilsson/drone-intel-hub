@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import type { Drone } from "@/entities/drone/types";
 import { useServices } from "@/shared/infra/use-services";
-import { Btn } from "@/shared/ui/primitives";
+import { Btn, Eyebrow } from "@/shared/ui/primitives";
 
 /**
  * What the dossier shows for an entry the system retired (its name is not a system's): the entry
@@ -15,10 +15,8 @@ export function RetiredNotice({ drone }: { drone: Drone }) {
   return (
     <div className="space-y-3">
       <h1 className="text-3xl font-semibold md:text-4xl">{drone.name}</h1>
-      <div className="border border-border bg-background/50 p-3 text-sm" role="status">
-        <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-          Retired by the system
-        </p>
+      <div className="inset-panel p-3 text-sm" role="status">
+        <Eyebrow>Retired by the system</Eyebrow>
         <p className="mt-1">
           {auto?.reason ?? "The system retired this entry because its name is not a system's."}
         </p>

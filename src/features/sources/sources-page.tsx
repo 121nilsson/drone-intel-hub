@@ -257,32 +257,17 @@ export function SourcesPage() {
   return (
     <div className="space-y-4">
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-transparent p-0">
-          <TabsTrigger
-            value="watchlist"
-            className="border border-border data-[state=active]:border-primary data-[state=active]:bg-primary/10"
-          >
-            Watchlist
-          </TabsTrigger>
-          <TabsTrigger
-            value="collection"
-            className="border border-border data-[state=active]:border-primary data-[state=active]:bg-primary/10"
-          >
-            Collection
-          </TabsTrigger>
-          <TabsTrigger
-            value="add"
-            className="border border-border data-[state=active]:border-primary data-[state=active]:bg-primary/10"
-          >
-            Add source
-          </TabsTrigger>
+        <TabsList className="h-auto max-w-full flex-wrap">
+          <TabsTrigger value="watchlist">Watchlist</TabsTrigger>
+          <TabsTrigger value="collection">Collection</TabsTrigger>
+          <TabsTrigger value="add">Add source</TabsTrigger>
         </TabsList>
 
         <TabsContent value="watchlist" className="mt-4">
           <Panel title={`Monitored sources · ${sources.length}`}>
             <Link
               to="/dispatches"
-              className="mb-3 flex items-center justify-between border border-primary/40 px-3 py-2.5 font-mono text-xs uppercase text-primary"
+              className="mb-3 flex items-center justify-between gap-3 rounded-md border border-primary/25 bg-selected px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:border-primary pointer-coarse:min-h-11"
             >
               <span>
                 Intel feed · {dispatches.length} posts · {counts.pending} waiting

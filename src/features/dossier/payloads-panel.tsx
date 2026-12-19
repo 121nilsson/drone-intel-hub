@@ -13,7 +13,7 @@ export function PayloadsPanel({
   // One row per kind of payload; the observations stay as written, folded under the row.
   const groups = groupPayloads(d.payloads ?? []);
   return (
-    <Panel id="payloads" title="Payload configurations" className="scroll-mt-28">
+    <Panel id="payloads" title="Payload configurations">
       <ul className="space-y-2 text-sm">
         {groups.map((g) => (
           <li key={g.kind}>

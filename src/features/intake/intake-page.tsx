@@ -17,7 +17,7 @@ import { QueueBreakdown } from "./queue-breakdown";
 import { SetAsideSection } from "./set-aside";
 import { fetchIntakeArticle, isBareUrl } from "@/shared/infra/sources/intake-fetch.functions";
 import { Input, Textarea } from "@/shared/ui/fields";
-import { Btn, Loading, Panel, Tag } from "@/shared/ui/primitives";
+import { Btn, Loading, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
 import { evidencePhotos } from "@/entities/media/types";
@@ -360,9 +360,7 @@ export function IntakePage({
               <>
                 {shown.families.length > 0 && (
                   <div className="mb-4 space-y-3">
-                    <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                      Unresolved variant families
-                    </p>
+                    <Eyebrow>Unresolved variant families</Eyebrow>
                     {shown.families.map((family) => (
                       <div
                         key={family.map((c) => c.id).join(":")}

@@ -6,15 +6,15 @@ import { cn } from "@/lib/utils";
  * Form controls with one look. Selects stay native on purpose: on a phone the OS picker is
  * easier to use than any custom listbox, and it needs no portal or focus management.
  */
-const control =
-  "min-w-0 border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:border-foreground/30 focus:border-primary disabled:opacity-50 pointer-coarse:min-h-10";
+export const formControlClass =
+  "min-h-(--control) min-w-0 rounded-md border border-input bg-muted px-2.5 py-1.5 font-sans text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:border-muted-foreground focus:border-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:text-[16px]";
 
 export function Input({ className, ...p }: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...p} className={cn(control, "w-full font-mono", className)} />;
+  return <input {...p} className={cn(formControlClass, "w-full", className)} />;
 }
 
 export function Textarea({ className, ...p }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...p} className={cn(control, "w-full font-mono", className)} />;
+  return <textarea {...p} className={cn(formControlClass, "w-full py-2", className)} />;
 }
 
 export function Select({
@@ -26,9 +26,9 @@ export function Select({
     <select
       {...p}
       className={cn(
-        control,
-        "cursor-pointer font-mono",
-        size === "sm" && "px-2 py-1 text-2xs pointer-coarse:min-h-9",
+        formControlClass,
+        "cursor-pointer",
+        size === "sm" && "min-h-[30px] px-2 py-1 text-xs",
         className,
       )}
     />
@@ -49,11 +49,8 @@ export function Field({
 }) {
   const id = useId();
   return (
-    <div className={cn("min-w-0 space-y-1", className)}>
-      <label
-        htmlFor={id}
-        className="block font-mono text-2xs uppercase tracking-widest text-muted-foreground"
-      >
+    <div className={cn("min-w-0 space-y-1.5", className)}>
+      <label htmlFor={id} className="block text-xs font-medium text-muted-foreground">
         {label}
       </label>
       {children(id)}
@@ -81,7 +78,8 @@ export function SearchInput({
     <div
       className={cn(
         // The inner input drops its own outline, so the box carries the focus ring instead.
-        "flex min-w-0 items-center gap-2 border border-border bg-card px-3 transition-colors hover:border-foreground/30 focus-within:border-primary focus-within:ring-1 focus-within:ring-ring",
+        formControlClass,
+        "flex items-center gap-2 py-0 focus-within:border-ring focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring",
         className,
       )}
     >
@@ -95,13 +93,13 @@ export function SearchInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="min-w-0 flex-1 bg-transparent py-2.5 font-mono text-sm outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+        className="min-h-[calc(var(--control)-2px)] min-w-0 flex-1 bg-transparent py-1.5 outline-none placeholder:text-muted-foreground pointer-coarse:min-h-[42px] [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button
           type="button"
           onClick={() => onChange("")}
-          className="-mr-1 inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+          className="-mr-1 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-card hover:text-foreground pointer-coarse:size-10"
           aria-label={`Clear ${label.toLowerCase()}`}
         >
           <X className="size-3.5" />

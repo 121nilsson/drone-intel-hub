@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { ExternalSourceLink, SystemChip } from "@/shared/ui/links";
+import { ExternalSourceLink, SystemChip, chipLinkClass } from "@/shared/ui/links";
+import { cn } from "@/lib/utils";
 import { useServerFn } from "@tanstack/react-start";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { storedImages } from "@/entities/media/gallery";
@@ -160,7 +161,10 @@ const DispatchItem = memo(function DispatchItem({
             <SystemChip key={id} id={id} name={id} />
           ))}
           {d.outcome === "queued" && (
-            <Link to="/intake" className="border border-accent/50 px-2 py-1 text-accent">
+            <Link
+              to="/intake"
+              className={cn(chipLinkClass, "border-accent/25 bg-accent/10 text-accent")}
+            >
               In intake queue
             </Link>
           )}
@@ -357,12 +361,12 @@ export function DispatchesPage({
         <PageTitle subtitle={savedPostsLine(dispatches.length, archive, counts.pending)}>
           Intel feed
         </PageTitle>
-        <Link to="/sources" className="font-mono text-xs uppercase text-primary underline">
+        <Link to="/sources" className="text-sm font-medium text-primary hover:underline">
           Manage sources →
         </Link>
       </div>
 
-      <div className="sticky top-14 z-30 -mx-4 space-y-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
+      <div className="sticky top-(--app-header-height) z-30 space-y-2 rounded-lg border border-border bg-card p-3 shadow-xs">
         <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
           {STATUSES.map((k) => (
             <FilterChip key={k} pressed={status === k} onClick={() => setFilter(k)}>

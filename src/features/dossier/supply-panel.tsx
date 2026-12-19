@@ -23,7 +23,7 @@ export function SupplyPanel({ drone: d }: { drone: Drone }) {
   const makers = useMemo(() => indexByKey(pivot.makers), [pivot]);
 
   return (
-    <Panel id="supply" title="Supply chain" className="scroll-mt-28">
+    <Panel id="supply" title="Supply chain">
       <ul className="space-y-2 text-sm">
         {d.components.map((c, i) => {
           const key = componentKey(c);

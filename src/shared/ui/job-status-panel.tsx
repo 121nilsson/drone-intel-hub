@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Activity } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { fetchTaskStatus } from "@/shared/infra/evaluation/evaluation.functions";
 import type { TaskRun, TaskStatus } from "@/shared/infra/task-runs.server";
 import { Panel, Sparkline, Tag } from "@/shared/ui/primitives";
@@ -24,7 +26,11 @@ function duration(ms: number | undefined): string {
 }
 
 function Timestamp({ at }: { at: string }) {
-  return <time dateTime={at}>{new Date(at).toUTCString()}</time>;
+  return (
+    <time className="font-mono tabular-nums" dateTime={at}>
+      {new Date(at).toUTCString()}
+    </time>
+  );
 }
 
 function RunLine({ run, prefix }: { run: TaskRun; prefix: string }) {
@@ -70,9 +76,9 @@ function Job({ t }: { t: TaskStatus }) {
   // Keep the earlier run that did work visible alongside a recorded skip.
   const lastWorked = last?.status === "skipped" ? t.lastWorked : undefined;
   return (
-    <li className="space-y-1 py-2">
+    <li className="min-h-(--row-height) space-y-1.5 py-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium">{t.label}</span>
+        <h3 className="text-sm font-semibold">{t.label}</h3>
         <span className="font-mono text-[11px] text-muted-foreground">{t.every}</span>
         <Tag tone={last ? TONE[last.status] : "muted"} mono>
           {last ? `Recorded outcome: ${last.status}` : "No run records returned"}
@@ -101,8 +107,10 @@ function Job({ t }: { t: TaskStatus }) {
         </p>
       )}
       <details className="text-xs">
-        <summary className="cursor-pointer text-muted-foreground">Details</summary>
-        <div className="mt-1 space-y-1">
+        <summary className="w-fit cursor-pointer rounded-sm font-medium text-primary hover:underline">
+          Details
+        </summary>
+        <div className="mt-2 space-y-1.5 rounded-md bg-muted p-3">
           <p className="text-muted-foreground">{t.does}</p>
           {t.switch && (
             <p className="font-mono text-[11px] text-muted-foreground">
@@ -169,9 +177,15 @@ export function JobStatusPanel() {
 
   const { jobs, unavailable } = status;
   return (
-    <Panel title="Automation status">
+    <Panel title="Automation status" icon={Activity}>
       <p className="text-xs text-muted-foreground">Current job status is unknown.</p>
-      <div role="status" className="text-xs text-muted-foreground">
+      <div
+        role="status"
+        className={cn(
+          "text-xs text-muted-foreground",
+          unavailable && "mt-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-warning",
+        )}
+      >
         {unavailable && "Job status read unavailable."}
         {unavailable && !!jobs?.length && " Showing last-known job records."}
         {!unavailable && !jobs && "Loading recorded job outcomes…"}

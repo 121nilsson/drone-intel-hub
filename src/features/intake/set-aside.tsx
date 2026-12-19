@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { useServices } from "@/shared/infra/use-services";
 import { Btn, Tag } from "@/shared/ui/primitives";
+import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 import {
   returnToQueuePatch,
   setAsideByTheSystem,
@@ -36,8 +37,8 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
   };
 
   return (
-    <details className="border border-border bg-background/50 p-3">
-      <summary className="cursor-pointer select-none font-mono text-xs uppercase tracking-widest text-muted-foreground">
+    <details className="inset-panel p-3">
+      <summary className={eyebrowClass({ className: "cursor-pointer select-none" })}>
         Set aside by the system · {set.total}
       </summary>
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -49,7 +50,7 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
       </div>
       <ul className="mt-3 space-y-2">
         {set.items.map((c) => (
-          <li key={c.id} className="min-w-0 break-words border border-border p-2 text-xs">
+          <li key={c.id} className="min-w-0 break-words inset-panel p-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{c.extraction.name ?? "Unnamed system"}</span>
               <Tag caps={false}>{c.agedOut!.reason.replace(/_/g, " ")}</Tag>

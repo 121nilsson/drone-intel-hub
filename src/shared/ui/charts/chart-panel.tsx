@@ -6,9 +6,11 @@ import {
   forecast,
   smooth,
 } from "@/entities/analytics/statistics";
-import { Maximize2, Minimize2, Pin, SlidersHorizontal } from "lucide-react";
+import { ChartNoAxesCombined, Maximize2, Minimize2, Pin, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Btn } from "../primitives";
+import { buttonClass } from "../button-class";
+import { Select } from "../fields";
+import { Btn, Panel } from "../primitives";
 import { exportChart } from "./export";
 import { Plot } from "./plot";
 import { describe, labels, num, series, type PlotProps } from "./plot-utils";
@@ -125,54 +127,64 @@ export function ChartPanel({
   }, [expand]);
   const rows = c.points.slice(page * 40, page * 40 + 40);
   return (
-    <section
-      className={
-        expand
-          ? "fixed inset-0 z-[90] overflow-auto bg-background p-4 md:p-12"
-          : "min-w-0 border border-border bg-card/70 p-4"
-      }
-    >
-      <header className="flex flex-wrap items-center justify-between gap-1">
-        <div>
-          <h2 className="text-sm font-semibold">{c.title}</h2>
-          <div className="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+    <Panel
+      icon={ChartNoAxesCombined}
+      title={
+        <>
+          {c.title}
+          <span className="block font-mono text-2xs font-medium uppercase tracking-wide text-muted-foreground">
             {c.unit}
-          </div>
-        </div>
-        <div className="flex gap-1">
+          </span>
+        </>
+      }
+      right={
+        <div className="flex items-center gap-1">
           {pin && (
             <Btn
               variant="quiet"
+              size="icon"
               aria-label="Pin to dashboard"
               aria-pressed={pinned ?? false}
+              className="aria-pressed:bg-selected aria-pressed:text-primary"
               onClick={pin}
             >
-              <Pin className={pinned ? "size-4 text-primary" : "size-4"} />
+              <Pin className="size-4" aria-hidden />
             </Btn>
           )}
           <Btn
             variant="quiet"
+            size="icon"
             aria-label="Chart tools"
             aria-expanded={tools}
+            className="aria-expanded:bg-selected aria-expanded:text-primary"
             onClick={() => setTools(!tools)}
           >
-            <SlidersHorizontal className="size-4" />
+            <SlidersHorizontal className="size-4" aria-hidden />
           </Btn>
           <Btn
             variant="quiet"
+            size="icon"
             aria-label={expand ? "Collapse" : "Expand"}
             onClick={() => setExpand(!expand)}
           >
             {expand ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </Btn>
         </div>
-      </header>
+      }
+      className={
+        expand
+          ? "fixed inset-0 z-[90] overflow-auto rounded-none border-0 bg-background md:p-8"
+          : undefined
+      }
+      contentClassName="p-0"
+    >
       {tools && (
-        <div className="my-2 flex flex-wrap items-center gap-3 border-y border-border py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-muted px-(--panel-pad) py-2 text-xs [&_input]:size-4 [&_input]:accent-primary [&_label]:inline-flex [&_label]:items-center [&_label]:gap-1.5">
           {names.length > 1 && (
-            <select
+            <Select
               aria-label="Series"
-              className="max-w-full bg-background"
+              size="sm"
+              className="max-w-full"
               value={chosen}
               onChange={(e) => {
                 setChosen(e.target.value);
@@ -183,7 +195,7 @@ export function ChartPanel({
               {names.map((n) => (
                 <option key={n}>{n}</option>
               ))}
-            </select>
+            </Select>
           )}
           {can && (
             <>
@@ -207,8 +219,10 @@ export function ChartPanel({
             </label>
           )}
           {["csv", "svg", "png"].map((k) => (
-            <button
+            <Btn
               key={k}
+              size="sm"
+              variant="ghost"
               className="font-mono uppercase text-primary"
               onClick={() => {
                 setNotice("");
@@ -216,103 +230,121 @@ export function ChartPanel({
               }}
             >
               {k}
-            </button>
+            </Btn>
           ))}
-          <span>{notice}</span>
+          <span role="status" className="text-warning empty:hidden">
+            {notice}
+          </span>
         </div>
       )}
-      {race && frames.length > 0 && (
-        <div className="flex items-center gap-3 text-xs">
-          <button className="text-primary" onClick={() => setPlay(!play)}>
-            {play ? "Pause" : "Play"}
-          </button>
-          <input
-            aria-label="Ranking date"
-            type="range"
-            min="0"
-            max={frames.length - 1}
-            value={frame < 0 ? frames.length - 1 : frame}
-            onChange={(e) => setFrame(Number(e.target.value))}
-          />
-          {frames[frame < 0 ? frames.length - 1 : frame]}
-        </div>
-      )}
-      <div className="mx-auto max-w-6xl" ref={ref} onMouseLeave={() => select?.("")}>
-        {plot.points.length ? (
-          <Plot chart={plot} pick={pick} log={log} cursor={cursor} events={events} />
-        ) : (
-          <div className="my-3 flex min-h-28 items-center justify-center bg-secondary/30 p-5 text-center text-xs text-muted-foreground">
-            {c.id === 72
-              ? "Waiting for paired pipeline versions"
-              : c.id === 32
-                ? "Needs two samples with a change"
-                : c.id === 70
-                  ? "Waiting for scored identity probes"
-                  : "No matching observations"}
+      <div className="p-(--panel-pad)">
+        {race && frames.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <Btn variant="ghost" size="sm" onClick={() => setPlay(!play)}>
+              {play ? "Pause" : "Play"}
+            </Btn>
+            <input
+              aria-label="Ranking date"
+              className="min-w-0 accent-primary"
+              type="range"
+              min="0"
+              max={frames.length - 1}
+              value={frame < 0 ? frames.length - 1 : frame}
+              onChange={(e) => setFrame(Number(e.target.value))}
+            />
+            <span className="font-mono text-muted-foreground">
+              {frames[frame < 0 ? frames.length - 1 : frame]}
+            </span>
           </div>
         )}
-      </div>
-      {previous?.points.length && c.time && !overlay.length && !race ? (
-        <div className="mt-2 border-t border-border pt-2">
-          <p className="text-xs text-muted-foreground">Comparison period · independent scale</p>
-          <Plot chart={previous} pick={pick} />
+        <div className="mx-auto max-w-6xl" ref={ref} onMouseLeave={() => select?.("")}>
+          {plot.points.length ? (
+            <Plot chart={plot} pick={pick} log={log} cursor={cursor} events={events} />
+          ) : (
+            <div className="flex min-h-28 items-center justify-center rounded-md border border-dashed border-border bg-muted p-5 text-center text-sm text-muted-foreground">
+              {c.id === 72
+                ? "Waiting for paired pipeline versions"
+                : c.id === 32
+                  ? "Needs two samples with a change"
+                  : c.id === 70
+                    ? "Waiting for scored identity probes"
+                    : "No matching observations"}
+            </div>
+          )}
         </div>
-      ) : null}
-      <div className="mt-2 min-h-5 break-words font-mono text-xs text-primary">
-        {selected
-          ? describe(selected)
-          : can && sorted.length
-            ? "Latest · " + describe(sorted.at(-1)!)
-            : ""}
+        {previous?.points.length && c.time && !overlay.length && !race ? (
+          <div className="mt-2 border-t border-border pt-2">
+            <p className="text-xs text-muted-foreground">Comparison period · independent scale</p>
+            <Plot chart={previous} pick={pick} />
+          </div>
+        ) : null}
+        {plot.points.length > 0 && (
+          <div className="mt-2 min-h-5 break-words font-mono text-xs font-medium text-primary">
+            {selected
+              ? describe(selected)
+              : can && sorted.length
+                ? "Latest · " + describe(sorted.at(-1)!)
+                : ""}
+          </div>
+        )}
+        {outliers.length > 0 && (
+          <details className="my-1 text-xs text-warning">
+            <summary>{outliers.length} unusual observations · robust z &gt; 3.5</summary>
+            {outliers.map((p) => (
+              <button className="mr-3" key={p.label} onClick={() => pick(p)}>
+                {p.label}
+              </button>
+            ))}
+          </details>
+        )}
+        {!!overlay.length && (
+          <p className="text-xs">
+            Comparison aligned by period start. Select a point for its original date.
+          </p>
+        )}
+        {project && can && (
+          <p className="text-xs">Median daily change with empirical 10–90% rate range.</p>
+        )}
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{c.basis}</p>
       </div>
-      {outliers.length > 0 && (
-        <details className="my-1 text-xs text-warning">
-          <summary>{outliers.length} unusual observations · robust z &gt; 3.5</summary>
-          {outliers.map((p) => (
-            <button className="mr-3" key={p.label} onClick={() => pick(p)}>
-              {p.label}
-            </button>
-          ))}
-        </details>
-      )}
-      {!!overlay.length && (
-        <p className="text-xs">
-          Comparison aligned by period start. Select a point for its original date.
-        </p>
-      )}
-      {project && can && (
-        <p className="text-xs">Median daily change with empirical 10–90% rate range.</p>
-      )}
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-        {c.basis}
-      </p>
-      <footer className="mt-3 flex justify-between border-t border-border pt-2 text-xs text-primary">
-        <button onClick={() => setTable(!table)} aria-expanded={table}>
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-(--panel-pad) py-3">
+        <Btn variant="link" size="sm" onClick={() => setTable(!table)} aria-expanded={table}>
           {table ? "Hide data" : "View data"} · {c.points.length}
-        </button>
-        <a href={destination(c.id, selected)}>Open details ↗</a>
+        </Btn>
+        <a
+          className={buttonClass({ variant: "link", size: "sm" })}
+          href={destination(c.id, selected)}
+        >
+          Open details ↗
+        </a>
       </footer>
       {table && (
-        <div className="mt-2 max-h-80 overflow-auto">
-          <table className="w-full text-left text-xs">
+        <div className="max-h-80 overflow-auto border-t border-border px-(--panel-pad) py-2">
+          <table className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr>
                 {["Label", "Series", "Value", "Details"].map((k) => (
-                  <th key={k}>{k}</th>
+                  <th
+                    key={k}
+                    scope="col"
+                    className="px-2 py-1 font-mono text-2xs font-medium uppercase tracking-wider text-muted-foreground first:pl-0 last:pr-0"
+                  >
+                    {k}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.map((p, i) => (
-                <tr className="border-t border-border" key={i}>
-                  <td>
-                    <button className="py-2 text-primary" onClick={() => pick(p)}>
+                <tr className="h-(--row-height) border-t border-border hover:bg-muted" key={i}>
+                  <td className="pr-2">
+                    <Btn variant="link" size="sm" onClick={() => pick(p)}>
                       {p.label}
-                    </button>
+                    </Btn>
                   </td>
-                  <td>{p.series}</td>
-                  <td>{num(p.value)}</td>
-                  <td>{describe({ ...p, label: "", series: "" })}</td>
+                  <td className="px-2">{p.series}</td>
+                  <td className="px-2 font-mono">{num(p.value)}</td>
+                  <td className="pl-2">{describe({ ...p, label: "", series: "" })}</td>
                 </tr>
               ))}
             </tbody>
@@ -329,6 +361,6 @@ export function ChartPanel({
           )}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }

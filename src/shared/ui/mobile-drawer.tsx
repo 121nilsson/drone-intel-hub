@@ -1,5 +1,11 @@
 import { useEffect, type ReactNode } from "react";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 
 /** Widths at and above this show the desktop navigation instead (Tailwind `lg`). */
 const DESKTOP_QUERY = "(min-width: 1024px)";
@@ -14,12 +20,13 @@ export function MobileDrawer({
   open,
   onOpenChange,
   title,
+  trigger,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Read out by a screen reader; not shown. */
   title: string;
+  trigger?: ReactNode;
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -35,14 +42,14 @@ export function MobileDrawer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
+      {trigger && <SheetTrigger asChild>{trigger}</SheetTrigger>}
       <SheetContent
         side="right"
-        className="flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-card p-5 sm:max-w-[85vw] lg:hidden"
+        className="flex w-80 max-w-[85vw] flex-col gap-4 overflow-y-auto sm:max-w-[85vw] lg:hidden"
       >
-        <SheetTitle className="sr-only">{title}</SheetTitle>
+        <SheetTitle className="flex min-h-7 shrink-0 items-center">{title}</SheetTitle>
         <SheetDescription className="sr-only">Pages and search</SheetDescription>
-        {/* The sheet's own close button sits at the top right; this keeps the content below it. */}
-        <div className="flex flex-col gap-4 pt-6">{children}</div>
+        <div className="flex flex-col gap-4">{children}</div>
       </SheetContent>
     </Sheet>
   );

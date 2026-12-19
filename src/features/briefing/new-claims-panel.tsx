@@ -3,8 +3,7 @@ import { useMemo, useState } from "react";
 import type { NewClaim } from "@/features/briefing/briefing-data";
 import { newClaimsView } from "@/features/briefing/new-claims";
 import { ListFilter } from "lucide-react";
-import { BriefingPanel } from "./briefing-panel";
-import { Btn, EmptyNote, Tag } from "@/shared/ui/primitives";
+import { Btn, EmptyNote, Tag, Panel, StandingTag } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
 
 /** Lines shown before "Show all". */
@@ -31,7 +30,7 @@ export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
   ].filter(Boolean);
   const lines = all ? view.lines : view.lines.slice(0, FIRST);
   return (
-    <BriefingPanel
+    <Panel
       icon={ListFilter}
       id="new-claims"
       title="New spec claims"
@@ -54,27 +53,8 @@ export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
             </Link>{" "}
             <span className="text-muted-foreground">{l.spec.label}:</span>{" "}
             <span className="font-mono">{l.figure}</span>
-            {l.disputed && (
-              <Tag
-                tone="danger"
-                mono={false}
-                caps={false}
-                className="ml-1.5 bg-destructive/10 align-middle font-medium"
-              >
-                Disputed
-              </Tag>
-            )}
-            {l.unconfirmed && (
-              <Tag
-                tone="warning"
-                mono={false}
-                caps={false}
-                className="ml-1.5 bg-warning/10 align-middle font-medium"
-                title="No check could confirm this figure"
-              >
-                Unconfirmed
-              </Tag>
-            )}
+            {l.disputed && <StandingTag state="disputed" className="ml-1.5" />}
+            {l.unconfirmed && <StandingTag state="unconfirmed" className="ml-1.5" />}
             <p className="mt-1 text-xs text-muted-foreground">
               {l.count > 1 ? `${l.count} reports · ` : ""}
               {l.outlets.slice(0, 3).join(", ")}
@@ -98,6 +78,6 @@ export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
           Left out: {out.join("; ")}.
         </p>
       )}
-    </BriefingPanel>
+    </Panel>
   );
 }

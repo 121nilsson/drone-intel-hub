@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { retiredInForce } from "@/entities/drone/identity-group";
 import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
 import { Btn, Tag } from "@/shared/ui/primitives";
+import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 
 /**
  * The entries the system retired because their name is not a system's (entities/drone/
@@ -29,7 +30,7 @@ export function RetiredEntries() {
 
   return (
     <details className="border border-border bg-background/50 p-3">
-      <summary className="cursor-pointer select-none font-mono text-xs uppercase tracking-widest text-muted-foreground">
+      <summary className={eyebrowClass({ className: "cursor-pointer select-none" })}>
         Retired by the system ({retired.length})
       </summary>
       <p className="mt-2 text-xs text-muted-foreground">

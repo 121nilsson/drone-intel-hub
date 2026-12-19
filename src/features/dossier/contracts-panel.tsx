@@ -18,7 +18,6 @@ export function ContractsPanel({
     <Panel
       id="contracts"
       title="Contracts & procurement"
-      className="scroll-mt-28"
       right={
         <Link
           to="/procurement"

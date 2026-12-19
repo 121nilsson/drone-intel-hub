@@ -134,10 +134,10 @@ export function SupplyChainPage({
     cell: (r) => (
       <Btn
         size="sm"
-        variant="ghost"
+        variant="link"
         aria-pressed={r.key === url.sel}
         onClick={() => pick(r)}
-        className="h-auto px-0 text-left font-normal"
+        className="text-left font-medium text-foreground hover:text-primary aria-pressed:text-primary pointer-coarse:min-h-10"
       >
         {r.label}
       </Btn>

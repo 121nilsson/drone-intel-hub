@@ -5,7 +5,7 @@ import { type Drone } from "@/entities/drone/types";
 
 export function RfPanel({ drone: d }: { drone: Drone }) {
   return (
-    <Panel id="rf" title="RF spectrum" className="scroll-mt-28">
+    <Panel id="rf" title="RF spectrum">
       {!d.rf.length && <EmptyNote>No RF links recorded.</EmptyNote>}
       <ul className="space-y-2">
         {d.rf.map((r, i) => {

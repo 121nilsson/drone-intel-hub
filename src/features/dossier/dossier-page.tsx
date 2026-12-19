@@ -1,3 +1,4 @@
+import { FileText, ListFilter, Tags } from "lucide-react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 import { ExternalSourceLink } from "@/shared/ui/links";
@@ -118,10 +119,13 @@ export function DossierPage({ id }: { id: string }) {
   const addSpec = <AddSpecForm droneId={d.id} droneName={d.name} specs={d.specs} />;
   return (
     <DossierImages>
-      <div key={shown} className="space-y-4">
+      <div
+        key={shown}
+        className="space-y-4 [--panel-scroll-offset:calc(var(--app-header-height)+56px)]"
+      >
         <div className="space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="min-w-0 [overflow-wrap:anywhere] text-3xl font-semibold md:text-4xl">
+            <h1 className="min-w-0 text-[1.65rem] leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] md:text-[2rem]">
               {d.name} {d.cyrillic && <span className="text-muted-foreground">{d.cyrillic}</span>}
             </h1>
             <DeleteSystem key={d.id} drone={d} />
@@ -189,6 +193,7 @@ export function DossierPage({ id }: { id: string }) {
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-4">
               <Panel
+                icon={FileText}
                 title="Intelligence brief"
                 right={
                   coverage.specSources === 1 && (
@@ -201,6 +206,7 @@ export function DossierPage({ id }: { id: string }) {
               {overview && (
                 <>
                   <Panel
+                    icon={ListFilter}
                     title="Key specifications"
                     right={<SectionLink id="specs">View all</SectionLink>}
                   >
@@ -216,7 +222,11 @@ export function DossierPage({ id }: { id: string }) {
                 <ImagesPanel drone={d} preview />
                 <SourceCoverage coverage={coverage} />
                 <RelatedPanel edges={relatedIntel?.edges ?? []} preview />
-                <Panel title="Alias registry" right={<SectionLink id="aliases">Show</SectionLink>}>
+                <Panel
+                  icon={Tags}
+                  title="Alias registry"
+                  right={<SectionLink id="aliases">Show</SectionLink>}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-sm [overflow-wrap:anywhere]">
                     {d.name}
                     <Tag tone="primary">Canonical</Tag>
@@ -232,7 +242,7 @@ export function DossierPage({ id }: { id: string }) {
         </div>
         {tab === "specifications" && (
           <>
-            <Panel id="specs" title="Consensus specifications" className="scroll-mt-28">
+            <Panel id="specs" icon={ListFilter} title="Consensus specifications">
               <SpecTable drone={d} catalog={drones} />
               {addSpec}
             </Panel>

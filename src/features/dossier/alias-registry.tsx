@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Input, Select } from "@/shared/ui/fields";
-import { Btn, ListRow, Panel, Tag } from "@/shared/ui/primitives";
+import { Btn, ListRow, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { SourceRef } from "@/shared/ui/links";
 import { useServices } from "@/shared/infra/use-services";
 import { aliasFold, isFamilyAlias, isGenericAlias } from "@/entities/drone/alias-policy";
@@ -224,7 +224,7 @@ function AliasRow({
       actions={actions}
       below={
         below === "move" ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 border border-border bg-secondary/40 p-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 inset-panel p-2">
             <Select
               size="sm"
               value={target}
@@ -336,7 +336,7 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
   };
 
   return (
-    <Panel id="aliases" title="Alias registry" className="scroll-mt-28">
+    <Panel id="aliases" title="Alias registry">
       <div className="space-y-3">
         <ul className="font-mono text-sm">
           <ListRow title={<span>{drone.name}</span>} meta={<Tag tone="primary">canonical</Tag>} />
@@ -359,10 +359,10 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
         {claims.length ? (
           <>
             {(counts.waiting > 0 || counts.setAside > 0) && (
-              <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+              <Eyebrow>
                 {counts.waiting} waiting
                 {counts.setAside > 0 ? ` · ${counts.setAside} set aside by the system` : ""}
-              </p>
+              </Eyebrow>
             )}
             {verified.length > 0 && (
               <ul className="divide-y divide-border font-mono text-sm">

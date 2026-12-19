@@ -82,7 +82,7 @@ export function Question({
       </div>
 
       {item.postText ? (
-        <div className="border border-border p-3">
+        <div className="inset-panel p-3">
           <PostWithQuote text={item.postText} quote={item.evidence} />
           {item.language !== "en" && (
             <div className="mt-2">

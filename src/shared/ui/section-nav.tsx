@@ -26,7 +26,7 @@ export function SectionNav({
         if (top) setCurrent(top[0]);
       },
       // The band below the sticky header and this bar: a section counts once its top reaches it.
-      { rootMargin: "-110px 0px -55% 0px" },
+      { rootMargin: "-118px 0px -55% 0px" },
     );
     for (const s of sections) {
       const el = document.getElementById(s.id);
@@ -37,19 +37,19 @@ export function SectionNav({
   return (
     <nav
       aria-label={label}
-      className="sticky top-14 z-20 -mx-4 border-y border-border bg-background/95 px-4 backdrop-blur sm:mx-0 sm:px-0"
+      className="sticky top-(--app-header-height) z-20 border-b border-border bg-background/95 backdrop-blur"
     >
-      <div className="flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none]">
+      <div className="flex gap-4 overflow-x-auto [scrollbar-width:none]">
         {sections.map((s) => (
           <a
             key={s.id}
             href={`#${s.id}`}
             aria-current={current === s.id ? "location" : undefined}
             className={cn(
-              "shrink-0 whitespace-nowrap px-2 py-1 font-mono text-2xs transition-colors pointer-coarse:py-2",
+              "flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 px-1 pt-0.5 text-sm font-medium transition-colors focus-visible:-outline-offset-2 pointer-coarse:min-h-11",
               current === s.id
-                ? "bg-primary/15 text-primary"
-                : "text-muted-foreground hover:text-foreground",
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
             {s.label}

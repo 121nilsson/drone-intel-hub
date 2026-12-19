@@ -86,15 +86,12 @@ describe("Automation status disclosures", () => {
         last: { status: "interrupted", trigger: "schedule", startedAt: at },
       },
     ]);
-    const { container } = render(<JobStatusPanel />);
+    render(<JobStatusPanel />);
 
     expect(await screen.findByTestId("job-summary")).toHaveTextContent(
       "5 jobs · 2 failed or cut off in their last run · 1 skipped, switch off · 1 never run",
     );
-    const labels = Array.from(
-      container.querySelectorAll("li > div > span.font-medium"),
-      (e) => e.textContent,
-    );
+    const labels = screen.getAllByRole("heading", { level: 3 }).map((job) => job.textContent);
     expect(labels).toEqual(["Broken job", "Cut job", "Fine job", "Never job", "Off job"]);
     expect(screen.getAllByText("switch off")).toHaveLength(1);
   });

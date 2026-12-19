@@ -55,7 +55,7 @@ export function BudgetPanel() {
       </p>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((row) => (
-          <div key={row.provider} className="border border-border p-3 text-xs">
+          <div key={row.provider} className="inset-panel p-3 text-xs">
             <h3 className="mb-2 flex flex-wrap items-center justify-between gap-1 font-mono text-accent">
               {row.provider} / {row.account}
               <StatusBadges row={row} />

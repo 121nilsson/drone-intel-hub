@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
+import { Segmented } from "./primitives";
+
 type Density = "compact" | "comfortable" | "analyst";
 
 interface DensityContextValue {
@@ -58,24 +60,18 @@ function useDensity(): DensityContextValue {
 
 export function DensityToggle({ className }: { className?: string }) {
   const { density, setDensity } = useDensity();
-  const options: Density[] = ["compact", "comfortable", "analyst"];
   return (
-    <div className={className} role="group" aria-label="Display density">
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={density === option}
-          onClick={() => setDensity(option)}
-          className={`border px-2 py-1 font-mono text-[10px] uppercase tracking-wider ${
-            density === option
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {option}
-        </button>
-      ))}
+    <div className={className}>
+      <Segmented<Density>
+        label="Display density"
+        value={density}
+        onChange={setDensity}
+        options={[
+          { value: "compact", label: "Compact" },
+          { value: "comfortable", label: "Comfortable" },
+          { value: "analyst", label: "Analyst" },
+        ]}
+      />
     </div>
   );
 }

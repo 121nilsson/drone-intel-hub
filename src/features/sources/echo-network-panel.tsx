@@ -59,7 +59,7 @@ export function EchoNetworkPanel() {
           <EmptyNote>No outlet pair clears the bar: no echo networks.</EmptyNote>
         )}
         {snap.networks.map((n) => (
-          <div key={n.id} className="border border-border p-2">
+          <div key={n.id} className="inset-panel p-2">
             <p className="font-mono text-xs">{n.outlets.map((o) => nameOf(snap, o)).join(" · ")}</p>
             <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
               {n.links.map((l) => (

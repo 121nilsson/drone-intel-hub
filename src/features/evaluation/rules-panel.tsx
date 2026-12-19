@@ -145,7 +145,7 @@ function Shadow({ m }: { m: NonNullable<RuleView["shadow"]> }) {
 function Autonomy({ a }: { a: AutonomyStatus }) {
   const trust = Object.entries(a.trust).sort(([, x], [, y]) => y.decisions - x.decisions);
   return (
-    <div className="mb-3 space-y-1 border border-border p-3 font-mono text-[11px]">
+    <div className="mb-3 space-y-1 inset-panel p-3 font-mono text-[11px]">
       <div className="flex flex-wrap items-center gap-2">
         <Tag tone={a.autopromote ? "success" : "muted"}>
           {a.autopromote ? "auto-activation on" : "auto-activation off"}
@@ -254,7 +254,7 @@ export function RulesPanel() {
         </p>
       </div>
       {lastVerdict && (
-        <div className="mb-3 border border-border bg-secondary/40 px-3 py-2 font-mono text-xs">
+        <div className="mb-3 inset-panel px-3 py-2 font-mono text-xs">
           Last sandbox: {lastVerdict}
         </div>
       )}
@@ -339,7 +339,7 @@ export function RulesPanel() {
       </div>
       {autonomy && <Autonomy a={autonomy} />}
 
-      <details className="mb-3 border border-border p-3">
+      <details className="mb-3 inset-panel p-3">
         <summary className="cursor-pointer text-sm">New rule (analyst)</summary>
         <div className="mt-2 flex flex-wrap gap-2">
           <Select

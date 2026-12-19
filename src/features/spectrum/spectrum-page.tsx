@@ -13,7 +13,8 @@ import {
 } from "@/entities/normalization/spectrum-bands";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { Select } from "@/shared/ui/fields";
-import { Btn, Loading, PageTitle, Panel, Card, Eyebrow } from "@/shared/ui/primitives";
+import { Btn, Loading, PageTitle, Panel, Card, Eyebrow, Tag } from "@/shared/ui/primitives";
+import { chipLinkClass } from "@/shared/ui/links";
 import { useRelatedIntel, RelatedRail } from "@/shared/ui/intel-graph";
 import { SpectrumChart } from "./spectrum-chart";
 import { unplottedLabel, unplottedSystems } from "./unplotted";
@@ -34,11 +35,11 @@ interface ChipItem {
 
 function Chips({
   items,
-  cls,
+  tone,
   focus,
 }: {
   items: ChipItem[];
-  cls: string;
+  tone: "default" | "primary" | "accent" | "danger" | "success";
   focus: string | undefined;
 }) {
   // One chip per system; a gap on any of its links marks the chip.
@@ -52,12 +53,11 @@ function Chips({
   return (
     <div className="flex flex-wrap gap-1">
       {[...merged.values()].map((item) => (
-        <span
+        <Tag
           key={item.id}
+          tone={tone}
           title={item.gap ? "A link here has no recorded jammer covering its range" : undefined}
-          className={`border px-1.5 py-0.5 font-mono text-[11px] ${cls} ${
-            focus && focus !== item.id ? "opacity-40" : ""
-          }`}
+          className={focus && focus !== item.id ? "opacity-40" : undefined}
         >
           {item.name}
           {item.gap && (
@@ -65,7 +65,7 @@ function Chips({
               !
             </span>
           )}
-        </span>
+        </Tag>
       ))}
     </div>
   );
@@ -101,11 +101,7 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
     <Card className="p-3">
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-mono text-sm font-semibold text-foreground">{s.segment.label}</span>
-        {s.evasionGap && (
-          <span className="border border-warning/60 bg-warning/10 px-1.5 font-mono text-[10px] uppercase text-warning">
-            Evasion gap
-          </span>
-        )}
+        {s.evasionGap && <Tag tone="warning">Evasion gap</Tag>}
       </div>
       <p className="mb-2 text-xs text-muted-foreground">{s.segment.use}</p>
       <dl className="space-y-1.5 text-xs">
@@ -116,21 +112,21 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
               name: l.system,
               gap: s.linkGaps.includes(l),
             }))}
-            cls="border-accent/50 text-accent"
+            tone="accent"
             focus={focus}
           />
         </Row>
         <Row label="Jammers">
           <Chips
             items={s.jammers.map((j) => ({ id: j.systemId, name: j.system }))}
-            cls="border-destructive/50 text-destructive"
+            tone="danger"
             focus={focus}
           />
         </Row>
         <Row label="Radars">
           <Chips
             items={s.radars.map((r) => ({ id: r.systemId, name: r.system }))}
-            cls="border-primary/50 text-primary"
+            tone="primary"
             focus={focus}
           />
         </Row>
@@ -138,7 +134,7 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
           <Row label="RF detectors">
             <Chips
               items={s.detectors.map((d) => ({ id: d.systemId, name: d.system }))}
-              cls="border-border text-foreground"
+              tone="default"
               focus={focus}
             />
           </Row>
@@ -147,7 +143,7 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
           <Row label="Anti-jam">
             <Chips
               items={s.protection.map((p) => ({ id: p.systemId, name: p.system }))}
-              cls="border-success/50 text-success"
+              tone="success"
               focus={focus}
             />
           </Row>
@@ -171,9 +167,7 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-        {label}
-      </dt>
+      <Eyebrow as="dt">{label}</Eyebrow>
       <dd className="mt-0.5">{children}</dd>
     </div>
   );
@@ -321,7 +315,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
               <div className="mt-1">
                 <Chips
                   items={gnssLinks.map((l) => ({ id: l.systemId, name: l.system }))}
-                  cls="border-accent/50 text-accent"
+                  tone="accent"
                   focus={focus}
                 />
               </div>
@@ -334,7 +328,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
                     id: p.systemId,
                     name: p.system,
                   }))}
-                  cls="border-success/50 text-success"
+                  tone="success"
                   focus={focus}
                 />
               </div>
@@ -354,10 +348,10 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
         </p>
         {unplotted.length > 0 && (
           <div className="mt-3 border-t border-border pt-2">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+            <Eyebrow>
               Not on the chart · {unplotted.length} system
               {unplotted.length === 1 ? "" : "s"} without a recorded frequency
-            </p>
+            </Eyebrow>
             <div className="mt-1 flex flex-wrap gap-1">
               {unplotted.map((u) => (
                 <Link
@@ -365,7 +359,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
                   to="/systems/$id"
                   params={{ id: u.systemId }}
                   hash="#rf"
-                  className="border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-primary"
+                  className={chipLinkClass}
                   title="Open the RF panel to fill in the frequency"
                 >
                   {unplottedLabel(u)}
@@ -377,9 +371,9 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
       </Panel>
 
       <section>
-        <h2 className="mb-3 font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        <Eyebrow as="h2" className="mb-3">
           Band cards · low → high
-        </h2>
+        </Eyebrow>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {segments.map((s) => (
             <SegmentCard key={s.segment.id} s={s} focus={focus} />
@@ -389,11 +383,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
 
       {fiber.length > 0 && (
         <Panel title="RF-immune · fiber tethers">
-          <Chips
-            items={fiber.map(([id, name]) => ({ id, name }))}
-            cls="border-primary/50 text-primary"
-            focus={focus}
-          />
+          <Chips items={fiber.map(([id, name]) => ({ id, name }))} tone="primary" focus={focus} />
           <p className="mt-2 text-xs text-muted-foreground">
             Tethered airframes fly on fiber: radio jamming does not apply to their control link.
           </p>

@@ -10,7 +10,7 @@ import { useServices, useTaxonomies, useTaxonomyCandidates } from "@/shared/infr
 import { Input, SearchInput, Select } from "@/shared/ui/fields";
 import { SourceRef } from "@/shared/ui/links";
 import { splitSourceLabel } from "@/shared/ui/source-label";
-import { Btn, EmptyState, Loading, PageTitle, Panel } from "@/shared/ui/primitives";
+import { Btn, EmptyState, Loading, PageTitle, Panel, Eyebrow } from "@/shared/ui/primitives";
 import { isOpenCandidate } from "@/entities/drone/taxonomy-healing";
 import { AutoMappedPanel, SetAsidePanel } from "./taxonomy-auto-panels";
 
@@ -237,10 +237,8 @@ export function TaxonomyPage() {
       <Panel title="Canonical taxonomies">
         <div className="grid gap-3 md:grid-cols-3">
           {Object.entries(TAXONOMY_GUIDANCE).map(([taxonomy, info]) => (
-            <div key={taxonomy} className="border border-border bg-background/40 p-3">
-              <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                {taxonomy}
-              </p>
+            <div key={taxonomy} className="inset-panel p-3">
+              <Eyebrow>{taxonomy}</Eyebrow>
               <h2 className="mt-1 text-sm font-semibold">{info.label}</h2>
               <p className="mt-2 text-xs text-muted-foreground">{info.summary}</p>
               <p className="mt-2 font-mono text-[11px] text-muted-foreground">

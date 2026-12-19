@@ -5,7 +5,7 @@ import { type Drone } from "@/entities/drone/types";
 
 export function ClaimTimeline({ drone: d }: { drone: Drone }) {
   return (
-    <Panel id="claims" title="Spec claim timeline" className="scroll-mt-28">
+    <Panel id="claims" title="Spec claim timeline">
       <ol className="relative ml-2 border-l border-border">
         {d.specs
           .flatMap((s) => s.claims.map((claim, i) => ({ spec: s, claim, index: i })))

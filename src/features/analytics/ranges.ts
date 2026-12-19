@@ -17,5 +17,4 @@ export function range(now: number, period: string, from: string, to: string) {
   };
 }
 export const asDate = (n: number) => bucket(n, "day");
-export const inputClass =
-  "max-w-full rounded-sm border border-border bg-background px-2 py-1.5 text-xs text-foreground";
+export const inputClass = "max-w-full";

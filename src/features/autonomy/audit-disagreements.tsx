@@ -69,7 +69,7 @@ function Case({
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
             Read the post
           </summary>
-          <div className="mt-2 border border-border p-3">
+          <div className="mt-2 inset-panel p-3">
             <PostWithQuote text={d.postText} quote={d.evidence} />
           </div>
         </details>

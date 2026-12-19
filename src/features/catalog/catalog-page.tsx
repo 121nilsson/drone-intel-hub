@@ -33,12 +33,12 @@ import {
   Card,
   CardGrid,
   EmptyState,
-  Eyebrow,
   Loading,
   PageTitle,
   Segmented,
   Sparkline,
   Tag,
+  Eyebrow,
 } from "@/shared/ui/primitives";
 import { duplicateGroupStandings } from "@/entities/drone/duplicate-standing";
 import { applyReference } from "@/features/catalog/reference-import";
@@ -69,7 +69,12 @@ const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone |
   const relatedIntel = useRelatedIntel(d.id, { enabled: seen });
   return (
     <Card interactive>
-      <Link ref={ref} to="/systems/$id" params={{ id: d.id }} className="block min-w-0 flex-1 p-4">
+      <Link
+        ref={ref}
+        to="/systems/$id"
+        params={{ id: d.id }}
+        className="block min-w-0 flex-1 p-(--panel-pad)"
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h3 className="break-words font-semibold">
@@ -115,7 +120,7 @@ const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone |
         <Link
           to="/counterparts"
           search={{ a: d.id, b: cp.id }}
-          className="border-t border-border px-4 py-2.5 font-mono text-xs uppercase text-muted-foreground hover:text-primary"
+          className="border-t border-border px-(--panel-pad) py-2.5 text-xs font-semibold text-primary underline-offset-[3px] hover:underline"
         >
           Compare vs {cp.name} →
         </Link>
@@ -151,12 +156,9 @@ function SystemName({ d, series }: { d: Drone; series: number[] | undefined }) {
       </Link>
       {d.cyrillic && <span className="font-mono text-xs text-muted-foreground">{d.cyrillic}</span>}
       {d.systemClass === "family" && (
-        <span
-          className="font-mono text-2xs uppercase tracking-widest text-muted-foreground"
-          title="A family: the umbrella its variants point at"
-        >
+        <Eyebrow as="span" title="A family: the umbrella its variants point at">
           family
-        </span>
+        </Eyebrow>
       )}
       {series?.some((v) => v > 0) && (
         <span title="Reports over the last 7 days">
@@ -545,7 +547,7 @@ export function CatalogPage({
               onToggle={toggleIn("installationIds")}
             />
             <div>
-              <Eyebrow className="mb-2">Link</Eyebrow>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">Link</p>
               <FilterChip
                 pressed={f.fiberOnly}
                 onClick={() => setF({ ...f, fiberOnly: !f.fiberOnly })}
@@ -572,37 +574,39 @@ export function CatalogPage({
           <DuplicatesPanel open={duplicates.open} keptApart={duplicates.keptApart} />
         )}
         <RetiredEntries />
-        <SearchInput
-          label="Search systems"
-          value={q}
-          onChange={setQ}
-          placeholder="Search Geran, Герань, Shahed, Kometa, NVIDIA…"
-        />
-        <ActiveFilters filters={active} onClearAll={clearFacets} />
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="mr-auto font-mono text-xs text-muted-foreground" role="status">
-            {sorted.length} systems
-          </p>
-          <Select
-            size="sm"
-            value={sort}
-            onChange={(e) => setSort(e.target.value as CatalogSort)}
-            aria-label="Sort systems"
-          >
-            <option value="name">Sort: name</option>
-            <option value="updated">Sort: recently updated</option>
-            <option value="reported">Sort: latest report</option>
-            <option value="domain">Sort: domain</option>
-          </Select>
-          <Segmented
-            label="Catalog view"
-            value={view}
-            onChange={setView}
-            options={[
-              { value: "compact", label: "Compact" },
-              { value: "cards", label: "Cards" },
-            ]}
+        <div className="space-y-3 rounded-lg border border-border bg-card p-(--panel-pad)">
+          <SearchInput
+            label="Search systems"
+            value={q}
+            onChange={setQ}
+            placeholder="Search Geran, Герань, Shahed, Kometa, NVIDIA…"
           />
+          <ActiveFilters filters={active} onClearAll={clearFacets} />
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="mr-auto text-xs text-muted-foreground" role="status">
+              {sorted.length} systems
+            </p>
+            <Select
+              size="sm"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as CatalogSort)}
+              aria-label="Sort systems"
+            >
+              <option value="name">Sort: name</option>
+              <option value="updated">Sort: recently updated</option>
+              <option value="reported">Sort: latest report</option>
+              <option value="domain">Sort: domain</option>
+            </Select>
+            <Segmented
+              label="Catalog view"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "compact", label: "Compact" },
+                { value: "cards", label: "Cards" },
+              ]}
+            />
+          </div>
         </div>
         {sorted.length === 0 ? (
           drones.length ? (
