@@ -76,7 +76,7 @@ export function runScheduledAutoSync(minIntervalMs: number) {
 async function runSync(
   opts: SyncOptions | undefined,
   scheduled: boolean,
-): Promise<{ ran: boolean; reason: string }> {
+): Promise<{ ran: boolean; reason: string; alert?: string }> {
   const minIntervalMs =
     typeof opts?.minIntervalMs === "number" && opts.minIntervalMs >= 0
       ? opts.minIntervalMs
@@ -109,7 +109,7 @@ async function runSync(
     const cooling = cooldown && Date.parse(cooldown.until) > Date.now() ? cooldown : null;
     const { fetchAllSources } = await import("./fetch-posts.server");
     const prepareCapture = scheduled ? scheduledDispatchCapture() : undefined;
-    const { reports, stopReason } = await fetchAllSources(report, {
+    const { reports, stopReason, stall } = await fetchAllSources(report, {
       ...(prepareCapture ? { prepareCapture } : {}),
       ...(cooling ? { cooldownUntil: cooling.until } : {}),
       // Forcing the throttle (a manual run) also polls sources the cadence deferred: the
@@ -141,7 +141,8 @@ async function runSync(
     if (queue?.error) parts.push(queue.error);
     if (queue?.triage) parts.push(queue.triage);
     if (queue?.media) parts.push(queue.media);
-    return { ran: true, reason: parts.join(", ") };
+    if (queue?.reread) parts.push(queue.reread);
+    return { ran: true, reason: parts.join(", "), ...(stall ? { alert: stall } : {}) };
   } catch (e) {
     // Release the slot so a transient failure does not lock out the next tick.
     await releaseSlot();

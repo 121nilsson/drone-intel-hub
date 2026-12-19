@@ -208,6 +208,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the loop hold a way the identity check passes claims when constructed errors pass it too often on real posts. Held claims turn unconfirmed and go to the second reader until a later verifier version measures within budget or the owner releases the path. Off: nothing is measured, held or released, and every marker comes off at the next hourly run.",
   },
+  degraded_reread: {
+    env: "DEGRADED_REREAD",
+    default: true,
+    description:
+      "Lets the sync read a post again when a model it was owed did not answer and the heuristic or the shallow result was kept instead. Such a post is marked when it is filed and handed back to the queue once the queue is clear: at most 25 a run, after 1 hour, then 4, then 16, and three times in all; a reading in which every model answered takes the mark off and replaces the earlier one. While the providers are out the post waits in the queue and nothing is filed. One ledger event a run that handed something back. Off: nothing is handed back, and a fallback reading stays until the pipeline version changes.",
+  },
   queue_drain: {
     env: "QUEUE_DRAIN",
     default: true,

@@ -81,6 +81,14 @@ export interface RawDispatch {
    */
   unreviewedHandBackAt?: string;
   /**
+   * Set while the post's current reading is a fallback: a model was owed and did not answer, so
+   * the heuristic or the shallow result was kept ("tier-1 AI unavailable — kept heuristic").
+   * `notes` say which, `at` when, `rereads` how often the post was handed back for it. The sync
+   * hands such a post back when the queue is clear (requeueDegraded); a reading in which every
+   * model answered clears the mark.
+   */
+  degradedRead?: { at: string; notes: string[]; rereads: number } | undefined;
+  /**
    * The images the post carried (entities/media/types.ts). The link is the source's; `asset` is set
    * once the app has stored its own copy. Emptied with the text when an irrelevant post expires.
    */

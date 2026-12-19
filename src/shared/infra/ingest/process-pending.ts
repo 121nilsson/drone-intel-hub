@@ -150,6 +150,7 @@ export async function processPending(
             reanalyze: false,
             failedUnder: undefined,
             failedAt: undefined,
+            degradedRead: undefined,
           });
           rep.irrelevant++;
           traceItem(
@@ -223,6 +224,11 @@ export async function processPending(
           error: undefined,
           failedUnder: undefined,
           failedAt: undefined,
+          // A reading a model was owed and did not give is marked, so the sync reads the post
+          // again (requeueDegraded); a whole reading takes the mark off.
+          degradedRead: r.trace?.degraded.length
+            ? { at: now, notes: r.trace.degraded, rereads: d.degradedRead?.rereads ?? 0 }
+            : undefined,
           analysisFingerprint: [
             d.contentHash ?? d.id,
             r.candidate.extraction.metadata?.schemaVersion ?? 1,

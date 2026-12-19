@@ -75,6 +75,7 @@ describe("autonomy switch definitions", () => {
       "analytics_history",
       "autocorrect",
       "brief_refresh",
+      "degraded_reread",
       "extraction_hints",
       "gap_collection",
       "identity_autoapply",

@@ -42,6 +42,7 @@ import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { originEvidence } from "@/shared/infra/identity/origin-evidence";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { requeueStaleWhenClear } from "@/shared/infra/evaluation/reread-hold.server";
+import { rereadDegraded } from "@/shared/infra/ingest/degraded-reread.server";
 import { serverServices } from "../server-services.server";
 import { serverExtraction, serverModelConfig } from "../ingest/server-extraction.server";
 import { serverBuildIdentity } from "../build-identity.server";
@@ -65,6 +66,7 @@ const serverCollectOptions = () => ({
 });
 import {
   afterProbe,
+  collectionStall,
   healthAfterRun,
   isCollectable,
   platformDrift,
@@ -194,7 +196,12 @@ export async function fetchAllSources(
     /** Supplied only by the scheduled entry point, after winning the sync slot. */
     prepareCapture?: NonNullable<CollectOptions["prepareCapture"]>;
   } = {},
-): Promise<{ reports: SyncReport[]; stopReason?: string }> {
+): Promise<{
+  reports: SyncReport[];
+  stopReason?: string;
+  /** Why collection has stopped (collectionStall); the task run is then an alert, not ok. */
+  stall?: string;
+}> {
   const { backend } = serverServices();
   if (!backend.capabilities.sql) throw new Error("Auto-sync needs DATABASE_URL (PostgreSQL)");
 
@@ -322,6 +329,9 @@ export async function fetchAllSources(
       `[sources:sync] none of ${outcomes.length} source(s) could be reached — treated as an outage here, no source is counted as failing`,
     );
   for (const h of health.patches) sources.update(h.id, h.patch);
+  // Read from the list as it now stands, so a run that polled nothing cannot report "ok".
+  const stall = collectionStall(sources.list());
+  if (stall) console.warn(`[sources:sync] ${stall}`);
 
   // Once per sync, after collection, so the age-based delete is one statement, not one per source.
   void pruneSourceFetchLog();
@@ -387,7 +397,7 @@ export async function fetchAllSources(
       queued: 0,
       error: `${current}, ${pending} pending`,
     });
-    return { reports };
+    return { reports, ...(stall ? { stall } : {}) };
   }
 
   // Stage 2: drain the queue for a fixed window; the rest waits for the next tick. Leased, so a
@@ -454,8 +464,15 @@ export async function fetchAllSources(
   // A new pipeline version is read by the known-answer probes first: the re-read waits for them
   // and is held while the same posts read worse than before (evaluation/reread-hold.ts). Asked
   // only when there is something to re-read.
+  // Before those: posts read while a model they were owed did not answer (degraded-reread.server.ts).
+  let rereadCount = 0;
   if (!p.stopReason && p.remaining === 0) {
-    const reread = await requeueStaleWhenClear(dispatches, REANALYSIS_BATCH);
+    rereadCount = await rereadDegraded(dispatches, REANALYSIS_BATCH);
+    if (rereadCount)
+      console.log(
+        `[sources:sync] queued ${rereadCount} post(s) read without a model to be read again`,
+      );
+    const reread = await requeueStaleWhenClear(dispatches, REANALYSIS_BATCH - rereadCount);
     if (reread.requeued)
       console.log(`[sources:sync] queued ${reread.requeued} older post(s) for re-analysis`);
     if (reread.held) console.log(`[sources:sync] re-read of older posts held: ${reread.held}`);
@@ -679,6 +696,9 @@ export async function fetchAllSources(
     queued: p.queued,
     ...(triageLine ? { triage: triageLine } : {}),
     ...(mediaLines.length ? { media: mediaLines.join("; ") } : {}),
+    ...(rereadCount
+      ? { reread: `${rereadCount} post(s) read without a model queued to be read again` }
+      : {}),
     // Backlog is reported whenever there is any, not only on failure - otherwise a queue that
     // is quietly growing looks identical to a healthy one.
     ...(p.failed || p.remaining
@@ -698,5 +718,9 @@ export async function fetchAllSources(
     taxonomies.flush(),
     taxonomyCandidates.flush(),
   ]);
-  return { reports, ...(p.stopReason ? { stopReason: p.stopReason } : {}) };
+  return {
+    reports,
+    ...(p.stopReason ? { stopReason: p.stopReason } : {}),
+    ...(stall ? { stall } : {}),
+  };
 }

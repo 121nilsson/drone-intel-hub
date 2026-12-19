@@ -58,6 +58,62 @@ export function requeueStale(dispatches: DispatchRepository, limit: number): num
   return stale.length;
 }
 
+/** How often one post is handed back because a model did not answer; after that it stays as read. */
+export const MAX_DEGRADED_REREADS = 3;
+/** The rest before the first hand-back; each later one waits four times longer (1 h, 4 h, 16 h). */
+export const DEGRADED_REREAD_WAIT_MS = 3_600_000;
+
+/** One post handed back by requeueDegraded, with its mark as it stood before. */
+export interface DegradedRequeue {
+  id: string;
+  at: string;
+  notes: string[];
+  rereads: number;
+}
+
+/** When a post read without the model it was owed may be handed back; undefined when never. */
+export function degradedRereadDueAt(d: RawDispatch): number | undefined {
+  const mark = d.degradedRead;
+  if (d.status !== "processed" || !mark || !d.text.trim()) return undefined;
+  if (mark.rereads >= MAX_DEGRADED_REREADS) return undefined;
+  const at = Date.parse(mark.at);
+  if (!Number.isFinite(at)) return undefined;
+  return at + DEGRADED_REREAD_WAIT_MS * 4 ** mark.rereads;
+}
+
+/**
+ * Hand up to `limit` posts back whose reading is a fallback (a model was owed and did not answer),
+ * newest first. Not a judgement on the failure's kind: a provider that hangs reads as a timeout,
+ * not as an outage, and the post would otherwise keep the heuristic reading for good. The brake is
+ * the wait, which grows, and MAX_DEGRADED_REREADS; during an outage the post simply stays pending
+ * (processPending). The earlier contribution is replaced once the new reading succeeds.
+ */
+export function requeueDegraded(
+  dispatches: DispatchRepository,
+  limit: number,
+  now = Date.now(),
+): DegradedRequeue[] {
+  const due = dispatches
+    .list()
+    .filter((d) => {
+      const at = degradedRereadDueAt(d);
+      return at !== undefined && at <= now;
+    })
+    .sort((a, b) => (b.publishedAt ?? b.createdAt).localeCompare(a.publishedAt ?? a.createdAt))
+    .slice(0, Math.max(0, limit));
+  // The mark as it stood, taken before the update: a repository may change the row in place.
+  const out = due.map((d) => ({ id: d.id, ...d.degradedRead! }));
+  for (const d of out)
+    dispatches.update(d.id, {
+      status: "pending",
+      attempts: 0,
+      error: undefined,
+      reanalyze: true,
+      degradedRead: { at: d.at, notes: d.notes, rereads: d.rereads + 1 },
+    });
+  return out;
+}
+
 /**
  * Hand a failed post back to the queue: reset its attempt budget and error so a transient
  * failure (a timeout, a provider that has since recovered) can be retried without a pipeline

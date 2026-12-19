@@ -17,6 +17,8 @@ import {
 } from "@/shared/contracts/verification";
 import { AUTONOMY_SWITCHES } from "@/shared/infra/autonomy/switches.server";
 import { EVENT_CATEGORY, EVENT_LABELS } from "@/features/autonomy/event-labels";
+import { stallFrom } from "@/shared/infra/notify/notable.server";
+import { syncOutcome } from "@/shared/infra/task-runs.server";
 
 const NOW = new Date("2026-12-12T10:00:00Z");
 const HOUR = 3_600_000;
@@ -88,6 +90,43 @@ describe("alerts", () => {
       }),
     );
     expect(a).toMatchObject({ link: "/operations#cost" });
+  });
+
+  it("raises one while the newest sync that ran found collection stalled, since the first such run", () => {
+    const run = (minutesAgo: number, status: string, summary?: string) => ({
+      task: "sources:sync",
+      startedAt: new Date(NOW.getTime() - minutesAgo * 60_000),
+      status,
+      ...(summary ? { summary } : {}),
+    });
+    const stalled = syncOutcome({
+      ran: true,
+      reason: "Collected 0 sources",
+      alert: "Collection stalled: 70 of 98 sources are paused after failing",
+    });
+    expect(stalled.status).toBe("alert");
+    expect(syncOutcome({ ran: true, reason: "Collected 3 sources" }).status).toBe("ok");
+    expect(syncOutcome({ ran: false, reason: "Throttled", alert: "x" }).status).toBe("skipped");
+
+    const stall = stallFrom([
+      run(1, "running"),
+      run(5, "skipped"),
+      run(15, "alert", stalled.summary),
+      run(30, "alert", stalled.summary),
+      run(45, "ok", "Collected 70 sources"),
+      run(60, "alert", stalled.summary),
+      { ...run(2, "alert", "another job"), task: "evaluation:health" },
+    ]);
+    expect(stall).toEqual({
+      since: new Date(NOW.getTime() - 30 * 60_000).toISOString(),
+      summary: "Collection stalled: 70 of 98 sources are paused after failing.",
+    });
+    const [a] = notableAlerts(input({ collectionStall: stall! }));
+    expect(a).toMatchObject({ id: "alert:collection-stalled", link: "/sources" });
+    expect(a!.summary).toContain("70 of 98 sources are paused");
+
+    expect(stallFrom([run(1, "ok"), run(15, "alert", stalled.summary)])).toBeUndefined();
+    expect(stallFrom([])).toBeUndefined();
   });
 
   it("raises one while the sync backs off for a provider outage, and not after", () => {

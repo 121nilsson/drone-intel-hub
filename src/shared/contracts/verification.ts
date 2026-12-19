@@ -209,6 +209,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "verifier_path_held",
   "verifier_path_released",
   "verifier_paths_run",
+  "degraded_read_requeued",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 

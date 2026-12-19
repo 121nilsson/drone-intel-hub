@@ -64,6 +64,12 @@ export interface NotableInput {
    * known-answer probes read worse than under the previous one.
    */
   rereadHold?: { pipeline: string; since: string; until: string };
+  /**
+   * Set while the newest source sync that ran ended as an alert: collection has stopped (see
+   * `collectionStall`). `since` is the first sync of that unbroken run of alerts among the runs
+   * read (the job log returns the newest 20 a task), so a long stall began earlier than it says.
+   */
+  collectionStall?: { since: string; summary: string };
 }
 
 export type NotableClass = "alert" | "record";
@@ -261,6 +267,19 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
         `Posts whose answer is known read worse under ${input.rereadHold.pipeline} than under the version the archive is in. New posts are read by it; the re-read of the archive is held since ${input.rereadHold.since.slice(0, 16).replace("T", " ")} UTC and starts by itself by ${input.rereadHold.until.slice(0, 16).replace("T", " ")} UTC at the latest, sooner when the probes read no worse.`,
       ),
       link: "/ledger?kind=pipeline_reread_held",
+    });
+  }
+  if (input.collectionStall) {
+    out.push({
+      id: "alert:collection-stalled",
+      key: "alert:collection-stalled",
+      class: "alert",
+      at: input.collectionStall.since,
+      title: "No new reports are collected",
+      summary: clip(
+        `${input.collectionStall.summary} Every recent sync found it, at least since ${input.collectionStall.since.slice(0, 16).replace("T", " ")} UTC. A source resumes when its pause ends or when it is switched on again on the Sources page.`,
+      ),
+      link: "/sources",
     });
   }
   if (input.providerOutage && Date.parse(input.providerOutage.until) > input.now.getTime()) {

@@ -65,4 +65,6 @@ export interface SyncReport {
   triage?: string;
   /** Only the queue row: what the image step stored or failed to store this run. */
   media?: string;
+  /** Only the queue row: posts handed back because a model they were owed did not answer. */
+  reread?: string;
 }

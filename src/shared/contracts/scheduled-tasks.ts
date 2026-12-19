@@ -25,7 +25,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "*/15 * * * *",
     label: "Source sync",
     every: "every 15 min",
-    does: "Polls the monitored sources and ingests new reports. A run stops starting AI work after 8 min, so ticks never overlap.",
+    does: "Polls the monitored sources and ingests new reports. A run stops starting AI work after 8 min, so ticks never overlap. A run in which no source could be reached counts against no source. A post read while a model it was owed did not answer is read again when the queue is clear (switch degraded_reread). The run is an alert, not ok, when half the sources are paused or none has answered for 3 hours.",
     switch: "autocorrect",
   },
   {

@@ -103,6 +103,13 @@ export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => 
 });
 
 /**
+ * The source sync: a run that found collection stalled (every source paused, none answering for
+ * hours) is an alert with the reason first, never "ok" for having polled nothing.
+ */
+export const syncOutcome = (r: { ran: boolean; reason: string; alert?: string }): TaskOutcome =>
+  r.ran && r.alert ? { status: "alert", summary: `${r.alert}. ${r.reason}` } : ranOutcome(r);
+
+/**
  * A probe run is ok when it graded posts; wrong checks are the measurement, shown on the Autonomy
  * page, not a fault of the job. Every probe throwing is.
  */
