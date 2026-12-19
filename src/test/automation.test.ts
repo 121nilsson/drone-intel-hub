@@ -4,6 +4,7 @@ import {
   PAUSE_MS,
   SILENT_RUNS,
   healthAfterFetch,
+  healthAfterRun,
   isCollectable,
   platformDrift,
   reenable,
@@ -67,6 +68,40 @@ describe("source health", () => {
     const recovered = run(paused, [undefined], NOW + PAUSE_MS + DAY);
     expect(recovered).toMatchObject({ failStreak: 0, pausedOnce: false });
     expect(recovered.pausedUntil).toBeUndefined();
+  });
+
+  describe("a run in which this host's network is down", () => {
+    const outcome = (id: string, error?: string, failStreak = 2) => ({
+      s: source({ id, failStreak }),
+      error,
+      fetched: error ? 0 : 1,
+    });
+
+    it("moves no streak when no source could be reached", () => {
+      // Each source is one failure from a seven-day pause.
+      const r = healthAfterRun(
+        [outcome("a", "fetch failed"), outcome("b", "Fetch timeout"), outcome("c", "fetch failed")],
+        NOW,
+      );
+      expect(r).toEqual({ offline: true, patches: [] });
+    });
+
+    it("counts the failures when one source answered, also with an error status", () => {
+      for (const third of [undefined, "HTTP 403", "Telegram 404"]) {
+        const r = healthAfterRun(
+          [outcome("a", "fetch failed"), outcome("b", "fetch failed"), outcome("c", third)],
+          NOW,
+        );
+        expect(r.offline).toBe(false);
+        expect(r.patches.find((p) => p.id === "a")?.patch.pausedUntil).toBe(iso(NOW + PAUSE_MS));
+      }
+    });
+
+    it("cannot tell with fewer than three sources, and counts as before", () => {
+      const r = healthAfterRun([outcome("a", "fetch failed"), outcome("b", "fetch failed")], NOW);
+      expect(r.offline).toBe(false);
+      expect(r.patches).toHaveLength(2);
+    });
   });
 
   it("starts a re-enabled source clean", () => {

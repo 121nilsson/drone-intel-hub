@@ -691,6 +691,12 @@ async function callSingleProvider(
   let error = "Provider request failed";
   /** What actually happened on the last attempt, for the log line. See attemptLabel. */
   let lastFailure = "no attempt made";
+  /**
+   * The last attempt never reached the provider (DNS, TLS, socket reset): an outage, like a 503.
+   * A timeout is not one: an oversized post times out on every provider, and calling that an
+   * outage would stall the queue behind it.
+   */
+  let unreachable = false;
   // Wait owed by the *previous* attempt, so the pacing and backoff costs are paid once.
   let owed = 0;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -729,6 +735,7 @@ async function callSingleProvider(
       error = transportError(e);
       await meter.finish(error === "Provider timeout" ? "timeout" : "transport");
       lastFailure = `transport: ${error}`;
+      unreachable = error !== "Provider timeout";
       if (error === "Provider timeout") {
         const streak = (consecutiveTimeouts.get(mk) ?? 0) + 1;
         consecutiveTimeouts.set(mk, streak);
@@ -892,7 +899,9 @@ async function callSingleProvider(
     }
   }
   console.warn(`[ai-proxy] gave up — ${label} — ${lastFailure}`);
-  return { ok: false as const, error, provider: name, outage: false };
+  // Without this a network outage on this host reads as a failure of each post: the queue then
+  // files the heuristic result as final instead of keeping the post pending (deferOnOutage).
+  return { ok: false as const, error, provider: name, outage: unreachable };
 }
 
 /**

@@ -65,10 +65,11 @@ const serverCollectOptions = () => ({
 });
 import {
   afterProbe,
-  healthAfterFetch,
+  healthAfterRun,
   isCollectable,
   platformDrift,
   probeDue,
+  type FetchOutcome,
 } from "@/entities/source/health";
 import { pruneSourceFetchLog, recordSourceFetch, type SourceFetchEntry } from "./fetch-log.server";
 import { isDue, yieldBySource } from "@/entities/source/cadence";
@@ -278,6 +279,7 @@ export async function fetchAllSources(
   // errored is deliberately left out: an erroring host is the health streak's business, and
   // counting it as "no posts" would blame a parser for an outage.
   const fetchedById = new Map<string, number>();
+  const outcomes: FetchOutcome[] = [];
   const collected = await mapWithConcurrency(
     targets,
     FETCH_CONCURRENCY,
@@ -287,11 +289,10 @@ export async function fetchAllSources(
         ...(opts.prepareCapture ? { prepareCapture: opts.prepareCapture } : {}),
       });
       if (!c.error) fetchedById.set(s.id, c.fetched);
-      sources.update(s.id, {
-        lastFetched: new Date().toISOString(),
-        lastError: c.error,
-        ...healthAfterFetch(s, c.error, Date.now(), c.fetched),
-      });
+      // The health streak is written after the pass (below): whether a failure counts against the
+      // source depends on whether any other source answered.
+      sources.update(s.id, { lastFetched: new Date().toISOString(), lastError: c.error });
+      outcomes.push({ s, error: c.error, fetched: c.fetched });
       // Not awaited: the history row is bookkeeping, and recordSourceFetch never rejects, so the
       // worker's result and the sync's pace are the same with or without it. Relevance is not
       // known here (stage 2 counts it per batch, not per source), so the row carries 0 for it.
@@ -312,6 +313,15 @@ export async function fetchAllSources(
       },
     },
   );
+
+  // No source answered and several could not be reached: this host's network is down, which says
+  // nothing about any source, so no streak moves and nothing is paused (see healthAfterRun).
+  const health = healthAfterRun(outcomes);
+  if (health.offline)
+    console.warn(
+      `[sources:sync] none of ${outcomes.length} source(s) could be reached — treated as an outage here, no source is counted as failing`,
+    );
+  for (const h of health.patches) sources.update(h.id, h.patch);
 
   // Once per sync, after collection, so the age-based delete is one statement, not one per source.
   void pruneSourceFetchLog();
@@ -351,14 +361,17 @@ export async function fetchAllSources(
   }
   // Weekly probes of system-disabled sources, after the normal collection and kept out of its
   // reports. runSourceProbes never throws; the catch is for a bug in it, not an expected path.
+  // Not while this host is offline: a probe that cannot leave here would spend one of the
+  // source's MAX_PROBES and put the next a week away.
   try {
-    await runSourceProbes({
-      sources,
-      dispatches,
-      fetcher,
-      record: recordSourceFetch,
-      recordEvent: recordAutonomyEvent,
-    });
+    if (!health.offline)
+      await runSourceProbes({
+        sources,
+        dispatches,
+        fetcher,
+        record: recordSourceFetch,
+        recordEvent: recordAutonomyEvent,
+      });
   } catch (e) {
     console.error("[sources:probe] probe step failed", e);
   }

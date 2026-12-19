@@ -157,6 +157,49 @@ describe("an unusable reply falls through to the next provider", () => {
   });
 });
 
+describe("a provider that cannot be reached", () => {
+  /** Every request fails before a reply, the way fetch does when this host has no network. */
+  const stubFetchError = (error: Error) => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(error));
+
+  it("is an outage when no provider could be reached, so a queue keeps the post pending", async () => {
+    process.env["NVIDIA_API_KEY"] = "k-nv";
+    process.env["GROQ_API_KEY"] = "k-gq";
+    stubFetchError(new TypeError("fetch failed"));
+
+    const r = await call();
+
+    expect(r).toMatchObject({ ok: false, outage: true });
+    if (!r.ok) expect(r.error).toContain("Provider network");
+  });
+
+  it("is not an outage when the request timed out: the post may be what is too slow", async () => {
+    process.env["NVIDIA_API_KEY"] = "k-nv";
+    process.env["GROQ_API_KEY"] = "k-gq";
+    stubFetchError(Object.assign(new Error("timed out"), { name: "TimeoutError" }));
+
+    const r = await call();
+
+    expect(r).toMatchObject({ ok: false, outage: false });
+  });
+
+  it("is not an outage when one provider answered with a rejection", async () => {
+    process.env["NVIDIA_API_KEY"] = "k-nv";
+    process.env["GROQ_API_KEY"] = "k-gq";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        if (new URL(String(url)).host === "api.groq.com")
+          return new Response(JSON.stringify({ error: { message: "bad" } }), { status: 400 });
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    const r = await call();
+
+    expect(r).toMatchObject({ ok: false, outage: false });
+  });
+});
+
 describe("a provider out of quota is skipped, not retried on every call", () => {
   it("falls through after a single 429 and parks that provider", async () => {
     process.env["NVIDIA_API_KEY"] = "k-nv";
