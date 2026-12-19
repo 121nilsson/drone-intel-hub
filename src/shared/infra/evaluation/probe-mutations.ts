@@ -41,7 +41,7 @@ function parseNumber(int: string, frac: string | undefined): number {
   return Number(`${int.replace(/[,\u00a0 ]/g, "")}${frac ? `.${frac}` : ""}`);
 }
 
-const close = (a: number, b: number) =>
+export const close = (a: number, b: number) =>
   Math.abs(a - b) <= Math.max(0.01 * Math.max(Math.abs(a), Math.abs(b)), 1e-6);
 
 /** The number as written at the start of a match: "2 500" of "2 500 km", "7" of "7 m". */
@@ -97,7 +97,7 @@ function unitVariant(fx: EvalFixture): ProbeVariant | null {
 }
 
 /** The sentence around [start, end): to the previous sentence end or line break, and the next. */
-function sentenceAround(text: string, start: number, end: number): [number, number] {
+export function sentenceAround(text: string, start: number, end: number): [number, number] {
   let a = start;
   while (a > 0) {
     const c = text[a - 1]!;
@@ -151,8 +151,8 @@ function removalVariant(fx: EvalFixture): ProbeVariant | null {
   return null;
 }
 
-type Lang = "en" | "uk" | "ru";
-const LABELS: Record<string, Record<Lang, string>> = {
+export type Lang = "en" | "uk" | "ru";
+export const LABELS: Record<string, Record<Lang, string>> = {
   "range.max": { en: "range", uk: "дальність", ru: "дальность" },
   "speed.max": { en: "top speed", uk: "максимальну швидкість", ru: "максимальную скорость" },
   "speed.cruise": { en: "cruise speed", uk: "крейсерську швидкість", ru: "крейсерскую скорость" },
@@ -163,7 +163,7 @@ const LABELS: Record<string, Record<Lang, string>> = {
   "weight.mtow": { en: "take-off weight", uk: "злітну масу", ru: "взлётную массу" },
   "dimension.length": { en: "length", uk: "довжину", ru: "длину" },
 };
-const UNIT_TEXT: Record<string, Record<Lang, string>> = {
+export const UNIT_TEXT: Record<string, Record<Lang, string>> = {
   km: { en: "km", uk: "км", ru: "км" },
   "km/h": { en: "km/h", uk: "км/год", ru: "км/ч" },
   kg: { en: "kg", uk: "кг", ru: "кг" },
@@ -171,14 +171,20 @@ const UNIT_TEXT: Record<string, Record<Lang, string>> = {
   m: { en: "m", uk: "м", ru: "м" },
 };
 
-function sentence(lang: Lang, other: string, label: string, value: string, unit: string): string {
+export function sentence(
+  lang: Lang,
+  other: string,
+  label: string,
+  value: string,
+  unit: string,
+): string {
   if (lang === "uk") return `Для порівняння, ${other} має ${label} ${value} ${unit}.`;
   if (lang === "ru") return `Для сравнения, ${other} имеет ${label} ${value} ${unit}.`;
   return `For comparison, the ${other} has a ${label} of ${value} ${unit}.`;
 }
 
 /** A stable choice from a list, by the fixture's id. */
-function pick<T>(xs: readonly T[], seed: string): T | undefined {
+export function pick<T>(xs: readonly T[], seed: string): T | undefined {
   if (!xs.length) return undefined;
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;

@@ -22,14 +22,7 @@ const DOCS = ["AGENTS.md", "README.md", ...mdIn("docs"), ...mdIn("docs/plans")];
  * Paths a document mentions on purpose without the file existing (planned work, or a file the
  * document says is gone). Each needs its reason; an entry that starts to exist is a stale entry.
  */
-const ALLOWED_MISSING: Record<string, string> = {
-  "docs/plans/verifier-paths.md:src/shared/infra/evaluation/verifier-known-answers.ts":
-    "step 1 of the verifier-paths plan; the known-answer builder is planned, not written",
-  "docs/plans/verifier-paths.md:src/test/fixtures/verifier-known-answers.baseline.json":
-    "step 1 of the verifier-paths plan; written by npm run verifier:baseline once it exists",
-  "docs/plans/verifier-paths.md:scripts/verifier-diff.ts":
-    "step 1 of the verifier-paths plan; replaces scripts/verify-anaphora-dryrun.ts",
-};
+const ALLOWED_MISSING: Record<string, string> = {};
 
 const TOP = ["src", "migrations", "scripts", "plugins", "tasks", "docs", "eslint-rules", "public"];
 // AGENTS.md names source files relative to src/.

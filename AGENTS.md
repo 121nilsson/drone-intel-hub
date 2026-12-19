@@ -67,9 +67,10 @@ field `does`) and in the switch descriptions. The Autonomy and Ledger pages show
    better.
    - A loop may make the verifier stricter (hold an existing pass path as uncertain) on evidence
      it cannot write itself, with switch, ledger, undo and cap, and release only what it held.
-   - Making the verifier more lenient is a code change. Once step 1 of
-     `docs/plans/verifier-paths.md` lands it must pass the known-answer gate in CI; until then,
-     measure it with `scripts/verify-anaphora-dryrun.ts`.
+   - Making the verifier more lenient is a code change, and it must pass the known-answer gate in
+     CI (`src/test/verifier-known-answers.test.ts`): a wrong case that gets through fails the
+     build, and `npm run verifier:baseline` refuses to record one. Measure a change against the
+     database with `scripts/verifier-diff.ts`.
    - Nothing that learns reads the frozen holdout or the human seed set (`verification_audit`),
      and nothing is scored on data it was fitted on.
    - The answers a loop is graded against are never filled from the catalogue's own verdicts.
@@ -85,14 +86,13 @@ When a principle stops making sense, change it here, with its reason. Do not wor
 
 Ordered by what removes the most human dependence. Done means built, acting, and shown in the UI.
 
-1. **Verifier paths**: a rule id on every check, a known-answer gate in CI, and a loop that holds
-   a path that lets constructed errors through (plan: `docs/plans/verifier-paths.md`). On the git
-   known answers, the `post` identity path of `deterministic-26` passes 11 correct figures and no
-   constructed error, and holds 17 correct figures uncertain that `deterministic-24` passed ("The
-   quadcopter designed UAV has ..."). The zero is partly the corpus's doing: every distractor opens
-   with "For comparison", and the same sentence without the opener ("The Tyr has a range of 56
-   km.") still passes, because a name under four letters with no class noun is not seen. `direct`
-   and `antecedent` each pass a constructed error the corpus does not hold as well (2026-12-19).
+1. **Verifier paths**: a rule id on every check, and a loop that holds a path that lets
+   constructed errors through (plan: `docs/plans/verifier-paths.md`). The known-answer gate is
+   built (correct figures and constructed errors aimed at each of the four pass paths), and every
+   path lets some through: "The Zarnitsa has a range of 56 km." appended to a
+   post that names one system passes `post` (a name the catalogue lacks or holds under four
+   letters, no "For comparison"), and `direct`, `antecedent` and `context_anchor` have
+   their own. The baseline lists them as known leaks; closing one is its own change.
 2. **External answers**: a catalogue figure that Wikidata or a maker's datasheet also states
    becomes a known answer (`origin = external`). Today every known answer was written by the owner
    or an agent.

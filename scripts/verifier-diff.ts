@@ -1,23 +1,29 @@
 /**
- * Dry-run shadow validator for deterministic-21 anaphora & context-window identity resolution.
+ * What a change to the verifier does to the stored catalogue, before it is merged or backfilled.
  *
  * Reads stored drones and source post texts from PostgreSQL (`DATABASE_URL`) or an offline JSON
- * dump (`--file dump.json`), runs `verifyClaim()` and `diagnoseIdentity()` in memory without
- * writing to the database, prints an impact & safety report, and exports a stratified 50-claim
- * audit sample of `uncertain -> verified` transitions to `scripts/output/anaphora-dryrun-sample.csv`.
- * It also exports a sample of every claim that verifies through the one-system-post identity path
- * (`deterministic-24` onward), whatever its stored verdict, to `...-post-path.csv`: the claims that
- * path vouches for now, not only the ones it newly unlocks. Both samples take at most one claim per
- * source post, so one post's figures do not fill the sample and agree with each other, and both
- * are frozen by `--seed`.
+ * dump (`--file dump.json`), verifies every claim again with the current code in memory, and sets
+ * the stored verdict beside the new one. Writes nothing to the database, only the CSV samples. It
+ * is the measurement against real claims; the gate that runs in CI is the known-answer test
+ * (src/test/verifier-known-answers.test.ts), which says nothing about how often a change matters.
  *
- *   npx tsx --env-file=.env.local scripts/verify-anaphora-dryrun.ts
- *   npx tsx scripts/verify-anaphora-dryrun.ts --file dump.json
- *   npx tsx scripts/verify-anaphora-dryrun.ts --file drones.json --posts dispatches.json --sample 50
+ * It prints the stored-to-new transition matrix (verified, uncertain, rejected), overall and per
+ * identity path (the one the new code decides by), language and attribute family, and warns when
+ * the stored verdicts are of mixed verifier versions. It exports a stratified sample (by language)
+ * of the claims in every changed cell, and, for each `--path`, a sample of every claim that
+ * verifies through that identity path whatever its stored verdict: the claims the path vouches for
+ * now, not only the ones it newly unlocks. Samples take at most one claim per source post, so one
+ * post's figures do not fill them and agree with each other, and are frozen by `--seed`.
+ *
+ *   npx tsx --env-file=.env.local scripts/verifier-diff.ts
+ *   npx tsx scripts/verifier-diff.ts --file dump.json
+ *   npx tsx scripts/verifier-diff.ts --file drones.json --posts dispatches.json --sample 30
+ *   npx tsx scripts/verifier-diff.ts --file dump.json --path post,antecedent --seed 7
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { attributeFamily } from "@/entities/drone/audit";
 import { ANALYST_SOURCE, claimGrade } from "@/entities/drone/claim-review";
 import { catalogueView } from "@/entities/drone/identity-group";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
@@ -26,26 +32,28 @@ import type {
   Drone,
   SpecAttribute,
   SpecClaim,
-  VerificationKind,
+  VerificationCheck,
 } from "@/entities/drone/types";
 import { VERIFIER_VERSION, verifyClaim } from "@/entities/drone/verification";
-import {
-  diagnoseIdentity,
-  type AntecedentBlockReason,
-  type IdentityDiagnosis,
-} from "@/entities/drone/verification-identity";
+import { diagnoseIdentity, type IdentityDiagnosis } from "@/entities/drone/verification-identity";
 import type { DetectedLanguage } from "@/entities/normalization/language";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 import { fnv1a } from "@/shared/contracts/proposals";
 
 type VerdictState = ClaimVerification["state"];
+type Path = NonNullable<IdentityDiagnosis["resolutionPath"]>;
+
+const STATES: readonly VerdictState[] = ["verified", "uncertain", "rejected"];
+const PATHS: readonly Path[] = ["direct", "context_anchor", "antecedent", "post"];
 
 interface CliOptions {
   file?: string;
   posts?: string;
   out: string;
+  /** Claims sampled from each changed cell, and from each path's passes. */
   sample: number;
   seed: string;
+  paths: Path[];
 }
 
 interface LoadedData {
@@ -55,23 +63,39 @@ interface LoadedData {
   requestedIds: number;
 }
 
-interface UnlockedRow {
+/** One claim the old and the new verdict could be set beside. */
+interface Row {
   drone: Drone;
   spec: SpecAttribute;
   claim: SpecClaim;
   quote: string;
   text: string | undefined;
+  stored: VerdictState;
+  storedVersion: string;
+  next: ClaimVerification;
   diag: IdentityDiagnosis;
   language: DetectedLanguage;
+  family: string;
 }
 
-const DEFAULT_OUT = "scripts/output/anaphora-dryrun-sample.csv";
-const DEFAULT_SAMPLE = 50;
-const DEFAULT_SEED = "anaphora-dryrun-v1";
+const DEFAULT_OUT = "scripts/output/verifier-diff-sample.csv";
+const DEFAULT_SAMPLE = 30;
+const DEFAULT_SEED = "verifier-diff-v1";
+
+const USAGE = `Usage: tsx scripts/verifier-diff.ts [--file dump.json] [--posts posts.json]
+  [--sample N] [--seed S] [--path post,antecedent] [--out file.csv]
+
+Read-only: verifies every stored claim again with the current code and compares the verdicts.
+  --file     JSON or JSON-lines dump of the drones (default: DATABASE_URL)
+  --posts    JSON or JSON-lines dump of the posts ({ id, text }) for a dump without them
+  --sample   claims per changed cell, and per path (default ${DEFAULT_SAMPLE})
+  --seed     freezes which claims are sampled (default ${DEFAULT_SEED})
+  --path     identity paths whose passes are sampled: ${PATHS.join(", ")} (default post)
+  --out      the changed-cell sample (default ${DEFAULT_OUT}); a path's goes beside it`;
 
 function parseArgs(argv: readonly string[]): CliOptions {
   if (argv.includes("--apply")) {
-    throw new Error("This script is strictly a read-only dry run; --apply is not supported.");
+    throw new Error("This script is strictly read-only; --apply is not supported.");
   }
   const readFlag = (flag: string): string | undefined => {
     const idx = argv.indexOf(flag);
@@ -85,6 +109,9 @@ function parseArgs(argv: readonly string[]): CliOptions {
   if (!Number.isSafeInteger(sample) || sample < 0) {
     throw new Error("--sample must be a non-negative integer");
   }
+  const paths = (readFlag("--path") ?? "post").split(",").map((p) => p.trim());
+  const unknown = paths.filter((p) => !PATHS.includes(p as Path));
+  if (unknown.length) throw new Error(`--path: unknown identity path ${unknown.join(", ")}`);
   const file = readFlag("--file");
   const posts = readFlag("--posts");
   return {
@@ -93,6 +120,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     out: readFlag("--out") ?? DEFAULT_OUT,
     sample,
     seed: readFlag("--seed") ?? DEFAULT_SEED,
+    paths: paths as Path[],
   };
 }
 
@@ -219,7 +247,7 @@ function shuffleWithSeed<T>(items: readonly T[], seed: string): T[] {
 }
 
 /** At most one row per source post, picked by the seed; a row without a post stands alone. */
-function onePerPost(rows: readonly UnlockedRow[], seed: string): UnlockedRow[] {
+function onePerPost(rows: readonly Row[], seed: string): Row[] {
   const seen = new Set<string>();
   return shuffleWithSeed(rows, `${seed}:posts`).filter((r) => {
     const post = r.claim.sourceId;
@@ -230,16 +258,13 @@ function onePerPost(rows: readonly UnlockedRow[], seed: string): UnlockedRow[] {
   });
 }
 
-function stratifiedSample(
-  rows: readonly UnlockedRow[],
-  count: number,
-  seed: string,
-): UnlockedRow[] {
+/** `count` rows spread over the languages: one from each first, the rest in proportion. */
+function stratifiedSample(rows: readonly Row[], count: number, seed: string): Row[] {
   if (count <= 0 || rows.length === 0) return [];
   if (rows.length <= count) return shuffleWithSeed(rows, seed);
 
   const strataOrder: DetectedLanguage[] = ["en", "uk", "ru", "unknown"];
-  const groups = new Map<DetectedLanguage, UnlockedRow[]>();
+  const groups = new Map<DetectedLanguage, Row[]>();
   for (const lang of strataOrder) groups.set(lang, []);
   for (const row of rows) {
     groups.get(row.language)!.push(row);
@@ -284,7 +309,7 @@ function stratifiedSample(
     if (!progressed) break;
   }
 
-  const out: UnlockedRow[] = [];
+  const out: Row[] = [];
   for (const g of nonEmpty) {
     out.push(...g.items.slice(0, quotas.get(g.lang) ?? 0));
   }
@@ -296,27 +321,41 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function toCsv(rows: readonly UnlockedRow[]): string {
+const pathOf = (r: Row): string => r.diag.resolutionPath ?? "none";
+const cellOf = (r: Row): string => `${r.stored} -> ${r.next.state}`;
+const identityDetail = (r: Row): string => r.diag.check.detail ?? "";
+
+function toCsv(rows: readonly Row[]): string {
   const header = [
+    "transition",
+    "stored_version",
+    "identity_path",
     "drone_name",
     "spec_key",
     "spec_value",
     "quote",
+    "identity_detail",
     "resolved_system",
     "preceding_context",
-    "source_id",
     "language",
+    "family",
+    "source_id",
   ].join(",");
   const lines = rows.map((r) =>
     [
+      cellOf(r),
+      r.storedVersion,
+      pathOf(r),
       r.drone.name,
       r.spec.key,
       r.claim.raw ?? String(r.claim.value),
       r.quote,
+      identityDetail(r),
       r.diag.resolvedSystem ?? r.drone.name,
       (r.diag.precedingContext ?? []).join(" | "),
-      r.claim.sourceId ?? "",
       r.language,
+      r.family,
+      r.claim.sourceId ?? "",
     ]
       .map(csvCell)
       .join(","),
@@ -328,9 +367,47 @@ function inc<K extends string>(map: Map<K, number>, key: K, by = 1): void {
   map.set(key, (map.get(key) ?? 0) + by);
 }
 
-function sortedEntries<K extends string>(map: ReadonlyMap<K, number>): [K, number][] {
-  return [...map.entries()].sort((a, b) => b[1] - a[1]);
+/** Transitions per group: `group -> "stored -> new" -> claims`. */
+function transitionMatrix(
+  rows: readonly Row[],
+  groupOf: (r: Row) => string,
+): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    const g = groupOf(r);
+    if (!out.has(g)) out.set(g, new Map());
+    inc(out.get(g)!, cellOf(r));
+  }
+  return out;
 }
+
+function printMatrix(title: string, matrix: ReadonlyMap<string, ReadonlyMap<string, number>>) {
+  console.log(`\n${title}`);
+  for (const [group, cells] of [...matrix.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const total = [...cells.values()].reduce((a, b) => a + b, 0);
+    const changed = [...cells.entries()].filter(([k]) => {
+      const [from, to] = k.split(" -> ");
+      return from !== to;
+    });
+    const line = STATES.flatMap((from) =>
+      STATES.map((to) => {
+        const n = cells.get(`${from} -> ${to}`) ?? 0;
+        return n ? `${from === to ? "" : "*"}${from}>${to} ${n}` : undefined;
+      }),
+    )
+      .filter(Boolean)
+      .join(", ");
+    console.log(
+      `  ${group.padEnd(16)} ${String(total).padStart(6)} claims, ${changed.reduce((a, [, n]) => a + n, 0)} changed: ${line}`,
+    );
+  }
+}
+
+/** A stored verdict reached with the post in hand: its quote was looked up in it (backfill.ts). */
+const checkedAgainstPost = (claim: SpecClaim) =>
+  claim.verification?.checks.some((c) => c.kind === "evidence_span" && c.verdict !== "uncertain");
+const readFromImage = (claim: SpecClaim) =>
+  claim.verification?.checks.some((c: VerificationCheck) => c.kind === "image_text");
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
@@ -340,43 +417,11 @@ async function main() {
 
   let totalClaims = 0;
   let analystClaims = 0;
-  let machineClaims = 0;
-  let withPostText = 0;
-  let withoutPostText = 0;
+  let keptWithoutPost = 0;
+  let readFromImages = 0;
   let baselineFromGrade = 0;
-
-  const baselineCounts = new Map<VerdictState, number>([
-    ["verified", 0],
-    ["uncertain", 0],
-    ["rejected", 0],
-  ]);
-  const nextCounts = new Map<VerdictState, number>([
-    ["verified", 0],
-    ["uncertain", 0],
-    ["rejected", 0],
-  ]);
-  const transitions = new Map<string, number>();
-
-  // Uncertain -> verified metrics
-  const unlockedRows: UnlockedRow[] = [];
-  const postPathRows: UnlockedRow[] = [];
-  let unlockedByIdentity = 0;
-  const resolutionPaths = new Map<NonNullable<IdentityDiagnosis["resolutionPath"]>, number>();
-  let pureAntecedentNoAnchor = 0;
-  let pureAntecedentUnusedAnchor = 0;
-  const stepHistogram = new Map<string, number>();
-
-  // Remaining uncertain metrics
-  let remainedUncertain = 0;
-  const remainingUncertainChecks = new Map<VerificationKind, number>();
-  let remainingIdentityOnly = 0;
-  let remainingIdentityAndOther = 0;
-  let remainingOtherChecksOnly = 0;
-
-  // Blocked candidate anaphoric resolutions (across baseline-uncertain unresolved identity checks)
-  const blockReasonCounts = new Map<AntecedentBlockReason, number>();
-  const allUnresolvedBlockReasonCounts = new Map<AntecedentBlockReason, number>();
-  let baselineUncertainIdentityBlockedClaims = 0;
+  const versions = new Map<string, number>();
+  const rows: Row[] = [];
 
   for (const drone of data.drones) {
     for (const spec of drone.specs) {
@@ -386,182 +431,132 @@ async function main() {
           analystClaims++;
           continue;
         }
-        machineClaims++;
-
         const text = claim.sourceId ? data.textById.get(claim.sourceId) : undefined;
-        if (text) withPostText++;
-        else withoutPostText++;
+        // The backfill keeps such a verdict as it was; replaying it without the post would only
+        // read as a drop the code did not cause. An image's text is not replayed here either.
+        if (!text && checkedAgainstPost(claim)) {
+          keptWithoutPost++;
+          continue;
+        }
+        if (readFromImage(claim)) {
+          readFromImages++;
+          continue;
+        }
 
-        const baseline: VerdictState = claim.verification
+        const stored: VerdictState = claim.verification
           ? claim.verification.state
           : claimGrade(claim) === "confirmed"
             ? "verified"
             : "uncertain";
         if (!claim.verification) baselineFromGrade++;
-        inc(baselineCounts, baseline);
+        const storedVersion = claim.verification?.verifierVersion ?? "none";
+        inc(versions, storedVersion);
 
         const next = verifyClaim({ drone, spec, claim, text, catalog, at });
         if (!next) continue;
-        inc(nextCounts, next.state);
-        inc(transitions, `${baseline} -> ${next.state}`);
-
         const diag = diagnoseIdentity(drone, claim, text, catalog, at, attributeSemantic(spec));
-        for (const reason of diag.blockReasons) {
-          inc(allUnresolvedBlockReasonCounts, reason);
-        }
-        if (next.state === "verified" && diag.resolutionPath === "post") {
-          const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
-          const language = detectLanguagePreD0(text || quote);
-          postPathRows.push({ drone, spec, claim, quote, text, diag, language });
-        }
-
-        if (baseline === "uncertain" && next.state === "verified") {
-          const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
-          const language = detectLanguagePreD0(text || quote);
-          unlockedRows.push({ drone, spec, claim, quote, text, diag, language });
-          if (diag.check.verdict === "pass") unlockedByIdentity++;
-          if (diag.resolutionPath) {
-            inc(resolutionPaths, diag.resolutionPath);
-            if (diag.resolutionPath === "antecedent") {
-              if (diag.hasContextAnchor) pureAntecedentUnusedAnchor++;
-              else pureAntecedentNoAnchor++;
-              const stepBucket =
-                (diag.steps ?? 0) >= 5 ? "5+ steps (list/table)" : `${diag.steps} step(s)`;
-              inc(stepHistogram, stepBucket);
-            }
-          }
-        } else if (baseline === "uncertain" && next.state === "uncertain") {
-          remainedUncertain++;
-          const uncertainKinds = next.checks
-            .filter((c) => c.applicable && c.verdict === "uncertain")
-            .map((c) => c.kind);
-          for (const kind of uncertainKinds) inc(remainingUncertainChecks, kind);
-
-          const hasIdentity = uncertainKinds.includes("identity");
-          if (hasIdentity && uncertainKinds.length === 1) remainingIdentityOnly++;
-          else if (hasIdentity) remainingIdentityAndOther++;
-          else remainingOtherChecksOnly++;
-
-          if (diag.blockReasons.length > 0) {
-            baselineUncertainIdentityBlockedClaims++;
-            for (const reason of diag.blockReasons) inc(blockReasonCounts, reason);
-          }
-        }
+        const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
+        rows.push({
+          drone,
+          spec,
+          claim,
+          quote,
+          text,
+          stored,
+          storedVersion,
+          next,
+          diag,
+          language: detectLanguagePreD0(text || quote),
+          family: attributeFamily(attributeSemantic(spec)),
+        });
       }
     }
   }
 
-  const sample = stratifiedSample(onePerPost(unlockedRows, opts.seed), opts.sample, opts.seed);
+  // The seed freezes a sample only if the rows come in a fixed order, and a database returns them
+  // in whatever order it likes.
+  const key = (r: Row) =>
+    `${r.claim.id ?? ""}|${r.drone.id}|${r.spec.key}|${r.claim.sourceId ?? ""}|${r.quote}`;
+  rows.sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0));
+  const changedRows = rows.filter((r) => r.stored !== r.next.state);
+  const byCell = new Map<string, Row[]>();
+  for (const r of changedRows) byCell.set(cellOf(r), [...(byCell.get(cellOf(r)) ?? []), r]);
   const outPath = resolve(opts.out);
   mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, toCsv(sample), "utf8");
-  const postPathPosts = onePerPost(postPathRows, opts.seed);
-  const postSample = stratifiedSample(postPathPosts, opts.sample, opts.seed);
-  const postOut = opts.out.replace(/(\.csv)?$/, "-post-path.csv");
-  writeFileSync(resolve(postOut), toCsv(postSample), "utf8");
+  const sampled = [...byCell.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .flatMap(([cell, cellRows]) =>
+      stratifiedSample(
+        onePerPost(cellRows, `${opts.seed}:${cell}`),
+        opts.sample,
+        `${opts.seed}:${cell}`,
+      ),
+    );
+  writeFileSync(outPath, toCsv(sampled), "utf8");
+  const pathSamples = opts.paths.map((p) => {
+    const through = rows.filter((r) => r.next.state === "verified" && r.diag.resolutionPath === p);
+    const posts = onePerPost(through, `${opts.seed}:${p}`);
+    const file = opts.out.replace(/(\.csv)?$/, `-${p}-path.csv`);
+    const sample = stratifiedSample(posts, opts.sample, `${opts.seed}:${p}`);
+    writeFileSync(resolve(file), toCsv(sample), "utf8");
+    return { p, through: through.length, posts: posts.length, sample: sample.length, file };
+  });
 
-  const sampleLangs = new Map<DetectedLanguage, number>();
-  for (const r of sample) inc(sampleLangs, r.language);
-
-  console.log("=== Anaphora Identity Dry-Run Shadow Evaluation ===");
+  console.log("=== Verifier diff: stored verdicts against the current code ===");
   console.log(`Source:           ${data.sourceLabel}`);
   console.log(`Verifier version: ${VERIFIER_VERSION}`);
   console.log(
     `Drones loaded:    ${data.drones.length} (${catalog.length} in canonical catalogView)`,
   );
   console.log(`Source post texts:${data.textById.size} / ${data.requestedIds} unique sourceId(s)`);
-  console.log("Mode:             READ-ONLY DRY RUN (0 database writes)\n");
+  console.log("Mode:             READ-ONLY (no database writes)\n");
 
-  console.log("--- 1. Total Population Breakdown ---");
-  console.log(`Total claims scanned:        ${totalClaims}`);
-  console.log(`  Analyst claims (skipped):  ${analystClaims}`);
+  console.log("--- 1. Population ---");
+  console.log(`Total claims scanned:           ${totalClaims}`);
+  console.log(`  Analyst claims (skipped):     ${analystClaims}`);
   console.log(
-    `  Machine-verifiable claims: ${machineClaims} (with text: ${withPostText}, missing text: ${withoutPostText})`,
+    `  Post gone, verdict kept:      ${keptWithoutPost} (the backfill keeps them; skipped)`,
   );
   console.log(
-    `Baseline verdicts:           verified=${baselineCounts.get("verified")}, uncertain=${baselineCounts.get("uncertain")}, rejected=${baselineCounts.get("rejected")}` +
-      (baselineFromGrade ? ` (${baselineFromGrade} fell back to claimGrade)` : ""),
+    `  Read from an image:           ${readFromImages} (skipped: the image text is not replayed)`,
   );
+  console.log(`  Compared:                     ${rows.length}`);
+  if (baselineFromGrade)
+    console.log(`  (${baselineFromGrade} had no stored verdict and fell back to claimGrade)`);
   console.log(
-    `Re-computed (${VERIFIER_VERSION}): verified=${nextCounts.get("verified")}, uncertain=${nextCounts.get("uncertain")}, rejected=${nextCounts.get("rejected")}`,
+    `Stored verifier versions:       ${[...versions.entries()].map(([v, n]) => `${v}=${n}`).join(", ") || "none"}`,
   );
-  console.log("State transitions:");
-  for (const [k, n] of sortedEntries(transitions)) {
-    console.log(`  ${k}: ${n}`);
-  }
+  const mixed = [...versions.keys()].filter((v) => v !== VERIFIER_VERSION);
+  if (versions.size > 1 || mixed.length)
+    console.log(
+      `WARNING: the stored verdicts are of ${versions.size} verifier version(s) and the code is ${VERIFIER_VERSION}. A changed cell mixes what this change did with what the versions in between did; compare against a backfill of ${VERIFIER_VERSION} to see only this change.`,
+    );
 
-  console.log("\n--- 2. Impact on Uncertain Claims ---");
-  console.log(`Historically uncertain claims:        ${baselineCounts.get("uncertain")}`);
-  console.log(
-    `  Moved uncertain -> verified:        ${unlockedRows.length} (identity check passed: ${unlockedByIdentity})`,
+  console.log("\n--- 2. Transitions (stored -> new; * marks a change) ---");
+  printMatrix(
+    "All claims",
+    transitionMatrix(rows, () => "all"),
   );
-  console.log(
-    `  Moved uncertain -> rejected:        ${transitions.get("uncertain -> rejected") ?? 0}`,
+  printMatrix("By identity path of the new verdict", transitionMatrix(rows, pathOf));
+  printMatrix(
+    "By language",
+    transitionMatrix(rows, (r) => r.language),
   );
-  console.log(`  Remained uncertain:                 ${remainedUncertain}`);
-  console.log(`    Still uncertain (identity only):  ${remainingIdentityOnly}`);
-  console.log(`    Still uncertain (identity + other): ${remainingIdentityAndOther}`);
-  console.log(`    Uncertain on other checks only:   ${remainingOtherChecksOnly}`);
-  console.log("  Remaining uncertain by check kind:");
-  for (const [kind, n] of sortedEntries(remainingUncertainChecks)) {
-    console.log(`    ${kind}: ${n}`);
-  }
-
-  console.log("\n--- 3. Blocked / Rejected Candidate Anaphoric Resolutions ---");
-  console.log(
-    `Baseline-uncertain unresolved identity claims inspected: ${baselineUncertainIdentityBlockedClaims}`,
-  );
-  console.log(
-    `  Blocked by competitor drone (blockedBy / competitor): ${blockReasonCounts.get("competitor") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("competitor") ?? 0})`,
-  );
-  console.log(
-    `  Blocked by distance/sentence limit (>4 sent / >8 lines): ${blockReasonCounts.get("distance_limit") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("distance_limit") ?? 0})`,
-  );
-  console.log(
-    `  Blocked by discourse shift (disqualifyingShift):     ${blockReasonCounts.get("disqualifying_shift") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("disqualifying_shift") ?? 0})`,
-  );
-  console.log(
-    `  Stopped at non-walkable sentence:                     ${blockReasonCounts.get("non_walkable") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("non_walkable") ?? 0})`,
-  );
-  console.log(
-    `  Reached start / no preceding context:                 ${blockReasonCounts.get("no_preceding") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("no_preceding") ?? 0})`,
-  );
-  console.log(
-    `  Not a continuation sentence:                          ${blockReasonCounts.get("not_continuation") ?? 0} (all claims: ${allUnresolvedBlockReasonCounts.get("not_continuation") ?? 0})`,
+  printMatrix(
+    "By attribute family",
+    transitionMatrix(rows, (r) => r.family),
   );
 
-  console.log("\n--- 4. Purity of Resolution (uncertain -> verified) ---");
+  console.log("\n--- 3. Samples ---");
   console.log(
-    `  Pure deterministic antecedent traversal (resolveAntecedent): ${resolutionPaths.get("antecedent") ?? 0} (no contextAnchor: ${pureAntecedentNoAnchor}, unused contextAnchor: ${pureAntecedentUnusedAnchor})`,
+    `Wrote ${sampled.length} claim(s) from ${byCell.size} changed cell(s) (${changedRows.length} claims changed) to: ${opts.out}`,
   );
-  console.log(
-    `  Resolved via contextAnchor:                                  ${resolutionPaths.get("context_anchor") ?? 0}`,
-  );
-  console.log(
-    `  Resolved directly in evidence sentence:                      ${resolutionPaths.get("direct") ?? 0}`,
-  );
-  console.log(
-    `  Resolved by a post naming this system and no other:          ${resolutionPaths.get("post") ?? 0}`,
-  );
-  if (stepHistogram.size > 0) {
-    console.log("  Antecedent step-depth distribution:");
-    for (const [bucket, n] of [...stepHistogram.entries()].sort((a, b) =>
-      a[0].localeCompare(b[0]),
-    )) {
-      console.log(`    ${bucket}: ${n}`);
-    }
-  }
-
-  console.log("\n--- 5. Audit Sample Export ---");
-  console.log(
-    `Wrote ${sample.length} sample row(s) (from ${unlockedRows.length} unlocked) to: ${opts.out}`,
-  );
-  console.log(
-    `  By language: ${(["en", "uk", "ru", "unknown"] as const).map((l) => `${l}=${sampleLangs.get(l) ?? 0}`).join(", ")}`,
-  );
-  console.log(
-    `Wrote ${postSample.length} sample row(s) of the one-system-post path (${postPathRows.length} claims verified through it, from ${postPathPosts.length} post(s)) to: ${postOut}`,
-  );
+  for (const [cell, cellRows] of [...byCell.entries()].sort((a, b) => a[0].localeCompare(b[0])))
+    console.log(`  ${cell}: ${cellRows.length} claim(s)`);
+  for (const s of pathSamples)
+    console.log(
+      `Wrote ${s.sample} claim(s) of the ${s.p} path (${s.through} claims verify through it, from ${s.posts} post(s)) to: ${s.file}`,
+    );
 }
 
 const isMain =
@@ -569,10 +564,14 @@ const isMain =
   resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 
 if (isMain) {
-  main()
-    .catch((e) => {
-      console.error(e);
-      process.exitCode = 1;
-    })
-    .finally(() => process.exit());
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log(USAGE);
+  } else {
+    main()
+      .catch((e) => {
+        console.error(e);
+        process.exitCode = 1;
+      })
+      .finally(() => process.exit());
+  }
 }
