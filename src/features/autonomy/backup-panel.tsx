@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { runState, type BackupRun, type BackupRunState } from "@/entities/ops/backup";
 import type { OpsStatus } from "@/shared/contracts/ops-report";
-import { fetchOpsStatus } from "@/shared/infra/ops/ops.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { bytes, dateTime } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
+import { Panel, Tag } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
-import { Stat } from "./stat";
+import { Figures, Stat } from "./stat";
+import { NotifyLine } from "./notify-line";
+import { useOpsStatus } from "./use-operations-status";
 
 /**
  * Whether a broken disk or a wrong `docker compose down -v` would cost more than a day, and whether
@@ -110,24 +112,32 @@ function HealthLine({ status }: { status: OpsStatus }) {
   );
 }
 
-export function BackupPanel() {
-  const [status, setStatus] = useState<OpsStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+function Runs({ runs, now }: { runs: BackupRun[]; now: Date }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <DisclosureRow
+      as="div"
+      className="mt-4"
+      title="Backup runs"
+      count={runs.length}
+      meta={`newest ${dateTime(runs[0]!.startedAt)} UTC`}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <DataTable
+        bare
+        cards={false}
+        label="Backup runs"
+        columns={columns(now)}
+        rows={runs}
+        rowKey={(r) => r.id}
+      />
+    </DisclosureRow>
+  );
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchOpsStatus().then(
-      (s) => {
-        if (!cancelled) setStatus(s);
-      },
-      (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+export function BackupPanel({ id }: { id?: string }) {
+  const { data: status, error } = useOpsStatus();
 
   const now = new Date();
   const s = status?.backups.standing;
@@ -140,7 +150,10 @@ export function BackupPanel() {
         : "text-destructive";
 
   return (
-    <Panel title="Backups and health">
+    <Panel id={id} title="Backups, health and alerts">
+      <div className="mb-2">
+        <NotifyLine />
+      </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       {status && s && (
         <>
@@ -153,8 +166,9 @@ export function BackupPanel() {
           )}
           {status.backups.runs.length > 0 && (
             <>
-              <CardGrid cols={2} className="mt-4">
+              <Figures cols={4} className="mt-4">
                 <Stat
+                  flat
                   label="Newest dump"
                   value={s.lastDump ? ago(s.lastDump.startedAt, now.getTime()) : "none"}
                   hint={
@@ -164,6 +178,7 @@ export function BackupPanel() {
                   }
                 />
                 <Stat
+                  flat
                   label="Newest that restored"
                   value={s.lastVerified ? ago(s.lastVerified.startedAt, now.getTime()) : "none"}
                   hint={
@@ -173,11 +188,13 @@ export function BackupPanel() {
                   }
                 />
                 <Stat
+                  flat
                   label="Dumps kept"
                   value={count(s.lastFinished?.kept)}
                   hint="in BACKUP_HOST_DIR (default ./backups beside docker-compose.yml)"
                 />
                 <Stat
+                  flat
                   label="Images mirrored"
                   value={count(s.lastFinished?.mediaFiles)}
                   hint={
@@ -186,20 +203,8 @@ export function BackupPanel() {
                       : "no media folder"
                   }
                 />
-              </CardGrid>
-              <div className="mt-6">
-                <Eyebrow as="h3" className="mb-1">
-                  Last {status.backups.runs.length} runs
-                </Eyebrow>
-                <DataTable
-                  bare
-                  cards={false}
-                  label="Backup runs"
-                  columns={columns(now)}
-                  rows={status.backups.runs}
-                  rowKey={(r) => r.id}
-                />
-              </div>
+              </Figures>
+              <Runs runs={status.backups.runs} now={now} />
             </>
           )}
         </>

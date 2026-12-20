@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import type { MediaStatus } from "@/shared/contracts/media-report";
 import { MediaPanel } from "@/features/autonomy/media-panel";
 
@@ -72,6 +72,7 @@ describe("MediaPanel", () => {
     render(<MediaPanel />);
     expect(await screen.findByText("1.2 GB of 20.0 GB")).toBeTruthy();
     expect(screen.getByText("3.4 MB of 500.0 MB")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Stored per day/ }));
     expect(screen.getByText("2026-12-10")).toBeTruthy();
     expect(screen.getByText("1 of 2")).toBeTruthy();
     expect(screen.getByText(/1 link expired/)).toBeTruthy();

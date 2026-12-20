@@ -331,7 +331,7 @@ export function RulesPanel() {
           The server already runs all three on its own (shadow hourly, supervision and mining
           nightly - see{" "}
           <a href="#automation" className="underline">
-            Automation status
+            Jobs
           </a>
           ). Press one only to get results sooner.{" "}
           <Btn variant="link" disabled={!!busy} onClick={reload}>

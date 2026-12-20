@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import type { AttemptReport, AttemptWindow, AttemptSummary } from "@/shared/contracts/ai-attempts";
 import { useServices } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
-import { Panel, Btn } from "@/shared/ui/primitives";
+import { Btn, Panel, Segmented } from "@/shared/ui/primitives";
+
+/** Rows shown before the reader asks for the rest: the busiest pairs. */
+const FIRST_ROWS = 12;
 
 const filters = {
   provider: "Provider",
@@ -32,16 +35,22 @@ function share(n: number | null, limit?: number | null) {
 
 function AttemptTable({ report }: { report: AttemptReport }) {
   const [selected, setSelected] = useState<Partial<Record<keyof typeof filters, string>>>({});
-  const rows = report.rows.filter((row) =>
-    fields.every((field) => !selected[field] || (row[field] || "unspecified") === selected[field]),
-  );
+  const [all, setAll] = useState(false);
+  const rows = report.rows
+    .filter((row) =>
+      fields.every(
+        (field) => !selected[field] || (row[field] || "unspecified") === selected[field],
+      ),
+    )
+    .sort((a, b) => b.sent - a.sent);
+  const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   const readers = readerSpend(rows);
   const columns: Column<AttemptSummary>[] = [
     {
       id: "pair",
       header: "Provider / sent model",
       cell: (r) => (
-        <div className="break-all font-mono">
+        <div className="break-all font-mono text-xs">
           {r.provider} / {r.model}
           <div className="text-muted-foreground">
             {r.callerFunded ? "Caller key" : r.account}
@@ -72,9 +81,27 @@ function AttemptTable({ report }: { report: AttemptReport }) {
         </>
       ),
     },
-    { id: "mean", header: "Mean", cell: (r) => time(r.mean) },
-    { id: "p50", header: "P50", cell: (r) => time(r.p50) },
-    { id: "p95", header: "P95", cell: (r) => time(r.p95) },
+    {
+      id: "mean",
+      header: "Mean",
+      align: "right",
+      className: "font-mono text-xs",
+      cell: (r) => time(r.mean),
+    },
+    {
+      id: "p50",
+      header: "P50",
+      align: "right",
+      className: "font-mono text-xs",
+      cell: (r) => time(r.p50),
+    },
+    {
+      id: "p95",
+      header: "P95",
+      align: "right",
+      className: "font-mono text-xs",
+      cell: (r) => time(r.p95),
+    },
     {
       id: "raw",
       header: "Raw in / out",
@@ -151,13 +178,23 @@ function AttemptTable({ report }: { report: AttemptReport }) {
         </div>
       )}
       {rows.length ? (
-        <DataTable
-          bare
-          label="Provider attempts"
-          rows={rows}
-          columns={columns}
-          rowKey={(r) => JSON.stringify([r.account, r.callerFunded, ...fields.map((f) => r[f])])}
-        />
+        <>
+          <DataTable
+            bare
+            label="Provider attempts"
+            rows={shown}
+            columns={columns}
+            rowKey={(r) => JSON.stringify([r.account, r.callerFunded, ...fields.map((f) => r[f])])}
+          />
+          {rows.length > FIRST_ROWS && (
+            <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              {all ? `All ${rows.length} rows` : `The ${FIRST_ROWS} busiest of ${rows.length} rows`}
+              <Btn size="sm" variant="ghost" onClick={() => setAll((a) => !a)}>
+                {all ? `Show the ${FIRST_ROWS} busiest` : "Show all"}
+              </Btn>
+            </div>
+          )}
+        </>
       ) : (
         <p>No attempts match these filters.</p>
       )}
@@ -165,7 +202,7 @@ function AttemptTable({ report }: { report: AttemptReport }) {
   );
 }
 
-export function AttemptPanel() {
+export function AttemptPanel({ id }: { id?: string }) {
   const { attemptReport } = useServices();
   const [period, setPeriod] = useState<AttemptWindow>("today");
   const [report, setReport] = useState<AttemptReport>();
@@ -188,15 +225,18 @@ export function AttemptPanel() {
   }, [attemptReport, period]);
   return (
     <Panel
+      id={id}
       title="Model performance"
       right={
-        <div className="flex flex-wrap gap-1">
-          {(Object.keys(periods) as AttemptWindow[]).map((k) => (
-            <Btn key={k} variant={period === k ? "primary" : "ghost"} onClick={() => setPeriod(k)}>
-              {periods[k]}
-            </Btn>
-          ))}
-        </div>
+        <Segmented
+          label="Period"
+          value={period}
+          options={(Object.keys(periods) as AttemptWindow[]).map((k) => ({
+            value: k,
+            label: periods[k],
+          }))}
+          onChange={setPeriod}
+        />
       }
     >
       <div className="space-y-3">

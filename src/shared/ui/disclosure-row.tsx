@@ -55,7 +55,7 @@ export function DisclosureRow({
           <span className="font-mono text-sm tabular-nums text-muted-foreground">{count}</span>
         )}
         {meta !== undefined && (
-          <span className="ml-auto flex min-w-0 items-center gap-3 font-mono text-xs text-muted-foreground">
+          <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
             {meta}
           </span>
         )}

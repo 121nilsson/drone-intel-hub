@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { SwitchesReport } from "@/shared/contracts/switches-report";
-import { fetchSwitches } from "@/shared/infra/autonomy/switches.functions";
+import { DataTable, type Column } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, Tag } from "@/shared/ui/primitives";
+import { useSwitches } from "./use-operations-status";
 
 /**
  * Which autonomous loops are switched on. State only: the owner changes a switch in the
- * environment, and no control here can.
+ * environment, and no control here can. A switch that is off or set by hand is what differs from
+ * the code's defaults, so those rows stay in view and the defaults fold.
  */
 
 interface Row {
@@ -16,12 +18,12 @@ interface Row {
   tag: string;
   tone: "success" | "warning" | "muted";
   off: boolean;
-  origin: string;
+  set: boolean;
   jobs: string[];
   description: string;
 }
 
-function toRows(report: SwitchesReport): Row[] {
+function toRows(report: SwitchesReport) {
   const switches: Row[] = report.switches.map((s) => ({
     key: s.name,
     name: s.name,
@@ -29,7 +31,7 @@ function toRows(report: SwitchesReport): Row[] {
     tag: s.on ? "on" : "off",
     tone: s.on ? "success" : "warning",
     off: !s.on,
-    origin: s.setExplicitly ? `set by ${s.env}` : "default",
+    set: s.setExplicitly,
     jobs: s.jobs,
     description: s.description,
   }));
@@ -40,71 +42,97 @@ function toRows(report: SwitchesReport): Row[] {
     tag: s.value,
     tone: s.value === "on" ? "success" : "muted",
     off: false,
-    origin: s.setExplicitly ? `set by ${s.env}` : "default",
+    set: s.setExplicitly,
     jobs: s.jobs,
     description: s.description,
   }));
-  return [...switches.filter((r) => r.off), ...switches.filter((r) => !r.off), ...settings];
+  return {
+    marked: [...switches.filter((r) => r.off), ...switches.filter((r) => !r.off && r.set)],
+    defaults: switches.filter((r) => !r.off && !r.set),
+    settings,
+  };
 }
 
-function SwitchRow({ r }: { r: Row }) {
+const columns: readonly Column<Row>[] = [
+  {
+    id: "name",
+    header: "Switch",
+    cell: (r) => (
+      <>
+        <span className="font-mono text-sm">{r.name}</span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">{r.description}</span>
+      </>
+    ),
+  },
+  {
+    id: "state",
+    header: "State",
+    cell: (r) => (
+      <Tag tone={r.tone} mono>
+        {r.tag}
+      </Tag>
+    ),
+  },
+  {
+    id: "origin",
+    header: "Variable",
+    className: "whitespace-nowrap",
+    cell: (r) => (
+      <>
+        <span className="font-mono text-xs">{r.env}</span>
+        <span className="block text-xs text-muted-foreground">
+          {r.set ? "set" : "unset, default"}
+        </span>
+      </>
+    ),
+  },
+  {
+    id: "jobs",
+    header: "Gates",
+    cell: (r) =>
+      r.jobs.length ? (
+        <span className="text-xs">{r.jobs.join(", ")}</span>
+      ) : (
+        <span className="text-xs text-muted-foreground">no job of its own</span>
+      ),
+  },
+];
+
+function Table({ rows, label }: { rows: Row[]; label: string }) {
+  return <DataTable bare label={label} columns={columns} rows={rows} rowKey={(r) => r.key} />;
+}
+
+function Fold({ title, rows, label }: { title: string; rows: Row[]; label: string }) {
   const [open, setOpen] = useState(false);
+  if (!rows.length) return null;
   return (
-    <li className="space-y-1 py-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium">{r.name}</span>
-        <Tag tone={r.tone} mono>
-          {r.tag}
-        </Tag>
-        <span className="text-xs text-muted-foreground">{r.origin}</span>
-        {r.jobs.length > 0 && (
-          <span className="min-w-0 text-xs text-muted-foreground">Gates: {r.jobs.join(", ")}</span>
-        )}
-      </div>
-      <DisclosureRow
-        as="div"
-        size="sm"
-        title="Description"
-        open={open}
-        onToggle={() => setOpen((o) => !o)}
-      >
-        <p className="break-words text-xs text-muted-foreground">{r.description}</p>
-        <p className="mt-1 font-mono text-[11px] text-muted-foreground">{r.env}</p>
-      </DisclosureRow>
-    </li>
+    <DisclosureRow
+      as="div"
+      className="mt-3"
+      title={title}
+      count={rows.length}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <Table rows={rows} label={label} />
+    </DisclosureRow>
   );
 }
 
-export function SwitchesPanel() {
-  const [report, setReport] = useState<SwitchesReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchSwitches().then(
-      (r) => {
-        if (!cancelled) setReport(r);
-      },
-      (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const rows = report ? toRows(report) : [];
-  const split = report ? report.switches.length : 0;
+export function SwitchesPanel({ id }: { id?: string }) {
+  const { data: report, error } = useSwitches();
+  const rows = report ? toRows(report) : null;
   const off = report ? report.switches.filter((s) => !s.on).length : 0;
   return (
     <Panel
-      title="Autonomy switches"
+      id={id}
+      title="Switches"
       right={
         report ? (
-          <Tag tone={off > 0 ? "warning" : "success"} mono>
-            {split - off} on · {off} off
-          </Tag>
+          <span className="text-xs text-muted-foreground">
+            {report.switches.length - off} on ·{" "}
+            <span className={off ? "text-warning" : ""}>{off} off</span>
+          </span>
         ) : undefined
       }
     >
@@ -119,19 +147,25 @@ export function SwitchesPanel() {
         </p>
       )}
       {!report && !error && <p className="mt-2 text-xs text-muted-foreground">Loading switches…</p>}
-      {report && (
+      {rows && (
         <>
-          <ul className="mt-2 divide-y divide-border border-t border-border">
-            {rows.slice(0, split).map((r) => (
-              <SwitchRow key={r.key} r={r} />
-            ))}
-          </ul>
-          <h4 className="mt-3 text-xs font-medium">Settings that are not on/off loop switches</h4>
-          <ul className="mt-1 divide-y divide-border border-t border-border">
-            {rows.slice(split).map((r) => (
-              <SwitchRow key={r.key} r={r} />
-            ))}
-          </ul>
+          {rows.marked.length > 0 ? (
+            <div className="mt-3">
+              <Table rows={rows.marked} label="Switches that are off or set in the environment" />
+            </div>
+          ) : (
+            <p className="mt-3 text-sm">Every switch is on, as its default.</p>
+          )}
+          <Fold
+            title="Switches on by default"
+            rows={rows.defaults}
+            label="Switches on by default"
+          />
+          <Fold
+            title="Settings that are not on/off loop switches"
+            rows={rows.settings}
+            label="Settings that are not on/off loop switches"
+          />
         </>
       )}
     </Panel>
