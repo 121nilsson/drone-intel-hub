@@ -30,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
   return (
     <div className="min-h-screen [--app-header-height:61px] sm:[--app-header-height:67px]">
-      <header className="sticky top-0 z-40 h-(--app-header-height) border-b border-border bg-card">
+      <header className="app-header sticky top-0 z-40 h-(--app-header-height) border-b border-border bg-card">
         <div className={cn(shellWidth, "flex h-full items-center gap-2 lg:gap-6 xl:gap-8")}>
           <Link
             to="/"

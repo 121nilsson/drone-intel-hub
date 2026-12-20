@@ -112,24 +112,40 @@
 
 :root.light {
   color-scheme: light;
-  --background: oklch(0.967 0.005 146);
-  --foreground: oklch(0.231 0.019 172);
-  --card: oklch(1 0 0);
-  --secondary: oklch(0.973 0.004 157);
-  --muted: oklch(0.98 0.003 146);
-  --muted-foreground: oklch(0.485 0.026 164);
-  --primary: oklch(0.472 0.121 137);
-  --primary-hover: oklch(0.41 0.108 137);
-  --primary-foreground: oklch(1 0 0);
-  --selected: oklch(0.96 0.03 128);
-  --highlight: oklch(0.9 0.07 130);
-  --border: oklch(0.896 0.012 154);
-  --input: oklch(0.64 0.024 169);
-  --warning: oklch(0.494 0.119 58);
-  --success: oklch(0.496 0.102 165);
-  --destructive: oklch(0.506 0.167 19);
-  --info: oklch(0.477 0.127 254);
+  --background: #e1e6ea;
+  --card: #fafbfc;
+  --secondary: #e9eef2;
+  --muted: #f0f3f6;
+  --foreground: #202b33;
+  --muted-foreground: #475967;
+  --primary: #2c485a;
+  --primary-hover: #1d3443;
+  --primary-foreground: #ffffff;
+  --selected: #d4e1ea;
+  --highlight: #bcd0df;
+  --border: #c0cbd3;
+  --input: #71818c;
+  --ring: #225f87;
+  --success: #12634e;
+  --warning: #884708;
+  --destructive: #a22b3d;
+  --info: #205b94;
   --chart-5: oklch(0.493 0.163 303);
+}
+
+:root.light .app-header {
+  --card: #29353e;
+  --foreground: #fafbfc;
+  --muted-foreground: #d6dfe6;
+  --muted: #364650;
+  --secondary: #435460;
+  --primary: #c0d9ea;
+  --primary-hover: #d8e9f4;
+  --primary-foreground: #172935;
+  --border: #516371;
+  --input: #92a4b1;
+  --ring: #c0d9ea;
+  color: var(--foreground);
 }
 
 @layer base {
