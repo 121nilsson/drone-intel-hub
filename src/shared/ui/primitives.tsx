@@ -13,7 +13,7 @@ export function Panel({
   className,
   contentClassName,
 }: {
-  id?: string;
+  id?: string | undefined;
   title?: ReactNode;
   icon?: LucideIcon | undefined;
   right?: ReactNode;
@@ -436,7 +436,7 @@ export function Eyebrow({
   tone?: EyebrowTone;
   /** The element: a heading when it heads a section, dt in a description list, legend in a fieldset. */
   as?: "p" | "h2" | "h3" | "h4" | "dt" | "legend" | "span" | "div";
-  id?: string;
+  id?: string | undefined;
   title?: string;
 }) {
   return (

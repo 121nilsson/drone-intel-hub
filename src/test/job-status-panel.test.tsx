@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchTaskStatus } from "@/shared/infra/evaluation/evaluation.functions";
 import type { TaskStatus } from "@/shared/infra/task-runs.server";
@@ -50,8 +50,8 @@ describe("Automation status disclosures", () => {
     ]);
     const { container } = render(<JobStatusPanel />);
 
-    expect(await screen.findByText("Recorded outcome: skipped")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByText("skipped", { selector: "span" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Demo filing/ }));
     expect(screen.getByText("Last recorded run that did work started")).toBeInTheDocument();
     expect(Array.from(container.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
       skippedAt,
@@ -92,8 +92,13 @@ describe("Automation status disclosures", () => {
     expect(await screen.findByTestId("job-summary")).toHaveTextContent(
       "5 jobs · 2 failed or cut off in their last run · 1 skipped, switch off · 1 never run",
     );
-    const labels = screen.getAllByRole("heading", { level: 3 }).map((job) => job.textContent);
-    expect(labels).toEqual(["Broken job", "Cut job", "Fine job", "Never job", "Off job"]);
+    const first = within(screen.getByRole("list", { name: "Jobs that need a look" }));
+    const label = (row: HTMLElement) => row.querySelector("button span.font-medium")?.textContent;
+    expect(first.getAllByRole("listitem").map(label)).toEqual(["Broken job", "Cut job"]);
+    // The rest are one fold away, in the order they came.
+    fireEvent.click(screen.getByRole("button", { name: /last recorded run needs nothing/ }));
+    const rest = screen.getAllByRole("listitem").map(label).slice(2);
+    expect(rest).toEqual(["Fine job", "Never job", "Off job"]);
     expect(screen.getAllByText("switch off")).toHaveLength(1);
   });
 
@@ -101,9 +106,9 @@ describe("Automation status disclosures", () => {
     readJobs.mockResolvedValue([{ ...recordedJob, nextRunAt: "2026-01-01T10:00:00.000Z" }]);
     render(<JobStatusPanel />);
 
-    await screen.findByText("Recorded outcome: ok");
+    await screen.findByText("ok", { selector: "span" });
     expect(screen.queryByText("Files demo documents.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    fireEvent.click(screen.getByRole("button", { name: /Demo filing/ }));
     expect(screen.getByText("Files demo documents.")).toBeInTheDocument();
     expect(screen.getByText(/Reported next scheduled run/)).toBeInTheDocument();
   });
@@ -131,7 +136,7 @@ describe("Automation status disclosures", () => {
 
     const originalTime = container.querySelector("time")?.dateTime;
     expect(originalTime).toBe(recordedJob.last.startedAt);
-    expect(screen.getByText("Recorded outcome: ok")).toBeInTheDocument();
+    expect(screen.getByText("ok", { selector: "span" })).toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(29_999));
     expect(readJobs).toHaveBeenCalledTimes(1);
@@ -139,7 +144,7 @@ describe("Automation status disclosures", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Job status read unavailable. Showing last-known job records.",
     );
-    expect(screen.getByText("Recorded outcome: ok")).toBeInTheDocument();
+    expect(screen.getByText("ok", { selector: "span" })).toBeInTheDocument();
     expect(container.querySelector("time")?.dateTime).toBe(originalTime);
     expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
 
@@ -169,7 +174,7 @@ describe("Automation status disclosures", () => {
     await act(async () => finishOlder([job]));
 
     expect(screen.getByRole("status")).toHaveTextContent("Showing last-known job records.");
-    expect(screen.getByText("Recorded outcome: ok")).toBeInTheDocument();
+    expect(screen.getByText("ok", { selector: "span" })).toBeInTheDocument();
     expect(screen.queryByText("No run records returned")).not.toBeInTheDocument();
   });
 });

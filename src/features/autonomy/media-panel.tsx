@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { MEDIA_ERROR_LABEL } from "@/entities/media/gallery";
 import type { MediaDayRow } from "@/shared/contracts/media-store";
 import type { MediaStatus } from "@/shared/contracts/media-report";
@@ -6,9 +7,9 @@ import { fetchMediaStatus } from "@/shared/infra/media/media.functions";
 import { useDispatches } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { bytes } from "@/shared/ui/format";
-import { CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
+import { Panel, Tag } from "@/shared/ui/primitives";
 import { Explain } from "./explain";
-import { Stat } from "./stat";
+import { Figures, Stat } from "./stat";
 
 /**
  * Whether pictures are being kept, and what they cost in disk. The server's counts come from the
@@ -40,14 +41,13 @@ function Browser() {
     return { withImages, stored, failures: [...failures].sort((a, b) => b[1] - a[1]) };
   }, [dispatches]);
   return (
-    <div className="mt-6">
-      <Eyebrow as="h3" className="mb-1">
-        In the posts loaded here
-      </Eyebrow>
-      <CardGrid cols={3}>
-        <Stat label="Posts with images" value={`${t.withImages} of ${dispatches.length}`} />
-        <Stat label="Images stored" value={t.stored} />
+    <div className="mt-4">
+      <h3 className="mb-1 text-sm font-medium">In the posts loaded here</h3>
+      <Figures cols={3}>
+        <Stat flat label="Posts with images" value={`${t.withImages} of ${dispatches.length}`} />
+        <Stat flat label="Images stored" value={t.stored} />
         <Stat
+          flat
           label="Images not stored"
           value={t.failures.reduce((n, [, c]) => n + c, 0)}
           hint={
@@ -61,12 +61,39 @@ function Browser() {
                   .join(" · ")
           }
         />
-      </CardGrid>
+      </Figures>
     </div>
   );
 }
 
-export function MediaPanel() {
+function ByDay({ rows }: { rows: MediaDayRow[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <DisclosureRow
+      as="div"
+      className="mt-4"
+      title="Stored per day"
+      meta="last 14 days"
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nothing stored in this time.</p>
+      ) : (
+        <DataTable
+          bare
+          cards={false}
+          label="Images stored per day"
+          columns={dayColumns}
+          rows={rows}
+          rowKey={(r) => r.day}
+        />
+      )}
+    </DisclosureRow>
+  );
+}
+
+export function MediaPanel({ id }: { id?: string }) {
   const [status, setStatus] = useState<MediaStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,7 +121,7 @@ export function MediaPanel() {
     : null;
 
   return (
-    <Panel title="Images">
+    <Panel id={id} title="Images">
       {error && <p className="text-sm text-destructive">{error}</p>}
       {status && (
         <>
@@ -132,46 +159,28 @@ export function MediaPanel() {
           )}
           {status.stats && status.budgets && (
             <>
-              <CardGrid cols={3} className="mt-4">
+              <Figures cols={4} className="mt-4">
                 <Stat
-                  label="Stored in all"
-                  value={`${status.stats.files} files`}
-                  hint={bytes(status.stats.bytes)}
-                />
-                <Stat
+                  flat
                   label="Stored today"
                   value={`${bytes(status.budgets.storedToday)} of ${bytes(status.budgets.dailyBytes)}`}
                   hint="the daily budget"
                 />
                 <Stat
+                  flat
                   label="Total"
                   value={`${bytes(status.budgets.storedTotal)} of ${bytes(status.budgets.maxBytes)}`}
-                  hint="the cap on all stored images"
+                  hint={`${status.stats.files} files; the cap is on all stored images`}
                 />
                 <Stat
+                  flat
                   label="Read by a model"
                   value={status.stats.read}
                   hint={`${status.stats.unread} waiting`}
                 />
-                <Stat label="Removed by an analyst" value={status.stats.removed} />
-              </CardGrid>
-              <div className="mt-6">
-                <Eyebrow as="h3" className="mb-1">
-                  Stored per day, last 14 days
-                </Eyebrow>
-                {status.stats.byDay.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Nothing stored in this time.</p>
-                ) : (
-                  <DataTable
-                    bare
-                    cards={false}
-                    label="Images stored per day"
-                    columns={dayColumns}
-                    rows={status.stats.byDay}
-                    rowKey={(r) => r.day}
-                  />
-                )}
-              </div>
+                <Stat flat label="Removed by an analyst" value={status.stats.removed} />
+              </Figures>
+              <ByDay rows={status.stats.byDay} />
             </>
           )}
           {status.stats === null && !status.unavailable && (

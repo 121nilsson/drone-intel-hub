@@ -23,7 +23,7 @@ const unsteady = (h: SourceFetchHealth) =>
 /** Failing before quiet, then the sources with the most failures. */
 const rank = (h: SourceFetchHealth) => (h.drift === "failing" ? 0 : h.drift === "quiet" ? 1 : 2);
 
-export function SourceHealthPanel() {
+export function SourceHealthPanel({ id }: { id?: string }) {
   const { autonomyInsights } = useServices();
   const sources = useSources();
   const [health, setHealth] = useState<SourceFetchHealth[] | null>(null);
@@ -119,13 +119,14 @@ export function SourceHealthPanel() {
 
   return (
     <Panel
-      title="Source fetch health (30 days)"
+      id={id}
+      title="Source fetch health"
       right={
-        flagged.length > MAX_ROWS ? (
-          <Tag tone="muted" mono>
-            showing {MAX_ROWS} of {flagged.length}
-          </Tag>
-        ) : undefined
+        <span className="text-xs text-muted-foreground">
+          {flagged.length > MAX_ROWS
+            ? `Last 30 days · showing ${MAX_ROWS} of ${flagged.length}`
+            : "Last 30 days · only the sources with trouble"}
+        </span>
       }
     >
       {error ? (

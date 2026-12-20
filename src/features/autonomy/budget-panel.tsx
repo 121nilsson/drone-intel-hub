@@ -10,7 +10,7 @@ const amount = (n: number) => n.toLocaleString("en", { maximumFractionDigits: 2 
 const utc = (iso: string) => iso.slice(0, 16).replace("T", " ") + " UTC";
 
 /** `bare`: without a panel of its own, inside a fold of another panel. */
-export function BudgetPanel({ bare = false }: { bare?: boolean } = {}) {
+export function BudgetPanel({ bare = false, id }: { bare?: boolean; id?: string } = {}) {
   const { budgetSummary } = useServices();
   const [rows, setRows] = useState<FleetRow[]>([]);
   const [failed, setFailed] = useState(false);
@@ -50,7 +50,7 @@ export function BudgetPanel({ bare = false }: { bare?: boolean } = {}) {
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((row) => (
           <div key={row.provider} className="inset-panel p-3 text-xs">
-            <h3 className="mb-2 flex flex-wrap items-center justify-between gap-1 font-mono text-accent">
+            <h3 className="mb-2 flex flex-wrap items-center justify-between gap-1 font-mono text-foreground">
               {row.provider} / {row.account}
               <StatusBadges row={row} />
             </h3>
@@ -64,7 +64,7 @@ export function BudgetPanel({ bare = false }: { bare?: boolean } = {}) {
                     if (!daily && rawRemaining === null) return null;
                     return (
                       <div key={dir} className="mb-2">
-                        <strong className="uppercase">{dir}</strong>
+                        <span className="font-medium capitalize">{dir}</span>
                         {daily && (
                           <p>
                             {amount(daily.remaining)} of {amount(daily.allowance)} left today ·{" "}
@@ -85,7 +85,7 @@ export function BudgetPanel({ bare = false }: { bare?: boolean } = {}) {
                           <p>{amount(rawRemaining)} raw tokens left today</p>
                         )}
                         {(daily?.remaining === 0 || rawRemaining === 0) && (
-                          <p className="text-accent">
+                          <p className="text-warning">
                             Exhausted until{" "}
                             {utc(
                               daily?.weeklyRemaining === 0
@@ -115,6 +115,7 @@ export function BudgetPanel({ bare = false }: { bare?: boolean } = {}) {
   if (bare) return <div className="space-y-3">{body}</div>;
   return (
     <Panel
+      id={id}
       title="Provider budgets"
       right={
         <Link to="/ai-performance" className="text-xs text-primary">

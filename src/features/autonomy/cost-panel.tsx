@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   COST_WINDOWS,
   type CostCeiling,
@@ -7,11 +7,13 @@ import {
   type CostReport,
   type CostRow,
 } from "@/shared/contracts/cost-report";
-import { fetchCostReport } from "@/shared/infra/autonomy/cost-report.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
-import { Btn, CardGrid, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
-import { Stat } from "./stat";
+import { Btn, Panel, Segmented, Tag } from "@/shared/ui/primitives";
+import { cn } from "@/lib/utils";
+import { Explain } from "./explain";
+import { Figures, Stat } from "./stat";
+import { useCostReport } from "./use-operations-status";
 
 /**
  * What each AI loop spent and what it bought. It measures: the owner sizes the daily ceilings from
@@ -107,52 +109,95 @@ function ModelSplit({ row }: { row: CostRow }) {
   );
 }
 
-function CeilingUse({ c }: { c: CostCeiling }) {
-  if (c.unavailable)
-    return <span className="text-xs text-destructive">unavailable: {c.unavailable}</span>;
-  if (c.searches)
-    return (
-      <span className="font-mono">
-        {c.searches.used} / {c.searches.ceiling} searches (
-        {pct(c.searches.used, c.searches.ceiling)})
+/** Use against a ceiling: the numbers, and a bar that turns amber near it and red at it. */
+function Use({ used, ceiling, unit }: { used: number; ceiling: number; unit?: string }) {
+  const share = ceiling > 0 ? used / ceiling : 0;
+  return (
+    <div className="min-w-0">
+      <span className="font-mono text-xs tabular-nums">
+        {k(used)} of {k(ceiling)}
+        {unit && ` ${unit}`} <span className="text-muted-foreground">({pct(used, ceiling)})</span>
       </span>
-    );
-  if (c.tokens) {
-    const { used, ceiling } = c.tokens;
-    return (
-      <span className="font-mono">
-        in {k(used.input)} / {k(ceiling.input)} ({pct(used.input, ceiling.input)})
-        <span className="block">
-          out {k(used.output)} / {k(ceiling.output)} ({pct(used.output, ceiling.output)})
-        </span>
+      <span className="mt-1 block h-1 w-full max-w-40 rounded-full bg-muted">
+        <span
+          className={cn(
+            "block h-full rounded-full",
+            share >= 1 ? "bg-destructive" : share >= 0.8 ? "bg-warning" : "bg-primary",
+          )}
+          style={{ width: `${Math.min(100, share * 100)}%` }}
+        />
       </span>
-    );
-  }
-  return <span>—</span>;
+    </div>
+  );
 }
 
-function Ceilings({ ceilings }: { ceilings: CostCeiling[] }) {
+const ceilingColumns: readonly Column<CostCeiling>[] = [
+  { id: "name", header: "Ceiling", cell: (c) => <span className="font-medium">{c.name}</span> },
+  {
+    id: "in",
+    header: "Input today",
+    cell: (c) =>
+      c.unavailable ? (
+        <span className="text-xs text-destructive">unavailable: {c.unavailable}</span>
+      ) : c.searches ? (
+        <Use used={c.searches.used} ceiling={c.searches.ceiling} unit="searches" />
+      ) : c.tokens ? (
+        <Use used={c.tokens.used.input} ceiling={c.tokens.ceiling.input} />
+      ) : (
+        "—"
+      ),
+  },
+  {
+    id: "out",
+    header: "Output today",
+    cell: (c) =>
+      c.tokens && !c.unavailable ? (
+        <Use used={c.tokens.used.output} ceiling={c.tokens.ceiling.output} />
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      ),
+  },
+  {
+    id: "stops",
+    header: "At the ceiling",
+    cell: (c) => (
+      <span className="text-xs text-muted-foreground">
+        {c.stops} <span className="block">Counted: {c.counted}.</span>
+      </span>
+    ),
+  },
+];
+
+/** The highest use of any ceiling today, as a share, with its name. */
+function nearest(ceilings: CostCeiling[]): { name: string; share: number } | null {
+  let best: { name: string; share: number } | null = null;
+  for (const c of ceilings) {
+    const shares = c.searches
+      ? [c.searches.used / (c.searches.ceiling || 1)]
+      : c.tokens
+        ? [
+            c.tokens.used.input / (c.tokens.ceiling.input || 1),
+            c.tokens.used.output / (c.tokens.ceiling.output || 1),
+          ]
+        : [];
+    for (const share of shares) if (!best || share > best.share) best = { name: c.name, share };
+  }
+  return best;
+}
+
+function DailyFold({ report }: { report: CostReport }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mt-4">
-      <Eyebrow as="h3" className="mb-1">
-        Daily ceilings
-      </Eyebrow>
-      <ul className="divide-y divide-border text-sm">
-        {ceilings.map((c) => (
-          <li key={c.id} className="grid gap-x-4 gap-y-1 py-2 md:grid-cols-[14rem_1fr_1fr]">
-            <span className="font-medium">{c.name}</span>
-            <CeilingUse c={c} />
-            <span className="text-xs text-muted-foreground">
-              Stops: {c.stops} <span className="block">Counted: {c.counted}.</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Extraction, requoting, adjudication, contradiction checks, translation, briefing and
-        procurement have no daily ceiling: they run until a provider refuses them.
-      </p>
-    </div>
+    <DisclosureRow
+      as="div"
+      className="mt-4"
+      title="Tokens per day and purpose"
+      meta={`last ${report.days.length} days`}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <DailyTable report={report} />
+    </DisclosureRow>
   );
 }
 
@@ -248,9 +293,11 @@ function DailyTable({ report }: { report: CostReport }) {
   ];
 
   return (
-    <div className="mt-6">
+    <div>
       <div className="mb-1 flex items-center justify-between gap-2">
-        <Eyebrow as="h3">Tokens per day, thousands (input plus output, UTC days)</Eyebrow>
+        <span className="text-xs text-muted-foreground">
+          Thousands of tokens, input plus output, UTC days
+        </span>
         <Btn size="sm" variant="ghost" onClick={() => setWide((w) => !w)}>
           {wide ? "7 days" : "14 days"}
         </Btn>
@@ -276,31 +323,17 @@ function DailyTable({ report }: { report: CostReport }) {
   );
 }
 
-export function CostPanel() {
-  const [report, setReport] = useState<CostReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function CostPanel({ id }: { id?: string }) {
+  const { data: report, error } = useCostReport();
   const [days, setDays] = useState<(typeof COST_WINDOWS)[number]>(1);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchCostReport().then(
-      (r) => {
-        if (!cancelled) setReport(r);
-      },
-      (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const rows = report?.windows[days] ?? [];
   const tokens = rows.reduce((n, r) => n + r.input + r.output, 0);
   const priced = rows.reduce((n, r) => n + (r.costUsd ?? 0), 0);
   const anyPriced = rows.some((r) => r.costUsd !== null);
   const pricesSet = report?.pricesSet ?? 0;
+  const near = report ? nearest(report.ceilings) : null;
+  const span = days === 1 ? "today" : `${days} days`;
 
   const columns: readonly Column<CostRow>[] = [
     {
@@ -333,7 +366,7 @@ export function CostPanel() {
       id: "tokens",
       header: "Tokens in / out",
       align: "right",
-      className: "font-mono",
+      className: "font-mono whitespace-nowrap",
       cell: (r) => `${k(r.input)} / ${k(r.output)}`,
     },
     { id: "cost", header: "Cost", align: "right", cell: (r) => costCell(r, pricesSet) },
@@ -360,43 +393,38 @@ export function CostPanel() {
 
   return (
     <Panel
-      title="Cost and yield"
+      id={id}
+      title="Tokens and cost"
       right={
-        <div className="flex items-center gap-1.5">
-          {COST_WINDOWS.map((d) => (
-            <Btn
-              key={d}
-              size="sm"
-              variant={days === d ? "primary" : "ghost"}
-              onClick={() => setDays(d)}
-            >
-              {d === 1 ? "Today" : `${d} days`}
-            </Btn>
-          ))}
-        </div>
+        <Segmented
+          label="Window"
+          value={String(days)}
+          options={COST_WINDOWS.map((d) => ({
+            value: String(d),
+            label: d === 1 ? "Today" : `${d} days`,
+          }))}
+          onChange={(v) => setDays(Number(v) as (typeof COST_WINDOWS)[number])}
+        />
       }
     >
-      <p className="text-xs text-muted-foreground">
-        Every completed call through the server proxy, counted by purpose, next to what that purpose
-        produced, taken from records the system already keeps. It measures only: the numbers are for
-        sizing the daily token ceilings, and for the model-route loop that will read the same usage
-        to choose a cheaper model that verifies as often. Outcomes are not comparable across
-        purposes, so there is no combined score. Calls whose provider reported no token count are
-        counted as calls and kept out of the token totals. Failed calls are not counted.
-      </p>
-      {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {!report && !error && <p className="text-sm text-muted-foreground">Loading the calls…</p>}
       {report && (
         <>
-          <Ceilings ceilings={report.ceilings} />
-          <DailyTable report={report} />
-          <CardGrid cols={2} className="mt-6">
+          <Figures cols={3} className="-mt-(--panel-pad) border-t-0">
             <Stat
-              label={`Tokens, ${days === 1 ? "today" : `${days} days`}`}
+              flat
+              label={`Tokens, ${span}`}
               value={k(tokens)}
               hint="input plus output, all purposes"
             />
             <Stat
-              label="Cost"
+              flat
+              label={`Cost, ${span}`}
               value={anyPriced ? usd(priced) : "—"}
               hint={
                 pricesSet === 0
@@ -404,7 +432,13 @@ export function CostPanel() {
                   : "priced models only; see the rows for the rest"
               }
             />
-          </CardGrid>
+            <Stat
+              flat
+              label="Nearest daily ceiling"
+              value={near ? `${Math.round(near.share * 100)}%` : "—"}
+              hint={near ? `${near.name}, used today` : "no ceiling counted yet"}
+            />
+          </Figures>
           <div className="mt-4">
             {rows.length === 0 ? (
               <p className="text-sm text-muted-foreground">No AI calls recorded in this window.</p>
@@ -418,15 +452,43 @@ export function CostPanel() {
               />
             )}
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {report.windows[days].some((r) => r.purpose === "unlabelled") && (
+          {report.windows[days].some((r) => r.purpose === "unlabelled") && (
+            <div className="mt-2">
               <Tag tone="muted" mono>
                 unlabelled: a caller states no purpose
               </Tag>
-            )}
-          </div>
+            </div>
+          )}
+          <h3 className="mt-6 mb-1 text-sm font-medium">Daily ceilings</h3>
+          <DataTable
+            bare
+            label="Daily ceilings"
+            columns={ceilingColumns}
+            rows={report.ceilings}
+            rowKey={(c) => c.id}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Extraction, requoting, adjudication, contradiction checks, translation, briefing and
+            procurement have no daily ceiling: they run until a provider refuses them.
+          </p>
+          <DailyFold report={report} />
         </>
       )}
+      <div className="mt-3">
+        <Explain>
+          <p>
+            Every completed call through the server proxy, counted by purpose, next to what that
+            purpose produced, taken from records the system already keeps. It measures only: the
+            numbers are for sizing the daily token ceilings, and for the model-route loop that reads
+            the same usage to choose a cheaper model that verifies as often.
+          </p>
+          <p>
+            Outcomes are not comparable across purposes, so there is no combined score. Calls whose
+            provider reported no token count are counted as calls and kept out of the token totals.
+            Failed calls are not counted.
+          </p>
+        </Explain>
+      </div>
     </Panel>
   );
 }
