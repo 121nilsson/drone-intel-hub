@@ -25,13 +25,14 @@ const SECTIONS = [
   { id: "jobs", label: "Jobs" },
   { id: "switches", label: "Switches" },
   { id: "cost", label: "Tokens and cost" },
+  { id: "budgets", label: "Provider budgets" },
   { id: "models", label: "Model performance" },
   { id: "images", label: "Images" },
   { id: "source-health", label: "Source health" },
-  { id: "backups", label: "Backups and health" },
+  { id: "backups", label: "Backups and alerts" },
 ] as const;
 
-const k = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString("en-US"));
+const k = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : `${n}`);
 
 function hoursAgo(iso: string): string {
   const h = (Date.now() - Date.parse(iso)) / 3_600_000;
@@ -80,6 +81,10 @@ function Figures({ jobs }: { jobs: ReturnType<typeof useJobStatus> }) {
           label: "Newest backup that restored",
           value: !ops ? (
             "—"
+          ) : ops.health.db === "none" ? (
+            <span className="text-sm text-muted-foreground">no database</span>
+          ) : ops.backups.unavailable ? (
+            <span className="text-sm text-muted-foreground">could not be read</span>
           ) : restored ? (
             hoursAgo(restored.startedAt)
           ) : (
@@ -123,7 +128,7 @@ export function OperationsPage() {
       <JobStatusView id="jobs" status={jobs} />
       <SwitchesPanel id="switches" />
       <CostPanel id="cost" />
-      <BudgetPanel />
+      <BudgetPanel id="budgets" />
       <AttemptPanel id="models" />
       <MediaPanel id="images" />
       <ContextChart id={51} label="Image budgets" />

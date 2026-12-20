@@ -27,7 +27,7 @@ function duration(ms: number | undefined): string {
 function Timestamp({ at }: { at: string }) {
   return (
     <time className="font-mono tabular-nums" dateTime={at}>
-      {dateTime(at)}
+      {dateTime(at)} UTC
     </time>
   );
 }
@@ -75,11 +75,12 @@ function Job({ t }: { t: TaskStatus }) {
           {last ? (
             <span className="whitespace-nowrap">
               <Timestamp at={last.startedAt} />
+              {last.trigger === "manual" && " (button)"}
               {last.durationMs !== undefined && ` · ${duration(last.durationMs)}`}
             </span>
           ) : null}
           <Tag tone={last ? TONE[last.status] : "muted"} mono>
-            {last ? last.status : "No run records returned"}
+            {last ? `recorded ${last.status}` : "No run records returned"}
           </Tag>
         </>
       }
@@ -144,12 +145,13 @@ function Fine({ jobs }: { jobs: TaskStatus[] }) {
     <DisclosureRow
       as="div"
       className="mt-3"
-      title="Jobs whose last recorded run needs nothing"
+      title="Other jobs"
+      description="Last recorded run fine, skipped, or not run yet"
       count={jobs.length}
       open={open}
       onToggle={() => setOpen((o) => !o)}
     >
-      <ul className="-m-3">
+      <ul aria-label="Other jobs" className="-m-3">
         {jobs.map((t) => (
           <Job key={t.name} t={t} />
         ))}
@@ -211,7 +213,7 @@ export function JobStatusView({ status, id }: { status: JobStatus; id?: string |
         (attention.length ? (
           <Fine jobs={fine} />
         ) : (
-          <ul className="mt-3 overflow-hidden rounded-lg border border-border">
+          <ul aria-label="Jobs" className="mt-3 overflow-hidden rounded-lg border border-border">
             {fine.map((t) => (
               <Job key={t.name} t={t} />
             ))}

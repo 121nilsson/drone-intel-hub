@@ -50,7 +50,7 @@ describe("Automation status disclosures", () => {
     ]);
     const { container } = render(<JobStatusPanel />);
 
-    expect(await screen.findByText("skipped", { selector: "span" })).toBeInTheDocument();
+    expect(await screen.findByText("recorded skipped")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Demo filing/ }));
     expect(screen.getByText("Last recorded run that did work started")).toBeInTheDocument();
     expect(Array.from(container.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
@@ -96,7 +96,7 @@ describe("Automation status disclosures", () => {
     const label = (row: HTMLElement) => row.querySelector("button span.font-medium")?.textContent;
     expect(first.getAllByRole("listitem").map(label)).toEqual(["Broken job", "Cut job"]);
     // The rest are one fold away, in the order they came.
-    fireEvent.click(screen.getByRole("button", { name: /last recorded run needs nothing/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Other jobs/ }));
     const rest = screen.getAllByRole("listitem").map(label).slice(2);
     expect(rest).toEqual(["Fine job", "Never job", "Off job"]);
     expect(screen.getAllByText("switch off")).toHaveLength(1);
@@ -106,7 +106,7 @@ describe("Automation status disclosures", () => {
     readJobs.mockResolvedValue([{ ...recordedJob, nextRunAt: "2026-01-01T10:00:00.000Z" }]);
     render(<JobStatusPanel />);
 
-    await screen.findByText("ok", { selector: "span" });
+    await screen.findByText("recorded ok");
     expect(screen.queryByText("Files demo documents.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Demo filing/ }));
     expect(screen.getByText("Files demo documents.")).toBeInTheDocument();
@@ -136,7 +136,7 @@ describe("Automation status disclosures", () => {
 
     const originalTime = container.querySelector("time")?.dateTime;
     expect(originalTime).toBe(recordedJob.last.startedAt);
-    expect(screen.getByText("ok", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("recorded ok")).toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(29_999));
     expect(readJobs).toHaveBeenCalledTimes(1);
@@ -144,7 +144,7 @@ describe("Automation status disclosures", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Job status read unavailable. Showing last-known job records.",
     );
-    expect(screen.getByText("ok", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("recorded ok")).toBeInTheDocument();
     expect(container.querySelector("time")?.dateTime).toBe(originalTime);
     expect(screen.getByText("Current job status is unknown.")).toBeInTheDocument();
 
@@ -174,7 +174,7 @@ describe("Automation status disclosures", () => {
     await act(async () => finishOlder([job]));
 
     expect(screen.getByRole("status")).toHaveTextContent("Showing last-known job records.");
-    expect(screen.getByText("ok", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("recorded ok")).toBeInTheDocument();
     expect(screen.queryByText("No run records returned")).not.toBeInTheDocument();
   });
 });

@@ -120,7 +120,7 @@ function Runs({ runs, now }: { runs: BackupRun[]; now: Date }) {
       className="mt-4"
       title="Backup runs"
       count={runs.length}
-      meta={`newest ${dateTime(runs[0]!.startedAt)}`}
+      meta={`newest ${dateTime(runs[0]!.startedAt)} UTC`}
       open={open}
       onToggle={() => setOpen((o) => !o)}
     >
@@ -151,13 +151,13 @@ export function BackupPanel({ id }: { id?: string }) {
 
   return (
     <Panel id={id} title="Backups, health and alerts">
+      <div className="mb-2">
+        <NotifyLine />
+      </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       {status && s && (
         <>
           <HealthLine status={status} />
-          <div className="mt-2">
-            <NotifyLine />
-          </div>
           <p className={`mt-2 text-sm ${tone}`}>{s.sentence}</p>
           {status.backups.unavailable && (
             <p className="mt-2 text-sm text-destructive">

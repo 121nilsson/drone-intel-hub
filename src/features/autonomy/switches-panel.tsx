@@ -60,12 +60,7 @@ const columns: readonly Column<Row>[] = [
     cell: (r) => (
       <>
         <span className="font-mono text-sm">{r.name}</span>
-        <span
-          className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground"
-          title={r.description}
-        >
-          {r.description}
-        </span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">{r.description}</span>
       </>
     ),
   },
@@ -80,14 +75,16 @@ const columns: readonly Column<Row>[] = [
   },
   {
     id: "origin",
-    header: "Set by",
+    header: "Variable",
     className: "whitespace-nowrap",
-    cell: (r) =>
-      r.set ? (
+    cell: (r) => (
+      <>
         <span className="font-mono text-xs">{r.env}</span>
-      ) : (
-        <span className="text-xs text-muted-foreground">default</span>
-      ),
+        <span className="block text-xs text-muted-foreground">
+          {r.set ? "set" : "unset, default"}
+        </span>
+      </>
+    ),
   },
   {
     id: "jobs",

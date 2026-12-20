@@ -111,7 +111,9 @@ function ModelSplit({ row }: { row: CostRow }) {
 
 /** Use against a ceiling: the numbers, and a bar that turns amber near it and red at it. */
 function Use({ used, ceiling, unit }: { used: number; ceiling: number; unit?: string }) {
-  const share = ceiling > 0 ? used / ceiling : 0;
+  if (ceiling <= 0)
+    return <span className="text-xs text-muted-foreground">{used} used; ceiling off (0)</span>;
+  const share = used / ceiling;
   return (
     <div className="min-w-0">
       <span className="font-mono text-xs tabular-nums">
@@ -135,7 +137,7 @@ const ceilingColumns: readonly Column<CostCeiling>[] = [
   { id: "name", header: "Ceiling", cell: (c) => <span className="font-medium">{c.name}</span> },
   {
     id: "in",
-    header: "Input today",
+    header: "Input today, or searches in 24 h",
     cell: (c) =>
       c.unavailable ? (
         <span className="text-xs text-destructive">unavailable: {c.unavailable}</span>
@@ -159,30 +161,48 @@ const ceilingColumns: readonly Column<CostCeiling>[] = [
   },
   {
     id: "stops",
-    header: "At the ceiling",
-    cell: (c) => (
-      <span className="text-xs text-muted-foreground">
-        {c.stops} <span className="block">Counted: {c.counted}.</span>
-      </span>
-    ),
+    header: "What stops at the ceiling",
+    cell: (c) => <span className="text-xs text-muted-foreground">{c.stops}</span>,
+  },
+  {
+    id: "counted",
+    header: "How it is counted",
+    cell: (c) => <span className="text-xs text-muted-foreground">{c.counted}</span>,
   },
 ];
 
-/** The highest use of any ceiling today, as a share, with its name. */
-function nearest(ceilings: CostCeiling[]): { name: string; share: number } | null {
+/**
+ * The highest use of any ceiling today, as a share, with its name. A ceiling set to 0 is off and
+ * has no share; one that could not be read is counted apart, so the figure never names a lower
+ * ceiling as the nearest without saying some were not read.
+ */
+function nearest(ceilings: CostCeiling[]): {
+  best: { name: string; share: number } | null;
+  unread: number;
+} {
   let best: { name: string; share: number } | null = null;
-  for (const c of ceilings) {
-    const shares = c.searches
-      ? [c.searches.used / (c.searches.ceiling || 1)]
+  let unread = 0;
+  const pairs = (c: CostCeiling): [number, number][] =>
+    c.searches
+      ? [[c.searches.used, c.searches.ceiling]]
       : c.tokens
         ? [
-            c.tokens.used.input / (c.tokens.ceiling.input || 1),
-            c.tokens.used.output / (c.tokens.ceiling.output || 1),
+            [c.tokens.used.input, c.tokens.ceiling.input],
+            [c.tokens.used.output, c.tokens.ceiling.output],
           ]
         : [];
-    for (const share of shares) if (!best || share > best.share) best = { name: c.name, share };
+  for (const c of ceilings) {
+    if (c.unavailable) {
+      unread++;
+      continue;
+    }
+    for (const [used, ceiling] of pairs(c)) {
+      if (ceiling <= 0) continue;
+      const share = used / ceiling;
+      if (!best || share > best.share) best = { name: c.name, share };
+    }
   }
-  return best;
+  return { best, unread };
 }
 
 function DailyFold({ report }: { report: CostReport }) {
@@ -333,6 +353,7 @@ export function CostPanel({ id }: { id?: string }) {
   const anyPriced = rows.some((r) => r.costUsd !== null);
   const pricesSet = report?.pricesSet ?? 0;
   const near = report ? nearest(report.ceilings) : null;
+  const unreadNote = near?.unread ? `; ${near.unread} could not be read` : "";
   const span = days === 1 ? "today" : `${days} days`;
 
   const columns: readonly Column<CostRow>[] = [
@@ -435,8 +456,14 @@ export function CostPanel({ id }: { id?: string }) {
             <Stat
               flat
               label="Nearest daily ceiling"
-              value={near ? `${Math.round(near.share * 100)}%` : "—"}
-              hint={near ? `${near.name}, used today` : "no ceiling counted yet"}
+              value={near?.best ? `${Math.round(near.best.share * 100)}%` : "—"}
+              hint={
+                near?.best
+                  ? `${near.best.name}, used today${unreadNote}`
+                  : near?.unread
+                    ? `${near.unread} ceilings could not be read`
+                    : "no ceiling is set"
+              }
             />
           </Figures>
           <div className="mt-4">

@@ -170,7 +170,7 @@ export function MediaPanel({ id }: { id?: string }) {
                   flat
                   label="Total"
                   value={`${bytes(status.budgets.storedTotal)} of ${bytes(status.budgets.maxBytes)}`}
-                  hint={`${status.stats.files} files; the cap is on all stored images`}
+                  hint={`${status.stats.files} files, ${bytes(status.stats.bytes)} on record; the cap is on all stored images`}
                 />
                 <Stat
                   flat
