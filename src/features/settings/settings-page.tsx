@@ -1,3 +1,4 @@
+import { buttonClass } from "@/shared/ui/button-class";
 import { useServices } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
@@ -260,6 +261,12 @@ export function SettingsPage() {
           <h3 className="text-sm text-muted-foreground">Theme</h3>
           <ThemeChoice />
         </div>
+        <a
+          href="/design-system"
+          className={buttonClass({ variant: "link", className: "self-end" })}
+        >
+          Design system →
+        </a>
       </Panel>
       <ModelChain env={providerEnv} settings={settings} chosen={chosenFirst(route.report)} />
       <Thresholds settings={settings} />

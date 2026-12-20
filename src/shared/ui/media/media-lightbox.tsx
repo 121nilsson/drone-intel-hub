@@ -143,6 +143,7 @@ export function MediaLightbox({
   groups,
   blur = true,
   onRemoved,
+  placeholder,
 }: {
   items: readonly LightboxItem[];
   index: number;
@@ -152,6 +153,8 @@ export function MediaLightbox({
   groups?: readonly PhotoGroup[] | undefined;
   blur?: boolean;
   onRemoved?: (asset: string) => void;
+  /** Local illustration for a preview without a stored asset. */
+  placeholder?: React.ReactElement;
 }) {
   const [at, setAt] = useState(index);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -183,13 +186,17 @@ export function MediaLightbox({
           Image {i + 1} of {list.length}
         </DialogDescription>
         <div className="relative flex min-h-0 items-center justify-center bg-black/40">
-          <img
-            src={mediaUrl(m.asset!)}
-            alt={imageAlt(it.sourceName, asset)}
-            referrerPolicy="no-referrer"
-            decoding="async"
-            className={cn("max-h-[70vh] max-w-full object-contain", hidden && "blur-2xl")}
-          />
+          {m.asset ? (
+            <img
+              src={mediaUrl(m.asset)}
+              alt={imageAlt(it.sourceName, asset)}
+              referrerPolicy="no-referrer"
+              decoding="async"
+              className={cn("max-h-[70vh] max-w-full object-contain", hidden && "blur-2xl")}
+            />
+          ) : (
+            placeholder
+          )}
           {hidden && (
             <Btn
               size="sm"
@@ -263,18 +270,20 @@ export function MediaLightbox({
               Open original post
             </ExternalSourceLink>
           )}
-          <div>
-            <Remove
-              key={m.asset}
-              asset={m.asset!}
-              onRemoved={(removed) => {
-                const next = new Set([...gone, ...removed]);
-                setGone(next);
-                for (const a of removed) onRemoved?.(a);
-                if (items.every((x) => next.has(x.media.asset!))) onClose();
-              }}
-            />
-          </div>
+          {m.asset && (
+            <div>
+              <Remove
+                key={m.asset}
+                asset={m.asset!}
+                onRemoved={(removed) => {
+                  const next = new Set([...gone, ...removed]);
+                  setGone(next);
+                  for (const a of removed) onRemoved?.(a);
+                  if (items.every((x) => next.has(x.media.asset!))) onClose();
+                }}
+              />
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

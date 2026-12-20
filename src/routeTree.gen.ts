@@ -16,6 +16,7 @@ import { Route as AuditRouteImport } from './routes/audit'
 import { Route as AutonomyRouteImport } from './routes/autonomy'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as CounterpartsRouteImport } from './routes/counterparts'
+import { Route as DesignSystemRouteImport } from './routes/design-system'
 import { Route as DispatchesRouteImport } from './routes/dispatches'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
 import { Route as FamiliesRouteImport } from './routes/families'
@@ -67,6 +68,11 @@ const CatalogRoute = CatalogRouteImport.update({
 const CounterpartsRoute = CounterpartsRouteImport.update({
   id: '/counterparts',
   path: '/counterparts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DesignSystemRoute = DesignSystemRouteImport.update({
+  id: '/design-system',
+  path: '/design-system',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DispatchesRoute = DispatchesRouteImport.update({
@@ -163,6 +169,7 @@ export interface FileRoutesByFullPath {
   '/autonomy': typeof AutonomyRoute
   '/catalog': typeof CatalogRoute
   '/counterparts': typeof CounterpartsRoute
+  '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
@@ -189,6 +196,7 @@ export interface FileRoutesByTo {
   '/autonomy': typeof AutonomyRoute
   '/catalog': typeof CatalogRoute
   '/counterparts': typeof CounterpartsRoute
+  '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
@@ -216,6 +224,7 @@ export interface FileRoutesById {
   '/autonomy': typeof AutonomyRoute
   '/catalog': typeof CatalogRoute
   '/counterparts': typeof CounterpartsRoute
+  '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
   '/families': typeof FamiliesRoute
@@ -244,6 +253,7 @@ export interface FileRouteTypes {
     | '/autonomy'
     | '/catalog'
     | '/counterparts'
+    | '/design-system'
     | '/dispatches'
     | '/evaluation'
     | '/families'
@@ -270,6 +280,7 @@ export interface FileRouteTypes {
     | '/autonomy'
     | '/catalog'
     | '/counterparts'
+    | '/design-system'
     | '/dispatches'
     | '/evaluation'
     | '/families'
@@ -296,6 +307,7 @@ export interface FileRouteTypes {
     | '/autonomy'
     | '/catalog'
     | '/counterparts'
+    | '/design-system'
     | '/dispatches'
     | '/evaluation'
     | '/families'
@@ -323,6 +335,7 @@ export interface RootRouteChildren {
   AutonomyRoute: typeof AutonomyRoute
   CatalogRoute: typeof CatalogRoute
   CounterpartsRoute: typeof CounterpartsRoute
+  DesignSystemRoute: typeof DesignSystemRoute
   DispatchesRoute: typeof DispatchesRoute
   EvaluationRoute: typeof EvaluationRoute
   FamiliesRoute: typeof FamiliesRoute
@@ -391,6 +404,13 @@ declare module '@tanstack/react-router' {
       path: '/counterparts'
       fullPath: '/counterparts'
       preLoaderRoute: typeof CounterpartsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/design-system': {
+      id: '/design-system'
+      path: '/design-system'
+      fullPath: '/design-system'
+      preLoaderRoute: typeof DesignSystemRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dispatches': {
@@ -523,6 +543,7 @@ const rootRouteChildren: RootRouteChildren = {
   AutonomyRoute: AutonomyRoute,
   CatalogRoute: CatalogRoute,
   CounterpartsRoute: CounterpartsRoute,
+  DesignSystemRoute: DesignSystemRoute,
   DispatchesRoute: DispatchesRoute,
   EvaluationRoute: EvaluationRoute,
   FamiliesRoute: FamiliesRoute,

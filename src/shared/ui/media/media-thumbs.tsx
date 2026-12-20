@@ -22,6 +22,7 @@ export function Thumb({
   onOpen,
   size = "h-16 w-16",
   label,
+  placeholder,
 }: {
   m: DispatchMedia;
   sourceName: string;
@@ -30,6 +31,7 @@ export function Thumb({
   onOpen: () => void;
   size?: string;
   label?: string | undefined;
+  placeholder?: React.ReactElement;
 }) {
   const [revealed, setRevealed] = useState(false);
   const blurred = !revealed && startsBlurred(blur, asset);
@@ -47,14 +49,18 @@ export function Thumb({
         aria-label={`Open ${imageAlt(sourceName, asset)}`}
         className="block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
       >
-        <img
-          src={mediaUrl(m.asset!, "thumb")}
-          alt={imageAlt(sourceName, asset)}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className={cn("h-full w-full object-cover", blurred && "blur-md")}
-        />
+        {m.asset ? (
+          <img
+            src={mediaUrl(m.asset, "thumb")}
+            alt={imageAlt(sourceName, asset)}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className={cn("h-full w-full object-cover", blurred && "blur-md")}
+          />
+        ) : (
+          placeholder
+        )}
       </button>
       {blurred && (
         <button

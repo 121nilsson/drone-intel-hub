@@ -91,6 +91,14 @@ const chain = (role: string) =>
 const NAMESPACE_NOTE = /only in .* catalogue/;
 
 describe("Settings: providers and the model chain", () => {
+  it("links to the design system from Appearance even without provider data", () => {
+    renderWith(null);
+    expect(screen.getByRole("link", { name: /Design system/ })).toHaveAttribute(
+      "href",
+      "/design-system",
+    );
+  });
+
   it("lists every provider with its base URL, default model and whether its key is set", () => {
     renderWith({ hasKey: true, routing: routing() });
 
