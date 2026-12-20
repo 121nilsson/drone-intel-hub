@@ -45,6 +45,63 @@ const fx = (f: Partial<EvalFixture>): EvalFixture => ({
   ...f,
 });
 
+describe("grading a figure on its own system, on a post that names several", () => {
+  const twoSystems = fx({
+    expectNames: ["Geran-2", "Lancet-3"],
+    expect: [
+      { semantic: "range.max", value: 2500, unit: "km", system: "Geran-2" },
+      { semantic: "range.max", value: 40, unit: "km", system: "Lancet-3" },
+    ],
+  });
+  const outcome = (shahedRange: number, lancetRange: number) => ({
+    candidates: [
+      cand({ name: "Geran-2", matchId: "shahed-136", specs: [spec("range", shahedRange, "km")] }),
+      cand({ name: "Lancet-3", matchId: "lancet-3", specs: [spec("range", lancetRange, "km")] }),
+    ],
+    entryNames,
+  });
+  const figures = (o: ReturnType<typeof outcome>) =>
+    gradeProbe(twoSystems, o)
+      .filter((c) => c.kind === "figure")
+      .map((c) => c.result);
+
+  it("passes each figure on the system it belongs to", () => {
+    expect(figures(outcome(2500, 40))).toEqual(["ok", "ok"]);
+  });
+
+  it("calls a figure filed under the other expected system wrong, not right", () => {
+    expect(figures(outcome(40, 2500))).toEqual(["wrong", "wrong"]);
+  });
+
+  it("does not take one unsplit candidate that lists both systems for each of them", () => {
+    const o = {
+      candidates: [
+        cand({
+          name: "Geran-2",
+          matchId: "shahed-136",
+          systems: [{ name: "Geran-2" }, { name: "Lancet-3" }],
+          specs: [spec("range", 2500, "km"), spec("range", 40, "km")],
+        }),
+      ],
+      entryNames,
+    };
+    const checks = gradeProbe(twoSystems, o).map((c) => [c.kind, c.expected, c.result]);
+    expect(checks).toContainEqual(["identity", "Lancet-3", "missed"]);
+    expect(checks).toContainEqual(["figure", "range.max = 40 km on Lancet-3", "wrong"]);
+  });
+
+  it("calls a figure on a candidate with no name and no entry missed, not filed falsely", () => {
+    const o = {
+      candidates: [
+        cand({ name: "Geran-2", matchId: "shahed-136", specs: [spec("range", 2500, "km")] }),
+        cand({ specs: [spec("range", 40, "km")] }),
+      ],
+      entryNames,
+    };
+    expect(figures(o)).toEqual(["ok", "missed"]);
+  });
+});
+
 describe("grading a known-answer probe", () => {
   it("passes a post filed under the system it names, with its figure on that system", () => {
     const checks = gradeProbe(

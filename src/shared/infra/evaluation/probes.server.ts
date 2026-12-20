@@ -80,6 +80,22 @@ export const probeCeiling = () => ({
 
 export const probeUsageToday = () => serverServices().verification.usedToday([PROBE_PURPOSE]);
 
+/** Whether one more reading of `text` fits under the probes' daily ceiling. */
+export async function probeFits(
+  text: string,
+  ceiling = probeCeiling(),
+  readings = 1,
+): Promise<boolean> {
+  const used = await probeUsageToday();
+  const estimate =
+    readings *
+    (Math.ceil(Math.min(text.length, PROMPT_CHARS) / CHARS_PER_TOKEN) + PROMPT_OVERHEAD_TOKENS);
+  return (
+    used.input + estimate <= ceiling.input &&
+    used.output + readings * OUTPUT_RESERVE <= ceiling.output
+  );
+}
+
 export interface ProbeFixture extends ProbeVariant {
   kind: "positive" | "negative" | "mutation" | "seed" | "external";
 }
@@ -120,8 +136,12 @@ async function externalProbes(): Promise<ProbeFixture[]> {
   }
 }
 
+const MULTI_FILE = "src/test/fixtures/eval-multi.json";
 const CORPUS_FILES = [
   { file: "src/test/fixtures/eval-corpus.json", kind: "positive" as const },
+  // Real posts that name several systems, each figure answered with its own system: written by
+  // two agents apart and kept where both agreed (scripts/probe-answers-merge.ts).
+  { file: MULTI_FILE, kind: "positive" as const },
   { file: "src/test/fixtures/eval-mismatches.json", kind: "negative" as const },
 ];
 
@@ -130,18 +150,26 @@ const CORPUS_FILES = [
  * missing or unreadable file contributes nothing.
  */
 export function loadProbeFixtures(root = process.cwd()): ProbeFixture[] {
+  const multiIds = new Set<string>();
   const read: ProbeFixture[] = CORPUS_FILES.flatMap(({ file, kind }) => {
     const full = path.resolve(root, file);
     if (!fs.existsSync(full)) return [];
     try {
       const arr = JSON.parse(fs.readFileSync(full, "utf8")) as EvalFixture[];
+      if (file === MULTI_FILE) for (const fx of arr) multiIds.add(fx.id);
       return arr.filter((fx) => fx.text?.trim()).map((fx) => ({ ...fx, kind }));
     } catch (e) {
       console.error(`[evaluation:probes] could not read ${file}`, e);
       return [];
     }
   });
-  const variants = mutateFixtures(read.filter((f) => f.kind === "positive")).map((v) => ({
+  // Distractor names come from eval-corpus.json alone, as before eval-multi.json was added, so
+  // the existing distractor variants keep their text and pair with their earlier readings.
+  const pool = read.filter((f) => f.kind === "positive" && !multiIds.has(f.id));
+  const variants = mutateFixtures(
+    read.filter((f) => f.kind === "positive"),
+    pool,
+  ).map((v) => ({
     ...v,
     kind: "mutation" as const,
   }));
@@ -204,7 +232,7 @@ async function waitedFor(): Promise<Set<string>> {
 }
 
 /** The stored taxonomy as normalization reads it, without attaching a repository (which may seed). */
-function readOnlyTerms(stored: readonly StoredTaxonomyTerm[] | null) {
+export function readOnlyTerms(stored: readonly StoredTaxonomyTerm[] | null) {
   const byId = new Map(SEEDED_TERMS.map((t) => storedTerm(t)).map((t) => [t.id, t] as const));
   for (const t of stored ?? []) byId.set(t.id, t);
   const all = [...byId.values()];
@@ -338,10 +366,7 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
       report.reason = `stopped after ${Math.round(PROBE_RUN_MS / 60_000)} minutes`;
       break;
     }
-    const used = await probeUsageToday();
-    const estimate =
-      Math.ceil(Math.min(fx.text.length, PROMPT_CHARS) / CHARS_PER_TOKEN) + PROMPT_OVERHEAD_TOKENS;
-    if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output) {
+    if (!(await probeFits(fx.text, ceiling))) {
       report.reason = "daily token ceiling reached";
       break;
     }

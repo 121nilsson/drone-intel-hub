@@ -34,6 +34,19 @@ function candidateNames(e: Extraction): string[] {
   );
 }
 
+/**
+ * The names a candidate is filed as when a post's answers name each figure's system: its own name
+ * and aliases, and `systems` only when it lists one. A candidate that lists several systems but
+ * was not split into them is not each of them, or a figure filed under the wrong one would pass.
+ */
+function filedNames(e: Extraction): string[] {
+  return [
+    e.name,
+    ...(e.aliases ?? []),
+    ...((e.systems?.length ?? 0) <= 1 ? (e.systems ?? []).map((s) => s.name) : []),
+  ].filter((n): n is string => !!n?.trim());
+}
+
 const showFigure = (w: { value?: number | string; unit?: string }) =>
   w.value === undefined ? "any value" : `${w.value}${w.unit ? ` ${w.unit}` : ""}`;
 
@@ -58,13 +71,16 @@ export function gradeProbe(
 
   // Per candidate: does it stand for the expected system, for another one, or for none named?
   type Standing = "expected" | "other" | "unnamed";
+  // With per-system answers, a candidate is each system only by the names it is filed as.
+  const perSystem = fx.expect.some((e) => e.system);
+  const ownNames = perSystem ? filedNames : candidateNames;
   const standing = new Map<Candidate, Standing>();
   for (const c of cands) {
     if (!expectedKeys.size) {
       standing.set(c, "expected");
       continue;
     }
-    const own = keysOf(candidateNames(c.extraction));
+    const own = keysOf(ownNames(c.extraction));
     const matched = c.extraction.matchId
       ? keysOf(outcome.entryNames(c.extraction.matchId))
       : undefined;
@@ -80,7 +96,7 @@ export function gradeProbe(
   for (const name of fx.expectNames ?? []) {
     const k = phoneticKey(name);
     const naming = cands.filter((c) => {
-      const own = keysOf(candidateNames(c.extraction));
+      const own = keysOf(ownNames(c.extraction));
       const matched = c.extraction.matchId
         ? keysOf(outcome.entryNames(c.extraction.matchId))
         : null;
@@ -120,11 +136,27 @@ export function gradeProbe(
     }
   }
 
-  const onRight = cands.filter((c) => standing.get(c) !== "other");
-  const onOther = cands.filter((c) => standing.get(c) === "other");
+  const onRightAll = cands.filter((c) => standing.get(c) !== "other");
+  const onOtherAll = cands.filter((c) => standing.get(c) === "other");
+  /** Whether a candidate is filed as `name`: its own names or its matched entry's. */
+  const names = (c: Candidate, name: string) => {
+    const k = phoneticKey(name);
+    return (
+      keysOf(filedNames(c.extraction)).has(k) ||
+      (!!c.extraction.matchId && keysOf(outcome.entryNames(c.extraction.matchId)).has(k))
+    );
+  };
   for (const e of fx.expect) {
     const family = attributeFamily(e.semantic);
-    const expected = `${e.semantic} = ${showFigure(e)}`;
+    const expected = `${e.semantic} = ${showFigure(e)}${e.system ? ` on ${e.system}` : ""}`;
+    // A figure with its own system is graded on that system's candidate alone; on any other
+    // candidate, another expected system's included, it is filed falsely.
+    const onRight = e.system ? onRightAll.filter((c) => names(c, e.system!)) : onRightAll;
+    // A candidate with no name and no entry is not filed under any system: what it holds is
+    // missed, not filed falsely.
+    const onOther = e.system
+      ? cands.filter((c) => !onRight.includes(c) && standing.get(c) !== "unnamed")
+      : onOtherAll;
     const hit = onRight.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, e));
     if (hit) {
       checks.push({
@@ -167,7 +199,7 @@ export function gradeProbe(
   // Another system's figure added to the post (a distractor): it belongs to that system, and on
   // the post's own system it is a false fact. On the other system, or nowhere, it is fine.
   for (const f of fx.forbidOnTarget ?? []) {
-    const hit = onRight.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, f));
+    const hit = onRightAll.flatMap((c) => specsOf.get(c)!).find((g) => specMatches(g, f));
     checks.push({
       kind: "distractor",
       family: attributeFamily(f.semantic),
