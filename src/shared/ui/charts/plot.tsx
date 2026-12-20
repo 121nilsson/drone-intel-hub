@@ -47,7 +47,7 @@ export function Plot(props: PlotProps) {
       <div className="overflow-x-auto">
         <svg
           viewBox="0 0 584 242"
-          className="w-full min-w-[460px] font-mono"
+          className="w-full min-w-[400px] font-mono"
           style={{ fontSize: 12, fill: "currentColor" }}
           role="img"
           aria-label={c.title + " in " + c.unit}

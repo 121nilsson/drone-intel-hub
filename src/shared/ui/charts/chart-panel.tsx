@@ -6,8 +6,8 @@ import {
   forecast,
   smooth,
 } from "@/entities/analytics/statistics";
-import { ChartNoAxesCombined, Maximize2, Minimize2, Pin, SlidersHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Maximize2, Minimize2, Pin, SlidersHorizontal } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { buttonClass } from "../button-class";
 import { DisclosureRow } from "../disclosure-row";
 import { Select } from "../fields";
@@ -51,8 +51,11 @@ export function ChartPanel({
   events,
   previous,
   compare,
+  controls,
 }: {
   chart: Chart;
+  /** Inputs that change what the chart shows (the correlation explorer's series), above the plot. */
+  controls?: ReactNode;
   pin?: () => void;
   pinned?: boolean;
   cursor?: string;
@@ -130,13 +133,10 @@ export function ChartPanel({
   const rows = c.points.slice(page * 40, page * 40 + 40);
   return (
     <Panel
-      icon={ChartNoAxesCombined}
       title={
         <>
           {c.title}
-          <span className="block font-mono text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-            {c.unit}
-          </span>
+          <span className="block text-xs font-normal text-muted-foreground">{c.unit}</span>
         </>
       }
       right={
@@ -225,7 +225,7 @@ export function ChartPanel({
               key={k}
               size="sm"
               variant="ghost"
-              className="font-mono uppercase text-primary"
+              className="font-mono text-primary"
               onClick={() => {
                 setNotice("");
                 void exportChart(c, ref.current!, k).catch(() => setNotice("Export failed"));
@@ -240,6 +240,7 @@ export function ChartPanel({
         </div>
       )}
       <div className="p-(--panel-pad)">
+        {controls && <div className="mb-3">{controls}</div>}
         {race && frames.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <Btn variant="ghost" size="sm" onClick={() => setPlay(!play)}>
@@ -339,7 +340,7 @@ export function ChartPanel({
                   <th
                     key={k}
                     scope="col"
-                    className="px-2 py-1 font-mono text-2xs font-medium uppercase tracking-wider text-muted-foreground first:pl-0 last:pr-0"
+                    className="px-2 py-1 text-xs font-medium text-muted-foreground first:pl-0 last:pr-0"
                   >
                     {k}
                   </th>

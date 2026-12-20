@@ -1,6 +1,7 @@
 import { day, stamp } from "@/entities/analytics/charts";
 import {
   describe,
+  instant,
   labels,
   mark,
   num,
@@ -124,10 +125,10 @@ export function Heat({ chart: c, pick, cursor }: PlotProps) {
       {gantt || calendar ? (
         <>
           <text x={left} y="232">
-            {new Date(lo).toISOString().slice(0, 16)}
+            {instant(lo)}
           </text>
           <text x="570" y="232" textAnchor="end">
-            {new Date(hi).toISOString().slice(0, 16)}
+            {instant(hi)}
           </text>
         </>
       ) : (

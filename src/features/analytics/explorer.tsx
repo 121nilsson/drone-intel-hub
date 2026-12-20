@@ -10,6 +10,12 @@ import { Btn, Panel } from "@/shared/ui/primitives";
 import { useState } from "react";
 import { asDate, inputClass } from "./ranges";
 
+/** "+12%", "−7%", or "no change" when it rounds to nothing. */
+const change = (n: number, old: number) => {
+  const p = Math.round((Math.abs(n - old) / old) * 100);
+  return p === 0 ? "no change" : `${n > old ? "+" : "−"}${p}%`;
+};
+
 export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
   const options = asSeries(activity.points);
   const [x, setX] = useState("Reports"),
@@ -36,7 +42,15 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
   ];
   return (
     <>
-      <Panel title="Weekly wrapped · last 7 complete UTC days" className="lg:col-span-2">
+      <Panel
+        title="Last 7 days"
+        right={
+          <span className="text-xs text-muted-foreground">
+            Complete UTC days, against the 7 days before
+          </span>
+        }
+        className="lg:col-span-2"
+      >
         {error && <p role="alert">{error}</p>}
         {data?.notices.map((n) => (
           <p className="text-xs text-warning" key={n}>
@@ -56,9 +70,16 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
               return (
                 <div key={k} className="border-l border-border pl-3">
                   <p className="text-xs text-muted-foreground">{k}</p>
-                  <p className="font-mono text-2xl font-semibold tracking-tight">{num(n)}</p>
+                  <p className="font-mono text-xl tabular-nums">{num(n)}</p>
                   <p className="text-xs text-muted-foreground">
-                    Previous week · {before.length ? num(old) : "No observations"}
+                    {before.length ? (
+                      <>
+                        week before {num(old)}
+                        {old > 0 && ` · ${change(n, old)}`}
+                      </>
+                    ) : (
+                      "no observations the week before"
+                    )}
                   </p>
                 </div>
               );
@@ -96,47 +117,49 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
         </DisclosureRow>
       </Panel>
       <div className="lg:col-span-2">
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-          {[x, y].map((v, i) => (
-            <Select
-              aria-label={i ? "Y series" : "X series"}
-              key={i}
-              className={inputClass}
-              value={v}
-              onChange={(e) => (i ? setY : setX)(e.target.value)}
-            >
-              {!list(v).length && <option>{v}</option>}
-              {options.map(([k]) => (
-                <option key={k}>{k}</option>
-              ))}
-            </Select>
-          ))}
-          <Select
-            className={inputClass}
-            aria-label="Correlation"
-            value={rank ? "Spearman" : "Pearson"}
-            onChange={(e) => setRank(e.target.value === "Spearman")}
-          >
-            <option>Pearson</option>
-            <option>Spearman</option>
-          </Select>
-          <label>
-            Lag in days{" "}
-            <Input
-              className={inputClass}
-              type="number"
-              value={lag}
-              min={-30}
-              max={30}
-              onChange={(e) => setLag(Math.max(-30, Math.min(30, Number(e.target.value))))}
-            />
-          </label>
-        </div>
         <ChartPanel
+          controls={
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {[x, y].map((v, i) => (
+                <Select
+                  aria-label={i ? "Y series" : "X series"}
+                  key={i}
+                  className={inputClass}
+                  value={v}
+                  onChange={(e) => (i ? setY : setX)(e.target.value)}
+                >
+                  {!list(v).length && <option>{v}</option>}
+                  {options.map(([k]) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </Select>
+              ))}
+              <Select
+                className={inputClass}
+                aria-label="Correlation"
+                value={rank ? "Spearman" : "Pearson"}
+                onChange={(e) => setRank(e.target.value === "Spearman")}
+              >
+                <option>Pearson</option>
+                <option>Spearman</option>
+              </Select>
+              <label className="inline-flex items-center gap-2 whitespace-nowrap text-muted-foreground">
+                Lag in days
+                <Input
+                  className={inputClass}
+                  type="number"
+                  value={lag}
+                  min={-30}
+                  max={30}
+                  onChange={(e) => setLag(Math.max(-30, Math.min(30, Number(e.target.value))))}
+                />
+              </label>
+            </div>
+          }
           chart={chart(
             -1,
             "Correlation explorer · " +
-              (result.r === null ? "Insufficient variation" : result.r.toFixed(3)),
+              (result.r === null ? "too little variation" : `r = ${result.r.toFixed(3)}`),
             "scatter",
             y,
             "X " +

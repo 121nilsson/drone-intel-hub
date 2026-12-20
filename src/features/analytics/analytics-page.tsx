@@ -3,8 +3,8 @@ import { ChartPanel } from "@/shared/ui/charts/chart-panel";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { useReport } from "@/shared/ui/charts/use-report";
 import { Input, Select } from "@/shared/ui/fields";
-import { Btn, Loading, PageTitle } from "@/shared/ui/primitives";
-import { ChartNoAxesCombined, RefreshCw } from "lucide-react";
+import { Btn, Loading, PageTitle, Segmented } from "@/shared/ui/primitives";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Dashboard } from "./dashboard";
 import { useDashboards } from "./use-dashboards";
@@ -110,57 +110,57 @@ export function AnalyticsPage({ initial }: { initial: number }) {
           : "min-w-0 space-y-5"
       }
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageTitle
-          subtitle={
-            wall
-              ? asDate(now) + " · UTC"
-              : "Explore the archive, evidence quality and system performance."
-          }
-        >
-          {wall ? (section === 11 ? state.board.name : sections[section]) : "Analytics"}
-        </PageTitle>
-        <div className="flex flex-wrap items-center gap-2">
-          {wall && (
-            <>
-              <label className="inline-flex items-center gap-1.5 text-xs">
-                <input
-                  className="size-4 accent-primary"
-                  type="checkbox"
-                  checked={rotate}
-                  onChange={() => cycle(!rotate)}
-                />{" "}
-                Rotate
-              </label>
-              <Select
-                aria-label="Refresh interval"
-                className={inputClass}
-                value={seconds}
-                onChange={(e) => interval(Number(e.target.value))}
-              >
-                {[15, 30, 60, 120, 300].map((v) => (
-                  <option key={v} value={v}>
-                    {v}s
-                  </option>
-                ))}
-              </Select>
-            </>
-          )}
-          <Btn
-            variant="ghost"
-            onClick={() => {
-              setWall(!wall);
-              if (!wall) void document.documentElement.requestFullscreen?.().catch(() => {});
-              else if (document.fullscreenElement) void document.exitFullscreen();
-            }}
-          >
-            {wall ? "Exit wallboard" : "Wallboard"}
-          </Btn>
-          <Btn variant="ghost" aria-label="Refresh analytics" onClick={() => refresh(Date.now())}>
-            <RefreshCw className="size-4" />
-          </Btn>
-        </div>
-      </div>
+      <PageTitle
+        subtitle={
+          wall
+            ? asDate(now) + " · UTC"
+            : "The archive, evidence quality and system performance over time."
+        }
+        aside={
+          <div className="flex flex-wrap items-center gap-2">
+            {wall && (
+              <>
+                <label className="inline-flex items-center gap-1.5 text-xs">
+                  <input
+                    className="size-4 accent-primary"
+                    type="checkbox"
+                    checked={rotate}
+                    onChange={() => cycle(!rotate)}
+                  />{" "}
+                  Rotate
+                </label>
+                <Select
+                  aria-label="Refresh interval"
+                  className={inputClass}
+                  value={seconds}
+                  onChange={(e) => interval(Number(e.target.value))}
+                >
+                  {[15, 30, 60, 120, 300].map((v) => (
+                    <option key={v} value={v}>
+                      {v}s
+                    </option>
+                  ))}
+                </Select>
+              </>
+            )}
+            <Btn
+              variant="ghost"
+              onClick={() => {
+                setWall(!wall);
+                if (!wall) void document.documentElement.requestFullscreen?.().catch(() => {});
+                else if (document.fullscreenElement) void document.exitFullscreen();
+              }}
+            >
+              {wall ? "Exit wallboard" : "Wallboard"}
+            </Btn>
+            <Btn variant="ghost" aria-label="Refresh analytics" onClick={() => refresh(Date.now())}>
+              <RefreshCw className="size-4" />
+            </Btn>
+          </div>
+        }
+      >
+        {wall ? (section === 11 ? state.board.name : sections[section]) : "Analytics"}
+      </PageTitle>
       {!wall && (
         <>
           <Select
@@ -198,33 +198,16 @@ export function AnalyticsPage({ initial }: { initial: number }) {
             ))}
           </nav>
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-(--panel-pad) text-sm">
-            <div
-              className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-border bg-muted p-0.5"
-              role="group"
-              aria-label="Time range"
-            >
-              {periods.map((k) => (
-                <Btn
-                  variant="quiet"
-                  size="sm"
-                  key={k}
-                  className={
-                    "min-h-7 px-2 py-0.5 " +
-                    (period === k
-                      ? "border-border bg-card text-foreground shadow-xs hover:bg-card"
-                      : "text-muted-foreground")
-                  }
-                  aria-pressed={period === k}
-                  onClick={() => {
-                    setPeriod(k);
-                    if (k === "All") setCompare("Off");
-                    setResolution(k === "24h" ? "hour" : k === "All" ? "month" : "day");
-                  }}
-                >
-                  {k}
-                </Btn>
-              ))}
-            </div>
+            <Segmented
+              label="Time range"
+              value={period}
+              options={periods.map((k) => ({ value: k, label: k }))}
+              onChange={(k) => {
+                setPeriod(k);
+                if (k === "All") setCompare("Off");
+                setResolution(k === "24h" ? "hour" : k === "All" ? "month" : "day");
+              }}
+            />
             {period === "Custom" && dates(from, to, start, end)}
             <Select
               className={inputClass}
@@ -312,10 +295,11 @@ export function AnalyticsPage({ initial }: { initial: number }) {
           {data && (
             <>
               <div className="space-y-1 text-xs text-muted-foreground">
-                <p className="flex items-center gap-2">
-                  <ChartNoAxesCombined className="size-4 shrink-0 text-primary" />
-                  {q.start ? asDate(q.start) : "All retained"} — {asDate(q.end)} UTC · boundary
-                  periods may be partial · gaps have no observations
+                <p>
+                  <span className="font-mono text-foreground">
+                    {q.start ? asDate(q.start) : "All retained"} to {asDate(q.end)} UTC
+                  </span>
+                  . The first and last periods may be partial; a gap means no observations.
                 </p>
                 {other.data?.notices.map((n) => (
                   <p key={"prior" + n} className="text-warning">
