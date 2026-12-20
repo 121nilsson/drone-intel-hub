@@ -114,7 +114,7 @@ export function AnalyticsPage({ initial }: { initial: number }) {
         subtitle={
           wall
             ? asDate(now) + " · UTC"
-            : "The archive, evidence quality and system performance over time. Every chart says what it counts and where its numbers come from."
+            : "The archive, evidence quality and system performance over time."
         }
         aside={
           <div className="flex flex-wrap items-center gap-2">

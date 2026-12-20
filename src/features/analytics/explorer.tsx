@@ -10,6 +10,12 @@ import { Btn, Panel } from "@/shared/ui/primitives";
 import { useState } from "react";
 import { asDate, inputClass } from "./ranges";
 
+/** "+12%", "−7%", or "no change" when it rounds to nothing. */
+const change = (n: number, old: number) => {
+  const p = Math.round((Math.abs(n - old) / old) * 100);
+  return p === 0 ? "no change" : `${n > old ? "+" : "−"}${p}%`;
+};
+
 export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
   const options = asSeries(activity.points);
   const [x, setX] = useState("Reports"),
@@ -69,13 +75,7 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
                     {before.length ? (
                       <>
                         week before {num(old)}
-                        {old > 0 && (
-                          <span className={n >= old ? "text-foreground" : undefined}>
-                            {" "}
-                            · {n >= old ? "+" : "−"}
-                            {Math.round((Math.abs(n - old) / old) * 100)}%
-                          </span>
-                        )}
+                        {old > 0 && ` · ${change(n, old)}`}
                       </>
                     ) : (
                       "no observations the week before"

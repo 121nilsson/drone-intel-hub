@@ -5,9 +5,11 @@ export const short = (s: string, n = 16) => (s.length > n ? s.slice(0, n - 1) + 
  * because the range above the charts names it. Anything else is shortened as before.
  */
 export const dateTick = (k: string) => {
-  const m = /^\d{4}-(\d\d-\d\d)(?:[T ](\d\d):(\d\d))?/.exec(k);
+  const m = /^\d{4}-(\d\d-\d\d)(?:[T ](\d\d)(?::(\d\d))?)?/.exec(k);
   if (!m) return short(k, 10);
-  return m[2] && !(m[2] === "00" && m[3] === "00") ? `${m[1]} ${m[2]}:${m[3]}` : m[1]!;
+  // An hourly bucket is "2026-12-12T06", with no minutes.
+  const minutes = m[3] ?? "00";
+  return m[2] && !(m[2] === "00" && minutes === "00") ? `${m[1]} ${m[2]}:${minutes}` : m[1]!;
 };
 /** A moment as "2026-11-23", or "2026-11-23 06:00" when it is not midnight UTC. */
 export const instant = (ms: number) => {
