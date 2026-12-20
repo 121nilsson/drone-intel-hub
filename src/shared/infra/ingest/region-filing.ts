@@ -9,7 +9,7 @@ import type { ExtractedSpec, Extraction } from "@/entities/drone/types";
 /**
  * Variant A of the two-step extraction plan (docs/plans/two-step-extraction.md): on a post that
  * names several systems, a figure is filed under the system in whose region its quote stands,
- * not only somewhere in the post. Pure; runs after the evidence brake, so every quote it reads is
+ * not only somewhere in the post. No model; rewrites the slices in place, and runs after the evidence brake, so every quote it reads is
  * in the post. Off in production until the offline comparison shows it does better
  * (`PipelineDeps.regionFiling`).
  *
@@ -35,14 +35,20 @@ export interface RegionFilingResult {
   filed: number;
 }
 
-export function fileByRegion(raw: string, own: string, extraction: Extraction): RegionFilingResult {
+export function fileByRegion(
+  raw: string,
+  own: string,
+  extraction: Extraction,
+  /** The names of a catalogue entry: a slice matched to one is also written as those. */
+  entryNames: (id: string) => readonly string[] = () => [],
+): RegionFilingResult {
   const result: RegionFilingResult = { moved: 0, dropped: 0, unplaced: 0, filed: 0 };
   const slices = extraction.systemExtractions;
   if (!slices || slices.length < 2) return result;
   // Keyed by index: two slices can carry the same name, and the rule must not join them.
   const systems: RegionSystem[] = slices.map((s, i) => ({
     name: String(i),
-    names: [s.name, ...(s.aliases ?? [])],
+    names: [s.name, ...(s.aliases ?? []), ...(s.matchId ? entryNames(s.matchId) : [])],
   }));
   // A region never runs from the post's own text into the image text joined after it.
   const boundaries = raw !== own && raw.startsWith(own) ? [own.length] : [];

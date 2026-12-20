@@ -6,6 +6,7 @@ import type { StorageBackend } from "@/shared/contracts/backend";
 import type { ProbeRepo, ProbeRow } from "@/shared/contracts/probe-repo";
 import type { VerificationRepo } from "@/shared/contracts/verification-repo";
 import { HeuristicExtractor } from "@/shared/infra/heuristic-ai";
+import { mutateFixtures } from "@/shared/infra/evaluation/probe-mutations";
 import type { ServerExtraction } from "@/shared/infra/ingest/server-extraction.server";
 import {
   loadProbeFixtures,
@@ -98,6 +99,14 @@ describe("known-answer probes", () => {
       fixtures.filter((f) => f.kind === "mutation").map((f) => f.mutation?.kind),
     );
     expect([...kinds].sort()).toEqual(["distractor", "invented", "removal", "unit"]);
+  });
+
+  it("keep the git posts' distractor variants as they were before the multi-system posts", () => {
+    const corpus = fixtures.filter((f) => f.kind === "positive" && !f.id.startsWith("multi-"));
+    const before = new Map(mutateFixtures(corpus).map((v) => [v.id, v.text]));
+    const now = fixtures.filter((f) => f.kind === "mutation" && before.has(f.id));
+    expect(now.length).toBe(before.size);
+    for (const v of now) expect(v.text).toBe(before.get(v.id));
   });
 
   it("probe the posts probed longest ago first, never-probed before all", () => {

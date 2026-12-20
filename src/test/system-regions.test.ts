@@ -66,4 +66,11 @@ describe("regions of a post that names several systems", () => {
     expect(quoteSpans("The  RANGE\nis 40 km.", "range is 40 km")).toHaveLength(1);
     expect(quoteSpans("abc", "not there")).toEqual([]);
   });
+
+  it("locates a quote written with a letter and its combining mark apart (и + breve for й)", () => {
+    const text = "Дальність бо\u0438\u0306ової частини 40 км.";
+    const spans = quoteSpans(text, "бойової частини 40 км");
+    expect(spans).toHaveLength(1);
+    expect(text.slice(spans[0]!.start, spans[0]!.end)).toBe("бо\u0438\u0306ової частини 40 км");
+  });
 });

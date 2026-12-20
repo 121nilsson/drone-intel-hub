@@ -30,80 +30,6 @@
     "otherNames": ["Молния", "Молния-1", "Молния-2", "Молния-2Р", "Молния-ПВО", "Гербера"]
   },
   {
-    "id": "multi-defense-express|web:https://en.defence-ua.com/industries/when_first_k239_chunmoo_mlrs_be_ready_to_deter_russians_in_the_north_of_norway_which_selected_this_system_over_himars-20201.html",
-    "source": "Defense Express",
-    "text": "​When First K239 Chunmoo MLRS Be Ready to Deter russians in the North of Norway Which Selected This System Over HIMARS\n\nNorway has revealed when its armed forces will be equipped with the South Korean K239 Chunmoo MLRS. This provides an opportunity to examine the delivery timelines for a weapon system that has repeatedly outperformed the American M142 HIMARS in market competitions.\n\nBrigadier General Trond Nilsen, Acting Commander of the Norwegian Army, told Breaking Defense that the Chunmoo systems are scheduled to begin arriving in the country’s armed forces in 2028. According to current plans, the systems are expected to reach initial capability by 2029 while the operators will be trained in Norway\n\nThe new high-precision rocket launchers will be stationed in Bardufoss, in northern Norway. Together with the newly formed Finnmark Brigade, they are intended to bolster deterrence against russia in the north.\n\nDefense Express notes that the South Korean K239 MLRS can engage targets at ranges of up to 290 km when utilizing CTM-290 ballistic missiles. The system is also offered with rockets similar to the American GMLRS—with an 80 km range—as well as missiles capable of engaging ships. This represents a significant enhancement to the Norwegian Armed Forces' arsenal.\n\nIn early 2026, Norway signed a contract with Hanwha Aerospace to procure 16 Chunmoo launchers and an undisclosed number of guided missiles. Deliveries are scheduled to begin in 2028.\n\nNorwegian officials previously stated that the South Korean launchers would be fully delivered between 2028 and 2029, with the missiles arriving in 2030–2031. Initial operational capability for these systems is planned for 2029, which suggests that the first units will likely be delivered with ammunition.\n\nPrice and delivery timelines were key factors in Norway’s decision to select the K239. Given this, it is highly probable that the delivery schedule proposed by the American side was less favorable than the one offered by the South Koreans. The development of production facilities for Chunmoo ammunition in Poland may also have worked in favor of the South Korean proposal.\n\nAs Defense Express reported, Poland considered selling its 20 M142 HIMARS systems in favor of the Homar-K MLRS. We also wrote, that Croatia purchased Korean K239 Chunmoo, as Seoul is ready sell ballistic missiles. At the same time, Sweden ordered HIMARS and wanted to produce 500-km-range PrSM missiles.",
-    "expect": [
-      {
-        "semantic": "range.max",
-        "value": 290,
-        "unit": "km",
-        "system": "K239 Chunmoo",
-        "sentence": "Defense Express notes that the South Korean K239 MLRS can engage targets at ranges of up to 290 km when utilizing CTM-290 ballistic missiles."
-      },
-      {
-        "semantic": "range.max",
-        "value": 500,
-        "unit": "km",
-        "system": "PrSM",
-        "sentence": "At the same time, Sweden ordered HIMARS and wanted to produce 500-km-range PrSM missiles."
-      }
-    ],
-    "expectNames": ["K239 Chunmoo", "PrSM"],
-    "otherNames": ["M142 HIMARS", "CTM-290", "GMLRS", "Homar-K"],
-    "nameAliases": {
-      "K239 Chunmoo": ["Chunmoo", "K239"],
-      "M142 HIMARS": ["HIMARS"]
-    }
-  },
-  {
-    "id": "multi-edr-magazine|rss:https://www.edrmagazine.eu/?p=55322",
-    "source": "EDR Magazine",
-    "text": "Naval Group: first at-sea firings from Rampart multi-weapon launcher with Thales rockets\n\nLuca Peruzzi\n\nThe milestone was reached during the sixth edition of the Wildfire counter-drone exercise held off the coast of Toulon from September 28 to October 2, 2026, organized by the French Navy’s Force d’Action Naval (FAN) training division, an intensive week-long exercise focused on countering aerial and surface drone threats in realistic operational environments, such as critical maritime choke points. During a media briefing in Toulon naval base, Naval Group showed a video confirming the firings of 68 mm guided and unguided rockets supplied by Thales.\n\nThe French shipbuilding and naval systems group has self-funded the design and demonstration of Rampart to meet requirements for a multi-ammunition inner-layer defence system able to cost-effectively defeat low-cost unmanned air and surface threats. Featuring an electrically driven twin-axis turret integrated with a firing computer, the system is equipped with a launcher characterized by four interchangeable ammunition modules each one capable to accommodate different effectors; each module can contain 20 68 mm multi role rockets, 12 70 mm rockets, or 4 lightweight multirole or short-range air defence missile. Thanks to the capability of both pyrotechnic and pneumatic firing mode, according to Naval Group representative, the Rampart has the future capacity to use loitering ammunitions, underwater grenades and decoys, in addition to mini torpedoes such as the Leonardo Black Scorpion.\n\nWith a mass of 3 tonnes which become 4 fully loaded, the system is non-deck penetrating and can be fully integrated into the ship combat management system or operate in a standalone mode. To conduct the at-sea fire trials from the French Navy Mistral-class Tonnerre LHD, the Rampart multipurpose launching system was installed on a 20-foot ISO standard platform with an exhaust deflector to use the system on a naval platform for testing. It was accompanied by a containerized command and control with radar and separately by a wheeled vehicle installed on the deck, equipped with a Safran Paseo long range panoramic targeting system to conduct the firing tests with the laser-guided 68 mm rocket provided by Thales. During the firing trials, the Rampart has fired ten training rockets, a cost-effective smoke solution to reduce the use of expensive and complex ammunition for training, and a 68 mm laser-guided rocket.\n\nThe combination of the Rampart weapon system and laser-guided rocket demonstrated the effectiveness and low-cost solution to counter small and bigger drones, which can be further augmented with a new version of the 68 mm laser-guided rocket, which we will discuss later. In addition to the Thales rockets, a Polish Mesko Piorun missile was also present in one of the four modules of the Rampart launcher. The trials did not plan the launch of this VSHORAD missile, however its seeker was used to track and lock on the targeted drone.\n\nThe successful testing in a realistic environment of the Rampart weapon system opens the way to further demonstrations not only in country but also abroad, according to Naval Group representative. In 2027, the system is scheduled to be tested in Belgium utilizing 70 mm rockets developed and produced by Thales Belgium. Following the signature of an agreement during Eurosatory 2026 with the Emirati partner Halcon, part of EDGE, it will also be tested in the United Arab Emirates using Halcon’s Sky Night missile, no indication being provided tomers, while Naval Group is hoping that the French Navy will be the launch customer, followed by other potential users in the Middle East. During the Eurosatory exhibition, Naval Group presented together with Arquus a mobile version mounted on the Zetros 2648A 6×6 truck as the system is attracting the interest also of land and naval forces for the defence of high-value facilities or forces, ensuring communality between services.\n\nPresenting the capabilities of the 68 mm rockets family, the Thales representative also provided few details on the activities on the new version of the Aculeus laser guided 68 mm rocket, the latter characterized by a 6 km range. The Aculeus employs wireless induction technology for safe, rapid communication and activation between the launcher pod and the munition, which offers a fully insensitive munition and brings a completely new level of safety and rapid integration. Furthermore, the rocket is compliant with the highest NATO standards and features high resistance to electromagnetic radiations. Building on its established laser-guided rocket solutions for counter-drone operations, during Eurosatory 2026 exhibition Thales announced the launch of the Laser Guided Rocket Proxy (LGR275 Proxy), a 70 mm laser-guided rocket equipped with a proximity sensor and a military-grade warhead optimized for aerial targets, specifically designed to neutralize drones accurately and effectively. The Thales representative did not provide any additional information on the technology applied to the rocket neither a programme timeline to provide such capability. EDR On-Line understood it is the same technology under development for the 70 mm model. The Thales presentative said the company is tripling the production, reaching 10,000 68 mm and 20,000 70 mm laser guided rockets in 2028, this to gain a big slice of the growing medium-range antidrone market.\n\nPhotos by L. Peruzzi, graphics courtesy Naval Group",
-    "expect": [
-      {
-        "semantic": "weight.empty",
-        "value": 3000,
-        "unit": "kg",
-        "system": "Rampart",
-        "sentence": "With a mass of 3 tonnes which become 4 fully loaded, the system is non-deck penetrating and can be fully integrated into the ship combat management system or operate in a standalone mode."
-      },
-      {
-        "semantic": "weight.total",
-        "value": 4000,
-        "unit": "kg",
-        "system": "Rampart",
-        "sentence": "With a mass of 3 tonnes which become 4 fully loaded, the system is non-deck penetrating and can be fully integrated into the ship combat management system or operate in a standalone mode."
-      },
-      {
-        "semantic": "range.max",
-        "value": 6,
-        "unit": "km",
-        "system": "Aculeus",
-        "sentence": "Presenting the capabilities of the 68 mm rockets family, the Thales representative also provided few details on the activities on the new version of the Aculeus laser guided 68 mm rocket, the latter characterized by a 6 km range."
-      },
-      {
-        "semantic": "dimension.caliber",
-        "value": 68,
-        "unit": "mm",
-        "system": "Aculeus",
-        "sentence": "Presenting the capabilities of the 68 mm rockets family, the Thales representative also provided few details on the activities on the new version of the Aculeus laser guided 68 mm rocket, the latter characterized by a 6 km range."
-      },
-      {
-        "semantic": "dimension.caliber",
-        "value": 70,
-        "unit": "mm",
-        "system": "LGR275 Proxy",
-        "sentence": "Building on its established laser-guided rocket solutions for counter-drone operations, during Eurosatory 2026 exhibition Thales announced the launch of the Laser Guided Rocket Proxy (LGR275 Proxy), a 70 mm laser-guided rocket equipped with a proximity sensor and a military-grade warhead optimized for aerial targets, specifically designed to neutralize drones accurately and effectively."
-      }
-    ],
-    "expectNames": ["Rampart", "Aculeus", "LGR275 Proxy"],
-    "otherNames": ["Black Scorpion", "Piorun", "Sky Night", "Paseo", "Zetros 2648A"],
-    "nameAliases": {
-      "LGR275 Proxy": ["Laser Guided Rocket Proxy"]
-    }
-  },
-  {
     "id": "multi-defense-express|web:https://en.defence-ua.com/weapon_and_tech/ghost_shark_gets_teeth_australia_reveals_how_its_extra_large_autonomous_submarine_can_deploy_swarm_of_drones_eg_right_off_chinas_coast-20308.html",
     "source": "Defense Express",
     "text": "​Ghost Shark Gets Teeth – Australia Reveals How Its Extra-Large Autonomous Submarine Can Deploy Swarm of Drones e.g. Right Off China’s Coast\n\nThe Australian Department of Defence, in collaboration with Anduril Australia, has showcased the payload options for the Ghost Shark—an extra-large autonomous underwater vehicle.\n\nSpecifically, the Ghost Shark can carry up to 24 Altius 600-series UAVs (in various configurations), up to 12 smart sea mines, and cargo containers designed to support covert special operations.\n\nAdditionally, the Australian Department of Defence released a video featuring test launches of Altius 600 UAVs, which clarifies the vehicle's capacity. The footage covers the entire operational sequence: from surfacing to launch the UAVs, through the launch itself, and finally, re-submerging after the mission is complete.\n\nThe video shows the Ghost Shark in a semi-submerged state during the launch—a position that makes visual detection of this XL-AUV significantly more difficult. Transport-launch containers for Altius 600 UAVs are housed in two payload bays, each containing 12 drones.\n\nIn addition to UAVs, sea mines, and cargo, the Ghost Shark will eventually gain the capability to carry torpedoes (both lightweight and heavyweight), as well as other, smaller autonomous underwater vehicles—specifically, it appears, units of Anduril’s Copperhead series.\n\nIt is worth noting that, depending on the variant, the Altius 600 has a maximum range varying from 160 km (for the strike version, equipped with a 4 kg warhead) to approximately 375 km (for the reconnaissance or electronic warfare variants).\n\nIn other words, the Ghost Shark could stealthily approach the coast of a potential adversary—such as China—launch a swarm of 24 drones (in various configurations) from a semi-submerged position, and then quietly return to its base in Australia.\n\nAlternatively, the Ghost Shark could covertly lay mines at the entrance to a port or along a maritime route. Furthermore, with its capacity to carry torpedoes and support special forces operations, the Ghost Shark effectively functions as a full-fledged unmanned submarine.\n\nIt is worth noting that the development of the Ghost Shark is proceeding under a veil of secrecy, so little is currently known tralia has already placed an order for dozens of these XL-AUVs, valued at 1.12 billion US dollars.\n\nAs Defense Express reported, earlier Australia unveiled BladeHAUL UGV with a 10-ton payload capacity. We also wrote, that Australia got 200 Tomahawks approved for $900M in 2023.",
@@ -275,36 +201,6 @@
     "otherNames": ["RFeye Stormcase"]
   },
   {
-    "id": "multi-rybar|tg:rybar/84252",
-    "source": "Rybar",
-    "text": "📝 Немецкий перехват 📝 \n дроны-ПВО теперь в тренде\n \nСначала были БЛА различных типов, затем безэкипажные катера, а теперь дроны-ПВО – таковые реалии и тенденции в развитии военно-промышленного комплекса западных стран, которые они адаптируют на основе опыта спецоперации. \n\nВот и немцы в лице уже знакомой многим компании Helsing (производитель барражирующих боеприпасов НХ-1 и НХ-2) теперь решились вложиться в перехватчики БЛА как средство, которое «изменит войны». \n\n 🔻 Что там за дроны? \n\n ➡️ Речь идёт об AD-1 и AD-2, которые уже проходят испытания и их поступление на рынок ожидается в 2027 году. \n\n ➡️ AD-1 представляет собой перехватчик с турбореактивным двигателем со скоростью более 700 км/ч, высотой более 9 км и дальностью до 20 км. \n\n ➡️ AD-2 имеет аналогичные дальность и высоту поражения, но фактически является полноценной ЗУР с твердотопливным двигателем, который дает скорость до 2,5 Махов.\n\n ➡️ Перехватчики запускаются из специальных контейнеров и они вмещают 20 AD-1 или 40 AD-2. Стоимость AD-1/2 не превышает 100 тысяч евро. Объем производства называется в несколько тысяч в месяц после завершения разработки во второй половине 2027 года. \n 🖍 В условиях дефицита зенитных управляемых ракет и вообще боеприпасов в Европе логично перешли к массовому внедрению FPV-дронов и ударных беспилотников. Они дешевле, быстрее и проще в производстве, чем традиционное вооружение.\n\nОднако планы немцев в этой ситуации больше похожи на обычный пиар для продвижения контрактов и спонсирования. Те же НХ-1/2 уже давно не фиксируются в зоне спецоперации, а компания Helsing все равно получает свои договоры.\n\n 🚩 Ключевым фактором в эффективности дронов ПВО ВСУ был опыт операторов, которые наращивали свои навыки попутно с увеличением производства БЛА-перехватчиков, но с появлением реактивных «Гераней» тактика стала неэффективной.\n\nОни, конечно, заявляют о 70% пораженных БЛА, но это с учётом всех обстоятельств — чистой воды фарс. Будь у них столько успешных перехватов, то в интернете было бы уже множество кадров с разных ракурсов, но пока мы увидели лишь несколько таковых.\n\n ❗️ Да и планы немцев ориентированы на будущий год в лучшем случае. А технологии, которые киевский режим активно испытывал и рекламировал, оказались бесполезны против реактивных дронов. \n\n И к тому моменту, когда в Германии сообразят решение (если) против реактивных «Гераней» осени 2026 года, может стать уже несколько поздно. Но Helsing при этом уже наверняка получит солидный контракт. \n #Германия #Украина #БЛА \n ✉️ MAX \n\n 💸 Поддержать нас",
-    "expect": [
-      {
-        "semantic": "speed.stated",
-        "value": 700,
-        "unit": "km/h",
-        "system": "AD-1",
-        "sentence": "AD-1 представляет собой перехватчик с турбореактивным двигателем со скоростью более 700 км/ч, высотой более 9 км и дальностью до 20 км."
-      },
-      {
-        "semantic": "altitude.max",
-        "value": 9,
-        "unit": "km",
-        "system": "AD-1",
-        "sentence": "AD-1 представляет собой перехватчик с турбореактивным двигателем со скоростью более 700 км/ч, высотой более 9 км и дальностью до 20 км."
-      },
-      {
-        "semantic": "range.engagement",
-        "value": 20,
-        "unit": "km",
-        "system": "AD-1",
-        "sentence": "AD-1 представляет собой перехватчик с турбореактивным двигателем со скоростью более 700 км/ч, высотой более 9 км и дальностью до 20 км."
-      }
-    ],
-    "expectNames": ["AD-1"],
-    "otherNames": ["НХ-1", "НХ-2", "AD-2"]
-  },
-  {
     "id": "multi-war-zone|rss:https://www.twz.com/?p=6611082",
     "source": "The War Zone",
     "text": "Unique AIM-9X Sidewinders Now Seen On USAF F-35As In The Middle East\n\nU.S. Air Force F-35A Joint Strike Fighters in the Middle East have started carrying AIM-9X Sidewinders painted almost entirely white or light gray. This is a scheme that does not appear to have been -Generation Highly Loaded Grain project team has matured the technology and seeded the development of future mission-modular propulsion systems that can increase weapon ranges by up to 1.5x while maintaining inner boundaries for short-range and time-critical… pic.twitter.com/gA7mlcSSi7\n\nAIM-9Xs with new paint schemes might also reflect missiles in a subvariant configuration that has not received a separate designation. Such a version could have been developed in response to pressing needs in the Middle East, specifically, including optimization against particular target sets like longer-range one-way-attack drones. The Foreign Policy Research Institute (FPRI) think tank published a report last year saying that the Israeli Air Force (IAF) had modified older AIM-9M Sidewinders to be more effective against drones.\n\nAt that time we wrote:\n\n“It isn’t clear what was modified, and if it was hardware or software based, or both, to increase its effectiveness against smaller, slower-flying targets, especially at lower altitudes, where various kinds of ‘clutter’ on the surface below can hamper detection and tracking. “Seeker” here could also be shorthand for a broader set of modifications to the Israeli AIM-9Ms. As something of a tangential example, years ago, the U.S. Army added new proximity fuzes featuring small conformal radar antennas to existing FIM-92 Stinger short-range, heat-seeking surface-to-air missiles to improve their effectiveness against various targets, and particularly drones.”\n\nIt’s also worth noting here that laser-guided 70mm Advanced Precision Kill Weapon System II (APKWS II) rockets, originally designed as air-to-surface munitions, have become the Air Force’s go-to air-to-air weapon against drones. The Air Force, as well as other branches of the U.S. military, have been steadily integrating APKWS II onto a growing number of platforms for use in this role. However, F-35s are not able to employ the rockets at all currently.\n\nEven optimized for the anti-air role, APKWS II also has major limitations, including the need for the target to be designated (or ‘lazed’) throughout the entire engagement. The rockets cannot aggressively maneuver, either, and therefore can only engage steady flying, non-reactionary, low-performance targets. The number of rapid engagements a fighter can execute in a given period is also limited due to the need to acquire and laser each target while getting into very close proximity of it so the rocket can reach. With all this in mind, Air Force F-16 fighters have been spotted in the Middle East in recent years carrying mixed loads of APKWS IIs, AIM-9Xs, and/or AIM-9Ms.\n\nOlder and newer Sidewinders are clearly still playing a major role in combat operations in the Middle East, in general. This was underscored just recently by the release of pictures showing a U.S. Marine Corps F/A-18D Hornet in the region loaded with AIM-9Ms and AIM-9Xs, as well as AIM-120 Advanced Medium Range Air-to-Air missiles (AMRAAM). Back in April, at the height of combat operations against Iran, our own Tyler Rogoway highlighted how valuable Marine F/A-18C/Ds with their new AN/APG-79(V)4 active electronically scanned array radars could be, particularly in the counter-drone role.\n\nAt this time, we cannot definitively say what the new paint job spotted on AIM-9Xs loaded on Air Force F-35As flying in the Middle East signifies. Still, signs now do point to the further evolution of an already very capable design.\n\nContact the author: joe@twz.com",
@@ -334,50 +230,6 @@
       "F/A-18D Hornet": ["F/A-18C/D"],
       "AIM-120": ["Advanced Medium Range Air-to-Air missiles", "AMRAAM"]
     }
-  },
-  {
-    "id": "multi-defence-blog-rss|rss:https://defence-blog.com/?p=103808",
-    "source": "Defence Blog (RSS)",
-    "text": "U.K. minister drives missile-armed STARK drone boat in Oslo\n\nSTARK’s Vanta 12 autonomous surface vessel operates in Oslo, Norway.\n\nPhoto by STARK\n\nKey Points\n\nBritish Defence Minister Luke Pollard took the controls of STARK’s Vanta 12, a 12-meter (39-foot) uncrewed boat armed with Sea Venom anti-ship missiles, during a demonstration in Oslo this week, according to a company release sent to The Defence Blog.\n\nPollard, the U.K.’s minister for defence readiness and industry, was in the Norwegian capital for a meeting of the Joint Expeditionary Force, the British-led group of northern European militaries. He’s also the member of Parliament for Plymouth Sutton and Devonport, where the boat was developed.\n\n“With the next generation of crewed platforms being built, we’re investing in the next generation of uncrewed platforms today,” Pollard said in the release. “Plymouth is the national centre for marine autonomy, and the new capabilities that we’re building will keep the UK and allies safe.”\n\n- \nThe Vanta 12 was built in Dartmouth, Devon, and developed and tested in Plymouth, a spokesperson for the company told The Defence Blog. It carries up to 2 tonnes (pect tankers through the Baltic, the English Channel and the North Sea, and for guarding undersea cables and pipelines.\n\nThe release didn’t say whether any navy has ordered the Vanta 12, or what one costs.\n\nIt’s “already being exported to NATO allies from shipyards in the South-West,” the release said, though the only delivery it named was a smaller boat. In September, STARK said, the first Vanta 6 built at the Plymouth site went to the German Navy, “the first uncrewed surface vessel taken into service by the German armed forces.”\n\nThat account doesn’t fully line up with earlier reporting. In August, Resilience Media reported that STARK’s first six-meter boat for Germany, the Vanta-based Seetaube, went to the Bundeswehr’s Cyber and Information Domain Service, and that “Germany isn’t putting Seetaube directly into service yet.” The Defence Blog has asked STARK to clarify.\n\n- \nThe Vanta 12 took part in REPMUS, NATO’s largest exercise for uncrewed maritime systems, in September, according to the company.\n\nStephen Brian, STARK’s director of maritime and a former Royal Navy submarine commander, called it “a UK export success story.” He said the Vanta 12 is “the first unmanned vessel to bring together anti ship missiles, loitering munitions and surveillance,” a claim the company didn’t back with details.\n\nSTARK was founded in Berlin in 2024 and is best known for its Virtus loitering munition, which the German military has tested in drone swarm trials. The company says it has offices in Germany, Ukraine, the U.K., Sweden and Greece.\n\nIts boat lineup now runs from the six-meter Vanta 6 to a planned 24-meter Vanta 24, which STARK says will carry up to 50 tonnes, a 30 mm gun and a 3D radar at speeds above 35 knots.\n\nPlymouth got a £50 million (ing our corrections form.\n\nExecutive Editor",
-    "expect": [
-      {
-        "semantic": "dimension.length",
-        "value": 12,
-        "unit": "m",
-        "system": "Vanta 12",
-        "sentence": "British Defence Minister Luke Pollard took the controls of STARK’s Vanta 12, a 12-meter (39-foot) uncrewed boat armed with Sea Venom anti-ship missiles, during a demonstration in Oslo this week, according to a company release sent to The Defence Blog."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 2000,
-        "unit": "kg",
-        "system": "Vanta 12",
-        "sentence": "It carries up to 2 tonnes ("
-      },
-      {
-        "semantic": "dimension.length",
-        "value": 24,
-        "unit": "m",
-        "system": "Vanta 24",
-        "sentence": "Its boat lineup now runs from the six-meter Vanta 6 to a planned 24-meter Vanta 24, which STARK says will carry up to 50 tonnes, a 30 mm gun and a 3D radar at speeds above 35 knots."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 50000,
-        "unit": "kg",
-        "system": "Vanta 24",
-        "sentence": "Its boat lineup now runs from the six-meter Vanta 6 to a planned 24-meter Vanta 24, which STARK says will carry up to 50 tonnes, a 30 mm gun and a 3D radar at speeds above 35 knots."
-      },
-      {
-        "semantic": "speed.stated",
-        "value": 64.82,
-        "unit": "km/h",
-        "system": "Vanta 24",
-        "sentence": "Its boat lineup now runs from the six-meter Vanta 6 to a planned 24-meter Vanta 24, which STARK says will carry up to 50 tonnes, a 30 mm gun and a 3D radar at speeds above 35 knots."
-      }
-    ],
-    "expectNames": ["Vanta 12", "Vanta 24"],
-    "otherNames": ["Sea Venom", "Vanta 6", "Seetaube", "Virtus"]
   },
   {
     "id": "multi-defence-industry-europe|rss:https://defence-industry.eu/?p=121491",
@@ -543,36 +395,6 @@
     "nameAliases": {
       "KN-23": ["Hwasong-11A"],
       "KN-24": ["Hwasong-11B"]
-    }
-  },
-  {
-    "id": "multi-war-zone|rss:https://www.twz.com/?p=6604545",
-    "source": "The War Zone",
-    "text": "USAF Widens Lower-Cost Cruise Missile Effort To Also Include Glide Bombs\n\nThe U.S. Air Force is seeking options for a new unpowered 500-pound air-launched glide bomb as part of a new ‘spiral’ to its Extended Range Attack Munition (ERAM) program. The service has already been acquiring two different lower-cost jet-powered cruise missiles under ERAM, including batches of these munitions for Ukraine. Adding glide bombs to the mix could create additional streams of even cheaper weapons that still offer valuable extended reach.\n\nThe Air Force Life Cycle Management Center’s Stand-In Strike division (AFLCMC/EBI) put out a request for information (RFI) for what it is currently calling Extended Range Attack Munition Glide (ERAM Glide) on Monday. AFLCMC/EBI also put out a separate RFI for additional powered ERAM options.\n\nFor ERAM Glide, a “500lb class weapon desired, with the equivalent warhead with approximately 105lbs of explosive and associated fuzes,” according to the contracting notice. The warhead has to be “capable of blast / frag / and limited penetration effects.”\n\nFor navigation, proposed munitions have to use “M-Code GPS with a CRPA [Controlled Reception Pattern Antenna] antenna capable of operating in a GPS degraded environment,” the notice adds. It does not call for any particular form of guidance in the terminal phase.\n\nHowever, ERAM Glide munitions will need to have an accuracy of “CEP [Circular Error Probable] 50 w/in 10m both in non-EMI (Electromagnetic Interference) and high EMI environments (includes GPS degraded).” This means they hit, on average, within 10 meters, or approximately 33 feet, of the specified impact point at least 50 percent of the time. This also happens to be the stated accuracy requirement in the original ERAM RFI put out back in 2024.\n\nThe ERAM Glide contracting notice notably does not include a range target, but does specify “glide ratio of at least 10:1, and >15:1.” When it comes to unpowered glide munitions, range is especially dependent on the speed and altitude of the launch platform. Tactics like toss bombing can also help extend the reach of glide munitions even when the launching aircraft starts at a lower altitude.\n\nThe Air Force is also looking for munition designs that are already at a high level of developmental and production maturity for ERAM Glide.\n\nThere are potentially relevant munitions in production today in the United States. A prime example is Boeing’s Joint Direct Attack Munition-Extended Range (JDAM-ER). The JDAM-ER is really more of a kit that turns various types of unguided bombs into the ‘warheads’ for the resulting precision-guided munitions. JDAM-ER builds on the basic JDAM concept by adding a pop-out wing kit that allows the weapons to glide out to a maximum range of around 45 miles (72.4 kilometers) depending on the aforementioned launch factors. A standard JDAM can also glide, but only for around 15 miles (24 kilometers) at most, according to the Air Force. JDAM-ER kits are available in 500-, 1,000-, and 2,000-pound-class flavors.\n\nDST | The Joint Direct Attack Munition – Extended Range (JDAM-ER) | Andrew Snowden\n\nThere are other glide bomb options on the open market in the U.S. and elsewhere globally today, as well. This includes the SPICE family from Israel’s Rafael and the French AASM 250 Hammer, among others. However, many of them are smaller than the 500-pound-class weapons the Air Force is seeking for ERAM Glide.\n\nFor ERAM Glide, prospective vendors might also put forward unpowered derivatives of lower-cost cruise missiles. Eliminating the need for an engine and fuel to power it could free up additional space and weight for larger warheads or other payloads, or just lower overall weight. Reduced weight could, in turn, translate to extended glide range. Developing an unpowered variation of an existing design could also offer sustainment and manufacturing benefits, as well as reduce unit costs. There might even be a possibility for a modular design that can be readily configured for powered or unpowered use.\n\nAs already mentioned, the Air Force is already acquiring two lower-cost cruise missile designs through ERAM. These are the Rusty Dagger from Zone 5 Technologies (now a subsidiary of Norwegian defense company Kongsberg) and CoAspire’s Rapidly Adaptable Affordable Cruise Missile (RAACM). Zone 5 and CoAspire are already developing extended-range variants and derivatives of their respective designs for air- and surface-launched applications through two other U.S. military programs called Low-Cost Containerized Missile (LCCM) and Consolidated Affordable Ordnance System (CHAOS).\n\nERAM, as well as CHAOS, are also heavily focused on providing lower-cost extended-range strike options to allies and partners. Ukraine was notably the first known recipient of munitions through ERAM. At the same time, the ERAM effort, and its subsequent spirals, have also been feeding into the Family of Affordable Mass Missiles (FAMM) program for the U.S. Air Force’s own use. ERAM Glide could similarly help provide additional munition streams for the U.S. military, as well as for export.\n\nOverall, the broadening of the ERAM program to include ERAM Glide speaks to growing demand within the U.S. military, and elsewhere globally, for enlarged and more diversified supply chains for munitions. The Air Force alone plans to acquire 28,000 lower-cost cruise missiles in multiple different configurations over the next five years through FAMM.\n\nThe war with Iran, as well as other crises around the Middle East in recent years, together with the conflict in Ukraine, have made clear that just stockpiling munitions ahead of a major fight is not enough. There also have to be realistic mechanisms to readily replenish those inventories, and do so in a cost-effective manner.\n\nThere has already been an explosion globally in the development of lower-cost air- and surface-launched cruise missiles for programs like ERAM. Many of these designs also blur the line between traditional cruise missiles, longer-range one-way-attack drones, and decoys. As noted earlier, the Air Force has also put out a call for new powered ERAM designs as part of the latest spiral to the program.\n\nAs these trends continue to grow, the Air Force is now looking to expand the ERAM program to include both powered and unpowered munitions.\n\nContact the author: joe@twz.com",
-    "expect": [
-      {
-        "semantic": "range.max",
-        "value": 72.4205,
-        "unit": "km",
-        "system": "JDAM-ER",
-        "sentence": "JDAM-ER builds on the basic JDAM concept by adding a pop-out wing kit that allows the weapons to glide out to a maximum range of around 45 miles (72.4 kilometers) depending on the aforementioned launch factors."
-      },
-      {
-        "semantic": "range.max",
-        "value": 24.1402,
-        "unit": "km",
-        "system": "JDAM",
-        "sentence": "A standard JDAM can also glide, but only for around 15 miles (24 kilometers) at most, according to the Air Force."
-      }
-    ],
-    "expectNames": ["JDAM-ER", "JDAM"],
-    "otherNames": ["SPICE", "AASM 250 Hammer", "Rusty Dagger", "RAACM"],
-    "nameAliases": {
-      "JDAM-ER": [
-        "Joint Direct Attack Munition-Extended Range",
-        "Joint Direct Attack Munition – Extended Range"
-      ],
-      "RAACM": ["Rapidly Adaptable Affordable Cruise Missile"]
     }
   },
   {
@@ -749,22 +571,6 @@
     "nameAliases": {
       "APKWS": ["Advanced Precision Kill Weapon System"]
     }
-  },
-  {
-    "id": "multi-naval-news|rss:https://www.navalnews.com/?p=91758",
-    "source": "Naval News",
-    "text": "French MoD Selects Top Contenders for DANAE Armed Surface Drone Project\n\nThe French Defence Innovation Agency (Agence de l’innovation de défense — AID) and the French Navy (Marine nationale) have officially selected the three industrial partners moving forward in the DANAE armed USV program.\n\nLaunched in January 2026 under the guidance of the French Directorate General of Armaments (DGA), as reported by Naval News, the DANAE (Drone de surface Autonome Naval avec capacité d’Armement Embarqué) program aims to rapidly field a fleet of armed autonomous surface vehicles (USVs) capable of conducting port protection (for both military and civilian infrastructure) and high-value unit or warship escort duties. Following an initial evaluation phase held in January 2026 off Saint-Mandrier near Toulon—where seven existing drone solutions were put through rigorous trials assessing navigation, endurance, and decision-making autonomy—the DGA and AID have narrowed the field to three teams.\n\nAs part of the second phase of the program, which kicked off in September 2026 and will run through late 2027, the three selected industrial partners will each receive funding to produce and test a larger prototype over the next 12 months. The three down-selected team for DANAE are:\n\nSEAir & The ORCAS Group: Centered around SEAir as the platformist and integrator, this solution proposes a unique “Flying USV” multi-mission platform. Operating on hydrofoils, it distinguishes itself by offering superior speed, stealth, endurance, and sensor/weapon stability even in heavy seas, while remaining compact enough to be deployed directly from frigates.\n\nSeaOwl: Offering the NEMEZIS system, SeaOwl brings an innovative dual-mode (manned and autonomous) architecture that expands the operational versatility of the EDO 4G MN boat. Equipped with an advanced sensor suite and a non-lethal dissuasion turret, NEMEZIS enables round-the-clock patrol, surveillance, and escort operations optimized for control by a single operator utilizing high levels of payload integration and autonomous decision-making.\n\nSIREHNA, Couach & Naval Group: This group presents the Seaquest S, a modular and versatile 9-meter intermediate-format USV designed natively as a drone. Built to integrate seamlessly into existing naval combat systems and operate in degraded sea states, the Seaquest S can be rapidly deployed from navy vessels either independently or in cooperative swarms.\n\nAt the end of this second phase, which will last 12 to 18 months, a single winner will be awarded a contract to equip the French Navy with a “mass produced” USV. The final choice is expected by the end of 2027. Prior to this, a longer sea trial phase than the one conducted in January 2026 will take place.\n\nThe technical pillars of the DANAE project focus heavily on autonomous navigation, energy management for extended mission endurance, autonomous threat classification, and decision-making autonomy—ensuring that the ultimate firing authority and control over weapon systems remain strictly with human operators.\n\nAs noted by Jean-François Thomas, innovation acceleration manager at the AID and DANAE project lead, these three partners demonstrated the most mature solutions aligned with the Navy’s rigorous operational requirements. With the 12-month prototype development window now underway backed by DGA Technical Naval expertise, the DANAE initiative represents a cornerstone of France’s push toward technological sovereignty and operational supremacy against emerging asymmetric maritime threats.\n\nThis initiative also runs parallel to broader French naval autonomous milestones, such as the DGA’s procurement tender launched for embarked, long-endurance surface drones dedicated to intelligence, surveillance, and reconnaissance (ISR) missions, indicating the French Navy is taking a step by step approach toward a “hybrid navy” model.",
-    "expect": [
-      {
-        "semantic": "dimension.length",
-        "value": 9,
-        "unit": "m",
-        "system": "Seaquest S",
-        "sentence": "This group presents the Seaquest S, a modular and versatile 9-meter intermediate-format USV designed natively as a drone."
-      }
-    ],
-    "expectNames": ["Seaquest S"],
-    "otherNames": ["NEMEZIS", "EDO 4G MN"]
   },
   {
     "id": "multi-euromaidan-press|rss:https://euromaidanpress.com/?p=434354",
@@ -1015,98 +821,6 @@
     "otherNames": ["Pelargonia"]
   },
   {
-    "id": "multi-suas-news|rss:https://www.suasnews.com/?p=107160",
-    "source": "sUAS News",
-    "text": "A French Sovereign Drone, Ordered From a Chinese Catalogue\n\nAirbus will show the U050 Capa-X at Euronaval this week. It owes the French Navy, the French Army and Europe an answer  put the U050 Capa-X on its static display.\n\nThe company has spent the past few days promoting it as a modular, multi-mission tactical unmanned aircraft system (UAS), bound for the French Navy and the French Army in 2027 under the Système de Drone Tactique Léger (SDTL), France’s light tactical drone evaluation programme. The marketing talks of radar, electro-optical sensors and an Automatic Identification System (AIS) receiver flying together to hunt “dark vessels” at sea.\n\nI want every naval officer, procurement official and journalist who walks past that stand this week to stop and take a close look at the aircraft. Then I want them to open the online catalogue of a Chinese drone maker called Mugin UAV, and look again.\n\nI have built fixed-wing drones. I have built them to cover six hundred miles and carry serious payload. I know this exact class of airframe, because I was asked to strengthen them for a major oil company five years ago I know who sells it, and I know what it costs and know that calling it un-compromised is simply not true. When I looked at the Capa-X, I did not see a European aircraft designed from a clean sheet. I saw a Mugin.\n\nWhat the pictures show\n\nPut Airbus’s own photographs of the Capa-X beside Mugin’s product renders of its GV500 Octo and GV600 platforms. The layout is exactly the same. A pod fuselage with a petrol engine driving a pusher propeller at the rear. Twin tail booms running from the wing back to an H-tail, with swept vertical fins standing at each boom end. Vertical lift from eight electric motors, mounted as four coaxial pairs on the booms, two pairs ahead of the wing and two behind it.\n\nAirbus describes its lift system as “four electric twin-rotor systems.” Mugin sells the same arrangement as an “Octo” option on its GV500 airframe and describes it as eight electric lift motors added for propulsion redundancy. Same answer, exact same place on the exact airframe, exact same proportions.\n\nConfiguration alone does not prove ancestry. Many twin-boom vertical take-off and landing (VTOL) drones look alike, because the physics of the problem push designers toward similar answers. But resemblance is only where this starts.\n\nWhat the numbers show\n\nAirbus gives the Capa-X a maximum take-off weight of 120 kilograms, a payload of up to 20 kilograms, a length of 4 metres and a wingspan of 6 metres in its long-wing configuration. It also makes much of the fact that the aircraft can swap between a short wing and a long wing, depending on the mission.\n\nMugin’s GV600, which it used to sell as the Mugin-6 Pro, has a 6-metre wingspan, a maximum take-off weight of 110 kilograms and a payload of up to 25 kilograms. Mugin says the GV600 is the GV500 with longer outer wing panels. The GV500 has a 5-metre span. In other words, Mugin’s catalogue already offers a short-wing aircraft and a long-wing aircraft built on one fuselage, one boom set and one tail. That is the “modularity” Airbus is selling to France as a European design feature.\n\nThere are differences. Airbus quotes a length half a metre longer than Mugin’s and claims ten hours of endurance against Mugin’s five. A new nose pitot , a bigger fuel tank, would account for those. They would not account for an airframe that  message.\n\nWhat Airbus has told its customers\n\nThis is where the matter stops being  subsidiary behind the programme, launched the Capa-X at the SOFINS special forces exhibition near Bordeaux in March 2023, it said the design was “imagined and produced by the SURVEY Copter teams.” It pitched the aircraft to governments on modularity, airworthiness and sovereignty. The Airbus product  with a redesign. Nobody outside the company has explained what changed in that redesign, or where the new airframe came from.\n\nSovereignty is not a marketing adjective. In defence procurement it means a nation controls the design authority, the tooling, the materials and the supply chain of what it flies. If the moulds that shape this aircraft sit in a factory in China, then France does not have a sovereign drone. It has a Chinese airframe with a French registration and an Airbus price.\n\nUncompromising airworthiness, trimmed to fit\n\nMugin is a commercial supplier. It sells airframe kits and flight platforms to system integrators, surveyors, farmers, universities and hobbyists. It is not a defence aerospace standard.\n\nRead Mugin’s own product notes for the GV500 airframe kit. The company tells buyers that production tolerances vary between batches, and that when fitting a new boom to an older airframe, the customer may need to trim the mating surfaces where the wing meets the boom and at the horizontal tail. That is an honest statement from a kit maker. It is also the opposite of “uncompromising airworthiness.”\n\nA naval aviator does not want to hear that the structure joining the wing to the tail of his aircraft depends on which batch it came from and how carefully someone sanded it. Batch-to-batch variation in primary structure is exactly what a military airworthiness regime exists to remove. If the Capa-X airframe traces back to this supply chain, the French Navy needs to know what Airbus did to bring it up to standard, and it needs to see the evidence.\n\nWhy this matters beyond one contract\n\nI have been here before. In Aventura Technologies case in the United States, in which a company sold Chinese-made surveillance equipment, relabelled as its own, to the US military and to North Atlantic Treaty Organization (NATO) allies. The lesson from Aventura was simple. A label on a box tells you who is selling it. It does not tell you who made it, who can stop making it, or what it may contain.\n\nWashington learned that lesson and wrote it into law. Federal agencies in the United States are now barred from buying or operating drones made by companies tied to China. Beijing, for its part, has already shown it will restrict exports of drone components when it suits its interests. A European navy that builds a surveillance capability on a Chinese airframe has handed a strategic rival a say over its spare parts.\n\nThe French order is small: four systems, eight aircraft, for delivery in 2027. That is not the point. The SDTL is an evaluation programme, and evaluation programmes are how larger orders begin. The European Defence Agency (EDA) has also chosen the Capa-X as the testbed for its Multi-Mission Unmanned Aircraft System (M2UAS) project, a 48-month study whose aims include weapons deployment and automated in-flight refuelling. If this airframe is what I believe it is, Europe is  must answer\n\nAirbus is one of the great names in European aerospace. It does not get the benefit of the doubt on this. It has to earn it, and it can do so this week, on its own stand, in front of the French Navy. These are the questions.\n\nIf the answers are Survey Copter, no, yes and yes, Airbus can say so in a single paragraph and I will publish it. If the answers are anything else, the French Navy and the French Army deserve to hear it from Airbus before 2027, not from me.\n\nI have spent my working life around people fly aircraft and who build things that fly and things that protect people. The one rule that holds across all of it is that you know what you are putting in the air. A start-up that buys a Chinese kit, bolts on a camera and calls it sovereign is a cautionary tale. A prime contractor with the history and resources of Airbus doing the same thing, if that is what has happened here, is something worse. It is a complete failure of integrity at the top of the European defence industry; at the moment Europe says it is serious  stand at Euronaval this week.Then ask the question out loud. Where did this airframe come from?\n\nSubscribe to get the latest posts sent to your email.",
-    "expect": [
-      {
-        "semantic": "weight.mtow",
-        "value": 120,
-        "unit": "kg",
-        "system": "U050 Capa-X",
-        "sentence": "Airbus gives the Capa-X a maximum take-off weight of 120 kilograms, a payload of up to 20 kilograms, a length of 4 metres and a wingspan of 6 metres in its long-wing configuration."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 20,
-        "unit": "kg",
-        "system": "U050 Capa-X",
-        "sentence": "Airbus gives the Capa-X a maximum take-off weight of 120 kilograms, a payload of up to 20 kilograms, a length of 4 metres and a wingspan of 6 metres in its long-wing configuration."
-      },
-      {
-        "semantic": "dimension.length",
-        "value": 4,
-        "unit": "m",
-        "system": "U050 Capa-X",
-        "sentence": "Airbus gives the Capa-X a maximum take-off weight of 120 kilograms, a payload of up to 20 kilograms, a length of 4 metres and a wingspan of 6 metres in its long-wing configuration."
-      },
-      {
-        "semantic": "dimension.wingspan",
-        "value": 6,
-        "unit": "m",
-        "system": "U050 Capa-X",
-        "sentence": "Airbus gives the Capa-X a maximum take-off weight of 120 kilograms, a payload of up to 20 kilograms, a length of 4 metres and a wingspan of 6 metres in its long-wing configuration."
-      },
-      {
-        "semantic": "dimension.wingspan",
-        "value": 6,
-        "unit": "m",
-        "system": "GV600",
-        "sentence": "Mugin’s GV600, which it used to sell as the Mugin-6 Pro, has a 6-metre wingspan, a maximum take-off weight of 110 kilograms and a payload of up to 25 kilograms."
-      },
-      {
-        "semantic": "weight.mtow",
-        "value": 110,
-        "unit": "kg",
-        "system": "GV600",
-        "sentence": "Mugin’s GV600, which it used to sell as the Mugin-6 Pro, has a 6-metre wingspan, a maximum take-off weight of 110 kilograms and a payload of up to 25 kilograms."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 25,
-        "unit": "kg",
-        "system": "GV600",
-        "sentence": "Mugin’s GV600, which it used to sell as the Mugin-6 Pro, has a 6-metre wingspan, a maximum take-off weight of 110 kilograms and a payload of up to 25 kilograms."
-      },
-      {
-        "semantic": "dimension.wingspan",
-        "value": 5,
-        "unit": "m",
-        "system": "GV500",
-        "sentence": "The GV500 has a 5-metre span."
-      }
-    ],
-    "expectNames": ["U050 Capa-X", "GV600", "GV500"],
-    "nameAliases": {
-      "U050 Capa-X": ["Capa-X"],
-      "GV500": ["GV500 Octo"],
-      "GV600": ["Mugin-6 Pro"]
-    }
-  },
-  {
-    "id": "multi-6c47f24b-454d-4365-878b-d04804edd051|tg:kalashnikovnews/7038",
-    "source": "kalashnikovnews",
-    "text": "«Калашников» представит свои современные беспилотные системы на форуме «Российский промышленник» \n\nКонцерн «Калашников» представит свои беспилотные летательные аппараты (БЛА) гражданского назначения «Легионер», «Альфа-Е», СКАТ 350 М и роботизированную транспортную платформу для автоматизации внутрицеховой логистики СЁМАБОТ от ООО «Семаргл» (концерн «Калашников») на 30-м юбилейном Международном форуме «Российский промышленник», который пройдет с 22 по 24 октября в Санкт-Петербурге.\n\nБЛА концерна предназначены для авиамониторинга протяженных объектов в любое время суток с разной степенью детализации получаемой информации. Они способны анализировать состояние объектов ТЭК, ЛЭП, транспортной инфраструктуры, градостроительства, лесных массивов, сельскохозяйственных угодий, эффективны в предотвращении террористических угроз, при проведении поисково-спасательных операций и оперативно-розыскных мероприятий.\n\nБеспилотники вертикального взлета и посадки «Легионер» и «Альфа-Е» доказали свою высокую эффективность в геологоразведочных работах на Дальнем Востоке и в арктическом регионе. БЛА самолетного типа СКАТ 350 М активно применяется в зоне проведения специальной военной операции благодаря способности оставаться в воздухе до четырех часов, выполнять задания при отсутствии GPS-сигнала или при спуфинг-атаках, на высотах от 300 до 5000 м, в суровых погодных условиях.\n\nШирокие производственные и логистические возможности, собственные конструкторские бюро и IT-центры позволяют «Калашникову» поставлять заказчикам не только БЛА, но и целый спектр услуг с их применением по системе под ключ.\n\nВ свою очередь целевое назначение мобильного робота СЁМАБОТ заключается в перевозке тарно-штучных грузов (ящиков, паллет, бочек, стеллажей и т.д.) весом до 1500 кг. Компактный и маневренный беспилотный наземный аппарат способен осуществлять точное перемещение предметов по заранее программируемым маршрутам с помощью QR-навигации и может быть интегрирован в автоматизированные складские системы и/или станочное оборудование.\n\nОтметим, использование СЁМАБОТа позволяет увеличить объемы перевозок заказчика, сократить его транспортные затраты, исключить участие человека в транспортировочном процессе и наладить бесперебойное перемещение товарно-материальных ценностей в режиме 24/7/365.",
-    "expect": [
-      {
-        "semantic": "altitude.max",
-        "value": 5,
-        "unit": "km",
-        "system": "СКАТ 350 М",
-        "sentence": "БЛА самолетного типа СКАТ 350 М активно применяется в зоне проведения специальной военной операции благодаря способности оставаться в воздухе до четырех часов, выполнять задания при отсутствии GPS-сигнала или при спуфинг-атаках, на высотах от 300 до 5000 м, в суровых погодных условиях."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 1500,
-        "unit": "kg",
-        "system": "СЁМАБОТ",
-        "sentence": "В свою очередь целевое назначение мобильного робота СЁМАБОТ заключается в перевозке тарно-штучных грузов (ящиков, паллет, бочек, стеллажей и т.д.) весом до 1500 кг."
-      }
-    ],
-    "expectNames": ["СКАТ 350 М", "СЁМАБОТ"],
-    "otherNames": ["Легионер", "Альфа-Е"]
-  },
-  {
     "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=517119",
     "source": "Militarnyi (UA RSS)",
     "text": "В Італії закінчилися ракети Aster для українських комплексів SAMP/T\n\nВ Італії вичерпалися запаси зенітних ракет Aster, які передавали Україні для зенітних ракетних комплексів SAMP/T.\n\nПро це повідомляє італійське видання Il Sole 24 Ore з посиланням на заяву міністра оборони країни Гвідо Крозетто.\n\nОчільник оборонного відомства підкреслив, що Італія змушена залишати наявні ракети для власних потреб, аби не виснажувати резерви та гарантувати безпеку країни.\n\nЗа словами Крозетто, європейська оборонна промисловість наразі не здатна забезпечити оперативне виробництво нових ракет у короткі терміни.\n\nЧерез брак боєприпасів Італія фактично призупиняє постачання ракет до SAMP/T, обмежившись лише передачею окремих компонентів та обладнання для ремонту систем.\n\nЗРК SAMP/T NG армії Італії. Січень 2026. Джерело: Міноборони Італії\n\nЗенітний ракетний комплекс SAMP/T використовує ракети сімейства Aster, зокрема Aster 15 та Aster 30, розроблені європейським консорціумом Eurosam.\n\nКонструктивно ракети Aster 15 та Aster 30 мають уніфікований другий ступінь, а ключова різниця між ними полягає в розмірах та імпульсі стартового прискорювача.\n\nОсновною технічною особливістю сімейства є унікальна комбінована система керування PIF-PAF (Pilotage Interne par Force – Pilotage Aerodynamique Fort). Вона поєднує класичні аеродинамічні рулі з газодинамічними соплами, розташованими безпосередньо поблизу центру мас ракети.\n\nРакета Aster 30, яка є основним боєкомплектом комплексу SAMP/T, важить близько 450 кг при довжині 4,9 метра та діаметрі корпусу 180 мм. Двоступеневий твердопаливний двигун розганяє ракету до максимальної швидкості 4,5 Маха (близько 1400 м/с). Перехоплювач здатний знищувати аеродинамічні цілі (літаки, крилаті ракети, БПЛА) на відстані понад 100 км та на висотах до 20 км. Для балістичних цілей дальність перехоплення становить до 25 км.\n\nПуск зенітної ракети Aster 15 під час навчань. Фото: France Navy\n\nНаведення ракети на початковій та середній ділянках траєкторії здійснюється за допомогою інерціальної системи з радіокорекцією від радіолокаційної станції комплексу. На кінцевому відрізку польоту вмикається власна активна радіолокаційна головка самонаведення (ГСН) Ku-діапазону. Ураження цілі відбувається завдяки осколково-фугасній бойовій частині зі спрямованим розльотом осколків та комбінованому підривачу (контактному та неконтактному лазерному).\n\nМодернізовані версії, зокрема Aster 30 Block 1 та новітня Block 1 NT (New Technology), отримали вдосконалену активну ГСН Ка-діапазону та оновлене програмне забезпечення. Це покращило можливості комплексу з перехоплення балістичних ракет малої дальності, а також повітряних цілей зі зменшеною радіолокаційною помітністю.\n\nНагадаємо, що Україна отримала від Франції ліцензію на виробництво ракет Aster 30.",
@@ -1163,32 +877,6 @@
     ],
     "expectNames": ["Aster 30"],
     "otherNames": ["Aster", "SAMP/T", "SAMP/T NG", "Aster 15", "Aster 30 Block 1", "Block 1 NT"]
-  },
-  {
-    "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=514894",
-    "source": "Militarnyi (UA RSS)",
-    "text": "10 годин в повітрі: новий британський БПЛА Protector RG1 вперше слідкував за росіянами в Ла-Манші\n\nКоролівські Повітряні сили (КПС) Великої Британії вперше залучили розвідувально-ударний безпілотник Protector RG1 до оперативного спостереження за російськими військовими кораблями у британському повітряному просторі.\n\nПро це повідомляє The Telegraph із посиланням на МО Великої Британії.\n\nБезпілотник упродовж понад 10 годин здійснював спостереження за російськими кораблями в районі протоки Ла-Манш. Операції відбувалися наприкінці вересня — у середині жовтня 2026 року.\n\nProtector RG1 використовували без озброєння для збору розвідувальної інформації та підтримки кораблів і вертольотів Королівського військово-морського флоту, які стежили за переміщенням російських військових суден поблизу британського узбережжя.\n\nЗокрема, з 1 до 14 жовтня есмінець HMS Dauntless типу 45 та патрульний корабель HMS Tyne супроводжували російський фрегат «Неустрашимый» і торговельні судна, які проходили через Ла-Манш.\n\nРосійський військовий корабель, за яким стежив БпЛА Protector RG1. Жовтень 2026 року. Фото: МО Великої Британії\n\nКомандир 13-ї ескадрильї КПС Сем Гейлі зазначив, що перші оперативні польоти Protector у британському повітряному просторі продемонстрували можливість тривалого повітряного спостереження в інтересах морської безпеки.\n\nЗа його словами, апарат здатний працювати разом із військовою та цивільною авіацією, забезпечуючи постійний збір розвідувальних даних для підтримки операцій флоту та виконання зобов’язань перед НАТО.\n\nВ липні російський фрегат «Неустрашимый» провів артилерійські стрільби в міжнародних водах Ла-Маншу приблизно за 74 км від британського узбережжя. Тоді за його діями також стежив патрульний корабель HMS Tyne, який продовжував спостереження за російським кораблем під час навчальних стрільб.\n\nЗа даними Міністерства оборони Великої Британії, упродовж перших семи місяців 2026 року кількість операцій Королівського флоту зі спостереження за російською активністю зросла на 25% порівняно з аналогічним періодом попереднього року.\n\nМілітарний повідомляв, що кораблі російського «тіньового флоту» понад 200 разів заходили у британські води після оголошення про можливість їх затримання.\n\nБпЛА Protector RG1. Фото: МО Великої Британії\n\nProtector RG1 — британська модифікація американського розвідувально-ударного безпілотника MQ-9B SkyGuardian виробництва General Atomics, призначена для тривалого спостереження, розвідки та завдання високоточних ударів.\n\nЗа даними КПС Великої Британії, безпілотник може перебувати в повітрі понад 30 годин і виконувати польоти на висоті до 12,2 кілометра.\n\nГоловною особливістю Protector RG1 порівняно з попередником MQ-9A Reaper є можливість здійснювати польоти в цивільному повітряному просторі без спеціальних географічних обмежень.\n\nУ лютому 2025 року відбулися льотні випробування Protector RG1, які стали одним із ключових етапів підготовки апарата до експлуатації. У червні того ж року безпілотник офіційно прийняли на озброєння КПС Великої Британії.",
-    "expect": [
-      {
-        "semantic": "endurance.flight",
-        "value": 1800,
-        "unit": "min",
-        "system": "Protector RG1",
-        "sentence": "За даними КПС Великої Британії, безпілотник може перебувати в повітрі понад 30 годин і виконувати польоти на висоті до 12,2 кілометра."
-      },
-      {
-        "semantic": "altitude.max",
-        "value": 12.2,
-        "unit": "km",
-        "system": "Protector RG1",
-        "sentence": "За даними КПС Великої Британії, безпілотник може перебувати в повітрі понад 30 годин і виконувати польоти на висоті до 12,2 кілометра."
-      }
-    ],
-    "expectNames": ["Protector RG1"],
-    "otherNames": ["MQ-9B SkyGuardian", "MQ-9A Reaper"],
-    "nameAliases": {
-      "Protector RG1": ["Protector"]
-    }
   },
   {
     "id": "multi-defence-blog-rss|rss:https://defence-blog.com/?p=105456",
@@ -1702,25 +1390,6 @@
     }
   },
   {
-    "id": "multi-breaking-defense|rss:https://breakingdefense.com/?p=100324",
-    "source": "Breaking Defense",
-    "text": "Saildrone inks agreement with Norwegian shipbuilder Umoe Mandal to produce USVs\n\nPARIS — Saildrone and Norwegian shipbuilding company Umoe Mandal have signed an agreement to produce unmanned surface vessels, with some parts being built in Norway, company executives said.\n\nUnder the agreement, signed Wednesday at the Euronaval defense show here, the Norwegian company will build the vessel for Saildrone’s 20-meter-long Surveyor USV, and the US-based manufacturer will provide the autonomy suite as well as electronics and navigation systems.\n\n“The Saildrone Surveyor will provide persistent maritime domain awareness in strategically important waters, including the Baltic and North Seas, as well as Arctic waters, while giving customers sovereign control over their operations and data,” Robert Kleist, Saildrone’s European managing director, told reporters here.\n\nThe representative added that Umoe Mandal was selected for its expertise in composite structures, such as glass or carbon fiber. Among other things, the Norwegian company supplies the mast for the British Type-26 frigates.\n\nThe agreement is the latest in a series of moves by Saildrone to expand into Europe. Over the summer, the company opened a new headquarters in Copenhagen and, in August, signed an agreement with Polish company Southern Spars to produce Surveyor’s wings in Poland.\n\nUmoe Mandall CEO Tom Fidgeland told reporters that his company has already begun building a new manufacturing site near its main plant, dedicated to producing the USVs.\n\n“This is to answer the demand we know will come in the future. We are doing this without having concrete orders [yet] in place, but we are confident this will be the case based on future work. … We can easily reach two vessels a month, but that can be expanded more than that for sure,” Fidgeland said.\n\nKleist cited Northern European countries, including Denmark, Finland, Sweden, and Norway, as anticipated interested parties for Saildrone USVs, which could be facilitated through the Nordic Defence Cooperation (NORDEFCO) framework agreement.\n\nThe NORDEFCO agreement allows Nordic nations — Norway, Denmark, Finland and Iceland — to rapidly procure different types of systems, including USVs. It follows a sort of surveillance-as-a-service model: instead of buying physical USVs, member countries can contract Saildrone to deliver maritime intelligence.\n\nIn October, the Swedish Armed Forces became the first country to execute a national deployment under the NORDEFCO framework, launching a year-long maritime surveillance mission in the Baltic Sea using 4 four Saildrone-made Voyager USVs. In this context, Saildrone operates the vessels, which sail under the Swedish flag, and the Swedish Navy chooses the mission parameters and receives a continuous stream of data.\n\nKleist said that if other countries opted to adopt this model, it could benefit the regional allies, as they would essentially be looking at the same information, for instance, surveillance of Baltic Sea activities, and could potentially share intelligence among nations as well.\n\nThe Baltic Sea is a key maritime area for Europe, as it connects many shipping routes and critical underwater infrastructure. Some countries have vocalized increased concerns over the protection of such infrastructure, with the rise of hybrid warfare and sabotage incidents seen in Europe in recent months. In addition, Russia has direct access to the Baltic Sea through several entry points: Saint Petersburg and the Leningrad Oblast in the east, as well as through the Kaliningrad exclave — situated between Poland and Lithuania.\n\nWhen asked whether the companies were worried sian forces seizing one of the USVs, Fidgeland said they must consider it, but are not concerned it would happen.\n\n“We have radars, we have cameras… We can see them [Russians] miles away. If they have bad intentions, we can take nice photographs of them,” Fidgeland told Breaking Defense.",
-    "expect": [
-      {
-        "semantic": "dimension.length",
-        "value": 20,
-        "unit": "m",
-        "system": "Surveyor",
-        "sentence": "the Norwegian company will build the vessel for Saildrone’s 20-meter-long Surveyor USV"
-      }
-    ],
-    "expectNames": ["Surveyor"],
-    "otherNames": ["Voyager", "Type-26"],
-    "nameAliases": {
-      "Surveyor": ["Saildrone Surveyor"]
-    }
-  },
-  {
     "id": "multi-dronebomber|tg:dva_majors/101004",
     "source": "Two Majors",
     "text": "🇺🇸 🔫 В США показали куда нужно развивать систему ПВО «малого неба» \n\nНа выставке Ассоциации армии США был представлен мобильный противодроновый комплекс – беспилотный наземный аппарат MESA (на базе Polaris Ranger XD 1500 грузоподъёмностью 900 кг ) с интегрированной пусковой установкой HAL10, предназначенной для хранения и запуска 10 дронов-перехватчиков VESPID Mk 1 или других соразмерных ракет.\n\nVESPID Mk 1 способен поражать воздушные цели на дальности более 10 км (кинетическим ударом), развивает скорость 540 км/ч , оснащён системой ИИ-наведения и ИК головкой самонаведения.\n\nГруппа аппаратов MESA управляется удалённо оператором через систему управления и контроля NEXUS , которая связывает их с радарами (VANQUISH PRIME и другие) и другими средствами в единую сеть . Бо‌льшая часть работы при этом осуществляется в автоматическом режиме – оператору остаётся давать команды на выдвижение на рекомендуемые системой рубежи для перекрытия районов и на поражение целей конкретным комплексом.\n\n ✨ По сути представлен компактный и относительно недорогой наземный ЗРК специально для противодействия дронам и, возможно в дальнейшем, крылатых ракет . Это практически автономная быстро развертываемая система ПВО для прикрытия достаточно большого района (учитывая, радиус одного дрона 10 км).\n\nИменно в эту сторону должно было двигаться развитие российской системы ПВО «малого неба» ещё пару лет назад .\n\n Два майора \n Два майора в МАХ",
@@ -1748,28 +1417,6 @@
     ],
     "expectNames": ["Polaris Ranger XD 1500", "HAL10", "VESPID Mk 1"],
     "otherNames": ["MESA", "VANQUISH PRIME"]
-  },
-  {
-    "id": "multi-naval-news|rss:https://www.navalnews.com/?p=92429",
-    "source": "Naval News",
-    "text": "Leonardo’s AWHero and Proteus rotorcraft show strong focus on RUAS and Autonomy capabilities for naval applications. Leonardo’s focus on uncrewed and autonomous systems is increasingly covering a range of air and surface solutions, and rotorcraft make no exception, particularly with the 200 kg-class AWHero and 3-ton-class Proteus rotorcraft uncrewed systems.  The post Leonardo’s AWHero and Proteus rotorcraft show strong focus on RUAS and Autonomy capabilities for naval applications appeared first on Naval News .",
-    "expect": [
-      {
-        "semantic": "weight.total",
-        "value": 200,
-        "unit": "kg",
-        "system": "AWHero",
-        "sentence": "particularly with the 200 kg-class AWHero and 3-ton-class Proteus rotorcraft uncrewed systems."
-      },
-      {
-        "semantic": "weight.total",
-        "value": 3000,
-        "unit": "kg",
-        "system": "Proteus",
-        "sentence": "particularly with the 200 kg-class AWHero and 3-ton-class Proteus rotorcraft uncrewed systems."
-      }
-    ],
-    "expectNames": ["AWHero", "Proteus"]
   },
   {
     "id": "multi-dronebomber|tg:dva_majors/102618",
@@ -1919,52 +1566,6 @@
     }
   },
   {
-    "id": "multi-dronebomber|tg:dva_majors/101053",
-    "source": "Two Majors",
-    "text": "🛸 🔫 Об уже реальных угрозах не военного характера от беспилотных аппаратов \n\nВ октябре ВСУ провели первую эвакуацию с передовой раненного военнослужащего воздушным беспилотником. \n\nКадры операции продемонстрированы противником в публичном доступе . Применялся тяжелый гексакоптер (шестироторный) Heavy Shot «Аюдаг-6» украинской компании Gurzuf Defence , на котором с ЛБС доставили раненого пехотинца 30-й ОМБр, находившегося на позиции длительное время (якобы 500 дней).\n\nПо заявленным характеристикам «Аюдаг-6» имеет возможность перемещать груз весом до 90 кг на дальность до 25 км с возможностью возврата (в общем около 50 км) .\n\nДругая украинская компания SkyFall разработала и тестирует тяжелый БПЛА StarGate – специализированную платформу для воздушной эвакуации раненых с передовой. Шестироторный мультикоптер (гексакоптер) SkyFall оснащается капсулой для эвакуации военнослужащего весом до 150 кг ( ❗ ) на дальность 15 км в одну сторону.\n\n ✨ Для 🇷🇺 России, имеющей одну из самых протяжённых в мире сухопутных границ ⚡️ (более 22 тыс. км), массовое появление таких дронов означает потенциальные дыры на государственной границе , через которые могут доставлять как сотни килограммов контрабандных товаров, наркотиков, оружия или взрывчатки , так и нелегальных мигрантов либо даже целые группы террористов или диверсантов. \n \nКлючевая проблема – производство этих дронов из доступных на коммерческом рынке компонентов и распространение по миру технологий создания таких БПЛА в кустарных условиях, что обусловит их массовое применение ( ❗ ) трансграничными преступниками уже в ближайшее время .\n\n ✨ ⭐️ В этих условиях хочется понимать насколько пограничная служба готова к новым вызовам ( ❓ ) в виде беспилотных угроз, о чём публично новостей нет . 🇺🇸 Пиндосы, например, ещё с весны 2026 года строят свою противодроновую стену на границе с Мексикой , а аналогичные проекты разворачиваются по всем восточным границам стран 🇪🇺 ЕС . \n\n Два майора \n Два майора в МАХ",
-    "expect": [
-      {
-        "semantic": "payload.capacity",
-        "value": 90,
-        "unit": "kg",
-        "system": "Аюдаг-6",
-        "sentence": "По заявленным характеристикам «Аюдаг-6» имеет возможность перемещать груз весом до 90 кг на дальность до 25 км с возможностью возврата (в общем около 50 км)"
-      },
-      {
-        "semantic": "range.combat_radius",
-        "value": 25,
-        "unit": "km",
-        "system": "Аюдаг-6",
-        "sentence": "По заявленным характеристикам «Аюдаг-6» имеет возможность перемещать груз весом до 90 кг на дальность до 25 км с возможностью возврата (в общем около 50 км)"
-      },
-      {
-        "semantic": "range.max",
-        "value": 50,
-        "unit": "km",
-        "system": "Аюдаг-6",
-        "sentence": "По заявленным характеристикам «Аюдаг-6» имеет возможность перемещать груз весом до 90 кг на дальность до 25 км с возможностью возврата (в общем около 50 км)"
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 150,
-        "unit": "kg",
-        "system": "StarGate",
-        "sentence": "Шестироторный мультикоптер (гексакоптер) SkyFall оснащается капсулой для эвакуации военнослужащего весом до 150 кг ( ❗ ) на дальность 15 км в одну сторону."
-      },
-      {
-        "semantic": "range.max",
-        "value": 15,
-        "unit": "km",
-        "system": "StarGate",
-        "sentence": "Шестироторный мультикоптер (гексакоптер) SkyFall оснащается капсулой для эвакуации военнослужащего весом до 150 кг ( ❗ ) на дальность 15 км в одну сторону."
-      }
-    ],
-    "expectNames": ["Аюдаг-6", "StarGate"],
-    "nameAliases": {
-      "Аюдаг-6": ["Heavy Shot"]
-    }
-  },
-  {
     "id": "multi-rybar|tg:rybar/85454",
     "source": "Rybar",
     "text": "📝 Ракета на одного 📝 \n Почему британские власти вышли из совместного заказа SCALP Mk II \n\nЕвропейская оборонная кооперация снова дала сбой. Через агентство OCCAR власти Франции заказали у концерна MBDA обновлённую крылатую ракету SCALP Mk II с дальностью свыше 500 км и защитой от РЭБ. Первые поставки намечены на 2029 год, но оплачивать контракт придётся в одиночку — прежний партнёр отказался участвовать .\n\n 🖍 Ещё летом 2025 года в обеих странах обещали вместе возобновить выпуск этих ракет, известных также как Storm Shadow . Но уже через год в Великобритании пересмотрели планы. Модернизация изделия 2003 года оказалась невыгодна: новая версия стоит слишком дорого для массового применения и устареет раньше, чем окупится.\n\nВместо такой промежуточной модели британские чиновники разделили задачи. Для рядовых ударов решили закупать более дешёвые ракеты, а крупные средства — £1,4 млрд — направить сразу в проект STRATUS . Это новое поколение дальнобойных систем для замены Storm Shadow в начале 2030-х, и платить дважды за «переходную» версию смысла нет.\n\n 🚩 У французских властей расчёт другой. Во-первых, запасы для истребителей Rafale серьёзно истощились , и ждать начала 2030-х военные не готовы. Во-вторых, заказ нужен местным заводам MBDA, чтобы загрузить конвейер до выхода STRATUS. В декабре там резко ускорились, заказав заодно морскую ракету MdCN Mk2 .\n\n ❗️ С одной стороны, ситуация наглядно показывает, что разногласия в оборонной сфере уже настолько глубокие, что подобные противоречия видны и в ударном вооружении, и в противовоздушном. Показательна история с ЗУР Freya, где каждый участник пытается перетянуть одеяло на себя и стать головным разработчиком.\n\n ❓ Но тренд на удешевление производства будет преобладающим в ближайшие годы. От высокотехнологичных ракет отходить не будут, но вопрос «зачем вкладываться в ракеты на 500 км, когда можно потратиться на дроны на 2000+ км?» в европейских кабинетах будет звучать чаще. Вне зависимости от степени его релевантности.\n #Великобритания #Франция \n 👁 @evropar — на пороге смерти Европы\n\n 💸 Поддержать нас",
@@ -1979,45 +1580,6 @@
     ],
     "expectNames": ["SCALP Mk II"],
     "otherNames": ["Storm Shadow", "STRATUS", "Rafale", "MdCN Mk2", "Freya"]
-  },
-  {
-    "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=508478",
-    "source": "Militarnyi (UA RSS)",
-    "text": "У Британії розробили автономний НРК VARAN — він здатен перевозити до 500 кг вантажу\n\nБританська компанія Stratonex Defence Technologies представила багатофункціональний наземний роботизований комплекс VARAN, який розробляють для автономної роботи в умовах активної радіоелектронної боротьби та відсутності супутникової навігації.\n\nПро це повідомляється на офіційному сайті компанії Stratonex.\n\nVARAN — чотириколісна автономна платформа з модульною архітектурою, призначена для виконання розвідувальних, логістичних і бойових завдань, зокрема протидії БпЛА та забезпечення роботи засобів РЕБ.\n\nОднією з головних особливостей комплексу є система автономної навігації, яка використовує пасивні засоби спостереження замість активних радарів або лазерних сканерів LiDAR.\n\nДля орієнтування в просторі платформа використовує камери видимого спектра, тепловізори та систему тривимірного комп’ютерного зору. Отримані дані обробляються бортовим комп’ютером, що дозволяє комплексу визначати власне положення, аналізувати навколишнє середовище та самостійно планувати маршрут.\n\nНРК VARAN збоку. Фото: Stratonex\n\nВикористання пасивних сенсорів також має зменшити електромагнітну помітність системи, оскільки для навігації їй не потрібно випромінювати сигнали, які можуть виявити ворожі засоби РЕР.\n\nПодібні технології розробляють і в Україні. Зокрема, у жовтні українсько-естонська оборонна компанія Farsight Vision представила новий навігаційний модуль для НРК, який допомагає орієнтуватися на місцевості за відсутності GPS-сигналу.\n\nУ вересні в Україні також представили важкий НРК VATAG, для якого передбачені автономна навігація без GPS, режим руху в колоні та можливість встановлення бойового модуля з гарматою калібру 25 мм.\n\nЗа інформацією компанії VisionWave Holdings, яка представила VARAN на виставці Eurosatory 2026 у Парижі, кожне колесо платформи встановлене на окремому рухомому важелі. Така конструкція дозволяє автоматично змінювати положення корпусу залежно від рельєфу місцевості.\n\nНа рівній поверхні комплекс може зменшувати дорожній просвіт для швидшого пересування, а під час подолання перешкод — збільшувати його.\n\nНРК VARAN в конфігурації для евакуації пораненого. Кадр з відео Stratonex\n\nНезалежний привод коліс забезпечує високу маневреність, зокрема можливість розвороту практично на місці. Розробники також передбачили збереження рухливості платформи у випадку пошкодження одного з колісних важелів.\n\nЗгідно з характеристиками VisionWave, максимальна швидкість VARAN становить близько 70 км/год, а вантажопідйомність — приблизно 500 кг. Крім того, комплекс розрахований на буксирування вантажів масою понад 1000 кг.\n\nЗаявлена тривалість виконання завдань становить близько чотирьох годин із можливістю збільшення до 28 годин залежно від конфігурації та умов експлуатації.\n\nВодночас компанія наголошує, що ці показники залишаються проєктними та ще не підтверджені повним циклом кваліфікаційних випробувань.\n\nМодульна архітектура VARAN дозволяє змінювати функціональне обладнання без суттєвого переобладнання базового шасі.\n\nНРК VARAN в конфігурації пускової платформи для БпЛА. Кадр з відео Stratonex\n\nЗокрема, розглядаються конфігурації з розвідувальними сенсорами, дистанційно керованими бойовими модулями, засобами радіоелектронної боротьби, обладнанням для розмінування, медичної евакуації та перевезення боєприпасів. Також передбачена можливість інтеграції пускових систем для БпЛА.\n\nПершу публічну демонстрацію VARAN провели 15 червня 2026 року на міжнародній оборонній виставці Eurosatory у Парижі. Тоді компанія VisionWave Holdings представила фізичний прототип комплексу, розроблений у Великій Британії з урахуванням досвіду бойових дій в Україні.\n\n24 вересня компанія оголосила про отримання замовлення на 200 комплексів STRATUM VARAN загальною вартістю 20 млн доларів від компанії Metal Machinery Components Trading FZCO, зареєстрованої в Об’єднаних Арабських Еміратах.",
-    "expect": [
-      {
-        "semantic": "speed.max",
-        "value": 70,
-        "unit": "km/h",
-        "system": "VARAN",
-        "sentence": "Згідно з характеристиками VisionWave, максимальна швидкість VARAN становить близько 70 км/год, а вантажопідйомність — приблизно 500 кг."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 500,
-        "unit": "kg",
-        "system": "VARAN",
-        "sentence": "Згідно з характеристиками VisionWave, максимальна швидкість VARAN становить близько 70 км/год, а вантажопідйомність — приблизно 500 кг."
-      },
-      {
-        "semantic": "endurance.flight",
-        "value": 1680,
-        "unit": "min",
-        "system": "VARAN",
-        "sentence": "Заявлена тривалість виконання завдань становить близько чотирьох годин із можливістю збільшення до 28 годин"
-      },
-      {
-        "semantic": "dimension.caliber",
-        "value": 25,
-        "unit": "mm",
-        "system": "VATAG",
-        "sentence": "можливість встановлення бойового модуля з гарматою калібру 25 мм"
-      }
-    ],
-    "expectNames": ["VARAN", "VATAG"],
-    "nameAliases": {
-      "VARAN": ["STRATUM VARAN"]
-    }
   },
   {
     "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=507251",
@@ -2173,43 +1735,6 @@
     "otherNames": ["Black Betty"]
   },
   {
-    "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=515351",
-    "source": "Militarnyi (UA RSS)",
-    "text": "Безпілотник BULLDOG від ROBONEERS пройшов перші бойові випробування у 23-й бригаді\n\nБагатоцільовий безпілотник BULLDOG від українського виробника ROBONEERS отримав перший бойовий досвід у складі 23-ї механізованої бригади.\n\nЗа час роботи екіпаж здійснив чотири бойові вильоти для виконання ударних завдань на відстань до 15 км, повідомили «Мілітарному» у компанії. При цьому борт переносив корисне навантаження вагою до 9 кг.\n\nПерші місії допомогли команді визначити сильні сторони платформи та аспекти, які потребують подальшого вдосконалення.\n\nСеред переваг військовослужбовці відзначають систему керування Mission Planner, з якою оператори вже звикли працювати. Зібрані дані дадуть змогу компанії доопрацювати окремі технічні рішення для підвищення ефективності використання дрона.\n\nБезпілотник BULLDOG від ROBONEERS пройшов перші бойові випробування у 23-й бригаді. Джерело: ROBONEERS https://t.co/6yXn7rNjPl\n\n— Владислав (@Vladislav110528) November 4, 2026\n\nБагатоцільовий безпілотник BULLDOG доповнює лінійку безпілотних систем компанії, до якої також входять розвідувальний WARDOG SCOUT і носій ретранслятора WARDOG TRN.\n\nРозробники створюють BULLDOG для виконання кількох типів завдань, зокрема його розглядають як ретранслятор зв’язку та як ударний БпЛА-бомбер.\n\nБагатоцільовий безпілотник BULLDOG. Фото надане виробником\n\nУ ролі ретранслятора дрон забезпечує стійкий радіозв’язок між наземними та повітряними об’єктами в умовах щільної забудови та складного рельєфу.\n\nПромо-ролик BULLDOG. Джерело: ROBONEERS https://t.co/xvlRBkTD7A\n\n— Владислав (@Vladislav110528) November 4, 2026\n\nУ версії ударного бомбера платформа призначена для точної доставки та скидання корисного навантаження по визначених цілях у тактичній глибині без втрати стабільності й керованості.\n\nБезпілотник здатний перебувати в повітрі до 70 хвилин без навантаження та має дальність польоту до 20 км.\n\nКрейсерська швидкість BULLDOG становить 12–15 м/с, максимальне корисне навантаження сягає 10 кг, а керування здійснюється через захищений канал.\n\nНагадаємо, що компанії ARX Robotics та ROBONEERS забезпечили сумісність українського бойового модуля «Шабля» з НРК GEREON.\n\nПовну інтеграцію модуля «Шабля» у конфігураціях M2 та Mk.19(M) планують завершити до кінця року.",
-    "expect": [
-      {
-        "semantic": "endurance.flight",
-        "value": 70,
-        "unit": "min",
-        "system": "BULLDOG",
-        "sentence": "Безпілотник здатний перебувати в повітрі до 70 хвилин без навантаження та має дальність польоту до 20 км."
-      },
-      {
-        "semantic": "range.max",
-        "value": 20,
-        "unit": "km",
-        "system": "BULLDOG",
-        "sentence": "Безпілотник здатний перебувати в повітрі до 70 хвилин без навантаження та має дальність польоту до 20 км."
-      },
-      {
-        "semantic": "speed.cruise",
-        "value": 54,
-        "unit": "km/h",
-        "system": "BULLDOG",
-        "sentence": "Крейсерська швидкість BULLDOG становить 12–15 м/с, максимальне корисне навантаження сягає 10 кг"
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 10,
-        "unit": "kg",
-        "system": "BULLDOG",
-        "sentence": "Крейсерська швидкість BULLDOG становить 12–15 м/с, максимальне корисне навантаження сягає 10 кг"
-      }
-    ],
-    "expectNames": ["BULLDOG"],
-    "otherNames": ["WARDOG SCOUT", "WARDOG TRN", "Шабля", "GEREON", "M2", "Mk.19(M)"]
-  },
-  {
     "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=518657",
     "source": "Militarnyi (UA RSS)",
     "text": "Росіяни почали застосовувати дрони «Упырь-ПВО» для перехоплення українських далекобійних БпЛА\n\nРосіяни вперше застосували дрон-перехоплювач «Упырь-ПВО» в бойових умовах під час відбиття масованої атаки українських далекобійних БпЛА.\n\nПро це заявив російський пропагандистський Telegram-канал «Старше Эдды».\n\nЗа їх інформацією, 16 листопада під час відбиття української атаки дрон здійснив чотири успішні перехоплення за чотири вильоти.\n\nЦілями стали українські безпілотники, які рухалися зі швидкістю близько 200 км/год. Перехоплення нібито відбувалися на відстані 20–30 км від місця запуску.\n\nРосійська сторона стверджує, що оператор вручну супроводжував ціль і коригував політ безпілотника до моменту зіткнення.\n\nРосійський безпілотник-перехоплювач «Упырь-ПВО». Фото: Telegram-канал «Старше Эдды».\n\nКрім того, пропагандистський канал повідомив, що через відсутність штатної бойової частини потрібної маси один із апаратів оснастили осколковою загороджувальною міною ОЗМ-72.\n\n«Упырь-ПВО» розробив російський «Уралдронзавод». Апарат уперше публічно представили в серпні 2026 року.\n\nЗа заявленими характеристиками, він має два електродвигуни, розвиває швидкість до 300 км/год і має дальність польоту до 30 км.\n\nСам «Упырь-ПВО» розвиває вже відоме сімейство «Упырь-К», які «Уралдронзавод» постачає російським військам.\n\nРосійський дрон «Упырь-К» в камері українського дрона-перехоплювача. Червень 2026. Джерело кадру: Сергій “Флеш”\n\nНа основі цієї платформи розробники створили кілька варіантів БпЛА літакового типу «Упырь-К» із заявленою дальністю польоту до 50 км та бойовим навантаженням до 12 кг.\n\nЦі безпілотники вже застосовують у війні проти України, а українські військові перехоплювали деякі з них.\n\nЗокрема, 17 вересня 2026 року зенітники 59-ї штурмової бригади імені Якова Гандзюка Сил безпілотних систем збили російський ударний безпілотник «Упырь-К».",
@@ -2245,87 +1770,6 @@
     ],
     "expectNames": ["Упырь-ПВО", "Упырь-К"],
     "otherNames": ["ОЗМ-72"]
-  },
-  {
-    "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=517493",
-    "source": "Militarnyi (UA RSS)",
-    "text": "Туреччина поставить Пакистану 100 000 FPV-дронів MERKÜT та локалізує виробництво\n\nПакистан замовив у турецької компанії Pasifik Teknoloji партію зі 100 000 FPV-дронів MERKÜT та низку інших безпілотних комплексів.\n\nПро укладення трирічної угоди з пакистанською корпорацією NRTC повідомили в ULUSAVUNMA та Defence Blog.\n\nКонтракт підписали після успішного завершення випробувань та оцінки техніки в межах попередньої рамкової домовленості.\n\nОкрім 100 000 FPV-дронів MERKÜT, пакистанська армія отримає 10 безпілотних гелікоптерів ALPİN, 25 мінігелікоптерів DUMRUL, 500 баражуючих боєприпасів DELİ та 250 наземних систем KORGAN.\n\nДокумент передбачає постачання, продаж, дистрибуцію та організацію локального складання і виробництва зазначених безпілотних систем у Пакистані.\n\nУдарний дрон DELİ. Фото: Anadolu Agency\n\nБезпілотник MERKÜT має тривалість польоту від 20 до 30 хвилин і радіус дії до 8 км.\n\nБойова частина цього FPV-дрона містить 1000 сталевих кульок діаметром 3 мм і забезпечує радіус ураження до 20 метрів.\n\nБезпілотний гелікоптер ALPİN здатний виконувати заздалегідь задані місії в повністю автономному режимі та перевозити до 200 кг корисного навантаження разом із паливом.\n\nБезпілотний гелікоптер ALPİN. Фото: Pasifik Teknoloji\n\nЗавдяки значній тривалості польоту, тепловізорам та камерам нічного бачення ALPİN може вести цілодобове спостереження.\n\nЕлектричний ударний мінігелікоптер DUMRUL відрізняється низькою акустичною помітністю та призначений для розвідки на малих дистанціях і завдавання ударів.\n\nБезпілотний мінігелікоптер DUMRUL. Фото: Anadolu Agency\n\nЦя платформа здатна перебувати в повітрі близько 120 хвилин, що дає змогу тривалий час супроводжувати цілі в районі виконання завдань.\n\nНагадаємо, у 2025 році Туреччина та Пакистан оголосили про створення спільного авіазаводу з виробництва винищувачів п’ятого покоління KAAN.",
-    "expect": [
-      {
-        "semantic": "endurance.flight",
-        "value": 30,
-        "unit": "min",
-        "system": "MERKÜT",
-        "sentence": "Безпілотник MERKÜT має тривалість польоту від 20 до 30 хвилин і радіус дії до 8 км."
-      },
-      {
-        "semantic": "range.combat_radius",
-        "value": 8,
-        "unit": "km",
-        "system": "MERKÜT",
-        "sentence": "Безпілотник MERKÜT має тривалість польоту від 20 до 30 хвилин і радіус дії до 8 км."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 200,
-        "unit": "kg",
-        "system": "ALPİN",
-        "sentence": "Безпілотний гелікоптер ALPİN здатний виконувати заздалегідь задані місії в повністю автономному режимі та перевозити до 200 кг корисного навантаження разом із паливом."
-      },
-      {
-        "semantic": "endurance.flight",
-        "value": 120,
-        "unit": "min",
-        "system": "DUMRUL",
-        "sentence": "Ця платформа здатна перебувати в повітрі близько 120 хвилин"
-      }
-    ],
-    "expectNames": ["MERKÜT", "ALPİN", "DUMRUL"],
-    "otherNames": ["DELİ", "KORGAN", "KAAN"]
-  },
-  {
-    "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=513140",
-    "source": "Militarnyi (UA RSS)",
-    "text": "У Литві створили реактивний дрон-перехоплювач X-12, який вже випробували в Україні\n\nУ Литві представили реактивний дрон-перехоплювач X-12, призначений для знищення швидкісних повітряних цілей, зокрема російських «Герань-5».\n\nПро це повідомило видання Delfi.\n\nЗа словами представників асоціації Strategic Defense Alliance (SDA), яка об’єднує українські, литовські та латвійські компанії у сфері оборонних технологій, апарат уже випробували в бойових умовах в Україні та планують постачати українським військовим.\n\nX-12 оснащений турбореактивним двигуном і, як заявляють розробники, може розвивати максимальну швидкість до 700 км/год. Крейсерська швидкість польоту становить близько 350 км/год.\n\nРеактивний дрон-перехоплювач X-12. Фото Delfi\n\nЗаявлена дальність польоту дрона сягає 126 км, а максимальна висота — 10 км. Залежно від комплектації та корисного навантаження тривалість польоту може перевищувати 12 хвилин.\n\nЗа словами представника SDA Річардаса Савіцкаса, під час створення X-12 розробники прагнули забезпечити нижчу вартість перехоплювача порівняно із ціллю типу Shahed та відмовитися від китайських компонентів.\n\nВін стверджує, що апарат не містить жодної китайської деталі: двигуни зібрали в Литві, а частину інших компонентів — у Латвії та Україні.\n\nСпівпраця з Україною охоплює не лише участь у розробці та виробничій кооперації, а й випробування в бойових умовах. Савіцкас наголосив, що без українських партнерів перевірити такі технології було б неможливо, оскільки литовська сторона не має відповідних умов.\n\nЗа його словами, українські військові, які випробували X-12, позитивно оцінили його можливості. Він додає, що X-12 планують постачати й в Україну.\n\n«Українські військові, які випробували цю технологію, дуже задоволені. Наразі X-12 не має аналогів. Це абсолютно виняткова технологія. Загалом ми передбачали, що Росія перейде на реактивні двигуни. Ми практично йшли в ногу із цими змінами», — заявив він.\n\nЛитовський реактивний дрон-перехоплювач X-12. Фото Delfi\n\nМожливість інтеграції X-12 у власну систему протиповітряної оборони розглядають і в Литві. Координатор співпраці оборонних промисловостей Литви та України в литовському Міністерстві оборони Тадас Ружеле назвав такі технології критично важливою складовою багатошарової оборони. Водночас він наголосив, що ефективний захист потребує поєднання різних засобів, підготовки операторів і врахування бойового досвіду України.\n\nНагадаємо, що в Україні на основі ракети-дрона «Барс» створили реактивний перехоплювач, який планують виробляти спільно з Німеччиною.",
-    "expect": [
-      {
-        "semantic": "speed.max",
-        "value": 700,
-        "unit": "km/h",
-        "system": "X-12",
-        "sentence": "X-12 оснащений турбореактивним двигуном і, як заявляють розробники, може розвивати максимальну швидкість до 700 км/год."
-      },
-      {
-        "semantic": "speed.cruise",
-        "value": 350,
-        "unit": "km/h",
-        "system": "X-12",
-        "sentence": "Крейсерська швидкість польоту становить близько 350 км/год."
-      },
-      {
-        "semantic": "range.max",
-        "value": 126,
-        "unit": "km",
-        "system": "X-12",
-        "sentence": "Заявлена дальність польоту дрона сягає 126 км, а максимальна висота — 10 км."
-      },
-      {
-        "semantic": "altitude.max",
-        "value": 10,
-        "unit": "km",
-        "system": "X-12",
-        "sentence": "Заявлена дальність польоту дрона сягає 126 км, а максимальна висота — 10 км."
-      },
-      {
-        "semantic": "endurance.flight",
-        "value": 12,
-        "unit": "min",
-        "system": "X-12",
-        "sentence": "Залежно від комплектації та корисного навантаження тривалість польоту може перевищувати 12 хвилин."
-      }
-    ],
-    "expectNames": ["X-12"],
-    "otherNames": ["Герань-5", "Shahed", "Барс"]
   },
   {
     "id": "multi-militarnyi-rss|rss:https://militarnyi.com/?post_type=news&#038;p=532249",
@@ -2404,48 +1848,6 @@
     ],
     "expectNames": ["S-71K", "S-71M", "OFAB-250-270"],
     "otherNames": ["S-71", "Su-57", "Su-57E"]
-  },
-  {
-    "id": "multi-breaking-defense|rss:https://breakingdefense.com/?p=98057",
-    "source": "Breaking Defense",
-    "text": "US-Norwegian startup Heaviside launches Tyr loitering munition\n\nWASHINGTON — Heaviside, a two-year-old US-Norwegian drone startup, has joined the competition for low-cost, expendable drones with its Tyr loitering munition, the company announced today.\n\nThe weapon is named after a Norse god, and while the company’s headquarters and most of its staff are in Los Angeles, most of the engineering, development, and testing are being done in Norway, explained Heaviside president Nils Haagenrud in an interview.\n\nIn fact, Haagenrud told Breaking Defense, the Scandinavian facility is just up the road from the company’s most important partner: Norwegian defense firm Nammo. Nammo provides Tyr’s anti-tank warheads, which are all derived from the company’s M72 LAW series, as well as a test range where Heaviside can not only fly its Tyr prototypes but use live explosives on practice targets.\n\n“We’re just an hour and a half away from each other,” Haagenrud said. “We can do all the testing internally and move very fast. …. They can build and test the same day.”\n\nIn some tests, he said, Tyr has successfully flown to and detonated targets in Norwegian winter weather of 20 degrees below zero.\n\nWhile Nammo isn’t an investor in Heaviside — the firm is VC-funded— Haagenrud argues the close relationship and strong backing by a well-resourced prime contractor is something that distinguishes the startup from other small, young firms rushing into the expendable-drone business. Another strength, he said, is the decades of experience many key staff have in drone development. That includes his own time at Teledyne FLIR working on the palm-top Black Hornet, which became the centerpiece of the US Army’s Soldier-Borne Sensor system.\n\nTyr is bigger than Black Hornet but still on the small end for drones, easily portable by a single soldier and weighing in at roughly 15 pounds. A third of that is warhead with enough explosive power to kill a main battle tank like the Russian T-72 or T-80. Though he didn’t give a price for the drone, Haagenrud says it’s “way under $100,000,” with extensive use of commercial off-the-shelf components to keep costs down and supply chains robust. (Those price and weight figures are for the drone itself, not including a reusable launcher).\n\nThe drone also incorporates some of the AI targeting features being field tested in Ukraine, although the company says it’s scrupulous ing the EO [electro-optical] and the IR [infrared] sensors,” Haagenrud said. The drone can fly itself to a human-designated strike zone, autonomously hunt for recognizable targets like a tank, and then ask the operator for permission to attack.\n\n“The only thing I have to do is press ‘engage,” he said.\n\nHeaviside also has an unmanned underwater vehicle (UUV) called Nyx in the works. While the firm isn’t disclosing details and no contract has been announced, Haagenrud told Breaking Defense “we are working directly with the DoW,” using the semiformal alternative name for the Department of Defense.\n\nHeaviside’s one publicly announced defense contract is an Indefinite Delivery, Indefinite Quantity (IDIQ) award, with a ceiling of $99 million, from the Army’s Rapid Electronic Warfare and Signals Intelligence (REWSI) initiative. That’s for a handheld spectrum analyzer called MOTH, used to detect the telltale radio emissions from incoming drones.",
-    "expect": [
-      {
-        "semantic": "weight.total",
-        "value": 6.80389,
-        "unit": "kg",
-        "system": "Tyr",
-        "sentence": "Tyr is bigger than Black Hornet but still on the small end for drones, easily portable by a single soldier and weighing in at roughly 15 pounds."
-      }
-    ],
-    "expectNames": ["Tyr"],
-    "otherNames": ["M72 LAW", "Black Hornet", "T-72", "T-80", "Nyx", "MOTH"]
-  },
-  {
-    "id": "multi-breaking-defense|rss:https://breakingdefense.com/?p=97998",
-    "source": "Breaking Defense",
-    "text": "Teledyne FLIR Defense releases new compact counter-UAS radar\n\nWASHINGTON — Teledyne FLIR Defense has unveiled a new small counter-unmanned aerial system radar to aid forces in detection and tracking threats, the company announced today.\n\nDubbed Ranger R10-3DX, the c-UAS was designed to support a raft of missions such as counter-drone, force protection, airport security, border security, coastal surveillance and others, the company said.\n\n“Small unmanned aircraft continue to present growing security challenges across military installations, airports, and other key infrastructure sites worldwide,” Rob Tarantino, senior vice president of surveillance at Teledyne FLIR Defense, said in the company’s release. “The Ranger R10-3DX gives operators an affordable, compact, and highly capable radar solution that delivers the early warning and tracking performance needed to counter evolving drone threats.”\n\nThe system uses “advanced digital beam-forming technology” and “provides continuous wide-area coverage and rapid threat detection,” the company said, all within a small system. It uses artificial intelligence for target classification, tracking multiple targets simultaneously, to distinguish between drones, planes, bird, people and vehicles while maintaining a small size.\n\nThe Ranger R10-3DX is capable of detecting micro drones as far away as three km (1.86 miles), pedestrians beyond six kilometers and vehicles at over 12 kilometers, Teledyne said. It can be outfitted for fixed-site installation or on mobile platforms, to include austere environments.\n\nAttendees file in during the first day of the 2026 Association of the US Army annual conference in Washington, DC, on October 12, 2026. (Breaking Defense)\n\nPatriot, who is expected to go to a wounded veteran when the dog’s training finishes, is happy to greet attendees outside the Shield AI booth on the show floor. (Breaking Defense)\n\nA close-up look at a munition from Sierra Nevada's Brawlr (Battery Revolving Advanced Weapons Launcher Reconfigurable) air-defense system, as seen at the 2026 AUSA conference. (Breaking Defense)\n\nA wider shot of Sierra Nevada's Brawlr air-defense system at the 2026 AUSA conference. (Breaking Defense)\n\nOshkosh's electric Joint Light Tactical Vehicle on the AUSA show floor Oct. 12, 2026. (Breaking Defense)\n\nHanwha Defense USA showed off its 155 mm artillery shells at the 2026 AUSA expo. (Breaking Defense)\n\nAEO Night Hawk Systems displayed their surveillance assembly, with sensors honing in on bystanders at the 2026 AUSA conference in Washington. (Breaking Defense)\n\nAeroVironment’s VAPOR is an all-electric, single-rotor vertical takeoff and landing (VTOL) helicopter unmanned aircraft system. Here it is suspended above attendees at the 2026 AUSA conference. (Breaking Defense)\n\nGoodyear representatives brought a sturdy but very unusual \"moon tire\" for lunar exploration to the 2026 AUSA expo. (Breaking Defense)\n\nColt optics had one of the busiest displays, with dozens of attendees observing a wall of assault rifles with specialized optics at the 2026 AUSA expo. (Breaking Defense)",
-    "expect": [
-      {
-        "semantic": "range.detection",
-        "value": 2.99338,
-        "unit": "km",
-        "system": "Ranger R10-3DX",
-        "sentence": "The Ranger R10-3DX is capable of detecting micro drones as far away as three km (1.86 miles), pedestrians beyond six kilometers and vehicles at over 12 kilometers, Teledyne said."
-      },
-      {
-        "semantic": "range.detection",
-        "value": 12,
-        "unit": "km",
-        "system": "Ranger R10-3DX",
-        "sentence": "The Ranger R10-3DX is capable of detecting micro drones as far away as three km (1.86 miles), pedestrians beyond six kilometers and vehicles at over 12 kilometers, Teledyne said."
-      }
-    ],
-    "expectNames": ["Ranger R10-3DX"],
-    "otherNames": ["Brawlr", "Joint Light Tactical Vehicle", "VAPOR"],
-    "nameAliases": {
-      "Brawlr": ["Battery Revolving Advanced Weapons Launcher Reconfigurable"]
-    }
   },
   {
     "id": "multi-breaking-defense|rss:https://breakingdefense.com/?p=98535",
@@ -2782,86 +2184,6 @@
     "otherNames": ["FREMM", "SYLVER A43", "MdCN", "Horizon", "FDI", "AASM"],
     "nameAliases": {
       "Horizon": ["Forbin-class"]
-    }
-  },
-  {
-    "id": "multi-defence-blog-rss|rss:https://defence-blog.com/?p=102932",
-    "source": "Defence Blog (RSS)",
-    "text": "Turkish long-endurance drone tests anti-submarine task at sea\n\nAksungur long-endurance drone\n\nScreengrab from video posted to social media\n\nKey Points\n\nTurkish Aerospace’s Aksungur long-endurance drone has completed its mission with Aselsan’s aselBUOY 100P underwater acoustic listening system during the Turkish Naval Forces’ TURNAs-2026 unmanned maritime systems exercise, the company announced on X on Oct. 24, adding a new capability to the drone’s set of maritime missions.\n\n“With this integration, which offers an important capability for collecting underwater acoustic data and supporting anti-submarine warfare missions, AKSUNGUR takes its multi-role mission capabilities in naval operations one step further,” Turkish Aerospace said.\n\nSonobuoys are small expendable listening devices that are dropped into the sea, pick up underwater sounds such as a submarine’s engine or propeller noise, and radio that data back to an aircraft or ship, a job long handled by crewed maritime patrol aircraft. Pairing them with a drone that can stay airborne for days lets a navy keep watch over wide areas of sea with an unmanned platform.\n\n- \nTURNAs-2026 began this week in the Gulf of Antalya and the eastern Mediterranean, Anadolu Agency reported, citing Türkiye’s Ministry of National Defense. The drill brings together 18 ships, 11 aircraft, nine unmanned aerial vehicles, seven unmanned underwater vehicles and nine unmanned surface vessels, along with 41 systems from 17 Turkish defense companies, and involves frigates, corvettes, a submarine, a mine hunter, a maritime patrol aircraft and SH-70 helicopters.\n\nThe aselBUOY 100P is a NATO A-size passive directional sonobuoy that weighs 10 kg (22 pounds), listens at depths of either 30 m (98 feet) or 150 m (492 feet), and can transmit data over a range of up to 20 km (12 miles) before scuttling itself at the end of its programmed operating time of up to eight hours. Aselsan began developing the sonobuoy as a self-financed project in late 2015 and conducted its first air-launch tests from a Cessna turboprop in 2018.\n\nAselsan CEO Ahmet Akyol told Naval News at the World Defense Show in Riyadh in February that the system had entered serial production after the company signed its first production contract with the Turkish Naval Forces Command, and that Aselsan would integrate its own launching pods on Turkish drones to deploy the sonobuoys. Akyol also said Aselsan was setting up an artificial intelligence center with the Turkish Naval Forces to train detection models on underwater acoustic data.\n\nThe Aksungur, built by Turkish Aerospace, also known by its Turkish acronym TUSAŞ, is a twin-engine medium-altitude, long-endurance drone with a 24 m (79-foot) wingspan, a payload capacity of more than 750 kg (1,650 pounds) and a ceiling of 40,000 feet (12,200 m). The company says it can stay airborne for more than 50 hours and is working toward roughly 60 hours of endurance and a 1,250 kg payload.\n\nThe Turkish Naval Forces received their first Aksungur in October 2021, and Turkish Aerospace has displayed the drone fitted with sonobuoy pods at defense shows since then. At NAVDEX 2023 in Abu Dhabi, company officials outlined a three-phase plan in which the drone would relay sonobuoy data to a ground station, process that data on board, and launch its own sonobuoys while sharing the results with other naval units, alongside work to arm the drone with a torpedo.\n\n- \n“With our national technologies, we are adding strength to our power at sea as well,” Turkish Aerospace said.\n\nCorrections and feedback If you identify a factual or grammatical error in this article, please report it using our corrections form.\n\nExecutive Editor",
-    "expect": [
-      {
-        "semantic": "weight.total",
-        "value": 10,
-        "unit": "kg",
-        "system": "aselBUOY 100P",
-        "sentence": "The aselBUOY 100P is a NATO A-size passive directional sonobuoy that weighs 10 kg (22 pounds), listens at depths of either 30 m (98 feet) or 150 m (492 feet), and can transmit data over a range of up to 20 km (12 miles) before scuttling itself at the end of its programmed operating time of up to eight hours."
-      },
-      {
-        "semantic": "range.link",
-        "value": 20,
-        "unit": "km",
-        "system": "aselBUOY 100P",
-        "sentence": "The aselBUOY 100P is a NATO A-size passive directional sonobuoy that weighs 10 kg (22 pounds), listens at depths of either 30 m (98 feet) or 150 m (492 feet), and can transmit data over a range of up to 20 km (12 miles) before scuttling itself at the end of its programmed operating time of up to eight hours."
-      },
-      {
-        "semantic": "dimension.wingspan",
-        "value": 24,
-        "unit": "m",
-        "system": "Aksungur",
-        "sentence": "The Aksungur, built by Turkish Aerospace, also known by its Turkish acronym TUSAŞ, is a twin-engine medium-altitude, long-endurance drone with a 24 m (79-foot) wingspan, a payload capacity of more than 750 kg (1,650 pounds) and a ceiling of 40,000 feet (12,200 m)."
-      },
-      {
-        "semantic": "payload.capacity",
-        "value": 750,
-        "unit": "kg",
-        "system": "Aksungur",
-        "sentence": "The Aksungur, built by Turkish Aerospace, also known by its Turkish acronym TUSAŞ, is a twin-engine medium-altitude, long-endurance drone with a 24 m (79-foot) wingspan, a payload capacity of more than 750 kg (1,650 pounds) and a ceiling of 40,000 feet (12,200 m)."
-      },
-      {
-        "semantic": "altitude.max",
-        "value": 12.192,
-        "unit": "km",
-        "system": "Aksungur",
-        "sentence": "The Aksungur, built by Turkish Aerospace, also known by its Turkish acronym TUSAŞ, is a twin-engine medium-altitude, long-endurance drone with a 24 m (79-foot) wingspan, a payload capacity of more than 750 kg (1,650 pounds) and a ceiling of 40,000 feet (12,200 m)."
-      },
-      {
-        "semantic": "endurance.flight",
-        "value": 3000,
-        "unit": "min",
-        "system": "Aksungur",
-        "sentence": "The company says it can stay airborne for more than 50 hours"
-      }
-    ],
-    "expectNames": ["aselBUOY 100P", "Aksungur"],
-    "otherNames": ["SH-70"],
-    "nameAliases": {
-      "Aksungur": ["AKSUNGUR"]
-    }
-  },
-  {
-    "id": "multi-defense-news-rss|rss:https://one.sightlinemg.com/defensenews/?p=87434",
-    "source": "Defense News",
-    "text": "Tiny Ukrainian receiver intercepts Russian drone feeds in real time\n\nKYIV, Ukraine — A new pocket-sized receiver can co-opt video from Russian unmanned systems, allowing Ukrainian drone operators to intercept enemy live feeds in real time, the device’s makers said this month, while adding only a little extra weight to operators’ kits.\n\nKyiv communications-equipment maker CODE380 developed the D·Vision SDR, which uses a software-defined radio (SDR) to sweep frequencies from 500 megahertz to 8.7 gigahertz for drone signals and convert them into video, reducing common visibility problems and allowing easy software updates for new drone specs.\n\nThe D-Vision SDR scans its frequency range without “blind spots” and offers greater sensitivity than competing detectors, the developers told the Ukrainian tech outlet DOU on Oct. 17.\n\nThe receiver joins a growing set of cheap, passive Ukrainian drone sensors that listen for threats without emitting a signal that could give away a unit’s position, working alongside radar, acoustic sensors and interceptors rather than replacing them.\n\nCODE380’s device can display analog video from drones up to 6 miles (10 kilometers) away on frequencies between 540 megahertz and 6 gigahertz, and from 2 to 3 miles (3.5 to 5 kilometers) away on higher frequencies, according to manufacturer figures reported by Militarnyi.\n\nAnalog drones broadcast their camera feed unencrypted, so a receiver tuned to the right frequency can show a unit where an attack is heading and what the pilot is aiming at before impact.\n\nThe receiver’s sweep covers the 4.1 to 4.5 gigahertz band where Russia’s Molniya strike drones began sending video in June, according to Serhii “Flash” Beskrestnov, presidential adviser and radio specialist.\n\n“Most detectors don’t see these frequencies, or see them poorly,” he wrote in June. “I’m warning you so that trust in a detector doesn’t cost you your life.”\n\nThe D-Vision SDR is not the first Ukrainian receiver to tap drone video, but its receiver weighs less than half as much as its main domestic rivals at roughly 10 ounces (290 grams).\n\nBabai’s roughly 2-pound (0.9-kilogram) Vydun 7.5 intercepts analog video up to 7.5 gigahertz, while Contra-drone’s 21-ounce (600-gram) SENSE-4 reaches 8.2 gigahertz and BlueBird Tech’s Chuyka 3.0, which weighs up to 23 ounces (650 grams), can now be upgraded to 8.8 gigahertz, according to manufacturers.\n\nMany receivers struggle to decode digital video, detect Mavic-compatible signals beyond a few miles, and pick up fiber-optic drones guided by cables.\n\nDrone variants are already being designed with harder-to-hack video feeds, Beskrestnov said, pointing out Russia’s Molniyas as an example.\n\n“We need to be ready for digital video to one day fully replace analog,” he wrote, warning that portable detectors and fixed analog receiving stations would then become ineffective.",
-    "expect": [
-      {
-        "semantic": "range.detection",
-        "value": 10,
-        "unit": "km",
-        "system": "D·Vision SDR",
-        "sentence": "CODE380’s device can display analog video from drones up to 6 miles (10 kilometers) away on frequencies between 540 megahertz and 6 gigahertz, and from 2 to 3 miles (3.5 to 5 kilometers) away on higher frequencies"
-      },
-      {
-        "semantic": "weight.total",
-        "value": 0.9,
-        "unit": "kg",
-        "system": "Vydun 7.5",
-        "sentence": "Babai’s roughly 2-pound (0.9-kilogram) Vydun 7.5"
-      }
-    ],
-    "expectNames": ["D·Vision SDR", "Vydun 7.5"],
-    "otherNames": ["Molniya", "SENSE-4", "Chuyka 3.0"],
-    "nameAliases": {
-      "D·Vision SDR": ["D-Vision SDR"]
     }
   }
 ]

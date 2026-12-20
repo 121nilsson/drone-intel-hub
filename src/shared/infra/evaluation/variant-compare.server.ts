@@ -7,6 +7,7 @@ import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
 import { serverExtraction } from "@/shared/infra/ingest/server-extraction.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { gradeProbe } from "./probe-grade";
+import { postOf } from "./probe-standing";
 import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
 import {
   loadProbeFixtures,
@@ -57,12 +58,13 @@ export interface VariantComparison {
   reason: string;
   read: number;
   failed: number;
-  /** Multi-system posts read (a fixture with per-system answers). */
+  /** Multi-system posts read (a post with per-system answers, its variants not counted). */
   multi: number;
   tallies: Record<Variant, VariantTally>;
   all: PairedCount;
   /** Figure, distractor and per-system checks of multi-system posts and the distractor variants. */
   attribution: PairedCount;
+  /** Probe tokens counted today while it ran: a nightly run at the same time is in it too. */
   tokens: { input: number; output: number };
 }
 
@@ -77,9 +79,12 @@ const emptyTally = (): VariantTally => ({
   regions: { moved: 0, dropped: 0, unplaced: 0, filed: 0 },
 });
 
-const isMulti = (fx: ProbeFixture) => fx.expect.some((e) => e.system);
+/** A real multi-system post: per-system answers, and not a variant of one. */
+const isMulti = (fx: ProbeFixture) => !fx.mutation && fx.expect.some((e) => e.system);
 const isAttribution = (fx: ProbeFixture) =>
-  isMulti(fx) || fx.mutation?.kind === "distractor" || fx.mutation?.kind === "invented";
+  fx.expect.some((e) => e.system) ||
+  fx.mutation?.kind === "distractor" ||
+  fx.mutation?.kind === "invented";
 
 /** Exact two-sided sign test: the chance of a split at least this uneven among `n` posts. */
 export function signTest(better: number, worse: number): number {
@@ -177,6 +182,9 @@ export async function compareRegionFiling(
   );
   void _unused;
   const before = await probeUsageToday();
+  // Wrong checks per post, a post and its variants together: they are one post read in several
+  // ways, not independent trials (probe-standing.ts pairs them the same way).
+  const perPost = new Map<string, { all: [number, number]; attr: [number, number] }>();
   out.reason = `read ${fixtures.length}`;
 
   for (const fx of fixtures) {
@@ -229,11 +237,19 @@ export async function compareRegionFiling(
     if (regions.regions)
       for (const k of ["moved", "dropped", "unplaced", "filed"] as const)
         out.tallies.regions.regions[k] += regions.regions[k];
-    pair(out.all, single.checks, regions.checks);
+    const post = perPost.get(postOf(fx.id)) ?? { all: [0, 0], attr: [0, 0] };
+    perPost.set(postOf(fx.id), post);
+    post.all[0] += wrong(single.checks);
+    post.all[1] += wrong(regions.checks);
     if (isAttribution(fx)) {
       const attr = (c: ProbeCheck) => c.kind === "figure" || c.kind === "distractor";
-      pair(out.attribution, single.checks.filter(attr), regions.checks.filter(attr));
+      post.attr[0] += wrong(single.checks.filter(attr));
+      post.attr[1] += wrong(regions.checks.filter(attr));
     }
+  }
+  for (const { all, attr } of perPost.values()) {
+    pair(out.all, all);
+    pair(out.attribution, attr);
   }
   const after = await probeUsageToday();
   out.tokens = { input: after.input - before.input, output: after.output - before.output };
@@ -258,9 +274,10 @@ function tally(t: VariantTally, fx: ProbeFixture, checks: readonly ProbeCheck[])
   }
 }
 
-function pair(p: PairedCount, single: readonly ProbeCheck[], variant: readonly ProbeCheck[]) {
-  const wrong = (cs: readonly ProbeCheck[]) => cs.filter((c) => c.result === "wrong").length;
-  const d = wrong(single) - wrong(variant);
-  if (d > 0) p.better++;
-  else if (d < 0) p.worse++;
+const wrong = (cs: readonly ProbeCheck[]) => cs.filter((c) => c.result === "wrong").length;
+
+/** One post's wrong checks under the single call and under the variant. */
+function pair(p: PairedCount, [single, variant]: [number, number]) {
+  if (single > variant) p.better++;
+  else if (single < variant) p.worse++;
 }

@@ -3,9 +3,12 @@
  * written independently from the post texts alone by two agents that build no variant, joined so
  * that only what both gave is kept. Writes `src/test/fixtures/eval-multi.json`.
  *
- *   npx tsx scripts/probe-answers-merge.ts <posts.json> <answers-a.json> <answers-b.json> [...pairs]
+ *   npx tsx scripts/probe-answers-merge.ts [--exclude ids.txt] <posts.json> <a.json> <b.json> [...pairs]
  *
- * Arguments after the first come in pairs (A, B) of answer files over the same posts.
+ * Arguments after the first come in pairs (A, B) of answer files over the same posts. `--exclude`
+ * names posts (one source id a line) left out: every post the verifier audit has drawn
+ * (`select distinct source_id from verification_audit`), so nothing that learns from the probes
+ * reads a post the audit scores, the human seed set's included.
  *
  * Kept:
  *  - a system both named (a shared name key over name and aliases, `phoneticKey`);
@@ -44,7 +47,17 @@ interface Answer {
 }
 
 const read = <T>(p: string) => JSON.parse(readFileSync(resolve(p), "utf8")) as T;
-const [postsFile, ...answerFiles] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const ex = argv.indexOf("--exclude");
+const excluded = new Set(
+  ex >= 0
+    ? readFileSync(resolve(argv.splice(ex, 2)[1]!), "utf8")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+    : [],
+);
+const [postsFile, ...answerFiles] = argv;
 if (!postsFile || answerFiles.length < 2 || answerFiles.length % 2)
   throw new Error(
     "usage: probe-answers-merge.ts <posts.json> <a.json> <b.json> [<a.json> <b.json>]",
@@ -93,7 +106,7 @@ const tally = {
 for (const [id, post] of posts) {
   const a = A.get(id);
   const b = B.get(id);
-  if (!a || !b) continue;
+  if (!a || !b || excluded.has(id)) continue;
   tally.posts++;
   tally.figuresA += a.figures.length;
   tally.figuresB += b.figures.length;

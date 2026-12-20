@@ -244,9 +244,17 @@ function distractorVariant(
   return null;
 }
 
-/** Every variant of the positive fixtures, in fixture order. */
-export function mutateFixtures(positives: readonly EvalFixture[]): ProbeVariant[] {
-  const names = [...new Set(positives.flatMap((f) => f.expectNames ?? []))].sort();
+/**
+ * Every variant of the positive fixtures, in fixture order. `pool` is where a distractor's other
+ * system is drawn from (all the positives by default): a fixed pool keeps every existing
+ * distractor's text, and so its check digests and the pairs the probe brake reads, when posts
+ * are added.
+ */
+export function mutateFixtures(
+  positives: readonly EvalFixture[],
+  pool: readonly EvalFixture[] = positives,
+): ProbeVariant[] {
+  const names = [...new Set(pool.flatMap((f) => f.expectNames ?? []))].sort();
   return positives.flatMap((fx) =>
     [
       unitVariant(fx),

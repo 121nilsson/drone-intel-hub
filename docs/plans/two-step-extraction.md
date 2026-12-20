@@ -401,34 +401,50 @@ Each step lands green (`npm run green`), is reviewed by an independent agent, an
   `droppedObservations` is written to the dispatch analysis but, like `droppedForEvidence`, no page
   shows it yet.
 - **Step 1, done (2026-12-20)**: per-system answers (`system`, `sentence` on each expected figure;
-  `gradeProbe` grades such a figure on its own system's candidate only), the `invented` variant, and
-  84 real multi-system posts in `src/test/fixtures/eval-multi.json`, read by the nightly probes.
-  How the posts were made: 92 archive posts that produced candidates under two or more names and
-  state a figure beside a name (58 English, 24 Ukrainian, 10 Russian); two answer keys written
-  apart by agents that saw only the post texts (each key by two agents, one per half); joined by
-  `scripts/probe-answers-merge.ts`. Deviations from the text above, and why:
+  `gradeProbe` grades such a figure on its own system's candidate alone, by the names that
+  candidate is filed as: a candidate that lists two systems without being split into them is not
+  each of them), the `invented` variant, and 64 real multi-system posts in
+  `src/test/fixtures/eval-multi.json`, read by the nightly probes. How they were made: 92 archive
+  posts that produced candidates under two or more names and state a figure beside a name; two
+  answer keys written apart by agents that saw only the post texts (each key by two agents, one per
+  half); joined by `scripts/probe-answers-merge.ts`. Deviations from the text above, and why:
   - A separate file, not `eval-corpus.json`: the verifier's known-answer baseline and the heuristic
-    corpus test read that file, and 84 posts the heuristic was never fitted to would have moved
-    both for reasons that have nothing to do with this plan.
+    corpus test read that file, and posts the heuristic was never fitted to would have moved both
+    for reasons that have nothing to do with this plan. Distractor variants still draw their other
+    system from `eval-corpus.json` alone, so the existing ones keep their text and their pairs.
+  - Every post the verifier audit has drawn is left out (20 of 84, two of them in the human seed
+    set): the probes feed loops that act, and nothing that learns reads a post the audit scores.
   - A post is not dropped when the annotators disagree about a system named only in passing (the
-    keys listed about five systems per post, photo captions and aircraft included); such a system
-    is left out. Figures are kept only where both gave the same system, key, canonical value and
-    overlapping quote. Agreed: 494 of about 512 systems, 259 of about 280 figures; 84 of 92 posts
-    kept (two agreed systems and one agreed figure at least).
+    keys listed about five systems per post); such a system is left out. Figures are kept only where
+    both gave the same system, key, canonical value and overlapping quote: 193 figures on 64 posts
+    (39 English, 18 Ukrainian, 7 Russian).
   - `otherNames` (agreed systems with no figure) and `nameAliases` (names the post itself writes a
-    system as) are stored, because both end or start a region, as the model's own system list and
-    aliases do in variant A.
-- **Step 2, done (2026-12-20)**: `src/entities/drone/system-regions.ts`, measured by
-  `src/test/region-rule-measure.test.ts` (fails the build under the bars) and
-  `scripts/region-measure.ts`. On the 84 posts, 259 figures: 95.8 % in the right region, 4.2 %
-  only in another system's region, none in no region; both bars clear. English 94.7 % / 5.3 %,
-  Ukrainian 96.5 % / 3.5 %, Russian 100 % / 0 % (too few to tell). The first run, with each
-  system's main name only, gave 92.3 % / 7.7 %: most misses were aliases ("the Capa-X" for
-  "U050 Capa-X"), which the model's aliases supply in production. What is left is a sentence that
-  names another system while its subject is a pronoun or a description ("Він оснащений ... SEOSS-320
-  ... калібру 7,62 мм" about the RCWS320C-UAS; "compatible with HIMARS and M270" about ER GMLRS):
-  the rule files those under the named system. That is the 4.2 % variant A would move falsely.
-- **Step 3**: next.
+    system as) are stored, because both end or start a region.
+- **Step 2, measured (2026-12-20): the rule is under the bar.** `src/entities/drone/system-regions.ts`,
+  measured by `src/test/region-rule-measure.test.ts` and `scripts/region-measure.ts`. On the 64
+  posts, 193 figures: 94.3 % in the right region (bar 90 %), **5.7 % only in another system's
+  region (bar 5 %)**, none in no region. English 92.9 % / 7.1 %, Ukrainian 95.5 % / 4.5 %, Russian
+  100 % / 0 % (too few to tell). And the rule decides alone only 53.9 %: the rest of the "right"
+  figures stand in sentences another system's region holds too, where filing by region leaves the
+  figure where the model put it. (On all 84 posts before the audited ones were taken out it read
+  95.8 % / 4.2 %, and the alone share was not counted; that first reading overstated it.)
+  What is left wrong: a sentence whose subject is a pronoun or a description and that names another
+  system ("Він оснащений ... SEOSS-320 ... калібру 7,62 мм" about the RCWS320C-UAS; "compatible
+  with HIMARS and M270" about ER GMLRS; "can carry two AMRAAM missiles" about the MQ-28), a part
+  listed as a system (the КЗ-6 charge of the Lancet), and short forms neither answer key listed.
+- **Step 3, built and stopped (2026-12-20).** By the rule above (under either bar, stop or change
+  the rule) variant A does not land. Built, and inert in production:
+  `src/shared/infra/ingest/region-filing.ts` behind `PipelineDeps.regionFiling` (set only by the
+  comparison), using the catalogue entry's names beside the model's; the comparison
+  `scripts/variant-compare.ts` (`src/shared/infra/evaluation/variant-compare.server.ts`), which
+  reads each post once, replays the model's answers with the region test on, and counts per post
+  (a post and its variants together). It ran end to end on one post before the probes' daily
+  ceiling (2026-12-20, 00:00 UTC). The re-quote of an unplaced figure against its region is not
+  built: such a figure stays where the model filed it, counted.
+- **Owner's decision**: change the rule and measure again (fitting it to these 64 posts would be
+  scoring it on the data it was fitted on: new answered posts are needed to judge the change), or
+  end the plan here and delete the region filing and the comparison. The per-system probes stay
+  either way.
 
 ## Decided (2026-12-20)
 

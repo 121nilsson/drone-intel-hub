@@ -105,6 +105,18 @@ describe("region filing (variant A)", () => {
     expect(fileByRegion(raw, own, e).unplaced).toBe(1);
   });
 
+  it("finds a system's region by its catalogue entry's names too", () => {
+    const post = "The Shahed-136 flies 2500 km. The Lancet-3 is a loitering munition.";
+    const range = fig("range", 2500, "km", "The Shahed-136 flies 2500 km.");
+    const e = {
+      ...two([], [range]),
+      systemExtractions: [slice("Geran-2", []), slice("Lancet-3", [range])],
+    } as Extraction;
+    fileByRegion(post, post, e, (id) => (id === "id-Geran-2" ? ["Geran-2", "Shahed-136"] : []));
+    expect(specsOf(e, 0)).toEqual(["range"]);
+    expect(specsOf(e, 1)).toEqual([]);
+  });
+
   it("does nothing on a post with one system", () => {
     const e = { ...two([WARHEAD], []), systemExtractions: [slice("Zala-421", [WARHEAD])] };
     expect(fileByRegion(POST, POST, e)).toEqual({ moved: 0, dropped: 0, unplaced: 0, filed: 0 });

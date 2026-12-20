@@ -144,7 +144,12 @@ export async function runTwoTier(
     extraction.metadata?.engine,
     tier === 2 ? d.tier2 : d.tier1,
   );
-  const regions = d.regionFiling ? fileByRegion(raw, own, extraction) : undefined;
+  const regions = d.regionFiling
+    ? fileByRegion(raw, own, extraction, (id) => {
+        const e = storedEntry(d.drones, id);
+        return e ? [e.name, ...e.aliases, ...(e.cyrillic ? [e.cyrillic] : [])] : [];
+      })
+    : undefined;
   const fullExtraction: Extraction = extraction;
   // Built once and attached to whichever outcome is returned. `specsMerged` is filled in on the
   // merge path below, where the pre- and post-merge catalog entry are both in hand.

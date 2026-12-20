@@ -14,6 +14,11 @@ export interface RegionTally {
   figures: number;
   /** The sentence lies in the expected system's region. */
   right: number;
+  /**
+   * Of `right`, those whose sentence another system's region holds too: filing by region leaves
+   * the figure where the model put it, so the rule decides only `right - shared` on its own.
+   */
+  shared: number;
   /** It lies only in other systems' regions: filed by region, the figure would be filed falsely. */
   wrongOnly: number;
   /** It lies in no region: re-quoted or lost, a miss. */
@@ -36,6 +41,7 @@ const empty = (): RegionTally => ({
   posts: 0,
   figures: 0,
   right: 0,
+  shared: 0,
   wrongOnly: 0,
   none: 0,
   unlocated: 0,
@@ -79,6 +85,7 @@ export function measureRegions(fixtures: readonly EvalFixture[]): RegionMeasure 
       for (const t of tallies) {
         t.figures++;
         t[kind]++;
+        if (kind === "right" && held.size > 1) t.shared++;
       }
     }
   }

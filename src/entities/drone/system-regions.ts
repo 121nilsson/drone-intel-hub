@@ -100,12 +100,18 @@ export function systemRegions(
   return regions;
 }
 
+/** One character (a surrogate pair whole) and the combining marks after it. */
+const CLUSTER = /[\s\S]\p{M}*/uy;
+
 /** `text` folded as `fold` does it, with the offset in `text` of every folded code unit. */
 function foldWithOffsets(text: string): { folded: string; at: number[] } {
   let folded = "";
   const at: number[] = [];
   for (let i = 0; i < text.length;) {
-    const ch = String.fromCodePoint(text.codePointAt(i)!);
+    // A character with the combining marks after it, normalized together as `fold` does
+    // (и with a combining breve is й).
+    CLUSTER.lastIndex = i;
+    const ch = CLUSTER.exec(text)![0];
     let f = ch.normalize("NFKC").toLowerCase();
     if (/^\s+$/.test(f)) f = " ";
     if (!(f === " " && (folded === "" || folded.endsWith(" ")))) {

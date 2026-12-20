@@ -29,6 +29,7 @@ const row = (label: string, t: RegionTally) => {
   console.log(
     `${label.padEnd(12)} posts ${String(t.posts).padStart(3)}  figures ${String(t.figures).padStart(4)}  ` +
       `right ${pct(t.right, located).padStart(7)}  other only ${pct(t.wrongOnly, located).padStart(7)}  ` +
+      `(alone ${pct(t.right - t.shared, located).padStart(7)})  ` +
       `none ${pct(t.none, located).padStart(7)}  unlocated ${t.unlocated}  ${regionVerdict(t)}`,
   );
 };
