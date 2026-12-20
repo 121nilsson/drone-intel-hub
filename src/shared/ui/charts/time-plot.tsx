@@ -3,6 +3,7 @@ import {
   axisNum,
   describe,
   isDashedSeries,
+  dateTick,
   labels,
   mark,
   num,
@@ -61,7 +62,7 @@ export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
             .filter((_, i) => i % Math.max(1, Math.ceil(axis.length / 5)) === 0)
             .map((k) => ({
               x: x(c.time && !bars ? stamp(k) : index.get(k)!),
-              s: short(k.replace(/^\d{4}-/, ""), 10),
+              s: dateTick(k),
             }))
       ).map((v, i) => (
         <text key={i} x={v.x} y={226} textAnchor="middle" fill="var(--muted-foreground)">
