@@ -62,6 +62,12 @@ export interface PipelineDeps {
   /** Receives contract/deal figures routed out of drone specs. Absent in tests and older callers. */
   procurements?: ProcurementRepository;
   /**
+   * File each figure of a multi-system post under the system in whose region its quote stands
+   * (region-filing.ts, variant A of docs/plans/two-step-extraction.md). Off in production: only
+   * the offline comparison (scripts/variant-compare.ts) sets it, until it shows A does better.
+   */
+  regionFiling?: boolean;
+  /**
    * Fills buyer/programme/announcement metadata for a post that carried a financial figure. Only
    * called when there is a procurement to enrich, so posts without a deal cost no model call.
    */
@@ -133,6 +139,8 @@ export interface PipelineTrace {
   requoted?: number;
   /** Components, payloads and sensors dropped because their quote is not in the post. */
   droppedObservations?: number;
+  /** With region filing: figures moved to, dropped for, or filed under another system's region. */
+  regions?: { moved: number; dropped: number; unplaced: number; filed: number };
 }
 
 export type PipelineResult = PipelinePrimaryResult & {

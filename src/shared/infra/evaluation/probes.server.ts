@@ -80,6 +80,22 @@ export const probeCeiling = () => ({
 
 export const probeUsageToday = () => serverServices().verification.usedToday([PROBE_PURPOSE]);
 
+/** Whether one more reading of `text` fits under the probes' daily ceiling. */
+export async function probeFits(
+  text: string,
+  ceiling = probeCeiling(),
+  readings = 1,
+): Promise<boolean> {
+  const used = await probeUsageToday();
+  const estimate =
+    readings *
+    (Math.ceil(Math.min(text.length, PROMPT_CHARS) / CHARS_PER_TOKEN) + PROMPT_OVERHEAD_TOKENS);
+  return (
+    used.input + estimate <= ceiling.input &&
+    used.output + readings * OUTPUT_RESERVE <= ceiling.output
+  );
+}
+
 export interface ProbeFixture extends ProbeVariant {
   kind: "positive" | "negative" | "mutation" | "seed" | "external";
 }
@@ -207,7 +223,7 @@ async function waitedFor(): Promise<Set<string>> {
 }
 
 /** The stored taxonomy as normalization reads it, without attaching a repository (which may seed). */
-function readOnlyTerms(stored: readonly StoredTaxonomyTerm[] | null) {
+export function readOnlyTerms(stored: readonly StoredTaxonomyTerm[] | null) {
   const byId = new Map(SEEDED_TERMS.map((t) => storedTerm(t)).map((t) => [t.id, t] as const));
   for (const t of stored ?? []) byId.set(t.id, t);
   const all = [...byId.values()];
@@ -341,10 +357,7 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
       report.reason = `stopped after ${Math.round(PROBE_RUN_MS / 60_000)} minutes`;
       break;
     }
-    const used = await probeUsageToday();
-    const estimate =
-      Math.ceil(Math.min(fx.text.length, PROMPT_CHARS) / CHARS_PER_TOKEN) + PROMPT_OVERHEAD_TOKENS;
-    if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output) {
+    if (!(await probeFits(fx.text, ceiling))) {
       report.reason = "daily token ceiling reached";
       break;
     }
