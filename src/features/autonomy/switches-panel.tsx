@@ -67,6 +67,7 @@ const columns: readonly Column<Row>[] = [
   {
     id: "state",
     header: "State",
+    className: "whitespace-nowrap",
     cell: (r) => (
       <Tag tone={r.tone} mono>
         {r.tag}
