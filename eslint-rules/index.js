@@ -361,13 +361,11 @@ const noRawDbImport = {
 /**
  * Where the D0 language detector (src/entities/normalization/language.ts) may be loaded by value.
  * No detector version is approved (decision 2026-11-27), so it may not drive a production
- * decision: production code uses the pre-D0 rule in language-legacy.ts. Allowed are the
- * evaluation infrastructure, the one diagnostic log line in the AI proxy, the detector's own
- * evaluation helpers, and tests. Code outside src (scripts) is not production and is not checked.
+ * decision: production code uses the pre-D0 rule in language-legacy.ts. Allowed are the one
+ * diagnostic log line in the AI proxy, the detector's own evaluation helpers, and tests. Code outside src (scripts) is not production and is not checked.
  */
 const LANGUAGE_DETECTOR_MODULE = "entities/normalization/language";
 const LANGUAGE_DETECTOR_HOMES = [
-  path.join(SRC, "entities", "normalization", "semantic-eval") + path.sep,
   path.join(SRC, "entities", "normalization", "language-accuracy.ts"),
   path.join(SRC, "shared", "infra", "ai-proxy.server.ts"),
   path.join(SRC, "test") + path.sep,
