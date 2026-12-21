@@ -77,13 +77,14 @@
   --secondary: #1e242a;
   --muted: #111519;
   /* 4.5:1 even on --highlight, where menu hints sit. */
-  --muted-foreground: #98a3ae;
+  --muted-foreground: #a0abb6;
   --primary: #a9c7dd;
   --primary-hover: #c3d9ea;
   --primary-foreground: #10212e;
-  --selected: #1a2630;
+  /* At least 1.25:1 against a card: the nav menu marks the current page with this alone. */
+  --selected: #1f2d39;
   /* The item under the keyboard in a menu, list box or command list: plainly visible on a popover. */
-  --highlight: #243646;
+  --highlight: #2a3f51;
   --border: #232a31;
   /* Control boundaries need 3:1 against a card. */
   --input: #626e7a;
@@ -91,9 +92,10 @@
   --warning: oklch(0.851 0.121 72);
   --success: oklch(0.821 0.13 166);
   --destructive: oklch(0.774 0.133 19);
-  /* More saturated than the primary so chart-1 (primary) and chart-3 (info) stay apart. */
+  /* More saturated and darker than the primary, so chart-1 (primary) and chart-3 (info) stay apart. */
   --info: #5c9dff;
-  --chart-5: oklch(0.765 0.145 305);
+  /* Magenta, not violet: apart from the two blues (chart-1, chart-3), also under protanopia. */
+  --chart-5: #df5fc8;
 
   --card-foreground: var(--foreground);
   --popover: var(--card);
