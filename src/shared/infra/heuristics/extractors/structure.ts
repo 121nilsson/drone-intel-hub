@@ -1,6 +1,13 @@
-import { cue, unit } from "@/shared/lexicons";
+import { alt, cue } from "@/shared/lexicons";
 import type { Lexicon } from "@/shared/lexicons";
-import { CHANGED_BY, lengthUnits, massUnits, measureCue, type AddSpec } from "./common";
+import {
+  CHANGED_BY,
+  LENGTH_UNITS,
+  MASS_UNITS,
+  measureCue,
+  type AddSpec,
+  type Taken,
+} from "./common";
 
 /**
  * Airframe / hull structure common to every system class: weights, payload, warhead and
@@ -11,7 +18,6 @@ const WEIGHTS: Array<[keyof Lexicon["cues"], string, string]> = [
   ["weightMtow", "weight_mtow", "Maximum takeoff weight"],
   ["weightEmpty", "weight_empty", "Empty weight"],
   ["weightLaunch", "weight_launch", "Launch weight"],
-  ["payload", "payload", "Payload capacity"],
 ];
 
 const DIMENSIONS: Array<[keyof Lexicon["cues"], string, string]> = [
@@ -54,25 +60,32 @@ const NOT_LENGTH = new RegExp(`${THEN.source}|${OF_PART.source}`, "iu");
  */
 const ADJECTIVE = /^(?:long|wide|tall|high)(?!\s*:|\s+as(?!\p{L}))/iu;
 
-export function extractStructure(raw: string, add: AddSpec) {
-  // Pounds stay pounds: normalization converts them; read as "kg" they kept the number only.
-  const kg = massUnits();
+/** What a system carries: "вантаж вагою до 150 кг" is its load, "a 20 kg shell" is not its weight. */
+const LOAD_BEFORE =
+  /(?:cargo|loads?|bombs?|shells?|munitions?|вантаж\p{L}*|поранен\p{L}*|боєприпас\p{L}*|бомб\p{L}*|снаряд\p{L}*|груз\p{L}*|ранен\p{L}*|боеприпас\p{L}*|ракет\p{L}*)\s+(?:with (?:a |an )?)?$/iu;
+const CARRIES = new RegExp(String.raw`(?<!\p{L})${alt((l) => l.verbs.carry)}(?!\p{L})`, "iu");
+
+/** "The warhead's weight": a weight named after its part. */
+const OF_THE_PART =
+  /(?:warhead|payload|explosive|cargo|load|charge|боев\p{L}*|бойов\p{L}*|груза|вантажу|заряда|заряду)['’]?s?\s+$/iu;
+
+export function extractStructure(raw: string, add: AddSpec, taken: Taken) {
   for (const [cueKey, key, label] of WEIGHTS)
     measureCue(raw, add, {
       cue: cue(cueKey),
-      units: kg,
+      units: MASS_UNITS,
       key,
       label,
       gap: 20,
       notWithin: CHANGED_BY,
-      ...(key === "payload" ? { notBefore: WEIGHED_WITH } : { notBetween: PART_WEIGHT }),
+      notBetween: PART_WEIGHT,
+      taken,
     });
 
   // "має запас пального 15 л" / "fuel capacity of 15 L" - tank volume, not a mass.
-  const liters: Array<[string, string]> = [[unit("liters"), "l"]];
   measureCue(raw, add, {
     cue: cue("fuelCapacity"),
-    units: liters,
+    units: ["l"],
     key: "fuel_capacity",
     label: "Fuel capacity",
   });
@@ -80,23 +93,64 @@ export function extractStructure(raw: string, add: AddSpec) {
   for (const order of ["before", "after"] as const)
     measureCue(raw, add, {
       cue: cue("warhead"),
-      units: kg,
+      units: MASS_UNITS,
       key: "warhead",
       label: "Warhead weight",
       gap: 20,
       notWithin: CHANGED_BY,
       notBefore: WEIGHED_WITH,
       order,
+      taken,
     });
+  // After the warhead: "carries a 450 kg warhead" states no other load.
+  measureCue(raw, add, {
+    cue: cue("payload"),
+    units: MASS_UNITS,
+    key: "payload",
+    label: "Payload capacity",
+    gap: 20,
+    notWithin: CHANGED_BY,
+    notBefore: WEIGHED_WITH,
+    taken,
+    yields: true,
+  });
+  measureCue(raw, add, {
+    cue: cue("payloadAfter"),
+    units: MASS_UNITS,
+    key: "payload",
+    label: "Payload capacity",
+    gap: 12,
+    notBefore: WEIGHED_WITH,
+    order: "after",
+    taken,
+  });
+  // Last of the masses: a weight that says which it is, or whose, has been taken above.
+  measureCue(raw, add, {
+    cue: cue("weightTotal"),
+    units: MASS_UNITS,
+    key: "weight",
+    label: "Weight",
+    gap: 20,
+    notWithin: CHANGED_BY,
+    notBetween: PART_WEIGHT,
+    notBefore: OF_THE_PART,
+    file: (_, sentence) =>
+      !LOAD_BEFORE.test(sentence)
+        ? ["weight", "Weight"]
+        : CARRIES.test(sentence)
+          ? ["payload", "Payload capacity"]
+          : undefined,
+    taken,
+    yields: true,
+  });
 
   // Not millimetres before a cue: "120 mm high-explosive" and "122 mm long-range" are calibres.
-  const before = lengthUnits();
-  const after = before.filter(([, u]) => u !== "mm");
+  const after = LENGTH_UNITS.filter((u) => u !== "mm");
   for (const [cueKey, key, label] of DIMENSIONS)
     for (const order of ["before", "after"] as const)
       measureCue(raw, add, {
         cue: cue(cueKey),
-        units: order === "before" ? before : after,
+        units: order === "before" ? LENGTH_UNITS : after,
         key,
         label,
         gap: 16,
@@ -104,5 +158,7 @@ export function extractStructure(raw: string, add: AddSpec) {
         notWithin: ADJECTIVE,
         notBetween: key === "height" ? NOT_HEIGHT : NOT_LENGTH,
         notBefore: key === "height" ? CLIMBS_TO : PART_BEFORE,
+        taken,
+        yields: true,
       });
 }

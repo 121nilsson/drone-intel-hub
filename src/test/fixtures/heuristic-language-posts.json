@@ -179,7 +179,7 @@
     "lang": "ru",
     "source": "https://t.me/ZalaAero/1719",
     "text": "Полутора часов полета хватает, чтобы с дневными и ночными камерами уйти в глубь вражеской территории на 70 км и вернуться.",
-    "expect": []
+    "expect": ["endurance=1.5h"]
   },
   {
     "id": "ru-25",
@@ -214,7 +214,7 @@
     "lang": "ru",
     "source": "https://t.me/wargonzo/38898",
     "text": "Аппараты оснащены малогабаритными турбореактивными двигателями, развивают скорость до 0,5 Маха и способны нести боевую нагрузку массой 50 и 100 кг соответственно.",
-    "expect": ["max_speed=0.5Mach", "payload|warhead=50kg"]
+    "expect": ["max_speed=0.5Mach", "payload|warhead=50kg", "payload|warhead=100kg"]
   },
   {
     "id": "ru-30",
@@ -410,7 +410,7 @@
     "lang": "uk",
     "source": "https://t.me/armyofdrones/3113",
     "text": "• корисне навантаження до 34-50 кг залежно від конфігурації;\n• дальність зв'язку до 200 км ;\n• тривалість польоту понад 6 годин",
-    "expect": ["payload=50kg", "endurance=6h"]
+    "expect": ["payload=50kg", "endurance=6h", "link_range=200km"]
   },
   {
     "id": "uk-16",
@@ -723,7 +723,12 @@
     "lang": "en",
     "source": "https://en.defence-ua.com/news/belarus_now_makes_jet_kamikaze_drones_180km_mirotvorets_already_delivered_to_kremlin_backed_haftar_in_libya-20140.html",
     "text": "In base target drone variant Berkut-VM has following characteristics: flight duration up to 30 minutes, flight altitude up to 3,000 meters, flight radius up to 110 kilometers, speed 400 kilometers per hour.",
-    "expect": ["endurance=30min", "altitude=3000m", "range=110km", "max_speed|speed=400km/h"]
+    "expect": [
+      "endurance=30min",
+      "altitude=3000m",
+      "range|combat_radius=110km",
+      "max_speed|speed=400km/h"
+    ]
   },
   {
     "id": "en-32",

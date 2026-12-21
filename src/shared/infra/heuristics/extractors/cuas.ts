@@ -1,24 +1,20 @@
-import { cue, unit } from "@/shared/lexicons";
-import { type AddSpec, measureCue } from "./common";
+import { cue } from "@/shared/lexicons";
+import { REACH_UNITS, type AddSpec, type Taken, measureCue } from "./common";
 
 /** Jammers, domes and handheld guns: output power and suppression radius. */
-export function extractCuas(raw: string, add: AddSpec) {
+export function extractCuas(raw: string, add: AddSpec, taken: Taken) {
   measureCue(raw, add, {
     cue: cue("jammingPower"),
-    units: [
-      [unit("kilowatt"), "kW"],
-      [unit("watt"), "W"],
-    ],
+    units: ["kW", "W"],
     key: "jamming_power",
     label: "Jamming power",
+    taken,
   });
   measureCue(raw, add, {
     cue: cue("suppressionRadius"),
-    units: [
-      [unit("km"), "km"],
-      [unit("m"), "m"],
-    ],
+    units: REACH_UNITS,
     key: "suppression_radius",
     label: "Suppression radius",
+    taken,
   });
 }

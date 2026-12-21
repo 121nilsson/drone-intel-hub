@@ -16,9 +16,9 @@ import fixtures from "./fixtures/heuristic-language-posts.json";
  * what the code reads today: raise them when it reads more, never lower them to pass.
  */
 const FLOOR = {
-  en: { found: 19, wrong: 2 },
-  ru: { found: 23, wrong: 0 },
-  uk: { found: 39, wrong: 1 },
+  en: { found: 30, wrong: 1 },
+  ru: { found: 41, wrong: 0 },
+  uk: { found: 56, wrong: 0 },
 } as const;
 
 const LABEL = /^([a-z_|]+)=([\d.]+)(.+)$/;

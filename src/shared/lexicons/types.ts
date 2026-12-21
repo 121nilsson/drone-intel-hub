@@ -25,6 +25,8 @@ export interface Lexicon {
     compounds?: Array<{ word: string; scale: MoneyScale; currency: string }>;
     /** Cues that a clause states a per-unit price. */
     unitPriceCues: string[];
+    /** What follows the amount and makes it the price of one ("apiece", "per missile"). */
+    perUnitCues: string[];
     /** Cues that a clause states a programme / contract total, never a unit price. */
     totalCues: string[];
   };
@@ -39,6 +41,8 @@ export interface Lexicon {
     kilowatt: string[];
     /** Volume: fuel tank / capacity. */
     liters: string[];
+    /** Speed in metres per second, stated for missiles and interceptors. */
+    mps: string[];
     /** Speed in knots ("42 kn", "45 вузлів"). */
     knots: string[];
     /** Distance in nautical miles. */
@@ -56,6 +60,10 @@ export interface Lexicon {
     cm: string[];
     mm: string[];
     ft: string[];
+    /** Hull and tube diameters. */
+    inch: string[];
+    /** Spelled out only: a bare "g" is also a load factor. */
+    gram: string[];
     /** Distance in statute miles; nautical miles are `nmi`. */
     miles: string[];
     /** Speed as a Mach number ("2.5 Mach", "2,5 Махов"). */
@@ -63,6 +71,49 @@ export interface Lexicon {
     /** Endurance in days ("3 days", "3 діб"). */
     days: string[];
   };
+  /**
+   * Numbers written as words before a unit ("seven hours", "до трьох годин"), every case form a
+   * figure takes. Literal words, not regex fragments. Not "hundred": "two hundred" is not 100.
+   */
+  numberWords: Record<string, number>;
+  /** Words between the two ends of a span ("20 to 30"). An "and" counts only after "between". */
+  spanTo: string[];
+  /** The bound written before a figure that is itself the maximum ("up to"). */
+  upTo: string[];
+  /**
+   * Verbs that link a property to its figure over a longer gap ("the range, the maker says, is"),
+   * as whole words or word starts closed by the fragment itself.
+   */
+  links: string[];
+  /**
+   * What a system does with a distance, a load or a time, read by extractors/frames.ts: "can carry
+   * up to 200 kg", "здатний уражати цілі на відстані до 40 км". Finite and infinitive forms that
+   * state an ability; a past tense reports an event and is left out.
+   */
+  verbs: {
+    /** Hits something on the ground: the reach is the system's own range. */
+    strike: string[];
+    /** Takes something out of the air: the reach is its engagement range. */
+    engage: string[];
+    detect: string[];
+    travel: string[];
+    control: string[];
+    carry: string[];
+    /** Followed by a duration. */
+    stay: string[];
+  };
+  /** Words before a verb that make it an ability ("can", "здатний", "способен"). */
+  can: string[];
+  /** Words right before a figure that make it a limit ("up to", "понад", "свыше"). */
+  limit: string[];
+  /** What flies: a strike on one of these is an engagement. */
+  airTarget: string[];
+  /** What does not: an engagement of one of these is the system's own reach. */
+  groundTarget: string[];
+  /** "Distance" as reports write a reach ("over a distance of up to 15 km"). */
+  distance: string[];
+  /** Right after a figure: it is measured from a place, so it is not a reach ("20 km from Lviv"). */
+  fromPlace: string[];
   /** Spec cue phrases, by spec. Each list is matched shortly before the number. */
   /**
    * Words that make a count a rate rather than a total ("350 per month", "в сутки"), for activity
@@ -79,8 +130,18 @@ export interface Lexicon {
     /** Stated cruise speed ("cruises at", "крейсерська швидкість"). */
     cruiseSpeed: string[];
     range: string[];
+    /** Range as the noun after its figure ("a 750 km range", "180 км дальности"). */
+    rangeAfter: string[];
+    /** How far the control or data link reaches: not how far the system flies. */
+    linkRange: string[];
+    /** Out and back: "combat radius", "радіус дії". */
+    combatRadius: string[];
     endurance: string[];
+    /** Endurance after its figure ("60 minutes of flight time"). */
+    enduranceAfter: string[];
     altitude: string[];
+    /** The height something is done at: the flight's or the target's, by the sentence's verb. */
+    altitudeAt: string[];
     /**
      * An altitude that can only be the system's own flight. Metres and feet are read behind these
      * alone: "at an altitude of 300 m" is as often where something happened.
@@ -95,6 +156,8 @@ export interface Lexicon {
     target: string[];
     wingspan: string[];
     payload: string[];
+    /** The load after its figure ("a 200-pound payload", "до 65 кг корисного навантаження"). */
+    payloadAfter: string[];
     warhead: string[];
     /** Ground robots: load / towing capacity. */
     ugvLoad: string[];
@@ -132,6 +195,10 @@ export interface Lexicon {
     weightEmpty: string[];
     /** Weight: launch mass. */
     weightLaunch: string[];
+    /** Weight without saying which ("Weight: 6.5 tonnes", "масою 12 кг"). */
+    weightTotal: string[];
+    /** A vessel or airframe, after its length written as an adjective ("a 9-meter USV"). */
+    craft: string[];
   };
   /**
    * Vocabulary of the observation readers (extractors/observations.ts) and the fiber-spool claim.
@@ -145,6 +212,8 @@ export interface Lexicon {
      * a system's spec ("launched 167 missiles overnight"). Matched as word starts.
      */
     tallyCues: string[];
+    /** Words before a count of missiles or bombs that put them on the system ("armed with"). */
+    carriedCues: string[];
     guidance: Record<GuidanceMode, string[]>;
     /** Whole words up to 24 characters before "GPS" that say it is absent ("without", "без"). */
     gpsAbsent: string[];
