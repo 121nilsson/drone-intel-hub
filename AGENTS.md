@@ -143,9 +143,6 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
   `AUTO_APPLY_TIERS` is opened only by the owner.
 - **Pages hydrate from the server**: a page that renders from the store uses `useAttached` and the
   list hooks in `shared/infra/use-services.ts`, whose server snapshot is the seed.
-- **Offline tooling**: forward provenance (`src/entities/provenance`) and the semantic registry
-  (`src/entities/normalization/semantic-*`) are used by no running code. Do not extend them unless
-  asked.
 - **Page copy is English** (lint `no-nordic-ui-copy`). A Russian or Ukrainian system name is data.
 - **Deploy stays simple**: `docker compose up -d --build`. The Dockerfile runs `npm ci`, so
   `package.json` and `package-lock.json` must agree (Lovable updates only `bun.lock`).

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { captureIdentity, captureTime, captureDigest, captureUuid } from "./capture-contract.ts";
-import { format, sha256 as dispatchSha256 } from "../provenance/contract.ts";
+import { format, sha256 as dispatchSha256 } from "./capture-format.ts";
 export { dispatchSha256 };
 
 const isUnicodeText = (value: string) => !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value);
