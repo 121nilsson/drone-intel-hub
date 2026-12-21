@@ -150,4 +150,195 @@ describe("statementVerdict", () => {
     for (const [, attribute, value, passage] of audited)
       expect(statementVerdict(attribute, value, passage)).not.toHaveProperty("verdict", "fail");
   });
+
+  // Hand-read among the verified claims of 2026-12-21: each figure is in the post, beside the
+  // system's name, and is not the attribute it is filed under.
+  it.each<[string, SpecAttribute, string, string, string]>([
+    [
+      "number_in_name",
+      spec("missiles"),
+      "4 missile",
+      "Israel has flown its new Arrow 4 missile interceptor.",
+      "en",
+    ],
+    [
+      "number_in_name",
+      spec("missiles"),
+      "30 missile",
+      "An Aster 30 missile can shoot down ballistic targets.",
+      "en",
+    ],
+    [
+      "number_in_name",
+      spec("missiles"),
+      "2 missiles",
+      "It fires laser-guided Mach 2 missiles.",
+      "en",
+    ],
+    [
+      "number_in_name",
+      spec("missiles"),
+      "11356",
+      "It was tested on a project 11356 missile frigate.",
+      "en",
+    ],
+    ["number_in_name", spec("missiles"), "15", "Фрегат несе ракети Aster 15.", "uk"],
+    [
+      "number_in_name",
+      spec("missiles"),
+      "11356",
+      "Комплекс испытали на корабле проекта 11356.",
+      "ru",
+    ],
+    [
+      "traded_count",
+      spec("missiles"),
+      "400",
+      "Germany has agreed to purchase around 400 missiles.",
+      "en",
+    ],
+    [
+      "traded_count",
+      spec("missiles"),
+      "620 ракет",
+      "Торік компанія поставила близько 620 ракет.",
+      "uk",
+    ],
+    [
+      "traded_count",
+      spec("missiles"),
+      "400 ракет",
+      "Согласовали заказ примерно на 400 ракет.",
+      "ru",
+    ],
+    [
+      "one_flight",
+      spec("range", "km"),
+      "1,408",
+      "The tanker flew 1,408 km nonstop on its ferry flight.",
+      "en",
+    ],
+    [
+      "one_flight",
+      spec("endurance", "h"),
+      "3 hours",
+      "It took off and landed 3 hours later.",
+      "en",
+    ],
+    [
+      "one_flight",
+      spec("range", "km"),
+      "30 км",
+      "Дрон подолав майже 30 км в один бік до позиції.",
+      "uk",
+    ],
+    [
+      "one_flight",
+      spec("range", "km"),
+      "421 км",
+      "Аппарат преодолел 421 км между островами.",
+      "ru",
+    ],
+    [
+      "without_it",
+      spec("guidance"),
+      "GPS",
+      "Designed to operate in GPS-denied environments.",
+      "en",
+    ],
+    ["without_it", spec("guidance"), "GNSS", "It flies without reliance on GNSS.", "en"],
+    ["without_it", spec("guidance"), "GPS", "Дрон виконує завдання без сигналу GPS.", "uk"],
+    ["without_it", spec("guidance"), "GPS", "Работает при отсутствии GPS-сигнала.", "ru"],
+    [
+      "speed_limit",
+      spec("speed", "km/h"),
+      "161 km/h",
+      "A 161 km/h cap along the front is blocking interceptors.",
+      "en",
+    ],
+    [
+      "speed_limit",
+      spec("speed", "km/h"),
+      "161 км/год",
+      "Швидкість термінала обмежена до 161 км/год.",
+      "uk",
+    ],
+    [
+      "speed_limit",
+      spec("speed", "km/h"),
+      "161 км/ч",
+      "Скорость терминала ограничена 161 км/ч.",
+      "ru",
+    ],
+    [
+      "target_speed",
+      spec("speed", "km/h"),
+      "60",
+      "He described a target 10 inches wide and flying at 60 km/h.",
+      "en",
+    ],
+    [
+      "deal_value",
+      spec("unit_cost"),
+      "$11.1 million",
+      "The kits were bought under an $11.1 million order.",
+      "en",
+    ],
+    ["deal_value", spec("unit_price"), "300 млн", "Уряд оголосив пакет на 300 млн доларів.", "uk"],
+    ["deal_value", spec("unit_price"), "300 млн", "Подписан контракт на 300 млн долларов.", "ru"],
+    [
+      "cost_of_use",
+      spec("unit_cost"),
+      "27 тисяч",
+      "Година польоту винищувача коштує 27 тисяч доларів.",
+      "uk",
+    ],
+    [
+      "cost_of_use",
+      spec("unit_cost"),
+      "3 доллара",
+      "Стоимость одного выстрела составляет 3 доллара.",
+      "ru",
+    ],
+    ["cost_of_use", spec("unit_cost"), "$35,000", "It costs $35,000 per flight hour.", "en"],
+    ["on_water", spec("range_land", "km"), "8 km", "It covers 8 km on water.", "en"],
+    ["on_water", spec("range_land", "km"), "8 км", "Запас ходу на воді — 8 км.", "uk"],
+    ["on_water", spec("range_land", "km"), "8 км", "Запас хода на воде — 8 км.", "ru"],
+  ])("doubts a figure of another kind (%s): %s %s in %s", (rule, attribute, value, passage) => {
+    expect(statementVerdict(attribute, value, passage.toLowerCase(), passage)).toMatchObject({
+      applicable: true,
+      rule: `attribute_words.${rule}`,
+      verdict: "uncertain",
+    });
+  });
+
+  it.each<[SpecAttribute, string, string]>([
+    [spec("missiles"), "32 Missile", "Naval Drone With 32 Missile Cells Unveiled"],
+    [spec("missiles"), "8 missiles", "The Aster 30 battery fires 8 missiles."],
+    [spec("missiles"), "12 ракет", "Комплекс несе 12 ракет."],
+    [spec("missiles"), "12 ракет", "Боекомплект составляет 12 ракет."],
+    [spec("range", "km"), "250 km", "It flew at the show and can reach up to 250 km."],
+    [spec("range", "km"), "30 км", "Дрон, який подолав перешкоди, має дальність до 30 км."],
+    [spec("range", "km"), "30 км", "Дальность полёта составляет 30 км."],
+    [spec("flight_distance", "km"), "421 km", "The aircraft flew 421 km."],
+    [
+      spec("guidance"),
+      "GPS",
+      "It uses GPS waypoints and also works in jammed areas without satellite links.",
+    ],
+    [spec("guidance"), "GPS-denied capable", "Built for GPS-denied environments."],
+    [spec("guidance"), "GPS", "Наведення за GPS та інерціальною системою."],
+    [spec("guidance"), "GPS", "Наведение по GPS и инерциальной системе."],
+    [spec("speed", "km/h"), "800 km/h", "It can reach 800 km/h only during limited sections."],
+    [spec("max_speed"), "Mach 5", "It strikes targets at long range while travelling at Mach 5."],
+    [spec("unit_cost"), "$1.4 million", "Under the contract each missile costs $1.4 million."],
+    [spec("unit_cost"), "7000 доларів", "Вартість дрона за контрактом — 7000 доларів."],
+    [spec("unit_cost"), "7000 долларов", "По контракту цена дрона — 7000 долларов."],
+    [spec("range_land", "km"), "40 km", "It covers 40 km on land and 8 km on water."],
+    [spec("range_water", "km"), "8 km", "It covers 8 km on water."],
+  ])("says nothing about the same words around a property: %o %s", (attribute, value, passage) => {
+    expect(statementVerdict(attribute, value, passage.toLowerCase(), passage)).toEqual({
+      applicable: false,
+    });
+  });
 });

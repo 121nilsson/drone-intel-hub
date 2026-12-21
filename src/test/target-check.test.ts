@@ -46,4 +46,25 @@ describe("a figure for one target, filed under another", () => {
       ),
     ).toMatchObject({ verdict: "pass" });
   });
+
+  it("holds a figure to the size of target its attribute names", () => {
+    const nano = { key: "detection_range_nano_drone" };
+    const en =
+      "It can detect a nano drone at 4.5 km, a micro drone at 6 km and a mini drone at 10 km.";
+    expect(targetVerdict(nano, "4.5", en)).toMatchObject({ verdict: "pass" });
+    expect(targetVerdict(nano, "6", en)).toMatchObject({ verdict: "fail" });
+    expect(targetVerdict(nano, "10", en)).toMatchObject({ verdict: "fail" });
+    const uk = "Радар бачить мікродрон на 6 км, а мінідрон на 10 км.";
+    expect(targetVerdict({ key: "detection_range_micro_drone" }, "10", uk)).toMatchObject({
+      verdict: "fail",
+    });
+    const ru = "Радар видит микродрон на 6 км, а минидрон на 10 км.";
+    expect(targetVerdict({ key: "detection_range_micro_drone" }, "6", ru)).toMatchObject({
+      verdict: "pass",
+    });
+    // An attribute that names no size is not judged by one.
+    expect(targetVerdict({ key: "detection_range_drones" }, "6", en)).toMatchObject({
+      verdict: "pass",
+    });
+  });
 });

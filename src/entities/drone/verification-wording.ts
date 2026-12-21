@@ -6,7 +6,12 @@ import { attributeSemantic } from "./spec-engine";
 import type { SpecAttribute, SpecClaim, VerificationCheck } from "./types";
 import { readsAsSentence, valueInQuote } from "./value-in-quote";
 import { check } from "./verification-check";
-import { evidencePassages, fold } from "./verification-evidence";
+import {
+  evidencePassages,
+  evidencePassagesWithContext,
+  fold,
+  rawSentencesOf,
+} from "./verification-evidence";
 
 /**
  * A figure filed under an attribute about one target ("micro drone detection range") whose own
@@ -56,13 +61,19 @@ export function wordsCheck(
   at: string,
 ): VerificationCheck {
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
-  const passage = (text && quote && evidencePassages(text, quote)[0]) || fold(quote);
+  const found = text && quote ? evidencePassagesWithContext(text, quote)[0] : undefined;
+  const passage = found?.passage ?? fold(quote);
+  const written = found?.at
+    ? rawSentencesOf(text!)
+        .slice(found.at.index, found.at.index + found.at.sentences)
+        .join(" ")
+    : quote;
   const semantic = attributeSemantic(spec);
   const value = String(claim.raw ?? claim.value);
   const altitude = altitudeVerdict(semantic, value, passage);
   const measured = altitude.applicable ? altitude : speedVerdict(semantic, value, passage);
   // Last, because it only ever doubts: a figure the words above judged keeps that judgement.
-  const v = measured.applicable ? measured : statementVerdict(spec, value, passage);
+  const v = measured.applicable ? measured : statementVerdict(spec, value, passage, written);
   if (!v.applicable)
     return check({
       kind: "attribute_words",
