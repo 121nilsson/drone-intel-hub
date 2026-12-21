@@ -1314,6 +1314,8 @@ export interface Candidate {
   resolvedBy?: "auto" | "analyst";
   /** When the deep model was asked whether this is its matched catalog entry; asked once. */
   adjudicatedAt?: string;
+  /** The version of the question it was asked (auto-triage.ts `ADJUDICATION_VERSION`); absent: the first. */
+  adjudicationVersion?: number;
   /** Explainability snapshot captured at ingest time. */
   quality?: CandidateQuality;
   /**

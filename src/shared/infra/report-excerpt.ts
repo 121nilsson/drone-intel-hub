@@ -1,3 +1,5 @@
+import { mentionsName } from "@/entities/drone/name-key";
+
 // Secondary calls share a smaller report budget than the initial reading. Keep
 // omissions visible so text from distant paragraphs cannot read as one sentence.
 const LIMIT = 12_000;
@@ -51,12 +53,84 @@ function excerptAround(text: string, positions: number[]): string | undefined {
     if (last && start <= last.end) last.end = start + width;
     else spans.push({ start, end: start + width });
   }
-  return spans
-    .map(({ start, end }) => {
-      // Keep an excerpt boundary from splitting a UTF-16 surrogate pair.
-      if (text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start++;
-      if (text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
-      return text.slice(start, end);
-    })
-    .join(GAP);
+  return spans.map(({ start, end }) => wholeCharacters(text, start, end)).join(GAP);
+}
+
+/** `text.slice(start, end)` without half of a UTF-16 surrogate pair at either boundary. */
+function wholeCharacters(text: string, start: number, end: number): string {
+  if (text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start++;
+  if (text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
+  return text.slice(start, end);
+}
+
+/** The start of the report, kept so a reader sees what kind of thing it is about. */
+const HEAD = 300;
+/** Longest passage taken as one; a post without punctuation would otherwise be a single one. */
+const PASSAGE = 500;
+/** Mentions placed before the quotes, so a name repeated all through cannot crowd them out. */
+const FIRST_MENTIONS = 3;
+
+/**
+ * At most `limit` characters of a report, chosen for the question "is this name that system?": its
+ * opening, the passages that name one of `names` (in any spelling `mentionsName` reads) each with
+ * the passage on either side, and the passages of `quotes`. A report within the limit is returned
+ * whole, and so is the start of one that names none of them: there is nothing to centre on.
+ */
+export function mentionExcerpt(
+  text: string,
+  names: readonly string[],
+  quotes: readonly string[],
+  limit: number,
+): string {
+  if (text.length <= limit) return text;
+  const parts = passages(text);
+  const named = parts.flatMap((p, i) =>
+    names.some((n) => mentionsName(text.slice(p.start, p.end), n)) ? [i] : [],
+  );
+  if (!named.length) return wholeCharacters(text, 0, limit);
+  const quoted = quotes.flatMap((q) => {
+    const at = q.trim() ? text.indexOf(q.trim()) : -1;
+    return at < 0 ? [] : [parts.findIndex((p) => at < p.end)];
+  });
+  const kept = new Set<number>();
+  let used = 0;
+  const take = (i: number) => {
+    const p = parts[i];
+    if (!p || kept.has(i)) return;
+    const cost = p.end - p.start + GAP.length;
+    if (used + cost > limit) return;
+    kept.add(i);
+    used += cost;
+  };
+  for (let i = 0; i < parts.length && parts[i]!.start < HEAD; i++) take(i);
+  for (const i of [...named.slice(0, FIRST_MENTIONS), ...quoted, ...named.slice(FIRST_MENTIONS)])
+    // The passage itself first: near the limit it is its neighbours that are left out.
+    for (const at of [i, i - 1, i + 1]) take(at);
+  let out = "";
+  let last: number | undefined;
+  for (const i of [...kept].sort((a, b) => a - b)) {
+    if (last !== undefined && i !== last + 1) out += GAP;
+    out += wholeCharacters(text, parts[i]!.start, parts[i]!.end);
+    last = i;
+  }
+  return out;
+}
+
+/** The text cut at sentence ends and line breaks, and at a space where a passage runs too long. */
+function passages(text: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  let start = 0;
+  const push = (end: number) => {
+    while (end - start > PASSAGE) {
+      const space = text.lastIndexOf(" ", start + PASSAGE);
+      const cut = space > start ? space + 1 : start + PASSAGE;
+      out.push({ start, end: cut });
+      start = cut;
+    }
+    if (end > start) out.push({ start, end });
+    start = end;
+  };
+  for (const m of text.matchAll(/[.!?…]+\s+|\n+/g)) push(m.index + m[0].length);
+  push(text.length);
+  return out;
 }
