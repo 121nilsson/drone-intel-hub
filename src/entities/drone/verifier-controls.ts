@@ -14,7 +14,7 @@ import { alteredReading, AUDIT_BUDGET, errorRateUpperBound, type AuditLanguage }
 import { catalogNames } from "./catalog-names";
 import { cleanReading } from "./claim-reading";
 import { ANALYST_SOURCE } from "./claim-review";
-import { textHash } from "./entailment";
+import { ENTAILMENT_VERSION, textHash } from "./entailment";
 import { readerOpposes } from "./entailment-verdict";
 import { mentionsName } from "./name-key";
 import type { Drone, SpecAttribute, SpecClaim, StoredEntailmentVerdict } from "./types";
@@ -45,6 +45,8 @@ export interface ControlCandidate {
   claim: SpecClaim & { id: string; sourceId: string };
   family: string;
   language: AuditLanguage;
+  /** The one kind this claim may be asked as (`supportedCandidates`); absent, any of the three. */
+  only?: ControlKind;
 }
 
 /**
@@ -62,6 +64,49 @@ export function controlCandidates(
   alreadyAsked: ReadonlySet<string>,
   postTexts: ReadonlyMap<string, string> = new Map(),
 ): ControlCandidate[] {
+  return candidatesWhere(
+    drones,
+    alreadyAsked,
+    postTexts,
+    (c) => c.verification?.state === "verified",
+  );
+}
+
+/**
+ * Uncertain claims the reader itself called "supported", which may be asked with an altered figure
+ * and as nothing else. A figure the post does not contain is wrong whatever the checks made of the
+ * claim it was built from, so that answer needs no verified claim; a control that is right as asked
+ * does, and is never drawn here.
+ *
+ * Without these the vote waited for the very claims whose absence it exists to make up for: a
+ * stratum most of whose claims the checks leave uncertain ran out of verified ones before its bound
+ * could close, and the reader's answers there never counted. The reader's own "supported" is
+ * required because those are the claims a vote confirms, and because a claim it refused as it stands
+ * would be refused again for that reason and not for the figure, which would flatter the reader.
+ */
+export function supportedCandidates(
+  drones: readonly Drone[],
+  alreadyAsked: ReadonlySet<string>,
+  postTexts: ReadonlyMap<string, string> = new Map(),
+): ControlCandidate[] {
+  return candidatesWhere(
+    drones,
+    alreadyAsked,
+    postTexts,
+    (c) =>
+      c.verification?.state === "uncertain" &&
+      c.entailment?.verdict === "supported" &&
+      c.entailment.independence === "checked" &&
+      c.entailment.version === ENTAILMENT_VERSION,
+  ).map((c) => ({ ...c, only: "altered" as const }));
+}
+
+function candidatesWhere(
+  drones: readonly Drone[],
+  alreadyAsked: ReadonlySet<string>,
+  postTexts: ReadonlyMap<string, string>,
+  eligible: (claim: SpecClaim) => boolean,
+): ControlCandidate[] {
   return drones.flatMap((drone) =>
     drone.specs.flatMap((spec) =>
       spec.claims.flatMap((claim): ControlCandidate[] => {
@@ -69,10 +114,9 @@ export function controlCandidates(
         if (claim.source === ANALYST_SOURCE || claim.extractionEngine === "analyst") return [];
         if (alreadyAsked.has(claim.id)) return [];
         if (claim.review?.verdict === "rejected" || claim.autoCorrection?.applied) return [];
-        const verification = claim.verification;
-        if (verification?.state !== "verified") return [];
-        if (!verification.checks.some((c) => c.kind === "unit_dimension" && c.verdict === "pass"))
-          return [];
+        if (!eligible(claim)) return [];
+        const checks = claim.verification?.checks ?? [];
+        if (!checks.some((c) => c.kind === "unit_dimension" && c.verdict === "pass")) return [];
         // The same derivation the reader's vote is counted under (reader-vote.ts).
         const { family, language } = claimStratum(spec, claim, postTexts.get(claim.sourceId));
         return [
@@ -408,6 +452,13 @@ export function wrongSystemFor(
 /** The tie order when two kinds have been asked equally often in a stratum. */
 export const CONTROL_KIND_ORDER: readonly ControlKind[] = ["altered", "wrong_system", "true"];
 
+/** The kinds a claim may still be asked as: those it allows and has not been asked. */
+export const kindsLeft = (
+  c: Pick<ControlCandidate, "claim" | "only">,
+  asked: Readonly<Record<ControlKind, ReadonlySet<string>>>,
+): ControlKind[] =>
+  CONTROL_KIND_ORDER.filter((k) => (!c.only || c.only === k) && !asked[k].has(c.claim.id));
+
 /** The most decided answers a stratum is ever said to lack: a rate that never gets there stops here. */
 const NEED_CAP = 400;
 
@@ -507,7 +558,7 @@ export function planControls<C extends ControlCandidate>(input: {
   };
   const answered = new Map(input.answered);
   const count = (c: C, kind: ControlKind) => answered.get(`${c.family}|${c.language}|${kind}`) ?? 0;
-  const lacking = (c: C) => CONTROL_KIND_ORDER.filter((k) => !asked[k].has(c.claim.id));
+  const lacking = (c: C) => kindsLeft(c, asked);
   const nothing = decidedStillNeeded(0, 0);
   const needOf = (c: C, kind: ControlKind) =>
     needs.get(needKey(c.family, c.language))?.[kind] ?? nothing;
