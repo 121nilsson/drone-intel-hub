@@ -2,9 +2,16 @@
  * System-name detection and catalog resolution. Pure text logic: exact token boundaries keep
  * variant numbers strict ("Geran-2" never matches "Geran-5"), phonetic keys bridge scripts.
  */
-import { inflectedNumbered, mentions, mentionsName, phoneticKey } from "@/entities/drone/name-key";
+import {
+  inflectedNumbered,
+  mentions,
+  mentionsName,
+  phoneticKey,
+  phoneticText,
+} from "@/entities/drone/name-key";
 import { catalogNames, NAME_STOPWORDS } from "@/entities/drone/catalog-names";
 import type { DetectedSystem, Drone } from "@/entities/drone/types";
+import { alt } from "@/shared/lexicons";
 
 // The matchers live in the entity layer so the verifier uses the same definition of identity.
 export { mentions, mentionsName } from "@/entities/drone/name-key";
@@ -131,6 +138,102 @@ const bases = (n: string): { stem: string; variant: string }[] => {
 const keyedBases = (n: string) =>
   bases(n).map((b) => ({ stem: phoneticKey(b.stem), variant: b.variant }));
 
+/** Where a name stands in the text, and as what. */
+interface Span {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface Hit {
+  d: Drone;
+  /** The first of the entry's names the text holds. */
+  name: string;
+  spans: Span[];
+}
+
+/** Finds where names stand: the matcher (name-key.ts) only says that a text names a system. */
+function spanFinder(raw: string) {
+  const words = [...raw.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+    key: phoneticText(m[0]),
+  }));
+  return (name: string): Span[] => {
+    const own = name.match(/[\p{L}\p{N}]+/gu) ?? [];
+    const head = phoneticText(own[0] ?? "").slice(0, 3);
+    const out: Span[] = [];
+    for (let i = 0; i + own.length <= words.length; i++) {
+      if (!words[i]!.key.startsWith(head)) continue;
+      const start = words[i]!.start;
+      const end = words[i + own.length - 1]!.end;
+      const text = raw.slice(start, end);
+      if (text.length <= 3 * name.length + 8 && mentionsName(text, name))
+        out.push({ start, end, text });
+    }
+    return out;
+  };
+}
+
+const NICKNAME = new RegExp(`^${alt((l) => l.nicknames)}`, "u");
+
+/**
+ * True for a word written as any other word is: in small letters, or with the capital that opens
+ * a sentence where the name itself is all capitals ("Power comes from a piston engine").
+ */
+function isPlainWord(raw: string, { start, text }: Span, name: string): boolean {
+  if (/\p{N}/u.test(text)) return false;
+  if (text === text.toLowerCase()) return !NICKNAME.test(text);
+  const capitals = name === name.toUpperCase() && text !== text.toUpperCase();
+  return (
+    capitals &&
+    text.slice(1) === text.slice(1).toLowerCase() &&
+    /(?:^|[.!?:;\n]["”»)]?)\s*["“«(]?$/.test(raw.slice(Math.max(0, start - 6), start))
+  );
+}
+
+/** How surely a mention means this entry: its whole name, one of its names, a family's alias. */
+function claimOn(d: Drone, text: string): number {
+  const key = phoneticKey(text);
+  if (phoneticKey(d.name) === key) return 3;
+  if ([d.cyrillic ?? "", ...d.name.split(/\s*\/\s*/)].some((n) => phoneticKey(n) === key)) return 2;
+  // An alias of several: "Shahed" is the family, "Shahed-136" one of its numbered variants.
+  return /\d/.test(d.name) === /\d/.test(text) ? 1 : 0;
+}
+
+/**
+ * One mention, one system. The matcher asks of each name alone whether the text holds it, so on
+ * its own it also finds "power" for POWER, IRIS in "IRIS-T", and three entries for one "Shahed".
+ * On 1,534 posts scored against the AI reading, those were right 42 times of 511, 54 of 601 and
+ * 83 of 360. A mention is therefore dropped when it
+ *  - is written as an ordinary word (isPlainWord), unless the entry's name is;
+ *  - stands inside a longer mention of another entry;
+ *  - is the same words as another entry's mention that names it more surely (claimOn).
+ */
+function oneSystemPerMention(raw: string, hits: Hit[]): Hit[] {
+  const known = hits.filter((h) => h.spans.length);
+  for (const h of known)
+    h.spans = h.spans.filter((span) => h.name === span.text || !isPlainWord(raw, span, h.name));
+  const all = known
+    .flatMap((h) => h.spans.map((span) => ({ d: h.d, span, claim: claimOn(h.d, span.text) })))
+    .sort((a, b) => a.span.start - b.span.start || b.span.end - a.span.end);
+  const lost = new Set<Span>();
+  // Sorted by start, the longest first: what covers a mention stands before it, and near.
+  let open: typeof all = [];
+  for (const x of all) {
+    open = open.filter((o) => o.span.end >= x.span.end);
+    for (const o of open) {
+      if (o.d === x.d) continue;
+      const same = o.span.start === x.span.start && o.span.end === x.span.end;
+      if (!same || o.claim > x.claim) lost.add(x.span);
+      else if (x.claim > o.claim) lost.add(o.span);
+    }
+    open.push(x);
+  }
+  // A match whose place was not found cannot be weighed against the others, so it stands.
+  return hits.filter((h) => !known.includes(h) || h.spans.some((span) => !lost.has(span)));
+}
+
 export function resolveSystems(
   raw: string,
   catalog: Drone[],
@@ -143,18 +246,23 @@ export function resolveSystems(
   // The catalogue's names, read once: step 2 compares every detected name against all of them.
   const entries = catalog.map((d) => ({ d, names: catalogNames(d) }));
   // 1. Catalog mentions, in any script or romanisation ("Ланцет" finds Lancet)
-  for (const { d, names } of entries) {
-    const hit = names.find((n) => mentionsName(raw, n));
-    if (hit && !seen.has(d.id)) {
-      seen.add(d.id);
-      const nameForms = [d.name, d.cyrillic, ...d.name.split(/\s*\/\s*/)];
-      const matchedVia = nameForms.includes(hit)
-        ? "name"
-        : ruleAliases?.get(d.id)?.includes(hit)
-          ? "rule_alias"
-          : "alias";
-      systems.push({ name: hit, matchId: d.id, matchedVia });
-    }
+  const found = entries.flatMap(({ d, names }) => {
+    const held = names.filter((n) => mentionsName(raw, n));
+    return held.length ? [{ d, held }] : [];
+  });
+  // After the search: the matcher remembers one text, and this asks it about many short ones.
+  const spansOf = spanFinder(raw);
+  const hits = found.map(({ d, held }) => ({ d, name: held[0]!, spans: held.flatMap(spansOf) }));
+  for (const { d, name: hit } of oneSystemPerMention(raw, hits)) {
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    const nameForms = [d.name, d.cyrillic, ...d.name.split(/\s*\/\s*/)];
+    const matchedVia = nameForms.includes(hit)
+      ? "name"
+      : ruleAliases?.get(d.id)?.includes(hit)
+        ? "rule_alias"
+        : "alias";
+    systems.push({ name: hit, matchId: d.id, matchedVia });
   }
   // Built on the first detected name that needs them: most posts name only catalogued systems.
   let catalogKeys: Set<string> | undefined;

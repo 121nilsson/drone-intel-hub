@@ -32,12 +32,25 @@ const CORRECTED: Record<string, { was: Answer; is?: string }[]> = {
   b9add82f: [{ was: { semantic: "dimension.length", value: 14, unit: "m" } }],
 };
 
+/** Names locked in from an ordinary word, or from the family inside a numbered variant's name. */
+const NOT_NAMED: Record<string, string> = {
+  "1bea2e0f": "AHEAD",
+  b1008600: "AHEAD",
+  b9add82f: "AHEAD",
+  // «Герань-5», which is found.
+  "4a7bb207": "Geran",
+  // A grille welded on an armoured vehicle: «мангал».
+  ab5a2f2f: "MANGAL",
+};
+
 function corrected(fx: EvalFixture): EvalFixture {
   const rows = CORRECTED[fx.id.slice(0, 8)] ?? [];
   const isRow = (e: Answer) =>
     rows.find((r) => r.was.semantic === e.semantic && r.was.value === e.value);
+  const wrongName = NOT_NAMED[fx.id.slice(0, 8)];
   return {
     ...fx,
+    expectNames: (fx.expectNames ?? []).filter((n) => n !== wrongName),
     expect: fx.expect.flatMap((e) => {
       const row = isRow(e);
       if (!row) return [e];
@@ -55,6 +68,8 @@ describe("eval corpus regressions", () => {
         const fx = fixtures.find((f) => f.id.startsWith(id));
         expect(fx?.expect, id).toContainEqual(was);
       }
+    for (const [id, name] of Object.entries(NOT_NAMED))
+      expect(fixtures.find((f) => f.id.startsWith(id))?.expectNames, id).toContain(name);
   });
   for (const fx of fixtures) {
     it(`${fx.source} (${fx.id.slice(0, 8)})`, async () => {

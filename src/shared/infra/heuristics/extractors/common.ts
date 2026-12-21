@@ -17,7 +17,8 @@ export type AddSpec = (
   raw?: string,
 ) => void;
 
-export const NUMBER = String.raw`\d(?:[\d., ]*\d)?`;
+// Bounded: open-ended, a run of 30,000 digits is read again from each of them.
+export const NUMBER = String.raw`\d(?:[\d., ]{0,24}\d)?`;
 /**
  * Figures a cue has already claimed, shared by the extractors of one text: a figure written before
  * its cue, or read from a verb, is only looked for among the ones no cue has.

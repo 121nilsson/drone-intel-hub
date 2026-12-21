@@ -275,21 +275,8 @@ export const en: Lexicon = {
     ],
     // Not the warhead's or a load's: PART_WEIGHT in structure.ts reads what stands before it.
     weightTotal: ["(?:total |gross |overall |system )?(?:weight|mass)(?!\\p{L})", "weighing"],
-    craft: [
-      "boat",
-      "vessel",
-      "ship",
-      "USV",
-      "UUV",
-      "craft",
-      "submarine",
-      "aircraft",
-      "drone",
-      "UAV",
-      "vehicle",
-      "missile",
-    ],
   },
+  nicknames: ["shahed", "lancet", "geran"],
   observations: {
     counted: {
       jammer: ["jammers?"],

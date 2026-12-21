@@ -197,9 +197,12 @@ export interface Lexicon {
     weightLaunch: string[];
     /** Weight without saying which ("Weight: 6.5 tonnes", "масою 12 кг"). */
     weightTotal: string[];
-    /** A vessel or airframe, after its length written as an adjective ("a 9-meter USV"). */
-    craft: string[];
   };
+  /**
+   * Systems so common that reports write them as words, in small letters ("шахеди", "мавики"), as
+   * word starts. Any other catalogue name in small letters is taken for the ordinary word it is.
+   */
+  nicknames: string[];
   /**
    * Vocabulary of the observation readers (extractors/observations.ts) and the fiber-spool claim.
    * A list may be empty where the English entry already covers the language (acronyms like GPS).

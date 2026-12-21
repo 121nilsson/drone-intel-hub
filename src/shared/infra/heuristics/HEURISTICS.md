@@ -6,6 +6,9 @@ heuristics/
   regex-cache.ts          getRe: compiled-pattern cache keyed on pattern + flags
   names.ts                detectNames, mentions, resolveSystems (catalog + variants;
                           stop-worded catalog names — e.g. calendar words — never match)
+  attribution.ts          clausesOf: which clauses are about which of the systems named
+  figures.ts              figuresOf: every measured figure of a text, found once (value, unit,
+                          span end, number words, bracketed conversions)
   facts.ts                extractFacts: schema-checked sink + SPEC_EXTRACTORS order
   pricing.ts              unit price vs contract value (never mixed)
   extractors/
@@ -14,6 +17,7 @@ heuristics/
     structure.ts          weights, payload, warhead, fuel capacity, dimensions
     observations.ts       counted equipment, sensors, guidance, propulsion, RF bands
                           (vocabulary from lexicon `observations`)
+    frames.ts             figures stated by a verb ("can carry up to 200 kg"); runs last
     dynamic.ts            RuleSnapshot cues (fixed units/guards per target) + context filters
 heuristic-ai.ts           HeuristicExtractor: orchestration, domain/origin, confidence
 ```
@@ -30,14 +34,32 @@ class's envelope (engagement/detection range) could be read as a vehicle's own f
 
 ## measureCue contract
 
-- `order: "before"`: cue → ≤gap non-digits → number → unit. Gap excludes `\n`.
-- `order: "after"`: number → unit → ≤gap → cue. Gap also stops at `.` and `;`.
-- `notAfter`: reject when the text from 24 chars before the match up to the number matches
-  (cross-class guard). For `order: "before"` that window includes the cue itself.
+`figures.ts` decides what a figure is; `measureCue` only decides whose property it is.
+
+- `order: "before"`: cue, then the figure. Up to 24 characters of anything but a digit or a line
+  break may stand between, or 64 when a linking verb (lexicon `links`) does.
+- `order: "after"`: figure, then the cue ("a 750 km range"). The gap also stops at `.` and `;`.
+- `taken`: the figures of one text that a cue has claimed. An after-cue, a verb (`frames.ts`) and a
+  cue marked `yields` only take what is left, so the order in `SPEC_EXTRACTORS` matters: the more
+  exact reader first.
+- `notWithin`, `notBetween`, `notBefore`, `notAfter`, `notInSentence`: reject by what stands in
+  that place. Test every guard both ways: what it must stop, and the nearest reading it must not.
+
+## Whose name, whose figure
+
+- One mention names one system (`oneSystemPerMention` in `names.ts`): the longest name, then the
+  entry it names most surely. A name written as an ordinary word is one, unless it is in lexicon
+  `nicknames`. The verifier's matcher (`name-key.ts`) is not changed by this.
+- A clause belongs to the systems it names. One that names none belongs to the last clear subject,
+  for two sentences of prose or all lines of a spec sheet (`clausesOf`).
 
 ## Ownership
 
 - `range`/`altitude`/`speed`: uav (guarded by `notAfter` against C-UAS/SHORAD cues).
+- `link_range` (how far the data link reaches) and `combat_radius` are their own keys, never
+  `range`. A figure in a sentence about striking something in the air is `engagement_range` or
+  `target_altitude_max`.
+- `weight` is a mass the post does not say which kind of; it is read last.
 - `engagement_range`, `detection_range`, `target_*`: shorad / cuas.
 - Altitude discipline: engagement/interception altitude cues (lexicon `targetAltitude`) route to
   shorad `target_altitude_max` and feed the uav `notAfter` envelope, so one figure never lands in

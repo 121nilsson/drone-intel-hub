@@ -109,8 +109,8 @@ export const sv: Lexicon = {
     weightEmpty: ["tomvikt", "tömvikt", "nettovikt"],
     weightLaunch: ["startvikt", "startmassa", "väger"],
     weightTotal: ["(?<!\\p{L})(?:total)?vikt(?!\\p{L})"],
-    craft: ["båt(?:en)?", "fartyg(?:et)?", "farkost(?:en)?"],
   },
+  nicknames: ["shahed", "lancet", "geran"],
   observations: {
     counted: {
       jammer: ["störsändare(?:n|na)?"],
