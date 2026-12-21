@@ -11,10 +11,8 @@ import { setServerServices } from "@/shared/infra/server-services.server";
  */
 const store = vi.hoisted(() => {
   const status = new Map<string, string>();
-  const updates: string[] = [];
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join("?").replace(/\s+/g, " ").trim();
-    updates.push(sql);
     if (!sql.startsWith("update dynamic_rules set status = 'active'"))
       throw new Error(`unexpected statement: ${sql}`);
     const params = [...sql.matchAll(/(\w+) = (?:any\()?\?/g)].map((m) => m[1]);
@@ -25,7 +23,7 @@ const store = vi.hoisted(() => {
     status.set(id, "active");
     return Promise.resolve([{ id }]);
   };
-  return { status, updates, tag };
+  return { status, tag };
 });
 
 vi.mock("@/shared/infra/postgres/db.server", () => ({
@@ -33,8 +31,12 @@ vi.mock("@/shared/infra/postgres/db.server", () => ({
   db: () => store.tag,
 }));
 vi.mock("@/shared/infra/autonomy/ledger.server", () => ({ recordAutonomyEvent: vi.fn() }));
-// The sandbox always passes; `during` is what happens elsewhere while it reads the corpus.
-const during = vi.hoisted(() => ({ sandbox: async (_id: string): Promise<void> => {} }));
+// The sandbox always passes; `during` is what happens elsewhere while it reads the corpus, and
+// when a run asks for the activation lock ("busy": the wait timed out).
+const during = vi.hoisted(() => ({
+  sandbox: async (_id: string): Promise<void> => {},
+  lock: (): "busy" | "free" => "free",
+}));
 vi.mock("@/shared/infra/evaluation/rule-sandbox-sandbox.server", () => ({
   sandboxRule: async (id: string) => {
     await during.sandbox(id);
@@ -75,6 +77,7 @@ const provenRule = (id: string, targetKey: string) => {
 function world(rules: ReturnType<typeof provenRule>[]) {
   for (const r of rules) store.status.set(r.id, "shadow");
   const decisions: { ruleId: string; decision: DecisionKind; actor: string }[] = [];
+  const target = new Map(rules.map((r) => [r.id, r.targetKey]));
   let queue: Promise<unknown> = Promise.resolve();
   const fake = fakeRulesRepo({
     shadowRules: () => rules.filter((r) => store.status.get(r.id) === "shadow"),
@@ -82,9 +85,17 @@ function world(rules: ReturnType<typeof provenRule>[]) {
     recordDecision: (ruleId: string, decision: DecisionKind, actor: string) => {
       decisions.push({ ruleId, decision, actor });
     },
+    decisions: () =>
+      decisions.map((d) => ({
+        ...d,
+        category: `add_stopword:${target.get(d.ruleId) ?? d.ruleId}`,
+        origin: "autonomous_sandbox",
+        decidedAt: new Date().toISOString(),
+      })),
     autoActivatedLast24h: () => decisions.filter((d) => d.decision === "auto_activated").length,
     // One activation at a time, as the advisory lock does.
     withActivationLock: (fn: () => Promise<unknown>) => {
+      if (during.lock() === "busy") return { ok: false, reason: "another activation is running" };
       const turn = queue.then(fn);
       queue = turn.catch(() => {});
       return turn;
@@ -99,8 +110,8 @@ beforeEach(() => {
   vi.stubEnv("RULES_AUTOPROMOTE", "on");
   resetRuleRegistry();
   store.status.clear();
-  store.updates.length = 0;
   during.sandbox = async () => {};
+  during.lock = () => "free";
 });
 
 afterEach(() => {
@@ -135,8 +146,8 @@ describe("a shadow run and a rule someone else moved", () => {
   it("activates a rule once when a manual run overlaps the cron run", async () => {
     const w = world([provenRule("r1", "range")]);
     const runs = await Promise.all([runShadow(), runShadow()]);
-    // Both runs read the rule in shadow and tried it; only one moved it.
-    expect(store.updates).toHaveLength(2);
+    // Both runs read the rule in shadow and asked to activate it; only one moved it.
+    expect(w.callsOf("withActivationLock")).toHaveLength(2);
     expect(runs.flatMap((r) => r.promoted)).toEqual(["r1"]);
     expect(w.decisions).toEqual([
       { ruleId: "r1", decision: "auto_activated", actor: "autonomous" },
@@ -160,6 +171,80 @@ describe("a shadow run and a rule someone else moved", () => {
   });
 });
 
+describe("the promotion bar once the lock is held", () => {
+  /** What an overlapping run records while this one waits for the lock. */
+  const activatedElsewhere = (w: ReturnType<typeof world>, ...ids: string[]) => {
+    during.lock = () => {
+      during.lock = () => "free";
+      for (const ruleId of ids)
+        w.decisions.push({ ruleId, decision: "auto_activated", actor: "autonomous" });
+      return "free";
+    };
+  };
+
+  it("refuses a rule when an overlapping run used up the daily cap", async () => {
+    const w = world([provenRule("r1", "range")]);
+    activatedElsewhere(w, "x", "y");
+    expect(await runShadow()).toMatchObject({ ran: true, promoted: [] });
+    expect(store.status.get("r1")).toBe("shadow");
+    // The page reads the stored reasons.
+    expect(w.callsOf("saveShadowMetrics").at(-1)!.args).toEqual([
+      "r1",
+      expect.objectContaining({ blockers: ["daily cap 2 auto-activations reached"] }),
+    ]);
+    expect(w.decisions).toHaveLength(2);
+    expect(recordAutonomyEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second unproven rule in a category an overlapping run just used", async () => {
+    // The other run's rule is aimed at the same key, and no longer listed as a shadow rule.
+    const w = world([provenRule("r1", "range"), provenRule("theirs", "range")]);
+    store.status.set("theirs", "active");
+    activatedElsewhere(w, "theirs");
+    expect(await runShadow()).toMatchObject({ ran: true, promoted: [] });
+    expect(store.status.get("r1")).toBe("shadow");
+    expect(w.decisions).toHaveLength(1);
+  });
+
+  it("refuses when auto-promotion was switched off during the wait", async () => {
+    world([provenRule("r1", "range")]);
+    during.lock = () => {
+      vi.stubEnv("RULES_AUTOPROMOTE", "off");
+      return "free";
+    };
+    expect(await runShadow()).toMatchObject({ ran: true, promoted: [] });
+    expect(store.status.get("r1")).toBe("shadow");
+  });
+
+  it("two runs do not each activate a rule of one category when a lock wait times out", async () => {
+    const w = world([provenRule("r1", "range"), provenRule("r2", "range")]);
+    let asks = 0;
+    let bothWait = () => {};
+    const waiting = new Promise<void>((done) => (bothWait = done));
+    // One run holds the lock for r1; the other times out on r1 and goes on to wait for r2.
+    during.lock = () => {
+      asks++;
+      if (asks === 2) return "busy";
+      if (asks === 3) bothWait();
+      return "free";
+    };
+    during.sandbox = async (id) => (id === "r1" ? await waiting : undefined);
+    const runs = await Promise.all([runShadow(), runShadow()]);
+    expect(asks).toBe(3);
+    expect(runs.flatMap((r) => r.promoted)).toEqual(["r1"]);
+    expect(store.status.get("r2")).toBe("shadow");
+    expect(w.decisions).toHaveLength(1);
+  });
+
+  it("does not hold an analyst to the system's cap", async () => {
+    const w = world([provenRule("r1", "range")]);
+    for (const ruleId of ["x", "y"])
+      w.decisions.push({ ruleId, decision: "auto_activated", actor: "autonomous" });
+    expect(await activateRule("r1")).toMatchObject({ ok: true });
+    expect(store.status.get("r1")).toBe("active");
+  });
+});
+
 describe("the statuses a rule may be activated from", () => {
   const all = [
     "candidate",
@@ -176,7 +261,10 @@ describe("the statuses a rule may be activated from", () => {
     const moved: string[] = [];
     for (const status of all) {
       store.status.set(status, status);
-      const res = await activateRule(status, actor);
+      const res = await activateRule(
+        status,
+        actor === "analyst" ? { actor } : { actor, blockers: async () => [] },
+      );
       if (res.ok) moved.push(status);
       else expect(res.reason).toMatch(/no longer waiting for activation/);
     }

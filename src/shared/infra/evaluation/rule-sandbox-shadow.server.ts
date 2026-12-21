@@ -44,7 +44,7 @@ export async function runShadow(): Promise<ShadowRunResult> {
       .sort()[0]!;
     // shadowStep takes at most 200 per rule; a deeper backlog drains over later runs.
     const candidates = await candidatesSince(since, 1000);
-    let { trust, autoLast24h } = await decisionsAndTrust();
+    let standing = await decisionsAndTrust();
     let active = await activeRows();
     const promoted: string[] = [];
     let evaluated = 0;
@@ -60,24 +60,36 @@ export async function runShadow(): Promise<ShadowRunResult> {
       );
       evaluated += metrics.evaluated - before.evaluated;
       const category = ruleCategory(rule.kind, rule.targetKey);
-      const verdict = promotionVerdict({
-        origin: rule.origin,
-        metrics,
-        trust: trust[category],
-        autoActivatedLast24h: autoLast24h,
-        now: new Date(),
-      });
-      const blockers = autopromoteEnabled()
-        ? verdict.reasons
-        : [...verdict.reasons, "auto-promotion disabled (RULES_AUTOPROMOTE=off)"];
+      const blockersNow = ({ trust, autoLast24h }: typeof standing) => {
+        const { reasons } = promotionVerdict({
+          origin: rule.origin,
+          metrics,
+          trust: trust[category],
+          autoActivatedLast24h: autoLast24h,
+          now: new Date(),
+        });
+        return autopromoteEnabled()
+          ? reasons
+          : [...reasons, "auto-promotion disabled (RULES_AUTOPROMOTE=off)"];
+      };
+      const blockers = blockersNow(standing);
       await rulesRepo().saveShadowMetrics(rule.id, { ...metrics, blockers });
-      if (!verdict.promote || !autopromoteEnabled()) continue;
-      const res = await activateRule(rule.id, "autonomous");
+      if (blockers.length) continue;
+      const res = await activateRule(rule.id, {
+        actor: "autonomous",
+        blockers: async () => {
+          const late = blockersNow(await decisionsAndTrust());
+          // The page shows what a rule waits on, so a refusal here has to reach it too.
+          if (late.length)
+            await rulesRepo().saveShadowMetrics(rule.id, { ...metrics, blockers: late });
+          return late;
+        },
+      });
       if (res.ok) promoted.push(rule.id);
       // Later shadows compare against the rule set that is now live, and count the cap anew. Also
       // after a refusal: an overlapping run may have activated this rule, or others.
       active = await activeRows();
-      ({ trust, autoLast24h } = await decisionsAndTrust());
+      standing = await decisionsAndTrust();
     }
     return { ran: true, reason: "ok", rules: rows.length, evaluated, promoted };
   } catch (e) {
