@@ -500,5 +500,369 @@
     "source": "https://militarnyi.com/uk/news/shveytsariia-posylytsia-dvoma-dodatkovymy-kompleksamy-ppo-iris-t-slm/",
     "text": "Комплекс здатний уражати повітряні цілі на відстані до 40 км та висоті до 20 км.",
     "expect": ["engagement_range=40km", "target_altitude_max=20km"]
+  },
+  {
+    "id": "en-0",
+    "lang": "en",
+    "source": "https://en.defence-ua.com/analysis/russian_corvette_stoikiy_puts_a_cope_cage_over_its_redut_missile_cells_a_fix_that_would_stop_its_own_air_defense_from_firing-20618.html",
+    "text": "Besides \"cope cage\" over 12 vertical launchers of Redut SAM, Janes image of corvette Stoikiy also draws attention to net over launchers for eight Kh-35 Uran anti-ship missiles, sandbags around bow 100mm A-190 gun mount and five antennas that may be part of onboard EW system for countering Ukrainian long-range UAVs.",
+    "expect": []
+  },
+  {
+    "id": "en-1",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/91775",
+    "text": "Triton can travel up to 60 kilometers (37 miles) on land and up to 8 kilometers (5 miles) on water, carrying as much as 200 kilograms (inesses assess the damage and burned-out cars fill a Kyiv courtyard.",
+    "expect": ["range=60km", "range=8km", "payload=200kg"]
+  },
+  {
+    "id": "en-2",
+    "lang": "en",
+    "source": "https://defence-industry.eu/?p=121298",
+    "text": "Valor is less than a metre long and 60cm wide, weighs ters and steered by a Navy mine warfare specialist using a joystick or a hand-held controller like those used for video games.",
+    "expect": ["width=60cm"]
+  },
+  {
+    "id": "en-3",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/92489",
+    "text": "Higher echelon officers can be 20-year-old individuals responsible for 100+ km-wide (62 mile) swaths of the front line and command of thousands of combat vehicles and dozens of specialist units like assault infantry, artillery, reconnaissance, and drone troops.",
+    "expect": []
+  },
+  {
+    "id": "en-4",
+    "lang": "en",
+    "source": "https://breakingdefense.com/?p=103604",
+    "text": "Army awards Carnegie Robotics $606M to develop autonomous logistics vehicles\nWASHINGTON — The Army awarded Carnegie Robotics a $605.7 million indefinite-delivery/indefinite-quantity contract for the service’s Autonomy Transport Vehicle System (ATV-S), the Pentagon announced Thursday.",
+    "expect": []
+  },
+  {
+    "id": "en-5",
+    "lang": "en",
+    "source": "https://en.defence-ua.com/news/why_saab_340_aewc_aircraft_first_shown_on_video_by_ukrainian_air_force_is_important_for_countering_guided_aerial_bombs-20597.html",
+    "text": "However, it is worth noting that an AEW&C aircraft is relatively sluggish and vulnerable in the air, particularly to russian long-range air-to-air missiles such as the R-37M. There is also the threat of missile and drone attacks on its airbases. Therefore, operating the Saab 340 AEW&C will involve specific limitations and require taking the enemy's capabilities into account.",
+    "expect": []
+  },
+  {
+    "id": "en-6",
+    "lang": "en",
+    "source": "https://breakingdefense.com/?p=102809",
+    "text": "Speaking to an audience broadly composed of defense executives, lawmakers and military officials, Trump’s roughly 45 minute long speech jumped between topics, touching lightly on a number of defense issues while scattering in culture fights such as tangling over John Wayne’s legacy.",
+    "expect": []
+  },
+  {
+    "id": "en-7",
+    "lang": "en",
+    "source": "https://www.suasnews.com/?p=107952",
+    "text": "Rather than relying on prepared airbases, the Bussard is designed for lean field deployment from a standard 20-foot ISO container. Measuring 7.8 metres in enclosing diameter with a 1.8-metre propeller, the aircraft requires 400 metres for take-off and 300 metres for landing, allowing crews to operate directly from short grass strips and improvised runways.",
+    "expect": ["diameter=7.8m"]
+  },
+  {
+    "id": "en-8",
+    "lang": "en",
+    "source": "https://www.edrmagazine.eu/?p=55189",
+    "text": "An acoustic modem lets operators send orders to the vehicle underwater at up to 2–3 km and track it in real time from SEABER’s SEAPLAN software.",
+    "expect": []
+  },
+  {
+    "id": "en-9",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/93175",
+    "text": "It is said to carry a 4-kilogram (8.8-pound) payload over a range of around 15 kilometers (9.4 miles) at a 60-minute flight time.",
+    "expect": ["payload=4kg", "range=15km", "endurance=60min"]
+  },
+  {
+    "id": "en-10",
+    "lang": "en",
+    "source": "https://www.twz.com/?p=6609538",
+    "text": "Just back from his trip to Shenzhen, where he met with leaders from China and Russia, President Donald Trump boasted ually it’s a 20-hour flight that usually included fuel stop-8i established new marks for maximum takeoff weight and flight duration, according to information provided to the White House press pool after the aircraft arrived at Joint Base Andrews last night shortly after 8 p.m.",
+    "expect": []
+  },
+  {
+    "id": "en-11",
+    "lang": "en",
+    "source": "https://en.defence-ua.com/news/polands_50m_aid_package_for_ukraine_includes_just_two_mig_29s_one_flyable_one_for_spare_parts_plus_piorun_shells-20256.html",
+    "text": "Poland’s €50M Aid Package for Ukraine Includes Just Two MiG-29s — One Flyable, One for Spare Parts Plus Piorun, Shells\nAfter prolonged wait Poland finally allocates new military aid package for Ukraine, but declared volume amounts to only €50 million, which from start hints at relatively small scale of deliveries.",
+    "expect": []
+  },
+  {
+    "id": "en-12",
+    "lang": "en",
+    "source": "https://www.edrmagazine.eu/?p=55001",
+    "text": "The EXTRA-MR (Medium-Range) is a precision-guided rocket munition designed for mid-range operational scenarios, enabling highly accurate engagement of high-value targets at ranges of up to 80 km. Fully compatible with Elbit Systems’ PULS and existing C4I architectures, the system provides a flexible and cost-effective capability across a broad range of mission profiles.",
+    "expect": ["range|engagement_range=80km"]
+  },
+  {
+    "id": "en-13",
+    "lang": "en",
+    "source": "https://www.navalnews.com/?p=94948",
+    "text": "The short-range air-defence (SHORAD) configuration mounts Rheinmetall’s Seasnake 30 naval gun firing KCE-30 30 x 173 mm ammunition to engage drones, loitering munitions, helicopters, and small surface or coastal targets. In February 2026, FMV placed an initial order for eight Seasnake 30 systems to arm Swedish combat boats under the Amphibious Battalion 2030 programme.",
+    "expect": []
+  },
+  {
+    "id": "en-14",
+    "lang": "en",
+    "source": "https://breakingdefense.com/?p=98206",
+    "text": "Osh Kosh's electric Joint Light Tactical Vehicle on the AUSA show floor Oct. 12, 2026. (Breaking Defense)\nHanwha Defense USA showed off its 155 mm artillery shells at the 2026 AUSA expo. (Breaking Defense)\nAEO Night Hawk Systems displayed their surveillance assembly, with sensors honing in on bystanders at the 2026 AUSA conference in Washington. (Breaking Defense)",
+    "expect": []
+  },
+  {
+    "id": "en-15",
+    "lang": "en",
+    "source": "https://www.twz.com/?p=6599912",
+    "text": "Many AI-generated and enthusiast-made B-21 fact sheets have gone viral on social media showing wingspans under 130 feet, which only helped propel the nonsense. Now we can definitively say, give or take a few feet, the B-21 spans 152 feet and is 61 feet long.",
+    "expect": ["wingspan=152ft", "length=61ft"]
+  },
+  {
+    "id": "en-16",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/87207",
+    "text": "The vessel, named the Wine Trader, reported a fire at around 7:00 am (0400 GMT), approximately 13 nautical miles southeast of the Romanian city of Sulina, the Romanian Naval Authority said in a press release.",
+    "expect": []
+  },
+  {
+    "id": "en-17",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/92385",
+    "text": "The proposal would require congressional intelligence committees to be notified within 24 hours of any interruption in that support, according to his office.",
+    "expect": []
+  },
+  {
+    "id": "en-18",
+    "lang": "en",
+    "source": "https://euromaidanpress.com/?p=428174",
+    "text": "Russia is building jet drones that fly 800 kilometers per hour, and Ukraine says it is already working on how to stop next generation.",
+    "expect": ["max_speed|speed=800km/h"]
+  },
+  {
+    "id": "en-19",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/87351",
+    "text": "According to the Ukrainian head of state, domestic interceptor drones utilizing satellite links faced artificial velocity caps of approximately 70 km/h (43 mph), while Russian turbojet drones penetrated sovereign airspace at velocities exceeding 400 km/h (249 mph).",
+    "expect": ["max_speed|speed=70km/h", "max_speed|speed=400km/h"]
+  },
+  {
+    "id": "en-20",
+    "lang": "en",
+    "source": "https://breakingdefense.com/?p=99941",
+    "text": "Ravenstorm offers a high subsonic cruise speed and features a 500 kg (1102.3 lbs.) internal weapons bay capacity, per Airbus literature. It is the second in a family of three CCA designs also including the U740 Valkyrie, and an unnamed third system.",
+    "expect": ["payload=500kg"]
+  },
+  {
+    "id": "en-21",
+    "lang": "en",
+    "source": "https://euromaidanpress.com/?p=428342",
+    "text": "Ukraine’s swimming robot can tow 10 tons, its maker says. Hook up a gun, and the shells ride aboard. It has already swum across the Desna River, its team says, and Ukraine’s Defense Ministry cleared it for use in 2025.",
+    "expect": ["payload=10t"]
+  },
+  {
+    "id": "en-22",
+    "lang": "en",
+    "source": "ukrinform-war|rss:4179449",
+    "text": "As of October 22, according to intelligence data, the Russian Federation’s Aerospace Forces had approximately 140 Su-34s of various modifications in service, including the upgraded Su-34M (Su-34NVO).",
+    "expect": []
+  },
+  {
+    "id": "en-23",
+    "lang": "en",
+    "source": "https://www.navalnews.com/?p=94662",
+    "text": "Noting that the navy recently seized 3.3 tonnes of narcotics at sea in the region, the captain said this problem has a particularly high impact in PIC nations.",
+    "expect": []
+  },
+  {
+    "id": "en-24",
+    "lang": "en",
+    "source": "https://www.edrmagazine.eu/?p=55548",
+    "text": "Euronaval 2026 – MKE unveils its Tolga 20 mm Dual Revolver RCWS",
+    "expect": []
+  },
+  {
+    "id": "en-25",
+    "lang": "en",
+    "source": "https://www.edrmagazine.eu/?p=55197",
+    "text": "The system reaches speeds exceeding 360 km/h, with a technology roadmap targeting 420 km/h, an endurance of 20 to 25 minutes and an estimated operational range of 40 to 50 kilometres, depending on conditions and mission profile.",
+    "expect": ["max_speed|speed=360km/h", "endurance=25min", "range=50km"]
+  },
+  {
+    "id": "en-26",
+    "lang": "en",
+    "source": "https://defence-industry.eu/?p=121865",
+    "text": "In June, Boeing showed off a version with a wing more than 25% larger that can carry another 2,000 pounds of fuel, weapons and equipment. Maximum take-off weight goes up from 10,000 to 12,000 pounds, and the aircraft can carry two AMRAAM missiles or four Small Diameter Bombs inside its body, plus three optional outside weapon stations.",
+    "expect": ["weight_mtow=12000lb"]
+  },
+  {
+    "id": "en-27",
+    "lang": "en",
+    "source": "https://defence-industry.eu/?p=121906",
+    "text": "At HII’s Ingalls Shipbuilding in Pascagoula, workers removed the twin 155mm Advanced Gun Systems and installed Large Missile Vertical Launch System (LMVLS) modules designed to support CPS integration.",
+    "expect": []
+  },
+  {
+    "id": "en-28",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/92766",
+    "text": "Following a separate phone conversation with Trump lasting more than 50 minutes, Zelensky said Ukraine supported three proposed ceasefire periods, including an additional pause from Dec. 24 to Dec. 26, covering Christmas as officially celebrated in Ukraine.",
+    "expect": []
+  },
+  {
+    "id": "en-29",
+    "lang": "en",
+    "source": "https://one.sightlinemg.com/defensenews/news/2026/11/16/marine-corps-doubles-extends-contract-for-m27-rifles/",
+    "text": "Like its predecessors, the M27 is chambered for 5.56mm NATO rounds and is can use the same 30-round magazine. Modeled after the HK416 — the weapon used to kill Osama bin Laden — the M27 uses a short-stroke gas-piston operating system, but it features a barrel at 16.5 inches. The longer barrel gives the M27 greater range.",
+    "expect": []
+  },
+  {
+    "id": "en-30",
+    "lang": "en",
+    "source": "https://breakingdefense.com/?p=101321",
+    "text": "Telle did not disclose many details on the rodeo at the time, but in Monday’s solicitation, the Army announced it will select companies to build 400 Group 1 (meaning 20 lbs or less) one-way attack drones coupled with 20 ground combat stations each by March 1. The vendors will be provided with battery packs, brushless motors, MK118 lethality kits and frame kits via government furnished equipment to build such drones.",
+    "expect": []
+  },
+  {
+    "id": "en-31",
+    "lang": "en",
+    "source": "https://en.defence-ua.com/news/belarus_now_makes_jet_kamikaze_drones_180km_mirotvorets_already_delivered_to_kremlin_backed_haftar_in_libya-20140.html",
+    "text": "In base target drone variant Berkut-VM has following characteristics: flight duration up to 30 minutes, flight altitude up to 3,000 meters, flight radius up to 110 kilometers, speed 400 kilometers per hour.",
+    "expect": ["endurance=30min", "altitude=3000m", "range=110km", "max_speed|speed=400km/h"]
+  },
+  {
+    "id": "en-32",
+    "lang": "en",
+    "source": "https://defence-blog.com/?p=103969",
+    "text": "China upgrades its VT-4 export tank with a drone-killing gun. A new version of China&#8217;s VT-4 export tank has been spotted with a 30 mm remote-controlled cannon and a small radar on its roof, apparently built to shoot down drones, ahead of its expected debut at the Zhuhai airshow. Photos of the tank, believed to be designated VT-4B, began circulating on social media on Friday, [&#8230;]",
+    "expect": []
+  },
+  {
+    "id": "en-33",
+    "lang": "en",
+    "source": "ukrinform-war|rss:4175506",
+    "text": "As reported by Ukrinform, over the past 24 hours, Russian forces attacked three districts of the Dnipropetrovsk region nearly 20 times with missiles and drones, killing one person.",
+    "expect": []
+  },
+  {
+    "id": "en-34",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/87326",
+    "text": "On Oct. 9, US President Donald Trump announced an abrupt diesel deal with Putin, saying that Russia agreed to supply over 300,000 tons of diesel fuel to the US and global markets. Another 500,000 tons would follow in November and 1 million tons after that.",
+    "expect": []
+  },
+  {
+    "id": "en-35",
+    "lang": "en",
+    "source": "ukrinform-war|rss:4192492",
+    "text": "In addition to the previously known Molniya-1 and Molniya-2 FPV drones and the Molniya-R reconnaissance variant, the lineup now includes the Molniya-PVO interceptor, the four-engine Molniya-13 with a payload capacity of 13 kg, and a version powered by an internal combustion engine. The latter uses a Chinese DLE60 two-stroke engine, previously identified in early versions of the Gerbera drone.",
+    "expect": ["payload=13kg"]
+  },
+  {
+    "id": "en-36",
+    "lang": "en",
+    "source": "https://www.twz.com/?p=6611417",
+    "text": "The newly emerged design is relatively small at roughly 180 feet (55 meters) long and 49 feet (15 meters) at its widest.",
+    "expect": ["length=180ft", "width=49ft"]
+  },
+  {
+    "id": "en-37",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/86925",
+    "text": "EBRD Expands Ukraine War-Risk Insurance to $168M. The EBRD is raising the capacity of its war-risk insurance facility to $168 million.",
+    "expect": []
+  },
+  {
+    "id": "en-38",
+    "lang": "en",
+    "source": "https://defence-industry.eu/?p=120990",
+    "text": "Lockheed Martin puts the range of the current LRASM at 320 to 480 kilometers ( guidance takes over, built to pick out specific targets.",
+    "expect": ["range=480km"]
+  },
+  {
+    "id": "en-39",
+    "lang": "en",
+    "source": "https://www.twz.com/?p=6597765",
+    "text": "Published performance figures for the U740 include a maximum takeoff weight of around 3,000 kilograms (6,600 pounds). Airbus lists a range exceeding 5,000 kilometers (3,100 miles) and a service ceiling of 45,000 feet.",
+    "expect": ["weight_mtow=3000kg", "range=5000km", "altitude=45000ft"]
+  },
+  {
+    "id": "en-40",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/88918",
+    "text": "In an Wednesday, Oct. 28 update, Ukrainian Human Rights Commissioner Dmytro Lubinets said the first 30 hours had passed without incidents.",
+    "expect": []
+  },
+  {
+    "id": "en-41",
+    "lang": "en",
+    "source": "https://www.twz.com/?p=6615364",
+    "text": "Air Force has shown off an adapter that allows seven-shot 70mm rocket pods to be loaded onto fighters via launch rails originally designed to fire air-to-air missiles like the AIM-9 and AIM-120. This opens up options for even larger loads of laser-guided Advanced Precision Kill Weapon System II (APKWS II) rockets, which could be especially valuable for drone-hunting missions. For instance, with the adapters, an F-15 could be able to carry up to 10 pods, five under each wing, for a total of 70 rockets.",
+    "expect": []
+  },
+  {
+    "id": "en-42",
+    "lang": "en",
+    "source": "ukrinform-war|rss:4177152",
+    "text": "What makes these missiles unique is that they explode in the air as they approach their target, striking everything within a 400-meter radius,” Zelenskyy said.",
+    "expect": []
+  },
+  {
+    "id": "en-43",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/88192",
+    "text": "Zelensky contrasted the limited deliveries to Ukraine with the roughly 2,000 partner-supplied interceptors fired during the first 84 hours of fighting in the Middle East.",
+    "expect": []
+  },
+  {
+    "id": "en-44",
+    "lang": "en",
+    "source": "https://www.twz.com/?p=6610792",
+    "text": "The W5000 is designed to carry up to five metric tons of cargo, with a reported maximum range of 2,600 kilometers (1,616 miles), maximum takeoff weight of 10.8 tons (21,600 pounds), and cargo compartment volume exceeding 65 cubic meters (2,295 cubic feet).",
+    "expect": ["payload=5t", "range=2600km", "weight_mtow=21600lb"]
+  },
+  {
+    "id": "en-45",
+    "lang": "en",
+    "source": "https://www.war.gov/News/News-Stories/Article/Article/4663350/pentagon-celebrates-second-annual-christmas-tree-lighting-ceremony/",
+    "text": "Before illuminating the 14-foot Nellie Stevens holly tree, Hegseth's wife, Jennifer, spoke to the gathering S Gerald R.",
+    "expect": []
+  },
+  {
+    "id": "en-46",
+    "lang": "en",
+    "source": "https://euromaidanpress.com/?p=434516",
+    "text": "The severe GPS jamming over Stockholm, Åland, and the wider area came from a ship, an analyst said on X on 27 November. It was a \"dark ship,\" one with its tracking transponder switched off, in international waters 75 km south of Finland's Åland Islands, with a high-power signal on a GPS frequency right above it, according to the analyst, who posts as auonsson.",
+    "expect": []
+  },
+  {
+    "id": "en-47",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/87790",
+    "text": "Technical analysis of the Wunstorf drone by Germany’s Federal Criminal Police Office highlighted many similarities to those recovered in Leipzig which contained around 1.8 kilograms (4 pounds) of high explosives in tin cans attached to the drones.",
+    "expect": ["payload|warhead=1.8kg"]
+  },
+  {
+    "id": "en-48",
+    "lang": "en",
+    "source": "https://www.edrmagazine.eu/?p=55424",
+    "text": "These highly capable F-16s are equipped with the AN/APG-83 AESA radar and according to the RMAF will come armed with the AIM-120C-8 AMRAAM – the export version of the AIM-120D believed to have a range of around 180 km (112 miles). That is considered to be double the range of the AIM-120C.",
+    "expect": ["range|engagement_range=180km"]
+  },
+  {
+    "id": "en-49",
+    "lang": "en",
+    "source": "https://www.kyivpost.com/post/91644",
+    "text": "Aircraft from Russian President Vladimir Putin’s presidential fleet were used to transport Ukrainian children to Russia, according to Yale research revisited by CBS’s 60 Minutes on Sunday, Nov. 29.",
+    "expect": []
+  },
+  {
+    "id": "en-50",
+    "lang": "en",
+    "source": "https://www.suasnews.com/?p=108000",
+    "text": "Rounding out the report, the FAA details its initial demand forecast for Advanced Air Mobility—aircraft over 1,320 lbs utilizing powered-lift, distributed propulsion, or eVTOL configurations. Backed by the November 2024 Special Federal Aviation Regulation (SFAR) for powered-lift pilot certification and a new federal eVTOL pilot program established under EO 14307, OEMs including Joby Aviation, Archer Aviation, and BETA Technologies are targeting Entry Into Service (EIS) in the 2026–2027 window.",
+    "expect": []
+  },
+  {
+    "id": "en-51",
+    "lang": "en",
+    "source": "https://euromaidanpress.com/?p=431073",
+    "text": "Pishko called the tunnel, almost 6 km long, “another achievement of our engineering ingenuity,” saying it allows “uninterrupted and camouflaged” movement and carries deliveries of food and ammunition.",
+    "expect": []
   }
 ]
