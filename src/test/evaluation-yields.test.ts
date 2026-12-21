@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Candidate, Extraction } from "@/entities/drone/types";
+import type { Candidate } from "@/entities/drone/types";
 import type { IntelExtractor } from "@/shared/contracts/ai";
 import { newShadowMetrics, shadowStep } from "@/shared/infra/evaluation/autonomy";
 import type { EvalFixture } from "@/shared/infra/evaluation/evaluation";
@@ -54,7 +54,7 @@ const candidate = (i: number): Candidate =>
     raw: text(i),
     status: "queued",
     createdAt: new Date(Date.UTC(2026, 11, 20, 0, i)).toISOString(),
-    extraction: { aliases: [], specs: [], rfBands: [], systems: [], confidence: 0.5 } as Extraction,
+    extraction: { aliases: [], specs: [], rfBands: [], systems: [], confidence: 0.5 },
   }) as unknown as Candidate;
 
 const items = Array.from({ length: 40 }, (_, i) => i);
