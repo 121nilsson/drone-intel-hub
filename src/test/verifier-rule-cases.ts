@@ -268,7 +268,10 @@ export const HAND_CASES: HandCase[] = [
   {
     rule: "identity.post_names_this",
     // Named only after the figure.
-    input: around("It has a range of 40 km. The maker showed Shahed-136.", "It has a range of 40 km."),
+    input: around(
+      "It has a range of 40 km. The maker showed Shahed-136.",
+      "It has a range of 40 km.",
+    ),
   },
 
   // target
