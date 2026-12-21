@@ -39,8 +39,8 @@ const attempt = (purpose: string, sent: number): AttemptSummary => ({
   p95: 100,
 });
 const attempts = Array.from({ length: 15 }, (_, i) => attempt(`purpose_${i}`, i + 1));
-// One services object for every render, as the provider gives: the panel reloads, and mounts a new
-// table, whenever `attemptReport` is a new function.
+// One `attemptReport` for every render, as the provider gives: the panel reloads, and mounts a new
+// table, whenever it is a new function.
 const services = {
   attemptReport: async () => ({ available: true, accounts: [], rows: attempts }),
 };
