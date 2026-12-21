@@ -69,24 +69,30 @@
   --button-height: var(--control);
   --panel-pad: 18px;
   --row-height: 44px;
-  --background: oklch(0.172 0.008 182);
-  --foreground: oklch(0.966 0.007 146);
-  --card: oklch(0.214 0.011 176);
-  --secondary: oklch(0.295 0.021 171);
-  --muted: oklch(0.193 0.01 173);
-  --muted-foreground: oklch(0.758 0.022 161);
-  --primary: oklch(0.885 0.167 125);
-  --primary-hover: oklch(0.924 0.143 124);
-  --primary-foreground: oklch(0.228 0.047 134);
-  --selected: oklch(0.288 0.036 136);
+  /* Steel: near-black with a cool cast, and a pale steel-blue primary from the same family as the
+     light theme's Gunmetal. */
+  --background: #0d1013;
+  --foreground: #eef1f4;
+  --card: #14181c;
+  --secondary: #1e242a;
+  --muted: #111519;
+  /* 4.5:1 even on --highlight, where menu hints sit. */
+  --muted-foreground: #98a3ae;
+  --primary: #a9c7dd;
+  --primary-hover: #c3d9ea;
+  --primary-foreground: #10212e;
+  --selected: #1a2630;
   /* The item under the keyboard in a menu, list box or command list: plainly visible on a popover. */
-  --highlight: oklch(0.36 0.07 133);
-  --border: oklch(0.327 0.019 170);
-  --input: oklch(0.557 0.027 169);
+  --highlight: #243646;
+  --border: #232a31;
+  /* Control boundaries need 3:1 against a card. */
+  --input: #626e7a;
+  --ring: #78a9cc;
   --warning: oklch(0.851 0.121 72);
   --success: oklch(0.821 0.13 166);
   --destructive: oklch(0.774 0.133 19);
-  --info: oklch(0.796 0.106 252);
+  /* More saturated than the primary so chart-1 (primary) and chart-3 (info) stay apart. */
+  --info: #5c9dff;
   --chart-5: oklch(0.765 0.145 305);
 
   --card-foreground: var(--foreground);
@@ -96,7 +102,6 @@
   --accent: var(--warning);
   --accent-foreground: var(--background);
   --destructive-foreground: var(--background);
-  --ring: var(--primary);
   --chart-1: var(--primary);
   --chart-2: var(--warning);
   --chart-3: var(--info);
