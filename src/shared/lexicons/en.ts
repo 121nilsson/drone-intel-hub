@@ -194,9 +194,7 @@ export const en: Lexicon = {
     cues: [
       "according to",
       "(?:as |first |originally )?reported by",
-      // The last word of these four is grouped so that no string ends in it: the import scan in
-      // src/test/semantic-registry-isolated.test.ts reads that word and a quote as a module path.
-      "reports? (?:from)",
+      "reports? from",
       "citing",
       "as per",
       "via",
@@ -204,9 +202,9 @@ export const en: Lexicon = {
       "hat tip to",
       "sources?:",
       "credit:",
-      "(?:re)?posted (?:from)",
-      "forwarded (?:from)",
-      "translated (?:from)",
+      "(?:re)?posted from",
+      "forwarded from",
+      "translated from",
     ],
     generic: [
       "sources?",
