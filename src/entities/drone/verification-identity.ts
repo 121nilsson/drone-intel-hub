@@ -1,5 +1,5 @@
 import { catalogNames } from "./catalog-names";
-import { mentionsName } from "./name-key";
+import { inflectedNumbered, mentionsName } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
 import { check } from "./verification-check";
 import type { VerifierRule } from "./verification-rules";
@@ -283,7 +283,10 @@ function onlyInsideOwnName(passage: string, other: Drone, self: Drone): boolean 
   };
   if (!named.every((n) => containing(n).length)) return false;
   let masked = lower;
-  for (const o of [...new Set(named.flatMap(containing))].sort((x, y) => y.length - x.length))
+  const longer = [...new Set(named.flatMap(containing))];
+  // The longer name in another case: "Герань" inside "Герани-5", which no stored spelling holds.
+  const inflected = longer.flatMap((o) => inflectedNumbered(lower, o));
+  for (const o of [...longer, ...inflected].sort((x, y) => y.length - x.length))
     masked = masked.split(o).join(" ");
   return !named.some((n) => mentionsName(masked, n));
 }

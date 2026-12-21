@@ -50,6 +50,12 @@ export interface Lexicon {
      * "4.41 lb" was stored as 4.41 kg (found by the known-answer probes, 2026-12-13).
      */
     lb: string[];
+    /** Metric tonnes. Not a bare English "ton", which may be the short ton (907 kg). */
+    tonne: string[];
+    /** Small lengths and feet; each stays its own unit and normalization converts it. */
+    cm: string[];
+    mm: string[];
+    ft: string[];
     /** Distance in statute miles; nautical miles are `nmi`. */
     miles: string[];
     /** Speed as a Mach number ("2.5 Mach", "2,5 Махов"). */
@@ -75,6 +81,18 @@ export interface Lexicon {
     range: string[];
     endurance: string[];
     altitude: string[];
+    /**
+     * An altitude that can only be the system's own flight. Metres and feet are read behind these
+     * alone: "at an altitude of 300 m" is as often where something happened.
+     */
+    flightAltitude: string[];
+    /**
+     * Verbs of striking something, as word starts: a ceiling or range in their sentence may be the
+     * target's. Not the noun for an interceptor, whose ceiling is its own.
+     */
+    engages: string[];
+    /** The target itself, as a word: a bare "высотой 5 км" in its sentence is the target's height. */
+    target: string[];
     wingspan: string[];
     payload: string[];
     warhead: string[];

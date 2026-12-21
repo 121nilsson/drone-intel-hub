@@ -1,7 +1,7 @@
 import type { ExtractedSpec } from "@/entities/drone/types";
 import type { CompiledCue, CompiledFilter, CueTarget } from "@/shared/contracts/rules";
 import { unit } from "@/shared/lexicons";
-import { ENVELOPE, TARGET_SPEED, type AddSpec, measureCue } from "./common";
+import { ENVELOPE, TARGET_SPEED, type AddSpec, lengthUnits, massUnits, measureCue } from "./common";
 
 /**
  * Dynamic-rule application. A rule only adds vocabulary to a target the static extractors already
@@ -17,18 +17,13 @@ interface Target {
 }
 
 const km = (): Array<[string, string]> => [[unit("km"), "km"]];
-const kg = (): Array<[string, string]> => [
-  [unit("kg"), "kg"],
-  [unit("lb"), "lb"],
-];
 /** A range as reports write it; normalization converts nautical and statute miles to km. */
 const distanceRange = (): Array<[string, string]> => [
   ...km(),
   [unit("nmi"), "nmi"],
   [unit("miles"), "mi"],
 ];
-const m = (): Array<[string, string]> => [[unit("m"), "m"]];
-const dist = (): Array<[string, string]> => [...km(), ...m()];
+const dist = (): Array<[string, string]> => [...km(), [unit("m"), "m"]];
 
 const TARGETS: Record<CueTarget, () => Target> = {
   range: () => ({ key: "range", label: "Range", units: distanceRange(), notAfter: ENVELOPE }),
@@ -49,25 +44,25 @@ const TARGETS: Record<CueTarget, () => Target> = {
     ],
   }),
   altitude: () => ({ key: "altitude", label: "Maximum altitude", units: km(), notAfter: ENVELOPE }),
-  wingspan: () => ({ key: "wingspan", label: "Wingspan", units: m(), gap: 16 }),
-  payload: () => ({ key: "payload", label: "Payload capacity", units: kg(), gap: 20 }),
+  wingspan: () => ({ key: "wingspan", label: "Wingspan", units: lengthUnits(), gap: 16 }),
+  payload: () => ({ key: "payload", label: "Payload capacity", units: massUnits(), gap: 20 }),
   warhead: () => ({
     key: "warhead",
     label: "Warhead weight",
-    units: kg(),
+    units: massUnits(),
     gap: 20,
     orders: ["before", "after"],
   }),
   weight_mtow: () => ({
     key: "weight_mtow",
     label: "Maximum takeoff weight",
-    units: kg(),
+    units: massUnits(),
     gap: 20,
   }),
   length: () => ({
     key: "length",
     label: "Length",
-    units: m(),
+    units: lengthUnits(),
     gap: 16,
     orders: ["before", "after"],
   }),

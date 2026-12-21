@@ -230,6 +230,108 @@ function needleFor(name: string): PhoneticNeedle {
   return out;
 }
 
+/**
+ * A Cyrillic word joined to a number by a hyphen: "Герани-5", "Шахеда-136". Only the hyphen makes
+ * the number part of the name; "Герани 5 ноября" is a date.
+ */
+const NUMBERED = /(?<![\p{L}\p{N}-])(\p{Script=Cyrillic}{4,})[-‐‑](?=\p{N})/gu;
+
+interface NumberedNeedle {
+  /** The word before the number, in any case form, folded. */
+  word: RegExp;
+  /** The number and all that follows it in the name, folded: "5", "5k", "17 starlink". */
+  rest: string;
+  /** The digits `rest` starts with, which the text's names are grouped by. */
+  digits: string;
+}
+
+const numberedNeedles = new Map<string, NumberedNeedle | null>();
+
+function numberedNeedle(name: string): NumberedNeedle | null {
+  const cached = numberedNeedles.get(name);
+  if (cached !== undefined) return cached;
+  // Folded, the word is letters only, so it needs no escaping.
+  const m = /^([a-z]{4,}) ((\d+).*)$/.exec(phoneticText(name));
+  const out = m
+    ? {
+        word: new RegExp(`^${m[1]!.replace(/[aeiou]$/, "")}(?:${CASE_ENDINGS.join("|")})$`),
+        rest: m[2]!,
+        digits: m[3]!,
+      }
+    : null;
+  numberedNeedles.set(name, out);
+  return out;
+}
+
+interface NumberedWord {
+  word: string;
+  /** What follows the hyphen, folded and closed with a space. */
+  tail: string;
+  /** The same as the text writes it, and the word with its hyphen before it. */
+  rawTail: string;
+  rawWord: string;
+}
+
+/** The numbered Cyrillic words of the last text searched by their digits, folded once per text. */
+let lastNumberedText = "";
+let lastNumbered = new Map<string, NumberedWord[]>();
+
+function numberedIn(text: string) {
+  if (text === lastNumberedText) return lastNumbered;
+  lastNumberedText = text;
+  lastNumbered = new Map();
+  for (const m of text.matchAll(NUMBERED)) {
+    const from = m.index + m[0].length;
+    const rawTail = text.slice(from, from + 60);
+    const tail = `${phoneticText(rawTail)} `;
+    const digits = /^\d+/.exec(tail)?.[0];
+    if (!digits) continue;
+    const found = { word: phoneticText(m[1]!), tail, rawTail, rawWord: m[0] };
+    const same = lastNumbered.get(digits);
+    if (same) same.push(found);
+    else lastNumbered.set(digits, [found]);
+  }
+  return lastNumbered;
+}
+
+/**
+ * Goes on as a longer designation: "Герани-5-К", "Герани-5.1", "Герани-5/6", "Герани-5 К",
+ * "Пташки-17 Starlink". The verifier reads folded text, so case cannot tell a variant letter from
+ * a one-letter word: those that are words stand, except "к", which is a variant too often.
+ */
+const GOES_ON =
+  /^(?:[-‐‑][\p{L}\p{N}]|[-‐‑–—/.,]\p{N}|\s["«“„]?(?:(?![висуоаяізй](?!\p{L}))\p{L}(?!\p{L})|[a-z]{2}))/iu;
+
+/** The start of `rawTail` that folds to `rest` and ends there, or nothing. */
+function wholeRest(rawTail: string, rest: string): string | undefined {
+  for (let end = rest.replace(/ /g, "").length; end <= rawTail.length; end++) {
+    const next = rawTail.slice(end);
+    if (/^[\p{L}\p{N}\p{M}]/u.test(next)) continue;
+    if (phoneticText(rawTail.slice(0, end)) !== rest) continue;
+    return GOES_ON.test(next) ? undefined : rawTail.slice(0, end);
+  }
+  return undefined;
+}
+
+/**
+ * Where a numbered name stands with its word in another case ("Герани-5" for "Geran-5"), each as
+ * the text writes the whole name. The number and what follows it must agree whole: "Герани-5К" is
+ * not Geran-5.
+ */
+export function inflectedNumbered(text: string, name: string): string[] {
+  const all = numberedIn(text);
+  if (!all.size) return [];
+  const needle = numberedNeedle(name);
+  if (!needle) return [];
+  const out: string[] = [];
+  for (const n of all.get(needle.digits) ?? []) {
+    if (!n.tail.startsWith(`${needle.rest} `) || !needle.word.test(n.word)) continue;
+    const rest = wholeRest(n.rawTail, needle.rest);
+    if (rest !== undefined) out.push(n.rawWord + rest);
+  }
+  return out;
+}
+
 /** True when `name` appears in `text` as whole words, in any of the spellings above. */
 export function mentionsPhonetic(text: string, name: string): boolean {
   const { exact, plural, inflected, stem } = needleFor(name);
@@ -240,6 +342,7 @@ export function mentionsPhonetic(text: string, name: string): boolean {
   }
   const hay = lastHay;
   if (hay.includes(exact)) return true;
+  if (inflectedNumbered(text, name).length) return true;
   if (plural) return hay.includes(plural);
   return inflected && stem && hay.includes(stem) ? inflected.test(hay) : false;
 }
