@@ -74,6 +74,7 @@ import type { VerifierRule } from "./verification-rules";
  * distance or duration as the system's range, satellite navigation named as jammed or missing, a
  * speed limit, the target's speed, a deal's value as a unit price, a cost per flight hour, a range on
  * water filed as one on land. A figure for a micro or mini drone fails under "nano drone".
+ * Also 30: "Wing Loong II" no longer matches "Wing Loong III" (name-key.ts).
  */
 export const VERIFIER_VERSION = "deterministic-30";
 

@@ -48,10 +48,14 @@ const CYRILLIC: Record<string, string> = {
   я: "ia",
 };
 
+/** "II", "III" and "IIA" standing alone: the count of strokes is the number, not a doubled letter. */
+const STROKES = /(?<![a-z\d])(i{2,3})([ab]?)(?![a-z\d])/g;
+
 /**
  * Lowercased, transliterated, and folded so romanisation choices agree: c/k, ts/c, kh/h, y/i,
- * w/v, ph/f, and doubled letters. Punctuation and spacing are kept as single spaces, so callers
- * can still look for a name on word boundaries.
+ * w/v, ph/f, and doubled letters, except the strokes of a Roman numeral: "Wing Loong II" and
+ * "Wing Loong III" folded to one name, and each took the other's figures. Punctuation and spacing
+ * are kept as single spaces, so callers can still look for a name on word boundaries.
  */
 export function phoneticText(s: string): string {
   let t = "";
@@ -66,7 +70,13 @@ export function phoneticText(s: string): string {
       .replace(/w/g, "v")
       .replace(/x/g, "ks")
       .replace(/[yj]/g, "i")
+      // Held as a private-use character while doubled letters fold.
+      .replace(
+        STROKES,
+        (_, strokes: string, variant: string) => "\uE000".repeat(strokes.length) + variant,
+      )
       .replace(/([a-z])\1+/g, "$1")
+      .replace(/\uE000/g, "i")
       // Everything that is not a letter or digit separates words.
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim()
@@ -217,7 +227,8 @@ function needleFor(name: string): PhoneticNeedle {
     //
     // Only real endings: "any four letters" read "in contrast" and "контракт" (contract) as
     // Contra, and filed claims from unrelated posts under it.
-    else if (/[a-z]$/.test(needle) && needle.length >= 5) {
+    // A numeral takes no ending either: "Wing Loong II" less its last vowel is Wing Loong I.
+    else if (/[a-z]$/.test(needle) && needle.length >= 5 && !/ i{1,3}[ab]?$/.test(needle)) {
       const stem = needle.replace(/[aeiou]$/, "");
       const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       out.inflected = new RegExp(
