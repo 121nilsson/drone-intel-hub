@@ -22,8 +22,11 @@ vi.mock("@/shared/infra/storage/store.functions", () => ({
   storeRelease: vi.fn(),
 }));
 
+const attemptReports = new Set<unknown>();
+
 function Probe() {
   const svc = useServices();
+  attemptReports.add(svc.attemptReport);
   return (
     <div>
       <span data-testid="state">{svc.attached ? "attached" : "blocked"}</span>
@@ -36,6 +39,7 @@ function Probe() {
 
 beforeEach(() => {
   localStorage.clear();
+  attemptReports.clear();
   getStoreStatus.mockReset();
   storeLoadPage.mockReset();
   storeSeed.mockReset();
@@ -75,6 +79,21 @@ describe("storage selection", () => {
     await waitFor(() => expect(screen.getByTestId("state").textContent).toBe("attached"));
     await waitFor(() => expect(screen.getByTestId("warning").textContent).toMatch(/not synced/));
     expect(localStorage.getItem("dti.drones.v1")).not.toBeNull();
+  });
+
+  it("keeps the attempt report loader when the storage state changes", async () => {
+    getStoreStatus.mockRejectedValue(new Error("server offline"));
+    render(
+      <ServicesProvider>
+        <Probe />
+      </ServicesProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("error").textContent).not.toBe(""));
+    fireEvent.click(screen.getByRole("button", { name: "Use browser" }));
+    await waitFor(() => expect(screen.getByTestId("warning").textContent).toMatch(/not synced/));
+
+    // A new loader makes the attempt panel reload and forget the rows and filters the reader opened.
+    expect(attemptReports.size).toBe(1);
   });
 
   it("does not fall back to local data when only part of the server catalog opens", async () => {
