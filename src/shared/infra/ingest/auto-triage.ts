@@ -277,6 +277,8 @@ export async function autoTriage(
         droneId: target.id,
         droneName: target.name,
         candidateId: c.id,
+        // The way back is to read the post again, so the ledger needs to know which one.
+        ...(c.dispatchId ? { dispatchId: c.dispatchId } : {}),
         confidence: verdict.confidence,
         source: c.source,
       });

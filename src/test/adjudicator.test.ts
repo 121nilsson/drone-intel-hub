@@ -175,15 +175,20 @@ describe("an accepted reading with a figure that is not the entry's", () => {
       [entry()],
       [
         reading(
-          { raw: "The Geran-5 has a range of 1000 km. Starlink has a limit of 160 km/h." },
+          {
+            raw: "The Geran-5 has a range of 1000 km. Starlink has a limit of 160 km/h.",
+            dispatchId: "post-1",
+          },
           { specs, matchId: "geran-5" },
         ),
       ],
     );
-    await autoTriage(d, {
+    const report = await autoTriage(d, {
       now: NOW,
       adjudicate: async () => ({ same: true, confidence: 0.95, otherFigures: [1] }),
     });
+    // The post is what the ledger reads again to take the merge back.
+    expect(report.decisions).toMatchObject([{ kind: "merged", dispatchId: "post-1" }]);
     const values = d.drones.list()[0]!.specs.flatMap((s) => s.claims.map((c) => c.value));
     expect(values).toEqual([1000]);
     expect(d.candidates.list()[0]).toMatchObject({ status: "merged" });
