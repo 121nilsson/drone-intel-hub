@@ -1,3 +1,5 @@
+import { isModificationOf } from "./designation";
+import { canonicalId } from "./identity-group";
 import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
 import { declined, isRelationActive, relationProblem } from "./system-hierarchy";
 import type { Drone, RelationAutoDecision, SystemRelationClaim } from "./types";
@@ -101,6 +103,57 @@ export function autoRevokeRelation(
   return {
     ...(keepLegacy ? child : rest),
     relations: (child.relations ?? []).map((r) => (r.id === id ? revoked : r)),
+    updatedAt: at,
+  };
+}
+
+/**
+ * Why a stored variant relation nobody decided on is wrong by the catalogue's own links, or
+ * undefined. The typed relations were first copied from both ends of the older links, and where a
+ * parent's list and the entry's own pointer disagreed the list won: F-35A became a variant of the
+ * F-16, whose list held it, though it points at the F-35. The entry's own pointer is what it was
+ * filed by, so the copy yields to it; and of two entries that each point at the other, the plain
+ * designation is not the variant of its own modification.
+ */
+export function contradictedRelation(
+  child: Drone,
+  claim: SystemRelationClaim,
+  catalog: readonly Drone[],
+): string | undefined {
+  if (claim.kind !== "variant_of" || claim.status !== "verified" || claim.review || claim.auto)
+    return undefined;
+  const byId = new Map(catalog.map((d) => [d.id, d]));
+  const parent = byId.get(claim.targetSystemId);
+  if (!parent) return undefined;
+  const pointsAt = (d: Drone) =>
+    d.variantOfId && byId.has(d.variantOfId) ? canonicalId(d.variantOfId, byId) : undefined;
+  const own = pointsAt(child);
+  if (own && own !== canonicalId(parent.id, byId))
+    return `${child.name}'s own link names ${byId.get(own)!.name} as its parent`;
+  if (pointsAt(parent) !== canonicalId(child.id, byId)) return undefined;
+  if (!own) return `${parent.name}'s own link says it is the variant of the two`;
+  return isModificationOf(parent.name, child.name)
+    ? `each names the other as its parent, and ${parent.name} is a modification of ${child.name}`
+    : undefined;
+}
+
+/** The child with a contradicted relation returned to candidate, and its own pointer to it gone. */
+export function withdrawContradicted(child: Drone, id: string, reason: string, at: string): Drone {
+  const target = child.relations?.find((r) => r.id === id)?.targetSystemId;
+  const { variantOfId, ...rest } = child;
+  return {
+    ...rest,
+    ...(variantOfId && variantOfId !== target ? { variantOfId } : {}),
+    relations: (child.relations ?? []).map((r) =>
+      r.id === id
+        ? {
+            ...r,
+            status: "candidate" as const,
+            autoCheckedAt: at,
+            notes: `returned to candidate by the system: ${reason}`,
+          }
+        : r,
+    ),
     updatedAt: at,
   };
 }

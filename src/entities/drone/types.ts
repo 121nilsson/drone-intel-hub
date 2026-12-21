@@ -702,9 +702,11 @@ export interface AliasClaim {
 /** What a demotion rested on, kept on the claim (alias-demotion.ts). */
 export interface AliasDemotion {
   at: string;
-  /** The other entry whose own name the alias is. */
+  /** The other entry whose own name the alias is, or the one a shared name belongs to. */
   ownerId: string;
   ownerName: string;
+  /** Why a name both entries stored is the other's (alias-demotion.ts `sharedNameOwner`). */
+  because?: string;
   /** Why the merge gate holds the entry and that other entry apart: its hard blocks. */
   apart: string[];
   /** Posts that carried the alias, and independent sources stating the two names are one system. */

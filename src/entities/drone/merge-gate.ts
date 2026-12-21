@@ -264,6 +264,32 @@ function sameNameSpelling(keep: Drone, donor: Drone): string | undefined {
   return undefined;
 }
 
+/**
+ * One entry named by its designation and the other by the same designation with its nickname after
+ * it, where the nickname is a verified alias of the first: FP-5, also known as Flamingo, and FP-5
+ * Flamingo. The added word parses as a modification ("PAC-3 MSE"), but the catalogue itself says it
+ * is another name of the whole system. Only a numbered name counts, and only a nickname without a
+ * number: "Patriot" and "Patriot PAC-3" are a system and its missile.
+ */
+function nicknamedSpelling(a: Drone, b: Drone): string | undefined {
+  for (const [plain, full] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    if (!/\d/.test(plain.name)) continue;
+    const nickname = (plain.aliasClaims ?? []).find(
+      (c) =>
+        (c.review ? c.review.verdict === "confirmed" : c.status === "verified") &&
+        !/\d/.test(c.alias) &&
+        // Each folded alone: the script of the one must not decide how the other is read.
+        aliasFold(plain.name) + aliasFold(c.alias) === aliasFold(full.name),
+    );
+    if (nickname)
+      return `"${full.name}" is "${plain.name}" with its alias "${nickname.alias}" added`;
+  }
+  return undefined;
+}
+
 /** Where a system comes from as far as is known: an analyst's confirmed country first. */
 const knownOrigin = (d: Drone) => d.originReview?.origin?.toUpperCase() || originOf(d);
 
@@ -349,7 +375,8 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   // caution when one is unknown. Two known countries that differ say nothing: two nations can use
   // one name, so that pair is left undecided, never refused. (No report says "Lancet-3, also known
   // as Ланцет-3": it is one name, so there is nothing to read.)
-  const spelling = sameNameSpelling(keep, donor);
+  const nicknamed = nicknamedSpelling(keep, donor);
+  const spelling = nicknamed ?? sameNameSpelling(keep, donor);
   const [originKeep, originDonor] = [knownOrigin(keep), knownOrigin(donor)];
   const sameName =
     spelling && (!originKeep || !originDonor || originKeep === originDonor) ? spelling : undefined;
@@ -427,7 +454,7 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   // LOCUST X3 as loosely as "Lancet" of Lancet-3). Another modification (Lancet-3, Lancet-3M) is
   // a numbered sibling.
   const own = (d: Drone) => [d.name, d.cyrillic ?? ""].filter(Boolean);
-  const apart = designationsApart(own(keep), own(donor));
+  const apart = nicknamed ? undefined : designationsApart(own(keep), own(donor));
   if (apart === "base_and_model") blocks.push(MODEL_BLOCK);
   if (
     (numbersConflict(catalogNames(keep), catalogNames(donor)) ||

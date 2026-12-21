@@ -36,6 +36,13 @@ interface Memo {
  */
 const memo = new WeakMap<Drone, Memo>();
 
+/** Whether an alias stored on `d` is ever read as its name: the intake policy, at match time. */
+export const aliasNamesEntry = (alias: string, d: Drone): boolean =>
+  alias.length > 2 &&
+  !NAME_STOPWORDS.has(alias.toLowerCase()) &&
+  !isGenericAlias(alias) &&
+  !isFamilyAlias(alias, [d.name, d.cyrillic]);
+
 /**
  * Names a catalog entry may be resolved by. Aliases pass the intake policy at match time too, so
  * a generic phrase already stored before the guard existed (or injected by a dynamic rule) never

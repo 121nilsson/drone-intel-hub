@@ -52,7 +52,12 @@ export function OriginControl({ drone }: { drone: Drone }) {
           "unknown"
         )}
         {drone.originReview && <span className="ml-1 text-muted-foreground">(set by analyst)</span>}
-        {standing.state === "auto" && (
+        {standing.state === "auto" && standing.origin === UNKNOWN_ORIGIN && (
+          <span className="ml-1 text-muted-foreground">
+            (was {standing.previous}, withheld by the system: nothing on record gives it)
+          </span>
+        )}
+        {standing.state === "auto" && standing.origin !== UNKNOWN_ORIGIN && (
           <span className="ml-1 text-muted-foreground">
             (set by the system from {standing.reports}{" "}
             {standing.counted === "sources" ? "independent source" : "report"}

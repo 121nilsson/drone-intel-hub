@@ -4,10 +4,12 @@ import { parseDesignation } from "@/entities/drone/designation";
 import {
   autoApproveRelation,
   autoRevokeRelation,
+  contradictedRelation,
   markRelationChecked,
   mayAutoRelate,
   relationReapplyCheck,
   variantClaim,
+  withdrawContradicted,
 } from "@/entities/drone/relation-auto";
 import {
   relationGate,
@@ -38,6 +40,10 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * model of another entry's bare base (LOCUST X3 under LOCUST; entities/drone/designation.ts). The
  * parse only picks the pair: the archive must still state it. A pair the gate turns down is stored as a
  * candidate with the time it was looked at, so it shows to an analyst and is not re-read at once.
+ *
+ * A stored relation nobody decided on goes back to being a candidate when the catalogue's own links
+ * contradict it (relation-auto.ts `contradictedRelation`), under the same cap and ledger kind; an
+ * analyst who confirms it on the dossier keeps it.
  *
  * Only `variant_of` is applied here. Merges, splits, family classes and origin have loops of
  * their own (merge-, split- and family-promotion.server.ts, and the catalogue repair).
@@ -263,6 +269,44 @@ export async function runRelationPromotion(
         );
       }
     }
+
+    // 1b. Stored relations the catalogue's own links contradict. The parent's list of variants is
+    // cleared with the relation, or it would go on standing for it.
+    let contradicted = 0;
+    for (const { id } of catalog)
+      for (const claim of drones.get(id)?.relations ?? []) {
+        if (contradicted >= maxApply) break;
+        const child = drones.get(id)!;
+        const why = contradictedRelation(child, claim, drones.list());
+        if (!why) continue;
+        const parent = drones.get(claim.targetSystemId)!;
+        const listed = parent.variantIds?.includes(id) ?? false;
+        drones.upsert(withdrawContradicted(child, claim.id, why, at));
+        if (listed)
+          drones.upsert({
+            ...parent,
+            variantIds: parent.variantIds!.filter((v) => v !== id),
+            updatedAt: at,
+          });
+        contradicted++;
+        report.revoked.push(`${id}/${claim.id}`);
+        const event = relationUnappliedEvent({
+          child,
+          claim,
+          actor: "identity:aliases",
+          reason: `${child.name} is not a variant of ${parent.name}: ${why}`,
+        });
+        events.push({
+          ...event,
+          before: {
+            status: claim.status,
+            parent: parent.id,
+            notes: claim.notes ?? null,
+            variantOfId: child.variantOfId ?? null,
+            listedByParent: listed,
+          },
+        });
+      }
 
     // 2. Approve what the archive states, unless analysts distrust the kind.
     if (trust.state === "distrusted")

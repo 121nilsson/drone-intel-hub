@@ -18,6 +18,7 @@ import type {
 import {
   manufacturerOrigin,
   originFor,
+  withholdOrigin,
   withOriginClaim,
   type OriginEvidence,
 } from "@/entities/drone/origin-audit";
@@ -199,6 +200,7 @@ export function repairCatalog(
       manufacturerOrigin(seeded, orgIndex),
       opts.terms,
       opts.originEvidence,
+      withholdOrigin(seeded, orgIndex),
     );
     const changes = added
       ? [{ kind: "origin" as const, detail: `${added} report origin(s) recorded` }, ...r.changes]
