@@ -2,6 +2,7 @@ import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
 import type { IntelExtractor } from "@/shared/contracts/ai";
 import type { RuleKind } from "@/shared/contracts/rules";
 import type { DecisionActor, DecisionKind } from "@/shared/contracts/rules-repo";
+import { yieldToEventLoop } from "@/shared/infra/event-loop";
 import { RULE_RISK } from "@/shared/infra/proposals/rule-applier";
 import { normalizeExtraction } from "@/entities/normalization/apply";
 import {
@@ -91,6 +92,7 @@ export async function shadowStep(
   const next = { ...metrics };
   const verdicts = verifiedVerdicts(catalog);
   for (const c of fresh) {
+    await yieldToEventLoop();
     const a = normalizeExtraction(await active.extract(c.raw, catalog)).extraction;
     const s = normalizeExtraction(await shadow.extract(c.raw, catalog)).extraction;
     next.evaluated++;

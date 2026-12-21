@@ -2,6 +2,7 @@ import { normalizeExtraction } from "@/entities/normalization/apply";
 import { phoneticKey } from "@/entities/drone/name-key";
 import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
 import type { IntelExtractor } from "@/shared/contracts/ai";
+import { yieldToEventLoop } from "@/shared/infra/event-loop";
 import {
   MIN_RAW,
   type EvalFixture,
@@ -146,7 +147,7 @@ export async function evaluateHeuristic(
     const post = byPost.get(c.id)!;
     const reference = postExtraction(post);
     // Yield to the event loop so the UI can paint progress and stay responsive.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await yieldToEventLoop();
     opts.onProgress?.(i + 1, total);
     const inc = (rec: Record<string, number>, k: string) => (rec[k] = (rec[k] ?? 0) + 1);
     inc(strat.platform, platformOf(c.source));

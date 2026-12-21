@@ -2,6 +2,7 @@ import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
 import type { IntelExtractor } from "@/shared/contracts/ai";
 import { normalizeExtraction } from "@/entities/normalization/apply";
 import { mentionsPhonetic } from "@/entities/drone/name-key";
+import { yieldToEventLoop } from "@/shared/infra/event-loop";
 import {
   checkFixture,
   comparableSpecs,
@@ -122,6 +123,24 @@ const mentionsAny = (text: string, terms: readonly string[]) => {
   return terms.some((x) => t.includes(x) || mentionsPhonetic(text, x));
 };
 
+/** Texts searched for a rule's terms between yields to the event loop. */
+const SEARCH_CHUNK = 20;
+
+/** The items whose text a rule with these terms can reach, and the rest, both in order. */
+async function splitByMention<T>(
+  items: readonly T[],
+  textOf: (t: T) => string,
+  terms: readonly string[],
+): Promise<{ touched: T[]; others: T[] }> {
+  const touched: T[] = [];
+  const others: T[] = [];
+  for (const [i, item] of items.entries()) {
+    if (i % SEARCH_CHUNK === 0) await yieldToEventLoop();
+    (mentionsAny(textOf(item), terms) ? touched : others).push(item);
+  }
+  return { touched, others };
+}
+
 /** Every failing expectation, as stable strings, so before/after can be set-diffed. */
 async function failures(fx: EvalFixture, x: IntelExtractor, catalog: Drone[]) {
   const r = await checkFixture(fx, x, catalog);
@@ -161,8 +180,7 @@ export async function runSandbox(input: SandboxInput): Promise<SandboxResult> {
   const proposed = memoExtractor(input.proposed);
 
   // 1. Regression gate over the corpus.
-  const touched = input.fixtures.filter((f) => mentionsAny(f.text, terms));
-  const others = input.fixtures.filter((f) => !mentionsAny(f.text, terms));
+  const { touched, others } = await splitByMention(input.fixtures, (f) => f.text, terms);
   const fixtures =
     mode === "full"
       ? input.fixtures
@@ -170,6 +188,7 @@ export async function runSandbox(input: SandboxInput): Promise<SandboxResult> {
   const regressions: FixtureBreak[] = [];
   const fixed: string[] = [];
   for (const fx of fixtures) {
+    await yieldToEventLoop();
     const before = await failures(fx, baseline, catalog);
     const after = await failures(fx, proposed, catalog);
     const broke = [...after].filter((f) => !before.has(f));
@@ -181,9 +200,10 @@ export async function runSandbox(input: SandboxInput): Promise<SandboxResult> {
   const eligible = input.candidates.filter(
     (c) => (c.raw?.trim().length ?? 0) >= 50 && c.status !== "discarded",
   );
-  const affected = eligible
-    .filter((c) => mentionsAny(c.raw, terms))
-    .slice(0, input.maxAffected ?? 300);
+  const affected = (await splitByMention(eligible, (c) => c.raw, terms)).touched.slice(
+    0,
+    input.maxAffected ?? 300,
+  );
   const affectedIds = new Set(affected.map((c) => c.id));
   const control = stratifiedSample(
     eligible.filter((c) => !affectedIds.has(c.id)),
@@ -195,6 +215,7 @@ export async function runSandbox(input: SandboxInput): Promise<SandboxResult> {
   const preview: ImpactPreview[] = [];
   let changed = 0;
   for (const c of affected) {
+    await yieldToEventLoop();
     const b = summarize(normalizeExtraction(await baseline.extract(c.raw, catalog)).extraction);
     const a = summarize(normalizeExtraction(await proposed.extract(c.raw, catalog)).extraction);
     const removed = b.filter((x) => !a.includes(x));
