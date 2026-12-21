@@ -229,6 +229,13 @@ describe("a reading an earlier question refused", () => {
     expect(analyst.candidates.list()[0]).toMatchObject({ status: "pending" });
   });
 
+  it("is not held back by weak matches, which are never asked about", async () => {
+    const weak = reading({ id: "weak" }, { matchId: "geran-5", confidence: 0.3 });
+    const d = deps([entry()], [weak, refused()]);
+    await autoTriage(d, { now: NOW, drain: true, adjudicate: yes, maxAdjudications: 1 });
+    expect(d.candidates.list().map((c) => c.status)).toEqual(["pending", "merged"]);
+  });
+
   it("only gets the calls the waiting readings leave over", async () => {
     const waiting = reading({ id: "new" }, { matchId: "geran-5" });
     const d = deps(

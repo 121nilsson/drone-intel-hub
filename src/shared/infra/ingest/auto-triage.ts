@@ -137,6 +137,12 @@ export function triageSummary(t: TriageReport): string {
   return `triage: ${parts.join(", ") || "nothing resolved"}${notes.length ? ` (${notes.join("; ")})` : ""}`;
 }
 
+/** Matched and never asked about. A weak match is not asked at all; it ages out. */
+const awaitsAdjudication = (c: Candidate): boolean =>
+  !!c.extraction.matchId &&
+  !c.adjudicatedAt &&
+  c.extraction.confidence >= CORROBORATION_MIN_CONFIDENCE;
+
 /** Asked under an earlier version of the question and released as a new name by its answer. */
 const refusedByEarlierQuestion = (c: Candidate): boolean =>
   !!c.adjudicatedAt && !c.extraction.matchId && (c.adjudicationVersion ?? 1) < ADJUDICATION_VERSION;
@@ -319,8 +325,7 @@ export async function autoTriage(
     );
     // Refusals of an earlier question only get the calls the readings already waiting leave over.
     let spare =
-      (opts.maxAdjudications ?? MAX_ADJUDICATIONS) -
-      pending().filter((c) => c.extraction.matchId && !c.adjudicatedAt).length;
+      (opts.maxAdjudications ?? MAX_ADJUDICATIONS) - pending().filter(awaitsAdjudication).length;
     for (const c of pending()) {
       if (corroboratedIds.has(c.id)) continue;
       const again = refusedByEarlierQuestion(c);
@@ -367,14 +372,7 @@ export async function autoTriage(
   // corroborated in the same pass.
   if (opts.adjudicate) {
     const max = opts.maxAdjudications ?? MAX_ADJUDICATIONS;
-    const borderline = pending()
-      .filter(
-        (c) =>
-          !!c.extraction.matchId &&
-          !c.adjudicatedAt &&
-          c.extraction.confidence >= CORROBORATION_MIN_CONFIDENCE,
-      )
-      .slice(0, max);
+    const borderline = pending().filter(awaitsAdjudication).slice(0, max);
     for (const c of borderline) {
       const target = targetOf(c);
       if (!target) continue;
