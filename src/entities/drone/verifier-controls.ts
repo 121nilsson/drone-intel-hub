@@ -10,6 +10,7 @@
  *    "supported" is a false support of the identity kind.
  * Nothing here reads or writes the catalogue, and nothing here reads the audit.
  */
+import { qualifierBeforeFigure } from "@/entities/normalization/numeric";
 import { alteredReading, AUDIT_BUDGET, errorRateUpperBound, type AuditLanguage } from "./audit";
 import { catalogNames } from "./catalog-names";
 import { cleanReading } from "./claim-reading";
@@ -25,14 +26,18 @@ export type ControlKind = "altered" | "true" | "wrong_system";
 
 /**
  * The altered value a control shows: the claim's clean reading (the value a real question carries)
- * with every figure scaled to one the post does not contain. Undefined when no factor works.
+ * with every figure scaled to one the post does not contain. Undefined when no factor works, and for
+ * a "less than": a larger bound is still true ("less than 5 kg" is also less than 15), so a reader
+ * that rightly supported it was counted as wrong.
  */
 export function alteredControlValue(
   spec: SpecAttribute,
   claim: SpecClaim,
   postText: string,
 ): string | undefined {
-  return alteredReading(cleanReading(spec, claim), figuresIn(postText));
+  const reading = cleanReading(spec, claim);
+  if (qualifierBeforeFigure(reading) === "less_than") return undefined;
+  return alteredReading(reading, figuresIn(postText));
 }
 
 /** Fewer decided answers than this and a stratum's bound says nothing a person should act on. */
