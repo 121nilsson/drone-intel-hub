@@ -95,12 +95,12 @@ export const en: Lexicon = {
       "(?:operating|operational|flight|cruising) altitude",
     ],
     // Not "engagement": English names that figure, and the envelope cues read it.
+    // Not what it was "designed to intercept", which says nothing about whose figure follows.
     engages: [
-      "engag(?:e|es|ing)(?!\\p{L})",
-      "intercept(?:s|ing)?(?!\\p{L})",
-      "hit(?:s|ting)?(?!\\p{L})",
+      "(?<!designed to )(?:engag(?:e|es|ing)|intercept(?:s|ing)?|destroy(?:s|ing)?|defeat(?:s|ing)?|neutrali[sz](?:e|es|ing)|shoot(?:s|ing)? down)(?!\\p{L})",
+      "hit(?:s|ting)? (?:\\p{L}+ ){0,2}(?:targets?|drones?|aircraft|missiles?)(?!\\p{L})",
     ],
-    target: [],
+    target: ["targets(?!\\p{L})"],
     wingspan: ["wingspan", "wing span"],
     payload: ["payload(?: capacity)?", "carries"],
     warhead: ["warhead", "explosive charge"],

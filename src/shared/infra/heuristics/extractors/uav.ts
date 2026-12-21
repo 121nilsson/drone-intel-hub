@@ -18,7 +18,7 @@ import {
 const altitudeGuard = (said: string) =>
   /пол[её]та|польоту|(?:operating|operational|flight|cruising) /iu.test(said)
     ? undefined
-    : /высот|висот|потолком|стелею/iu.test(said)
+    : /высот|висот|потолком|стелею|altitude/iu.test(said)
       ? NEAR_TARGET
       : ENGAGES;
 

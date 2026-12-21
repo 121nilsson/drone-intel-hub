@@ -27,7 +27,7 @@ const PART_WEIGHT =
 
 /** "Стартовая масса с боевой частью 200 кг" is the whole weight, not the warhead's. */
 const WEIGHED_WITH =
-  /(?:масс?\p{L}*|вес|вага|mtow|mass|weight|startvikt|tomvikt)\s*\(?(?:с|со|з|із|зі|без|with|without|including|incl\.?|excluding|excl\.?|no|med|utan)\s+(?:\p{L}+\s+)?$/iu;
+  /(?<!\p{L})(?:масс?\p{L}*|вес|вага|mtow|mass|weight|startvikt|tomvikt)\s*\(?(?:с|со|з|із|зі|без|with|without|including|incl\.?|excluding|excl\.?|no|med|utan)\s+(?:\p{L}+\s+)?$/iu;
 
 /** In "2 м в длину и 1 м в ширину" the 1 m after "and" is the next dimension. */
 const THEN = /^\s*(?:и|та|і|й)\s+$/iu;
@@ -40,6 +40,13 @@ const NOT_HEIGHT = new RegExp(`${THEN.source}|${OF_FLIGHT.source}`, "iu");
 /** So is a height it climbs to or flies at: "набрав висоту 1000 м", "flying at a height of 300 m". */
 const CLIMBS_TO =
   /(?<!\p{L})(?:(?:набр|набир|набор|набір|подня|підня|лет(?:ит|ят|ать|ел)|літа(?:є|ти|ють)|летить)\p{L}*\s+(?:на\s+)?|fl(?:y|ies|ying|ew)\s+(?:at|to)\s+(?:an?\s+|the\s+)?)(?:\p{L}+\s+)?$/iu;
+
+/** A part's length or diameter, or a hole's, is not the system's: "barrel length", "длина волны". */
+const OF_PART =
+  /^\s*(?:волны|хвилі|ствол|линз|лінз|объектив|об['’]єктив|оптоволокн|волокн|кабел|катушк|котушк|пропелл?ер|винт|гвинт|ротор|отверст|отвор)/iu;
+const PART_BEFORE =
+  /(?:wave|(?<!\p{L})(?:focal|barrel|gun|cable|fib(?:er|re)|lens|propell?er|rotor|hole|aperture|отверсти\p{L}*|отв[оі]р\p{L}*|воронк\p{L}*|вирв\p{L}*|шарик\p{L}*|куль(?:ок|к\p{L}*))\s*)$/iu;
+const NOT_LENGTH = new RegExp(`${THEN.source}|${OF_PART.source}`, "iu");
 
 /**
  * English puts these after their figure: in "3.5 m long and 0.8 m wide" the 0.8 m is not the
@@ -95,7 +102,7 @@ export function extractStructure(raw: string, add: AddSpec) {
         gap: 16,
         order,
         notWithin: ADJECTIVE,
-        notBetween: key === "height" ? NOT_HEIGHT : THEN,
-        ...(key === "height" ? { notBefore: CLIMBS_TO } : {}),
+        notBetween: key === "height" ? NOT_HEIGHT : NOT_LENGTH,
+        notBefore: key === "height" ? CLIMBS_TO : PART_BEFORE,
       });
 }

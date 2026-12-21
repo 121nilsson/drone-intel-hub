@@ -49,12 +49,15 @@ export const ENVELOPE = new RegExp(
   "iu",
 );
 
+/** After "it has" the figure is the system's own again: "сбивает дроны и имеет потолок 5 км". */
+const NOT_OWN = String.raw`(?!.*(?<!\p{L})(?:has|have|имеет|має)(?!\p{L}))`;
+
 /** The sentence strikes something, so a ceiling or a "with a range of" in it may be the target's. */
-export const ENGAGES = new RegExp(String.raw`(?<!\p{L})${cue("engages")}`, "iu");
+export const ENGAGES = new RegExp(String.raw`(?<!\p{L})${cue("engages")}${NOT_OWN}`, "iu");
 
 /** The sentence strikes or names a target, so a bare height in it is the target's. */
 export const NEAR_TARGET = new RegExp(
-  String.raw`(?<!\p{L})(?:${cue("engages")}|${cue("target")})`,
+  String.raw`(?<!\p{L})(?:${cue("engages")}|${cue("target")})${NOT_OWN}`,
   "iu",
 );
 

@@ -14,7 +14,7 @@ import fixtures from "./fixtures/heuristic-language-posts.json";
  * what the code reads today: raise them when it reads more, never lower them to pass.
  */
 const FLOOR = {
-  ru: { found: 23, wrong: 1 },
+  ru: { found: 23, wrong: 0 },
   uk: { found: 39, wrong: 1 },
 } as const;
 

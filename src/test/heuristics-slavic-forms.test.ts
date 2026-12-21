@@ -109,6 +109,29 @@ describe("the identity check on a numbered name in another case", () => {
     expect(verdict(text, held, ...others)).not.toBe("verified"),
   );
 
+  it.each([
+    ["Дальность Герани-5 К 40 км."],
+    ["Дальность Герани-5 «К» 40 км."],
+    ["Дальность Герани-5 М 40 км."],
+    ["Дальность Герани-5–6 40 км."],
+    ["Дальность Герани-5/6 40 км."],
+  ])("does not verify a longer designation: %s", (text) =>
+    expect(verdict(text, geran5, geran, geran5k)).not.toBe("verified"),
+  );
+
+  it("does not verify a longer name the catalogue lacks", () => {
+    expect(verdict("Дальность Пташки-17 Starlink 40 км.", ptashka)).not.toBe("verified");
+    expect(verdict("Дальность Герани-5 в Одессе 40 км.", geran5, geran)).toBe("verified");
+  });
+
+  it.each(["Герань-5 Сикер", "Герани-5 Сикер", "Герани-5К Сикер"])(
+    "keeps «%s» as a name of its own",
+    (name) => {
+      const found = resolveSystems(`Испытания «${name}» прошли`, [geran5]);
+      expect(found.map((s) => s.name)).toContain(name);
+    },
+  );
+
   it("does not propose the inflected form as a new system", () => {
     const names = resolveSystems("испытания «Герани-5» прошли", [geran5]).map((s) => s.name);
     expect(names).toEqual(["Geran-5"]);
@@ -163,6 +186,9 @@ describe("Russian and Ukrainian units and case forms", () => {
     ["Разведчик обнаруживает цели и имеет потолок 5 км", ["altitude=5km"]],
     ["a 20 kg HE and frag warhead", ["warhead=20kg"]],
     ["long: 5 m; wide: 2 m; high: 1 m", ["height=1m", "length=5m", "width=2m"]],
+    ["The drone is lightweight with a payload of 5 kg", ["payload=5kg"]],
+    ["Дрон сбивает «Шахеды» и имеет потолок 5 км", ["altitude=5km"]],
+    ["Designed to intercept Shahed drones, it has a service ceiling of 5 km", ["altitude=5km"]],
     ["2 м в длину и 1 м в ширину", ["length=2m", "width=1m"]],
   ])("reads the system's own figure in %s", (raw, figures) =>
     expect(read(raw).sort()).toEqual(figures),
@@ -170,6 +196,12 @@ describe("Russian and Ukrainian units and case forms", () => {
 
   it.each([
     ["a ceiling a missile strikes at", "Ракета поражает цели, потолок 3500 м"],
+    ["one more", "The SAM can destroy drones up to a maximum altitude of 3,500 m"],
+    ["a focal length", "thermal camera with a focal length of 75 mm"],
+    ["a wavelength", "Длина волны 3 см, radar wavelength of 3 cm"],
+    ["a barrel", "barrel length 650 mm, длина ствола 650 мм"],
+    ["a propeller", "propeller diameter 380 mm"],
+    ["a hole", "отверстие диаметром 2,5 метра"],
     ["an English one", "The SAM can hit targets up to a maximum altitude of 3,500 m"],
     [
       "a target's height after a comma",

@@ -169,9 +169,11 @@ export function resolveSystems(
     if (systems.some((s) => phoneticKey(s.name) === key)) continue;
     catalogKeys ??= new Set(entries.flatMap((e) => e.names.map(phoneticKey)));
     if (catalogKeys.has(key)) continue;
-    // Nor is a matched system in another case: «Герани-5» is Geran-5.
+    // Nor is a matched system in another case: «Герани-5» is Geran-5, «Герани-5 Сикер» is not.
     if (
-      entries.some((e) => seen.has(e.d.id) && e.names.some((o) => inflectedNumbered(n, o).length))
+      entries.some(
+        (e) => seen.has(e.d.id) && e.names.some((o) => inflectedNumbered(n, o).includes(n)),
+      )
     )
       continue;
     // Two names are variants when any of their splits share a stem and differ in the variant.

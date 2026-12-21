@@ -294,14 +294,21 @@ function numberedIn(text: string) {
   return lastNumbered;
 }
 
-/** Goes on as a longer designation: "Герани-5К", "Герани-5-6", "Герани-5-К", "Герани-5 К", "Герани-5.1". */
-const GOES_ON = /^(?:[\p{L}\p{N}]|[-‐‑][\p{L}\p{N}]|[.,]\p{N}| \p{Lu}(?!\p{L}))/u;
+/**
+ * Goes on as a longer designation: "Герани-5-К", "Герани-5.1", "Герани-5/6", "Герани-5 К",
+ * "Пташки-17 Starlink". The verifier reads folded text, so case cannot tell a variant letter from
+ * a one-letter word: those that are words stand, except "к", which is a variant too often.
+ */
+const GOES_ON =
+  /^(?:[-‐‑][\p{L}\p{N}]|[-‐‑–—/.,]\p{N}|\s["«“„]?(?:(?![висуоаяізй](?!\p{L}))\p{L}(?!\p{L})|[a-z]{2}))/iu;
 
 /** The start of `rawTail` that folds to `rest` and ends there, or nothing. */
 function wholeRest(rawTail: string, rest: string): string | undefined {
   for (let end = rest.replace(/ /g, "").length; end <= rawTail.length; end++) {
-    if (GOES_ON.test(rawTail.slice(end))) continue;
-    if (phoneticText(rawTail.slice(0, end)) === rest) return rawTail.slice(0, end);
+    const next = rawTail.slice(end);
+    if (/^[\p{L}\p{N}\p{M}]/u.test(next)) continue;
+    if (phoneticText(rawTail.slice(0, end)) !== rest) continue;
+    return GOES_ON.test(next) ? undefined : rawTail.slice(0, end);
   }
   return undefined;
 }
