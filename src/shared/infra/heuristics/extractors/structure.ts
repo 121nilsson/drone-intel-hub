@@ -1,6 +1,6 @@
 import { cue, unit } from "@/shared/lexicons";
 import type { Lexicon } from "@/shared/lexicons";
-import { measureCue, type AddSpec } from "./common";
+import { CHANGED_BY, lengthUnits, massUnits, measureCue, type AddSpec } from "./common";
 
 /**
  * Airframe / hull structure common to every system class: weights, payload, warhead and
@@ -21,14 +21,45 @@ const DIMENSIONS: Array<[keyof Lexicon["cues"], string, string]> = [
   ["diameter", "diameter", "Diameter"],
 ];
 
+/** "Вес боевой части 105 кг" is the warhead's weight, not the launch weight. */
+const PART_WEIGHT =
+  /^\s*(?:of\s+(?:the\s+|its\s+)?)?(?:warhead|payload|боев|бойов|полезн|корисн|нагрузк|навантаж|заряд|бч|б\/ч)/iu;
+
+/** "Стартовая масса с боевой частью 200 кг" is the whole weight, not the warhead's. */
+const WEIGHED_WITH =
+  /(?:масс?\p{L}*|вес|вага|mtow|mass|weight|startvikt|tomvikt)\s*\(?(?:с|со|з|із|зі|без|with|without|including|incl\.?|excluding|excl\.?|no|med|utan)\s+(?:\p{L}+\s+)?$/iu;
+
+/** In "2 м в длину и 1 м в ширину" the 1 m after "and" is the next dimension. */
+const THEN = /^\s*(?:и|та|і|й)\s+$/iu;
+
+/** "Высота полета 300 м" is how high it flies, not how tall it is. */
+const OF_FLIGHT = /(?<!\p{L})(?:пол[её]т(?:а|у)?|польоту|flight)(?!\p{L})/iu;
+
+const NOT_HEIGHT = new RegExp(`${THEN.source}|${OF_FLIGHT.source}`, "iu");
+
+/** So is a height it climbs to or flies at: "набрав висоту 1000 м", "flying at a height of 300 m". */
+const CLIMBS_TO =
+  /(?<!\p{L})(?:(?:набр|набир|набор|набір|подня|підня|лет(?:ит|ят|ать|ел)|літа(?:є|ти|ють)|летить)\p{L}*\s+(?:на\s+)?|fl(?:y|ies|ying|ew)\s+(?:at|to)\s+(?:an?\s+|the\s+)?)(?:\p{L}+\s+)?$/iu;
+
+/**
+ * English puts these after their figure: in "3.5 m long and 0.8 m wide" the 0.8 m is not the
+ * length, and in "a long-calibre 155 mm gun" nothing is. "Long: 5 m" and "as long as 5 m" are.
+ */
+const ADJECTIVE = /^(?:long|wide|tall|high)(?!\s*:|\s+as(?!\p{L}))/iu;
+
 export function extractStructure(raw: string, add: AddSpec) {
   // Pounds stay pounds: normalization converts them; read as "kg" they kept the number only.
-  const kg: Array<[string, string]> = [
-    [unit("kg"), "kg"],
-    [unit("lb"), "lb"],
-  ];
+  const kg = massUnits();
   for (const [cueKey, key, label] of WEIGHTS)
-    measureCue(raw, add, { cue: cue(cueKey), units: kg, key, label, gap: 20 });
+    measureCue(raw, add, {
+      cue: cue(cueKey),
+      units: kg,
+      key,
+      label,
+      gap: 20,
+      notWithin: CHANGED_BY,
+      ...(key === "payload" ? { notBefore: WEIGHED_WITH } : { notBetween: PART_WEIGHT }),
+    });
 
   // "має запас пального 15 л" / "fuel capacity of 15 L" - tank volume, not a mass.
   const liters: Array<[string, string]> = [[unit("liters"), "l"]];
@@ -46,11 +77,25 @@ export function extractStructure(raw: string, add: AddSpec) {
       key: "warhead",
       label: "Warhead weight",
       gap: 20,
+      notWithin: CHANGED_BY,
+      notBefore: WEIGHED_WITH,
       order,
     });
 
-  const m: Array<[string, string]> = [[unit("m"), "m"]];
+  // Not millimetres before a cue: "120 mm high-explosive" and "122 mm long-range" are calibres.
+  const before = lengthUnits();
+  const after = before.filter(([, u]) => u !== "mm");
   for (const [cueKey, key, label] of DIMENSIONS)
     for (const order of ["before", "after"] as const)
-      measureCue(raw, add, { cue: cue(cueKey), units: m, key, label, gap: 16, order });
+      measureCue(raw, add, {
+        cue: cue(cueKey),
+        units: order === "before" ? before : after,
+        key,
+        label,
+        gap: 16,
+        order,
+        notWithin: ADJECTIVE,
+        notBetween: key === "height" ? NOT_HEIGHT : THEN,
+        ...(key === "height" ? { notBefore: CLIMBS_TO } : {}),
+      });
 }

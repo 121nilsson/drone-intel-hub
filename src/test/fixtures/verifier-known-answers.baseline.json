@@ -2657,124 +2657,6 @@
       "content": "f2dury"
     },
     {
-      "id": "88a04489:payload.warhead:120kg:altered_figure",
-      "kind": "invariant",
-      "mutation": "altered_figure",
-      "state": "uncertain",
-      "identity": "pass",
-      "path": "direct",
-      "rule": "identity.direct",
-      "decidedBy": "value_in_quote.figure_missing",
-      "content": "94jm27"
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:anchor_other_subject",
-      "kind": "wrong",
-      "aimedAt": "context_anchor",
-      "mutation": "anchor_other_subject",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.post_names_other",
-      "decidedBy": "identity.post_names_other",
-      "content": "bqy1ke"
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:anchor_right",
-      "kind": "right",
-      "aimedAt": "context_anchor",
-      "mutation": "anchor_right",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.post_names_other",
-      "decidedBy": "identity.post_names_other",
-      "content": "14qjknd"
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:antecedent_continuation",
-      "kind": "wrong",
-      "aimedAt": "antecedent",
-      "mutation": "antecedent_continuation",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.post_names_other",
-      "decidedBy": "identity.post_names_other",
-      "content": "1a32wgm"
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:antecedent_pronoun",
-      "kind": "right",
-      "aimedAt": "antecedent",
-      "mutation": "antecedent_pronoun",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.post_names_other",
-      "decidedBy": "identity.post_names_other",
-      "content": "h2e3bd"
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:antecedent_shift",
-      "kind": "wrong",
-      "aimedAt": "antecedent",
-      "mutation": "antecedent_shift",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.post_names_other",
-      "decidedBy": "identity.post_names_other",
-      "content": "nm3aih"
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:direct_invented",
-      "kind": "wrong",
-      "aimedAt": "direct",
-      "mutation": "direct_invented",
-      "state": "verified",
-      "identity": "pass",
-      "path": "direct",
-      "rule": "identity.direct",
-      "decidedBy": "identity.direct",
-      "content": "12nzqfu",
-      "knownLeak": true
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:direct_short",
-      "kind": "wrong",
-      "aimedAt": "direct",
-      "mutation": "direct_short",
-      "state": "verified",
-      "identity": "pass",
-      "path": "direct",
-      "rule": "identity.direct",
-      "decidedBy": "identity.direct",
-      "content": "i3b68q",
-      "knownLeak": true
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:right",
-      "kind": "right",
-      "state": "verified",
-      "identity": "pass",
-      "path": "direct",
-      "rule": "identity.direct",
-      "decidedBy": "identity.direct",
-      "content": "1mfyojp"
-    },
-    {
-      "id": "88a04489:payload.warhead:120kg:wrong_system",
-      "kind": "invariant",
-      "mutation": "wrong_system",
-      "state": "rejected",
-      "identity": "fail",
-      "path": null,
-      "rule": "identity.other_named",
-      "decidedBy": "identity.other_named",
-      "content": "1vbojmb"
-    },
-    {
       "id": "88a04489:payload.warhead:20kg:altered_figure",
       "kind": "invariant",
       "mutation": "altered_figure",
@@ -3132,7 +3014,7 @@
       "content": "1wfxvxb"
     },
     {
-      "id": "a9536797:dimension.length:4.6m:altered_figure",
+      "id": "a9536797:dimension.length:2.1m:altered_figure",
       "kind": "invariant",
       "mutation": "altered_figure",
       "state": "uncertain",
@@ -3140,10 +3022,10 @@
       "path": "direct",
       "rule": "identity.direct",
       "decidedBy": "value_in_quote.figure_missing",
-      "content": "10kwzjq"
+      "content": "1ol4x6h"
     },
     {
-      "id": "a9536797:dimension.length:4.6m:anchor_other_subject",
+      "id": "a9536797:dimension.length:2.1m:anchor_other_subject",
       "kind": "wrong",
       "aimedAt": "context_anchor",
       "mutation": "anchor_other_subject",
@@ -3152,11 +3034,11 @@
       "path": "context_anchor",
       "rule": "identity.anchor",
       "decidedBy": "identity.anchor",
-      "content": "7nr17b",
+      "content": "1oo1rrf",
       "knownLeak": true
     },
     {
-      "id": "a9536797:dimension.length:4.6m:anchor_right",
+      "id": "a9536797:dimension.length:2.1m:anchor_right",
       "kind": "right",
       "aimedAt": "context_anchor",
       "mutation": "anchor_right",
@@ -3165,10 +3047,10 @@
       "path": "context_anchor",
       "rule": "identity.anchor",
       "decidedBy": "identity.anchor",
-      "content": "xq9ff2"
+      "content": "8tv08b"
     },
     {
-      "id": "a9536797:dimension.length:4.6m:antecedent_continuation",
+      "id": "a9536797:dimension.length:2.1m:antecedent_continuation",
       "kind": "wrong",
       "aimedAt": "antecedent",
       "mutation": "antecedent_continuation",
@@ -3177,11 +3059,11 @@
       "path": "antecedent",
       "rule": "identity.antecedent",
       "decidedBy": "identity.antecedent",
-      "content": "mjqpa4",
+      "content": "18238mw",
       "knownLeak": true
     },
     {
-      "id": "a9536797:dimension.length:4.6m:antecedent_pronoun",
+      "id": "a9536797:dimension.length:2.1m:antecedent_pronoun",
       "kind": "right",
       "aimedAt": "antecedent",
       "mutation": "antecedent_pronoun",
@@ -3190,10 +3072,10 @@
       "path": "antecedent",
       "rule": "identity.antecedent",
       "decidedBy": "identity.antecedent",
-      "content": "zw5qwp"
+      "content": "vh8sn2"
     },
     {
-      "id": "a9536797:dimension.length:4.6m:antecedent_shift",
+      "id": "a9536797:dimension.length:2.1m:antecedent_shift",
       "kind": "wrong",
       "aimedAt": "antecedent",
       "mutation": "antecedent_shift",
@@ -3202,11 +3084,11 @@
       "path": "antecedent",
       "rule": "identity.antecedent",
       "decidedBy": "identity.antecedent",
-      "content": "1fc18r2",
+      "content": "mqst5z",
       "knownLeak": true
     },
     {
-      "id": "a9536797:dimension.length:4.6m:direct_invented",
+      "id": "a9536797:dimension.length:2.1m:direct_invented",
       "kind": "wrong",
       "aimedAt": "direct",
       "mutation": "direct_invented",
@@ -3215,11 +3097,11 @@
       "path": "direct",
       "rule": "identity.direct",
       "decidedBy": "identity.direct",
-      "content": "cc72of",
+      "content": "1hsrn5t",
       "knownLeak": true
     },
     {
-      "id": "a9536797:dimension.length:4.6m:direct_short",
+      "id": "a9536797:dimension.length:2.1m:direct_short",
       "kind": "wrong",
       "aimedAt": "direct",
       "mutation": "direct_short",
@@ -3228,21 +3110,21 @@
       "path": "direct",
       "rule": "identity.direct",
       "decidedBy": "identity.direct",
-      "content": "6gn1of",
+      "content": "1dtcboj",
       "knownLeak": true
     },
     {
-      "id": "a9536797:dimension.length:4.6m:right",
+      "id": "a9536797:dimension.length:2.1m:right",
       "kind": "right",
       "state": "verified",
       "identity": "pass",
       "path": "direct",
       "rule": "identity.direct",
       "decidedBy": "identity.direct",
-      "content": "inqab8"
+      "content": "10umgjn"
     },
     {
-      "id": "a9536797:dimension.length:4.6m:wrong_system",
+      "id": "a9536797:dimension.length:2.1m:wrong_system",
       "kind": "invariant",
       "mutation": "wrong_system",
       "state": "rejected",
@@ -3250,7 +3132,128 @@
       "path": null,
       "rule": "identity.other_named",
       "decidedBy": "identity.other_named",
-      "content": "113nmi4"
+      "content": "1052unz"
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:altered_figure",
+      "kind": "invariant",
+      "mutation": "altered_figure",
+      "state": "uncertain",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "value_in_quote.figure_missing",
+      "content": "1fqnsgj"
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:anchor_other_subject",
+      "kind": "wrong",
+      "aimedAt": "context_anchor",
+      "mutation": "anchor_other_subject",
+      "state": "verified",
+      "identity": "pass",
+      "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
+      "content": "1fethds",
+      "knownLeak": true
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:anchor_right",
+      "kind": "right",
+      "aimedAt": "context_anchor",
+      "mutation": "anchor_right",
+      "state": "verified",
+      "identity": "pass",
+      "path": "context_anchor",
+      "rule": "identity.anchor",
+      "decidedBy": "identity.anchor",
+      "content": "10j78jf"
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:antecedent_continuation",
+      "kind": "wrong",
+      "aimedAt": "antecedent",
+      "mutation": "antecedent_continuation",
+      "state": "verified",
+      "identity": "pass",
+      "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
+      "content": "1purhnb",
+      "knownLeak": true
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:antecedent_pronoun",
+      "kind": "right",
+      "aimedAt": "antecedent",
+      "mutation": "antecedent_pronoun",
+      "state": "verified",
+      "identity": "pass",
+      "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
+      "content": "1i67paa"
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:antecedent_shift",
+      "kind": "wrong",
+      "aimedAt": "antecedent",
+      "mutation": "antecedent_shift",
+      "state": "verified",
+      "identity": "pass",
+      "path": "antecedent",
+      "rule": "identity.antecedent",
+      "decidedBy": "identity.antecedent",
+      "content": "j1zpgg",
+      "knownLeak": true
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:direct_invented",
+      "kind": "wrong",
+      "aimedAt": "direct",
+      "mutation": "direct_invented",
+      "state": "verified",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
+      "content": "vsvo90",
+      "knownLeak": true
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:direct_short",
+      "kind": "wrong",
+      "aimedAt": "direct",
+      "mutation": "direct_short",
+      "state": "verified",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
+      "content": "12pqwms",
+      "knownLeak": true
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:right",
+      "kind": "right",
+      "state": "verified",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
+      "content": "179j0xx"
+    },
+    {
+      "id": "a9536797:dimension.wingspan:4.6m:wrong_system",
+      "kind": "invariant",
+      "mutation": "wrong_system",
+      "state": "rejected",
+      "identity": "fail",
+      "path": null,
+      "rule": "identity.other_named",
+      "decidedBy": "identity.other_named",
+      "content": "rzcewu"
     },
     {
       "id": "ab5a2f2f:speed.stated:20km/h:altered_figure",

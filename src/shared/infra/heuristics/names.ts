@@ -2,7 +2,7 @@
  * System-name detection and catalog resolution. Pure text logic: exact token boundaries keep
  * variant numbers strict ("Geran-2" never matches "Geran-5"), phonetic keys bridge scripts.
  */
-import { mentions, mentionsName, phoneticKey } from "@/entities/drone/name-key";
+import { inflectedNumbered, mentions, mentionsName, phoneticKey } from "@/entities/drone/name-key";
 import { catalogNames, NAME_STOPWORDS } from "@/entities/drone/catalog-names";
 import type { DetectedSystem, Drone } from "@/entities/drone/types";
 
@@ -169,6 +169,11 @@ export function resolveSystems(
     if (systems.some((s) => phoneticKey(s.name) === key)) continue;
     catalogKeys ??= new Set(entries.flatMap((e) => e.names.map(phoneticKey)));
     if (catalogKeys.has(key)) continue;
+    // Nor is a matched system in another case: «Герани-5» is Geran-5.
+    if (
+      entries.some((e) => seen.has(e.d.id) && e.names.some((o) => inflectedNumbered(n, o).length))
+    )
+      continue;
     // Two names are variants when any of their splits share a stem and differ in the variant.
     splits ??= entries.map((e) => ({ id: e.d.id, splits: e.names.flatMap(keyedBases) }));
     const own = keyedBases(n);

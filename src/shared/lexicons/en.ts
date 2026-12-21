@@ -52,6 +52,10 @@ export const en: Lexicon = {
     m: ["m", "meters?", "metres?"],
     kg: ["kg", "kilograms?", "kilos?"],
     lb: ["lbs?", "pounds?"],
+    tonne: ["tonnes?", "metric\\s+tons?"],
+    cm: ["cm", "centimet(?:er|re)s?"],
+    mm: ["mm", "millimet(?:er|re)s?"],
+    ft: ["feet", "foot", "ft"],
     // Not "miles per hour" (mph) and not "nautical miles" (nmi, matched first as the longer unit).
     miles: ["(?<!nautical\\s)miles?(?!\\s*per\\s*hour)", "mi"],
     hours: ["hours?", "hrs?", "h"],
@@ -85,6 +89,18 @@ export const en: Lexicon = {
     range: ["max(?:imum)? range", "operational range", "combat range", "range"],
     endurance: ["endurance", "flight time", "airborne for"],
     altitude: ["service ceiling", "max(?:imum)? altitude", "altitude"],
+    flightAltitude: [
+      "service ceiling",
+      "max(?:imum)? altitude",
+      "(?:operating|operational|flight|cruising) altitude",
+    ],
+    // Not "engagement": English names that figure, and the envelope cues read it.
+    engages: [
+      "engag(?:e|es|ing)(?!\\p{L})",
+      "intercept(?:s|ing)?(?!\\p{L})",
+      "hit(?:s|ting)?(?!\\p{L})",
+    ],
+    target: [],
     wingspan: ["wingspan", "wing span"],
     payload: ["payload(?: capacity)?", "carries"],
     warhead: ["warhead", "explosive charge"],
@@ -122,10 +138,11 @@ export const en: Lexicon = {
     usvDraft: ["draft", "draught"],
     targetSpeed: ["target speed", "targets flying at", "targets moving at"],
     targetChannels: ["target channels", "simultaneous targets", "targets simultaneously"],
-    length: ["length", "long"],
-    height: ["height", "tall", "high"],
-    width: ["width", "wide", "breadth"],
-    diameter: ["diameter", "dia\\.?"],
+    // A word of its own: "Rheinmetall" ends in "tall".
+    length: ["length", "(?<!\\p{L})long"],
+    height: ["height", "(?<!\\p{L})(?:tall|high)"],
+    width: ["width", "(?<!\\p{L})wide", "breadth"],
+    diameter: ["diameter", "(?<!\\p{L})dia(?!\\p{L})"],
     weightMtow: [
       "mtow",
       "maximum takeoff weight",

@@ -65,8 +65,12 @@ import type { VerifierRule } from "./verification-rules";
  * (docs/plans/verifier-paths.md step 2). The rewrite is for those two fields and for three
  * identity details that now say why the post path refused (a subject shift, a price, a
  * competitor anchor): `state`, `confidence` and `coverage` of every claim are as in 27.
+ * 29: a numbered name is found with its word in another Russian or Ukrainian case ("Герани-5" is
+ * Geran-5, "Шахеда-136" is Shahed-136; name-key.ts). Only the family name matched before, so such a
+ * sentence was rejected or held as being about Geran. The hyphen and the whole number must stand:
+ * "Герани-5К" is not Geran-5 and "Герани 5 ноября" is a date.
  */
-export const VERIFIER_VERSION = "deterministic-28";
+export const VERIFIER_VERSION = "deterministic-29";
 
 interface CheckInput {
   kind: VerificationKind;

@@ -1,5 +1,5 @@
 import { cue, unit } from "@/shared/lexicons";
-import { NOT_PLAIN_SPEED, type AddSpec, measureCue } from "./common";
+import { NOT_PLAIN_SPEED, type AddSpec, lengthUnits, measureCue } from "./common";
 
 /**
  * Surface vessels: a plain speed in knots and hull draft, the sea figures the airframe extractors
@@ -18,7 +18,7 @@ export function extractUsv(raw: string, add: AddSpec) {
   });
   measureCue(raw, add, {
     cue: cue("usvDraft"),
-    units: [[unit("m"), "m"]],
+    units: lengthUnits(),
     key: "draft",
     label: "Draft",
   });

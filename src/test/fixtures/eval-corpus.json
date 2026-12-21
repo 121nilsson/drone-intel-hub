@@ -617,15 +617,17 @@
         "unit": "kg",
         "value": 20,
         "semantic": "payload.warhead"
-      },
-      {
-        "unit": "kg",
-        "value": 120,
-        "semantic": "payload.warhead"
       }
     ],
     "source": "Defense Express · https://en.defence-ua.com/industries/russia_tests_15kg_jet_interceptor_drone_df_1_roscherk_at_500kmh_while_developing_850kmh_df_3_gadyuka_based_on_italian_fighter_shape-20046.html",
-    "expectNames": ["DF-5 Iskra"]
+    "expectNames": ["DF-5 Iskra"],
+    "forbid": [
+      {
+        "semantic": "payload.warhead",
+        "value": 120,
+        "unit": "kg"
+      }
+    ]
   },
   {
     "id": "8d703c43-fb1c-4fe0-becf-e434328a2022",
@@ -711,11 +713,23 @@
       {
         "unit": "m",
         "value": 4.6,
+        "semantic": "dimension.wingspan"
+      },
+      {
+        "unit": "m",
+        "value": 2.1,
         "semantic": "dimension.length"
       }
     ],
     "source": "Analyst paste",
-    "expectNames": ["Troublemaker"]
+    "expectNames": ["Troublemaker"],
+    "forbid": [
+      {
+        "semantic": "dimension.length",
+        "value": 4.6,
+        "unit": "m"
+      }
+    ]
   },
   {
     "id": "a9cc3eb5-8f06-45b0-9169-efe61cdd2ac9",

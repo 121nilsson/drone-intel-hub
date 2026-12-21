@@ -1,5 +1,26 @@
 import { cue, unit } from "@/shared/lexicons";
-import { ENVELOPE, NOT_PLAIN_SPEED, TARGET_SPEED, type AddSpec, measureCue } from "./common";
+import {
+  ENGAGES,
+  NEAR_TARGET,
+  ENVELOPE,
+  NOT_PLAIN_SPEED,
+  TARGET_SPEED,
+  type AddSpec,
+  lengthUnits,
+  measureCue,
+} from "./common";
+
+/**
+ * Which words in the sentence make an altitude the target's. None when the cue says it is the
+ * system's flight; for a ceiling a strike ("поражает цели, потолок 3500 м"), and for a bare height
+ * also the mention of a target ("цілі висотою до 35 км").
+ */
+const altitudeGuard = (said: string) =>
+  /пол[её]та|польоту|(?:operating|operational|flight|cruising) /iu.test(said)
+    ? undefined
+    : /высот|висот|потолком|стелею/iu.test(said)
+      ? NEAR_TARGET
+      : ENGAGES;
 
 /** Airframe performance: speed, range, endurance, ceiling, wingspan - every registered language. */
 export function extractUav(raw: string, add: AddSpec) {
@@ -52,6 +73,8 @@ export function extractUav(raw: string, add: AddSpec) {
     key: "range",
     label: "Range",
     notAfter: ENVELOPE,
+    // "Ракеты с дальностью до 1500 км" in a sentence that intercepts them is the target's range.
+    notInSentence: (said) => (/ю(?!\p{L})/iu.test(said) ? ENGAGES : undefined),
   });
   measureCue(raw, add, {
     cue: cue("endurance"),
@@ -69,10 +92,23 @@ export function extractUav(raw: string, add: AddSpec) {
     key: "altitude",
     label: "Maximum altitude",
     notAfter: ENVELOPE,
+    notInSentence: altitudeGuard,
+  });
+  // Metres and feet only behind words that can only mean the system's own flight.
+  measureCue(raw, add, {
+    cue: cue("flightAltitude"),
+    units: [
+      [unit("m"), "m"],
+      [unit("ft"), "ft"],
+    ],
+    key: "altitude",
+    label: "Maximum altitude",
+    notAfter: ENVELOPE,
+    notInSentence: altitudeGuard,
   });
   measureCue(raw, add, {
     cue: cue("wingspan"),
-    units: [[unit("m"), "m"]],
+    units: lengthUnits(),
     key: "wingspan",
     label: "Wingspan",
     gap: 16,

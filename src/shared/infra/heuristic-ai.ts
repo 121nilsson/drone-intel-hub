@@ -48,19 +48,22 @@ function scan(raw: string, catalog: Drone[], deep: boolean, rules?: RuleSnapshot
       : /uav|fpv|drone|loitering|wing|interceptor|bomber/.test(t)
         ? "Air"
         : undefined;
-  const origin = /russia|russian|рос(?:сия)?|москва/.test(t)
-    ? "RU"
-    : /ukraine|україна|украина|укр/.test(t)
-      ? "UA"
-      : /iran|иран/.test(t)
-        ? "IR"
-        : /china|китай/.test(t)
-          ? "CN"
-          : /turkey|türkiye|turkiye|турция/.test(t)
-            ? "TR"
-            : /israel/.test(t)
-              ? "IL"
-              : undefined;
+  const origin =
+    /russia|russian|(?<!\p{L})(?:росс?и[ийяюес]|росс?і[йяюїєс]|рос\.|рособорон|ростех|росгвард)|москва/u.test(
+      t,
+    )
+      ? "RU"
+      : /ukraine|(?<!\p{L})укр(?:а[иї]н|оборон|спец|зал[иі]з|\.)/u.test(t)
+        ? "UA"
+        : /iran|иран/.test(t)
+          ? "IR"
+          : /china|китай/.test(t)
+            ? "CN"
+            : /turkey|türkiye|turkiye|турция/.test(t)
+              ? "TR"
+              : /israel/.test(t)
+                ? "IL"
+                : undefined;
 
   const systems = resolveSystems(raw, catalog, rules?.stopwords, rules?.aliases);
   const matched = systems.filter((s) => s.matchId);
