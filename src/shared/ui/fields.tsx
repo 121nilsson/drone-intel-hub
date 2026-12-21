@@ -27,7 +27,7 @@ export function Select({
       {...p}
       className={cn(
         formControlClass,
-        "cursor-pointer",
+        "app-select max-w-full cursor-pointer",
         size === "sm" && "min-h-[30px] px-2 py-1 text-xs",
         className,
       )}

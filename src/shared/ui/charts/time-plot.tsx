@@ -12,7 +12,14 @@ import {
   tone,
   type PlotProps,
 } from "./plot-utils";
-export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
+export function TimePlot({
+  chart: c,
+  pick,
+  log,
+  cursor,
+  events,
+  plotWidth,
+}: PlotProps & { plotWidth: number }) {
   const ps = c.points,
     scatter = c.form === "scatter",
     survival = c.form === "survival",
@@ -28,9 +35,10 @@ export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
   const xs = ps.map(xVal),
     xmin = scatter || survival ? 0 : Math.min(...xs),
     xmax = Math.max(...xs);
+  const span = plotWidth - 74;
   const x = (v: number) =>
     54 +
-    510 * (xmax === xmin ? 0.5 : (v - xmin + (bars ? 0.5 : 0)) / (xmax - xmin + (bars ? 1 : 0)));
+    span * (xmax === xmin ? 0.5 : (v - xmin + (bars ? 0.5 : 0)) / (xmax - xmin + (bars ? 1 : 0)));
   const offset = new Map<string, number>();
   const max = Math.max(
     1,
@@ -39,32 +47,46 @@ export function TimePlot({ chart: c, pick, log, cursor, events }: PlotProps) {
   );
   const y = (v: number) => 204 - (184 * tx(v)) / tx(max);
   const maxN = Math.max(1, ...ps.map((p) => p.n ?? 0));
-  const width = Math.min(46, 390 / axis.length);
+  const width = Math.min(46, (span * 0.76) / axis.length);
   const by = groups(ps, (p) => p.series ?? "");
   const active = ps.find((p) => p.label === cursor);
   const ticks = [0, 0.25, 0.5, 0.75, 1];
+  const tickCount = plotWidth < 430 ? 3 : 5;
+  const candidates =
+    scatter || survival
+      ? ticks.map((t) => ({ x: x(xmax * t), s: axisNum(xmax * t) }))
+      : axis
+          .filter((_, i) => i % Math.max(1, Math.ceil(axis.length / tickCount)) === 0)
+          .map((k) => ({ x: x(c.time && !bars ? stamp(k) : index.get(k)!), s: dateTick(k) }));
+  // Hourly labels are wider than dates. Reserve eight units per monospace glyph and
+  // keep labels within the plot even when observations are unevenly spaced.
+  const labelsToDraw: typeof candidates = [];
+  let nextLeft = 4;
+  for (const tick of candidates) {
+    const half = tick.s.length * 4;
+    const center = Math.max(half + 4, Math.min(tick.x, plotWidth - half - 4));
+    if (center - half < nextLeft) continue;
+    labelsToDraw.push({ x: center, s: tick.s });
+    nextLeft = center + half + 8;
+  }
   return (
     <>
       {ticks.map((t) => {
         const v = log ? 10 ** (t * tx(max)) - 1 : t * max;
         return (
           <g key={t}>
-            <path stroke="var(--border)" strokeDasharray="3 4" d={"M54 " + y(v) + "H568"} />
+            <path
+              stroke="var(--border)"
+              strokeDasharray="3 4"
+              d={"M54 " + y(v) + "H" + (plotWidth - 16)}
+            />
             <text x="48" y={y(v) + 4} textAnchor="end" fill="var(--muted-foreground)">
               {axisNum(v)}
             </text>
           </g>
         );
       })}
-      {(scatter || survival
-        ? ticks.map((t) => ({ x: x(xmax * t), s: axisNum(xmax * t) }))
-        : axis
-            .filter((_, i) => i % Math.max(1, Math.ceil(axis.length / 5)) === 0)
-            .map((k) => ({
-              x: x(c.time && !bars ? stamp(k) : index.get(k)!),
-              s: dateTick(k),
-            }))
-      ).map((v, i) => (
+      {labelsToDraw.map((v, i) => (
         <text key={i} x={v.x} y={226} textAnchor="middle" fill="var(--muted-foreground)">
           {v.s}
         </text>

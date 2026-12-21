@@ -73,7 +73,7 @@ function holds(s: ControlStratum) {
   const { votes } = s;
   const held = [votes.support && "support", votes.objection && "objection"].filter(Boolean);
   return (
-    <div className="min-w-56 space-y-0.5">
+    <div className="space-y-0.5 md:min-w-56">
       <span className={held.length ? "font-medium text-primary" : "text-muted-foreground"}>
         {held.length ? held.join(" and ") : "None"}
       </span>
@@ -215,6 +215,7 @@ export function VerifierControlsPanel() {
               <DataTable
                 bare
                 label="Second reader strata"
+                cardLayout="stacked"
                 columns={columns}
                 rows={shown}
                 rowKey={(s) => `${s.family}|${s.language}`}
@@ -237,6 +238,7 @@ export function VerifierControlsPanel() {
               <DataTable
                 bare
                 label="Second reader strata with too few controls"
+                cardLayout="stacked"
                 columns={columns}
                 rows={rest}
                 rowKey={(s) => `${s.family}|${s.language}`}

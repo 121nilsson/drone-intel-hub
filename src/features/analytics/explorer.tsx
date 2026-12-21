@@ -116,7 +116,7 @@ export function Explorer({ activity, q }: { activity: Chart; q: Query }) {
           </div>
         </DisclosureRow>
       </Panel>
-      <div className="lg:col-span-2">
+      <div className="min-w-0 lg:col-span-2">
         <ChartPanel
           controls={
             <div className="flex flex-wrap items-center gap-2 text-xs">

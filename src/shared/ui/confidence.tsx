@@ -87,8 +87,13 @@ export function ThresholdScale({
   const twoLines = lines.includes(1);
   const pct = (x: number) => `${Math.min(100, Math.max(0, x * 100))}%`;
   return (
-    <figure className="m-0" aria-label={label}>
-      <div className={cn("relative", twoLines ? "h-16" : "h-12")}>
+    <figure className="@container m-0" aria-label={label}>
+      <div
+        className={cn(
+          "relative grid grid-cols-2 gap-2 pt-8 pb-4 @min-[32rem]:block",
+          twoLines ? "@min-[32rem]:h-16" : "@min-[32rem]:h-12",
+        )}
+      >
         {/* Bands placed by position, not flowed, so their edges sit exactly under the marks. */}
         <div className="absolute inset-x-0 top-4 h-2.5 overflow-hidden rounded-sm">
           {edges.slice(1).map((end, i) => (
@@ -107,7 +112,7 @@ export function ThresholdScale({
           <span
             key={s.label}
             className={cn(
-              "absolute whitespace-nowrap font-mono text-2xs text-muted-foreground",
+              "font-mono text-2xs text-muted-foreground @max-[32rem]:translate-x-0 @min-[32rem]:absolute @min-[32rem]:whitespace-nowrap",
               lines[i] === 1 ? "top-12" : "top-8",
               anchorAt(s.at),
             )}

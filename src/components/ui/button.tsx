@@ -3,7 +3,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
-import { buttonBase, buttonLooks } from "@/shared/ui/button-class";
+import { buttonBase, buttonLooks, buttonSizes } from "@/shared/ui/button-class";
 
 const buttonVariants = cva(
   [
@@ -21,10 +21,10 @@ const buttonVariants = cva(
         link: buttonLooks.link,
       },
       size: {
-        default: "h-(--control) px-[13px] text-[13px] pointer-coarse:h-11",
-        sm: "h-[30px] px-2.5 text-xs pointer-coarse:h-10",
+        default: buttonSizes.md,
+        sm: buttonSizes.sm,
         lg: "h-10 px-6 text-sm pointer-coarse:h-11",
-        icon: "size-(--control) pointer-coarse:size-11",
+        icon: buttonSizes.icon,
       },
     },
     defaultVariants: {

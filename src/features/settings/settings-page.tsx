@@ -102,6 +102,7 @@ function Providers({ env }: { env: ProviderEnvConfig | null | undefined }) {
         <DataTable
           bare
           label="Providers"
+          cardLayout="stacked"
           columns={providerColumns(r.available)}
           rows={r.providers}
           rowKey={(p) => p.name}
@@ -166,6 +167,7 @@ function Thresholds({ settings }: { settings: AIProviderSettings }) {
         <DataTable
           bare
           label="Extraction thresholds"
+          cardLayout="stacked"
           rows={THRESHOLDS}
           rowKey={(t) => t.key}
           columns={[

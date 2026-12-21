@@ -67,7 +67,7 @@ export function ModelChain({
           reply cannot be used.
         </p>
 
-        <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3">
+        <dl className="grid grid-cols-1 items-center gap-x-4 gap-y-1.5 sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:gap-y-3">
           {tiers.map((t) => (
             <Role key={t.key} label={t.label}>
               {t.chain.length ? (
@@ -128,7 +128,7 @@ export function ModelChain({
               open={open === "order"}
               onToggle={() => toggle("order")}
             >
-              <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
+              <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-[6.5rem_minmax(0,1fr)]">
                 {r.routes.map((route) => (
                   <div key={route.tier} className="contents">
                     <dt className="text-muted-foreground">
@@ -171,7 +171,7 @@ export function ModelChain({
 function Role({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>
-      <dt className="text-sm font-medium">{label}</dt>
+      <dt className="mt-2 text-sm font-medium first:mt-0 sm:mt-0">{label}</dt>
       <dd className="m-0 flex min-w-0 flex-wrap items-center gap-2">{children}</dd>
     </>
   );
@@ -181,11 +181,11 @@ function Chain({ steps }: { steps: readonly ChainStep[] }) {
   return (
     <ol
       aria-label="Tried in this order"
-      className="m-0 flex list-none flex-wrap items-center gap-2 p-0"
+      className="m-0 flex min-w-0 list-none flex-col gap-2 p-0 sm:flex-row sm:flex-wrap sm:items-center"
     >
       {steps.map((s, i) => (
-        <li key={`${s.provider}/${s.model}`} className="flex items-center gap-2">
-          {i > 0 && <span className="text-xs text-muted-foreground">then</span>}
+        <li key={`${s.provider}/${s.model}`} className="flex min-w-0 items-center gap-2">
+          {i > 0 && <span className="shrink-0 text-xs text-muted-foreground">then</span>}
           <Step step={s} first={i === 0} />
         </li>
       ))}
@@ -197,12 +197,16 @@ function Step({ step, first }: { step: ChainStep; first: boolean }) {
   return (
     <span
       className={cn(
-        "inline-flex min-h-8 max-w-full items-center gap-2 rounded-md border bg-secondary px-3 text-[13px]",
+        "inline-flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border bg-secondary px-3 py-1 text-[13px]",
         first ? "border-primary/40" : "border-border",
       )}
     >
-      {first && <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />}
-      {step.provider && <span className="text-muted-foreground">{step.provider}</span>}
+      {(first || step.provider) && (
+        <span className="inline-flex max-w-full items-center gap-2 text-muted-foreground">
+          {first && <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />}
+          {step.provider}
+        </span>
+      )}
       <span
         className={cn(
           "min-w-0 font-mono text-xs [overflow-wrap:anywhere]",

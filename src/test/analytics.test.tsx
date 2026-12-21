@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   bounded,
@@ -260,6 +260,56 @@ describe("Analytics contracts", () => {
     expect(forecast(a)[0]?.value).toBe(6);
     expect(anomalies(a)).toEqual([]);
     expect(wilson("test", 5, 10).low).toBeCloseTo(23.66, 1);
+  });
+  it("fits hourly labels and the last observation inside a phone panel after resize", () => {
+    let resize: (width: number) => void;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(notify: (entries: { contentRect: { width: number } }[]) => void) {
+          resize = (width) => notify([{ contentRect: { width } }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const points = Array.from({ length: 24 }, (_, i) =>
+        point("2026-12-01T" + String(i).padStart(2, "0"), i + 1),
+      );
+      const { container, unmount } = render(
+        <Plot
+          chart={chart(1, "Activity", "line", "count", "sample", points, true)}
+          pick={() => {}}
+        />,
+      );
+      for (const width of [280, 430, 584]) {
+        act(() => resize(width));
+        const svg = container.querySelector("svg")!;
+        expect(svg.getAttribute("viewBox")).toBe("0 0 " + width + " 242");
+        const labels = svg.querySelectorAll('text[y="226"]');
+        expect(labels.length).toBeGreaterThan(1);
+        let edge = 0;
+        for (const label of labels) {
+          const x = Number(label.getAttribute("x"));
+          const half = label.textContent!.length * 4;
+          expect(x - half).toBeGreaterThanOrEqual(edge);
+          edge = x + half;
+        }
+        expect(edge).toBeLessThanOrEqual(width);
+        expect(
+          Number(svg.querySelector("circle:last-of-type")?.getAttribute("cx")),
+        ).toBeGreaterThan(0);
+        expect(
+          Math.max(
+            ...Array.from(svg.querySelectorAll("circle"), (c) => Number(c.getAttribute("cx"))),
+          ),
+        ).toBe(width - 20);
+      }
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it("renders finite SVGs in every form, including zero and one-day observations", () => {
     const forms: Form[] = [

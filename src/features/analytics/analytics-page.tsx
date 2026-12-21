@@ -328,7 +328,7 @@ export function AnalyticsPage({ initial }: { initial: number }) {
                   </DisclosureRow>
                 )}
               </div>
-              <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+              <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
                 {data.charts.map((c) => (
                   <ChartPanel
                     key={main.key + c.id}

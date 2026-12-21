@@ -211,12 +211,14 @@ export const controls: Example[] = [
     "A search field with a clear action and both select sizes.",
     <>
       <Search />
-      {(["md", "sm"] as const).map((size) => (
-        <Select key={size} size={size} aria-label={"Sort " + size}>
-          <option>Recently updated</option>
-          <option>Alphabetical</option>
-        </Select>
-      ))}
+      <div className={row}>
+        {(["md", "sm"] as const).map((size) => (
+          <Select key={size} size={size} aria-label={"Sort " + size}>
+            <option>Recently updated</option>
+            <option>Alphabetical</option>
+          </Select>
+        ))}
+      </div>
     </>,
   ],
   [
@@ -309,7 +311,12 @@ export const layout: Example[] = [
       </p>
     </>,
   ],
-  ["DataTable", "Sort by Reports. Narrow screens use row cards.", <Table />, true],
+  [
+    "DataTable · RowCard",
+    "Sort by Reports on desktop. Compare inline and stacked labels for narrow screens.",
+    <Table />,
+    true,
+  ],
 ];
 
 export const feedback: Example[] = [

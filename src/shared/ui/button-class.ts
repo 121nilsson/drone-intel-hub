@@ -17,9 +17,9 @@ export const buttonLooks = {
   link: "min-h-0 border-0 p-0 text-primary underline-offset-[3px] hover:underline pointer-coarse:min-h-0",
 };
 
-const buttonSizes = {
-  sm: "min-h-[30px] gap-1.5 px-2.5 py-1 text-xs pointer-coarse:min-h-10",
-  md: "min-h-(--control) gap-1.5 px-[13px] py-1.5 text-[13px] pointer-coarse:min-h-11",
+export const buttonSizes = {
+  sm: "min-h-[30px] gap-1.5 px-2.5 py-1 text-xs pointer-coarse:min-h-9",
+  md: "min-h-(--button-height) gap-1.5 px-[13px] py-1 text-[13px]",
   icon: "size-(--control) p-0 pointer-coarse:size-11",
 };
 

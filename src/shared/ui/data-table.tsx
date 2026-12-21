@@ -57,22 +57,36 @@ function HeaderCell<T>({ c }: { c: Column<T> }) {
  * title, every other column as a label and its value. Columns are the description of the row, so
  * a table that only gave columns still reads on a narrow screen.
  */
-function RowCard<T>({ columns, row }: { columns: readonly Column<T>[]; row: T }) {
+export type CardLayout = "inline" | "stacked";
+
+export function RowCard<T>({
+  columns,
+  row,
+  layout = "inline",
+}: {
+  columns: readonly Column<T>[];
+  row: T;
+  layout?: CardLayout;
+}) {
   const [first, ...rest] = columns;
+  const stacked = layout === "stacked";
   return (
     <div className="space-y-1.5">
       {first && <div className="font-medium">{first.cell(row)}</div>}
-      <dl className="space-y-1 text-xs">
+      <dl className={stacked ? "space-y-3 text-sm" : "space-y-1 text-xs"}>
         {rest.map((c) => (
-          <div key={c.id} className="flex items-baseline justify-between gap-3">
+          <div
+            key={c.id}
+            className={stacked ? "space-y-0.5" : "flex items-baseline justify-between gap-3"}
+          >
             <dt
               className={eyebrowClass({
-                className: "min-w-0 max-w-[45%] [overflow-wrap:anywhere]",
+                className: stacked ? "" : "max-w-[45%] shrink-0 [overflow-wrap:anywhere]",
               })}
             >
               {c.header}
             </dt>
-            <dd className="min-w-0 text-right">{c.cell(row)}</dd>
+            <dd className={cn("min-w-0", !stacked && "text-right")}>{c.cell(row)}</dd>
           </div>
         ))}
       </dl>
@@ -120,6 +134,7 @@ export function DataTable<T>({
   rows,
   rowKey,
   card,
+  cardLayout = "inline",
   cards = true,
   minWidth,
   label,
@@ -137,6 +152,8 @@ export function DataTable<T>({
   sections?: readonly { id: string; label: string; rows: readonly T[] }[];
   rowKey: (row: T) => string;
   card?: (row: T) => ReactNode;
+  /** Put labels above long values on narrow screens. Custom cards own their layout. */
+  cardLayout?: CardLayout;
   /** False keeps the table at every width, with no cards (for a grid that only reads as a grid). */
   cards?: boolean;
   /** Below this width the table scrolls inside its frame rather than squeezing its columns. */
@@ -151,7 +168,8 @@ export function DataTable<T>({
   const groups = sections ?? [{ id: "", label: "", rows }];
   const layout = useLayout(cards);
   const both = layout === "both";
-  const drawCard = card ?? ((row: T) => <RowCard columns={columns} row={row} />);
+  const drawCard =
+    card ?? ((row: T) => <RowCard columns={columns} row={row} layout={cardLayout} />);
   const list = layout !== "table" && (
     <ul
       className={cn(both && "md:hidden", bare ? "divide-y divide-border" : "space-y-2")}

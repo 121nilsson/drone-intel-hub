@@ -362,7 +362,7 @@ export const library: Example[] = [
         </DropdownMenuContent>
       </DropdownMenu>
       <ContextMenu>
-        <ContextMenuTrigger className="rounded-md border border-dashed p-3">
+        <ContextMenuTrigger className="inline-flex min-h-(--button-height) items-center rounded-md border border-dashed px-3">
           Right-click here
         </ContextMenuTrigger>
         <ContextMenuContent>

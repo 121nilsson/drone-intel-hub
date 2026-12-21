@@ -45,13 +45,18 @@ export async function exportChart(c: Chart, container: HTMLElement, kind: string
   clone.style.color = style.color;
   clone.style.background = style.getPropertyValue("--card");
   clone.style.fontFamily = "monospace";
-  clone.setAttribute("width", "1168");
+  const width = svg.viewBox.baseVal.width;
+  clone.setAttribute("width", String(width * 2));
   clone.setAttribute("height", "544");
-  clone.setAttribute("viewBox", "0 -30 584 272");
+  clone.setAttribute("viewBox", `0 -30 ${width} 272`);
   const title = document.createElementNS(svg.namespaceURI, "text");
   title.setAttribute("x", "6");
   title.setAttribute("y", "-10");
   title.textContent = c.title + " · " + c.unit;
+  if (title.textContent.length * 7.5 > width - 12) {
+    title.setAttribute("textLength", String(width - 12));
+    title.setAttribute("lengthAdjust", "spacingAndGlyphs");
+  }
   clone.append(title);
   const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" });
   if (kind === "svg") return download(name, blob);
@@ -61,7 +66,7 @@ export async function exportChart(c: Chart, container: HTMLElement, kind: string
     img.src = url;
     await img.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = 1168;
+    canvas.width = width * 2;
     canvas.height = 544;
     canvas.getContext("2d")!.drawImage(img, 0, 0);
     const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));

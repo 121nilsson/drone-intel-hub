@@ -81,7 +81,7 @@ export function Dashboard({
           Pin charts from any section to save them in {board.name} on this browser.
         </EmptyState>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {items.map((w, i) => {
           const change = (patch: Partial<Widget>) =>
             update(items.map((v) => (w === v ? { ...w, ...patch } : v)));

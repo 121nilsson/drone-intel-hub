@@ -5,7 +5,7 @@ import { SearchInput } from "@/shared/ui/fields";
 import { FileDropZone } from "@/shared/ui/file-drop-zone";
 import { FilterLayout, ActiveFilters, FacetGroup, FilterChip } from "@/shared/ui/filters";
 import { DisclosureButton, DisclosureRow } from "@/shared/ui/disclosure-row";
-import { DataTable } from "@/shared/ui/data-table";
+import { DataTable, RowCard, type Column } from "@/shared/ui/data-table";
 const row = "flex flex-wrap items-center gap-3";
 const note = (label: string) => toast("Preview · " + label);
 const copy =
@@ -91,29 +91,46 @@ export function Disclosure() {
 }
 export function Table() {
   const [asc, set] = useState(false);
+  const rows = [
+    { name: "Daily bulletin", n: 8 },
+    { name: "Weekly digest", n: 3 },
+  ].sort((a, b) => (asc ? a.n - b.n : b.n - a.n));
+  const columns: Column<(typeof rows)[number]>[] = [
+    { id: "name", header: "Source", cell: (r) => r.name },
+    {
+      id: "count",
+      header: "Reports",
+      align: "right",
+      sort: { direction: asc ? "asc" : "desc", onSort: () => set(!asc) },
+      cell: (r) => <Num>{r.n}</Num>,
+    },
+    {
+      id: "state",
+      header: "Standing",
+      cell: (r) => <StandingTag state={r.n === 8 ? "disputed" : "unconfirmed"} />,
+    },
+  ];
   return (
-    <DataTable
-      label="Sample reports"
-      columns={[
-        { id: "name", header: "Source", cell: (r) => r.name },
-        {
-          id: "count",
-          header: "Reports",
-          align: "right",
-          sort: { direction: asc ? "asc" : "desc", onSort: () => set(!asc) },
-          cell: (r) => <Num>{r.n}</Num>,
-        },
-        {
-          id: "state",
-          header: "Standing",
-          cell: (r) => <StandingTag state={r.n === 8 ? "disputed" : "unconfirmed"} />,
-        },
-      ]}
-      rows={[
-        { name: "Daily bulletin", n: 8 },
-        { name: "Weekly digest", n: 3 },
-      ].sort((a, b) => (asc ? a.n - b.n : b.n - a.n))}
-      rowKey={(r) => r.name}
-    />
+    <>
+      <div className="hidden md:block">
+        <DataTable
+          label="Sample reports"
+          columns={columns}
+          rows={rows}
+          cards={false}
+          rowKey={(r) => r.name}
+        />
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {(["inline", "stacked"] as const).map((layout) => (
+          <div key={layout} className="min-w-0 space-y-2">
+            <code className="text-xs text-muted-foreground">cardLayout="{layout}"</code>
+            <div className="rounded-lg border p-3">
+              <RowCard layout={layout} columns={columns} row={rows[0]!} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }

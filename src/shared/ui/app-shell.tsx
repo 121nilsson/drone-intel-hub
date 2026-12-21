@@ -76,7 +76,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-label="Ingest"
               className={buttonClass({
                 className:
-                  "justify-center whitespace-nowrap rounded-md px-2.5 pointer-coarse:min-h-11 max-[360px]:size-(--control) max-[360px]:p-0 max-[360px]:pointer-coarse:size-11 sm:px-3",
+                  "justify-center whitespace-nowrap rounded-md px-2.5 max-[360px]:size-(--control) max-[360px]:p-0 max-[360px]:pointer-coarse:size-11 sm:px-3",
               })}
             >
               <Plus className="size-4" aria-hidden />{" "}

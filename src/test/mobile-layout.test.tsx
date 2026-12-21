@@ -36,6 +36,25 @@ describe("DataTable without a card of its own", () => {
   ];
   const rows = [{ name: "groq", model: "gpt-oss-120b" }];
 
+  it("can stack each label above its value without changing the wide table", () => {
+    const { resize } = viewport(true);
+    render(
+      <DataTable
+        label="Providers"
+        cardLayout="stacked"
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.name}
+      />,
+    );
+    const label = screen.getByText("Model");
+    expect(label.parentElement).not.toHaveClass("flex");
+    expect(label.nextElementSibling).toHaveTextContent("gpt-oss-120b");
+    expect(label.nextElementSibling).not.toHaveClass("text-right");
+    resize(false);
+    expect(screen.getByRole("table", { name: "Providers" })).toHaveTextContent("gpt-oss-120b");
+  });
+
   it("turns each row into a card: the first column as title, the rest as label and value", () => {
     viewport(true);
     render(
