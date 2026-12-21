@@ -171,8 +171,8 @@ export interface RuleTransitions {
   startShadow(id: string, shadowMetrics: unknown): Promise<boolean>;
   /** shadow -> rejected. */
   rejectShadow(id: string): Promise<boolean>;
-  /** Makes the rule active (no status guard: the caller has just sandboxed it). */
-  activate(id: string, decidedBy: "analyst" | "autonomous_sandbox"): Promise<void>;
+  /** shadow -> active; an analyst may also activate from candidate_passed. */
+  activate(id: string, decidedBy: "analyst" | "autonomous_sandbox"): Promise<boolean>;
   /** active -> quarantined, any other open status -> rejected; null when nothing was open. */
   rejectOrQuarantine(id: string): Promise<"rejected" | "quarantined" | null>;
   /** active -> quarantined by the circuit breaker. */
