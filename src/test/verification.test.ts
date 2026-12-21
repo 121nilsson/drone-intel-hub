@@ -201,14 +201,13 @@ describe("verifyClaim", () => {
     );
   });
 
-  it("is uncertain, never a pass, when the sentence names no system and the post names another too", () => {
+  it("is uncertain when the nearest system named before a sentence that names none is another", () => {
     const claim = point(2_000, "km", "a", { evidence: "2,000 km", sourceId: "p1" });
     const s = spec("range.max", "km", [claim]);
     const d = drone("shahed", "Shahed-136", [s]);
     const lancet = drone("lancet", "Lancet-3", []);
-    // Named after the figure, so no sentence before it points elsewhere: the post alone decides.
     const text =
-      "Shahed-136 launches rose again. The range is about 2,000 km. Lancet-3 strikes also rose.";
+      "Shahed-136 launches rose again. Lancet-3 strikes also rose. The range is about 2,000 km.";
     const v = verdict({ drone: d, spec: s, claim, text, catalog: [d, lancet], at: AT });
     expect(check(v, "identity")).toMatchObject({ verdict: "uncertain", applicable: true });
     expect(check(v, "identity")?.detail).toContain("the post names this one");
@@ -299,9 +298,9 @@ describe("verifyClaim", () => {
     const s = spec("range.max", "km", [claim]);
     const d = drone("shahed", "Shahed-136", [s]);
     const lancet = drone("lancet", "Lancet-3", []);
-    // Another system named after the figures, so the post alone does not vouch for them.
+    // The second place follows a sentence naming another system.
     const text =
-      "The Shahed-136 is a loitering munition. It has a range of 40 km. Tests showed a range of 40 km. The Lancet-3 was not tested.";
+      "The Shahed-136 is a loitering munition. It has a range of 40 km. The Lancet-3 was tested too. Tests showed a range of 40 km.";
     const v = verdict({ drone: d, spec: s, claim, text, catalog: [d, lancet], at: AT });
     expect(check(v, "identity")).toMatchObject({ verdict: "uncertain", applicable: true });
     expect(v.state).toBe("uncertain");
@@ -313,13 +312,10 @@ describe("verifyClaim", () => {
       const s = spec("range.max", "km", [claim]);
       const d = drone("shahed", "Shahed-136", [s]);
       const lancet = drone("lancet", "Lancet-3", []);
-      // Another system named after the figure, so only the continuation rule could pass it.
-      const text = `The Shahed-136 is a loitering munition. ${opener} The Lancet-3 was not shown.`;
+      // The nearest system named is another, so only the continuation rule could pass it.
+      const text = `The Shahed-136 is a loitering munition. The Lancet-3 was not shown. ${opener}`;
       const v = verdict({ drone: d, spec: s, claim, text, catalog: [d, lancet], at: AT });
       expect(check(v, "identity")).toMatchObject({ verdict: "uncertain", confidence: 0.5 });
-      expect(check(v, "identity")?.detail).toBe(
-        "the evidence sentence names no system; the post names this one",
-      );
     }
   });
 

@@ -1,0 +1,263 @@
+import { mentionsName } from "./name-key";
+
+/**
+ * Whether a sentence states a property of something it names that is not this system: "The Zarnitsa
+ * has a range of 56 km", "Тир має дальність 56 км", "Its rival weighs 40 kg". The catalogue cannot
+ * see such a subject (it holds no Zarnitsa, or holds a name too short to count) and
+ * verification-subject.ts looks for class nouns and designations, which these have none of. What
+ * gives them away is grammar: a name, or a counterpart noun, standing as the subject of a verb that
+ * takes a property.
+ *
+ * Reads the sentence as the post writes it, since only the capital tells a name from a word. A
+ * sentence's first word is always capitalised, so there it counts as a name only when nothing marks
+ * it as a common one: this list, or the same word in lower case elsewhere in the post. An unknown
+ * word is read as a name: the error that costs is a figure of another system, not a wait.
+ */
+
+const w = (list: string) => new RegExp(`^(?:${list})$`, "iu");
+
+const ARTICLE = w("the|a|an");
+const LEADING_CONJUNCTION = w(
+  "while|whereas|but|and|though|although|however|also|а|але|но|проте|однак|однако|тоді|тогда|як|как|водночас|и|і|та|также|також",
+);
+
+const POSSESSIVE = w("its|their|his|його|їх|їхній|его|их");
+
+/** Verbs, and the predicates used as verbs, that take a property of their subject. */
+const PROPERTY_VERB = w(
+  [
+    "has|have|had|is|was|are|were|weighs?|weighed|carr(?:y|ies|ied)|reach(?:es|ed)?|fl(?:y|ies|ew)",
+    "can|could|may|will|would|features?|us(?:es|ed)|boasts?|offers?|measures?|costs?|travels?|cruis(?:es|ed)",
+    "covers?|achieves?|provides?|operates?|delivers?|exceeds?|holds?|hits?|strikes?|runs?|sails?|stands?",
+    "долав|долала|долали|літав|літала|літали|досягав|досягала|сягав|сягала|важив|важила|ніс|несла|розвивав|розвивала|міг|могла|становила|коштував|коштувала",
+    "весил|весила|летал|летала|летали|пролетал|пролетала|достигал|достигала|н[её]с|несла|развивал|развивала|мог|могла|составляла|стоил|стоила|преодолевал|преодолевала",
+    "має|мають|мав|мала|важить|розвиває|досягає|сягає|летить|долає|несе|може|можуть|становить|коштує|літає",
+    "вражає|перевозить|забезпечує|використовує|працює|володіє|здатн\\p{L}*|оснащен\\p{L}*|є",
+    "имеет|имеют|имел|имела|весит|развивает|достигает|летит|преодолевает|нес[её]т|может|могут|составляет",
+    "стоит|летает|поражает|перевозит|обеспечивает|использует|работает|обладает|способ\\p{L}*|является",
+  ].join("|"),
+);
+const ADVERB = w(
+  "reportedly|also|now|currently|still|only|reliably|already|itself|allegedly|нині|вже|також|зараз|теж|сейчас|уже|также|тоже|ныне|якобы|нібито",
+);
+
+/** Adjectives and small words that stand between a subject's article and its name, or before its verb. */
+const MODIFIER = w(
+  "older|newer|new|old|larger|smaller|heavier|lighter|faster|slower|cheaper|similar|latest|original|russian|ukrainian|iranian|american|chinese|turkish|only|even|just|лише|тільки|навіть|только|лишь|даже|не|not",
+);
+
+/** What introduces the thing a subject is measured against: "than X", "unlike X", "ніж X". */
+const COMPARISON =
+  /(?<!\p{L})(?:than|unlike|compared (?:with|to)|as opposed to|in contrast (?:with|to)|ніж|чем|на відміну від|порівняно (?:з|із|зі)|[ву] порівнянні (?:з|із|зі)|в отличи[ие] от|по сравнению со?|в сравнении со?)\s+(?:the\s+)?$/iu;
+
+const RELATIVE = w("which|that|як(?:ий|а|е|і)|котор(?:ый|ая|ое|ые)|що");
+
+/** Nouns for a thing set beside this system: they need no capital to be another subject. */
+const COUNTERPART = w(
+  "rivals?|competitors?|predecessors?|successors?|counterparts?|cousins?|siblings?|конкурент\\p{L}*|попередни\\p{L}*|наступни\\p{L}*|суперни\\p{L}*|предшественни\\p{L}*|преемни\\p{L}*|соперни\\p{L}*",
+);
+
+/** Class nouns and the attributes a genitive name hangs on: "ракета Зарница", "дальність Зарниці". */
+const HEAD_NOUN = w(
+  [
+    "drones?|uavs?|uas|missiles?|rockets?|systems?|aircraft|interceptors?|munitions?|vehicles?|boats?|radars?|range|speed|weight|payload|endurance|of",
+    "дрон\\p{L}?|бпла|ракет\\p{L}?|комплекс\\p{L}?|систем\\p{L}?|безпілотни\\p{L}*|беспилотни\\p{L}*|перехоплювач\\p{L}?|перехватчик\\p{L}?|апарат\\p{L}?|аппарат\\p{L}?|радар\\p{L}?|катер\\p{L}?",
+    "дальніст\\p{L}*|дальност\\p{L}*|швидкіст\\p{L}*|скорост\\p{L}*|маса|масса|вага|вес|польоту|пол[её]та",
+  ].join("|"),
+);
+
+/** Words that open a sentence in capitals without being a name. */
+const COMMON = w(
+  [
+    "it|its|they|their|this|that|these|those|he|she|his|her|we|our|you|i|there|here|what|which|who|each|every|both|all|some|many|most|one|two|three|another|others?|such|no|none|if|when|as|in|on|at|by|for|with|from|to|according|under|after|before|during",
+    "range|speed|weight|payload|endurance|altitude|ceiling|length|width|height|wingspan|warhead|mass|diameter|price|cost|maximum|minimum|total|top|cruising|cruise|operational|combat|detection|flight|service|takeoff|power|guidance|navigation|control|propulsion|engines?|sensors?|batter(?:y|ies)|cameras?",
+    "drones?|uavs?|uas|ugvs?|usvs?|missiles?|rockets?|systems?|aircraft|platforms?|vehicles?|vessels?|boats?|radars?|lasers?|turrets?|launchers?|interceptors?|munitions?|operators?|pilots?|crews?|soldiers?|troops|developers?|engineers?|experts?|officials?|users?|company|manufacturer|army|navy|air|force|forces|production|serial|basic|standard",
+    "characteristics|specifications?|specs|features?|performance|parameters|dimensions|details|advantages|capabilities|armament|summary|overview|photos?|images?|videos?|source|sources",
+    "характеристик\\p{L}*|особливост\\p{L}*|особенност\\p{L}*|параметр\\p{L}*|переваг\\p{L}*|преимуществ\\p{L}*|можливост\\p{L}*|возможност\\p{L}*|технічн\\p{L}*|техническ\\p{L}*|фото|відео|видео|джерел\\p{L}*|источник\\p{L}*|ттх",
+    "він|вона|воно|вони|це|цей|ця|ці|його|її|їх|їхн\\p{L}*|той|та|те|ті|ми|ви|один|одна|два|три|у|в|на|за|з|до|від|при|для|після|під|також|крім|якщо|коли|усі|всі|кож\\p{L}*",
+    "он|она|оно|они|это|этот|эта|эти|его|е[её]|их|тот|мы|вы|одна|во|с|со|к|от|после|под|кроме|если|когда|все|кажд\\p{L}*|также",
+    "дальніст\\p{L}*|дальност\\p{L}*|швидкіст\\p{L}*|скорост\\p{L}*|маса|масса|вага|вес|довжина|длина|ширина|висота|высота|розмах|размах|стеля|потолок|радіус|радиус|тривалість|продолжительность|вартість|стоимость|ціна|цена|максимальн\\p{L}*|мінімальн\\p{L}*|минимальн\\p{L}*|крейсерськ\\p{L}*|крейсерск\\p{L}*|бойов\\p{L}*|боев\\p{L}*|корисн\\p{L}*|полезн\\p{L}*|потужність|мощность|час|время|запас|заявлен\\p{L}*|калібр|калибр",
+    "дрон\\p{L}*|бпла|безпілотн\\p{L}*|беспилотн\\p{L}*|ракет\\p{L}*|комплекс\\p{L}*|систем\\p{L}*|апарат\\p{L}*|аппарат\\p{L}*|платформ\\p{L}*|машин\\p{L}*|установк\\p{L}*|робот\\p{L}*|радар\\p{L}*|станц\\p{L}*|катер\\p{L}*|турел\\p{L}*|модул\\p{L}*|перехоплювач\\p{L}*|перехватчик\\p{L}*|літак\\p{L}*|самол[её]т\\p{L}*|виріб|изделие|двигун\\p{L}*|двигател\\p{L}*|озброєння|вооружение|оператор\\p{L}*|пілот\\p{L}*|пилот\\p{L}*|розробник\\p{L}*|разработчик\\p{L}*|виробник\\p{L}*|производител\\p{L}*|компані\\p{L}*|компани\\p{L}*|нов\\p{L}{1,3}|сам\\p{L}{0,2}",
+  ].join("|"),
+);
+
+interface Word {
+  text: string;
+  sep: string;
+}
+
+const WORD = /[\p{L}\p{N}](?:[\p{L}\p{N}'’.-]*[\p{L}\p{N}])?/gu;
+
+function wordsOf(sentence: string): Word[] {
+  const out: Word[] = [];
+  let end = 0;
+  for (const m of sentence.matchAll(WORD)) {
+    out.push({ text: m[0], sep: sentence.slice(end, m.index) });
+    end = m.index + m[0].length;
+  }
+  return out;
+}
+
+/** The words a post writes in lower case: a capitalised one among them only opens a sentence. */
+export const lowerCaseWords = (text: string): ReadonlySet<string> =>
+  new Set(text.match(/(?<![\p{L}\p{N}-])\p{Ll}[\p{L}'’-]*/gu) ?? []);
+
+/** The end of an aside that starts at `i`: "(R-360)", ", by contrast,", ", який порівнюють з X,". */
+function afterAside(ws: readonly Word[], i: number): number {
+  const sep = ws[i]?.sep ?? "";
+  if (!/[,(—–]/u.test(sep)) return i;
+  for (let k = i + 1; k < ws.length && k <= i + 14; k++) if (/[,)—–]/u.test(ws[k]!.sep)) return k;
+  return i;
+}
+
+/**
+ * Whether a line is a heading that names something other than this system over a list: "Zarnitsa"
+ * and then "• Range: 56 km". One or two words, each a name by the same reading as a subject's; a
+ * table row is none.
+ */
+export function headsForeignList(
+  line: string,
+  next: string | undefined,
+  ownNames: readonly string[],
+  lowerCase: ReadonlySet<string>,
+): boolean {
+  if (!next || !/^\s*(?:[-*•–|✦▪]|\p{L}[^.!?\n]{0,40}:\s*\S)/u.test(next)) return false;
+  const ws = wordsOf(line);
+  if (!ws.length || ws.length > 2 || /\||[.!?,]\s*$/u.test(line)) return false;
+  return (
+    ws.every(
+      ({ text }) =>
+        /^\p{Lu}/u.test(text) && !COMMON.test(text) && !lowerCase.has(text.toLowerCase()),
+    ) && !ownNames.some((n) => mentionsName(line, n))
+  );
+}
+
+/** A Cyrillic adjective: before a class noun it describes ("Морський дрон має"), it does not name. */
+const ADJECTIVE = /^\p{Script=Cyrillic}{2,}(?:ий|ій|ый|ой|а|я|е|є|ое|ее|ая|яя|і|ї|ые|ие)$/iu;
+
+const CLAUSE_START = /[,;:.()—–•\n]/u;
+const BREAK = /[,;:()—–]/u;
+
+/** The subject that opens the clause at `start`, when it is a name or a counterpart and has a property. */
+function foreignAtClause(
+  ws: readonly Word[],
+  start: number,
+  isOwn: (s: string) => boolean,
+  lowerCase: ReadonlySet<string>,
+): { asideFrom: number; asideTo: number } | undefined {
+  const at = (i: number) => ws[i]?.text ?? "";
+  const breaks = (i: number) => BREAK.test(ws[i]?.sep ?? "");
+  const nameWord = (i: number) => {
+    const { text, sep } = ws[i]!;
+    if (COMMON.test(text)) return false;
+    if (/[«"“„]\s*$/u.test(sep) && i > 0) return true;
+    if (!/^\p{Lu}/u.test(text)) return false;
+    if (ADJECTIVE.test(text) && HEAD_NOUN.test(at(i + 1)) && !breaks(i + 1)) return false;
+    // Inside a sentence a capital is a name's; first, only when nothing marks a common word.
+    return i > 0 || !lowerCase.has(text.toLowerCase());
+  };
+  let i = start;
+  while (i < start + 2 && LEADING_CONJUNCTION.test(at(i))) i++;
+  // A name takes no "a": "an Iranian-designed drone" describes, and a new one is a class noun's matter.
+  if (/^an?$/iu.test(at(i))) return undefined;
+  if (ARTICLE.test(at(i)) || POSSESSIVE.test(at(i))) i++;
+  for (
+    let k = 0;
+    k < 4 && (HEAD_NOUN.test(at(i)) || ARTICLE.test(at(i)) || MODIFIER.test(at(i)));
+    k++
+  )
+    i++;
+  if (i >= ws.length) return undefined;
+  const from = i;
+  if (COUNTERPART.test(at(i))) i++;
+  else {
+    while (i < ws.length && i < from + 4 && (i === from || !breaks(i)) && nameWord(i)) i++;
+    if (i === from) return undefined;
+    if (isOwn(joined(ws, start, i))) return undefined;
+  }
+  // "The Zarnitsa's range is", "the Zarnitsa drone has".
+  for (let k = 0; k < 2 && !breaks(i) && HEAD_NOUN.test(at(i)); k++) i++;
+  const asideFrom = i;
+  i = afterAside(ws, i);
+  const asideTo = i;
+  for (let k = 0; k < 2 && (ADVERB.test(at(i)) || MODIFIER.test(at(i))); k++) i++;
+  return PROPERTY_VERB.test(at(i)) && !/[.;:]/u.test(ws[i]!.sep)
+    ? { asideFrom, asideTo }
+    : undefined;
+}
+
+const joined = (ws: readonly Word[], from: number, to: number) =>
+  ws
+    .slice(from, to)
+    .map((x) => x.text)
+    .join(" ");
+
+export function namesForeignSubject(
+  sentence: string,
+  ownNames: readonly string[],
+  lowerCase: ReadonlySet<string>,
+): boolean {
+  const ws = wordsOf(sentence);
+  const isOwn = (s: string) => ownNames.some((n) => mentionsName(s, n));
+  return ws.some(
+    (x, i) => (i === 0 || CLAUSE_START.test(x.sep)) && !!foreignAtClause(ws, i, isOwn, lowerCase),
+  );
+}
+
+/**
+ * Whether a sentence that does name this system names it only beside another subject: in an aside on
+ * it ("The Zarnitsa, which outranges the Shahed-136, has a range of 56 km"), as what it is compared
+ * with ("Compared with the Shahed-136, the Zarnitsa has ..."), or as whose counterpart it is ("The
+ * Shahed-136's rival has ..."). A sentence that names this system anywhere else is about it as far
+ * as grammar tells.
+ */
+export function namedOnlyBeside(
+  sentence: string,
+  ownNames: readonly string[],
+  lowerCase: ReadonlySet<string>,
+): boolean {
+  const ws = wordsOf(sentence);
+  const isOwn = (s: string) => ownNames.some((n) => mentionsName(s, n));
+  if (
+    ws.some(
+      (x, i) =>
+        COUNTERPART.test(x.text) &&
+        PROPERTY_VERB.test(ws[i + 1]?.text ?? "") &&
+        /['’]s$/u.test(ws[i - 1]?.text ?? "") &&
+        isOwn(joined(ws, Math.max(0, i - 3), i)),
+    )
+  )
+    return true;
+  const starts = ws.flatMap((x, i) => (i === 0 || CLAUSE_START.test(x.sep) ? [i] : []));
+  const found = starts.flatMap((i) => foreignAtClause(ws, i, isOwn, lowerCase) ?? []);
+  if (!found.length) return false;
+  const inAside = (i: number) => found.some((f) => i >= f.asideFrom && i < f.asideTo);
+  // What is left of the sentence once the asides and the names after a comparison are taken out.
+  let left = "";
+  let skip = 0;
+  ws.forEach((x, i) => {
+    if (inAside(i)) return;
+    if (skip > 0 && !BREAK.test(x.sep)) {
+      skip--;
+      return;
+    }
+    skip = 0;
+    left += x.sep;
+    if (COMPARISON.test(left)) {
+      // The name compared with, up to the longest a name of this system runs to.
+      const length = [3, 2, 1].find(
+        (n) => isOwn(joined(ws, i, i + n)) && !isOwn(joined(ws, i + 1, i + n)),
+      );
+      // "Lighter than the 2S4, which weighs 27 t": the relative clause is about this system.
+      if (length && [1, 2, 3].some((n) => RELATIVE.test(ws[i + n]?.text ?? "")))
+        return void (left += x.text);
+      if (length) {
+        skip = length - 1;
+        left += " ";
+        return;
+      }
+    }
+    left += x.text;
+  });
+  return !isOwn(left);
+}

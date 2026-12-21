@@ -62,9 +62,9 @@ export const PASS_PATH_INFO: Readonly<Record<PassPathRule, PassPathInfo>> = {
       'The quote opens with "It" or "Its" and the sentences before it, back to one that names the system, keep the same subject.',
   },
   "identity.post": {
-    label: "The only system the post names",
+    label: "The system the post was last naming",
     meaning:
-      "The quote names no system, and the post names this one and no other catalogued system.",
+      "The quote names no system, and the nearest sentence before it that names any names this one alone.",
   },
 };
 

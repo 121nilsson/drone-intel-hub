@@ -77,6 +77,10 @@ import type { VerifierRule } from "./verification-rules";
  * Also 30: "Wing Loong II" no longer matches "Wing Loong III" (name-key.ts).
  * Also 30: a catalogue name the post uses only as a common word ("power", "ahead", Ukrainian "один"
  * for ODIN) names no system (verification-ordinary.ts).
+ * Also 30: a post that names several systems vouches for a figure when the nearest sentence before it
+ * that names any names this one alone; a name or a "rival" the catalogue does not hold, standing as
+ * the subject of a property, takes the figure from this system on every pass path
+ * (verification-foreign.ts).
  */
 export const VERIFIER_VERSION = "deterministic-30";
 

@@ -125,7 +125,7 @@ describe("LedgerPage", () => {
       targetId: "identity.post",
       verdict: "held",
       reason:
-        "Verifier path identity.post (The only system the post names) held: 120 claim(s) turn uncertain until a later verifier version is within budget.",
+        "Verifier path identity.post (The system the post was last naming) held: 120 claim(s) turn uncertain until a later verifier version is within budget.",
     };
 
     it("offers Release on a hold nobody has undone, and releases it after a confirmation", async () => {

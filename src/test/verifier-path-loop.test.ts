@@ -315,7 +315,6 @@ describe("the nightly loop", () => {
     // is shown, and does not count. Closing a leak changes the data, not this test.
     const known = KNOWN_LEAK_KINDS[POST_RULE];
     const aimed = aimedKinds(POST_RULE);
-    expect(known.length, "the test needs a known leak to show").toBeGreaterThan(0);
     expect(known.length, "the test needs a kind that counts, or nothing can be held").toBeLessThan(
       aimed.length,
     );

@@ -177,7 +177,7 @@ describe("Verifier paths panel", () => {
     );
     const table = within(
       screen.getByRole("table", {
-        name: "Kinds of constructed error aimed at \u201cThe only system the post names\u201d",
+        name: "Kinds of constructed error aimed at \u201cThe system the post was last naming\u201d",
       }),
     );
     expect(table.getByText(pathKindLabel(kinds[0]!))).toBeInTheDocument();
@@ -443,7 +443,7 @@ describe("Verifier paths panel", () => {
       // The label is set in quotes inside the sentence, so the whole sentence is read as one.
       const ask = screen.getByRole("button", { name: "Confirm release" }).previousElementSibling!;
       expect(ask).toHaveTextContent(
-        "Release this path (\u201cThe only system the post names\u201d)? The hold comes off at the next hourly run and each claim gets back the verdict its checks give. The path is not held again under deterministic-28.",
+        "Release this path (\u201cThe system the post was last naming\u201d)? The hold comes off at the next hourly run and each claim gets back the verdict its checks give. The path is not held again under deterministic-28.",
       );
       fetchPaths.mockResolvedValue(statusOf());
       fireEvent.click(screen.getByRole("button", { name: "Confirm release" }));

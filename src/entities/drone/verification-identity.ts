@@ -3,10 +3,17 @@ import { inflectedNumbered, mentionsName } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
 import { check } from "./verification-check";
 import type { VerifierRule } from "./verification-rules";
+import {
+  headsForeignList,
+  lowerCaseWords,
+  namedOnlyBeside,
+  namesForeignSubject,
+} from "./verification-foreign";
 import { ordinaryNames } from "./verification-ordinary";
 import {
   evidencePassagesWithContext,
   fold,
+  rawSentencesOf,
   sentencesOf,
   type PassageWithContext,
 } from "./verification-evidence";
@@ -82,6 +89,41 @@ function shiftsSubject(sentence: string, drone: Drone, catalog: readonly Drone[]
   return shifts;
 }
 
+/** A post's sentences folded and as written, index for index, and its lower-case words. */
+interface PostSentences {
+  parts: readonly string[];
+  written: readonly string[];
+  lowerCase: ReadonlySet<string>;
+}
+
+/** Whether sentence `k` of the post gives a property to something it names that is not this system. */
+function foreignAt(
+  post: PostSentences | undefined,
+  k: number,
+  drone: Drone,
+  catalog: readonly Drone[],
+): boolean {
+  const s = post?.written[k];
+  if (s === undefined) return false;
+  const names = catalogNames(selfOf(drone, catalog));
+  return (
+    namesForeignSubject(s, names, post!.lowerCase) ||
+    headsForeignList(s, post!.written[k + 1], names, post!.lowerCase)
+  );
+}
+
+/** The same for the sentences a passage spans. */
+const foreignPassage = (
+  post: PostSentences | undefined,
+  p: PassageWithContext,
+  drone: Drone,
+  catalog: readonly Drone[],
+) =>
+  !!p.at &&
+  Array.from({ length: p.at.sentences }, (_, i) => p.at!.index + i).some((k) =>
+    foreignAt(post, k, drone, catalog),
+  );
+
 const ATTRIBUTE_OPENER =
   /^(?:equipped|powered|armed|fitted|built|designed|launched|operated|capable|features?|carries|uses|weighs|flies|reaches|has|оснащ\p{L}*|обладнан\p{L}*|має|несет|имеет|оборудован\p{L}*)(?![\p{L}\p{N}_-])/u;
 
@@ -138,11 +180,12 @@ function resolveAntecedent(
   drone: Drone,
   catalog: readonly Drone[],
   ordinary: ReadonlySet<string>,
+  post: PostSentences | undefined,
 ): AntecedentResult {
   if (!isContinuation(p.passage)) return { resolved: false, reason: "not_continuation" };
   const preceding = p.precedingSentences ?? (p.before !== undefined ? [p.before] : []);
   if (!preceding.length) return { resolved: false, reason: "no_preceding" };
-  if (shiftsSubject(p.passage, drone, catalog))
+  if (shiftsSubject(p.passage, drone, catalog) || foreignPassage(post, p, drone, catalog))
     return { resolved: false, reason: "disqualifying_shift" };
 
   let listMode = isListOrTableLine(p.passage);
@@ -155,8 +198,10 @@ function resolveAntecedent(
     const n = naming(prev, drone, catalog, ordinary);
     // "Shahed-136 launches rose, and a new missile was shown. It ...": the sentence that names
     // this system also brings in another subject, nearer to the pronoun.
-    if (n.own && !n.other && shiftsSubject(prev, drone, catalog))
-      return { resolved: false, reason: "disqualifying_shift" };
+    const shifts =
+      shiftsSubject(prev, drone, catalog) ||
+      (!!p.at && foreignAt(post, p.at.index - steps, drone, catalog));
+    if (n.own && !n.other && shifts) return { resolved: false, reason: "disqualifying_shift" };
     if (n.own && !n.other) {
       return {
         resolved: true,
@@ -172,8 +217,7 @@ function resolveAntecedent(
         reason: "competitor",
         blockedBy: { other: n.other, own: n.own, steps },
       };
-    if (shiftsSubject(prev, drone, catalog))
-      return { resolved: false, reason: "disqualifying_shift" };
+    if (shifts) return { resolved: false, reason: "disqualifying_shift" };
     if (!isWalkableIntermediate(prev)) return { resolved: false, reason: "non_walkable" };
   }
   return { resolved: false, reason: p.windowTruncated ? "distance_limit" : "no_preceding" };
@@ -191,16 +235,25 @@ function anchorLeadsTo(
   drone: Drone,
   catalog: readonly Drone[],
   ordinary: ReadonlySet<string>,
+  post: PostSentences | undefined,
 ): boolean {
   const preceding = p.precedingSentences ?? (p.before !== undefined ? [p.before] : []);
-  if (shiftsSubject(p.passage, drone, catalog)) return false;
+  const foreign = (idx: number) =>
+    !!p.at && foreignAt(post, p.at.index - (preceding.length - idx), drone, catalog);
+  if (shiftsSubject(p.passage, drone, catalog) || foreignPassage(post, p, drone, catalog))
+    return false;
   for (let idx = preceding.length - 1; idx >= 0; idx--) {
     const s = preceding[idx]!;
     // An anchor quoted across a line break holds this sentence whole; a short fragment does not
     // count as the anchor.
     if (s.includes(anchor) || (s.length >= 8 && anchor.includes(s)))
-      return !shiftsSubject(s, drone, catalog);
-    if (naming(s, drone, catalog, ordinary).other || shiftsSubject(s, drone, catalog)) return false;
+      return !shiftsSubject(s, drone, catalog) && !foreign(idx);
+    if (
+      naming(s, drone, catalog, ordinary).other ||
+      shiftsSubject(s, drone, catalog) ||
+      foreign(idx)
+    )
+      return false;
   }
   return false;
 }
@@ -208,11 +261,12 @@ function anchorLeadsTo(
 /**
  * Why an occurrence of the quote did not open the post path. `subject_shift`: a
  * subject the catalogue cannot see, or a shift word, stands in the passage, between it and the
- * naming sentence, or in the naming sentence. `not_named_before`: no sentence before the passage
+ * naming sentence, or in the naming sentence. `names_other`: the nearest sentence before the passage
+ * that names any catalogued system names another. `not_named_before`: no sentence before the passage
  * names this system at all (it is named only after the quote, or the passage has no place in the
  * post).
  */
-type PostRefusal = "subject_shift" | "not_named_before";
+type PostRefusal = "subject_shift" | "names_other" | "not_named_before";
 
 /**
  * Whether the post names this system before this occurrence of the passage, with no subject shift
@@ -224,7 +278,7 @@ type PostRefusal = "subject_shift" | "not_named_before";
  * sentences `p.at` counts. Undefined when it does; otherwise why not.
  */
 function postRefusal(
-  parts: readonly string[],
+  post: PostSentences,
   p: PassageWithContext,
   drone: Drone,
   catalog: readonly Drone[],
@@ -232,13 +286,14 @@ function postRefusal(
 ): PostRefusal | undefined {
   if (!p.at) return "not_named_before";
   const { index, sentences } = p.at;
-  for (let k = index; k < index + sentences; k++)
-    if (shiftsSubject(parts[k]!, drone, catalog)) return "subject_shift";
+  const shifts = (k: number) =>
+    shiftsSubject(post.parts[k]!, drone, catalog) || foreignAt(post, k, drone, catalog);
+  for (let k = index; k < index + sentences; k++) if (shifts(k)) return "subject_shift";
   for (let k = index - 1; k >= 0; k--) {
-    const s = parts[k]!;
-    if (naming(s, drone, catalog, ordinary).own)
-      return shiftsSubject(s, drone, catalog) ? "subject_shift" : undefined;
-    if (shiftsSubject(s, drone, catalog)) return "subject_shift";
+    const n = naming(post.parts[k]!, drone, catalog, ordinary);
+    if (n.other) return "names_other";
+    if (shifts(k)) return "subject_shift";
+    if (n.own) return undefined;
   }
   return "not_named_before";
 }
@@ -380,6 +435,40 @@ function evaluateIdentity(
   const own = named.some((n) => n.own);
   const other = named.find((n) => n.other)?.other;
   const evidence = passages.join(" … ");
+  const sentences = text
+    ? { parts: sentencesOf(text), written: rawSentencesOf(text), lowerCase: lowerCaseWords(text) }
+    : undefined;
+
+  // "The Zarnitsa, which outranges this system, has a range of 56 km": named, and not the subject.
+  const beside =
+    own &&
+    !other &&
+    found.every(
+      (p, i) =>
+        !named[i]!.own ||
+        (p.at?.sentences === 1 &&
+          namedOnlyBeside(
+            sentences!.written[p.at.index]!,
+            catalogNames(selfOf(drone, catalog)),
+            sentences!.lowerCase,
+          )),
+    );
+  if (beside)
+    return {
+      check: check({
+        kind: "identity",
+        rule: "identity.subject_shift",
+        verdict: "uncertain",
+        applicable: true,
+        confidence: 0.3,
+        detail: "the evidence sentence names this system only beside another subject",
+        evidence,
+        ...sourceId,
+        at,
+      }),
+      hasContextAnchor,
+      blockReasons: [],
+    };
   if (own && !other) {
     const firstMatch =
       passages.find((p) => naming(p, drone, catalog, ordinary).own) ?? passages[0]!;
@@ -447,7 +536,7 @@ function evaluateIdentity(
     !anchorNaming.other &&
     anchorText &&
     found.length &&
-    found.every((p) => anchorLeadsTo(p, fold(anchorText), drone, catalog, ordinary))
+    found.every((p) => anchorLeadsTo(p, fold(anchorText), drone, catalog, ordinary, sentences))
   )
     return {
       check: check({
@@ -474,7 +563,7 @@ function evaluateIdentity(
   const resolutions =
     anchorNaming?.other && !anchorNaming.own
       ? []
-      : found.map((p) => resolveAntecedent(p, drone, catalog, ordinary));
+      : found.map((p) => resolveAntecedent(p, drone, catalog, ordinary, sentences));
   const blockReasons = resolutions.flatMap((r) => (!r.resolved ? [r.reason] : []));
   if (found.length && resolutions.length === found.length && resolutions.every((r) => r.resolved)) {
     const resolved = resolutions as Extract<AntecedentResult, { resolved: true }>[];
@@ -514,21 +603,23 @@ function evaluateIdentity(
   const post: Naming = text ? naming(fold(text), drone, catalog, ordinary) : { own: false };
   const competitorAnchor = !!anchorNaming?.other && !anchorNaming.own;
 
-  // A post that names this system and no other catalogued one: the figure is this system's unless
-  // the post talks about something it never names. Audited claims of exactly this kind were 25
-  // right of 25 (2026-12-18), about the share a sentence naming the system directly earns, so it
-  // passes at the lowest confidence of the passes. It stays uncertain when any other system is
-  // named anywhere in the post, by a preceding sentence or by an anchor; when the quote is not in
-  // the post; and when, for any occurrence of the quote, the system is not named before it, or a
-  // subject the catalogue cannot see stands in the quote, between, or in the naming sentence
-  // (postRefusal, verification-subject.ts). A price never passes so: the money a post quotes beside
+  // The nearest sentence before the figure that names any catalogued system names this one alone:
+  // the figure is this system's unless the post talks about something it never names. It passes at
+  // the lowest confidence of the passes. Another system named earlier or later does not close the
+  // path. That it did held 163 stored claims, of which about 160 were read as right (2026-12-22).
+  // It stays uncertain when the nearest names another, by a preceding sentence or by an anchor;
+  // when the quote is not in the post; and when, for any occurrence of the quote, the system is not
+  // named before it, or a subject the catalogue cannot see stands in the quote, between, or in the
+  // naming sentence (postRefusal, verification-subject.ts, verification-foreign.ts). A price never passes so: the money a post quotes beside
   // one system is as often a fine, a barrel of oil or a contract (the two wrong claims of 60
   // sampled were both of these).
-  const parts = post.own && !post.other ? sentencesOf(text!) : [];
-  const postOpen = post.own && !post.other && !blocked && !competitorAnchor;
+  const postOpen = post.own && !blocked && !competitorAnchor;
   const mayPost = postOpen && semantic !== "cost.unit" && found.length > 0;
   // Why each occurrence of the quote was refused, read only where nothing else has closed the path.
-  const refusals = mayPost ? found.map((p) => postRefusal(parts, p, drone, catalog, ordinary)) : [];
+  const refusals =
+    mayPost && sentences
+      ? found.map((p) => postRefusal(sentences, p, drone, catalog, ordinary))
+      : [];
   if (mayPost && refusals.every((r) => r === undefined))
     return {
       check: check({
@@ -537,7 +628,9 @@ function evaluateIdentity(
         verdict: "pass",
         applicable: true,
         confidence: 0.5,
-        detail: "the evidence sentence names no system; the post names this one and no other",
+        detail: post.other
+          ? "the evidence sentence names no system; the nearest one before it that does names this one"
+          : "the evidence sentence names no system; the post names this one and no other",
         evidence,
         ...sourceId,
         at,
@@ -554,9 +647,9 @@ function evaluateIdentity(
   // above:
   //  1. `blocked_by_other`: the antecedent walk met another system.
   //  2. `competitor_anchor`: the claim's own context anchor names another system and not this one.
-  //  3. `post_names_other`: the post names another catalogued system anywhere (also when it names
-  //     this one too: that other system is what closes the path). Or, when the post names no
-  //     system at all, `no_name`.
+  //  3. `post_names_other`: the post names another catalogued system, and a shifted subject is not
+  //     the only thing that stopped the path (then 6 says so). Or, when the post names no system at
+  //     all, `no_name`.
   //  4. `price`: the attribute is a unit cost; the post path never passes one.
   //  5. `quote_not_located`: the quote is in no run of four sentences (evidence_span has its own
   //     verdict on that), so there is no place to read it at.
@@ -564,14 +657,14 @@ function evaluateIdentity(
   //     shift word, stands in the passage, between it and the naming sentence, or in that sentence.
   //  7. `post_names_this`: the post names this system and nothing above applies, for instance
   //     because it is named only after the quote.
-  // 4 to 7 are only reached when the post names this system and no other, so each says what stopped
-  // a path that was otherwise open. The pass paths sit above and are not part of this order. The
+  // 4, 5 and 7 are only reached when the post names this system and no other. The pass paths sit above and are not part of this order. The
   // detail says why for 1, 2, 4 and 6; the others keep the wording they had.
+  const onlyShifted = refusals.includes("subject_shift") && !refusals.includes("names_other");
   const rule: VerifierRule = blocked
     ? "identity.blocked_by_other"
     : competitorAnchor
       ? "identity.competitor_anchor"
-      : post.other
+      : post.other && !onlyShifted
         ? "identity.post_names_other"
         : !post.own
           ? "identity.no_name"
@@ -645,10 +738,11 @@ export function diagnoseIdentity(
  * misattribution this check exists to catch. When the sentence names no system the verdict is
  * uncertain, with three exceptions, in this order: a context anchor from the extractor that leads
  * to the quote; an "It ..." sentence or continuation chain, which traces back to the sentence or
- * heading that names this system and no other; and a post that names this system and no other
- * catalogued one anywhere. None of the three crosses a sentence that brings in a subject the
- * catalogue cannot see (verification-subject.ts): that is how a post about one system shows it is
- * also talking about something else.
+ * heading that names this system and no other; and a post whose nearest naming sentence before the
+ * quote names this system and no other. None of the three crosses a sentence that brings in a subject the
+ * catalogue cannot see (verification-subject.ts, verification-foreign.ts): that is how a post about
+ * one system shows it is also talking about something else. A sentence that names this system only
+ * beside such a subject ("the Zarnitsa, which outranges the Shahed-136, has ...") is uncertain too.
  */
 export function identityCheck(
   drone: Drone,

@@ -86,7 +86,7 @@ describe("the claim chip", () => {
     const v = verification("identity.post", { held: true });
     expect(v.state).toBe("uncertain");
     render(<ClaimChip claim={claim(v)} onOpen={() => {}} />);
-    const mark = screen.getByText("? held · The only system the post names");
+    const mark = screen.getByText("? held · The system the post was last naming");
     expect(mark).toHaveAttribute(
       "title",
       expect.stringContaining("The claim waits for the second reader"),
@@ -169,7 +169,7 @@ describe("the verification panel", () => {
         /Held: this check itself passed, but constructed errors pass this path too often on real posts, so the claim is unconfirmed and waits for the second reader/,
       ),
     ).toBeInTheDocument();
-    expect(row.getByText(/Passed by: The only system the post names/)).toBeInTheDocument();
+    expect(row.getByText(/Passed by: The system the post was last naming/)).toBeInTheDocument();
     expect(screen.getByText("uncertain")).toBeInTheDocument();
     expect(screen.getByText("path held")).toBeInTheDocument();
   });
