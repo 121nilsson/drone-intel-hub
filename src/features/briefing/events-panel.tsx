@@ -79,7 +79,11 @@ export function EventsPanel({ events }: { events: readonly WeekEvent[] }) {
                       detail={w.event.place ?? ""}
                       value={
                         noted.length ? (
-                          <span className="text-xs text-muted-foreground">{noted.join(" · ")}</span>
+                          <span className="flex flex-col text-xs text-muted-foreground sm:flex-row sm:gap-2.5">
+                            {noted.map((n) => (
+                              <span key={n}>{n}</span>
+                            ))}
+                          </span>
                         ) : undefined
                       }
                     />

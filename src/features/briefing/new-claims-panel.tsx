@@ -27,6 +27,8 @@ function firstSystems(systems: readonly SystemClaims[]): SystemClaims[] {
   return out;
 }
 
+const HOUR_MS = 3_600_000;
+
 const outletsText = (outlets: readonly string[]) =>
   outlets.length > 1 ? `${outlets[0]} +${outlets.length - 1}` : (outlets[0] ?? "");
 
@@ -82,7 +84,13 @@ export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
               }
             >
               {s.rows.map((r) => {
-                const opens = r.count > 1 || s.outlets.length > 1;
+                // The header gives the system's outlet and newest time; a row either does not
+                // hold for says its own when opened.
+                const newest = r.lines[0]!.latest;
+                const opens =
+                  r.count > 1 ||
+                  s.outlets.length > 1 ||
+                  Date.parse(s.latest) - Date.parse(newest) > HOUR_MS;
                 return (
                   <CompactRow
                     key={r.key}
@@ -94,9 +102,7 @@ export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
                       </span>
                     }
                     value={
-                      <span className="truncate" title={r.lines.map((l) => l.figure).join(" · ")}>
-                        {rowFigure(r)}
-                      </span>
+                      <span title={r.lines.map((l) => l.figure).join(" · ")}>{rowFigure(r)}</span>
                     }
                     marks={<StandingMarks unconfirmed={r.unconfirmed} disputed={r.disputed} />}
                     label={`Reports of ${r.spec.label}, ${s.drone.name}`}
@@ -114,11 +120,7 @@ export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
                                 <TimeAgo iso={l.latest} />
                               </span>
                             }
-                            value={
-                              <span className="truncate" title={l.figure}>
-                                {l.figure}
-                              </span>
-                            }
+                            value={<span>{l.figure}</span>}
                             marks={<StandingMarks unconfirmed={l.unconfirmed} disputed={false} />}
                           />
                         ))}

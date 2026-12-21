@@ -121,13 +121,21 @@ const STANDING_MARKS = {
 } as const;
 
 /** One standing as an icon, named for a screen reader and explained on hover. */
-function StandingMark({ state }: { state: keyof typeof STANDING }) {
+function StandingMark({
+  state,
+  label = STANDING[state].label,
+  title = `${STANDING[state].label}: ${STANDING[state].title}`,
+}: {
+  state: keyof typeof STANDING;
+  label?: string | undefined;
+  title?: string | undefined;
+}) {
   const { icon: Icon, className } = STANDING_MARKS[state];
   return (
     <span
       role="img"
-      aria-label={STANDING[state].label}
-      title={`${STANDING[state].label}: ${STANDING[state].title}`}
+      aria-label={label}
+      title={title}
       className={cn("relative z-10 inline-flex", className)}
     >
       <Icon aria-hidden className="size-4" />
@@ -143,12 +151,23 @@ export function StandingMarks({
   unconfirmed,
   disputed,
 }: {
-  unconfirmed: boolean;
+  /** "some" for a row of several figures of which one or more is unconfirmed. */
+  unconfirmed: boolean | "some";
   disputed: boolean;
 }) {
   return (
     <span className="grid shrink-0 grid-cols-[1rem_1rem] items-center gap-1.5">
-      <span className="inline-flex">{unconfirmed && <StandingMark state="unconfirmed" />}</span>
+      <span className="inline-flex">
+        {unconfirmed === "some" ? (
+          <StandingMark
+            state="unconfirmed"
+            label="Some figures unconfirmed"
+            title="Some figures unconfirmed: open the row to see which"
+          />
+        ) : (
+          unconfirmed && <StandingMark state="unconfirmed" />
+        )}
+      </span>
       <span className="inline-flex">{disputed && <StandingMark state="disputed" />}</span>
     </span>
   );

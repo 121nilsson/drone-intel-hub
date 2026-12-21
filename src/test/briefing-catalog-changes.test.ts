@@ -34,6 +34,38 @@ describe("the briefing's catalogue changes", () => {
     ]);
   });
 
+  it("marks a skipped model step however the pipeline wrote it", () => {
+    const changes = catalogChanges([
+      ev("a", "2026-12-21T12:00:00.000Z", "Merged intake: tier-1 AI unavailable — kept heuristic"),
+      ev(
+        "b",
+        "2026-12-21T11:00:00.000Z",
+        "Merged intake: Named. · tier-1 AI unavailable — heuristic",
+      ),
+    ]);
+    expect(changes.map((c) => c.degraded)).toEqual([
+      ["tier-1 AI unavailable — kept heuristic"],
+      ["tier-1 AI unavailable — heuristic"],
+    ]);
+    expect(changes.map((c) => c.summary)).toEqual(["No rationale was recorded.", "Named."]);
+  });
+
+  it("keeps an event's key when a newer one arrives, and tells exact duplicates apart", () => {
+    const old = ev("a", "2026-12-21T12:00:00.000Z", "Merged intake: Named.");
+    const before = catalogChanges([old, old]).map((c) => c.key);
+    const after = catalogChanges([ev("b", "2026-12-21T13:00:00.000Z", "x"), old, old]);
+    expect(after.slice(1).map((c) => c.key)).toEqual(before);
+    expect(new Set(before).size).toBe(2);
+  });
+
+  it("counts an entry split off by the system as new and a mention as a report", () => {
+    const changes = catalogChanges([
+      ev("a", "2026-12-21T12:00:00.000Z", "Split from B by the system: two figures"),
+      ev("b", "2026-12-21T11:00:00.000Z", "Mentioned in source: Outlet", { kind: "mention" }),
+    ]);
+    expect(changes.map((c) => c.kind)).toEqual(["new", "report"]);
+  });
+
   it("shows a new system once, with what its first report said", () => {
     const changes = catalogChanges([
       ev("fp", "2026-12-21T12:00:01.000Z", "Merged intake: Named as a strike drone."),
@@ -65,10 +97,11 @@ describe("the briefing's catalogue changes", () => {
         ev("a", "2026-12-21", "First cataloged"),
         ev("b", "2026-12-21", "First cataloged"),
         ev("c", "2026-12-20", "First cataloged"),
+        ev("d", "2026-12-21", "First cataloged"),
       ]),
     );
     expect(days.map((d) => [d.day, d.changes.length])).toEqual([
-      ["2026-12-21", 2],
+      ["2026-12-21", 3],
       ["2026-12-20", 1],
     ]);
     expect(localTime("2026-12-21")).toBe("");

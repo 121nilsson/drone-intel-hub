@@ -33,28 +33,35 @@ type Event = EvolutionEvent & { drone: Drone };
 
 const PROMOTED = "Promoted from intake queue";
 const MERGED = /^Merged intake:\s*/;
-const DEGRADED = /\s*·\s*(tier-\d AI unavailable — kept [\w -]+?)(?=\s*(?:·|$))/g;
+/** Written by the pipeline when a model did not answer, on its own or after the rationale. */
+const DEGRADED = /^tier-\d AI unavailable — /;
+const SPLIT = /^Split from /;
 /** One intake writes both of its events within this time. */
 const SAME_INTAKE_MS = 5 * 60_000;
 
-function read(e: Event, i: number): CatalogChange {
-  const degraded = [...e.description.matchAll(DEGRADED)].map((m) => m[1]!);
-  const kind: ChangeKind =
-    e.description === PROMOTED ? "new" : MERGED.test(e.description) ? "report" : "other";
-  const notes = e.description
-    .replace(DEGRADED, "")
+function read(e: Event): CatalogChange {
+  const parts = e.description
     .replace(MERGED, "")
     .split(" · ")
     .map((n) => n.trim())
     .filter(Boolean);
+  const notes = parts.filter((n) => !DEGRADED.test(n));
+  const kind: ChangeKind =
+    e.description === PROMOTED || SPLIT.test(e.description)
+      ? "new"
+      : MERGED.test(e.description) || e.kind === "mention"
+        ? "report"
+        : "other";
   return {
-    key: `${e.drone.id}|${e.date}|${i}`,
+    // Not the position in the list: a newer event would move it, and an opened item would close.
+    key: [e.drone.id, e.date, e.source, e.description].join("|"),
     drone: e.drone,
     kind,
     date: e.date,
     notes,
-    summary: notes.find((n) => !/^Tier \d screening:/.test(n)) ?? notes[0] ?? "",
-    degraded,
+    summary:
+      notes.find((n) => !/^Tier \d screening:/.test(n)) ?? notes[0] ?? "No rationale was recorded.",
+    degraded: parts.filter((n) => DEGRADED.test(n)),
     source: e.source,
   };
 }
@@ -79,10 +86,15 @@ export function localTime(iso: string): string {
 
 /** Newest first in, newest first out. */
 export function catalogChanges(events: readonly Event[]): CatalogChange[] {
-  const all = events.map(read);
+  const seen = new Map<string, number>();
+  const all = events.map(read).map((c) => {
+    const n = seen.get(c.key) ?? 0;
+    seen.set(c.key, n + 1);
+    return n ? { ...c, key: `${c.key}|${n}` } : c;
+  });
   const folded = new Set<CatalogChange>();
   for (const promoted of all) {
-    if (promoted.kind !== "new") continue;
+    if (promoted.notes[0] !== PROMOTED) continue;
     const at = Date.parse(promoted.date);
     const merge = all
       .filter(
@@ -101,12 +113,14 @@ export function catalogChanges(events: readonly Event[]): CatalogChange[] {
 }
 
 export function changesByDay(changes: readonly CatalogChange[]): ChangeDay[] {
-  const days: ChangeDay[] = [];
+  const days = new Map<string, CatalogChange[]>();
   for (const c of changes) {
     const day = localDay(c.date);
-    const last = days.at(-1);
-    if (last?.day === day) last.changes.push(c);
-    else days.push({ day, changes: [c] });
+    const list = days.get(day);
+    if (list) list.push(c);
+    else days.set(day, [c]);
   }
-  return days;
+  return [...days]
+    .map(([day, list]) => ({ day, changes: list }))
+    .sort((a, b) => b.day.localeCompare(a.day));
 }

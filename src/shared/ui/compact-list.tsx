@@ -48,7 +48,8 @@ export function CompactGroup({
 /**
  * One line: lead (a flag, an icon), title, detail, value, marks. The slots keep their width from
  * row to row, so values and marks line up down the list. With `children` the row opens, and says so
- * with a chevron; a list where only some rows open sets `toggleSlot` on all of them.
+ * with a chevron. Long text is cut to the line until the row is opened, and wraps where there is no
+ * pointer to hover with. A list where only some rows open sets `toggleSlot` on all of them.
  */
 export function CompactRow({
   lead,
@@ -78,6 +79,10 @@ export function CompactRow({
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const clip =
+    open || nested
+      ? "py-1 [overflow-wrap:anywhere]"
+      : "truncate pointer-coarse:py-1 pointer-coarse:whitespace-normal pointer-coarse:[overflow-wrap:anywhere]";
   const opens = children !== undefined && children !== null && children !== false;
   return (
     <li className="min-w-0">
@@ -102,11 +107,11 @@ export function CompactRow({
         {lead !== undefined && (
           <span className="flex w-5 shrink-0 items-center justify-center">{lead}</span>
         )}
-        <span className={cn("min-w-0 truncate", detail === undefined ? "flex-1" : "flex-[2]")}>
+        <span className={cn("min-w-0", clip, detail === undefined ? "flex-1" : "flex-[2]")}>
           {title}
         </span>
         {detail !== undefined && (
-          <span className="min-w-0 flex-[3] truncate text-muted-foreground">{detail}</span>
+          <span className={cn("min-w-0 flex-[3] text-muted-foreground", clip)}>{detail}</span>
         )}
         {value !== undefined && (
           <span className="flex max-w-[60%] shrink-0 items-center justify-end gap-2.5 text-right text-foreground tabular-nums">

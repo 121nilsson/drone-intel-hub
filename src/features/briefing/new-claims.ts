@@ -1,7 +1,7 @@
 import { isActivitySpec } from "@/entities/drone/activity";
 import { claimCounts, claimGrade } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
-import { attributeSemantic } from "@/entities/drone/spec-engine";
+import { attributeSemantic, sameAttribute } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute } from "@/entities/drone/types";
 import { isFinancialSpec } from "@/entities/procurement/routing";
 import type { NewClaim } from "@/features/briefing/briefing-data";
@@ -19,12 +19,12 @@ import type { NewClaim } from "@/features/briefing/briefing-data";
 export interface ClaimLine {
   /** Stable for React: system, attribute and figure. */
   key: string;
-  /** System, attribute and scope, without the figure: what lines of one attribute share. */
-  attribute: string;
   drone: Drone;
   spec: SpecAttribute;
   /** The figure with its unit, as the dossier's consensus prints one claim. */
   figure: string;
+  /** Every report gave it in another unit, so its decimals are the conversion's. */
+  converted: boolean;
   /** No confirmed claim stands behind this figure. */
   unconfirmed: boolean;
   disputed: boolean;
@@ -76,18 +76,23 @@ export function newClaimsView(claims: readonly NewClaim[]): NewClaimsView {
     const figure = claimFigure(n.spec, n.claim);
     // The canonical number folds "450", "approximately 450" and "450 kg" into one figure.
     const point = n.claim.normalized?.canonicalValue;
-    const attribute = [n.drone.id, attributeSemantic(n.spec), n.spec.scope ?? ""].join("|");
-    const key = `${attribute}|${point !== undefined ? String(point) : figure}`;
+    const key = [
+      n.drone.id,
+      attributeSemantic(n.spec),
+      n.spec.scope ?? "",
+      point !== undefined ? String(point) : figure,
+    ].join("|");
+    const converted = !!n.claim.sourceUnit && !figure.endsWith(` ${n.claim.sourceUnit}`);
     const unconfirmed = claimGrade(n.claim) === "unconfirmed";
     const outlet = outletOf(n.claim.source);
     const line = byKey.get(key);
     if (!line) {
       byKey.set(key, {
         key,
-        attribute,
         drone: n.drone,
         spec: n.spec,
         figure,
+        converted,
         unconfirmed,
         disputed: n.disputed,
         count: 1,
@@ -100,6 +105,7 @@ export function newClaimsView(claims: readonly NewClaim[]): NewClaimsView {
     line.count++;
     // One confirmed claim is enough to stand the figure up.
     line.unconfirmed = line.unconfirmed && unconfirmed;
+    line.converted = line.converted && converted;
     const outlets = seenOutlets.get(key)!;
     if (!outlets.has(outlet)) {
       outlets.add(outlet);
@@ -117,8 +123,8 @@ export interface AttributeRow {
   spec: SpecAttribute;
   /** Newest first. */
   lines: ClaimLine[];
-  /** At least one of its figures has no confirmed claim behind it; each line says which. */
-  unconfirmed: boolean;
+  /** Whether all, some or none of its figures lack a confirmed claim; each line says which. */
+  unconfirmed: boolean | "some";
   disputed: boolean;
   /** Claims behind all its figures. */
   count: number;
@@ -142,10 +148,10 @@ export function claimsBySystem(lines: readonly ClaimLine[]): SystemClaims[] {
     }
     for (const o of l.outlets) if (!s.outlets.includes(o)) s.outlets.push(o);
     if (l.latest > s.latest) s.latest = l.latest;
-    const row = s.rows.find((r) => r.key === l.attribute);
+    const row = s.rows.find((r) => sameAttribute(r.spec, l.spec));
     if (!row) {
       s.rows.push({
-        key: l.attribute,
+        key: l.key,
         spec: l.spec,
         lines: [l],
         unconfirmed: l.unconfirmed,
@@ -155,7 +161,7 @@ export function claimsBySystem(lines: readonly ClaimLine[]): SystemClaims[] {
       continue;
     }
     row.lines.push(l);
-    row.unconfirmed ||= l.unconfirmed;
+    if (row.unconfirmed !== l.unconfirmed) row.unconfirmed = "some";
     row.disputed ||= l.disputed;
     row.count += l.count;
   }
@@ -164,23 +170,29 @@ export function claimsBySystem(lines: readonly ClaimLine[]): SystemClaims[] {
 
 /**
  * "9207.93 kg" as "9,208 kg": the decimals of a converted figure in the thousands are the
- * conversion's, not the report's. Only a plain number with a unit; anything else is returned as is.
+ * conversion's, not the report's; one the report stated in this unit keeps them. Only a plain
+ * number with a unit; anything else is returned as is.
  */
-export function readableFigure(figure: string): string {
+export function readableFigure(figure: string, converted: boolean): string {
   const m = /^(\d{4,}(?:\.\d+)?)(\s+\D.*)$/.exec(figure);
   if (!m) return figure;
-  return `${Math.round(Number(m[1])).toLocaleString("en-US")}${m[2]}`;
+  const digits = converted ? 0 : 6;
+  return `${Number(m[1]).toLocaleString("en-US", { maximumFractionDigits: digits })}${m[2]}`;
 }
 
 /** Two figures longer than this together squeeze the attribute's name off the row. */
 const PAIR_WIDTH = 24;
 
 /**
- * The figures of a row in one cell. They are never merged into a span: "900-1,500 km" would read as
+ * The figures of a row in one cell, a confirmed one first. They are never merged into a span: "900-1,500 km" would read as
  * a range somebody reported.
  */
 export function rowFigure(row: AttributeRow): string {
-  const figures = [...new Set(row.lines.map((l) => readableFigure(l.figure)))];
+  const byStanding = [
+    ...row.lines.filter((l) => !l.unconfirmed),
+    ...row.lines.filter((l) => l.unconfirmed),
+  ];
+  const figures = [...new Set(byStanding.map((l) => readableFigure(l.figure, l.converted)))];
   const all = figures.join(" · ");
   if (figures.length <= 1 || (figures.length === 2 && all.length <= PAIR_WIDTH)) return all;
   return `${figures[0]} +${figures.length - 1}`;

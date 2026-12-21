@@ -18,7 +18,11 @@ export function MostReportedPanel({ reported }: { reported: readonly ReportedSys
       icon={Radar}
       title="Most reported this week"
       contentClassName={rows.length ? "p-0" : undefined}
-      right={<span className="text-xs text-muted-foreground">outlets · reports</span>}
+      right={
+        <span className="text-xs text-muted-foreground">
+          {reported.length > SHOWN && `${SHOWN} of ${reported.length} · `}outlets · reports
+        </span>
+      }
     >
       {rows.length ? (
         <CompactList className="pt-1.5">
@@ -27,11 +31,11 @@ export function MostReportedPanel({ reported }: { reported: readonly ReportedSys
               key={r.drone.id}
               title={<SystemLink drone={r.drone} />}
               value={
-                <span title={r.outlets.join(", ")} className="flex items-center gap-2.5">
+                <span className="flex items-center gap-2.5">
                   <RowBar value={r.outlets.length} max={max} />
                   <span className="w-6">
                     {r.outlets.length}
-                    <span className="sr-only"> outlets: {r.outlets.join(", ")};</span>
+                    <span className="sr-only"> outlets,</span>
                   </span>
                   <span className="w-8 text-muted-foreground">
                     {r.posts}
@@ -39,7 +43,12 @@ export function MostReportedPanel({ reported }: { reported: readonly ReportedSys
                   </span>
                 </span>
               }
-            />
+              label={`Outlets that named ${r.drone.name}`}
+            >
+              <ul className="pb-1.5">
+                <CompactRow nested title={r.outlets.join(", ")} />
+              </ul>
+            </CompactRow>
           ))}
         </CompactList>
       ) : (
