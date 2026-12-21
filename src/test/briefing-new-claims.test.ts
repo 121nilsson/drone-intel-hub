@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import type { NewClaim } from "@/features/briefing/briefing-data";
-import { claimFigure, newClaimsView } from "@/features/briefing/new-claims";
+import {
+  claimFigure,
+  claimsBySystem,
+  newClaimsView,
+  readableFigure,
+  rowFigure,
+} from "@/features/briefing/new-claims";
 
 const DAY = "2026-12-10T08:00:00.000Z";
 
@@ -137,5 +143,73 @@ describe("the briefing's new spec claims", () => {
     ]);
     expect(view.lines.map((l) => l.drone.id)).toEqual(["new", "old"]);
     expect(view.lines[0]!.disputed).toBe(true);
+  });
+});
+
+describe("the briefing's claims by system", () => {
+  const s = spec("range_max", "Range", "km", []);
+  const uncertain = { state: "uncertain", checks: [] } as unknown as NonNullable<
+    SpecClaim["verification"]
+  >;
+
+  it("puts the figures of one attribute in one row and keeps each figure's standing", () => {
+    const d = drone("a");
+    const [system] = claimsBySystem(
+      newClaimsView([
+        nc(d, s, claim(900), true),
+        nc(d, s, claim(1200, { source: "Outlet B · x", verification: uncertain }), true),
+        nc(d, spec("payload_max", "Payload", "kg", []), claim(50, { sourceUnit: "kg" })),
+      ]).lines,
+    );
+    expect(system!.outlets).toEqual(["Outlet A", "Outlet B"]);
+    expect(system!.rows).toHaveLength(2);
+    const range = system!.rows[0]!;
+    expect(range).toMatchObject({ unconfirmed: "some", disputed: true, count: 2 });
+    expect(range.lines.map((l) => l.unconfirmed)).toEqual([false, true]);
+  });
+
+  it("never merges figures into a span, which would read as a reported range", () => {
+    const d = drone("a");
+    const row = (...v: number[]) =>
+      rowFigure(claimsBySystem(newClaimsView(v.map((x) => nc(d, s, claim(x)))).lines)[0]!.rows[0]!);
+    expect(row(900, 1200)).toMatch(/^900 km · 1,200 km$/);
+    expect(row(900, 1200, 1500)).toBe("900 km +2");
+    // Two figures that read the same once rounded are one figure in the cell.
+    const lines = newClaimsView([1407.6, 1408].map((v) => nc(d, s, claim(v)))).lines;
+    const shown = lines.map((l) => ({ ...l, converted: true }));
+    expect(rowFigure(claimsBySystem(shown)[0]!.rows[0]!)).toBe("1,408 km");
+  });
+
+  it("rounds a converted figure in the thousands and leaves other text alone", () => {
+    expect(readableFigure("9207.93 kg", true)).toBe("9,208 kg");
+    expect(readableFigure("15.03 m", true)).toBe("15.03 m");
+    expect(readableFigure("2027", true)).toBe("2027");
+    expect(readableFigure("1000–1500 km", true)).toBe("1000–1500 km");
+    expect(readableFigure("29,000-pound thrust class", true)).toBe("29,000-pound thrust class");
+    // Stated in this unit by the report: its decimals are the report's own.
+    expect(readableFigure("1575.42 MHz", false)).toBe("1,575.42 MHz");
+  });
+
+  it("leads with a confirmed figure when a newer one is unconfirmed", () => {
+    const d = drone("a");
+    const [system] = claimsBySystem(
+      newClaimsView([
+        nc(d, s, claim(1500, { verification: uncertain, date: "2026-12-12T08:00:00.000Z" })),
+        nc(d, s, claim(1200, { verification: uncertain, date: "2026-12-11T08:00:00.000Z" })),
+        nc(d, s, claim(900)),
+      ]).lines,
+    );
+    expect(rowFigure(system!.rows[0]!)).toBe("900 km +2");
+  });
+
+  it("keeps attributes apart that only their labels make alike", () => {
+    const d = drone("a");
+    const [system] = claimsBySystem(
+      newClaimsView([
+        nc(d, spec("speed_loaded", "Cruise speed (loaded)", "km/h", []), claim(150)),
+        nc(d, spec("speed_clean", "Cruise speed (clean)", "km/h", []), claim(180)),
+      ]).lines,
+    );
+    expect(system!.rows.map((r) => r.spec.label)).toHaveLength(2);
   });
 });

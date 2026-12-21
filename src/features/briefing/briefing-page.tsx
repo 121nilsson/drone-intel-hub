@@ -9,19 +9,14 @@ import {
   Clock3,
   Copy,
   FileText,
-  History,
   ListFilter,
   Newspaper,
-  Radar,
   RefreshCw,
   ScanLine,
   Sparkles,
-  CalendarRange,
   type LucideIcon,
 } from "lucide-react";
 import { DomainCoverage } from "./domain-coverage";
-import type { Drone } from "@/entities/drone/types";
-import { CountryBadge } from "@/shared/ui/country-badge";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
 import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
@@ -29,6 +24,9 @@ import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
 import { KnownAnswersLine } from "@/features/briefing/known-answers-line";
 import { VerifierPathsLine } from "@/features/briefing/verifier-paths-line";
 import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
+import { CatalogChangesPanel } from "@/features/briefing/catalog-changes-panel";
+import { EventsPanel } from "@/features/briefing/events-panel";
+import { MostReportedPanel, NewSystemsPanel } from "@/features/briefing/system-panels";
 import { summaryBasis } from "@/features/briefing/summary-basis";
 import {
   BRIEFING_SUMMARY_TTL_MS,
@@ -41,10 +39,8 @@ import {
 } from "@/shared/infra/briefing.functions";
 import { Btn, Loading, Num, Tag, Card, EmptyNote, Panel, PageTitle } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
-import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
 import { Collapsible } from "@/shared/ui/collapsible";
 import { SummaryText } from "@/shared/ui/summary-text";
-import { EVENT_KIND_LABEL, eventDateText } from "@/shared/ui/event-labels";
 
 /** Lines of the executive summary shown before "Show more". */
 const BRIEFING_LINES = 11;
@@ -98,29 +94,6 @@ function Tile({
 
 const tileClass =
   "block focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2";
-
-function NewSystemItem({ d }: { d: Drone }) {
-  const relatedIntel = useRelatedIntel(d.id);
-  return (
-    <li key={d.id}>
-      <Link
-        to="/systems/$id"
-        params={{ id: d.id }}
-        className="flex justify-between gap-2 hover:text-primary"
-      >
-        <span className="min-w-0 truncate">{d.name}</span>
-        <span className="flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground">
-          {d.domain} · <CountryBadge code={d.origin} />
-        </span>
-      </Link>
-      {relatedIntel && relatedIntel.edges.length > 0 && (
-        <div className="mt-1 ml-6">
-          <RelatedChips edges={relatedIntel.edges} maxChips={2} />
-        </div>
-      )}
-    </li>
-  );
-}
 
 function Briefing() {
   const drones = useDrones();
@@ -461,118 +434,14 @@ function Briefing() {
         <NewClaimsPanel claims={brief.newClaims} />
       </div>
 
-      <Panel
-        icon={CalendarRange}
-        title="Events"
-        right={<span className="text-xs text-muted-foreground">reported this week</span>}
-      >
-        <ul className="space-y-2">
-          {brief.events.slice(0, 12).map((w) => (
-            <li
-              key={`${w.drone.id}-${w.event.id}`}
-              className="flex flex-wrap items-center gap-2 text-sm"
-            >
-              <Tag>{EVENT_KIND_LABEL[w.event.kind]}</Tag>
-              <SystemChip id={w.drone.id} name={w.drone.name} />
-              {w.event.place && <span>{w.event.place}</span>}
-              {w.event.country && <CountryBadge code={w.event.country} />}
-              <span className="text-xs text-muted-foreground">
-                {eventDateText(w.event)} ·{" "}
-                {w.outlets === 1 ? "single source" : `${w.outlets} outlets`}
-              </span>
-            </li>
-          ))}
-          {!brief.events.length && (
-            <li>
-              <EmptyNote>No events reported this week.</EmptyNote>
-            </li>
-          )}
-        </ul>
-      </Panel>
+      <EventsPanel events={brief.events} />
 
       <div className={columns}>
-        <Panel
-          icon={Radar}
-          title="Most reported this week"
-          contentClassName="max-h-[min(22rem,45vh)] overflow-y-auto"
-          right={
-            <span className="text-xs text-muted-foreground">
-              {brief.reports} reports · {brief.outlets} outlets
-            </span>
-          }
-        >
-          <ul className="space-y-2">
-            {brief.reported.slice(0, 12).map((r) => (
-              <li key={r.drone.id} className="flex flex-wrap items-baseline justify-between gap-2">
-                <Link
-                  to="/systems/$id"
-                  params={{ id: r.drone.id }}
-                  className="font-semibold hover:text-primary"
-                >
-                  {r.drone.name}
-                </Link>
-                <span className="text-xs text-muted-foreground">
-                  {r.posts} report{r.posts === 1 ? "" : "s"} · {r.outlets.slice(0, 3).join(", ")}
-                  {r.outlets.length > 3 ? ` +${r.outlets.length - 3}` : ""}
-                </span>
-              </li>
-            ))}
-            {!brief.reported.length && (
-              <li className="text-sm text-muted-foreground">
-                No catalogued system was named in this week&apos;s reports.
-              </li>
-            )}
-          </ul>
-        </Panel>
-        <Panel
-          icon={Box}
-          id="new-systems"
-          title="First seen in reporting"
-          right={
-            <span className="text-xs text-muted-foreground">
-              {brief.newSystems.length} this week
-            </span>
-          }
-          contentClassName="max-h-[min(22rem,45vh)] overflow-y-auto"
-        >
-          <ul className="space-y-2">
-            {brief.newSystems.map((d) => (
-              <NewSystemItem key={d.id} d={d} />
-            ))}
-            {!brief.newSystems.length && (
-              <li className="text-sm text-muted-foreground">None this week.</li>
-            )}
-          </ul>
-        </Panel>
+        <MostReportedPanel reported={brief.reported} />
+        <NewSystemsPanel systems={brief.newSystems} />
       </div>
 
-      <Panel icon={History} title="Catalog changes">
-        <ul className="space-y-2.5">
-          {brief.drift.slice(0, 30).map((e, i) => {
-            const tone =
-              e.kind === "frequency" ? "accent" : e.kind === "payload" ? "danger" : "primary";
-            return (
-              <li key={i} className="flex flex-wrap items-baseline gap-2 text-sm">
-                <span className="text-xs text-muted-foreground">{e.date.slice(5, 10)}</span>
-                <Link
-                  to="/systems/$id"
-                  params={{ id: e.drone.id }}
-                  className="font-semibold hover:text-primary"
-                >
-                  {e.drone.name}
-                </Link>
-                <Tag tone={tone}>{e.kind}</Tag>
-                <span className="text-foreground/90">{e.description}</span>
-              </li>
-            );
-          })}
-          {!brief.drift.length && (
-            <li>
-              <EmptyNote>No changes from reporting this week.</EmptyNote>
-            </li>
-          )}
-        </ul>
-      </Panel>
+      <CatalogChangesPanel drift={brief.drift} />
     </div>
   );
 }
