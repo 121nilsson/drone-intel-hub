@@ -7,6 +7,7 @@ import type { ClaimTextResolver } from "@/entities/drone/verification";
 import { VERIFIER_VERSION, verifyDrone } from "@/entities/drone/verification";
 import type { DispatchRepository, DroneRepository } from "@/shared/contracts/repository";
 import { catalogueOf } from "@/shared/infra/catalog-view";
+import { yieldToEventLoop } from "@/shared/infra/event-loop";
 
 /**
  * Bring stored verification up to the current verifier version.
@@ -263,8 +264,6 @@ export function backfillDrones(
 
 /** Entries verified between yields to the event loop. */
 const CHUNK = 20;
-
-const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * The application entry point: run the backfill over live repositories and persist what changed.
