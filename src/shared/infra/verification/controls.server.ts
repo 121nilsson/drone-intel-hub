@@ -11,11 +11,12 @@ import {
 } from "@/entities/drone/entailment";
 import {
   alteredControlValue,
-  CONTROL_KIND_ORDER,
   controlCandidates,
   controlNeeds,
   controlStrata,
+  kindsLeft,
   planControls,
+  supportedCandidates,
   waitingByStratum,
   summarizeControls,
   summarizeTrueControls,
@@ -44,8 +45,8 @@ import {
  * The verifier controls (migrations/025, 032): the second reader is shown claims whose answer is
  * known by construction and the answers are stored, so its error rates are measured without a
  * person. Three kinds, each through the real question builder:
- *  - altered: a verified claim with a figure its post does not contain; "supported" is a false
- *    support;
+ *  - altered: a verified claim, or an uncertain one the reader supported, with a figure its post
+ *    does not contain; "supported" is a false support;
  *  - true: a verified claim as it is; "contradicted" is a false objection;
  *  - wrong system: a verified claim asked about another system the post does not name;
  *    "supported" is a false support of the identity kind.
@@ -109,18 +110,18 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
     wrong_system: new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, "wrong_system")),
     true: new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, "true")),
   };
-  const lacksAKind = (claimId: string) => CONTROL_KIND_ORDER.some((k) => !asked[k].has(claimId));
+  const all = drones.list();
+  // Verified claims for every kind, and for an altered figure also the uncertain ones the reader
+  // supported.
+  const drawable = (texts?: ReadonlyMap<string, string>) =>
+    [
+      ...controlCandidates(all, new Set(), texts),
+      ...supportedCandidates(all, new Set(), texts),
+    ].filter((c) => kindsLeft(c, asked).length > 0);
 
   // The language of a candidate reads its post, so the posts are loaded first: once to find the
   // posts the candidates come from, then the candidates again with those texts in hand.
-  const all = drones.list();
-  const sourceIds = [
-    ...new Set(
-      controlCandidates(all, new Set())
-        .filter((c) => lacksAKind(c.claim.id))
-        .map((c) => c.claim.sourceId),
-    ),
-  ];
+  const sourceIds = [...new Set(drawable().map((c) => c.claim.sourceId))];
   const posts = new Map(
     sourceIds.length
       ? (await verification.postTexts(sourceIds)).flatMap((r) =>
@@ -128,11 +129,8 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
         )
       : [],
   );
-  const candidates = controlCandidates(
-    all,
-    new Set(),
-    new Map([...posts].map(([id, p]) => [id, p.text])),
-  ).filter((c) => posts.has(c.claim.sourceId) && lacksAKind(c.claim.id));
+  const texts = new Map([...posts].map(([id, p]) => [id, p.text]));
+  const candidates = drawable(texts).filter((c) => posts.has(c.claim.sourceId));
 
   // At most one control per post, of the kind its stratum has the fewest answers for among the
   // kinds the claim has not been asked as, the strata furthest from a decision first.
@@ -149,7 +147,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
     needs: controlNeeds(rows),
     // Where a vote would confirm the most claims; a claim whose post was not loaded is placed
     // by its own quote, as the candidates are.
-    waiting: waitingByStratum(all, new Map([...posts].map(([id, p]) => [id, p.text]))),
+    waiting: waitingByStratum(all, texts),
     postAt: (id) => posts.get(id)?.at ?? 0,
     limit: CONTROLS_PER_RUN,
     feasible: (c, kind) =>

@@ -1,5 +1,5 @@
 /**
- * The multi-system probe posts (step 1 of docs/plans/two-step-extraction.md): two answer keys,
+ * The multi-system probe posts: two answer keys,
  * written independently from the post texts alone by two agents that build no variant, joined so
  * that only what both gave is kept. Writes `src/test/fixtures/eval-multi.json`.
  *
@@ -17,12 +17,12 @@
  *  - a post with at least two agreed systems and at least one agreed figure.
  * A system only one of them listed is left out, as is a figure only one gave or that they filed
  * under different systems. `expectNames` are the agreed systems that carry an agreed figure;
- * `otherNames` the agreed systems that carry none (they still end another system's region).
+ * `otherNames` the agreed systems that carry none.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { mentionsName, phoneticKey } from "@/entities/drone/name-key";
-import { quoteSpans } from "@/entities/drone/system-regions";
+import { fold } from "@/entities/drone/verification-evidence";
 import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
 import { normalizeQuantity, rebaseQuantity } from "@/entities/normalization/units";
 import type { EvalFixture } from "@/shared/infra/evaluation/evaluation-types";
@@ -86,10 +86,17 @@ function canonical(f: Figure): { value: number; unit?: string } | undefined {
 }
 const close = (a: number, b: number) =>
   Math.abs(a - b) <= 0.01 * Math.max(Math.abs(a), Math.abs(b));
+/** Whether the two quotes share text of the post, matched the way the evidence brake matches. */
 const overlaps = (text: string, a: string, b: string) => {
-  const sa = quoteSpans(text, a);
-  const sb = quoteSpans(text, b);
-  return sa.some((x) => sb.some((y) => x.start < y.end && y.start < x.end));
+  const post = fold(text);
+  const spans = (quote: string) => {
+    const q = fold(quote);
+    const out: [number, number][] = [];
+    for (let i = post.indexOf(q); q && i >= 0; i = post.indexOf(q, i + 1))
+      out.push([i, i + q.length]);
+    return out;
+  };
+  return spans(a).some(([s, e]) => spans(b).some(([t, f]) => s < f && t < e));
 };
 
 const out: EvalFixture[] = [];

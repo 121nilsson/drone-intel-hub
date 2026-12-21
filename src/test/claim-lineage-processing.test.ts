@@ -15,11 +15,9 @@ import {
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 import { captured, fixtureId, observedAt, rawDispatch } from "./fixtures/dispatch-capture";
 import {
-  assess,
   captureFixture,
   droneFixture,
   extraction,
-  observe,
   reportText,
   spec,
   specTwo,
@@ -85,13 +83,6 @@ const allClaims = (drone: Drone) =>
   drone.specs.flatMap(({ key, claims }) =>
     claims.map((claim) => ({ claim, key, droneId: drone.id })),
   );
-const select = (candidateId: string, match?: ReturnType<typeof allClaims>[number]) => ({
-  dispatchId: rawDispatch.id,
-  candidateId,
-  ...(match
-    ? { claim: { droneId: match.droneId, specKey: match.key, claimId: match.claim.id! } }
-    : {}),
-});
 
 beforeEach(() => {
   localStorage.clear();
@@ -132,19 +123,17 @@ describe("forward processing declarations", () => {
     expect(data.candidates).toHaveLength(2);
     const persistedClaims = data.drones.flatMap(({ doc }) => allClaims(doc));
     expect(new Set(persistedClaims.map(({ droneId }) => droneId)).size).toBe(2);
-    const observations = await Promise.all(
-      persistedClaims.map((occurrence) => {
-        const marker = occurrence.claim.processingLineage!;
-        expect(marker.attempt.attemptId).toBe(attempt.attemptId);
-        return observe(data, select(marker.candidateId, occurrence));
-      }),
-    );
-    const report = await assess(observations, data);
-    expect(report.candidates).toHaveLength(2);
-    for (const candidate of report.candidates) {
-      expect(candidate.predicates.candidate_dispatch_linkage.state).toBe("corroborated");
-      expect(candidate.claims[0]?.predicates.claim_candidate_lineage.state).toBe("corroborated");
-      expect(candidate.predicates.processing_execution_binding.state).toBe("unavailable");
+    for (const occurrence of persistedClaims) {
+      const marker = occurrence.claim.processingLineage!;
+      expect(marker).toMatchObject({
+        attempt: { attemptId: attempt.attemptId },
+        droneId: occurrence.droneId,
+        specKey: occurrence.key,
+        claimId: occurrence.claim.id,
+      });
+      const row = data.candidates.find(({ doc }) => doc.id === marker.candidateId)!.doc;
+      expect(row.processingLineage?.attemptId).toBe(attempt.attemptId);
+      expect(attempt.outputs.map(({ candidateId }) => candidateId)).toContain(marker.candidateId);
     }
   });
 
@@ -158,8 +147,6 @@ describe("forward processing declarations", () => {
     const candidate = prior.candidates[0]!.doc;
     expect(candidate.processingLineage?.outcome).toBe("queued");
     expect(prior.drones[0]?.doc.specs).toEqual([]);
-    const pending = await observe(prior, select(candidate.id));
-    expect((await assess([pending])).candidates[0]?.claims).toEqual([]);
     mergeInto(candidate, "private-lark", queued.deps);
     queued.deps.candidates.update(candidate.id, { resolvedBy: "analyst" });
     await queued.flush();
@@ -169,11 +156,6 @@ describe("forward processing declarations", () => {
       candidateId: candidate.id,
       application: "later_resolution",
     });
-    const after = await observe(later, select(candidate.id, match));
-    const result = await assess([after, pending], later);
-    expect(result.candidates[0]?.claims[0]?.predicates.claim_candidate_lineage.state).toBe(
-      "corroborated",
-    );
 
     const discard = await setup({
       extract: async () => ({
@@ -192,11 +174,6 @@ describe("forward processing declarations", () => {
     expect(output).toMatchObject({ outcome: "discarded", writeIntent: "none" });
     expect(dropped.candidates).toEqual([]);
     expect(dropped.drones[0]?.doc.specs).toEqual([]);
-    const skipped = await observe(dropped, select(output!.candidateId));
-    expect(
-      (await assess([skipped], dropped)).candidates[0]?.predicates.candidate_dispatch_linkage
-        .reasons,
-    ).toContain("candidate_created_without_row_write");
 
     const retained = await setup({
       extract: async () => ({ ...structuredClone(extraction), confidence: 0.1 }),
@@ -210,11 +187,6 @@ describe("forward processing declarations", () => {
       writeIntent: "queued",
     });
     expect(discarded.drones[0]?.doc.specs).toEqual([]);
-    const retainedEvidence = await observe(discarded, select(discardedCandidate.id));
-    expect(
-      (await assess([retainedEvidence], discarded)).candidates[0]?.predicates.candidate_row_observed
-        .state,
-    ).toBe("corroborated");
   });
 
   it("leaves the switch off by default and processes uncaptured history without enrolling it", async () => {
@@ -247,18 +219,11 @@ describe("forward processing declarations", () => {
     const before = await app.persisted();
     const first = before.candidates[0]!.doc;
     const old = allClaims(before.drones[0]!.doc)[0]!;
-    const oldEvidence = await observe(before, select(first.id, old));
     app.deps.candidates.update(first.id, { resolvedBy: "analyst" });
     const authored = addAnalystClaim(before.drones[0]!.doc, old.key, "3 kg", observedAt)!;
     app.deps.drones.upsert(authored);
     app.dispatches.update(rawDispatch.id, { status: "pending", reanalyze: true });
     await app.flush();
-    const pendingRows = await app.persisted();
-    const pending = await observe(pendingRows, select(first.id, old));
-    expect(
-      (await assess([pending], before)).candidates[0]?.predicates.candidate_dispatch_linkage
-        .reasons,
-    ).toContain("processing_or_reanalysis_pending");
     await app.run();
     await app.flush();
     const after = await app.persisted();
@@ -269,17 +234,9 @@ describe("forward processing declarations", () => {
     expect(newClaims.some(({ claim }) => claim.extractionEngine === "analyst")).toBe(true);
     expect(second.processingLineage?.mode).toBe("reanalysis");
     expect(second.processingLineage?.attemptId).not.toBe(first.processingLineage?.attemptId);
-    const stale = await observe(after, select(first.id, old));
-    const newEvidence = await observe(after, select(second.id, now));
-    const assessed = await assess([stale, newEvidence, oldEvidence], before);
-    expect(assessed).toEqual(await assess([newEvidence, oldEvidence, stale, newEvidence], before));
-    expect(
-      assessed.candidates.map(({ predicates }) => predicates.candidate_dispatch_linkage.state),
-    ).toEqual(["corroborated", "corroborated"]);
-    expect(
-      assessed.candidates.find(({ candidateId }) => candidateId === first.id)!.predicates
-        .candidate_dispatch_linkage.reasons,
-    ).toContain("candidate_from_separate_attempt_retained");
+    // The candidate an analyst kept stays with the attempt that made it.
+    const kept = after.candidates.find(({ doc }) => doc.id === first.id)!.doc;
+    expect(kept.processingLineage?.attemptId).toBe(first.processingLineage?.attemptId);
   });
 
   it("clears the current manifest when a later analysis runs with instrumentation disabled", async () => {
@@ -288,7 +245,6 @@ describe("forward processing declarations", () => {
     await app.flush();
     const first = await app.persisted();
     const id = first.candidates[0]!.doc.id;
-    const earlier = await observe(first, select(id, allClaims(first.drones[0]!.doc)[0]));
     app.dispatches.update(rawDispatch.id, { status: "pending", reanalyze: true });
     await app.flush();
     await app.run(false);
@@ -296,12 +252,6 @@ describe("forward processing declarations", () => {
     const next = await app.persisted();
     expect(next.dispatches[0]?.doc.processingLineage).toBeUndefined();
     expect(next.candidates.map(({ doc }) => doc.id)).not.toContain(id);
-    const lost = await observe(next, select(id));
-    const result = await assess([earlier, lost], first);
-    expect(result.candidates[0]?.predicates.candidate_dispatch_linkage).toMatchObject({
-      state: "corroborated",
-      reasons: expect.arrayContaining(["dispatch_processing_marker_missing"]),
-    });
   });
 
   it("classifies failure, irrelevance and an independently captured duplicate stub without outputs", async () => {
@@ -378,25 +328,18 @@ describe("independent reads across optimistic storage", () => {
         const before = await app.persisted();
         expect(before.candidates).toEqual([]);
         const occurrence = allClaims(before.drones[0]!.doc)[0]!;
-        const report = await assess([await observe(before, select(id, occurrence))], before);
-        expect(report.candidates[0]?.predicates.candidate_row_observed.state).toBe("unavailable");
-        expect(report.candidates[0]?.claims[0]?.predicates.claim_candidate_lineage.state).toBe(
-          "unavailable",
-        );
+        expect(occurrence.claim.processingLineage?.candidateId).toBe(id);
       } finally {
         release();
         await app.flush();
       }
       const after = await app.persisted();
-      const occurrence = allClaims(after.drones[0]!.doc)[0]!;
-      const report = await assess([await observe(after, select(id, occurrence))], after);
-      expect(report.candidates[0]?.claims[0]?.predicates.claim_candidate_lineage.state).toBe(
-        fail ? "unavailable" : "corroborated",
-      );
+      expect(allClaims(after.drones[0]!.doc)[0]?.claim.processingLineage?.candidateId).toBe(id);
+      expect(after.candidates.map(({ doc }) => doc.id)).toEqual(fail ? [] : [id]);
     },
   );
 
-  it("corroborates only the claim UUID that survived a revision conflict and replay", async () => {
+  it("stores a marker for the claim UUID that survived a revision conflict and replay", async () => {
     const store = new FixtureStore();
     const app = await setup({ store });
     const base = droneFixture();
@@ -415,20 +358,9 @@ describe("independent reads across optimistic storage", () => {
     expect(persistedDrone.summary).toBe("concurrent edit");
     expect(observedOptimisticIds).not.toContain(match.claim.id);
     const id = data.candidates[0]!.doc.id;
-    const live = await observe(data, select(id, match));
-    const replayed = await observe(
-      data,
-      select(id, { ...match, claim: { ...match.claim, id: observedOptimisticIds[0]! } }),
-    );
-    const report = await assess([live, replayed], data);
-    const findings = report.candidates[0]!.claims;
-    expect(
-      findings.find(({ claim }) => claim.claimId === observedOptimisticIds[0])?.predicates
-        .claim_candidate_lineage.state,
-    ).toBe("unavailable");
-    expect(
-      findings.find(({ claim }) => claim.claimId === match.claim.id)?.predicates
-        .claim_candidate_lineage.state,
-    ).toBe("corroborated");
+    expect(match.claim.processingLineage).toMatchObject({
+      candidateId: id,
+      claimId: match.claim.id,
+    });
   });
 });

@@ -30,7 +30,6 @@ import { collidesWithCatalog, notASystemName, suppressedNameKeys } from "./pipel
 import { applyRelatedSystems, extractionForSystem } from "./pipeline-slice";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
 import { applyEvidenceBrake, brakeEvents, brakeObservations } from "./evidence-brake";
-import { fileByRegion } from "./region-filing";
 import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
 
 export async function runTwoTier(
@@ -144,12 +143,6 @@ export async function runTwoTier(
     extraction.metadata?.engine,
     tier === 2 ? d.tier2 : d.tier1,
   );
-  const regions = d.regionFiling
-    ? fileByRegion(raw, own, extraction, (id) => {
-        const e = storedEntry(d.drones, id);
-        return e ? [e.name, ...e.aliases, ...(e.cyrillic ? [e.cyrillic] : [])] : [];
-      })
-    : undefined;
   const fullExtraction: Extraction = extraction;
   // Built once and attached to whichever outcome is returned. `specsMerged` is filled in on the
   // merge path below, where the pre- and post-merge catalog entry are both in hand.
@@ -221,7 +214,6 @@ export async function runTwoTier(
   if (brake.dropped) trace.droppedForEvidence = brake.dropped;
   if (brake.requoted) trace.requoted = brake.requoted;
   if (droppedObservations) trace.droppedObservations = droppedObservations;
-  if (regions) trace.regions = regions;
   for (const unknown of normalized.unknowns) {
     d.taxonomyCandidates?.record(unknown.rawTerm, unknown.taxonomy, { source });
   }

@@ -165,4 +165,17 @@ describe("the question a control is asked as", () => {
     expect(altered).toBe(alteredReading(cleanReading(spec, claim), figuresIn(POST)));
     expect(altered).not.toBe(real.value);
   });
+
+  it("is not built from a 'less than', which a larger figure leaves true", () => {
+    const read = (words: string) => {
+      const value = `${words} 12 kg`;
+      const claim = { ...verified(), value, raw: value };
+      delete claim.normalized;
+      const spec = { ...drone([claim]).specs[0]!, key: "weight", label: "Weight", unit: "kg" };
+      delete spec.semantic;
+      return alteredControlValue(spec, claim, `The Lancet-3 weighs ${value}.`);
+    };
+    expect(read("less than")).toBeUndefined();
+    expect(read("up to")).toBe("up to 36 kg");
+  });
 });

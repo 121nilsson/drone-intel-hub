@@ -1,7 +1,7 @@
 /**
  * Pure, synchronous SHA-256 (FIPS 180-4) over a UTF-8 string.
  *
- * Exists so the isolated semantic resolver can content-address its snapshots
+ * Exists so the language-holdout guard can content-address texts and modules
  * without Node's `crypto` (browser-safe, no async, no imports).
  */
 

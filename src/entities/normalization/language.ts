@@ -272,7 +272,7 @@ export interface LanguageDetection {
   readonly language: DetectedLanguage;
   /**
    * True when the evidence settles the language. A non-decisive `ru` is a fallback, not a finding:
-   * a consumer that treats language as a fact (the resolver, a stratum) must ignore it.
+   * a consumer that treats language as a fact (a sampling stratum, say) must ignore it.
    * `unknown` is never decisive.
    */
   readonly decisive: boolean;
