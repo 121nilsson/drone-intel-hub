@@ -2,6 +2,7 @@ import type { Candidate, Drone } from "@/entities/drone/types";
 import type { IntelExtractor } from "@/shared/contracts/ai";
 import { canonicalPayload, fnv1a } from "@/shared/contracts/proposals";
 import { CUE_TARGETS, type RuleKind, type RuleLanguage } from "@/shared/contracts/rules";
+import { yieldToEventLoop } from "@/shared/infra/event-loop";
 import { FILLER_WORDS } from "@/shared/lexicons/fillers";
 import { normalizeExtraction } from "@/entities/normalization/apply";
 import { semanticKeyFor } from "@/entities/normalization/semantic";
@@ -154,7 +155,7 @@ export async function mineHypotheses(
   let parserDefects = 0;
 
   for (const c of sample) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await yieldToEventLoop();
     let heur;
     try {
       heur = normalizeExtraction(await heuristic.extract(c.raw, catalog)).extraction;

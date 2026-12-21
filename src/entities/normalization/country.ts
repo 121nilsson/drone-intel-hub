@@ -69,6 +69,17 @@ export function countryCode(value: string): string {
   return regionNames().get(lower) ?? v;
 }
 
+/** The English name of an ISO2 code ("IR" → "Iran"); anything Intl does not know, unchanged. */
+export function countryName(code: string): string {
+  const iso = code.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(iso)) return code;
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(iso) ?? iso;
+  } catch {
+    return iso;
+  }
+}
+
 /** Each country once, by code, in first-seen order. */
 export function countryCodes(values: readonly string[]): string[] {
   return [...new Set(values.map(countryCode).filter(Boolean))];

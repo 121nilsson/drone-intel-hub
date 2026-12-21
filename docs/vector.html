@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vector — Aircraft field guide</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #1d211f;
+      --line: #c9cac1;
+      --paper: #f6f5ee;
+      --accent: #ff591d;
+    }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font:
+        16px Arial,
+        sans-serif;
+    }
+    button,
+    input {
+      color: inherit;
+      font: inherit;
+      background: none;
+      border: 0;
+      padding: 0;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      color: #b53703;
+    }
+    button:focus-visible {
+      outline: 3px solid #e65314;
+      outline-offset: 3px;
+    }
+    header,
+    nav,
+    .row,
+    .brand,
+    .controls,
+    .action,
+    .tag,
+    .meter {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    header,
+    .row {
+      justify-content: space-between;
+    }
+    header,
+    main,
+    footer {
+      max-width: 1680px;
+      margin: auto;
+      padding: 0 5vw;
+    }
+    header {
+      height: 82px;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      font: bold 26px Arial;
+      letter-spacing: -1.6px;
+      gap: 10px;
+    }
+    .logo {
+      width: 37px;
+      height: 26px;
+      transform: skew(-25deg);
+      background: repeating-linear-gradient(90deg, var(--accent) 0 9px, transparent 9px 13px);
+      margin-left: 5px;
+    }
+    nav {
+      height: 100%;
+      gap: 34px;
+      font-size: 14px;
+      font-weight: bold;
+    }
+    nav button {
+      height: 100%;
+    }
+    nav button:first-child {
+      box-shadow: inset 0 -3px var(--accent);
+    }
+    .small,
+    small,
+    footer,
+    .tag,
+    .label {
+      font:
+        12px "Courier New",
+        monospace;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .search {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 9px 12px;
+      font-size: 14px;
+    }
+    kbd {
+      background: #e5e5dd;
+      padding: 1px 5px;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 37% 63%;
+      position: relative;
+      border-bottom: 1px solid #90948a;
+    }
+    .intro {
+      align-self: center;
+      z-index: 1;
+      padding: 52px 0;
+    }
+    .tag {
+      gap: 10px;
+      font-weight: bold;
+    }
+    .tag:before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      background: var(--accent);
+    }
+    h1 {
+      font-size: clamp(64px, 7vw, 119px);
+      letter-spacing: -0.055em;
+      line-height: 0.96;
+      margin: 25px 0 14px;
+    }
+    h1 span {
+      display: block;
+      color: #73776e;
+      font-size: 0.57em;
+      letter-spacing: -0.025em;
+      margin-top: 8px;
+    }
+    p {
+      line-height: 1.55;
+      color: #555952;
+      max-width: 350px;
+      margin: 21px 0 28px;
+    }
+    .metrics {
+      display: flex;
+      gap: clamp(16px, 2.1vw, 39px);
+      margin-bottom: 32px;
+    }
+    .metrics button {
+      text-align: left;
+    }
+    .label {
+      display: block;
+      font-size: 11px;
+      color: #565b54;
+      margin-bottom: 8px;
+    }
+    strong {
+      font-size: clamp(19px, 1.8vw, 30px);
+      letter-spacing: -0.035em;
+      white-space: nowrap;
+    }
+    em {
+      font-size: 15px;
+      letter-spacing: 0;
+      font-weight: 400;
+      font-style: normal;
+    }
+    .action {
+      background: var(--ink);
+      color: white;
+      padding: 15px 20px;
+      gap: 36px;
+      border-radius: 5px;
+      font-weight: bold;
+      font-size: 14px;
+    }
+    .action:hover {
+      background: #383d38;
+      color: white;
+    }
+    .arrow {
+      color: var(--accent);
+      font-size: 22px;
+      line-height: 16px;
+    }
+    .stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: clamp(510px, 40vw, 670px);
+      background: radial-gradient(ellipse, #d8d9cf88, transparent 70%);
+    }
+    .stage:before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(#727a681c 1px, transparent 1px),
+        linear-gradient(90deg, #727a681c 1px, transparent 1px);
+      background-size: 35px 35px;
+      background-position: center;
+      mask-image: radial-gradient(ellipse, black 45%, transparent 77%);
+    }
+    #art {
+      width: 100%;
+      position: absolute;
+      display: grid;
+      place-items: center;
+    }
+    #art svg {
+      width: 100%;
+      max-height: 660px;
+    }
+    .stage .small,
+    .controls,
+    .pin {
+      position: absolute;
+    }
+    .stage .small {
+      top: 26px;
+      right: 0;
+      color: #60665e;
+    }
+    .controls {
+      bottom: 22px;
+      right: 0;
+      gap: 9px;
+    }
+    .round,
+    .pin {
+      display: grid;
+      place-items: center;
+      border: 1px solid #aeb1a6;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      font-size: 20px;
+      background: var(--paper);
+    }
+    .round:hover {
+      border-color: currentColor;
+    }
+    .controls small {
+      margin-right: 7px;
+    }
+    .pin {
+      background: var(--accent);
+      color: black;
+      border: 2px solid white;
+      width: 29px;
+      height: 29px;
+      font-size: 19px;
+      box-shadow: 0 0 0 6px #ff5a182e;
+      transform: translate(-50%, -50%);
+    }
+    .pin:hover {
+      background: var(--ink);
+      color: white;
+    }
+    .lower {
+      display: grid;
+      grid-template-columns: 1.26fr 1fr;
+      gap: 5vw;
+      padding: 32px 0 45px;
+    }
+    h2 {
+      font-size: 25px;
+      letter-spacing: -1px;
+      margin: 0;
+    }
+    .row button {
+      font-weight: bold;
+      font-size: 13px;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .card {
+      background: #ecece4;
+      border: 1px solid #dcddd3;
+      border-radius: 6px;
+      text-align: left;
+      padding: 14px;
+      display: grid;
+      gap: 4px;
+    }
+    .card:hover {
+      border-color: #666;
+    }
+    .card svg {
+      width: 100%;
+      height: 102px;
+    }
+    .card b {
+      font-size: 18px;
+      letter-spacing: -0.6px;
+    }
+    .card small {
+      font-size: 10px;
+    }
+    .feed {
+      margin-top: 20px;
+    }
+    .event {
+      display: grid;
+      grid-template-columns: 10px 1fr auto;
+      gap: 14px;
+      text-align: left;
+      padding: 15px 0;
+      width: 100%;
+      border-top: 1px solid var(--line);
+      align-items: center;
+      font-size: 15px;
+    }
+    .event span small {
+      display: block;
+      color: #64685e;
+      margin-top: 6px;
+      letter-spacing: 0;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #378169;
+    }
+    .warn {
+      background: var(--accent);
+    }
+    footer {
+      border-top: 1px solid var(--line);
+      padding-block: 20px;
+      color: #66695d;
+    }
+    dialog {
+      background: var(--paper);
+      border: 0;
+      width: min(520px, 94vw);
+      padding: 30px;
+      color: inherit;
+      border-radius: 10px;
+      max-height: 90dvh;
+    }
+    dialog::backdrop {
+      background: #181b1777;
+      backdrop-filter: blur(4px);
+    }
+    dialog p {
+      max-width: none;
+      margin: 12px 0 22px;
+    }
+    dialog h3 {
+      margin: 24px 0 10px;
+    }
+    input {
+      width: 100%;
+      border: 1px solid #999;
+      padding: 12px;
+      margin: 20px auto;
+    }
+    .hit {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      border-top: 1px solid var(--line);
+      width: 100%;
+      text-align: left;
+      padding: 12px 0;
+    }
+    .hit svg {
+      width: 100px;
+    }
+    .hit small {
+      display: block;
+      margin-top: 6px;
+    }
+    blockquote {
+      margin: 16px 0;
+      border-left: 3px solid var(--accent);
+      padding: 4px 14px;
+      line-height: 1.5;
+    }
+    @media (max-width: 950px) {
+      .hero {
+        grid-template-columns: 43% 57%;
+      }
+      .lower {
+        grid-template-columns: 1fr;
+      }
+      nav {
+        gap: 18px;
+      }
+      .metrics {
+        gap: 14px;
+      }
+    }
+    @media (max-width: 730px) {
+      header {
+        height: 64px;
+      }
+      .brand {
+        font-size: 21px;
+      }
+      .logo {
+        height: 21px;
+        width: 25px;
+        background-size: 100%;
+      }
+      nav button:first-child,
+      kbd,
+      .search span {
+        display: none;
+      }
+      nav {
+        font-size: 13px;
+        gap: 12px;
+      }
+      .search {
+        padding: 7px;
+      }
+      .hero {
+        display: flex;
+        flex-direction: column;
+      }
+      .intro {
+        width: 100%;
+        padding: 24px 0;
+      }
+      .stage {
+        order: -1;
+        min-height: 0;
+        height: 65vw;
+      }
+      .stage .small {
+        top: 12px;
+        font-size: 10px;
+      }
+      .controls {
+        bottom: 0;
+      }
+      .round {
+        width: 35px;
+        height: 35px;
+      }
+      .pin {
+        width: 25px;
+        height: 25px;
+      }
+      h1 {
+        font-size: 14vw;
+        margin: 14px 0;
+      }
+      h1 span {
+        display: inline;
+        margin-left: 12px;
+      }
+      p {
+        max-width: none;
+        margin: 14px 0 20px;
+        font-size: 15px;
+      }
+      .metrics {
+        gap: 0;
+        justify-content: space-between;
+        margin-bottom: 20px;
+      }
+      .action {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .lower {
+        padding-top: 22px;
+        gap: 32px;
+      }
+      .cards {
+        gap: 6px;
+      }
+      .card {
+        padding: 7px;
+      }
+      .card svg {
+        height: 63px;
+      }
+      .card b {
+        font-size: 15px;
+      }
+      .card small {
+        font-size: 9px;
+        letter-spacing: 0;
+      }
+      .event {
+        font-size: 14px;
+        gap: 9px;
+      }
+      h2 {
+        font-size: 21px;
+      }
+      dialog {
+        padding: 20px;
+      }
+    }
+  </style>
+  <header>
+    <div class="brand"><i class="logo"></i>VECTOR</div>
+    <nav>
+      <button onclick="selectPlane(0)">Field guide</button><button onclick="catalog()">Index</button
+      ><button onclick="updates()">Reports</button>
+    </nav>
+    <button class="search" aria-label="Search aircraft" onclick="catalog()">
+      <svg
+        width="17"
+        height="17"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+      >
+        <circle cx="8" cy="8" r="6" />
+        <path d="M12 12L19 19" /></svg
+      ><span>Search aircraft</span><kbd>/</kbd>
+    </button>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="intro" id="intro" aria-live="polite"></div>
+      <div class="stage">
+        <div class="small">Fig. <span id="fig"></span> &nbsp; / &nbsp; Plan view</div>
+        <div id="art"></div>
+        <div class="controls">
+          <small id="count"></small
+          ><button aria-label="Previous aircraft" class="round" onclick="selectPlane(current + 3)">
+            ←</button
+          ><button aria-label="Next aircraft" class="round" onclick="selectPlane(current + 1)">
+            →
+          </button>
+        </div>
+      </div>
+    </section>
+    <div class="lower">
+      <section>
+        <div class="row">
+          <h2>Aircraft index</h2>
+          <button onclick="catalog()">View all ↗</button>
+        </div>
+        <div class="cards" id="cards"></div>
+      </section>
+      <section>
+        <div class="row">
+          <h2>Latest reports</h2>
+          <button onclick="updates()">All reports ↗</button>
+        </div>
+        <div id="feed" class="feed"></div>
+      </section>
+    </div>
+  </main>
+  <footer>
+    VECTOR &nbsp; / &nbsp; Drone Intel Hub &nbsp; · &nbsp; Concept edition &nbsp; · &nbsp; Fictional
+    data & illustrations
+  </footer>
+  <dialog id="panel" aria-labelledby="heading">
+    <div class="row">
+      <h2 id="heading"></h2>
+      <button class="round" aria-label="Close" onclick="panel.close()">✕</button>
+    </div>
+    <div id="detail"></div>
+  </dialog>
+  <script>
+    const planes = [
+      [
+        "Kestrel",
+        "K–04",
+        "Twin boom",
+        "A long-endurance survey aircraft. Two slender tail booms frame the rear propeller, its clearest identifying feature.",
+        6.4,
+        18,
+        42,
+        "Tail boom",
+        "The twin rails connect the wing to a single horizontal stabilizer.",
+        64,
+        56,
+      ],
+      [
+        "Manta",
+        "M–12",
+        "Flying wing",
+        "A compact mapping aircraft with a swept silhouette. The camera and battery sit inside the wing.",
+        2.8,
+        4,
+        11,
+        "Wingtip",
+        "The swept outer panels taper into short vertical fins.",
+        93,
+        49,
+      ],
+      [
+        "Pipit",
+        "P–02",
+        "Quadrotor",
+        "A short-range inspection aircraft. Four exposed rotors surround a narrow central camera housing.",
+        0.9,
+        1,
+        3,
+        "Rotor",
+        "Four separate motors sit at the ends of the paired arms.",
+        75,
+        58,
+      ],
+      [
+        "Heron",
+        "H–08",
+        "Fixed wing",
+        "A high-wing coastal survey aircraft with a long fuselage and a conventional tail.",
+        4.2,
+        9,
+        26,
+        "Tailplane",
+        "A single fuselage leads to a narrow tailplane.",
+        56,
+        77,
+      ],
+    ];
+    let current = 0,
+      serial = 0;
+    const byId = (id) => document.getElementById(id);
+    const panel = byId("panel");
+    function drawing(i, large = false) {
+      const id = "g" + serial++;
+      const mirror = (s) => s + '<g transform="scale(-1 1)">' + s + "</g>";
+      const rotor =
+        '<ellipse rx="87" ry="87" fill="#43524c13" stroke="#82877d" stroke-dasharray="3 5"/><path fill="#202626" d="M0 0 Q-25 -65 0 -86 Q15 -80 4 -12 L0 0 Q25 65 0 86 Q-15 80 -4 12Z"/><circle r="13" fill="url(#metal)"/><circle r="7" fill="#ff591d"/>';
+      const body =
+        i === 2
+          ? mirror(
+              [-1, 1]
+                .map(
+                  (n) =>
+                    `<path d="M0 0L175 ${n * 103}" stroke="#262e2e" stroke-width="23"/><path d="M0 0L175 ${n * 103}" stroke="#606b6b" stroke-width="9"/><g transform="translate(175 ${n * 103}) rotate(${n * 42})">${rotor}</g>`,
+                )
+                .join(""),
+            )
+          : i === 1
+            ? mirror(
+                `<path fill="url(#wing)" d="M0 -155 L325 88 L337 144 L103 70 L0 104Z"/><path fill="#1e2526" d="M60 -81 L301 90 L98 38Z"/><path fill="#ff591d" d="M259 39L281 55L294 130L272 123Z"/><path fill="url(#metal)" d="M322 84L333 68L339 145L328 138Z"/><path d="M116 71L124 48L314 111" fill="none"/>`,
+              )
+            : mirror(`<path fill="url(#wing)" d="M0 -102L302 -43 Q336 -35 346 -10 L348 3 L0 12Z"/>
+<path fill="#242a2bcc" d="M23 1L322 -7L315 3L24 11Z"/>
+<path fill="#9ba3a0" d="M20 -98L299 -42L322 -32L22 -93Z"/>
+<path fill="none" d="M41 -92L49 10 M130 -76L134 8 M232 -56L236 5 M145 7L145 -12L314 -18L316 3"/>
+<path fill="#ff5819" d="M274 -48L296 -44L300 4L278 5Z" stroke="none"/>
+<path fill="#181e1e" d="M323 -32Q348 -26 348 3L332 3Z"/>
+${[64, 81, 153, 167, 181].map((x) => `<rect x="${x}" y="-46" width="9" height="19" rx="1" fill="#303637"/>`).join("")}
+${i === 0 ? `<path fill="url(#metal)" d="M85 -90Q96 -127 107 -90L101 171L92 171Z"/><path fill="url(#wing)" d="M0 135L111 148L110 177L0 179Z"/><path fill="url(#metal)" d="M95 114L103 122L103 189L94 185Z"/><path fill="#ff591d" d="M94 162H103V175H94Z"/>` : `<path fill="url(#wing)" d="M0 115L124 153L125 174L0 166Z"/><path fill="#ff591d" d="M91 143L106 147V172L91 170Z"/>`}`);
+      const end = [60, 80, 96, 191][i],
+        start = [-184, -154, -96, -183][i];
+      return `<svg viewBox="-400 -260 800 520" aria-hidden="true">
+<defs>
+<linearGradient id="wing" x2="0" y2="1"><stop stop-color="#303738"/><stop offset=".14" stop-color="#818989"/><stop offset=".36" stop-color="#555e60"/><stop offset=".85" stop-color="#343b3c"/><stop offset="1" stop-color="#6e7574"/></linearGradient>
+<linearGradient id="metal"><stop stop-color="#161c1d"/><stop offset=".15" stop-color="#616968"/><stop offset=".32" stop-color="#a8afaa"/><stop offset=".48" stop-color="#697171"/><stop offset=".8" stop-color="#303839"/><stop offset="1" stop-color="#151a1b"/></linearGradient>
+<filter id="shade" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="10" dy="21" stdDeviation="11" flood-color="#212a23" flood-opacity=".28"/></filter></defs>
+${large ? '<g fill="none" stroke="#a9aea3"><circle r="219" stroke-dasharray="1 6" stroke-width="4"/><circle r="201" opacity=".55"/><path d="M0 -239V239M-376 0H376" stroke-dasharray="6 6"/><path d="M-224 0h46M178 0h46M0 -224v46M0 178v46"/></g>' : ""}
+<g transform="rotate(${large ? -18 : 0})" stroke="#212728" stroke-width="1" filter="${large ? "url(#shade)" : "none"}">
+${body}
+<path fill="url(#metal)" d="M0 ${start} Q42 ${start + 6} 37 -48 Q35 5 10 ${end} H-10 Q-35 5 -37 -48 Q-42 ${start + 6} 0 ${start}Z"/>
+<g transform="translate(0 ${start})"><path fill="#242a2b" d="M-26 27Q0 -24 26 27L21 48H-21Z"/><path fill="#606969" d="M-21 26Q-11 5 2 9L-8 39H-20Z"/><path stroke="#ff591d" stroke-width="7" d="M-35 64H35"/></g>
+<rect x="-19" y="-57" width="38" height="67" rx="14" fill="url(#metal)"/>
+${Array.from({ length: 6 }, (_, n) => `<path d="M-12 ${n * 5 - 43}h24" stroke-width="3"/>`).join("")}
+${i === 0 ? '<g transform="translate(0 63)"><path fill="#171c1d" d="M0 0Q-48 -17 -80 -3L-78 3L0 4Q48 17 80 3L78 -3Z"/><ellipse rx="9" ry="12" fill="url(#metal)"/></g>' : ""}
+${i !== 2 ? `<text x="146" y="${i === 1 ? 23 : -24}" fill="#f3f4ea" stroke="none" font-family="monospace" font-size="15" letter-spacing="3">${planes[i][1]}</text>` : ""}
+</g></svg>`
+        .replaceAll("#wing", "#" + id + "w")
+        .replaceAll("#metal", "#" + id + "m")
+        .replaceAll("#shade", "#" + id + "s")
+        .replace('id="wing"', 'id="' + id + 'w"')
+        .replace('id="metal"', 'id="' + id + 'm"')
+        .replace('id="shade"', 'id="' + id + 's"');
+    }
+    const fields = ["Span", "Endurance", "Mass"],
+      units = ["m", "h", "kg"];
+    const reports = [
+      [0, 1, "Flight times differ", "09:42"],
+      [1, 0, "Wingspan confirmed", "08:15"],
+      [3, 2, "Mass confirmed", "07:31"],
+      [2, 1, "Flight time confirmed", "06:12"],
+    ];
+    function show(title, html) {
+      byId("heading").textContent = title;
+      byId("detail").innerHTML = html;
+      if (!panel.open) panel.showModal();
+      panel.scrollTop = 0;
+    }
+    function events(list) {
+      return list
+        .map(
+          ([i, f, t, time]) =>
+            `<button class="event" onclick="evidence(${i},${f})"><i class="dot ${i === 0 ? "warn" : ""}"></i><span><b>${planes[i][0]}</b> · ${t}<small>${i === 0 ? "Disputed" : "Confirmed"} / 2 sources</small></span><small>${time}</small></button>`,
+        )
+        .join("");
+    }
+    function updates() {
+      show("Reports", "<p>21 December · UTC · Fictional sources</p>" + events(reports));
+    }
+    function value(i, f) {
+      return (i === 0 && f === 1 ? "16–18" : planes[i][4 + f]) + " " + units[f];
+    }
+    function evidence(i, f) {
+      const p = planes[i],
+        disputed = i === 0 && f === 1;
+      show(
+        p[0] + " / " + fields[f],
+        `<h3>${value(i, f)} · ${disputed ? "Disputed" : "Confirmed"}</h3>
+<p>${disputed ? "The two reports give different times. Neither specifies the payload. Both readings remain visible until the conditions can be compared." : "Two independent sources report the same value."}</p>
+<small>01 / Factory data sheet · 14 Dec</small><blockquote>“${p[1]} — ${fields[f]} ${p[4 + f]} ${units[f]}.”</blockquote>
+<small>02 / Survey lab log · 21 Dec</small><blockquote>“Measured ${fields[f].toLowerCase()} for the ${p[0]} was ${disputed ? "16 h" : value(i, f)}.”</blockquote>
+<p>Illustrative records · Fictional data</p><button class="action" onclick="dossier(${i})">Open dossier →</button>`,
+      );
+    }
+    function dossier(i) {
+      const p = planes[i];
+      show(
+        p[0] + " " + p[1],
+        `<div style="max-width:290px;margin:auto">${drawing(i)}</div><small>${p[2]} / Identification</small><p>${p[8]}</p>${fields.map((field, f) => `<button class="event" onclick="evidence(${i},${f})"><i class="dot ${!i && f === 1 ? "warn" : ""}"></i><span>${field} · <b>${value(i, f)}</b><small>${!i && f === 1 ? "Disputed" : "Confirmed"} / 2 sources</small></span>↗</button>`).join("")}<button class="action" style="margin-top:16px" onclick="selectPlane(${i})">View in field guide →</button>`,
+      );
+    }
+    function catalog() {
+      show(
+        "Aircraft index",
+        '<input type="search" aria-label="Filter aircraft" placeholder="Name, model or type" id="query"><div id="results"></div>',
+      );
+      const input = byId("query");
+      input.oninput = () => {
+        const key = (s) => s.toLowerCase().replace(/[-–\s]/g, "");
+        byId("results").innerHTML =
+          planes
+            .map((p, i) =>
+              key(p.slice(0, 3).join(" ")).includes(key(input.value))
+                ? `<button class="hit" onclick="selectPlane(${i})">${drawing(i)}<span><b>${p[0]} ${p[1]}</b><small>${p[2]}</small></span></button>`
+                : "",
+            )
+            .join("") || "<p>No aircraft found.</p>";
+      };
+      input.oninput();
+      input.focus();
+    }
+    function selectPlane(n) {
+      panel.close();
+      current = n % planes.length;
+      const i = current,
+        p = planes[i];
+      byId("intro").innerHTML =
+        `<div class="tag">UAV &nbsp; / &nbsp; ${p[2]}</div><h1>${p[0]}<span>${p[1]}</span></h1><p>${p[3]}</p><div class="metrics">${fields.map((field, f) => `<button onclick="evidence(${i},${f})"><span class="label">${field}${!i && f === 1 ? ' <b style="color:#b13c08" title="Disputed">◆</b>' : ""}</span><strong>${value(i, f).split(" ")[0]} <em>${units[f]}</em></strong></button>`).join("")}</div><button class="action" onclick="dossier(${i})">Open dossier <span class="arrow">↗</span></button>`;
+      byId("fig").textContent = "0" + (i + 1);
+      byId("count").textContent = "0" + (i + 1) + " / 04";
+      byId("art").innerHTML =
+        drawing(i, true) +
+        `<button class="pin" aria-label="Inspect ${p[7]}" title="${p[7]}" style="left:${p[9]}%;top:${p[10]}%" onclick="identify()">+</button>`;
+      byId("cards").innerHTML = planes
+        .map((q, j) =>
+          j === i
+            ? ""
+            : `<button class="card" onclick="selectPlane(${j})"><small>${q[1]} ↗</small>${drawing(j)}<b>${q[0]}</b><small>${q[2]}</small></button>`,
+        )
+        .join("");
+      window.scrollTo(0, 0);
+    }
+    function identify() {
+      const p = planes[current];
+      show(
+        p[7],
+        drawing(current) +
+          "<p>" +
+          p[8] +
+          '</p><button class="action" onclick="dossier(current)">Open dossier →</button>',
+      );
+    }
+    document.addEventListener("keydown", (e) => {
+      if (panel.open || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        catalog();
+      }
+      if (e.key === "ArrowRight") selectPlane(current + 1);
+      if (e.key === "ArrowLeft") selectPlane(current + 3);
+    });
+    byId("feed").innerHTML = events(reports.slice(0, 3));
+    selectPlane(0);
+  </script>
+</html>
