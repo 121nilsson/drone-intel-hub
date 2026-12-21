@@ -7,11 +7,13 @@ import { SearchInput, Select } from "@/shared/ui/fields";
 import { Btn, EmptyState, PageTitle, Panel, Tag } from "@/shared/ui/primitives";
 import { controls, feedback, foundations, layout, type Example } from "./examples";
 import { data } from "./data-examples";
+import { lists } from "./list-examples";
 import { library } from "./library";
 const groups: Record<string, Example[]> = {
   Foundations: foundations,
   Controls: controls,
   Layout: layout,
+  Lists: lists,
   Feedback: feedback,
   "Data & evidence": data,
   "UI library": library,

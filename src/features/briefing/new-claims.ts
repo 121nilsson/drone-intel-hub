@@ -19,6 +19,8 @@ import type { NewClaim } from "@/features/briefing/briefing-data";
 export interface ClaimLine {
   /** Stable for React: system, attribute and figure. */
   key: string;
+  /** System, attribute and scope, without the figure: what lines of one attribute share. */
+  attribute: string;
   drone: Drone;
   spec: SpecAttribute;
   /** The figure with its unit, as the dossier's consensus prints one claim. */
@@ -74,18 +76,15 @@ export function newClaimsView(claims: readonly NewClaim[]): NewClaimsView {
     const figure = claimFigure(n.spec, n.claim);
     // The canonical number folds "450", "approximately 450" and "450 kg" into one figure.
     const point = n.claim.normalized?.canonicalValue;
-    const key = [
-      n.drone.id,
-      attributeSemantic(n.spec),
-      n.spec.scope ?? "",
-      point !== undefined ? String(point) : figure,
-    ].join("|");
+    const attribute = [n.drone.id, attributeSemantic(n.spec), n.spec.scope ?? ""].join("|");
+    const key = `${attribute}|${point !== undefined ? String(point) : figure}`;
     const unconfirmed = claimGrade(n.claim) === "unconfirmed";
     const outlet = outletOf(n.claim.source);
     const line = byKey.get(key);
     if (!line) {
       byKey.set(key, {
         key,
+        attribute,
         drone: n.drone,
         spec: n.spec,
         figure,
@@ -110,4 +109,79 @@ export function newClaimsView(claims: readonly NewClaim[]): NewClaimsView {
   }
   const lines = [...byKey.values()].sort((a, b) => b.latest.localeCompare(a.latest));
   return { lines, shown: lines.reduce((s, l) => s + l.count, 0), leftOut };
+}
+
+/** One attribute of one system: a single figure, or every figure the week's reports gave it. */
+export interface AttributeRow {
+  key: string;
+  spec: SpecAttribute;
+  /** Newest first. */
+  lines: ClaimLine[];
+  /** At least one of its figures has no confirmed claim behind it; each line says which. */
+  unconfirmed: boolean;
+  disputed: boolean;
+  /** Claims behind all its figures. */
+  count: number;
+}
+
+export interface SystemClaims {
+  drone: Drone;
+  rows: AttributeRow[];
+  outlets: string[];
+  latest: string;
+}
+
+/** The lines by system, newest first, with the figures of one attribute in one row. */
+export function claimsBySystem(lines: readonly ClaimLine[]): SystemClaims[] {
+  const systems = new Map<string, SystemClaims>();
+  for (const l of lines) {
+    let s = systems.get(l.drone.id);
+    if (!s) {
+      s = { drone: l.drone, rows: [], outlets: [], latest: l.latest };
+      systems.set(l.drone.id, s);
+    }
+    for (const o of l.outlets) if (!s.outlets.includes(o)) s.outlets.push(o);
+    if (l.latest > s.latest) s.latest = l.latest;
+    const row = s.rows.find((r) => r.key === l.attribute);
+    if (!row) {
+      s.rows.push({
+        key: l.attribute,
+        spec: l.spec,
+        lines: [l],
+        unconfirmed: l.unconfirmed,
+        disputed: l.disputed,
+        count: l.count,
+      });
+      continue;
+    }
+    row.lines.push(l);
+    row.unconfirmed ||= l.unconfirmed;
+    row.disputed ||= l.disputed;
+    row.count += l.count;
+  }
+  return [...systems.values()];
+}
+
+/**
+ * "9207.93 kg" as "9,208 kg": the decimals of a converted figure in the thousands are the
+ * conversion's, not the report's. Only a plain number with a unit; anything else is returned as is.
+ */
+export function readableFigure(figure: string): string {
+  const m = /^(\d{4,}(?:\.\d+)?)(\s+\D.*)$/.exec(figure);
+  if (!m) return figure;
+  return `${Math.round(Number(m[1])).toLocaleString("en-US")}${m[2]}`;
+}
+
+/** Two figures longer than this together squeeze the attribute's name off the row. */
+const PAIR_WIDTH = 24;
+
+/**
+ * The figures of a row in one cell. They are never merged into a span: "900-1,500 km" would read as
+ * a range somebody reported.
+ */
+export function rowFigure(row: AttributeRow): string {
+  const figures = [...new Set(row.lines.map((l) => readableFigure(l.figure)))];
+  const all = figures.join(" · ");
+  if (figures.length <= 1 || (figures.length === 2 && all.length <= PAIR_WIDTH)) return all;
+  return `${figures[0]} +${figures.length - 1}`;
 }

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { CircleDashed, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonClass, type BtnSize, type BtnVariant } from "./button-class";
 import { eyebrowClass, type EyebrowTone } from "./eyebrow-class";
@@ -112,6 +112,62 @@ export function StandingTag({
     <Tag tone={s.tone} title={title ?? s.title} className={cn("align-middle", className)}>
       {s.label}
     </Tag>
+  );
+}
+
+const STANDING_MARKS = {
+  unconfirmed: { icon: CircleDashed, className: "text-warning" },
+  disputed: { icon: TriangleAlert, className: "text-destructive" },
+} as const;
+
+/** One standing as an icon, named for a screen reader and explained on hover. */
+function StandingMark({ state }: { state: keyof typeof STANDING }) {
+  const { icon: Icon, className } = STANDING_MARKS[state];
+  return (
+    <span
+      role="img"
+      aria-label={STANDING[state].label}
+      title={`${STANDING[state].label}: ${STANDING[state].title}`}
+      className={cn("relative z-10 inline-flex", className)}
+    >
+      <Icon aria-hidden className="size-4" />
+    </span>
+  );
+}
+
+/**
+ * StandingTag for a dense list: each state has its own fixed column, so a figure that is both shows
+ * both and the marks line up. Put a StandingLegend in the header of the list.
+ */
+export function StandingMarks({
+  unconfirmed,
+  disputed,
+}: {
+  unconfirmed: boolean;
+  disputed: boolean;
+}) {
+  return (
+    <span className="grid shrink-0 grid-cols-[1rem_1rem] items-center gap-1.5">
+      <span className="inline-flex">{unconfirmed && <StandingMark state="unconfirmed" />}</span>
+      <span className="inline-flex">{disputed && <StandingMark state="disputed" />}</span>
+    </span>
+  );
+}
+
+/** What the icons of StandingMarks mean. */
+export function StandingLegend() {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {(["unconfirmed", "disputed"] as const).map((state) => {
+        const { icon: Icon, className } = STANDING_MARKS[state];
+        return (
+          <span key={state} title={STANDING[state].title} className="flex items-center gap-1.5">
+            <Icon aria-hidden className={cn("size-3.5", className)} />
+            {STANDING[state].label}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 

@@ -1,17 +1,38 @@
-import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import type { NewClaim } from "@/features/briefing/briefing-data";
-import { newClaimsView } from "@/features/briefing/new-claims";
+import {
+  claimsBySystem,
+  newClaimsView,
+  rowFigure,
+  type SystemClaims,
+} from "@/features/briefing/new-claims";
+import { SystemLink } from "@/features/briefing/system-link";
 import { ListFilter } from "lucide-react";
-import { Btn, EmptyNote, Tag, Panel, StandingTag } from "@/shared/ui/primitives";
+import { CompactGroup, CompactList, CompactRow } from "@/shared/ui/compact-list";
+import { Btn, EmptyNote, Panel, StandingLegend, StandingMarks } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
+import { cn } from "@/lib/utils";
 
-/** Lines shown before "Show all". */
+/** Rows shown before "Show all"; the system that reaches it is shown whole. */
 const FIRST = 20;
 
+function firstSystems(systems: readonly SystemClaims[]): SystemClaims[] {
+  const out: SystemClaims[] = [];
+  let rows = 0;
+  for (const s of systems) {
+    if (rows >= FIRST) break;
+    out.push(s);
+    rows += s.rows.length;
+  }
+  return out;
+}
+
+const outletsText = (outlets: readonly string[]) =>
+  outlets.length > 1 ? `${outlets[0]} +${outlets.length - 1}` : (outlets[0] ?? "");
+
 /**
- * The week's new figures, one line per system, attribute and figure (features/briefing/
- * new-claims.ts). What is not a specification is left out and counted in one muted line.
+ * The week's new figures by system, one row per attribute (features/briefing/new-claims.ts). A row
+ * opens when it has more to say than its group's header: several figures, reports or outlets. What is not a specification is left out and counted in one muted line.
  */
 export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
   const view = useMemo(() => newClaimsView(claims), [claims]);
@@ -28,53 +49,104 @@ export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
       ? `${leftOut.rejected} rejected by the checks (they do not count in any figure)`
       : "",
   ].filter(Boolean);
-  const lines = all ? view.lines : view.lines.slice(0, FIRST);
+  const systems = useMemo(() => claimsBySystem(view.lines), [view]);
+  const first = useMemo(() => firstSystems(systems), [systems]);
+  const shown = all ? systems : first;
   return (
     <Panel
       icon={ListFilter}
       id="new-claims"
       title="New spec claims"
+      contentClassName={shown.length ? "p-0" : undefined}
       right={
-        <span className="text-xs text-muted-foreground">
-          {view.shown} claim{view.shown === 1 ? "" : "s"} · {view.lines.length} figure
-          {view.lines.length === 1 ? "" : "s"}
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <StandingLegend />
+          <span>
+            {view.shown} claim{view.shown === 1 ? "" : "s"} · {view.lines.length} figure
+            {view.lines.length === 1 ? "" : "s"}
+          </span>
         </span>
       }
     >
-      <ul className="divide-y">
-        {lines.map((l) => (
-          <li key={l.key} className="py-2.5 text-sm first:pt-0 last:pb-0">
-            <Link
-              to="/systems/$id"
-              params={{ id: l.drone.id }}
-              className="font-semibold hover:text-primary"
+      {shown.length ? (
+        <CompactList>
+          {shown.map((s) => (
+            <CompactGroup
+              key={s.drone.id}
+              title={<SystemLink drone={s.drone} />}
+              count={s.rows.length}
+              meta={
+                <span title={s.outlets.join(", ")}>
+                  {outletsText(s.outlets)} · <TimeAgo iso={s.latest} />
+                </span>
+              }
             >
-              {l.drone.name}
-            </Link>{" "}
-            <span className="text-muted-foreground">{l.spec.label}:</span>{" "}
-            <span className="font-mono">{l.figure}</span>
-            {l.disputed && <StandingTag state="disputed" className="ml-1.5" />}
-            {l.unconfirmed && <StandingTag state="unconfirmed" className="ml-1.5" />}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {l.count > 1 ? `${l.count} reports · ` : ""}
-              {l.outlets.slice(0, 3).join(", ")}
-              {l.outlets.length > 3 ? ` +${l.outlets.length - 3}` : ""} · <TimeAgo iso={l.latest} />
-            </p>
-          </li>
-        ))}
-        {!view.lines.length && (
-          <li>
-            <EmptyNote>No new claims this week.</EmptyNote>
-          </li>
-        )}
-      </ul>
-      {view.lines.length > FIRST && (
-        <Btn size="sm" variant="ghost" className="mt-3" onClick={() => setAll((v) => !v)}>
-          {all ? "Show fewer" : `Show all ${view.lines.length}`}
-        </Btn>
+              {s.rows.map((r) => {
+                const opens = r.count > 1 || s.outlets.length > 1;
+                return (
+                  <CompactRow
+                    key={r.key}
+                    toggleSlot
+                    title={
+                      <span className="text-muted-foreground" title={r.spec.label}>
+                        {r.spec.label}
+                        {r.spec.scope ? ` (${r.spec.scope})` : ""}
+                      </span>
+                    }
+                    value={
+                      <span className="truncate" title={r.lines.map((l) => l.figure).join(" · ")}>
+                        {rowFigure(r)}
+                      </span>
+                    }
+                    marks={<StandingMarks unconfirmed={r.unconfirmed} disputed={r.disputed} />}
+                    label={`Reports of ${r.spec.label}, ${s.drone.name}`}
+                  >
+                    {opens && (
+                      <ul className="pb-1.5">
+                        {r.lines.map((l) => (
+                          <CompactRow
+                            key={l.key}
+                            nested
+                            title={
+                              <span title={l.outlets.join(", ")}>
+                                {outletsText(l.outlets)}
+                                {l.count > 1 ? ` · ${l.count} reports` : ""} ·{" "}
+                                <TimeAgo iso={l.latest} />
+                              </span>
+                            }
+                            value={
+                              <span className="truncate" title={l.figure}>
+                                {l.figure}
+                              </span>
+                            }
+                            marks={<StandingMarks unconfirmed={l.unconfirmed} disputed={false} />}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </CompactRow>
+                );
+              })}
+            </CompactGroup>
+          ))}
+        </CompactList>
+      ) : (
+        <EmptyNote>No new claims this week.</EmptyNote>
+      )}
+      {systems.length > first.length && (
+        <div className="px-(--panel-pad) pb-3">
+          <Btn size="sm" variant="ghost" onClick={() => setAll((v) => !v)}>
+            {all ? "Show fewer" : `Show all ${systems.length} systems`}
+          </Btn>
+        </div>
       )}
       {out.length > 0 && (
-        <p className="mt-3 font-mono text-[11px] text-muted-foreground">
+        <p
+          className={cn(
+            "text-xs text-muted-foreground",
+            shown.length ? "border-t px-(--panel-pad) py-3" : "mt-3",
+          )}
+        >
           Left out: {out.join("; ")}.
         </p>
       )}
