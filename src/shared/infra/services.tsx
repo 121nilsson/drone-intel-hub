@@ -67,6 +67,12 @@ type EnvProviderConfig = ProviderEnvConfig;
 /** One short line from a failed promise, safe to show in the shell. */
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * One function for the provider's life. The attempt panel reloads when this changes, so building
+ * it with the services value would drop the reader's open table on every storage warning.
+ */
+const attemptReport: Services["attemptReport"] = (data) => fetchAttemptReport({ data });
+
 /** Composition root: the only place concrete implementations are chosen. */
 export function ServicesProvider({ children }: { children: ReactNode }) {
   const [drones] = useState(() => new LocalDroneRepository());
@@ -351,8 +357,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
         fetchAiPerformance({ data }),
       modelRouteReport: fetchModelRouteReport,
       budgetSummary: fetchBudgetSummary,
-      attemptReport: (data: import("@/shared/contracts/ai-attempts").AttemptWindow) =>
-        fetchAttemptReport({ data }),
+      attemptReport,
       tier1: remote ? new OpenAICompatibleExtractor(1, resolved) : new HeuristicExtractor(1),
       tier2: remote ? new OpenAICompatibleExtractor(2, resolved) : new HeuristicExtractor(2),
       heuristic: new HeuristicExtractor(1),
