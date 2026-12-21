@@ -45,13 +45,16 @@ function targetsIn(raw: string): Set<TargetClass> {
 /** The size a target is given: a radar sees a mini drone further out than a nano drone. */
 const sizesIn = (text: string) =>
   new Set(
-    [...text.matchAll(/(?<!\p{L})(nano|micro|mini|нано|м[иі]кро|м[иі]н[иі])(?=дрон|drone|бпла|[^\p{L}]|$)/giu)].map(
-      (m) =>
-        m[1]!
-          .toLowerCase()
-          .replace(/^н.*/u, "nano")
-          .replace(/^м.к.*/u, "micro")
-          .replace(/^м.н.*/u, "mini"),
+    [
+      ...text.matchAll(
+        /(?<!\p{L})(nano|micro|mini|нано|м[иі]кро|м[иі]н[иі])(?=дрон|drone|бпла|[^\p{L}]|$)/giu,
+      ),
+    ].map((m) =>
+      m[1]!
+        .toLowerCase()
+        .replace(/^н.*/u, "nano")
+        .replace(/^м.к.*/u, "micro")
+        .replace(/^м.н.*/u, "mini"),
     ),
   );
 
