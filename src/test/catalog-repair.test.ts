@@ -224,6 +224,38 @@ describe("repairing a stored entry", () => {
     expect(repairDrone(drone("thaad", { specs: [ruled] })).financial).toEqual([]);
   });
 
+  it("folds one meaning kept under two spellings of its key, and keeps every claim", () => {
+    const fold = (...specs: SpecAttribute[]) =>
+      repairDrone(drone("twice", { specs })).drone.specs.map((s) => [s.key, s.claims.length]);
+    expect(
+      fold(
+        spec("payload", "Payload capacity", 9, { semantic: "payload.capacity" }),
+        spec("payload_capacity", "Payload capacity", 12, { semantic: "payload.capacity" }),
+      ),
+    ).toEqual([["payload", 2]]);
+  });
+
+  it("lets a label that says something else keep its row apart", () => {
+    expect(semanticKeyFor("payload_capacity")).toBe("payload.capacity");
+    expect(semanticKeyFor("payload_capacity", "Payload type")).not.toBe("payload.capacity");
+    expect(semanticKeyFor("payload_capacity", "Emergency rations carried")).not.toBe(
+      "payload.capacity",
+    );
+    for (const label of ["Mission payload", "Combat payload", "Вантажність"])
+      expect(semanticKeyFor("payload_capacity", label)).toBe("payload.capacity");
+    // A warhead filed under "payload" is another figure than the capacity.
+    expect(
+      repairDrone(
+        drone("both", {
+          specs: [
+            spec("payload", "Warhead", 9, { semantic: "payload.warhead" }),
+            spec("payload_capacity", "Payload capacity", 12, { semantic: "payload.capacity" }),
+          ],
+        }),
+      ).drone.specs,
+    ).toHaveLength(2);
+  });
+
   it("folds a duplicate row and spells operators one way", () => {
     const r = repairDrone(
       drone("tyr", {

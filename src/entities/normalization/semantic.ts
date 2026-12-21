@@ -184,8 +184,11 @@ export function semanticKeyFor(key: string, label = ""): string {
     k === "max_payload" ||
     k === "payload_weight" ||
     k === "payload_weight_kg" ||
+    // By key alone it is the capacity, so a "payload" row of the same meaning folds into it; a label
+    // that says something else ("Payload type") still decides.
+    (k === "payload_capacity" && !lab.trim()) ||
     ((k === "payload" || k === "payload_capacity") &&
-      (/^payload$/i.test(lab) ||
+      (/^(?:(?:combat|mission) )?payload$|^вантажність$/iu.test(lab) ||
         /capacity/i.test(lab) ||
         /max(?:imum)? payload|payload weight/i.test(lab)))
   )
