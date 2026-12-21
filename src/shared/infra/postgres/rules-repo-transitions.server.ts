@@ -6,7 +6,7 @@ import { json } from "./rules-repo-sql.server";
 export function createPostgresRuleTransitions(): RuleTransitions {
   return {
     async insertCandidate(rule) {
-      // Re-proposing a rejected or quarantined pattern does not resurrect it; a human must.
+      // Re-proposing a rejected or quarantined pattern does not resurrect it.
       await db()`
     insert into dynamic_rules (id, kind, language, payload, status, origin, target_key, rationale, evidence, decided_by)
     values (${rule.id}, ${rule.kind}, ${rule.language}, ${json(rule.payload)}, 'candidate', ${rule.origin},
@@ -39,10 +39,12 @@ export function createPostgresRuleTransitions(): RuleTransitions {
     },
 
     async activate(id, decidedBy) {
-      await db()`
+      const from = decidedBy === "analyst" ? ["candidate_passed", "shadow"] : ["shadow"];
+      const [r] = await db()`
     update dynamic_rules set status = 'active', promoted_at = now(),
       decided_by = ${decidedBy}, version = version + 1
-    where id = ${id}`;
+    where id = ${id} and status = any(${from}) returning id`;
+      return !!r;
     },
 
     async rejectOrQuarantine(id) {

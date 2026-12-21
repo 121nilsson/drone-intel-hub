@@ -73,9 +73,9 @@ export async function runShadow(): Promise<ShadowRunResult> {
       await rulesRepo().saveShadowMetrics(rule.id, { ...metrics, blockers });
       if (!verdict.promote || !autopromoteEnabled()) continue;
       const res = await activateRule(rule.id, "autonomous");
-      if (!res.ok) continue;
-      promoted.push(rule.id);
-      // Later shadows compare against the rule set that is now live, and count the cap anew.
+      if (res.ok) promoted.push(rule.id);
+      // Later shadows compare against the rule set that is now live, and count the cap anew. Also
+      // after a refusal: an overlapping run may have activated this rule, or others.
       active = await activeRows();
       ({ trust, autoLast24h } = await decisionsAndTrust());
     }
