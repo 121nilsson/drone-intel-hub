@@ -27,7 +27,11 @@ export async function activateLocked(id: string, actor: "analyst" | "autonomous"
     }
     return { ok: false, reason: res.result.reasons.join("; "), result: res.result };
   }
-  await rulesRepo().activate(id, actor === "analyst" ? "analyst" : "autonomous_sandbox");
+  // The sandbox takes minutes: meanwhile an analyst may have rejected the rule, or an overlapping
+  // run activated it. Then nothing happened here, so nothing is recorded.
+  const decidedBy = actor === "analyst" ? "analyst" : "autonomous_sandbox";
+  if (!(await rulesRepo().activate(id, decidedBy)))
+    return { ok: false, reason: "the rule is no longer waiting for activation" };
   await recordDecision(id, actor === "analyst" ? "activated" : "auto_activated", actor);
   await bumpRuleVersion(`${actor === "analyst" ? "activate" : "auto-activate"} ${id}`);
   // An analyst's activation is the analyst's own decision; only the system's goes to the ledger.

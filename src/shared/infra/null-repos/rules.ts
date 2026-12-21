@@ -65,7 +65,9 @@ export const nullRulesRepo: RulesRepo = {
   async rejectShadow() {
     return false;
   },
-  async activate() {},
+  async activate() {
+    return false;
+  },
   async rejectOrQuarantine() {
     return null;
   },
