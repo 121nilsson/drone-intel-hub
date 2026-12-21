@@ -3,6 +3,7 @@ import { inflectedNumbered, mentionsName } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
 import { check } from "./verification-check";
 import type { VerifierRule } from "./verification-rules";
+import { ordinaryNames } from "./verification-ordinary";
 import {
   evidencePassagesWithContext,
   fold,
@@ -136,6 +137,7 @@ function resolveAntecedent(
   p: PassageWithContext,
   drone: Drone,
   catalog: readonly Drone[],
+  ordinary: ReadonlySet<string>,
 ): AntecedentResult {
   if (!isContinuation(p.passage)) return { resolved: false, reason: "not_continuation" };
   const preceding = p.precedingSentences ?? (p.before !== undefined ? [p.before] : []);
@@ -150,7 +152,7 @@ function resolveAntecedent(
     const maxSteps = listMode ? MAX_LIST_STEPS : MAX_PROSE_STEPS;
     if (steps > maxSteps) return { resolved: false, reason: "distance_limit" };
 
-    const n = naming(prev, drone, catalog);
+    const n = naming(prev, drone, catalog, ordinary);
     // "Shahed-136 launches rose, and a new missile was shown. It ...": the sentence that names
     // this system also brings in another subject, nearer to the pronoun.
     if (n.own && !n.other && shiftsSubject(prev, drone, catalog))
@@ -188,6 +190,7 @@ function anchorLeadsTo(
   anchor: string,
   drone: Drone,
   catalog: readonly Drone[],
+  ordinary: ReadonlySet<string>,
 ): boolean {
   const preceding = p.precedingSentences ?? (p.before !== undefined ? [p.before] : []);
   if (shiftsSubject(p.passage, drone, catalog)) return false;
@@ -197,7 +200,7 @@ function anchorLeadsTo(
     // count as the anchor.
     if (s.includes(anchor) || (s.length >= 8 && anchor.includes(s)))
       return !shiftsSubject(s, drone, catalog);
-    if (naming(s, drone, catalog).other || shiftsSubject(s, drone, catalog)) return false;
+    if (naming(s, drone, catalog, ordinary).other || shiftsSubject(s, drone, catalog)) return false;
   }
   return false;
 }
@@ -225,6 +228,7 @@ function postRefusal(
   p: PassageWithContext,
   drone: Drone,
   catalog: readonly Drone[],
+  ordinary: ReadonlySet<string>,
 ): PostRefusal | undefined {
   if (!p.at) return "not_named_before";
   const { index, sentences } = p.at;
@@ -232,7 +236,7 @@ function postRefusal(
     if (shiftsSubject(parts[k]!, drone, catalog)) return "subject_shift";
   for (let k = index - 1; k >= 0; k--) {
     const s = parts[k]!;
-    if (naming(s, drone, catalog).own)
+    if (naming(s, drone, catalog, ordinary).own)
       return shiftsSubject(s, drone, catalog) ? "subject_shift" : undefined;
     if (shiftsSubject(s, drone, catalog)) return "subject_shift";
   }
@@ -270,13 +274,11 @@ function distinctivelyNamed(passage: string, catalog: readonly Drone[]): Drone[]
  * uncertain for a doubt that was not there. An entry that answers to the same name as this one,
  * or whose name is also found outside every such occurrence, is still another system.
  */
-function onlyInsideOwnName(passage: string, other: Drone, self: Drone): boolean {
+function onlyInsideOwnName(passage: string, self: Drone, named: string[]): boolean {
   const lower = passage.toLowerCase();
   const own = catalogNames(self)
     .map((n) => n.trim().toLowerCase())
     .filter(Boolean);
-  const named = catalogNames(other).filter((n) => distinctive(n) && mentionsName(passage, n));
-  if (!named.length) return false;
   const containing = (n: string) => {
     const short = n.trim().toLowerCase();
     return own.filter((o) => o.length > short.length && o.includes(short));
@@ -299,13 +301,26 @@ function onlyInsideOwnName(passage: string, other: Drone, self: Drone): boolean 
 const selfOf = (drone: Drone, catalog: readonly Drone[]) =>
   catalog.find((d) => d.id === drone.id || d.viewOf?.includes(drone.id)) ?? drone;
 
-/** Whether a passage names this system, and which other distinctive catalog system it names. */
-function naming(passage: string, drone: Drone, catalog: readonly Drone[]): Naming {
+/**
+ * Whether a passage names this system, and which other distinctive catalog system it names.
+ * `ordinary` are the names the post only uses as common words (verification-ordinary.ts): they
+ * name no system, neither this one nor another.
+ */
+function naming(
+  passage: string,
+  drone: Drone,
+  catalog: readonly Drone[],
+  ordinary: ReadonlySet<string>,
+): Naming {
   const self = selfOf(drone, catalog);
-  const own = catalogNames(self).some((name) => mentionsName(passage, name));
-  const other = distinctivelyNamed(passage, catalog).find(
-    (d) => d.id !== self.id && !onlyInsideOwnName(passage, d, self),
-  );
+  const own = catalogNames(self).some((n) => !ordinary.has(n) && mentionsName(passage, n));
+  const other = distinctivelyNamed(passage, catalog).find((d) => {
+    if (d.id === self.id) return false;
+    const named = catalogNames(d).filter(
+      (n) => distinctive(n) && !ordinary.has(n) && mentionsName(passage, n),
+    );
+    return named.length > 0 && !onlyInsideOwnName(passage, self, named);
+  });
   return other ? { own, other } : { own };
 }
 
@@ -335,6 +350,7 @@ function evaluateIdentity(
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const sourceId = claim.sourceId ? { sourceId: claim.sourceId } : {};
   const hasContextAnchor = Boolean(claim.contextAnchor?.trim());
+  const ordinary = ordinaryNames(text, catalog);
   // Without the post, the quote is the only passage there is; a bare fragment then names nothing,
   // and the evidence check has already made the claim uncertain for want of a source.
   const found = text
@@ -360,12 +376,13 @@ function evaluateIdentity(
   // A sentence that names this system and another ("Unlike the Shahed-136, the Lancet-3 has a
   // range of 40 km") is ambiguous, not a pass: which of the two the figure belongs to is the
   // interpretation the AI judge exists for (plan §4.3 step 5).
-  const named = passages.map((p) => naming(p, drone, catalog));
+  const named = passages.map((p) => naming(p, drone, catalog, ordinary));
   const own = named.some((n) => n.own);
   const other = named.find((n) => n.other)?.other;
   const evidence = passages.join(" … ");
   if (own && !other) {
-    const firstMatch = passages.find((p) => naming(p, drone, catalog).own) ?? passages[0]!;
+    const firstMatch =
+      passages.find((p) => naming(p, drone, catalog, ordinary).own) ?? passages[0]!;
     return {
       check: check({
         kind: "identity",
@@ -423,14 +440,14 @@ function evaluateIdentity(
   const anchorText = claim.contextAnchor?.trim();
   const anchorNaming =
     anchorText && text && fold(text).includes(fold(anchorText))
-      ? naming(fold(anchorText), drone, catalog)
+      ? naming(fold(anchorText), drone, catalog, ordinary)
       : undefined;
   if (
     anchorNaming?.own &&
     !anchorNaming.other &&
     anchorText &&
     found.length &&
-    found.every((p) => anchorLeadsTo(p, fold(anchorText), drone, catalog))
+    found.every((p) => anchorLeadsTo(p, fold(anchorText), drone, catalog, ordinary))
   )
     return {
       check: check({
@@ -457,7 +474,7 @@ function evaluateIdentity(
   const resolutions =
     anchorNaming?.other && !anchorNaming.own
       ? []
-      : found.map((p) => resolveAntecedent(p, drone, catalog));
+      : found.map((p) => resolveAntecedent(p, drone, catalog, ordinary));
   const blockReasons = resolutions.flatMap((r) => (!r.resolved ? [r.reason] : []));
   if (found.length && resolutions.length === found.length && resolutions.every((r) => r.resolved)) {
     const resolved = resolutions as Extract<AntecedentResult, { resolved: true }>[];
@@ -494,7 +511,7 @@ function evaluateIdentity(
       blockedBy: { other: Drone; own: boolean; steps: number };
     } => !r.resolved && r.blockedBy !== undefined,
   )?.blockedBy;
-  const post: Naming = text ? naming(fold(text), drone, catalog) : { own: false };
+  const post: Naming = text ? naming(fold(text), drone, catalog, ordinary) : { own: false };
   const competitorAnchor = !!anchorNaming?.other && !anchorNaming.own;
 
   // A post that names this system and no other catalogued one: the figure is this system's unless
@@ -511,7 +528,7 @@ function evaluateIdentity(
   const postOpen = post.own && !post.other && !blocked && !competitorAnchor;
   const mayPost = postOpen && semantic !== "cost.unit" && found.length > 0;
   // Why each occurrence of the quote was refused, read only where nothing else has closed the path.
-  const refusals = mayPost ? found.map((p) => postRefusal(parts, p, drone, catalog)) : [];
+  const refusals = mayPost ? found.map((p) => postRefusal(parts, p, drone, catalog, ordinary)) : [];
   if (mayPost && refusals.every((r) => r === undefined))
     return {
       check: check({

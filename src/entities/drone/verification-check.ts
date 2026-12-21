@@ -75,6 +75,8 @@ import type { VerifierRule } from "./verification-rules";
  * speed limit, the target's speed, a deal's value as a unit price, a cost per flight hour, a range on
  * water filed as one on land. A figure for a micro or mini drone fails under "nano drone".
  * Also 30: "Wing Loong II" no longer matches "Wing Loong III" (name-key.ts).
+ * Also 30: a catalogue name the post uses only as a common word ("power", "ahead", Ukrainian "один"
+ * for ODIN) names no system (verification-ordinary.ts).
  */
 export const VERIFIER_VERSION = "deterministic-30";
 
