@@ -2,9 +2,13 @@ import type { StoredEntailmentVerdict } from "@/entities/drone/types";
 import type { ImageText } from "@/entities/dispatch/types";
 import type { ControlKind } from "@/entities/drone/verifier-controls";
 import type { ChallengerControlRow } from "@/entities/drone/challenger";
+import type { RealErrorAnswer, RealErrorKind } from "@/entities/drone/real-error-controls";
 
-/** A reader control's kind, or the challenger's own true control (challenger.ts). */
-export type StoredControlKind = ControlKind | "challenger_true";
+/**
+ * A kind the reader's vote rests on, the challenger's own true control (challenger.ts), or a
+ * real-error kind, which is measured only (real-error-controls.ts).
+ */
+export type StoredControlKind = ControlKind | "challenger_true" | RealErrorKind;
 
 /**
  * Storage the server-side verification jobs (deterministic run, second reader, verifier controls)
@@ -72,8 +76,10 @@ export interface ControlRecord {
   trueValue: string;
   /** The value the reader was shown: the altered figure, or the true one for the other kinds. */
   alteredValue: string;
-  /** The system asked about, for a wrong-system control; null for the others. */
+  /** The system asked about, when it is not the claim's own; null for the others. */
   askedDroneId: string | null;
+  /** The attribute asked about, when it is not the claim's own. */
+  askedAttribute?: string | null;
   verdict: StoredEntailmentVerdict;
   span: string | null;
   provider: string;
@@ -95,8 +101,13 @@ export interface VerifierControlRecords {
   askedClaimIds(entailmentVersion: string, kind?: StoredControlKind): Promise<string[]>;
   /** Store one answered control; a claim has at most one of each kind per entailment version. */
   recordControl(control: ControlRecord): Promise<void>;
-  /** The second reader's verdicts stored for this entailment version, with their strata. */
+  /**
+   * The second reader's verdicts on the kinds its votes rest on, for this entailment version, with
+   * their strata. Never a real-error kind: those move no vote.
+   */
   controlVerdicts(entailmentVersion: string): Promise<ControlVerdictRow[]>;
+  /** The second reader's verdicts on the real-error kinds, for this entailment version. */
+  realErrorVerdicts(entailmentVersion: string): Promise<RealErrorAnswer[]>;
   /** The challenger's true controls for this entailment version, with the model that answered. */
   challengerVerdicts(entailmentVersion: string): Promise<ChallengerControlRow[]>;
 }

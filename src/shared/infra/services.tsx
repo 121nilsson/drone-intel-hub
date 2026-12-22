@@ -301,6 +301,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
           : {
               summary: EMPTY_CONTROL_SUMMARY,
               wrongSystem: EMPTY_CONTROL_SUMMARY,
+              realErrors: [],
               trueControls: {
                 asked: 0,
                 supported: 0,

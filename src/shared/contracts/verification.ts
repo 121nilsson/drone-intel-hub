@@ -6,6 +6,7 @@ import type {
   ControlSummary,
   TrueControlSummary,
 } from "@/entities/drone/verifier-controls";
+import type { RealErrorSummary } from "@/entities/drone/real-error-controls";
 import type { VerificationCoverage } from "@/entities/drone/verification";
 import type {
   StoredEntailmentVerdict,
@@ -489,6 +490,8 @@ export interface VerifierControlRun {
   falseObjections: number;
   /** How many of the answered controls were of each kind. */
   byKind: Record<ControlKind, number>;
+  /** Real-error controls answered, apart from the counts above: they move no vote. */
+  realErrors: { asked: number; supported: number };
   tokens: { input: number; output: number };
 }
 
@@ -500,6 +503,8 @@ export interface VerifierControlsStatus {
   wrongSystem: ControlSummary;
   /** Right claims shown unaltered: a "contradicted" is a false objection. */
   trueControls: TrueControlSummary;
+  /** Controls shaped like the errors real claims have, per kind. Measured only. */
+  realErrors: RealErrorSummary[];
   strata: ControlStratum[];
 }
 

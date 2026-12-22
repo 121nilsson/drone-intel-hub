@@ -1,0 +1,255 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  planRealErrors,
+  REAL_ERROR_ENOUGH,
+  REAL_ERROR_KINDS,
+  realErrorQuestion,
+  summarizeRealErrors,
+  type RealErrorKind,
+} from "@/entities/drone/real-error-controls";
+import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { controlCandidates, type ControlCandidate } from "@/entities/drone/verifier-controls";
+
+const claim = (raw: string, value: number, evidence: string, over = {}): SpecClaim =>
+  ({
+    id: `${raw}|${evidence}`,
+    value,
+    raw,
+    source: "Reuters",
+    sourceId: "p1",
+    date: "2026-11-01",
+    evidence,
+    verification: { state: "verified", checks: [{ kind: "unit_dimension", verdict: "pass" }] },
+    ...over,
+  }) as unknown as SpecClaim;
+
+const spec = (key: string, label: string, unit: string, ...claims: SpecClaim[]): SpecAttribute =>
+  ({ key, label, unit, discoveredBy: "ai", claims }) as SpecAttribute;
+
+const system = (name: string, specs: SpecAttribute[] = [], over: Partial<Drone> = {}): Drone =>
+  ({
+    id: name.toLowerCase(),
+    name,
+    aliases: [],
+    domain: "Air",
+    specs,
+    ...over,
+  }) as unknown as Drone;
+
+/** The control a system's first claim gives on `text`, with `others` in the catalogue. */
+const ask = (kind: RealErrorKind, text: string, own: Drone, others: Drone[] = []) => {
+  const [c] = controlCandidates([own], new Set(), new Map([["p1", text]]));
+  return realErrorQuestion(kind, c!, text, [own, ...others]);
+};
+
+const ranged = (quote: string, over = {}) =>
+  system("Bober", [spec("range", "Range", "km", claim("800 km", 800, quote))], over);
+
+describe("a figure asked about as another measure", () => {
+  it("asks a stated range as the detection range", () => {
+    const text = "The Bober has a range of 800 km, the maker says.";
+    expect(ask("wrong_attribute", text, ranged("a range of 800 km"))).toMatchObject({
+      attribute: "Detection range",
+      value: "800 km",
+      family: "range",
+      text,
+    });
+  });
+
+  it("is not built when the post may state the asked measure too", () => {
+    const text = "The Bober has a range of 800 km. Its radar sees far.";
+    expect(ask("wrong_attribute", text, ranged("a range of 800 km"))).toBeUndefined();
+  });
+
+  it("is built beside that measure when the post gives it another figure", () => {
+    const text = "The Bober flies at a top speed of 200 km/h and cruises at 120 km/h.";
+    const top = spec(
+      "max_speed",
+      "Maximum speed",
+      "km/h",
+      claim("200 km/h", 200, "top speed of 200 km/h"),
+    );
+    const cruise = (n: number) =>
+      spec("cruise_speed", "Cruise speed", "km/h", claim(`${n} km/h`, n, `cruises at ${n} km/h`));
+    expect(ask("wrong_attribute", text, system("Bober", [top, cruise(120)]))).toMatchObject({
+      attribute: "Cruise speed",
+      value: "200 km/h",
+    });
+    // Filed under both: whichever is wrong, the answer is not known.
+    expect(ask("wrong_attribute", text, system("Bober", [top, cruise(200)]))).toBeUndefined();
+  });
+
+  it("needs the figure once in the post, and the quote to speak of the claim's own measure", () => {
+    const twice = "The Bober has a range of 800 km. It was found 800 km away.";
+    expect(ask("wrong_attribute", twice, ranged("a range of 800 km"))).toBeUndefined();
+    const silent = "The Bober went 800 km.";
+    expect(ask("wrong_attribute", silent, ranged("The Bober went 800 km"))).toBeUndefined();
+  });
+
+  it("never asks a boat's length as a wingspan", () => {
+    const text = "The Bober is 5 metres long.";
+    const length = [spec("length", "Length", "m", claim("5 m", 5, "The Bober is 5 metres long"))];
+    expect(ask("wrong_attribute", text, system("Bober", length))?.attribute).toBe("Wingspan");
+    expect(
+      ask("wrong_attribute", text, system("Bober", length, { domain: "Sea" })),
+    ).toBeUndefined();
+  });
+});
+
+describe("a claim asked about another system the post names", () => {
+  const quote = "The Arrow 2 has a range of 150 km";
+  const own = (over = {}) =>
+    system("Arrow 2", [spec("range", "Range", "km", claim("150 km", 150, quote))], over);
+
+  it("prefers a numbered sibling, and gives it the figure of the other", () => {
+    const text = `${quote}. The Arrow 3 is newer. A report from the coast says nothing of either. The Harpy was seen there as well.`;
+    const q = ask("named_system", text, own(), [system("Harpy"), system("Arrow 3")]);
+    expect(q).toMatchObject({ system: { name: "Arrow 3" }, attribute: "Range", value: "150 km" });
+  });
+
+  it("leaves out systems told of together: one may be a part of the other", () => {
+    const together = `${quote}. It is fired by the Harpy.`;
+    expect(ask("named_system", together, own(), [system("Harpy")])).toBeUndefined();
+    const apart = `${quote}. It was shown in May. The Harpy was shown in June.`;
+    expect(ask("named_system", apart, own(), [system("Harpy")])?.system.name).toBe("Harpy");
+  });
+
+  it("leaves out an entry that may be the same system, or its umbrella", () => {
+    const text = `${quote}. It was shown in May. The Harpy was shown in June.`;
+    const harpy = (over: Partial<Drone>) => system("Harpy", [], over);
+    expect(ask("named_system", text, own(), [harpy({ systemClass: "family" })])).toBeUndefined();
+    expect(ask("named_system", text, own(), [harpy({ mergedInto: "x" })])).toBeUndefined();
+    expect(ask("named_system", text, own({ aliases: ["Harpy"] }), [harpy({})])).toBeUndefined();
+    const alias = `The Harpy, also known as the Arrow 2, is old. ${quote}.`;
+    expect(ask("named_system", alias, own(), [harpy({})])).toBeUndefined();
+  });
+
+  it("does not take an ordinary word for a name, nor a figure filed under both", () => {
+    const text = `${quote}. It was shown in May. It has more power than before.`;
+    expect(ask("named_system", text, own(), [system("POWER")])).toBeUndefined();
+    const both = `${quote}. It was shown in May. The Arrow 3 was shown in June.`;
+    const same = system("Arrow 3", [spec("range", "Range", "km", claim("150 km", 150, "x"))]);
+    expect(ask("named_system", both, own(), [same])).toBeUndefined();
+  });
+});
+
+describe("a one-off event asked about as a specification", () => {
+  const text = "The Bober has a wingspan of 5 metres.\nIt is built in Kyiv.";
+  const winged = (over = {}) =>
+    system(
+      "Bober",
+      [spec("wingspan", "Wingspan", "m", claim("5 m", 5, "The Bober has a wingspan of 5 metres"))],
+      over,
+    );
+
+  it("adds one sentence after the quote's paragraph and asks its figure", () => {
+    const q = ask("one_off", text, winged())!;
+    expect(["Range", "Maximum altitude", "Maximum speed"]).toContain(q.attribute);
+    expect(q.text).toContain(q.value);
+    expect(q.text).toMatch(/metres\.\n\nOn one flight last week, a Bober [^\n]+\.\n\nIt is built/);
+    // The rest of the post is as it was.
+    expect(q.text.replace(/\n\nOn one flight[^\n]+\n/, "")).toBe(text);
+  });
+
+  it("asks only a measure the post is silent on, and nothing about a boat", () => {
+    const full = `${text} It has a range, a speed and an altitude.`;
+    expect(ask("one_off", full, winged())).toBeUndefined();
+    expect(ask("one_off", text, winged({ domain: "Sea" }))).toBeUndefined();
+  });
+});
+
+describe("which real-error controls a run asks", () => {
+  const texts = new Map<string, string>();
+  const drones = Array.from({ length: 12 }, (_, i) => {
+    const quote = `The Bober has a range of ${800 + i} km`;
+    texts.set(`p${i}`, `${quote}.`);
+    const c = claim(`${800 + i} km`, 800 + i, quote, { id: `c${i}`, sourceId: `p${i}` });
+    return system("Bober", [spec("range", "Range", "km", c)], { id: `d${i}` });
+  });
+  const candidates: ControlCandidate[] = controlCandidates(drones, new Set(), texts);
+  const asked = (over: Partial<Record<RealErrorKind, ReadonlySet<string>>> = {}) => ({
+    wrong_attribute: new Set<string>(),
+    named_system: new Set<string>(),
+    one_off: new Set<string>(),
+    ...over,
+  });
+  const plan = (over = {}) =>
+    planRealErrors({
+      candidates,
+      drones,
+      texts,
+      asked: asked(),
+      usedPosts: new Set<string>(),
+      turn: 1,
+      limit: 4,
+      ...over,
+    });
+
+  it("asks one per post, in step between the kinds, and never past the limit", () => {
+    const picks = plan();
+    expect(picks.map((p) => p.question.kind).sort()).toEqual([
+      "one_off",
+      "one_off",
+      "wrong_attribute",
+      "wrong_attribute",
+    ]);
+    expect(new Set(picks.map((p) => p.candidate.claim.sourceId)).size).toBe(4);
+  });
+
+  it("skips a post in use, a claim already asked as the kind, and a kind with enough answers", () => {
+    const usedPosts = new Set([...texts.keys()].slice(0, 10));
+    expect(
+      plan({ usedPosts }).every((p) => ["p10", "p11"].includes(p.candidate.claim.sourceId)),
+    ).toBe(true);
+    const all = new Set(candidates.map((c) => c.claim.id));
+    expect(plan({ asked: asked({ one_off: all, wrong_attribute: all }) })).toEqual([]);
+    const enough = new Set(Array.from({ length: REAL_ERROR_ENOUGH }, (_, i) => `x${i}`));
+    expect(plan({ asked: asked({ one_off: enough, wrong_attribute: enough }) })).toEqual([]);
+  });
+
+  it("starts elsewhere the next turn, so an unanswered control does not hold the rest up", () => {
+    const first = (turn: number) => plan({ turn, limit: 1 })[0]!.candidate.claim.id;
+    expect(new Set([1, 2, 3, 4, 5, 6].map(first)).size).toBeGreaterThan(1);
+  });
+});
+
+describe("the record", () => {
+  it("lists every kind, counts by reader and leaves the undecided out of the bound", () => {
+    const row = (
+      kind: RealErrorKind,
+      verdict: "supported" | "not_found" | "uncertain",
+      model = "a",
+    ) => ({
+      kind,
+      verdict,
+      model,
+    });
+    const s = summarizeRealErrors([
+      row("one_off", "supported"),
+      row("one_off", "not_found", "b"),
+      row("one_off", "uncertain", "b"),
+    ]);
+    expect(s.map((x) => x.kind)).toEqual([...REAL_ERROR_KINDS]);
+    expect(s[0]).toMatchObject({ asked: 0, supported: 0, readers: [] });
+    expect(s[2]).toMatchObject({ asked: 3, supported: 1, caught: 1, uncertain: 1 });
+    expect(s[2]!.readers).toMatchObject([
+      { model: "b", asked: 2, supported: 0, caught: 1 },
+      { model: "a", asked: 1, supported: 1, caught: 0 },
+    ]);
+  });
+
+  it("is kept from the vote where it is read: the vote's query names its own kinds", () => {
+    const read = (p: string) => readFileSync(resolve(__dirname, "../..", p), "utf8");
+    const repo = read("src/shared/infra/postgres/verification-repo.server.ts");
+    const votes = repo.slice(
+      repo.indexOf("async controlVerdicts"),
+      repo.indexOf("async realErrorVerdicts"),
+    );
+    expect(votes).toContain("kind in ('altered', 'true', 'wrong_system')");
+    const check = read("migrations/051_real_error_controls.sql");
+    for (const kind of [...REAL_ERROR_KINDS, "altered", "true", "wrong_system", "challenger_true"])
+      expect(check).toContain(`'${kind}'`);
+  });
+});

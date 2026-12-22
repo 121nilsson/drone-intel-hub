@@ -40,6 +40,8 @@ import type {
   VerificationRepo,
 } from "@/shared/contracts/verification-repo";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
+import { summarizeRealErrors } from "@/entities/drone/real-error-controls";
+import type { ControlKind } from "@/entities/drone/verifier-controls";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import {
   CEILING,
@@ -118,11 +120,12 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
       controls
         .filter((c) => c.entailmentVersion === version && c.kind !== "challenger_true")
         .map(({ kind, verdict, family, language }) => ({
-          kind: kind as Exclude<typeof kind, "challenger_true">,
+          kind: kind as ControlKind,
           verdict,
           family,
           language,
         })),
+    realErrorVerdicts: async () => [],
     challengerVerdicts: async (version) =>
       controls
         .filter((c) => c.entailmentVersion === version && c.kind === "challenger_true")
@@ -185,9 +188,10 @@ describe("verifier controls over the VerificationRepo port", () => {
 
     // The same claim is not asked twice as the same kind at one entailment version: it is asked
     // again as a kind it has not been (this catalogue has no other system for a wrong-system
-    // control), and then there is nothing left to control.
+    // control), then as a real-error control, and then there is nothing left to control.
     expect(await runVerifierControls()).toMatchObject({ ran: true, asked: 1 });
     expect(fake.controls.map((c) => c.kind).sort()).toEqual(["altered", "true"]);
+    expect(await runVerifierControls()).toMatchObject({ asked: 0, realErrors: { asked: 1 } });
     const again = await runVerifierControls();
     expect(again).toMatchObject({ ran: true, asked: 0, reason: "no claim to control" });
     expect(new Set(fake.asked)).toEqual(new Set([ENTAILMENT_VERSION]));
@@ -218,6 +222,7 @@ describe("verifier controls over the VerificationRepo port", () => {
       summary: summarizeControls(rows),
       wrongSystem: summarizeWrongSystemControls(rows),
       trueControls: summarizeTrueControls(rows),
+      realErrors: summarizeRealErrors([]),
       strata: controlStrata(rows),
     });
     expect(rows).toHaveLength(1);
@@ -277,6 +282,7 @@ describe("the null adapter reproduces the old no-database behaviour", () => {
     expect(await verifierControlsStatus()).toEqual({
       summary: summarizeControls([]),
       wrongSystem: summarizeWrongSystemControls([]),
+      realErrors: summarizeRealErrors([]),
       trueControls: summarizeTrueControls([]),
       strata: controlStrata([]),
     });

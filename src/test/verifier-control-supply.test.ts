@@ -552,11 +552,12 @@ describe("the hourly job, with a claim that was already an altered control", () 
         controls
           .filter((c) => c.entailmentVersion === v && c.kind !== "challenger_true")
           .map(({ kind, verdict, family, language }) => ({
-            kind: kind as Exclude<typeof kind, "challenger_true">,
+            kind: kind as ControlKind,
             verdict,
             family,
             language,
           })),
+      realErrorVerdicts: async () => [],
       challengerVerdicts: async () => [],
       usedToday: async () => ({ input: 0, output: 0 }),
       recordUsage: async () => {},
@@ -629,8 +630,26 @@ describe("the hourly job, with a claim that was already an altered control", () 
     expect(second).toMatchObject({ ran: true, asked: 1 });
     expect(fake.controls.map((c) => c.kind).sort()).toEqual(["altered", "true", "wrong_system"]);
 
+    // With the vote's controls all asked, the post is free for one shaped like a real error. It is
+    // stored as its own kind and counted apart: nothing a vote is made of moves.
     const third = await runVerifierControls();
-    expect(third).toMatchObject({ ran: true, asked: 0, reason: "no claim to control" });
-    expect(fake.controls).toHaveLength(3);
+    expect(third).toMatchObject({
+      ran: true,
+      asked: 0,
+      falseSupports: 0,
+      byKind: { altered: 0, true: 0, wrong_system: 0 },
+      realErrors: { asked: 1, supported: 1 },
+    });
+    expect(fake.controls[3]).toMatchObject({
+      kind: "wrong_attribute",
+      claimId: "c1",
+      alteredValue: "40 km",
+      askedAttribute: "Detection range",
+      askedDroneId: null,
+    });
+
+    const fourth = await runVerifierControls();
+    expect(fourth).toMatchObject({ ran: true, asked: 0, reason: "no claim to control" });
+    expect(fake.controls).toHaveLength(4);
   });
 });

@@ -4,6 +4,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import type { VerifierControlsStatus } from "@/shared/contracts/verification";
 import type { SourceFetchHealth } from "@/shared/contracts/autonomy-insights";
 import type { Drone } from "@/entities/drone/types";
+import { summarizeRealErrors } from "@/entities/drone/real-error-controls";
 import { VerifierControlsPanel } from "@/features/autonomy/verifier-controls-panel";
 import { PromptVersionPanel } from "@/features/autonomy/prompt-version-panel";
 import { SourceHealthPanel } from "@/features/autonomy/source-health-panel";
@@ -35,6 +36,7 @@ const controlsStatus = (over: Partial<VerifierControlsStatus> = {}): VerifierCon
   summary: { asked: 0, supported: 0, unsupported: 0, uncertain: 0, falseSupportBound: 0 },
   wrongSystem: { asked: 0, supported: 0, unsupported: 0, uncertain: 0, falseSupportBound: 0 },
   trueControls: { asked: 0, supported: 0, falseObjections: 0, missed: 0, falseObjectionBound: 0 },
+  realErrors: [],
   strata: [],
   ...over,
 });
@@ -48,6 +50,34 @@ describe("Second reader on injected errors", () => {
     expect(
       await screen.findByText("No controls asked yet. The job runs hourly."),
     ).toBeInTheDocument();
+  });
+
+  it("shows the real-error controls with their rate, their readers and that they move no vote", async () => {
+    const answers = (n: number, verdict: "supported" | "not_found") =>
+      Array.from({ length: n }, () => ({ kind: "one_off" as const, verdict, model: "reader-a" }));
+    mockServices = {
+      autonomyInsights: {
+        controls: async () =>
+          controlsStatus({
+            realErrors: summarizeRealErrors([
+              ...answers(10, "supported"),
+              ...answers(30, "not_found"),
+            ]),
+          }),
+        sourceHealth: async () => [],
+      },
+    };
+    render(<VerifierControlsPanel />);
+    const table = await screen.findByRole("table", {
+      name: "Second reader on errors real claims have",
+    });
+    const row = within(table).getByText("One-off event").closest("tr")!;
+    expect(row).toHaveTextContent("40 of 100");
+    expect(row).toHaveTextContent("10 of 40");
+    expect(row).toHaveTextContent("25.0%");
+    expect(row).toHaveTextContent("reader-a");
+    expect(within(table).getAllByText("none decided yet")).toHaveLength(2);
+    expect(screen.getByText(/They change no vote/)).toBeInTheDocument();
   });
 
   it("marks an over-budget stratum and shows its bound as a percentage", async () => {

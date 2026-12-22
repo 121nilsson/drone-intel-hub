@@ -1,5 +1,6 @@
 import type { ImageText } from "@/entities/dispatch/types";
 import type { ChallengerControlRow } from "@/entities/drone/challenger";
+import { REAL_ERROR_KINDS, type RealErrorAnswer } from "@/entities/drone/real-error-controls";
 import type {
   ControlRecord,
   ControlVerdictRow,
@@ -84,11 +85,11 @@ export function createPostgresVerificationRepo(): VerificationRepo {
 
     async recordControl(c: ControlRecord) {
       await db()`insert into verifier_controls (kind, claim_id, drone_id, spec_key, family,
-            language, source_id, true_value, altered_value, asked_drone_id, verdict, span, provider,
-            model, entailment_version)
+            language, source_id, true_value, altered_value, asked_drone_id, asked_attribute, verdict,
+            span, provider, model, entailment_version)
           values (${c.kind}, ${c.claimId}, ${c.droneId}, ${c.specKey}, ${c.family},
             ${c.language}, ${c.sourceId}, ${c.trueValue},
-            ${c.alteredValue}, ${c.askedDroneId}, ${c.verdict}, ${c.span}, ${c.provider},
+            ${c.alteredValue}, ${c.askedDroneId}, ${c.askedAttribute ?? null}, ${c.verdict}, ${c.span}, ${c.provider},
             ${c.model}, ${c.entailmentVersion})
           on conflict (claim_id, entailment_version, kind) do nothing`;
     },
@@ -96,7 +97,13 @@ export function createPostgresVerificationRepo(): VerificationRepo {
     async controlVerdicts(entailmentVersion) {
       return await db()<ControlVerdictRow[]>`
         select kind, verdict, family, language from verifier_controls
-         where entailment_version = ${entailmentVersion} and kind <> 'challenger_true'`;
+         where entailment_version = ${entailmentVersion} and kind in ('altered', 'true', 'wrong_system')`;
+    },
+
+    async realErrorVerdicts(entailmentVersion) {
+      return await db()<RealErrorAnswer[]>`
+        select kind, verdict, model from verifier_controls
+         where entailment_version = ${entailmentVersion} and kind = any(${[...REAL_ERROR_KINDS]})`;
     },
 
     async challengerVerdicts(entailmentVersion) {
