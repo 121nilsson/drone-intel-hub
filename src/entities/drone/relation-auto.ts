@@ -1,3 +1,5 @@
+import { isModificationOf } from "./designation";
+import { canonicalId } from "./identity-group";
 import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
 import { declined, isRelationActive, relationProblem } from "./system-hierarchy";
 import type { Drone, RelationAutoDecision, SystemRelationClaim } from "./types";
@@ -103,6 +105,190 @@ export function autoRevokeRelation(
     relations: (child.relations ?? []).map((r) => (r.id === id ? revoked : r)),
     updatedAt: at,
   };
+}
+
+/** The entry `d`'s own link names as its parent, in its merge group; a link turned down names none. */
+function ownParent(d: Drone, byId: Map<string, Drone>): string | undefined {
+  const to = d.variantOfId;
+  if (!to || !byId.has(to) || declined(d, to, "variant_of")) return undefined;
+  return canonicalId(to, byId);
+}
+
+function contradiction(
+  child: Drone,
+  parent: Drone,
+  byId: Map<string, Drone>,
+): { reason: string; ownParentId?: string } | undefined {
+  const own = ownParent(child, byId);
+  if (own && own !== canonicalId(parent.id, byId))
+    return {
+      reason: `${child.name}'s own link names ${byId.get(own)!.name} as its parent`,
+      ownParentId: own,
+    };
+  if (ownParent(parent, byId) !== canonicalId(child.id, byId)) return undefined;
+  if (!own) return { reason: `${parent.name}'s own link says it is the variant of the two` };
+  return isModificationOf(parent.name, child.name)
+    ? {
+        reason: `each names the other as its parent, and ${parent.name} is a modification of ${child.name}`,
+      }
+    : undefined;
+}
+
+/**
+ * Why a stored variant relation nobody decided on is wrong by the catalogue's own links, or
+ * undefined. The typed relations were first copied from both ends of the older links, and where a
+ * parent's list and the entry's own pointer disagreed the list won: F-35A became a variant of the
+ * F-16, whose list held it, though it points at the F-35. The entry's own pointer is what it was
+ * filed by, so the copy yields to it; and of two entries that each point at the other, the plain
+ * designation is not the variant of its own modification. One returned before is left as it is.
+ */
+export function contradictedRelation(
+  child: Drone,
+  claim: SystemRelationClaim,
+  catalog: readonly Drone[],
+): { reason: string; ownParentId?: string } | undefined {
+  if (
+    claim.kind !== "variant_of" ||
+    claim.status !== "verified" ||
+    claim.review ||
+    claim.auto ||
+    claim.demotedAuto
+  )
+    return undefined;
+  const byId = new Map(catalog.map((d) => [d.id, d]));
+  const parent = byId.get(claim.targetSystemId);
+  return parent && contradiction(child, parent, byId);
+}
+
+/** A stored relation the system returned to candidate, and nobody has decided on since. */
+export const relationDemotionInForce = (c: SystemRelationClaim): boolean =>
+  !!c.demotedAuto && !c.demotedAuto.revokedAt && c.status === "candidate" && !c.review && !c.auto;
+
+const withClaim = (child: Drone, claim: SystemRelationClaim, at: string): Drone => ({
+  ...child,
+  relations: (child.relations ?? []).map((r) => (r.id === claim.id ? claim : r)),
+  updatedAt: at,
+});
+
+/**
+ * A contradicted relation returned to candidate, with the entry's own link to that parent and the
+ * parent's listing of it: left behind, either would go on standing for the relation. Both
+ * documents, to be written together; the marker holds what `restoreRelation` puts back.
+ */
+export function demoteRelation(
+  child: Drone,
+  parent: Drone,
+  claim: SystemRelationClaim,
+  why: { reason: string; ownParentId?: string },
+  at: string,
+): { child: Drone; parent: Drone } {
+  const clearedLink = child.variantOfId === parent.id;
+  const clearedListing = parent.variantIds?.includes(child.id) ?? false;
+  const { variantOfId, ...rest } = child;
+  return {
+    child: withClaim(
+      { ...rest, ...(variantOfId && !clearedLink ? { variantOfId } : {}) },
+      {
+        ...claim,
+        status: "candidate",
+        autoCheckedAt: at,
+        demotedAuto: {
+          at,
+          reason: why.reason,
+          ...(why.ownParentId ? { ownParentId: why.ownParentId } : {}),
+          ...(clearedLink ? { clearedLink: true as const } : {}),
+          ...(clearedListing ? { clearedListing: true as const } : {}),
+        },
+      },
+      at,
+    ),
+    parent: clearedListing
+      ? {
+          ...parent,
+          variantIds: parent.variantIds!.filter((id) => id !== child.id),
+          updatedAt: at,
+        }
+      : parent,
+  };
+}
+
+/**
+ * Take the return back: the relation, the entry's own link and the parent's listing are as they
+ * were stored. By an analyst (`by`) the relation is confirmed as theirs, and by the system the
+ * marker keeps the rule from acting on it again. Undefined when there is nothing in force to take
+ * back. The entry's own link is put back only where it has none now.
+ */
+export function restoreRelation(
+  child: Drone,
+  parent: Drone,
+  claimId: string,
+  reason: string,
+  at: string,
+  by: "system" | "analyst" = "system",
+): { child: Drone; parent: Drone } | undefined {
+  const claim = child.relations?.find((r) => r.id === claimId);
+  if (!claim || !relationDemotionInForce(claim) || claim.targetSystemId !== parent.id)
+    return undefined;
+  const marker = claim.demotedAuto!;
+  return {
+    child: withClaim(
+      {
+        ...child,
+        ...(marker.clearedLink && !child.variantOfId ? { variantOfId: parent.id } : {}),
+      },
+      {
+        ...claim,
+        status: "verified",
+        ...(by === "analyst"
+          ? // The marker stays open until the loop has recorded the overruling in the ledger.
+            { review: { verdict: "confirmed" as const, by, at } }
+          : { demotedAuto: { ...marker, revokedAt: at, revokedReason: reason.slice(0, 300) } }),
+      },
+      at,
+    ),
+    parent:
+      marker.clearedListing && !parent.variantIds?.includes(child.id)
+        ? { ...parent, variantIds: [...(parent.variantIds ?? []), child.id], updatedAt: at }
+        : parent,
+  };
+}
+
+/** An analyst confirmed a returned relation: the marker records that the return is over. */
+export function settleRelationOverruled(child: Drone, claimId: string, at: string): Drone {
+  const claim = child.relations!.find((r) => r.id === claimId)!;
+  return withClaim(
+    child,
+    {
+      ...claim,
+      demotedAuto: {
+        ...claim.demotedAuto!,
+        revokedAt: at,
+        revokedReason: "an analyst confirmed the relation",
+      },
+    },
+    at,
+  );
+}
+
+/**
+ * Whether what returned the relation is gone: the catalogue's links, with the relation put back, no
+ * longer contradict it, and storing it makes no cycle and no second parent. An entry whose own link
+ * named another parent and now names none says nothing for this one: the archive or an analyst does.
+ */
+export function relationDemotionLapsed(
+  child: Drone,
+  claim: SystemRelationClaim,
+  catalog: readonly Drone[],
+): boolean {
+  if (!relationDemotionInForce(claim)) return false;
+  const byId = new Map(catalog.map((d) => [d.id, d]));
+  const parent = byId.get(claim.targetSystemId);
+  if (!parent || (claim.demotedAuto!.ownParentId && !ownParent(child, byId))) return false;
+  const back = restoreRelation(child, parent, claim.id, "", child.updatedAt ?? "");
+  if (!back || contradiction(back.child, parent, byId)) return false;
+  const { variantOfId: _own, ...bare } = child;
+  void _own;
+  return !relationProblem(bare, parent, "variant_of", catalog);
 }
 
 /** Note that the system re-read the archive and the relation still holds. */

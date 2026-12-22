@@ -18,9 +18,11 @@ import type {
 import {
   manufacturerOrigin,
   originFor,
+  withholdOrigin,
   withOriginClaim,
   type OriginEvidence,
 } from "@/entities/drone/origin-audit";
+import { canonicalId } from "@/entities/drone/identity-group";
 import { organisationIndex } from "@/entities/drone/organisation-country";
 import { narrowLinks } from "@/entities/procurement/linking";
 import { procurementsFromStoredSpec } from "@/entities/procurement/routing";
@@ -188,6 +190,14 @@ export function repairCatalog(
   // The organisations' countries as the catalogue stood when the run began: an entry filled from
   // its maker in this run is not evidence for the next one (origin-audit.ts, no chains).
   const orgIndex = organisationIndex(drones.list());
+  // The entries behind each keeper, for what their reports say of its origin.
+  const stored = new Map(drones.list().map((d) => [d.id, d]));
+  const mergedInto = new Map<string, Drone[]>();
+  for (const d of stored.values()) {
+    if (!d.mergedInto) continue;
+    const keeper = canonicalId(d.id, stored);
+    mergedInto.set(keeper, [...(mergedInto.get(keeper) ?? []), d]);
+  }
   const repairOne = (drone: Drone) => {
     const seeded = withReportedOrigins(drone);
     const added = (seeded.originClaims?.length ?? 0) - (drone.originClaims?.length ?? 0);
@@ -199,6 +209,7 @@ export function repairCatalog(
       manufacturerOrigin(seeded, orgIndex),
       opts.terms,
       opts.originEvidence,
+      withholdOrigin(seeded, orgIndex, mergedInto.get(drone.id)),
     );
     const changes = added
       ? [{ kind: "origin" as const, detail: `${added} report origin(s) recorded` }, ...r.changes]
