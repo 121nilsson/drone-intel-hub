@@ -239,6 +239,11 @@ export async function runJury(opts: { now?: Date } = {}): Promise<JuryReport> {
     const posts = await postsFor(item.a, item.b, item.postIds);
     const answers = await read(item.a, item.b, posts);
     if (!answers) break;
+    // Both calls failed: the decision was not read, and must not count as checked for the window.
+    if (!answers.size) {
+      stop = "no reader answered";
+      break;
+    }
     report.checked++;
     thisRun.checked.push(item.key);
     const voting = voters.flatMap((r) => answers.get(readerKey(r)) ?? []);

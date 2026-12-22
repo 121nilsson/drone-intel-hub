@@ -46,7 +46,7 @@ import {
   type AliasSupport,
   type SupportPost,
 } from "@/entities/drone/alias-support";
-import { catalogNames } from "@/entities/drone/catalog-names";
+import { aliasNamesEntry, catalogNames } from "@/entities/drone/catalog-names";
 import { aliasReplayTargets } from "@/entities/drone/claim-lineage";
 import { chooseKeeper, mergeGate } from "@/entities/drone/merge-gate";
 import { cooldownOver } from "@/entities/drone/reapply";
@@ -579,6 +579,21 @@ export async function runAliasPromotion(
             .map((claim) => ({ drone, claim })),
         )
       : [];
+    /**
+     * Another entry holds the name as a verified alias, or was given it this run. An approval beside
+     * it breaks `alias_one_group` and is taken back the same night, whatever the reports say, so the
+     * claim waits until the other entry loses the name or the two become one.
+     */
+    const given = new Map<string, string>();
+    const heldElsewhere = (drone: Drone, alias: string): boolean => {
+      const self = groupOf(drone.id) ?? drone;
+      const to = given.get(aliasFold(alias));
+      if (to && to !== self.id) return true;
+      return (
+        aliasNamesEntry(alias, self) &&
+        sharers(self, alias).some((other) => aliasNamesEntry(alias, other))
+      );
+    };
     candidates.sort((a, b) =>
       (a.claim.autoCheckedAt ?? "").localeCompare(b.claim.autoCheckedAt ?? ""),
     );
@@ -590,7 +605,7 @@ export async function runAliasPromotion(
       const again = claim.auto?.revokedAt
         ? aliasReapplyCheck(claim, support.equivalenceSources, at)
         : undefined;
-      if (!gate.pass || (again && !again.ok)) {
+      if (!gate.pass || (again && !again.ok) || heldElsewhere(drone, claim.alias)) {
         let marked = markAliasChecked(current, claim.id, at, support);
         // A set-aside claim comes back when a later report brings more independent sources than
         // it had when it was set aside. Only the drain rules return, so off returns nothing.
@@ -607,6 +622,7 @@ export async function runAliasPromotion(
       const flaps = next.aliasClaims?.find((c) => c.id === claim.id)?.auto?.flaps;
       drones.upsert(next);
       report.applied.push(`${drone.id}/${claim.id}`);
+      given.set(aliasFold(claim.alias), (groupOf(drone.id) ?? drone).id);
       events.push({
         action: "alias_auto_applied",
         actor: "identity:aliases",

@@ -258,6 +258,13 @@ describe("runJury", () => {
     expect((await env.stored("lancet"))?.aliasClaims?.[0]?.auto?.revokedAt).toBeUndefined();
   });
 
+  it("does not count a decision as checked when no reader answered", async () => {
+    const env = await identityLoopSetup([lancet()], { reports, at: AT, history: [earned()] });
+    vi.mocked(ask).mockResolvedValue({ ok: false, outage: true });
+    expect(await runJury({ now: NOW })).toMatchObject({ checked: 0, reason: "no reader answered" });
+    expect(env.events.at(-1)!.after).toMatchObject({ checked: [] });
+  });
+
   it("does not ask again about a decision checked in the window", async () => {
     const past = {
       ...earned(),

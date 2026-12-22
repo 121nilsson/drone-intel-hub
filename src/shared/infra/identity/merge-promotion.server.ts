@@ -531,8 +531,10 @@ export async function runMergePromotion(
     if (report.applied.length >= maxApply || report.checked >= maxChecks) break;
     if (retired.has(pair.a.id) || retired.has(pair.b.id)) continue;
     if (touched.has(pair.a.id) || touched.has(pair.b.id)) continue;
-    if (refusedRecently(pair)) continue;
     const { keep, donor } = chooseKeeper(pair.a, pair.b);
+    // The note saves the reads. A pair the catalogue alone now settles needs none, so an older
+    // refusal does not hold it (FP-5 waited a day on one after its nickname had become a reason).
+    if (refusedRecently(pair) && needsSupport(keep, donor, { stored: stored() })) continue;
     const readBefore = report.checked;
     const { decision, support } = await decide(keep, donor, view);
     if (!decision.pass) {

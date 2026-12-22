@@ -280,6 +280,12 @@ export async function runDuplicateJury(
         stop = asked.stop;
         break;
       }
+      // Both calls failed (an outage, an empty budget): the pair was not read, and the next would
+      // not be either.
+      if (!asked.answers.size) {
+        stop = "no reader answered";
+        break;
+      }
       report.read++;
       const verdict = duplicateVerdict(asked.answers, voters, pair.posts, pair.keep, pair.donor);
       const key = duplicatePairKey(pair.keep.id, pair.donor.id);

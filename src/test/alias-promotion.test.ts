@@ -227,6 +227,25 @@ describe("runAliasPromotion", () => {
     expect((await same.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("candidate");
   });
 
+  it("does not approve a name another entry holds, until that entry loses it", async () => {
+    // FP-5 and FP-5 Flamingo: approved beside "Фламинго" twice, and taken back by the invariants
+    // the same night both times.
+    const holder = (over: Partial<AliasClaim> = {}) =>
+      drone("shahed", "Shahed-136M", {
+        aliasClaims: [claim("Герань-2", { status: "verified", ...over })],
+      });
+    const wants = drone("shahed-136", "Shahed-136", { aliasClaims: [claim("Geran-2")] });
+    const env = await setup([wants, holder()], supportive);
+    const r = await runAliasPromotion({ now: NOW });
+    expect(r.applied).toEqual([]);
+    expect((await env.stored("shahed-136")).aliasClaims?.[0]).toMatchObject({
+      status: "candidate",
+      autoCheckedAt: NOW.toISOString(),
+    });
+    await setup([wants, holder({ status: "candidate" })], supportive);
+    expect((await runAliasPromotion({ now: NOW })).applied).toEqual(["shahed-136/alias-geran-2"]);
+  });
+
   it("does not take back an approval an analyst confirmed", async () => {
     const confirmed = claim("Geran-2", {
       status: "verified",

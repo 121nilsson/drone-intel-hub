@@ -384,6 +384,22 @@ describe("runMergePromotion", () => {
     expect(env.events).toEqual([]);
   });
 
+  it("merges a pair the catalogue alone settles, although its reports were refused within the day", async () => {
+    const nicknamed = drone("fp-5", "FP-5", {
+      origin: "UA",
+      aliasClaims: [
+        { id: "alias-f", alias: "Фламинго", status: "verified", firstSeen: "2026-11-01T00:00:00Z" },
+      ],
+      mergeChecks: [
+        { pair: "fp-5|fp-5-flamingo", at: new Date(NOW.getTime() - 3_600_000).toISOString() },
+      ],
+    });
+    const env = await setup([nicknamed, drone("fp-5-flamingo", "FP-5 Flamingo", { origin: "??" })]);
+    const r = await runMergePromotion({ now: NOW });
+    expect(r).toMatchObject({ checked: 0, applied: ["fp-5-flamingo->fp-5"], cautioned: 1 });
+    expect((await env.stored("fp-5-flamingo")).mergedInto).toBe("fp-5");
+  });
+
   it("applies at most one cautioned merge in a run", async () => {
     const env = await setup([
       drone("a1", "Alpha One", { ...wiki("Q1"), domain: "Air" }),
