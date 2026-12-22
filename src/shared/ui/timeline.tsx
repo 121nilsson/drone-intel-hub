@@ -18,8 +18,52 @@ const NODE_TONES = {
   muted: "text-muted-foreground",
 } as const;
 
-export function TimelineItem({
+/**
+ * The icon of one item with the rail above and below it. The item is an `li` with the class
+ * `group/item`, so the rail ends at the first and the last of them.
+ */
+export function TimelineNode({
   icon: Icon,
+  kind,
+  tone = "default",
+  pending = false,
+  className,
+}: {
+  icon: LucideIcon;
+  /** What the icon stands for. Leave it out where the item says so in text. */
+  kind?: string | undefined;
+  tone?: keyof typeof NODE_TONES;
+  /** Drawn dashed: it has not happened yet, or not on a known day. */
+  pending?: boolean;
+  className?: string;
+}) {
+  return (
+    <span className={cn("flex w-6 shrink-0 flex-col items-center", className)}>
+      <span
+        aria-hidden
+        data-rail
+        className="mb-1 h-1 w-px bg-input group-first/item:bg-transparent"
+      />
+      <span
+        {...(kind ? { role: "img", "aria-label": kind, title: kind } : { "aria-hidden": true })}
+        className={cn(
+          "relative z-10 grid size-6 shrink-0 place-items-center rounded-full border border-input bg-muted",
+          pending ? "border-dashed text-muted-foreground" : NODE_TONES[tone],
+        )}
+      >
+        <Icon aria-hidden className="size-3.5" />
+      </span>
+      <span
+        aria-hidden
+        data-rail
+        className="mt-1 w-px flex-1 bg-input group-last/item:bg-transparent"
+      />
+    </span>
+  );
+}
+
+export function TimelineItem({
+  icon,
   kind,
   tone = "default",
   time,
@@ -53,29 +97,7 @@ export function TimelineItem({
       <span className="w-10 shrink-0 pt-2 text-xs leading-6 text-muted-foreground tabular-nums">
         {time}
       </span>
-      <span className="flex w-6 shrink-0 flex-col items-center">
-        <span
-          aria-hidden
-          data-rail
-          className="mb-1 h-1 w-px bg-input group-first/item:bg-transparent"
-        />
-        <span
-          role="img"
-          aria-label={kind}
-          title={kind}
-          className={cn(
-            "relative z-10 grid size-6 shrink-0 place-items-center rounded-full border border-input bg-muted",
-            NODE_TONES[tone],
-          )}
-        >
-          <Icon aria-hidden className="size-3.5" />
-        </span>
-        <span
-          aria-hidden
-          data-rail
-          className="mt-1 w-px flex-1 bg-input group-last/item:bg-transparent"
-        />
-      </span>
+      <TimelineNode icon={icon} kind={kind} tone={tone} />
       <div className="min-w-0 flex-1 py-2">
         <div className="flex min-h-6 min-w-0 items-center gap-2">
           <span className="min-w-0 truncate font-semibold">{title}</span>
