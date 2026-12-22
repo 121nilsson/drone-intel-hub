@@ -79,43 +79,20 @@ export const lostQuote = (claim: SpecClaim) =>
   claim.entailment?.note === QUOTE_NOT_FOUND && claim.entailment.missedSpan === undefined;
 
 /**
- * What reading a post can add: "headline" when it answers for a claim never read on one of its
- * system's leading figures, "new" for any other claim never read, "changed" when every claim due
- * has been read before and only needs it again.
+ * The posts one run tries, in order: those with a claim that was never read as it stands, then at
+ * most `perRun` that are due only for a lost quote. `turn` moves on by one each run, so a post no
+ * reader answers for does not keep the ones after it waiting.
  */
-export type ReadingGain = "headline" | "new" | "changed";
-const GAIN_ORDER: readonly ReadingGain[] = ["headline", "new", "changed"];
-
-/** A post waiting for the second reader. */
-export interface PostDue {
-  /** Due only for a lost quote. */
-  again: boolean;
-  /** Holds a claim a person audited: what the reader is measured on. */
-  audited: boolean;
-  gain: ReadingGain;
-  /** When the post was stored. */
-  at: number;
-}
-
-/**
- * The posts one run tries, in order: at most `auditedPerRun` with an audited claim, then those that
- * can add the most, newest first within each; last, at most `againPerRun` that are due only for a
- * lost quote. `turn` moves on by one each run, so a post no reader answers for does not keep the
- * ones after it waiting.
- */
-export function readingOrder<T extends PostDue>(
+export function readingOrder<T extends { again: boolean }>(
   due: readonly T[],
-  { auditedPerRun, againPerRun, turn }: Record<"auditedPerRun" | "againPerRun" | "turn", number>,
+  perRun: number,
+  turn: number,
 ): T[] {
-  const newest = [...due].sort((a, b) => b.at - a.at);
-  const fresh = newest.filter((p) => !p.again);
-  const audited = fresh.filter((p) => p.audited).slice(0, auditedPerRun);
-  const again = newest.filter((p) => p.again);
-  const start = again.length ? (turn * againPerRun) % again.length : 0;
+  const again = due.filter((p) => p.again);
+  const start = again.length ? (turn * perRun) % again.length : 0;
   return [
-    ...audited,
-    ...GAIN_ORDER.flatMap((gain) => fresh.filter((p) => p.gain === gain && !audited.includes(p))),
-    ...[...again.slice(start), ...again.slice(0, start)].slice(0, againPerRun),
+    ...due.filter((p) => !p.again),
+    ...[...again.slice(start), ...again.slice(0, start)].slice(0, perRun),
   ];
 }
 

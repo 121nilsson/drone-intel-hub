@@ -14,11 +14,11 @@ import {
   toEntailment,
   type EntailmentQuestion,
   type ReaderOption,
-  type ReadingGain,
 } from "@/entities/drone/entailment";
 import { ANALYST_SOURCE } from "@/entities/drone/claim-review";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import type { ClaimEntailment, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { cleanReading } from "@/entities/drone/claim-reading";
 import type { SecondReaderRun, TokenUsageToday } from "@/shared/contracts/verification";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
@@ -31,7 +31,6 @@ import {
   readerRow,
 } from "@/shared/infra/verification/audit-freeze.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
-import { isHeadlineSpec } from "@/entities/drone/headline-figure";
 import { claimStratum, stampReaderVotes } from "@/entities/drone/reader-vote";
 import { controlStrata } from "@/entities/drone/verifier-controls";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
@@ -85,11 +84,6 @@ const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
  * days and about 2 % of the provider account's daily allowance.
  */
 const REREAD_POSTS_PER_RUN = 2;
-/**
- * Places a run gives audited claims before the rest: they are what the reader is measured on, but
- * a change to many of them at once may not keep every unread claim waiting.
- */
-const AUDITED_POSTS_PER_RUN = Math.ceil(POSTS_PER_RUN / 2);
 /** Posts answered between writes: what a restart in the middle of a run can lose. */
 const POSTS_PER_WRITE = 5;
 /** A reasoning model's thinking counts as output, so a call is budgeted at this before it runs. */
@@ -239,43 +233,35 @@ export async function runEntailment(): Promise<SecondReaderRun> {
       ? (await verification.postTexts(ids)).flatMap((r) => (r.text ? [[r.id, r] as const] : []))
       : [],
   );
-  // Only what still needs reading against the post as it stands.
-  const waiting = [...byPost.entries()].flatMap(([id, targets]) => {
-    const post = posts.get(id);
-    if (!post?.text) return [];
-    const text = post.text;
-    const hash = textHash(text);
-    // A reading is only current for the claim it was given on: a changed figure under an
-    // unchanged post is read again, and so is a reading that never recorded the claim.
-    const stale = targets.filter((t) =>
-      needsEntailment(t.claim, hash, claimFingerprint(t.drone, t.spec, t.claim, text), text.length),
+  // Only what still needs reading against the post as it stands: audited claims first, because
+  // they are what the reader is measured on, then the newest posts.
+  const waiting = [...byPost.entries()]
+    .flatMap(([id, targets]) => {
+      const post = posts.get(id);
+      if (!post?.text) return [];
+      const text = post.text;
+      const hash = textHash(text);
+      // A reading is only current for the claim it was given on: a changed figure under an
+      // unchanged post is read again, and so is a reading that never recorded the claim.
+      const stale = targets.filter((t) =>
+        needsEntailment(
+          t.claim,
+          hash,
+          claimFingerprint(t.drone, t.spec, t.claim, text),
+          text.length,
+        ),
+      );
+      const due = targets.filter((t) => stale.includes(t) || lostQuote(t.claim));
+      return due.length
+        ? [{ id, text: post.text, at: +post.created_at, hash, due, again: !stale.length }]
+        : [];
+    })
+    .sort(
+      (a, b) =>
+        Number(b.due.some((t) => audited.has(t.claim.id))) -
+          Number(a.due.some((t) => audited.has(t.claim.id))) || b.at - a.at,
     );
-    const due = targets.filter((t) => stale.includes(t) || lostQuote(t.claim));
-    if (!due.length) return [];
-    const unread = due.filter((t) => !t.claim.entailment);
-    const gain: ReadingGain = unread.some((t) => isHeadlineSpec(t.drone, t.spec))
-      ? "headline"
-      : unread.length
-        ? "new"
-        : "changed";
-    return [
-      {
-        id,
-        text: post.text,
-        at: +post.created_at,
-        hash,
-        due,
-        again: !stale.length,
-        audited: due.some((t) => audited.has(t.claim.id)),
-        gain,
-      },
-    ];
-  });
-  const queue = readingOrder(waiting, {
-    auditedPerRun: AUDITED_POSTS_PER_RUN,
-    againPerRun: REREAD_POSTS_PER_RUN,
-    turn: Math.floor(Date.now() / 3_600_000),
-  });
+  const queue = readingOrder(waiting, REREAD_POSTS_PER_RUN, Math.floor(Date.now() / 3_600_000));
   const later = waiting.length - queue.length;
 
   const verdicts = new Map<string, ClaimEntailment>();
