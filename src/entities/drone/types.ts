@@ -1316,6 +1316,12 @@ export interface Candidate {
   adjudicatedAt?: string;
   /** The version of the question it was asked (auto-triage.ts `ADJUDICATION_VERSION`); absent: the first. */
   adjudicationVersion?: number;
+  /**
+   * The entry a model said this is not although it has the entry's name. Corroboration files a name
+   * under the entry that has it, so without this the refusal is undone when a second outlet uses
+   * the word ("Odin", "Viktor").
+   */
+  refusedEntryId?: string;
   /** Explainability snapshot captured at ingest time. */
   quality?: CandidateQuality;
   /**

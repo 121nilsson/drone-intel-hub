@@ -4,7 +4,7 @@ import { openAICompatibleAdjudicator } from "@/shared/infra/openai-compatible-ai
 import { mentionExcerpt } from "@/shared/infra/report-excerpt";
 import { untrustedBlockCount } from "@/shared/infra/untrusted-text";
 import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
-import type { Adjudicator } from "@/shared/contracts/ai";
+import { ProviderOutageError, type Adjudicator } from "@/shared/contracts/ai";
 import type { ChatTransport } from "@/shared/infra/ai-proxy.server";
 import type { Candidate, Drone, ExtractedSpec, Extraction } from "@/entities/drone/types";
 
@@ -207,7 +207,9 @@ describe("an accepted reading with a figure that is not the entry's", () => {
     expect(values).toEqual([1000]);
     expect(d.candidates.list()[0]).toMatchObject({ status: "merged" });
     expect(d.candidates.list()[0]!.extraction.specs).toHaveLength(2);
-    expect(d.drones.list()[0]!.evolution.at(-1)!.description).toContain("1 of 2 figures left out");
+    expect(d.drones.list()[0]!.evolution.at(-1)!.description).toContain(
+      "1 of 2 figures left out as not about it (speed 160)",
+    );
   });
 });
 
@@ -243,6 +245,31 @@ describe("a reading an earlier question refused", () => {
     expect(analyst.candidates.list()[0]).toMatchObject({ status: "pending" });
   });
 
+  it("is not matched when it is too weak to be asked about", async () => {
+    const thrownOut = [thrown("x", "auto"), thrown("y", "auto"), thrown("z", "auto")];
+    const weak = reading({ adjudicatedAt: iso(NOW - 1_000) }, { confidence: 0.3 });
+    const d = deps([entry()], [weak, ...thrownOut]);
+    await autoTriage(d, { now: NOW, drain: true, adjudicate: yes });
+    expect(d.candidates.list()[0]!.extraction.matchId).toBeUndefined();
+  });
+
+  it("waits, still counted against the cap, while no model answers", async () => {
+    const d = deps([entry()], [refused({ id: "a" }), refused({ id: "b" }), refused({ id: "c" })]);
+    const outage: Adjudicator = async () => {
+      throw new ProviderOutageError("out");
+    };
+    for (const adjudicate of [outage, undefined, outage])
+      await autoTriage(d, {
+        now: NOW,
+        drain: true,
+        maxAdjudications: 2,
+        ...(adjudicate ? { adjudicate } : {}),
+      });
+    const matched = d.candidates.list().filter((c) => c.extraction.matchId);
+    expect(matched.map((c) => c.id)).toEqual(["a", "b"]);
+    expect(d.candidates.list().some((c) => c.adjudicationVersion)).toBe(false);
+  });
+
   it("is not held back by weak matches, which are never asked about", async () => {
     const weak = reading({ id: "weak" }, { matchId: "geran-5", confidence: 0.3 });
     const d = deps([entry()], [weak, refused()]);
@@ -259,5 +286,32 @@ describe("a reading an earlier question refused", () => {
     await autoTriage(d, { now: NOW, drain: true, adjudicate: no, maxAdjudications: 2 });
     const asked = d.candidates.list().filter((c) => c.adjudicationVersion);
     expect(asked.map((c) => c.id).sort()).toEqual(["new", "old1"]);
+  });
+});
+
+describe("a reading refused as the entry of its name", () => {
+  const namesake = (id: string, over: Partial<Candidate> = {}) =>
+    reading({ id, source: `${id} · https://example.com/${id}`, ...over });
+
+  it("is not merged into that entry when a second outlet uses the word", async () => {
+    const d = deps([entry()], [namesake("Alpha"), namesake("Beta")]);
+    // Matched by the pipeline, so both are asked about.
+    for (const c of d.candidates.list())
+      d.candidates.update(c.id, { extraction: { ...c.extraction, matchId: "geran-5" } });
+    await autoTriage(d, { now: NOW, drain: true, adjudicate: no });
+    await autoTriage(d, { now: NOW, drain: true, adjudicate: no });
+    expect(d.candidates.list().map((c) => [c.status, c.refusedEntryId])).toEqual([
+      ["pending", "geran-5"],
+      ["pending", "geran-5"],
+    ]);
+  });
+
+  it("is still a new name when the refused entry is called something else", async () => {
+    const other = entry({ id: "geran-2", name: "Geran-2" });
+    const matched = (id: string) =>
+      reading({ id, source: `${id} · https://example.com/${id}` }, { matchId: "geran-2" });
+    const d = deps([other], [matched("Alpha"), matched("Beta")]);
+    const report = await autoTriage(d, { now: NOW, drain: true, adjudicate: no });
+    expect(report.corroborated).toBe(1);
   });
 });

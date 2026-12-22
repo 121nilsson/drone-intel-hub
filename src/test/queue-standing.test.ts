@@ -96,6 +96,11 @@ describe("queue standings", () => {
       }),
       candidate("m-gone", "A", { extraction: extraction({ name: "Gone", matchId: "removed" }) }),
       candidate("kn", "A", { extraction: extraction({ name: "Hawk" }) }),
+      candidate("ns", "Zeta", {
+        adjudicatedAt: iso(NOW - DAY),
+        refusedEntryId: "hawk",
+        extraction: extraction({ name: "Hawk" }),
+      }),
       candidate("old-one", "A", {
         createdAt: old,
         extraction: extraction({ name: "Oldname" }),
@@ -117,6 +122,7 @@ describe("queue standings", () => {
     expect(kind("w1")).toBe("weak_outlets");
     expect(kind("r1")).toBe("ready");
     expect(kind("kn")).toBe("known_name");
+    expect(kind("ns")).toBe("namesake");
     expect(kind("m-new")).toBe("awaiting_adjudication");
     expect(kind("m-asked")).toBe("unsettled_match");
     expect(kind("m-gone")).toBe("dangling_match");

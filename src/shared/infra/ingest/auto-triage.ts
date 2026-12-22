@@ -33,7 +33,8 @@ import { canonicalIdOf, catalogueOf } from "@/shared/infra/catalog-view";
  *    With the drain on, a match that model could not settle is put once to a model of another
  *    family, and a match whose entry no longer exists is released as a new name.
  * 2. CORROBORATION. A new system name the AI reported from two or more independent outlets is
- *    promoted (or merged, if the catalog meanwhile has it). Repetition across sources is better
+ *    promoted (or merged, if the catalog meanwhile has it). A reading rule 1 refused as the entry
+ *    of that name takes no part: the name is all this rule looks at. Repetition across sources is better
  *    evidence than one model's confidence, which is what the single-post promote gate relies on.
  *    Outlets count by their measured precision (outlet-record.ts): a pair of outlets with a real
  *    track record carries the evidence bar, while two feeds that only ever repost fall below it.
@@ -158,7 +159,8 @@ function withoutFigures(
   who: string,
 ): Candidate {
   if (!other?.length) return c;
-  const note = `${who}: ${other.length} of ${c.extraction.specs.length} figures left out as not about it`;
+  const left = other.map((i) => c.extraction.specs[i]!).map((s) => `${s.label} ${s.value}`);
+  const note = `${who}: ${other.length} of ${c.extraction.specs.length} figures left out as not about it (${left.join(", ")})`;
   return {
     ...c,
     extraction: {
@@ -168,6 +170,8 @@ function withoutFigures(
     },
   };
 }
+
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 /** What autoTriage may do to the posts behind candidates; the caller owns the storage. */
 export interface TriagePosts {
@@ -290,8 +294,13 @@ export async function autoTriage(
       });
       report[count.merged]++;
     } else if (verdict.confidence >= ADJUDICATION_CONFIDENCE && !verdict.same) {
+      const key = phoneticKey(c.extraction.name ?? "");
+      const namesake = [target.name, target.cyrillic ?? "", ...target.aliases].some(
+        (n) => phoneticKey(n) === key,
+      );
       release(c, `${who}: not ${target.name}${verdict.reason ? ` (${verdict.reason})` : ""}`, {
         ...asked,
+        ...(namesake ? { refusedEntryId: target.id } : {}),
       });
       report[count.released]++;
     } else {
@@ -334,7 +343,9 @@ export async function autoTriage(
       // it is an entry's own. That does not keep the entry's reading from being asked again; an
       // analyst's discard of the name does.
       const learnedOnly =
-        block === "suppressed" && !discardedByAnalyst.has(phoneticKey(c.extraction.name!));
+        block === "suppressed" &&
+        !discardedByAnalyst.has(phoneticKey(c.extraction.name!)) &&
+        !newNameBlock(c, NO_NAMES);
       if (block && !(again && learnedOnly)) continue;
       const { nameMatchedAt: _earlier, ...unmatched } = c;
       void _earlier;
@@ -345,7 +356,11 @@ export async function autoTriage(
       d.candidates.update(c.id, {
         // A patch is merged, so an undefined value clears the earlier asking.
         ...(again
-          ? ({ adjudicatedAt: undefined, adjudicatedSecondAt: undefined } as unknown as object)
+          ? ({
+              adjudicatedAt: undefined,
+              adjudicatedSecondAt: undefined,
+              refusedEntryId: undefined,
+            } as unknown as object)
           : {}),
         nameMatchedAt: at,
         extraction: {

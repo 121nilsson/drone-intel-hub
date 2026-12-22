@@ -154,7 +154,7 @@ export const isRevivable = (c: Candidate): boolean =>
 
 /**
  * New names that may be corroborated, grouped by phonetic key: the pending candidates and the
- * revivable ones. A group with no pending member is left out: the same evidence already failed.
+ * revivable ones, but not one a model refused as the entry of that name (`refusedEntryId`). A group with no pending member is left out: the same evidence already failed.
  */
 export function corroborationGroups(
   all: readonly Candidate[],
@@ -164,7 +164,7 @@ export function corroborationGroups(
   const groups = new Map<string, Candidate[]>();
   for (const c of all) {
     if (c.status !== "pending" && !(revive && isRevivable(c))) continue;
-    if (c.extraction.matchId || newNameBlock(c, suppressed)) continue;
+    if (c.extraction.matchId || c.refusedEntryId || newNameBlock(c, suppressed)) continue;
     const key = phoneticKey(c.extraction.name!.trim());
     groups.set(key, [...(groups.get(key) ?? []), c]);
   }
@@ -233,6 +233,7 @@ export type QueueStandingKind =
   | "awaiting_second_outlet"
   | "weak_outlets"
   | "known_name"
+  | "namesake"
   | "awaiting_adjudication"
   | "unsettled_match"
   | "dangling_match"
@@ -249,6 +250,7 @@ export const QUEUE_STANDINGS: readonly QueueStandingKind[] = [
   "awaiting_second_outlet",
   "weak_outlets",
   "known_name",
+  "namesake",
   "awaiting_adjudication",
   "unsettled_match",
   "dangling_match",
@@ -265,6 +267,7 @@ export const STANDING_LABELS: Record<QueueStandingKind, string> = {
   awaiting_second_outlet: "Waiting for a second outlet",
   weak_outlets: "Outlets too weak to corroborate",
   known_name: "Name is now a catalogue name",
+  namesake: "Shares its name with an entry",
   awaiting_adjudication: "Waiting for the deep model",
   unsettled_match: "Match not settled",
   dangling_match: "Matched entry gone",
@@ -467,6 +470,20 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
                   ? `Its post was read again and no model reviewed it; discarded ${when(due, ctx.now)}.`
                   : `Its post is handed back for analysis (25 a sync); if no model reviews it, it is discarded ${when(due, ctx.now)}.`,
           drain && settled && !post?.queued ? { reason: "unreviewed", due } : undefined,
+        ),
+      );
+      continue;
+    }
+
+    if (c.refusedEntryId) {
+      const due = at(LONG_AGE_OUT_MS);
+      const entry = byId.get(canonicalId(c.refusedEntryId, byId))?.name ?? "the entry of that name";
+      out.set(
+        c.id,
+        make(
+          "namesake",
+          `A model read it as something else than ${entry}, so other reports of the name do not count for it; ${drain ? `set aside ${when(due, ctx.now)} unless an analyst decides` : "an analyst decides"}.`,
+          drain ? { reason: "uncorroborated", due } : lowConfidenceAgeOut,
         ),
       );
       continue;
