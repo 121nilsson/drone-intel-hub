@@ -277,26 +277,31 @@ export class OpenAICompatibleSummarizer implements BriefingSummarizer {
 }
 
 /**
- * Identity only. An earlier wording asked whether the report was "about" the system and ruled out
- * one "merely mentioned alongside", so a reading of a system the post names in passing was refused
- * however plainly it was that system. Whose figures they are is the second answer.
+ * Identity only, and of the name that was read. Two wordings failed: asked whether the report was
+ * "about" the system, the models refused one it names in passing; asked whether the report names the
+ * system, they accepted a reading of Geran-5 as Geran-2 because the post compares the two. Whose
+ * figures they are is the second answer.
  */
 const adjudicateSystem = (figures: boolean) =>
-  `You check whether a name in a report refers to one specific catalog system.
+  `You are given a name that was read in a report, and one catalog system. Decide whether that name, as
+the report uses it, refers to that catalog system.
 Reply in json: {"same": boolean, "confidence": number between 0 and 1, "reason": short string${
     figures ? ', "other": array of numbers' : ""
   }}.
-"same" is true when the report names this catalog system, by its name, an alias, a transliteration,
-a spelling variant or an inflected form. A passing mention, a comparison or an item in a list is
+"same" is true when the name read is this catalog system: its name, an alias, a transliteration, a
+spelling variant or an inflected form. A passing mention, a comparison or an item in a list is
 enough: it does not matter what the report is mainly about.
 "same" is false when:
-- the word is not this system's name there: an ordinary word, a person, a company, or the name is
-  not in the report at all;
+- the name read is a different system from the catalog system, even if the report names the catalog
+  system too. Only the name read counts: "Geran-5" is not "Geran-2" in a report that compares them;
+- the word is not a system's name there: an ordinary word, a person, a company, or the name is not
+  in the report at all;
 - another product shares the name: its maker, country, domain or kind of equipment is not the
   catalog system's;
-- the report means another variant or model number, a predecessor or a successor, or names only a
-  family ("Shahed") where the catalog system is one numbered model of it ("Shahed-131"), even if
-  the family name is among its aliases.
+- it is another variant or model number, a predecessor or a successor; or one of the two is a family
+  ("Shahed") and the other one numbered model of it ("Shahed-131"), even if the family name is among
+  the aliases;
+- one is a part, a munition or the carrier of the other: a missile is not its launcher.
 ${
   figures
     ? `"other" lists the numbers of the figures below that the report does not state about this system: a
@@ -350,9 +355,11 @@ export function openAICompatibleAdjudicator(
       tier: "tier2",
       purpose: "adjudication",
       system: adjudicateSystem(specs.length > 0),
-      prompt: `Catalog system:\n${entry}\n\nThe pipeline read the report's system as: ${
-        extraction.name ?? "(unnamed)"
-      }\n\nReport:\n${untrusted(report, "post")}${
+      // The entry's summary and names came out of posts too, so they are fenced like the report.
+      prompt: `Catalog system:\n${untrusted(entry, "catalog system")}\n\nName read in the report:\n${untrusted(
+        extraction.name ?? "(unnamed)",
+        "name read",
+      )}\n\nReport:\n${untrusted(report, "post")}${
         figures ? `\n\nFigures read from the report:\n${untrusted(figures, "figures")}` : ""
       }`,
     });
