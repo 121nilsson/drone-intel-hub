@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
+import { gradedDigest } from "@/shared/infra/evaluation/probe-grade";
 import {
   latestChecks,
   probeProblems,
@@ -75,6 +76,20 @@ describe("known-answer summary", () => {
     const s = summarizeProbes(rows, NOW);
     expect(s.previous?.wrong).toBe(1);
     expect(s.total.wrong).toBe(0);
+  });
+
+  it("shows no trend across a grader change, which would be the grader's", () => {
+    const week = (checkDigest: string) =>
+      summarizeProbes(
+        [
+          row({ fixtureId: "a", probedAt: daysAgo(10), result: "wrong", checkDigest }),
+          row({ fixtureId: "a", probedAt: daysAgo(1), checkDigest: gradedDigest("a") }),
+        ],
+        NOW,
+      );
+    expect(week("a").previous).toBeUndefined();
+    expect(week("a").total.checks).toBe(1);
+    expect(week(gradedDigest("a")).previous?.wrong).toBe(1);
   });
 
   it("reads in one sentence, without a percentage it cannot back", () => {

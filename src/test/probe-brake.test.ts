@@ -4,6 +4,7 @@ import { notableAlerts } from "@/entities/ops/notable";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
+import { gradedDigest } from "@/shared/infra/evaluation/probe-grade";
 import {
   MIN_PAIRED_POSTS,
   pairedShift,
@@ -47,7 +48,7 @@ const row = (fixture: string, at: number, ok: boolean, over: Partial<ProbeRow> =
   expected: "40 km",
   result: ok ? "ok" : "wrong",
   pipeline: PIPELINE_VERSION,
-  checkDigest: `digest-${fixture}`,
+  checkDigest: gradedDigest(`digest-${fixture}`),
   runId: `run-${at}`,
   probedAt: iso(at),
   fixtureId: fixture,
@@ -330,6 +331,30 @@ describe("the hold against the ledger and the probe results", () => {
     probeRows = posts(30, 30, T0);
     expect(await at(T0)).toMatchObject({ run: true, startProbes: false });
     expect(await at(T0, [])).toMatchObject({ run: true, startProbes: false });
+    expect(ledger).toEqual([]);
+  });
+
+  it("starts a new baseline when the grader changed: no regression from the change, none hidden", async () => {
+    // Digests as they were stored before a grader version opened them.
+    const before = old(30).map((r) => ({ ...r, checkDigest: `digest-${r.fixtureId}` }));
+    probeRows = [...before, ...posts(30, 30, T0)];
+    expect(await pipelineShift([OLD])).toBeUndefined();
+    expect(await awaitingPair({ baseline: OLD })).toEqual(new Set());
+    expect(await at(T0 + HOUR)).toMatchObject({ run: true });
+    expect(ledger).toEqual([]);
+    // The same posts graded by the rules in force on both sides are compared as ever.
+    probeRows = [...before, ...old(30), ...posts(30, 12, T0)];
+    expect(await at(T0 + 2 * HOUR)).toMatchObject({ run: false });
+    expect(ledger[0]).toMatchObject({ verdict: "regressed", after: { previous: OLD } });
+  });
+
+  it("does not take a version for a baseline when only its failed probes are left", async () => {
+    const failed = { kind: "error", result: "error" } as const;
+    probeRows = old(30).map(({ checkDigest: _d, ...r }) => {
+      void _d;
+      return { ...r, ...failed };
+    });
+    expect(await at(T0)).toMatchObject({ run: true, startProbes: false });
     expect(ledger).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { serverServices } from "@/shared/infra/server-services.server";
+import { gradedAlike } from "./probe-grade";
 import {
   pairedShift,
   PROBE_RETENTION_DAYS,
@@ -15,7 +16,14 @@ import {
  * or decides may read the seed set, and the seed probes are a measurement for the page alone.
  */
 
-const graded = (): Promise<ProbeRow[]> => serverServices().probes.graded(PROBE_RETENTION_DAYS);
+/**
+ * Only checks graded by the rules in force (PROBE_GRADER_VERSION): the same reading graded two ways
+ * would look like a change of the chain. A failed probe was not graded, so it is kept.
+ */
+const graded = async (): Promise<ProbeRow[]> =>
+  (await serverServices().probes.graded(PROBE_RETENTION_DAYS)).filter(
+    (r) => r.kind === "error" || gradedAlike(r),
+  );
 
 /** What the comparison needs of a model route in force. */
 export interface RouteInForce {
@@ -86,8 +94,8 @@ export async function shiftAcross(
 /**
  * The probes under the version the archive is in and under this version. `baselines` are the
  * versions the stale posts carry, the most common first; the comparison is with the first of
- * them the probes ever read, since a version from before the probes were stamped, or older than
- * their retention, has nothing to compare. Undefined when none of them was probed.
+ * them the probes ever read, since a version from before the probes were stamped, older than
+ * their retention, or graded by other rules has nothing to compare. Undefined when none of them was probed.
  */
 export async function pipelineShift(
   baselines: readonly string[],
@@ -97,7 +105,8 @@ export async function pipelineShift(
   for (const baseline of baselines) {
     if (baseline === pipeline) continue;
     const before = rows.filter((r) => r.pipeline === baseline);
-    if (!before.length) continue;
+    // Failed probes alone are no baseline: nothing in them can be compared.
+    if (!before.some((r) => r.kind !== "error")) continue;
     return {
       baseline,
       shift: pairedShift(
