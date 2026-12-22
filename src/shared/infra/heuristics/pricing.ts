@@ -128,22 +128,29 @@ function pricePhrase(clause: string, value: string): string {
 
 /** How far a price stands from the word that makes it one. */
 const PRICE_REACH = 90;
+/** "$0.70 per share", "$27,000 per flight hour": the amount buys something other than a system. */
+const PER_OTHER = new RegExp(
+  `^[\\d., ]+(?:\\p{L}+ ){0,3}?${alt((l) => l.money.perOtherCues)}(?!\\p{L})`,
+  "iu",
+);
 
 /** The first amount after a price word ("costs about $4 million"), or right before "apiece". */
 function priceByCue(clause: string, extra: ExtraScales): string | undefined {
-  for (const m of clause.matchAll(PRICE_CUE)) {
-    const from = m.index + m[0].length;
-    const value = extractPrice(clause.slice(from), extra);
-    const digit = value?.match(/\d[\d,. ]*/)?.[0].trim();
-    if (
-      value &&
-      digit &&
-      clause.replace(/[\p{Zs}]/gu, " ").indexOf(digit, from) - from <= PRICE_REACH
-    )
-      return value;
+  const text = clause.replace(/[\p{Zs}]/gu, " ");
+  /** The price stated between `from` and `to`, when it is a system's and stands near enough. */
+  const priceIn = (from: number, to = text.length): string | undefined => {
+    const value = extractPrice(text.slice(from, to), extra);
+    const digits = value?.match(/\d[\d,. ]*/)?.[0].trim();
+    if (!value || !digits) return undefined;
+    const at = text.indexOf(digits, from);
+    return at - from <= PRICE_REACH && !PER_OTHER.test(text.slice(at, at + 60)) ? value : undefined;
+  };
+  for (const m of text.matchAll(PRICE_CUE)) {
+    const value = priceIn(m.index + m[0].length);
+    if (value) return value;
   }
-  for (const m of clause.matchAll(PER_UNIT_CUE)) {
-    const value = extractPrice(clause.slice(Math.max(0, m.index - 40), m.index), extra);
+  for (const m of text.matchAll(PER_UNIT_CUE)) {
+    const value = priceIn(Math.max(0, m.index - 40), m.index);
     if (value) return value;
   }
   return undefined;

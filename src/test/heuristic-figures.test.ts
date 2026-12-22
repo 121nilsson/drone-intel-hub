@@ -114,3 +114,47 @@ describe("counts, prices and guidance", () => {
     expect(spec("The drone has fibre-optic guidance", "guidance")).toBe("fiber optic");
   });
 });
+
+describe("a figure next to the system's own", () => {
+  it.each([
+    // A slash ends an item of a spec line; only "per" something makes a rate of it.
+    ["Range: 40 km / Speed: 100 km/h", ["range=40km", "speed=100km/h"]],
+    ["Дальність 40 км / швидкість 100 км/год", ["range=40km", "speed=100km/h"]],
+    ["Дальность 40 км / скорость 100 км/ч", ["range=40km", "speed=100km/h"]],
+    // The wind's, a shell's and the target's speed.
+    ["It can operate in wind speeds of up to 12 m/s.", []],
+    ["The gun has a muzzle velocity of 1,030 m/s.", []],
+    ["Начальная скорость снаряда 1030 м/с.", []],
+    ["The interceptor can catch Shahed drones flying at up to 200 km/h.", []],
+    ["The interceptor flies at up to 200 km/h.", ["max_speed=200km/h"]],
+    // A part's weight is not the system's.
+    ["The engine weighs 12 kg.", []],
+    ["Двигун важить 12 кг.", []],
+    ["Двигатель весит 12 кг.", []],
+    ["The drone weighs 12 kg.", ["weight_launch=12kg"]],
+    // A size word that is half of another word.
+    ["a 16-metre high-speed vessel", []],
+    ["The vessel is 16 metres long.", ["length=16m"]],
+    ["Максимальна робоча висота становить 300 метрів.", ["altitude=300m"]],
+    ["Максимальная рабочая высота составляет 300 метров.", ["altitude=300m"]],
+    // What strikes at a distance does not only see at it.
+    ["обнаружение и уничтожение техники на расстоянии более 100 км", ["engagement_range=100km"]],
+    ["виявлення та знищення техніки на відстані понад 100 км", ["engagement_range=100km"]],
+    ["обнаружение техники на расстоянии более 100 км", ["detection_range=100km"]],
+    [
+      "detecting and engaging low-flying threats at ranges exceeding 3 km",
+      ["engagement_range=3km"],
+    ],
+  ])("%s", (raw, expected) => expect(read(raw)).toEqual(expected));
+
+  it.each([
+    "The company pays a dividend, at a price of $0.70 per share.",
+    "It costs $27,000 per flight hour.",
+    "Вартість польоту становить 27 000 доларів на годину.",
+    "At a cost it did not name, the firm's backlog rose to $35.6 billion.",
+    "Сукупна вартість двох замовлень становить 369,1 млн євро.",
+    "Суммарная стоимость уничтоженной техники составляет 3,4 млн долларов.",
+  ])("no unit price: %s", (raw) =>
+    expect(extractFacts(raw).specs.filter((s) => /cost|price/.test(s.key))).toEqual([]),
+  );
+});

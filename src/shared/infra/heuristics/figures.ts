@@ -68,8 +68,10 @@ const DIGITS = String.raw`(?<![\d.,])(?:(?<![\p{L}\p{N}]|[\p{L}\p{N}][-‐‑])\
 const NUM = `(?:${DIGITS}|(?<![\\p{L}\\p{N}-])(?:${[...WORDS.keys()].sort((a, b) => b.length - a.length).join("|")}))`;
 const GAP = String.raw`[^\S\n]{0,3}`;
 const TO = alt((l) => l.spanTo);
+/** What a rate is counted by; any other word after a slash is the next item of a spec line. */
+const PER = String.raw`(?:h(?:rs?|ours?)?|s(?:ec)?|min|days?|m|km|kg|l|charge|ч(?:ас)?|г(?:од)?|с(?:ек)?|мин|хв|сут(?:ки)?|доб[уа]|м|км|кг|л|tim|dygn)`;
 /** A unit ends at a word edge, and is not the start of a rate or an area ("kg/h", "km²"). */
-const UNIT_END = String.raw`(?![\p{L}²³]|[23](?![\d\p{L}])|\s?\/\s?\p{L})`;
+const UNIT_END = String.raw`(?![\p{L}²³]|[23](?![\d\p{L}])|\s?\/\s?${PER}(?!\p{L}))`;
 const UNIT = `${alt((l) => UNITS.flatMap(([u]) => l.units[u]))}${UNIT_END}`;
 
 const FIGURE = new RegExp(

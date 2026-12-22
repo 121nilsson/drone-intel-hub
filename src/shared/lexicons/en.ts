@@ -32,11 +32,9 @@ export const en: Lexicon = {
       "\\bpriced\\b",
       "\\bprices?\\b",
     ],
-    perUnitCues: [
-      "per[- ](?!day|week|month|year|hour|annum|minute|second|cent)\\w+",
-      "apiece",
-      "each",
-      "a (?:piece|copy|shot)",
+    perUnitCues: ["per[- ](?!cent)\\w+", "apiece", "each", "a (?:piece|copy|shot)"],
+    perOtherCues: [
+      "(?:per|a|an|each) (?:flight |flying |operating )?(?:day|week|month|year|hour|annum|minute|second|share|ton(?:ne)?|barrel|kilogram|kg|mile)",
     ],
     totalCues: [
       "\\bworth\\b",
@@ -45,6 +43,7 @@ export const en: Lexicon = {
       "\\bprogram(?:me)?s?\\b",
       "\\btotal\\b",
       "\\bbudget\\b",
+      "\\bbacklog\\b",
       "\\bsigned\\b",
       "\\bsince\\s+\\d{4}",
       "aid\\s+package",
@@ -262,9 +261,10 @@ export const en: Lexicon = {
     targetSpeed: ["target speed", "targets flying at", "targets moving at"],
     targetChannels: ["target channels", "simultaneous targets", "targets simultaneously"],
     // A word of its own: "Rheinmetall" ends in "tall".
-    length: ["length", "(?<!\\p{L})long"],
-    height: ["height", "(?<!\\p{L})(?:tall|high)"],
-    width: ["width", "(?<!\\p{L})wide", "breadth"],
+    // Not "long-range", "high-speed" or "wide-body".
+    length: ["length", "(?<!\\p{L})long(?!-)"],
+    height: ["height", "(?<!\\p{L})(?:tall|high)(?!-)"],
+    width: ["width", "(?<!\\p{L})wide(?!-)", "breadth"],
     diameter: ["diameter", "(?<!\\p{L})dia(?!\\p{L})"],
     weightMtow: ["mtow", "max(?:imum)? (?:gross )?take-?off (?:weight|mass)"],
     weightEmpty: ["empty weight", "dry weight"],

@@ -22,6 +22,7 @@ export const sv: Lexicon = {
     ],
     unitPriceCues: ["styckpris", "kostar", "\\bpris\\b", "à"],
     perUnitCues: ["per styck"],
+    perOtherCues: ["per (?:timme|dag|dygn|månad|år|ton|aktie|fat)"],
     totalCues: ["\\bavtal", "\\bkontrakt", "\\bbeställning", "\\bbudget", "värt", "\\btotalt"],
   },
   units: {

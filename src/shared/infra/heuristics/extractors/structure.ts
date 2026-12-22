@@ -65,9 +65,9 @@ const LOAD_BEFORE =
   /(?:cargo|loads?|bombs?|shells?|munitions?|вантаж\p{L}*|поранен\p{L}*|боєприпас\p{L}*|бомб\p{L}*|снаряд\p{L}*|груз\p{L}*|ранен\p{L}*|боеприпас\p{L}*|ракет\p{L}*)\s+(?:with (?:a |an )?)?$/iu;
 const CARRIES = new RegExp(String.raw`(?<!\p{L})${alt((l) => l.verbs.carry)}(?!\p{L})`, "iu");
 
-/** "The warhead's weight": a weight named after its part. */
+/** "The warhead's weight", "the engine weighs": a weight named after its part. */
 const OF_THE_PART =
-  /(?:warhead|payload|explosive|cargo|load|charge|боев\p{L}*|бойов\p{L}*|груза|вантажу|заряда|заряду)['’]?s?\s+$/iu;
+  /(?:warhead|payload|explosive|cargo|load|charge|engine|motor|battery|(?:боев|бойов)\p{L}*(?:\s+част\p{L}*)?|груза|вантажу|заряд[ау]?|двигатель|двигун|батарея|аккумулятор|акумулятор)['’]?s?\s+$/iu;
 
 export function extractStructure(raw: string, add: AddSpec, taken: Taken) {
   for (const [cueKey, key, label] of WEIGHTS)
@@ -79,6 +79,7 @@ export function extractStructure(raw: string, add: AddSpec, taken: Taken) {
       gap: 20,
       notWithin: CHANGED_BY,
       notBetween: PART_WEIGHT,
+      notBefore: OF_THE_PART,
       taken,
     });
 

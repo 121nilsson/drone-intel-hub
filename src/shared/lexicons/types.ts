@@ -27,6 +27,8 @@ export interface Lexicon {
     unitPriceCues: string[];
     /** What follows the amount and makes it the price of one ("apiece", "per missile"). */
     perUnitCues: string[];
+    /** What follows the amount and makes it the price of something else ("per share", "per hour"). */
+    perOtherCues: string[];
     /** Cues that a clause states a programme / contract total, never a unit price. */
     totalCues: string[];
   };

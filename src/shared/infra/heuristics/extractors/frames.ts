@@ -16,7 +16,8 @@ import {
  */
 type Verb = keyof Lexicon["verbs"];
 
-const word = (frag: string) => String.raw`(?<!\p{L})${frag}(?!\p{L})`;
+// Not after a hyphen: "low-flying threats" states no flight.
+const word = (frag: string) => String.raw`(?<![\p{L}-])${frag}(?!\p{L})`;
 /** "With a range of", "із дальністю": the thing before it has that range, so the verb does not. */
 const PROPERTY = /(?<!\p{L})with (?:an? )?(?:\p{L}+ ){0,2}range|дальн\p{L}*ю(?!\p{L})/iu;
 /** "Altitudes of up to 20 km" after a reach, "up to 6 km high": a height. */

@@ -15,6 +15,7 @@ import {
   type Filed,
   type Taken,
   measureCue,
+  sentenceBefore,
 } from "./common";
 import { reachOf } from "./frames";
 
@@ -27,16 +28,29 @@ const TARGET_ALTITUDE = ["target_altitude_max", "Maximum target altitude"] as co
  * height also the mention of a target, which does not say enough to file it ("цілі висотою").
  */
 function altitudeOf(said: string, sentence: string): Filed | undefined {
-  if (/пол[её]та|польоту|(?:operating|operational|flight|cruising) /iu.test(said)) return ALTITUDE;
+  if (/пол[её]та|польоту|(?:рабоч|робоч)|(?:operating|operational|flight|cruising) /iu.test(said))
+    return ALTITUDE;
   if (ENGAGES.test(sentence)) return TARGET_ALTITUDE;
   return /высот|висот|потолком|стелею|altitude/iu.test(said) && NEAR_TARGET.test(sentence)
     ? undefined
     : ALTITUDE;
 }
 
+/** The wind's speed or a shell's, by the word right before the cue: "wind speeds of up to". */
+const NOT_THE_SYSTEMS =
+  /(?<!\p{L})(?:wind|gust|muzzle|initial|вітр\p{L}*|ветр\p{L}*|початков\p{L}*|начальн\p{L}*)\s+$/iu;
+/** What is struck flies at it: "intercept drones flying at 600 km/h", "цели, летящие со". */
+const STRUCK_FLIES = new RegExp(
+  String.raw`(?:${ENGAGES.source})[^.!?;\n]*(?<!\p{L})(?:flying|(?:that|which) fly|(?:які|що) летять|летящ\p{L}*)[^.!?;\n]{0,24}$`,
+  "iu",
+);
+/** The same where the cue itself says it flies: "catch Shahed drones [flying at up to] 200 km/h". */
+const STRUCK = new RegExp(`${ENGAGES.source}|(?<!\\p{L})(?:catch|chase|counter)(?!\\p{L})`, "iu");
+const struckFlies = (said: string) => (/^flying/iu.test(said) ? STRUCK : STRUCK_FLIES);
+
 /** A speed that is a rule's, the wind's or another thing's: "limited to 90 km/h", "faster than". */
 const OTHERS_SPEED =
-  /(?:limit|restrict|threshold|faster than|slower than|wind|gust|exceed(?:s|ing)? the|targeting|огранич|обмеж|порог|быстрее|швидше|ветер|ветр|вітер|вітр)[^.!?;\n]*$/iu;
+  /(?:снаряд|кул[іь](?!\p{L})|пул[ия](?!\p{L})|limit|restrict|threshold|faster than|slower than|(?<!\p{L})wind(?!\p{L})|gust|exceed(?:s|ing)? the|targeting|огранич|обмеж|порог|быстрее|швидше|ветер|ветр|вітер|вітр)[^.!?;\n]{0,60}$/iu;
 
 /** Airframe performance: speed, range, endurance, ceiling, wingspan - every registered language. */
 export function extractUav(raw: string, add: AddSpec, taken: Taken) {
@@ -48,6 +62,8 @@ export function extractUav(raw: string, add: AddSpec, taken: Taken) {
     label: "Maximum speed",
     gap: 16,
     notAfter: TARGET_SPEED,
+    notBefore: NOT_THE_SYSTEMS,
+    notInSentence: struckFlies,
     taken,
   });
   measureCue(raw, add, {
@@ -66,6 +82,7 @@ export function extractUav(raw: string, add: AddSpec, taken: Taken) {
     label: "Speed",
     gap: 16,
     notAfter: NOT_PLAIN_SPEED,
+    notBefore: new RegExp(`${NOT_THE_SYSTEMS.source}|${STRUCK_FLIES.source}`, "iu"),
     notInSentence: () => OTHERS_SPEED,
     notBetween: OTHERS_SPEED,
     taken,
@@ -79,6 +96,7 @@ export function extractUav(raw: string, add: AddSpec, taken: Taken) {
     if (f.unit !== "km/h" || taken.has(f)) continue;
     const before = raw.slice(Math.max(0, f.start - 40), f.start);
     if (NOT_PLAIN_SPEED.test(before.slice(-24)) || OTHERS_SPEED.test(before)) continue;
+    if (STRUCK_FLIES.test(sentenceBefore(raw, f.start))) continue;
     add("speed", "Speed", f.value, f.unit, raw.slice(f.start, f.end));
   }
   for (const order of ["before", "after"] as const)
