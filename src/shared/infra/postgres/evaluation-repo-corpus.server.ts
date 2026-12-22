@@ -24,16 +24,40 @@ export function createPostgresCorpusVersions(): CorpusVersions {
 
 export function createPostgresGitCorpusStore(): GitCorpusStore {
   return {
-    async gitFixtureExists(id) {
-      const existing =
-        await db()`select 1 from eval_corpus where id = ${id} and origin = 'git_import'`;
-      return existing.length > 0;
+    async latestFixtures() {
+      const rows = await db()`
+        select distinct on (id) id, version, kind, fixture, status, origin, decided_by
+        from eval_corpus order by id, version desc`;
+      return rows.map((r) => ({
+        id: r["id"] as string,
+        version: r["version"] as number,
+        kind: r["kind"] as "positive" | "negative",
+        fixture: r["fixture"],
+        status: r["status"] as string,
+        origin: r["origin"] as string,
+        decidedBy: (r["decided_by"] as string | null) ?? null,
+      }));
     },
 
     async insertGitFixture({ id, kind, fixture }) {
       await db()`
         insert into eval_corpus (id, version, kind, fixture, status, origin, observed_at)
         values (${id}, 1, ${kind}, ${db().json(sanitizeJson(fixture as unknown as JSONValue))}, 'approved', 'git_import', now())`;
+    },
+
+    async supersedeGitFixture({ id, version, kind, fixture }) {
+      return await db().begin(async (tx) => {
+        const old = await tx`
+          update eval_corpus set status = 'superseded', decided_at = now(), decided_by = 'git_import'
+          where id = ${id} and version = ${version} and origin = 'git_import'
+            and status = 'approved' and decided_by is null
+          returning id`;
+        if (!old.length) return false;
+        await tx`
+          insert into eval_corpus (id, version, kind, fixture, status, origin, observed_at, supersedes)
+          values (${id}, ${version + 1}, ${kind}, ${db().json(sanitizeJson(fixture as unknown as JSONValue))}, 'approved', 'git_import', now(), ${version})`;
+        return true;
+      });
     },
   };
 }

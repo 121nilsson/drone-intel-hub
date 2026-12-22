@@ -24,14 +24,35 @@ export interface CorpusVersions {
   recordVersion(version: number, note: string): Promise<void>;
 }
 
+/** The latest stored version of one fixture id, whatever its origin and status. */
+export interface LatestFixtureRow {
+  id: string;
+  version: number;
+  kind: "positive" | "negative";
+  fixture: unknown;
+  status: string;
+  origin: string;
+  decidedBy: string | null;
+}
+
 /** Importing the git-tracked corpus files as approved fixtures. */
 export interface GitCorpusStore {
-  gitFixtureExists(id: string): Promise<boolean>;
+  latestFixtures(): Promise<LatestFixtureRow[]>;
   insertGitFixture(row: {
     id: string;
     kind: "positive" | "negative";
     fixture: unknown;
   }): Promise<void>;
+  /**
+   * In one transaction: marks the named approved, undecided git_import version superseded and
+   * stores the fixture as the next one. False when that row is no longer so.
+   */
+  supersedeGitFixture(row: {
+    id: string;
+    version: number;
+    kind: "positive" | "negative";
+    fixture: unknown;
+  }): Promise<boolean>;
 }
 
 /** Writing fixtures harvested from agreement. */

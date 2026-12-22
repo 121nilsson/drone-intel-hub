@@ -3,6 +3,7 @@ import type { StorageBackend } from "@/shared/contracts/backend";
 import type {
   CorpusFixtureRow,
   EvaluationRepo,
+  LatestFixtureRow,
   StoredReport,
 } from "@/shared/contracts/evaluation-repo";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
@@ -35,11 +36,18 @@ interface FakeState {
   releases: string[];
   corpusVersion: number;
   recordedVersions: { version: number; note: string }[];
-  gitFixtures: { id: string; kind: string }[];
+  gitFixtures: LatestFixtureRow[];
   reports: StoredReport[];
   pending: CorpusFixtureRow[];
   tally: { status: string; n: number }[];
   decisions: { id: string; version: number; status: string }[];
+}
+
+function gitRow(
+  row: Pick<LatestFixtureRow, "id" | "kind" | "fixture">,
+  version = 1,
+): LatestFixtureRow {
+  return { ...row, version, status: "approved", origin: "git_import", decidedBy: null };
 }
 
 function fakeRepo(state: FakeState): EvaluationRepo {
@@ -58,9 +66,20 @@ function fakeRepo(state: FakeState): EvaluationRepo {
     recordVersion: async (version, note) => {
       state.recordedVersions.push({ version, note });
     },
-    gitFixtureExists: async (id) => state.gitFixtures.some((f) => f.id === id),
-    insertGitFixture: async ({ id, kind }) => {
-      state.gitFixtures.push({ id, kind });
+    latestFixtures: async () => {
+      const latest = new Map<string, LatestFixtureRow>();
+      for (const r of state.gitFixtures)
+        if ((latest.get(r.id)?.version ?? 0) < r.version) latest.set(r.id, { ...r });
+      return [...latest.values()];
+    },
+    insertGitFixture: async (row) => {
+      state.gitFixtures.push(gitRow(row));
+    },
+    supersedeGitFixture: async ({ version, ...row }) => {
+      const old = state.gitFixtures.find((f) => f.id === row.id && f.version === version)!;
+      old.status = "superseded";
+      state.gitFixtures.push(gitRow(row, version + 1));
+      return true;
     },
     fixtureIdExists: async () => false,
     insertHarvestedFixture: async () => {},
@@ -211,7 +230,43 @@ describe("the evaluation jobs against an in-memory EvaluationRepo", () => {
     expect(state.gitFixtures.some((f) => f.kind === "negative")).toBe(true);
 
     const second = await importGitCorpus();
-    expect(second).toEqual({ imported: 0, skipped: first.imported });
+    expect(second).toEqual({ imported: 0, updated: 0, skipped: first.imported, removed: [] });
+  });
+
+  it("supersedes a fixture whose git answer changed, once", async () => {
+    await importGitCorpus();
+    const [changed, reordered] = state.gitFixtures;
+    changed!.fixture = { ...(changed!.fixture as object), expect: [] };
+    // The same answer as jsonb hands it back: other key order.
+    reordered!.fixture = Object.fromEntries(Object.entries(reordered!.fixture as object).reverse());
+
+    expect(await importGitCorpus()).toMatchObject({ imported: 0, updated: 1 });
+    const versions = state.gitFixtures.filter((f) => f.id === changed!.id);
+    expect(versions.map((f) => [f.version, f.status])).toEqual([
+      [1, "superseded"],
+      [2, "approved"],
+    ]);
+    expect(await importGitCorpus()).toMatchObject({ imported: 0, updated: 0 });
+  });
+
+  it("leaves a row an analyst, another origin or a rejection holds", async () => {
+    await importGitCorpus();
+    const [analyst, adjudicated, rejected] = state.gitFixtures;
+    analyst!.decidedBy = "analyst";
+    adjudicated!.origin = "adjudication";
+    rejected!.status = "rejected";
+    for (const row of [analyst, adjudicated, rejected]) row!.fixture = { id: row!.id };
+    const before = structuredClone(state.gitFixtures);
+
+    expect(await importGitCorpus()).toMatchObject({ imported: 0, updated: 0 });
+    expect(state.gitFixtures).toEqual(before);
+  });
+
+  it("reports an imported id the files no longer hold and keeps it", async () => {
+    state.gitFixtures.push(gitRow({ id: "gone", kind: "positive", fixture: { id: "gone" } }));
+
+    expect((await importGitCorpus()).removed).toEqual(["gone"]);
+    expect(state.gitFixtures.find((f) => f.id === "gone")?.status).toBe("approved");
   });
 
   it("maps stored reports to the rows the Evaluation page shows", async () => {
@@ -330,7 +385,12 @@ describe("a backend without SQL (the null adapter) answers as dbConfigured() ===
       adjudicated: 0,
       inserted: 0,
     });
-    expect(await importGitCorpus()).toEqual({ imported: 0, skipped: 0 });
+    expect(await importGitCorpus()).toEqual({
+      imported: 0,
+      updated: 0,
+      skipped: 0,
+      removed: [],
+    });
   });
 
   it("returns the empty reads", async () => {
