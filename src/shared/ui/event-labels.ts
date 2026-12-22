@@ -1,3 +1,15 @@
+import {
+  CircleDot,
+  Crosshair,
+  Eye,
+  Factory,
+  Flag,
+  FlaskConical,
+  ShieldX,
+  Sparkles,
+  Truck,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReportedEvent, ReportedEventKind } from "@/entities/drone/types";
 
 /** How a reported event reads on the dossier and in the briefing. */
@@ -14,6 +26,19 @@ export const EVENT_KIND_LABEL: Record<ReportedEventKind, string> = {
   other: "Event",
 };
 
+/** In the order a list grouped by kind shows them; what has no kind of its own comes last. */
+export const EVENT_KIND_ICON: Record<ReportedEventKind, LucideIcon> = {
+  strike: Crosshair,
+  shootdown: ShieldX,
+  capture: Flag,
+  sighting: Eye,
+  test: FlaskConical,
+  unveiling: Sparkles,
+  delivery: Truck,
+  production: Factory,
+  other: CircleDot,
+};
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "12 Mar 2025", "Mar 2025" or "2025", as far as the report dated it. */
@@ -24,4 +49,36 @@ export function eventDateText(e: Pick<ReportedEvent, "date" | "dateLabel">): str
   const month = m ? MONTHS[Number(m) - 1] : undefined;
   if (!month) return y ?? d;
   return day ? `${Number(day)} ${month} ${y}` : `${month} ${y}`;
+}
+
+/** "12 Mar 2025" for an ISO day, "Mar 2025" for a month, "2025" for a year. */
+export const dayText = (date: string): string => eventDateText({ date });
+
+/** The heading over a day, a month or a year: "21 December 2026", "December 2026", "2026". */
+export function periodText(period: string): string {
+  const [y, m, day] = period.split("-");
+  if (!m) return period;
+  return new Date(Date.UTC(Number(y), Number(m) - 1, Number(day ?? 1))).toLocaleDateString(
+    "en-GB",
+    {
+      ...(day ? { day: "numeric" } : {}),
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    },
+  );
+}
+
+/**
+ * The report's own wording of the date, where it says something the resolved date does not: "first
+ * quarter of 2030" beside 2030, "over the past 24 hours" beside no date at all. Not "16 December"
+ * beside 16 Dec 2026, nor "in December 2026" beside Dec 2026.
+ */
+export function eventWording(e: Pick<ReportedEvent, "date" | "dateLabel">): string | undefined {
+  const wording = e.dateLabel?.trim();
+  if (!wording || !e.date) return wording || undefined;
+  if (e.date.length === 10) return undefined;
+  const said = wording.toLowerCase().replace(/^(?:in|during)\s+/, "");
+  const same = [e.date, dayText(e.date), periodText(e.date)].map((t) => t.toLowerCase());
+  return same.includes(said) ? undefined : wording;
 }
