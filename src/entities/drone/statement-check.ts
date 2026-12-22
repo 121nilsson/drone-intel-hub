@@ -36,9 +36,53 @@ const PROGRAM_KEY =
 const PLAN =
   /(?<!\p{L})(?:will (?:build|buy|order|procure|produce|deliver|field|develop|extend|increase|have|be)|would (?:build|buy|order|deliver|extend|increase|be)|plans? to|planned|intends? to|intended to (?:extend|increase|reach|achieve|build)|aims? to|aimed at|seeks? to|competes? to|to extend|being discussed|under discussion|is expected to|are expected to|expected to reach|could be|should (?:be|have|reach)|планує|планують|планується|планувалося|має намір|мають намір|має на меті|збирається|збираються|прагне|прагнуть|очікується|обговорюється|планирует|планируют|планируется|планировалось|намерен[аоы]?|намеревается|намереваются|собирается|собираются|стремится|стремятся|ожидается|обсуждается)(?!\p{L})|(?<!(?:дозволя[єю]\p{L}*|да[єю]т?ь? змогу|можна|вдал[оа]ся|вдалось|здатн\p{L}*|позволя\p{L}*|да[её]т? возможность|дают возможность|можно|удалось|способн\p{L}*)\s+)(?<!\p{L})(?:скоротити|збільшити|подовжити|сократить|увеличить|продлить)(?!\p{L})/iu;
 
-/** A cost of using the system once, not its price: "firing cost $1.50 per shot". */
+/** A cost of using the system, not its price: "$1.50 per shot", "година польоту F-35 коштує …". */
 const PER_USE =
-  /(?<!\p{L})(?:per|each|every)\s+(?:shot|engagement|round|firing|launch|intercept(?:ion)?|kill)(?!\p{L})|(?<!\p{L})(?:shot|engagement|firing)\s+costs?(?!\p{L})|costs?\s+(?:per|of each)\s+(?:shot|engagement)/iu;
+  /(?<!\p{L})(?:per|each|every)\s+(?:shot|engagement|round|firing|launch|intercept(?:ion)?|kill|(?:flight\s+)?hour)(?!\p{L})|(?<!\p{L})(?:shot|engagement|firing|flight[- ]hour)\s+costs?(?!\p{L})|costs?\s+(?:per|of each)\s+(?:shot|engagement)|(?<!\p{L})(?:(?:одного|одного\s+лазерного|кожного|каждого|один|за)\s+(?:постріл\p{L}*|выстрел\p{L}*)|годин\p{L}\s+польоту|час\p{L}?\s+пол[её]та|льотн\p{L}+\s+годин\p{L}|л[её]тн\p{L}+\s+час\p{L}?)(?!\p{L})/iu;
+
+/** Money that is a deal's, an order's or a budget's, in the sentence that carries the figure. */
+const DEAL =
+  /(?<!\p{L})(?:contracts?|deals?|orders?|ordered|packages?|pledg\p{L}+|investments?|invest(?:ed|ing|s)?|funding|funds?|budgets?|sav(?:e|es|ed|ing|ings)|worth of|contracted|awarded|contract\p{L}*|контракт\p{L}*|замовлен\p{L}*|заказ\p{L}*|інвест\p{L}*|инвест\p{L}*|пакет\p{L}*|бюджет\p{L}*|фінансуван\p{L}*|финансирован\p{L}*)(?!\p{L})/iu;
+/** Words that make the sentence's money one unit's after all. */
+const PER_UNIT =
+  /(?<!\p{L})(?:each|apiece|per (?:unit|missile|drone|round|system|aircraft|interceptor|vehicle|rocket|bomb|piece)|unit (?:cost|price)|costs?|priced?|одн\p{L}{1,4}|кожн\p{L}*|кажд\p{L}*|штук\p{L}*|за одиницю|за единицу|коштує|стоит|вартіст\p{L}*|стоимост\p{L}*|цін\p{L}*|цен\p{L}*)(?!\p{L})/iu;
+
+/** What the system carries or fires, as a count: a number is one of its own, not of an order. */
+const LOAD_KEY =
+  /^(?:(?:number_of_|max_|total_)?(?:missiles?|rockets?|interceptors?|launchers?|bombs?|munitions?|antennas?|launch_tubes))(?:_(?:count|number|capacity|total))?$/;
+const TRADE =
+  /(?<!\p{L})(?:order(?:ed|s)?|deliver(?:ed|y|ies)?|procure\p{L}*|purchas\p{L}*|produc(?:e|es|ed|ing|tion)|suppl(?:y|ies|ied)|per year|a year|annual(?:ly)?|stockpiles?|needs?|замов\p{L}*|заказ\p{L}*|поста(?:в|ч)\p{L}*|закуп\p{L}*|виробництв\p{L}*|производств\p{L}*|на рік|в год|щороку|ежегодно)(?!\p{L})/iu;
+
+/**
+ * One flight told as an event: "flew 421 km", "landed 3 hours later", "подолав майже 30 км". What
+ * was flown once is under what the system can do, by an amount the sentence does not say.
+ */
+const ONE_FLIGHT =
+  /(?<!\p{L})(?:flew|travel(?:l)?ed|covered|completed|landed|logged|stayed (?:aloft|airborne)|remained (?:aloft|airborne)|was flown|trip|подола(?:в|ла|ло|ли)|пролет[іе](?:в|л|ла|ло|ли)|преодолел\p{L}*|долетел\p{L}*|долет[іи]\p{L}+|пройшо?в|прошел|прошёл|протрима\p{L}+|продержал\p{L}*)(?!\p{L})/iu;
+/** Words that say the event was a capability shown, or that the sentence states one. */
+const CAPABILITY =
+  /(?<!\p{L})(?:can|could|capable|able to|up to|maximum|max|range of|endurance of|здатн\p{L}*|способн\p{L}*|мож(?:е|уть|ет)|могут|максимальн\p{L}*|до(?=\s*\d))(?!\p{L})/iu;
+
+/** Satellite navigation named as what is missing, jammed or not needed. */
+const WITHOUT_GNSS =
+  /(?<!\p{L})(?:gps|gnss|satellite navigation|satellite)[- ]?(?:denied|free|independent|jamm\p{L}+|contested|degraded|spoof\p{L}+|alternative)|(?<!\p{L})(?:without|no|not|loss of|lose|losing|lost|absence of|instead of|replac\p{L}+|jam(?:s|med|ming)?|independent of|deny\p{L}*|denied|relian(?:ce|t) on)(?:\s+[\p{L}-]+){0,3}\s+(?:gps|gnss|satellite)|(?<!\p{L})(?:без|відсутн\p{L}*|отсутств\p{L}*|глуш\p{L}*|придушен\p{L}*|подавлен\p{L}*|втрат\p{L}*|потер\p{L}*)(?:\s+[\p{L}-]+){0,4}\s+(?:gps|gnss|супутник\p{L}*|спутник\p{L}*)/iu;
+
+/** Satellite navigation named as what the system flies by, whatever else the sentence says of it. */
+const WITH_GNSS =
+  /(?<!\p{L})(?:us(?:e|es|ing)|pairs|combin(?:es|ing)|m-code|via|by)(?:\s+[\p{L}"“-]+){0,3}\s+["“]?(?:gps|gnss|satellite)(?![- ]?(?:denied|free|independent|jamm|degraded))|(?:gps|gnss|satellite)[- ](?:guided|aided)/iu;
+
+/** The speed of what is shot at: "a target 10 inches wide and flying at 60 km/h". */
+const TARGET_FLIES =
+  /(?<!\p{L})(?:targets?|цел[ьиейя]\p{L}*|ціл[ьіейя]\p{L}*)(?!\p{L})(?:(?!\s(?:at|while|before)\s)[^.;]){0,80}?(?<!\p{L})(?:flying|moving|travel(?:l)?ing|летят\p{L}*|летить|летит|рухає\p{L}*|движ\p{L}*)(?!\p{L})/iu;
+
+/** A speed that is a limit someone set, not what the system flies. */
+const SPEED_LIMIT =
+  /(?<!\p{L})(?:speed (?:limit|cap|restriction)s?|capped|\d+\s*(?:km\/h|kmh|mph|kph)\s+(?:cap|limit)|restrict(?:ed|ion|s)?|обмеж\p{L}*|огранич\p{L}*|ліміт\p{L}*|лимит\p{L}*)(?!\p{L})/iu;
+
+const ON_WATER =
+  /(?<!\p{L})(?:on (?:the )?water|afloat|на воді|по воді|на воде|по воде)(?!\p{L})/iu;
+const ON_LAND =
+  /(?<!\p{L})(?:on (?:land|road|the ground)|overland|roads?|суш\p{L}*|суходол\p{L}*|по дорозі|по дороге|шосе|шоссе|ґрунт\p{L}*|грунт\p{L}*)(?!\p{L})/iu;
 
 /** The attributes whose figure carries a unit; a bare number there is a count of something else. */
 const MEASURE_KEY =
@@ -56,10 +100,43 @@ const NUMBER_WORD =
 /** Latin script only: a Cyrillic or other value is not judged for English words. */
 const latinOnly = (s: string) => !/[^\s\p{P}\p{S}\p{N}\p{Script=Latin}]/u.test(s);
 
+/** Words a title-case headline capitalises before a real count: "With 32 Missile Cells". */
+const COUNTS =
+  /^(?:with|of|and|to|for|has|have|carr(?:y|ies)|fires?|over|than|at|least|about|around|nearly|from|its|the|by|in|on|all)$/iu;
+
+/**
+ * Whether a count's number belongs to a name: the word before it is capitalised ("Aster 30
+ * missiles", "Arrow 4 missile"), or a word that numbers things ("Block 2 missile", "Mach 2
+ * missiles", "проєкту 11356"). Read in the post's own letters: a lower-case word before the number
+ * is a verb or a preposition, and the number a count.
+ */
+function numberInName(value: string, written: string): boolean {
+  const figure = /\d+/.exec(value)?.[0];
+  if (!figure) return false;
+  const at = [
+    ...written.matchAll(new RegExp(`(\\p{L}[\\p{L}\\d'’-]*)[\\s-]+${figure}(?![\\d.,]*\\d)`, "gu")),
+  ];
+  // Every place must read so: "the Aster 30 battery fires 30 missiles" states a count too.
+  return (
+    at.length > 0 &&
+    at.length ===
+      [...written.matchAll(new RegExp(`(?<![\\d.,])${figure}(?![\\d.,]*\\d)`, "gu"))].length &&
+    at.every(
+      (m) =>
+        (/^\p{Lu}/u.test(m[1]!) && m.index > 0 && !COUNTS.test(m[1]!)) ||
+        /^(?:block|mach|project|zone|mark|про[єе]кт\p{L}*|мах\p{L}?|блок\p{L}*|зон\p{L}*)$/iu.test(
+          m[1]!,
+        ),
+    )
+  );
+}
+
 export function statementVerdict(
   spec: SpecAttribute,
   value: string,
   passage: string,
+  /** The passage as the post writes it, for the capitals; the folded one when there is none. */
+  written = passage,
 ): StatementVerdict {
   const uncertain = (rule: VerifierRule, detail: string, clause = passage): StatementVerdict => ({
     applicable: true,
@@ -94,6 +171,61 @@ export function statementVerdict(
         "attribute_words.cost_of_use",
         `the figure is a cost of use ("${use[0].trim()}"), not the unit's price`,
       );
+  }
+
+  if (/^(?:unit_)?(?:cost|price)|(?:cost|price)$/.test(key) && !/program|total/.test(key)) {
+    const deal = DEAL.exec(passage);
+    if (deal && !PER_UNIT.test(passage))
+      return uncertain(
+        "attribute_words.deal_value",
+        `the money is a deal's or a budget's ("${deal[0].trim()}"), not one unit's price`,
+      );
+  }
+  if (LOAD_KEY.test(key)) {
+    if (numberInName(value, written))
+      return uncertain(
+        "attribute_words.number_in_name",
+        'the number is part of a name ("Arrow 4 missile"), not a count',
+      );
+    const trade = TRADE.exec(passage);
+    if (trade)
+      return uncertain(
+        "attribute_words.traded_count",
+        `a count of what was ordered, built or delivered ("${trade[0].trim()}"), not of what one system carries`,
+      );
+  }
+  if (/^(?:max_|maximum_|operational_|flight_)?(?:range|endurance)(?:_max)?$/.test(key)) {
+    const flown = ONE_FLIGHT.exec(passage);
+    if (flown && !CAPABILITY.test(passage))
+      return uncertain(
+        "attribute_words.one_flight",
+        `the figure is one flight's ("${flown[0].trim()}"), not what the system can do`,
+      );
+  }
+  if (/guidance|navigation/.test(key) && /gps|gnss|satellite|супутник|спутник/iu.test(value)) {
+    const gone = WITHOUT_GNSS.exec(passage);
+    if (gone && !WITHOUT_GNSS.test(value) && !WITH_GNSS.test(passage))
+      return uncertain(
+        "attribute_words.without_it",
+        `the sentence names satellite navigation as missing or jammed ("${gone[0].trim()}")`,
+      );
+  }
+  if (/speed/.test(key) && !/target|intercept/.test(key)) {
+    if (TARGET_FLIES.test(passage))
+      return uncertain(
+        "attribute_words.target_speed",
+        "the speed is the target's, not the system's own",
+      );
+    const limit = SPEED_LIMIT.exec(passage);
+    if (limit)
+      return uncertain(
+        "attribute_words.speed_limit",
+        `the speed is a limit someone set ("${limit[0].trim()}"), not the system's own`,
+      );
+  }
+  if (/range.*(?:land|ground|road)|(?:land|ground|road).*range/.test(key)) {
+    if (ON_WATER.test(passage) && !ON_LAND.test(passage))
+      return uncertain("attribute_words.on_water", "the figure is for water, not for land");
   }
 
   // An attribute with no unit anywhere that holds a bare number is a count of whatever the quote

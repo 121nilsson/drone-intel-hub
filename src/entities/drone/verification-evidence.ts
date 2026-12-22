@@ -65,11 +65,14 @@ export function evidenceCheck(
  * a sentence only when a capital or an opening quote follows, so "1.5 km" and "approx. 2,000 km"
  * stay whole; a split that still lands inside a sentence is covered by the window pass below.
  */
-export const sentencesOf = (text: string) =>
-  text
-    .split(/(?<=[.!?…])\s+(?=[\p{Lu}«"“])|\n+/u)
-    .map(fold)
-    .filter(Boolean);
+export const sentencesOf = (text: string) => rawSentencesOf(text).map(fold);
+
+/**
+ * The same sentences as the post writes them. Index for index those of `sentencesOf`, so a passage's
+ * `at` finds its capitals again: folding drops the one mark that tells a name from a common word.
+ */
+export const rawSentencesOf = (text: string) =>
+  text.split(/(?<=[.!?…])\s+(?=[\p{Lu}«"“])|\n+/u).filter((s) => fold(s));
 
 /** The longest run of consecutive sentences a quote is looked for in (a spec list over lines). */
 const MAX_WINDOW = 4;

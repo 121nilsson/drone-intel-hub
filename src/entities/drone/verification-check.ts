@@ -69,8 +69,21 @@ import type { VerifierRule } from "./verification-rules";
  * Geran-5, "Шахеда-136" is Shahed-136; name-key.ts). Only the family name matched before, so such a
  * sentence was rejected or held as being about Geran. The hyphen and the whole number must stand:
  * "Герани-5К" is not Geran-5 and "Герани 5 ноября" is a date.
+ * 30: figures of another kind than their attribute are uncertain (statement-check.ts): a number that
+ * belongs to a name ("Arrow 4 missile" as four missiles), an ordered or delivered count, one flight's
+ * distance or duration as the system's range, satellite navigation named as jammed or missing, a
+ * speed limit, the target's speed, a deal's value as a unit price, a cost per flight hour, a range on
+ * water filed as one on land. A figure for a micro or mini drone fails under "nano drone".
+ * Also 30: "Wing Loong II" no longer matches "Wing Loong III" (name-key.ts).
+ * Also 30: a catalogue name the post uses only as a common word ("power", "ahead", Ukrainian "один"
+ * for ODIN) names no system (verification-ordinary.ts).
+ * Also 30: a name or a "rival" the catalogue does not hold, standing as the subject of a property,
+ * and a sentence that names this system only as a target or a measure ("downed 300 Shahed-136",
+ * "smaller than the Shahed-136"), take the figure from this system on every pass path
+ * (verification-foreign.ts). A system's own name written only as a common word ("за один рейс")
+ * vouches for nothing.
  */
-export const VERIFIER_VERSION = "deterministic-29";
+export const VERIFIER_VERSION = "deterministic-30";
 
 interface CheckInput {
   kind: VerificationKind;
