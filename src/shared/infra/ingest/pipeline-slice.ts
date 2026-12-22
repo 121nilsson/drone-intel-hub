@@ -5,7 +5,12 @@ import type {
   PipelinePrimaryResult,
   PipelineResult,
 } from "./pipeline-types";
-import { collidesWithCatalog, notASystemName, suppressedNameKeys } from "./pipeline-triage";
+import {
+  collidesWithCatalog,
+  notASystemName,
+  suppressedNameKeys,
+  takenBackFrom,
+} from "./pipeline-triage";
 import {
   annotate,
   applyNormalization,
@@ -100,10 +105,13 @@ export function applyRelatedSystems(
       (!primaryMatch && primaryName && slice.name.toLowerCase() === primaryName)
     )
       continue;
-    const extraction = applyNormalization(
+    const { matchId, ...read } = applyNormalization(
       extractionForSystem(all, slice, notes),
       d.taxonomies?.terms(),
     ).extraction;
+    // Somebody took this post back out of that entry: it goes to the queue, still refused there.
+    const refused = !!matchId && takenBackFrom(d, context.dispatchId, matchId);
+    const extraction: Extraction = { ...read, ...(matchId && !refused ? { matchId } : {}) };
     const candidate: Candidate = {
       id: crypto.randomUUID(),
       raw: primary.candidate.raw,
@@ -119,6 +127,7 @@ export function applyRelatedSystems(
         ? { hashProvenance: context.hashProvenance }
         : {}),
       createdAt: new Date().toISOString(),
+      ...(refused ? { refusedEntryId: matchId, refusedBy: "analyst" } : {}),
       tier: primary.candidate.tier,
       extraction,
       quality: {
@@ -228,6 +237,7 @@ export function applyRelatedSystems(
       }
     } else if (
       d.autoPromoteThreshold !== undefined &&
+      !refused &&
       extraction.name &&
       extraction.confidence >= d.autoPromoteThreshold &&
       !collidesWithCatalog(extraction, catalogueOf(d.drones)) &&

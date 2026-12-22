@@ -19,11 +19,17 @@ export const systemKey = (c: Pick<Candidate, "extraction">) =>
 
 /**
  * A candidate that must stay whatever repeats it: an analyst's decision (the ground truth the
- * evaluation is scored on), one that created a catalog entry (the entry names it as its source),
- * and one its post still lists as the current reading.
+ * evaluation is scored on, or a merge taken back, which later readings of the post look up), one
+ * that created a catalog entry (the entry names it as its source), and one its post still lists as
+ * the current reading.
  */
 export function keepsItsPlace(c: Candidate, current: ReadonlySet<string>): boolean {
-  return c.resolvedBy === "analyst" || c.status === "promoted" || current.has(c.id);
+  return (
+    c.resolvedBy === "analyst" ||
+    c.refusedBy === "analyst" ||
+    c.status === "promoted" ||
+    current.has(c.id)
+  );
 }
 
 /** The candidates a later reading of the same post and system has replaced. */

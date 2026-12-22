@@ -66,6 +66,18 @@ export const fetchLedgerCounts = createServerFn({ method: "GET" })
     async ({ data }): Promise<Record<string, number>> => await readLedgerCounts(data.target),
   );
 
+/** The owner's undo of a merged report, reachable from its Ledger row, by that row's target. */
+export const undoMergedReport = createServerFn({ method: "POST" })
+  .validator((d: { targetId: string }) => {
+    if (!d || typeof d.targetId !== "string" || !/^[^/]+\/[^/]+$/.test(d.targetId))
+      throw new Error("targetId must name an entry and a reading");
+    return { targetId: d.targetId.slice(0, 200) };
+  })
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackMerge } = await import("./catalog-decisions.server");
+    return await takeBackMerge(data.targetId);
+  });
+
 export const recordVerificationRun = createServerFn({ method: "POST" })
   .validator(checkRun)
   .handler(async ({ data }) => {

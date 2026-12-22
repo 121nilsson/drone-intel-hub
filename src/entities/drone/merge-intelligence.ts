@@ -26,6 +26,14 @@ function uniqueBy<T>(current: T[], incoming: T[], key: (value: T) => string): T[
   return out;
 }
 
+/** What makes two observations one; the record of a merge names them the same way. */
+export const componentKey = (c: SupplyComponent) =>
+  `${norm(c.part)}|${norm(c.manufacturer)}|${norm(c.model ?? "")}`;
+export const payloadKey = (p: PayloadObservation) =>
+  `${norm(p.name)}|${p.weightKg ?? ""}|${p.quantity ?? ""}`;
+export const sensorKey = (s: SensorObservation) =>
+  `${s.category}|${norm(s.name)}|${norm(s.model ?? "")}`;
+
 function components(
   current: SupplyComponent[],
   incoming: SupplyComponent[],
@@ -34,7 +42,7 @@ function components(
   return uniqueBy(
     current,
     incoming.map((c) => ({ ...c, ...(sourceId && !c.sourceId ? { sourceId } : {}) })),
-    (c) => `${norm(c.part)}|${norm(c.manufacturer)}|${norm(c.model ?? "")}`,
+    componentKey,
   );
 }
 
@@ -46,7 +54,7 @@ function payloads(
   return uniqueBy(
     current,
     incoming.map((p) => ({ ...p, ...(sourceId && !p.sourceId ? { sourceId } : {}) })),
-    (p) => `${norm(p.name)}|${p.weightKg ?? ""}|${p.quantity ?? ""}`,
+    payloadKey,
   );
 }
 
@@ -58,7 +66,7 @@ function sensors(
   return uniqueBy(
     current,
     incoming.map((s) => ({ ...s, ...(sourceId && !s.sourceId ? { sourceId } : {}) })),
-    (s) => `${s.category}|${norm(s.name)}|${norm(s.model ?? "")}`,
+    sensorKey,
   );
 }
 
@@ -67,7 +75,8 @@ function mergeOrganizationLinks(
   incoming: OrganizationLink[] | undefined,
   now: string,
 ): OrganizationLink[] {
-  const out: OrganizationLink[] = [...(existing ?? [])];
+  // Copies: a link updated below must not change the entry it was read from.
+  const out: OrganizationLink[] = (existing ?? []).map((link) => ({ ...link }));
   const byId = new Map(out.map((link) => [`${link.organizationId}|${link.role}`, link]));
   for (const link of incoming ?? []) {
     const normalized: OrganizationLink = {

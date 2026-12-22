@@ -19,6 +19,7 @@ import { buildConflictMap, intakeAliasClaims } from "@/entities/drone/alias-clai
 import { toRFLink } from "@/entities/normalization/apply";
 import { verifyNewClaims } from "@/entities/drone/verification";
 import { originFor, UNKNOWN_ORIGIN, withOriginClaim } from "@/entities/drone/origin-audit";
+import { factKeys, without } from "@/entities/drone/intake-record";
 import { claimProcessingRef } from "./processing-lineage";
 
 /**
@@ -181,36 +182,47 @@ export function promote(
   return changed.find((x) => x.id === drone.id) ?? drone;
 }
 
-export function mergeInto(
-  c: Candidate,
-  droneId: string,
-  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies" | "held">,
-) {
-  const target = storedEntry(d.drones, droneId);
-  if (!target) return;
-  const extracted = applyNormalization(c.extraction, d.taxonomies?.terms()).extraction;
-  const applyMerge = (base: Drone): Drone => {
-    // Read from `base`, not from the caller's `target`: a replay after a conflict is handed the
-    // stored copy, which may carry a claim another writer just added. That claim came from a
-    // different post, so it must not be checked against this one's text.
-    const knownClaimIds = claimIdsOf(base);
-    const merged = mergeDroneIntelligence(
+/** The entry with everything a queued reading states (`e`, normalized) merged in, unverified. */
+export const mergeFacts = (base: Drone, c: Candidate, e: Extraction): Drone =>
+  recordOrigin(
+    mergeDroneIntelligence(
       withNormalizedRf(
-        mergeSpecs(base, extracted.specs, c.source, {
+        mergeSpecs(base, e.specs, c.source, {
           ...provenanceOf(c),
           ...claimProcessingRef(c, "later_resolution"),
-          extractionConfidence: extracted.confidence,
+          extractionConfidence: e.confidence,
         }),
-        extracted,
+        e,
       ),
-      extracted,
+      e,
       c.dispatchId,
       {
         source: c.source,
         sourceCandidateId: c.id,
         ...(c.publishedAt ? { publishedAt: c.publishedAt } : {}),
       },
-    );
+    ),
+    e,
+    c,
+  );
+
+/** Merges the reading and returns the facts it added, which the entry's evolution line keeps too. */
+export function mergeInto(
+  c: Candidate,
+  droneId: string,
+  d: Pick<PipelineDeps, "drones" | "candidates" | "taxonomies" | "held">,
+): string[] | undefined {
+  const target = storedEntry(d.drones, droneId);
+  if (!target) return undefined;
+  const extracted = applyNormalization(c.extraction, d.taxonomies?.terms()).extraction;
+  const applyMerge = (base: Drone): Drone => {
+    // Read from `base`, not from the caller's `target`: a replay after a conflict is handed the
+    // stored copy, which may carry a claim another writer just added. That claim came from a
+    // different post, so it must not be checked against this one's text.
+    const knownClaimIds = claimIdsOf(base);
+    const known = factKeys(base);
+    const merged = mergeFacts(base, c, extracted);
+    const added = [...without(factKeys(merged), known)];
     merged.evolution = [
       ...merged.evolution,
       {
@@ -218,10 +230,11 @@ export function mergeInto(
         kind: "other",
         description: `Merged intake: ${c.extraction.rationale}`,
         source: c.source,
+        intake: { candidateId: c.id, added },
       },
     ];
     return verifyNewClaims(
-      recordOrigin(merged, extracted, c),
+      merged,
       knownClaimIds,
       c.raw,
       catalogueOf(d.drones),
@@ -230,8 +243,10 @@ export function mergeInto(
       d.held,
     );
   };
-  d.drones.upsert(applyMerge(target), applyMerge);
+  const merged = applyMerge(target);
+  d.drones.upsert(merged, applyMerge);
   d.candidates.update(c.id, { status: "merged", resolvedInto: target.id });
+  return merged.evolution.at(-1)?.intake?.added;
 }
 export function recordMention(
   c: Candidate,

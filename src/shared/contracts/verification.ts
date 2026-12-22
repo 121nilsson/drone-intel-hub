@@ -171,6 +171,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "origin_auto_unapplied",
   "origin_fill_recounted",
   "candidate_auto_merged",
+  "candidate_merge_withdrawn",
   "candidate_auto_promoted",
   "rule_auto_activated",
   "rule_quarantined",
@@ -245,6 +246,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   duplicate_distinct_withdrawn: "duplicate_marked_distinct",
   verifier_path_released: "verifier_path_held",
   external_answer_withdrawn: "external_answer_added",
+  candidate_merge_withdrawn: "candidate_auto_merged",
 };
 
 /**

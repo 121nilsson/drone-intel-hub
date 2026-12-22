@@ -63,6 +63,8 @@ describe("the finder report", () => {
       ev({ reversedBy: brake.id }),
       ev({}),
       ev({ at: daysAgo(40), reversedBy: person.id }),
+      // Nobody could have taken this one back, so it says nothing about the error rate.
+      ev({ reversible: false }),
     ];
     const r = finderReport({
       now: NOW,

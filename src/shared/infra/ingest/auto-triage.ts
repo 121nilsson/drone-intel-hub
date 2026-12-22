@@ -144,9 +144,12 @@ const awaitsAdjudication = (c: Candidate): boolean =>
   !c.adjudicatedAt &&
   c.extraction.confidence >= CORROBORATION_MIN_CONFIDENCE;
 
-/** Asked under an earlier version of the question and released as a new name by its answer. */
+/** Released as a new name by the answer to an earlier version of the question, not by a person. */
 const refusedByEarlierQuestion = (c: Candidate): boolean =>
-  !!c.adjudicatedAt && !c.extraction.matchId && (c.adjudicationVersion ?? 1) < ADJUDICATION_VERSION;
+  !!c.adjudicatedAt &&
+  !c.extraction.matchId &&
+  c.refusedBy !== "analyst" &&
+  (c.adjudicationVersion ?? 1) < ADJUDICATION_VERSION;
 
 /**
  * The reading as it is merged when the model said some of its figures are about something else:
@@ -279,7 +282,7 @@ export async function autoTriage(
       return undefined;
     }
     if (verdict.confidence >= ADJUDICATION_CONFIDENCE && verdict.same) {
-      mergeInto(withoutFigures(c, verdict.otherFigures, who), target.id, d);
+      const added = mergeInto(withoutFigures(c, verdict.otherFigures, who), target.id, d);
       d.candidates.update(c.id, { resolvedBy: "auto", ...asked });
       report.decisions!.push({
         kind: "merged",
@@ -287,8 +290,8 @@ export async function autoTriage(
         droneId: target.id,
         droneName: target.name,
         candidateId: c.id,
-        // The way back is to read the post again, so the ledger needs to know which one.
         ...(c.dispatchId ? { dispatchId: c.dispatchId } : {}),
+        ...(added ? { readings: [{ candidateId: c.id, added }] } : {}),
         confidence: verdict.confidence,
         source: c.source,
       });
@@ -351,6 +354,9 @@ export async function autoTriage(
       void _earlier;
       const entry = nameMatchOf(again ? unmatched : c, index);
       if (!entry) continue;
+      // Refused as this very entry: only a new question asks again.
+      if (!again && c.refusedEntryId && canonicalIdOf(d.drones, c.refusedEntryId) === entry.id)
+        continue;
       if (again && spare-- <= 0) continue;
       const note = `matched by name to ${entry.name} after the entry appeared`;
       d.candidates.update(c.id, {
@@ -446,12 +452,14 @@ export async function autoTriage(
     );
     const best = [...group].sort((a, b) => b.extraction.confidence - a.extraction.confidence)[0]!;
     const targetId = existing?.id ?? promote(best, d).id;
+    const readings: NonNullable<CatalogDecision["readings"]> = [];
     for (const c of group) {
       if (!existing && c.id === best.id) {
         resolveAuto(c);
         continue;
       }
-      mergeInto(c, targetId, d);
+      const added = mergeInto(c, targetId, d);
+      if (added) readings.push({ candidateId: c.id, added });
       resolveAuto(c);
     }
     const target = d.drones.get(targetId);
@@ -477,6 +485,7 @@ export async function autoTriage(
       droneName: target?.name ?? best.extraction.name ?? targetId,
       candidateId: best.id,
       candidateIds: group.map((c) => c.id),
+      ...(existing ? { readings } : {}),
       confidence: best.extraction.confidence,
       source: [...outlets, ...(reference ? [`reference ${reference.qid}`] : [])].join(", "),
     });

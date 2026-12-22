@@ -26,7 +26,12 @@ import {
   withNormalizedRf,
   readBy,
 } from "./pipeline-internal";
-import { collidesWithCatalog, notASystemName, suppressedNameKeys } from "./pipeline-triage";
+import {
+  collidesWithCatalog,
+  notASystemName,
+  suppressedNameKeys,
+  takenBackFrom,
+} from "./pipeline-triage";
 import { applyRelatedSystems, extractionForSystem } from "./pipeline-slice";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
 import { applyEvidenceBrake, brakeEvents, brakeObservations } from "./evidence-brake";
@@ -229,6 +234,13 @@ export async function runTwoTier(
     // A match on an entry merged away since the snapshot is filed under the entry it answers to.
     extraction = { ...extraction, matchId: storedEntry(d.drones, extraction.matchId)!.id };
   }
+  // Somebody took this post back out of that entry: it goes to the queue, still refused there.
+  let refusedEntryId: string | undefined;
+  if (extraction.matchId && takenBackFrom(d, context.dispatchId, extraction.matchId)) {
+    const { matchId, ...rest } = extraction;
+    refusedEntryId = matchId;
+    extraction = rest;
+  }
   const candidate: Candidate = {
     id: crypto.randomUUID(),
     raw: own,
@@ -244,6 +256,7 @@ export async function runTwoTier(
       ? { hashProvenance: context.hashProvenance }
       : {}),
     createdAt: new Date().toISOString(),
+    ...(refusedEntryId ? { refusedEntryId, refusedBy: "analyst" } : {}),
     tier,
     extraction,
     quality: {
@@ -291,6 +304,8 @@ export async function runTwoTier(
     if (
       inferredMatchId &&
       extraction.confidence >= d.autoMergeThreshold &&
+      !refusedEntryId &&
+      !takenBackFrom(d, context.dispatchId, inferredMatchId) &&
       !collidesWithCatalog(extraction, catalog)
     ) {
       extraction.matchId = inferredMatchId;
@@ -388,6 +403,7 @@ export async function runTwoTier(
   if (
     d.autoPromoteThreshold !== undefined &&
     !extraction.matchId &&
+    !refusedEntryId &&
     extraction.name?.trim() &&
     extraction.confidence >= d.autoPromoteThreshold &&
     !collidesWithCatalog(extraction, catalog) &&

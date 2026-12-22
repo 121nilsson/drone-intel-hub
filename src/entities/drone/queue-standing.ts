@@ -482,7 +482,7 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
         c.id,
         make(
           "namesake",
-          `A model read it as something else than ${entry}, so other reports of the name do not count for it; ${drain ? `set aside ${when(due, ctx.now)} unless an analyst decides` : "an analyst decides"}.`,
+          `${c.refusedBy ? `An analyst took it back out of ${entry}` : `A model read it as something else than ${entry}`}, so other reports of the name do not count for it; ${drain ? `set aside ${when(due, ctx.now)} unless an analyst decides` : "an analyst decides"}.`,
           drain ? { reason: "uncorroborated", due } : lowConfidenceAgeOut,
         ),
       );

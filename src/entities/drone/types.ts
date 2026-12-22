@@ -874,6 +874,8 @@ export interface EvolutionEvent {
   kind: EvolutionKind;
   description: string;
   source: string;
+  /** The queued reading merged here and the facts it added (intake-record.ts), for its undo. */
+  intake?: { candidateId: string; added: string[] };
 }
 
 /** Wikipedia/Wikidata identity attached by the reference import. Not a spec claim. */
@@ -1322,6 +1324,11 @@ export interface Candidate {
    * the word ("Odin", "Viktor").
    */
   refusedEntryId?: string;
+  /**
+   * Set when a person refused it, by taking the merge back on the Ledger page. Such a refusal is
+   * not asked again under a new question, and holds for every later reading of the same post.
+   */
+  refusedBy?: "analyst";
   /** Explainability snapshot captured at ingest time. */
   quality?: CandidateQuality;
   /**
