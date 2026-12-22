@@ -164,7 +164,7 @@ export async function runFlightProfilePromotion(
     .map((v) => ({ v, last: lastReportedAt(v), looked: v.flightProfileCheckedAt ?? "" }))
     // Never looked at first, then the longest since, so every entry is reached in turn however
     // many there are; among those, the ones reported most recently.
-    .sort((a, b) => a.looked.localeCompare(b.looked) || b.last.localeCompare(a.last));
+    .sort((a, b) => a.looked.localeCompare(b.looked) || b.last - a.last);
   // Nothing to look at: no archive read, no ledger read.
   if (!inForce.length && !candidates.length)
     return { ...skipped("ok"), ran: true, withdrawn: settled };

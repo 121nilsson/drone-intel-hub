@@ -43,6 +43,7 @@ import {
 import { duplicateGroupStandings } from "@/entities/drone/duplicate-standing";
 import { applyReference } from "@/features/catalog/reference-import";
 import { bandChoices } from "@/features/catalog/band-choices";
+import { lastReports } from "@/features/catalog/last-report";
 import { DuplicatesPanel } from "@/features/catalog/duplicates-panel";
 import { RetiredEntries } from "@/features/catalog/retired-entries";
 import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
@@ -316,16 +317,7 @@ export function CatalogPage({
     }
     return series;
   }, [dispatches]);
-  // The newest report naming each system: what "recent" means to an analyst. updatedAt moves on
-  // every re-analysis, so after a bulk pass every row showed the same day.
-  const lastReport = useMemo(() => {
-    const last = new Map<string, string>();
-    for (const d of dispatches) {
-      const at = d.publishedAt ?? d.createdAt;
-      for (const id of d.droneIds ?? []) if (at > (last.get(id) ?? "")) last.set(id, at);
-    }
-    return last;
-  }, [dispatches]);
+  const lastReport = useMemo(() => lastReports(dispatches), [dispatches]);
   // Parsing a new URL also rebuilds the facets. Defer the whole search snapshot so typing
   // can reuse the previous list while the input and browser URL update immediately.
   const search = useDeferredValue(state);

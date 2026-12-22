@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { postedAt } from "@/entities/dispatch/post-time";
 import { cleanReading } from "@/entities/drone/claim-reading";
 import { independenceContext } from "@/entities/drone/independence-context";
 import { explainFigureSources } from "@/entities/drone/verification-sources";
@@ -128,7 +129,7 @@ export function ProvenanceSheet({
               {dispatch ? (
                 <div className="space-y-2 border-t border-border pt-4">
                   <Eyebrow>
-                    Source post · {dispatch.sourceName} · {dispatch.publishedAt?.slice(0, 10)}
+                    Source post · {dispatch.sourceName} · {postedAt(dispatch).slice(0, 10)}
                   </Eyebrow>
                   {dispatch.text ? (
                     <p className="whitespace-pre-wrap break-words leading-relaxed">
