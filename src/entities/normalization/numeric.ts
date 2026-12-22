@@ -101,6 +101,9 @@ const QUALIFIER_PREFIX: Array<[RegExp, QuantityQualifier]> = [
     /^(?:~|≈|approx(?:imately)?|about|roughly|nearly|almost|around|около|примерно|почти|близько|приблизно|майже)\s*/i,
     "approximate",
   ],
+  // "in the order of 700 mm", "порядка 700 мм". The article is asked for: "an order of 700" is a
+  // purchase.
+  [/^(?:(?:in|on|of)\s+the\s+order\s+of|порядк[ау]|ориентировочно|орієнтовно)\s+/i, "approximate"],
   // "in excess of", "понад": a floor, like "more than".
   [/^(?:in\s+excess\s+of)\s+/i, "greater_than"],
 ];
@@ -120,7 +123,7 @@ export function leadingQualifier(raw: string): { qualifier: QuantityQualifier; r
 
 /**
  * The bound or approximation written directly before the first figure: "up to 500", "(approximately
- * 100", "range to at least 1,000". Only the last three words before the figure are read, so a
+ * 100", "range to at least 1,000". Only the last four words before the figure are read, so a
  * qualifier further back in the sentence ("can fly up to a point, weighs 40") is not the figure's.
  * Undefined when no qualifier stands there.
  */
@@ -133,7 +136,7 @@ export function qualifierBeforeFigure(text: string): QuantityQualifier | undefin
     .replace(/[([{"'«“]/g, " ")
     .split(/\s+/)
     .filter((w) => w.length > 0)
-    .slice(-3);
+    .slice(-4);
   for (let n = words.length; n > 0; n--) {
     const phrase = words.slice(words.length - n).join(" ");
     for (const [re, qualifier] of QUALIFIER_PREFIX) {

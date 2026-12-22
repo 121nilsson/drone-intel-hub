@@ -100,6 +100,9 @@ export const en: Lexicon = {
   spanTo: ["to", "and", "or"],
   upTo: ["up to"],
   links: [
+    // "Puts the range of the missile at 480 km", "an estimate puts it at 5 km". Not a bare "at".
+    "of (?:the |its )?(?:\\p{L}+ )?[\\p{L}\\p{N}-]+ at",
+    "puts? it at",
     "is",
     "was",
     "are",
@@ -171,6 +174,8 @@ export const en: Lexicon = {
     speed: ["speed", "flies at"],
     // Not "cruise missile": a weapon class, not a speed.
     cruiseSpeed: ["cruis(?:e|es|ed|ing)(?! missiles?)(?: speed)?(?: at| of)?"],
+    maxSpeedAfter: ["(?:max(?:imum)?|top|peak) speed"],
+    cruiseSpeedAfter: ["cruis(?:e|ing) speed"],
     maxSpeed: [
       "max(?:imum)? speed",
       "(?:top|peak) speeds?",
@@ -275,6 +280,46 @@ export const en: Lexicon = {
     ],
     // Not the warhead's or a load's: PART_WEIGHT in structure.ts reads what stands before it.
     weightTotal: ["(?:total |gross |overall |system )?(?:weight|mass)(?!\\p{L})", "weighing"],
+  },
+  speedLimits: {
+    limits: [
+      "limit(?:s|ed|ation|ations)?",
+      "caps?",
+      "capped",
+      "restrict(?:s|ed|ion|ions)?",
+      "threshold",
+      "stop(?:s|ped)? working",
+    ],
+    own: ["its", "their", "top", "max(?:imum)?"],
+    ownParts: ["engines?", "motors?", "airframe", "battery"],
+    links: [
+      "connect(?:ion|ions|ivity)",
+      "(?:data ?)?links?",
+      "terminals?",
+      "signals?",
+      "(?:satellite |internet )+(?:service|access|communications?)",
+      "internet",
+    ],
+    lost: [
+      "los(?:t|es?|ing|s)",
+      "drop(?:s|ped|ping)?(?: out)?",
+      "cuts? (?:off|out)",
+      "disappear(?:s|ed|ing)?",
+      "shut(?:s|ting)? (?:down|off)",
+      "stop(?:s|ped)?",
+      "fail(?:s|ed|ing)?",
+      "disrupt(?:s|ed|ions?)?",
+      "outages?",
+    ],
+    moves: [
+      "fl(?:y|ies|ew|ying|own)",
+      "reach(?:es|ed|ing)?",
+      "travel(?:s|l?ed|l?ing)?",
+      "cruis(?:es|ed|ing)",
+      "accelerat(?:es|ed|ing)",
+      "sprint(?:s|ed|ing)?",
+    ],
+    when: ["when", "if", "once", "whenever", "exceed(?:s|ed|ing)?"],
   },
   nicknames: ["shahed", "lancet", "geran"],
   observations: {

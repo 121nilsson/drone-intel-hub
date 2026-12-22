@@ -16,6 +16,7 @@ export function extractUsv(raw: string, add: AddSpec, taken: Taken) {
     gap: 16,
     notAfter: NOT_PLAIN_SPEED,
     taken,
+    yields: true,
   });
   measureCue(raw, add, {
     cue: cue("usvDraft"),

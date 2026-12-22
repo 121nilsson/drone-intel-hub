@@ -55,6 +55,38 @@ describe("parseRange", () => {
   });
 });
 
+describe("a figure given as an order of size", () => {
+  const cases: [string, number][] = [
+    ["in the order of 700", 700],
+    ["on the order of 1,500", 1500],
+    ["порядка 700", 700],
+    ["ориентировочно 40", 40],
+    ["порядку 700", 700],
+    ["орієнтовно 6000", 6000],
+  ];
+  it.each(cases)("reads %s as about that figure", (text, value) => {
+    expect(parseRange(text)).toEqual({ value, qualifier: "approximate" });
+    expect(qualifierBeforeFigure(text)).toBe("approximate");
+  });
+
+  it("does not take an order, a sequence or a rule for one", () => {
+    for (const text of [
+      "an order of 700",
+      "order of 700",
+      "in order of 3",
+      "in the order of magnitude",
+      "порядок 700",
+      "приказ 700",
+      "замовлення 700",
+      "у порядку черги 700",
+      "в порядке очереди 700",
+    ]) {
+      expect(parseRange(text)).toBeUndefined();
+      expect(qualifierBeforeFigure(text)).toBeUndefined();
+    }
+  });
+});
+
 describe("qualifierBeforeFigure", () => {
   it("reads a qualifier written directly before the figure", () => {
     expect(qualifierBeforeFigure("up to 500")).toBe("up_to");

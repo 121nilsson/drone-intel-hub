@@ -99,6 +99,15 @@ export function num(s: string): number {
 /** "A 2.5 m wingspan", "94 meters in length": the figure stands right before the cue. */
 const HAD_ITS_FIGURE = /^\s?(?:in\s|[ву]\s)?$/iu;
 
+/**
+ * The words between a cue and a figure of its own. A cue after one figure may start the next item:
+ * "maximum speed 500 km/h cruise speed up to 400 km/h", "length 5 m wingspan 3 m".
+ */
+const LEADS = new RegExp(
+  String.raw`^(?:[\s:—–-]|(?<!\p{L})(?:of|about|around|${alt((l) => l.links)}|${alt((l) => l.limit)})(?!\p{L}))*$`,
+  "iu",
+);
+
 /** Where a figure is filed. */
 export type Filed = readonly [key: string, label: string];
 
@@ -200,6 +209,9 @@ export function measureCue(raw: string, add: AddSpec, opts: CueOptions) {
       if (!m) continue;
       const end = f.tail + m[0].length;
       if (NEXT_ITEM.test(m.groups!["gap"]!)) continue;
+      const next = figureAfter(figures, end);
+      if (next && opts.units.includes(next.unit) && next.start - end < 40)
+        if (LEADS.test(raw.slice(end, next.start))) continue;
       if (opts.notWithin?.test(m[0])) continue;
       const before = raw.slice(Math.max(0, f.start - 24), f.start);
       if (opts.notAfter?.test(before)) continue;

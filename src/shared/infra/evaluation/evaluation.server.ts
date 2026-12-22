@@ -9,7 +9,7 @@ export {
   type EvaluationRunResult,
   type EvaluationHealthResult,
 } from "./evaluation-reports.server";
-export { importGitCorpus } from "./evaluation-corpus.server";
+export { importGitCorpus, type GitImportResult } from "./evaluation-corpus.server";
 export { harvestCorpus, type HarvestResult } from "./evaluation-harvest.server";
 export {
   runAdjudication,

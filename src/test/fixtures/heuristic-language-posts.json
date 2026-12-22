@@ -639,7 +639,7 @@
     "lang": "en",
     "source": "https://www.kyivpost.com/post/87351",
     "text": "According to the Ukrainian head of state, domestic interceptor drones utilizing satellite links faced artificial velocity caps of approximately 70 km/h (43 mph), while Russian turbojet drones penetrated sovereign airspace at velocities exceeding 400 km/h (249 mph).",
-    "expect": ["max_speed|speed=70km/h", "max_speed|speed=400km/h"]
+    "expect": ["max_speed|speed=400km/h"]
   },
   {
     "id": "en-20",

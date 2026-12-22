@@ -1218,6 +1218,8 @@ export interface DetectedSystem {
 }
 
 export interface SystemExtraction extends DetectedSystem {
+  /** Made from the reading's top level, not filed under this system by the model itself. */
+  topLevel?: boolean;
   aliases?: string[];
   domain?: Domain;
   origin?: string;

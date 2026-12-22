@@ -23,7 +23,8 @@ export function TestCorpusPanel() {
     <Panel title="Test corpus (server)">
       <p className="mb-3 text-xs text-muted-foreground">
         The corpus is the set of reports with known right answers that every rule and every
-        evaluation is scored against. These run only when you press them.
+        evaluation is scored against. The nightly rule job imports the git files by itself; the rest
+        runs only when you press it.
       </p>
       <ActionList
         items={[
@@ -37,7 +38,9 @@ export function TestCorpusPanel() {
                   setAutoStartedAt(Date.now());
                   try {
                     const r = await triggerGitImport();
-                    toast.success(`Import: ${r.imported} new, ${r.skipped} skipped`);
+                    toast.success(
+                      `Import: ${r.imported} new, ${r.updated} corrected, ${r.skipped} unchanged, ${r.removed.length} gone from git`,
+                    );
                   } catch (e) {
                     toast.error(`Import failed: ${(e as Error).message}`);
                   } finally {
@@ -54,7 +57,8 @@ export function TestCorpusPanel() {
             does: (
               <>
                 Loads <code className="font-mono">src/test/fixtures/eval-corpus.json</code> into the
-                database corpus. Press after that file changes in git.
+                database corpus, as a new version where an answer changed. Runs nightly; press to do
+                it now.
               </>
             ),
           },

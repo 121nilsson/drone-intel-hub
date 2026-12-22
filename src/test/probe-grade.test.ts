@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Candidate, Extraction, ExtractedSpec } from "@/entities/drone/types";
+import { normalizeExtraction } from "@/entities/normalization/apply";
 import type { EvalFixture } from "@/shared/infra/evaluation/evaluation-types";
 import { gradeProbe, probeRoute } from "@/shared/infra/evaluation/probe-grade";
 
@@ -196,6 +197,53 @@ describe("grading a known-answer probe", () => {
         detail: "another value under the same key",
       }),
     ]);
+  });
+
+  it("finds a figure the model copied with its bound, which states the same number", () => {
+    const graded = (
+      written: { key: string; value: string; unit?: string },
+      want: { semantic: string; value: number; unit?: string },
+    ) =>
+      gradeProbe(fx({ expect: [want] }), {
+        candidates: [
+          {
+            ...cand({ name: "X" }),
+            extraction: normalizeExtraction(
+              cand({ name: "X", specs: [{ label: written.key, ...written }] }).extraction,
+            ).extraction,
+          },
+        ],
+        entryNames,
+      })[0]!.result;
+    const range = { semantic: "range.max", unit: "km" };
+    expect(graded({ key: "range", value: "up to 120 km" }, { ...range, value: 120 })).toBe("ok");
+    expect(graded({ key: "range", value: "more than 150 km" }, { ...range, value: 150 })).toBe(
+      "ok",
+    );
+    expect(graded({ key: "range", value: "450–900 km" }, { ...range, value: 900 })).toBe("ok");
+    // The bottom of a span is not the maximum, and "less than X" does not state X.
+    expect(graded({ key: "range", value: "450–900 km" }, { ...range, value: 450 })).toBe("missed");
+    expect(graded({ key: "range", value: "less than 120 km" }, { ...range, value: 120 })).toBe(
+      "missed",
+    );
+    const length = { semantic: "dimension.length", unit: "m" };
+    expect(graded({ key: "length", value: "3–4 m" }, { ...length, value: 4 })).toBe("missed");
+    // A count has no unit to normalize.
+    const count = { semantic: "payload.missile.count" };
+    expect(graded({ key: "missiles", value: "up to 48" }, { ...count, value: 48 })).toBe("ok");
+    expect(graded({ key: "missiles", value: "up to 48" }, { ...count, value: 8 })).toBe("missed");
+  });
+
+  it("calls a forbidden figure produced with a bound wrong too", () => {
+    const normalized = normalizeExtraction(
+      cand({ name: "X", specs: [{ key: "range", label: "range", value: "over 55 km" }] })
+        .extraction,
+    ).extraction;
+    const [check] = gradeProbe(fx({ forbid: [{ semantic: "range.max", value: 55, unit: "km" }] }), {
+      candidates: [{ ...cand({ name: "X" }), extraction: normalized }],
+      entryNames,
+    });
+    expect(check!.result).toBe("wrong");
   });
 
   it("calls a forbidden figure wrong wherever it is produced, and its absence ok", () => {

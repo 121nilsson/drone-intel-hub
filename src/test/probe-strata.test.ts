@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
+import { gradedDigest } from "@/shared/infra/evaluation/probe-grade";
 import {
   latestChecks,
   probeProblems,
@@ -69,12 +70,43 @@ describe("known-answer summary", () => {
 
   it("keeps the tally as it stood a week ago for the trend", () => {
     const rows = [
-      row({ fixtureId: "a", probedAt: daysAgo(10), result: "wrong" }),
-      row({ fixtureId: "a", probedAt: daysAgo(1), result: "ok" }),
+      row({
+        fixtureId: "a",
+        probedAt: daysAgo(10),
+        result: "wrong",
+        checkDigest: gradedDigest("a"),
+      }),
+      row({ fixtureId: "a", probedAt: daysAgo(1), result: "ok", checkDigest: gradedDigest("a") }),
     ];
     const s = summarizeProbes(rows, NOW);
     expect(s.previous?.wrong).toBe(1);
     expect(s.total.wrong).toBe(0);
+  });
+
+  it("shows no trend across a grader change, which would be the grader's", () => {
+    const week = (checkDigest: string) =>
+      summarizeProbes(
+        [
+          row({ fixtureId: "a", probedAt: daysAgo(10), result: "wrong", checkDigest }),
+          row({ fixtureId: "a", probedAt: daysAgo(1), checkDigest: gradedDigest("a") }),
+        ],
+        NOW,
+      );
+    expect(week("a").previous).toBeUndefined();
+    expect(week("a").total.checks).toBe(1);
+    expect(week(gradedDigest("a")).previous?.wrong).toBe(1);
+  });
+
+  it("does not take a check with no digest for one graded by the rules in force", () => {
+    const now = row({ fixtureId: "a", checkDigest: gradedDigest("a") });
+    // Stored before checks had digests.
+    const undigested = row({ fixtureId: "a", probedAt: daysAgo(9), result: "wrong" });
+    expect(summarizeProbes([undigested, now], NOW).previous).toBeUndefined();
+    // A seed check never has one: it counts from the last check graded by other rules on.
+    const seed = row({ fixtureId: "s", fixtureKind: "seed", probedAt: daysAgo(10) });
+    const other = row({ fixtureId: "b", probedAt: daysAgo(9.5), checkDigest: "b" });
+    expect(summarizeProbes([seed, now], NOW).previous?.checks).toBe(1);
+    expect(summarizeProbes([seed, other, now], NOW).previous).toBeUndefined();
   });
 
   it("reads in one sentence, without a percentage it cannot back", () => {

@@ -160,8 +160,18 @@ export const rulesOutcome = (r: {
     waiting?: number;
   };
   probation?: string[];
+  /** The git corpus import the job starts with; `error` when it failed. */
+  corpus?: { imported: number; updated: number; removed: string[] } | { error: string };
 }): TaskOutcome => {
-  const { supervise: s, mine: m } = r;
+  const { supervise: s, mine: m, corpus: c } = r;
+  const failed = c && "error" in c;
+  const taken = !c
+    ? ""
+    : "error" in c
+      ? `git corpus import failed: ${c.error} · `
+      : c.imported || c.updated || c.removed.length
+        ? `git corpus: ${c.imported} new, ${c.updated} corrected, ${c.removed.length} gone from git · `
+        : "";
   const probed = r.probation?.length ? `, ${r.probation.length} on probation` : "";
   const sup = s.breaker.tripped
     ? `breaker TRIPPED (${s.breaker.reasons.join("; ")})`
@@ -172,7 +182,12 @@ export const rulesOutcome = (r: {
     ? `${m.proposed} proposed, ${m.passed}/${m.sandboxed} passed sandbox${m.waiting ? `, ${m.waiting} waiting for it` : ""}`
     : `mining skipped: ${m.reason}`;
   return {
-    status: s.breaker.tripped || s.quarantined.length ? "alert" : s.ran || m.ran ? "ok" : "skipped",
-    summary: `${sup} · ${mined}`,
+    status:
+      failed || s.breaker.tripped || s.quarantined.length
+        ? "alert"
+        : s.ran || m.ran
+          ? "ok"
+          : "skipped",
+    summary: `${taken}${sup} · ${mined}`,
   };
 };

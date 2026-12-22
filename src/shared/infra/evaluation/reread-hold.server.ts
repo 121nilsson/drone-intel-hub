@@ -92,7 +92,13 @@ export async function rereadStanding(
     const compared = await pipelineShift(input.baselines ?? []);
     const baseline = compared?.baseline;
     const shift = compared?.shift;
-    const decision = rereadDecision({ now: now.getTime(), events, shift });
+    const against = heldAgainst(events);
+    const decision = rereadDecision({
+      now: now.getTime(),
+      events,
+      shift,
+      regraded: !!against && !!input.baselines?.includes(against),
+    });
     const after = {
       pipeline: PIPELINE_VERSION,
       ...(baseline ? { previous: baseline } : {}),
@@ -115,8 +121,8 @@ export async function rereadStanding(
       return RUN;
     }
     const reason =
-      decision.hold === "regressed" && shift
-        ? `the known-answer probes read worse under ${PIPELINE_VERSION} than under ${baseline}: ${describeShift(shift)}; held for at most ${REREAD_MAX_HOLD_MS / (24 * HOURS)} days`
+      decision.hold === "regressed"
+        ? `the known-answer probes read worse under ${PIPELINE_VERSION} than under ${baseline ?? against}: ${shift ? describeShift(shift) : "found before the grading rules changed"}; held for at most ${REREAD_MAX_HOLD_MS / (24 * HOURS)} days`
         : `waiting for the known-answer probes to read ${PIPELINE_VERSION} (${shift?.paired ?? 0} post(s) read under both versions so far), at most ${REREAD_WAIT_MS / HOURS} hours`;
     if (decision.record) {
       const id = await recordAutonomyEvent({

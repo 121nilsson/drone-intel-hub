@@ -5,6 +5,13 @@ import type { Drone } from "@/entities/drone/types";
 import { aiPrices } from "@/shared/infra/config.server";
 import { buildCostReport, readCeilings } from "@/shared/infra/autonomy/cost-report.server";
 import { setServerServices } from "@/shared/infra/server-services.server";
+// readCeilings imports these when it is called. Loaded here, because the load takes over a second
+// and a busy machine turned that into a timeout of the first test that called it.
+import "@/shared/infra/verification/entailment.server";
+import "@/shared/infra/catalog/brief-refresh.server";
+import "@/shared/infra/sources/gap-collection.server";
+import "@/shared/infra/evaluation/probes.server";
+import "@/shared/infra/media/image-reading.server";
 
 const NOW = new Date("2026-12-11T12:00:00Z");
 
