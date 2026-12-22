@@ -513,4 +513,34 @@ describe("a designation and the same with its nickname", () => {
     const missile = drone("pac-3", "Patriot PAC-3");
     expect(gate(patriot, missile, [patriot, missile]).pass).toBe(false);
   });
+
+  it("are two systems when the added word tells systems apart", () => {
+    const pass = (plain: Drone, full: Drone, ...others: Drone[]) =>
+      gate(plain, full, [plain, full, ...others]).pass;
+    const known = (id: string, name: string, nickname: string) =>
+      drone(id, name, { aliasClaims: [alias(nickname)] });
+    // Version letters stored as an alias.
+    expect(pass(known("a", "PAC-3", "MSE"), drone("b", "PAC-3 MSE"))).toBe(false);
+    expect(pass(known("a", "Shahed-136", "B"), drone("b", "Shahed-136B"))).toBe(false);
+    // Another entry adds another word, or another letter, to the same designation.
+    const kover = [known("a", "S-71", "Kover"), drone("b", "S-71 Kover")] as const;
+    expect(pass(...kover)).toBe(true);
+    expect(pass(...kover, drone("c", "S-710"))).toBe(true);
+    expect(pass(...kover, drone("c", "S-71 Monochrom"))).toBe(false);
+    expect(pass(...kover, drone("c", "S-71M"))).toBe(false);
+    // Another entry answers to the nickname.
+    expect(pass(...kover, known("c", "KH-1", "Kover"))).toBe(false);
+    expect(pass(...kover, drone("c", "Kover"))).toBe(false);
+  });
+
+  it("keep the modification block when another reason would merge them across two countries", () => {
+    const plain = drone("fp-5", "FP-5", {
+      origin: "RU",
+      aliasClaims: [alias("Flamingo"), alias("FP-5 Flamingo")],
+    });
+    const full = drone("fp-5-flamingo", "FP-5 Flamingo", { origin: "UA" });
+    const d = gate(plain, full, [plain, full]);
+    expect(d.reasons.length).toBeGreaterThan(0);
+    expect(d.pass).toBe(false);
+  });
 });

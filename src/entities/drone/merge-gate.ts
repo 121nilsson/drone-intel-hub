@@ -9,7 +9,7 @@ import { phoneticKey } from "./name-key";
 import { reapplyCheck } from "./reapply";
 import { sameAttribute } from "./spec-engine";
 import { isRelationActive } from "./system-hierarchy";
-import type { Drone, MergeAutoDecision } from "./types";
+import type { AliasClaim, Drone, MergeAutoDecision } from "./types";
 import { toleranceFor } from "@/entities/normalization/core-registry";
 import { semanticKeyFor } from "@/entities/normalization/semantic";
 
@@ -264,27 +264,50 @@ function sameNameSpelling(keep: Drone, donor: Drone): string | undefined {
   return undefined;
 }
 
+/** Shorter added words are model letters and version marks ("NT", "MSE"), not nicknames. */
+const MIN_NICKNAME = 4;
+
 /**
  * One entry named by its designation and the other by the same designation with its nickname after
  * it, where the nickname is a verified alias of the first: FP-5, also known as Flamingo, and FP-5
  * Flamingo. The added word parses as a modification ("PAC-3 MSE"), but the catalogue itself says it
  * is another name of the whole system. Only a numbered name counts, and only a nickname without a
  * number: "Patriot" and "Patriot PAC-3" are a system and its missile.
+ *
+ * Two things say the added word tells systems apart instead, and nothing is concluded then: another
+ * entry is the same designation with something else added (S-71 Kover beside S-71 Monochrom), or
+ * another entry answers to the nickname too.
  */
-function nicknamedSpelling(a: Drone, b: Drone): string | undefined {
+function nicknamedSpelling(a: Drone, b: Drone, others: () => readonly Drone[]): string | undefined {
+  const verified = (c: AliasClaim) =>
+    c.review ? c.review.verdict === "confirmed" : c.status === "verified";
   for (const [plain, full] of [
     [a, b],
     [b, a],
   ] as const) {
     if (!/\d/.test(plain.name)) continue;
+    const base = aliasFold(plain.name);
     const nickname = (plain.aliasClaims ?? []).find(
       (c) =>
-        (c.review ? c.review.verdict === "confirmed" : c.status === "verified") &&
+        verified(c) &&
         !/\d/.test(c.alias) &&
+        aliasFold(c.alias).length >= MIN_NICKNAME &&
         // Each folded alone: the script of the one must not decide how the other is read.
-        aliasFold(plain.name) + aliasFold(c.alias) === aliasFold(full.name),
+        base + aliasFold(c.alias) === aliasFold(full.name),
     );
-    if (nickname)
+    if (!nickname) continue;
+    const nick = aliasFold(nickname.alias);
+    const ambiguous = others().some((d) => {
+      const own = [d.name, d.cyrillic ?? ""].filter(Boolean).map(aliasFold);
+      return (
+        own.some(
+          (n) => n !== base + nick && n.startsWith(base) && !/^\d/.test(n.slice(base.length)),
+        ) ||
+        own.includes(nick) ||
+        (d.aliasClaims ?? []).some((c) => verified(c) && aliasFold(c.alias) === nick)
+      );
+    });
+    if (!ambiguous)
       return `"${full.name}" is "${plain.name}" with its alias "${nickname.alias}" added`;
   }
   return undefined;
@@ -375,7 +398,9 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   // caution when one is unknown. Two known countries that differ say nothing: two nations can use
   // one name, so that pair is left undecided, never refused. (No report says "Lancet-3, also known
   // as Ланцет-3": it is one name, so there is nothing to read.)
-  const nicknamed = nicknamedSpelling(keep, donor);
+  const nicknamed = nicknamedSpelling(keep, donor, () =>
+    ctx.stored.filter((d) => !keepIds.has(d.id) && !donorIds.has(d.id)),
+  );
   const spelling = nicknamed ?? sameNameSpelling(keep, donor);
   const [originKeep, originDonor] = [knownOrigin(keep), knownOrigin(donor)];
   const sameName =
@@ -454,7 +479,7 @@ export function mergeGate(keep: Drone, donor: Drone, ctx: MergeContext): MergeDe
   // LOCUST X3 as loosely as "Lancet" of Lancet-3). Another modification (Lancet-3, Lancet-3M) is
   // a numbered sibling.
   const own = (d: Drone) => [d.name, d.cyrillic ?? ""].filter(Boolean);
-  const apart = nicknamed ? undefined : designationsApart(own(keep), own(donor));
+  const apart = nicknamed && sameName ? undefined : designationsApart(own(keep), own(donor));
   if (apart === "base_and_model") blocks.push(MODEL_BLOCK);
   if (
     (numbersConflict(catalogNames(keep), catalogNames(donor)) ||
