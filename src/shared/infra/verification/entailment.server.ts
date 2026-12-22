@@ -276,6 +276,9 @@ export async function runEntailment(): Promise<SecondReaderRun> {
     // Not written twice, and kept for the last write when this one failed.
     unwritten = new Map();
     postsUnwritten = 0;
+    // A new reading carries no vote: stamped with every write, or a claim read again would lose the
+    // vote or objection it held until the run ends.
+    await stampVotes(drones);
     await appendAuditHistory(batch, postTexts);
   };
   let attempted = 0;
@@ -358,7 +361,6 @@ export async function runEntailment(): Promise<SecondReaderRun> {
   } finally {
     // Whatever stopped the loop, the verdicts already paid for are written.
     await write();
-    await stampVotes(drones);
   }
 
   const all = [...verdicts.values()];

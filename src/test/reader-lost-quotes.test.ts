@@ -33,7 +33,7 @@ import type { ClaimEntailment, Drone, SpecClaim } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
-import { setServerServices } from "@/shared/infra/server-services.server";
+import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
 import { claimFingerprint } from "@/shared/infra/verification/audit-freeze.server";
 import { runEntailment } from "@/shared/infra/verification/entailment.server";
 
@@ -265,6 +265,44 @@ describe("a claim whose answer was lost to its quote is asked again", () => {
     await restart;
     ids.length = 3;
     expect(claims().filter((c) => c.entailment?.verdict === "supported")).toHaveLength(5);
+  });
+
+  it("keeps the vote of a claim read again while the run goes on", async () => {
+    // A stratum with a clean record holds the vote; six posts changed, so all are read again.
+    const { backend, verification, audit } = serverServices();
+    const controlVerdicts = async () =>
+      Array.from({ length: 60 }, () => ({
+        verdict: "contradicted" as const,
+        family: "range",
+        language: "en",
+        kind: "altered" as const,
+      }));
+    setServerServices({ backend, audit, verification: { ...verification, controlVerdicts } });
+    vi.stubEnv("AI_VERIFIER_VOTE", "on");
+    ids.push("p4", "p5", "p6");
+    const old = stored.specs[0]!.claims[0]!.entailment!;
+    const voted = {
+      ...old,
+      verdict: "supported" as const,
+      textHash: "before the edit",
+      vote: true,
+    };
+    const spec = {
+      ...stored.specs[0]!,
+      claims: ids.map((id) => ({ ...claimOn(id), model: "extractor", entailment: voted })),
+    };
+    stored = { ...stored, specs: [spec] };
+    let held: (boolean | undefined)[] = [];
+    let calls = 0;
+    hoisted.chatCompletionOnce.mockImplementation(async () => {
+      if (++calls === 6) held = claims().map((c) => c.entailment?.vote);
+      const answers = [{ ref: "1", verdict: "supported", span: "has a range of 40 km" }];
+      return { ok: true, content: JSON.stringify({ answers }), usage: { input: 100, output: 10 } };
+    });
+    await runEntailment();
+    ids.length = 3;
+    expect(claims().every((c) => c.entailment?.textHash !== "before the edit")).toBe(true);
+    expect(held).toEqual(Array(6).fill(true));
   });
 
   it("once: a reader that misquotes again is not paid a third time", async () => {
