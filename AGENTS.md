@@ -88,19 +88,16 @@ Ordered by what removes the most human dependence. Done means built, acting, and
 
 1. **Verifier paths, known gaps**: the loop `verification:paths` (switch `verifier_path_brake`)
    measures each pass path of the identity check on constructed errors and holds one that is proven
-   over budget; the Autonomy panel, the Ledger undo, the dossier and the Briefing show it. Each path
-   still passes at least one kind of constructed error (`post` four, `direct` and `antecedent`
-   two, `context_anchor` one), written down as known leaks in
-   `src/test/fixtures/verifier-known-answers.baseline.json` and closed one at a time in code (a leak
-   leaves the list in the same change): `post` ("The Zarnitsa has a range of 56 km." in a post that
-   names one system: a name the catalogue lacks or holds under four letters), `direct` (this system
-   named in a sentence about another subject, which is not catalogued), `antecedent` ("Its rival
-   ..." after a naming sentence) and `context_anchor` (an anchor, then a sentence about an
-   uncatalogued subject). Known leaks do not count towards a hold, so only `post` can be held today.
-   Whether they should count is the owner's decision; on the git corpus every path leaks a known
-   kind on nearly every post, so counting them is expected to hold all four paths until the gaps are
-   closed. The mutations are in the repo (`MUTATIONS`), so a fix can be fitted to them: the audit
-   per rule, shown beside each path, is the only reading on real claims.
+   over budget; the Autonomy panel, the Ledger undo, the dossier and the Briefing show it. No
+   constructed error in `MUTATIONS` passes any path since 2026-12-22, so every kind now counts and
+   any path can be held. The mutations are in the repo, so the fix is fitted to them: the audit per
+   rule, shown beside each path, is the only reading on real claims. Gaps that still pass, some
+   written as expected failures in `src/test/identity-foreign-subject.test.ts`: a text that moves on
+   to something the catalogue lacks without a wording the check reads ("Air defence was moved in. The
+   system has a range of 56 km."), and "The range is 56 km for the Zarnitsa". A post that names
+   several systems never passes by `post`. Letting the system named last vouch there was tried on
+   2026-12-22 and dropped: most real claims it passed were right, but so did wrong cases of the first
+   kind, in two narrower versions too.
 2. **External answers**: Wikidata is built: the loop `evaluation:external` (switch
    `external_answers`, `src/shared/infra/evaluation/external-answers.ts`) turns a catalogue figure
    that a matching Wikidata item also states into a known answer (`eval_corpus` with origin

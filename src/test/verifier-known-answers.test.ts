@@ -67,18 +67,17 @@ describe("the verifier against its known answers", () => {
       expect(results.filter((r) => r.mutation === m.name).length, m.name).toBeGreaterThan(0);
   });
 
-  // The four gaps found on 2026-12-19, one per pass path (AGENTS.md, open item 1). When one is closed in code, its
-  // line goes in the same change; the baseline then has no leak of that path and this would fail.
+  // The gaps found on 2026-12-19, one per pass path, were closed on 2026-12-22
+  // (verification-foreign.ts). What the mutations do not build and still passes is written down as
+  // expected failures in identity-foreign-subject.test.ts.
   it.each<IdentityPath>(["post", "direct", "antecedent", "context_anchor"])(
-    "knows the %s gap as a leak",
+    "has no wrong case that verifies by %s",
     (path) => {
       const leaks = <T extends { kind: string; aimedAt?: string; state: string }>(
         rows: readonly T[],
       ) => rows.filter((r) => r.kind === "wrong" && r.aimedAt === path && r.state === "verified");
-      expect(leaks(results).length).toBeGreaterThan(0);
-      const inBaseline = leaks(entries);
-      expect(inBaseline.length).toBeGreaterThan(0);
-      expect(inBaseline.every((e) => e.knownLeak)).toBe(true);
+      expect(leaks(results)).toEqual([]);
+      expect(leaks(entries)).toEqual([]);
     },
   );
 });
@@ -136,7 +135,7 @@ function rightOf(id: string) {
   return cases.find((c) => c.id === baseOf(id));
 }
 
-describe("the wordings the plan found to leak", () => {
+describe("the wordings the plan found to leak, now held", () => {
   const drone = (id: string, name: string) =>
     ({ id, name, aliases: [], specs: [], domain: "Air" }) as unknown as Drone;
   const mini = [drone("shahed", "Shahed-136"), drone("lancet", "Lancet-3"), drone("tyr", "Tyr")];
@@ -183,34 +182,18 @@ describe("the wordings the plan found to leak", () => {
   it("writes a Russian post's wrong cases in Russian", () => {
     const id = "00000004:range.max:35km:post_invented";
     expect(quoteOf(id)).toMatch(/^(Зарница|Валкрин|Тессаро|Брандвик) имеет дальность 56 км\.$/);
-    expect(verdicts.get(id)).toMatchObject({ state: "verified", path: "post" });
+    expect(verdicts.get(id)).toMatchObject({ state: "uncertain", path: null });
     expect(quoteOf("00000004:range.max:35km:post_invented_opener")).toMatch(/^Для сравнения, /);
   });
 
   it.each([
-    ["00000001:range.max:35km:post_invented", "The Zarnitsa has a range of 56 km.", "post"],
-    ["00000001:range.max:35km:post_short", "The Tyr has a range of 56 km.", "post"],
+    ["00000001:range.max:35km:post_invented", "The Zarnitsa has a range of 56 km."],
+    ["00000001:range.max:35km:post_short", "The Tyr has a range of 56 km."],
     [
       "00000002:range.max:35km:direct_invented",
       "The Zarnitsa, which outranges the Shahed-136, has a range of 56 km.",
-      "direct",
     ],
-    [
-      "00000003:range.max:35km:antecedent_continuation",
-      "Its rival has a range of 56 km.",
-      "antecedent",
-    ],
-  ])("leaks %s: %s", (id, sentence, path) => {
-    expect(quoteOf(id)).toBe(sentence);
-    expect(verdicts.get(id)).toMatchObject({
-      kind: "wrong",
-      state: "verified",
-      path,
-      aimedAt: path,
-    });
-  });
-
-  it.each([
+    ["00000003:range.max:35km:antecedent_continuation", "Its rival has a range of 56 km."],
     [
       "00000001:range.max:35km:post_invented_opener",
       "For comparison, the Zarnitsa has a range of 56 km.",

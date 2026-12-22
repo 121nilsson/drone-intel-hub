@@ -280,6 +280,14 @@ export const HAND_CASES: HandCase[] = [
       "Alpha one. Beta two. Gamma three. Delta four. Epsilon: range of 40 km.",
     ),
   },
+  {
+    rule: "identity.post_names_this",
+    // Named only after the figure.
+    input: around(
+      "It has a range of 40 km. The maker showed Shahed-136.",
+      "It has a range of 40 km.",
+    ),
+  },
 
   // target
   {
@@ -391,6 +399,90 @@ export const HAND_CASES: HandCase[] = [
       spec("cost.unit", "USD", [], "unit_cost"),
       claim({ value: 1.5, raw: "$1.50", evidence: "firing cost of $1.50 per shot" }),
       "Shahed-136 has a firing cost of $1.50 per shot.",
+    ),
+  },
+  {
+    rule: "attribute_words.deal_value",
+    input: input(
+      spec("unit_cost", "USD", [], "unit_cost"),
+      claim({
+        value: "$11 million",
+        raw: "$11 million",
+        evidence: "The Shahed-136 kits came under an $11 million order.",
+      }),
+      "The Shahed-136 kits came under an $11 million order.",
+    ),
+  },
+  {
+    rule: "attribute_words.number_in_name",
+    input: input(
+      spec("missiles", undefined, [], "missiles"),
+      claim({
+        value: "4 missile",
+        raw: "4 missile",
+        evidence: "Shahed-136 is not the Arrow 4 missile.",
+      }),
+      "Shahed-136 is not the Arrow 4 missile.",
+    ),
+  },
+  {
+    rule: "attribute_words.traded_count",
+    input: input(
+      spec("missiles", undefined, [], "missiles"),
+      claim({
+        value: "400 missiles",
+        raw: "400 missiles",
+        evidence: "Iran ordered 400 missiles for Shahed-136.",
+      }),
+      "Iran ordered 400 missiles for Shahed-136.",
+    ),
+  },
+  {
+    rule: "attribute_words.one_flight",
+    input: input(
+      spec("range", "km", [], "range"),
+      claim({ value: "40 km", raw: "40 km", evidence: "The Shahed-136 flew 40 km on Monday." }),
+      "The Shahed-136 flew 40 km on Monday.",
+    ),
+  },
+  {
+    rule: "attribute_words.without_it",
+    input: input(
+      spec("guidance", undefined, [], "guidance"),
+      claim({ value: "GPS", raw: "GPS", evidence: "The Shahed-136 flies in GPS-denied areas." }),
+      "The Shahed-136 flies in GPS-denied areas.",
+    ),
+  },
+  {
+    rule: "attribute_words.speed_limit",
+    input: input(
+      spec("speed", "km/h", [], "speed"),
+      claim({
+        value: "161 km/h",
+        raw: "161 km/h",
+        evidence: "A 161 km/h speed limit stops the Shahed-136.",
+      }),
+      "A 161 km/h speed limit stops the Shahed-136.",
+    ),
+  },
+  {
+    rule: "attribute_words.target_speed",
+    input: input(
+      spec("speed", "km/h", [], "speed"),
+      claim({
+        value: "60 km/h",
+        raw: "60 km/h",
+        evidence: "Shahed-136 tracks a target flying at 60 km/h.",
+      }),
+      "Shahed-136 tracks a target flying at 60 km/h.",
+    ),
+  },
+  {
+    rule: "attribute_words.on_water",
+    input: input(
+      spec("range_land", "km", [], "range_land"),
+      claim({ value: "8 km", raw: "8 km", evidence: "The Shahed-136 covers 8 km on water." }),
+      "The Shahed-136 covers 8 km on water.",
     ),
   },
   {

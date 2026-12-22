@@ -126,16 +126,11 @@ describe("the verdict of a measurement", () => {
 });
 
 describe("which kinds count", () => {
-  it("counts only kinds the baseline does not know as leaks, so only the post path can be held today", () => {
-    expect(countingKinds("identity.direct")).toEqual([]);
-    expect(countingKinds("identity.anchor")).toEqual([]);
-    expect(countingKinds("identity.antecedent")).toEqual([]);
-    expect(countingKinds("identity.post").sort()).toEqual([
-      "post_figure_in_contrast",
-      "post_invented_opener",
-      "post_short_opener",
-    ]);
-    for (const r of PASS_PATH_RULES) expect(aimedKinds(r).length).toBeGreaterThan(0);
+  it("counts every kind the baseline does not know as a leak: with none known, all of them", () => {
+    for (const r of PASS_PATH_RULES) {
+      expect(aimedKinds(r).length).toBeGreaterThan(0);
+      expect(countingKinds(r)).toEqual(aimedKinds(r));
+    }
   });
 
   it("makes a held path keep counting what counted when it was held", () => {
