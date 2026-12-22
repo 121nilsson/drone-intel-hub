@@ -58,13 +58,24 @@ import {
   type CatalogSort,
 } from "@/features/catalog/catalog-state";
 
+/** How firmly a figure stands, in words: the same on a card as in the list. */
+const figureState = (f: { sources: number; disputed: boolean; unconfirmed: boolean }) =>
+  [
+    `${f.sources} source${f.sources === 1 ? "" : "s"}`,
+    ...(f.disputed ? ["disputed"] : []),
+    ...(f.unconfirmed ? ["unconfirmed"] : []),
+  ].join(" · ");
+
 const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
   // The two best-known figures, never a price or a programme number.
   const top = groupSpecs(d.specs)
     .filter((g) => g.id !== "cost" && g.id !== "other")
     .flatMap((g) => g.specs)
     .slice(0, 2)
-    .map((x) => `${x.label} ${consensus(x).display}`);
+    .map((x) => {
+      const c = consensus(x);
+      return { key: x.key, label: x.label, ...c, unconfirmed: !!c.unconfirmed };
+    });
   // The catalogue is not paged, and each card's related intel is a scan of the whole catalogue:
   // compute it for the cards that have come into view, not for all of them up front.
   const [ref, seen] = useSeen<HTMLAnchorElement>();
@@ -94,7 +105,14 @@ const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone |
           </Tag>
         </div>
         {top.length > 0 && (
-          <p className="mt-2 break-words font-mono text-xs text-foreground/80">{top.join(" · ")}</p>
+          <ul className="mt-2 space-y-0.5 break-words font-mono text-xs text-foreground/80">
+            {top.map((x) => (
+              <li key={x.key}>
+                {x.label} {x.display}
+                <span className="ml-1.5 text-muted-foreground">{figureState(x)}</span>
+              </li>
+            ))}
+          </ul>
         )}
         <div className="mt-3 flex flex-wrap gap-1.5">
           {d.operators.map((o) => (
@@ -137,15 +155,10 @@ const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone |
  */
 function Headline({ h }: { h: HeadlineFigure | undefined }) {
   if (!h) return <span className="text-muted-foreground">—</span>;
-  const state = [
-    `${h.sources} source${h.sources === 1 ? "" : "s"}`,
-    ...(h.disputed ? ["disputed"] : []),
-    ...(h.unconfirmed ? ["unconfirmed"] : []),
-  ].join(" · ");
   return (
     <span>
       {h.label}: {h.display}
-      <span className="ml-1.5 text-muted-foreground">{state}</span>
+      <span className="ml-1.5 text-muted-foreground">{figureState(h)}</span>
     </span>
   );
 }

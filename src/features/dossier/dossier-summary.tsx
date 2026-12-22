@@ -14,8 +14,9 @@ import { SummaryText } from "@/shared/ui/summary-text";
 import { TimeAgo } from "@/shared/ui/time-ago";
 
 /**
- * The structured AI dossier brief: the model's markdown overview plus the verified/caveat lists,
- * each labelled. Used both while a translation is still pending and as the steady-state brief,
+ * The structured AI dossier brief: the model's markdown overview plus its fact and caveat lists,
+ * each labelled. The model picks the facts (stored as `verified`), so they are headed as reported:
+ * whether a figure is confirmed is the checks' answer, shown under Key specifications. Used both while a translation is still pending and as the steady-state brief,
  * so the two phases never disagree about the format.
  */
 function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
@@ -24,7 +25,11 @@ function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
       <SummaryText text={brief.overview} />
       {brief.verified.length ? (
         <section>
-          <Eyebrow>Verified facts</Eyebrow>
+          <Eyebrow>Reported facts</Eyebrow>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Picked by the model from the evidence. Key specifications say which figures are
+            confirmed.
+          </p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {brief.verified.map((item, i) => (
               <li key={i}>{item}</li>

@@ -1,9 +1,8 @@
 import { useMemo, useState } from "react";
-import type { NewClaim } from "@/features/briefing/briefing-data";
 import {
   claimsBySystem,
-  newClaimsView,
   rowFigure,
+  type NewClaimsView,
   type SystemClaims,
 } from "@/features/briefing/new-claims";
 import { SystemLink } from "@/features/briefing/system-link";
@@ -36,8 +35,7 @@ const outletsText = (outlets: readonly string[]) =>
  * The week's new figures by system, one row per attribute (features/briefing/new-claims.ts). A row
  * opens when it has more to say than its group's header: several figures, reports or outlets. What is not a specification is left out and counted in one muted line.
  */
-export function NewClaimsPanel({ claims }: { claims: readonly NewClaim[] }) {
-  const view = useMemo(() => newClaimsView(claims), [claims]);
+export function NewClaimsPanel({ view }: { view: NewClaimsView }) {
   const [all, setAll] = useState(false);
   const { leftOut } = view;
   const out = [

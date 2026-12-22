@@ -1,9 +1,9 @@
 import { pct, pctPrecise } from "@/shared/ui/format";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { useDrones, useServices } from "@/shared/infra/use-services";
-import { Btn, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
+import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { Btn, Loading, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SectionNav } from "@/shared/ui/section-nav";
 import { SourceRef } from "@/shared/ui/links";
@@ -141,6 +141,7 @@ const exceptionColumns: readonly Column<ExceptionRow>[] = [
 export function AutonomyPage() {
   const svc = useServices();
   const drones = useDrones();
+  const attached = useAttached();
   const [report, setReport] = useState<VerificationRunReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [allExceptions, setAllExceptions] = useState(false);
@@ -177,6 +178,19 @@ export function AutonomyPage() {
       setBusy(false);
     }
   };
+
+  // A link to a section can open the page before its sections exist.
+  useEffect(() => {
+    if (!attached || !window.location.hash) return;
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [attached]);
+
+  // Until the store attaches, every share would read "0 % of 0" and the panels would say there is
+  // no server database.
+  if (!attached) return <Loading label="Loading autonomy…" />;
 
   return (
     <div className="space-y-6">

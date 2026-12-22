@@ -24,6 +24,7 @@ import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
 import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
 import { KnownAnswersLine } from "@/features/briefing/known-answers-line";
 import { VerifierPathsLine } from "@/features/briefing/verifier-paths-line";
+import { newClaimsView } from "@/features/briefing/new-claims";
 import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
 import { CatalogChangesPanel } from "@/features/briefing/catalog-changes-panel";
 import { EventsMapPanel } from "@/features/briefing/events-map-panel";
@@ -109,6 +110,8 @@ function Briefing() {
     () => buildBriefing(drones, dispatches, now, incidents),
     [drones, dispatches, now, incidents],
   );
+  // The tile and the panel it opens count the same claims.
+  const newClaims = useMemo(() => newClaimsView(brief.newClaims), [brief.newClaims]);
   // A summary is reused until it is too old, whatever has changed since, so it must not be written
   // from half the week: it waits for the incidents, also for an answer at hand to be refreshed. If
   // they cannot be read it is written without them.
@@ -244,9 +247,9 @@ function Briefing() {
         </Tile>
         <Tile
           icon={ListFilter}
-          label="Spec changes"
+          label="New spec claims"
           open={
-            brief.newClaims.length
+            newClaims.shown
               ? (c) => (
                   <a href="#new-claims" className={tileClass}>
                     {c}
@@ -255,7 +258,7 @@ function Briefing() {
               : undefined
           }
         >
-          <Num>{brief.newClaims.length}</Num>
+          <Num>{newClaims.shown}</Num>
         </Tile>
         <Tile
           icon={ScanLine}
@@ -443,7 +446,7 @@ function Briefing() {
             )}
           </ul>
         </Panel>
-        <NewClaimsPanel claims={brief.newClaims} />
+        <NewClaimsPanel view={newClaims} />
       </div>
 
       <EventsMapPanel week={week} />

@@ -353,6 +353,60 @@ function writer(unit: string | undefined, magnitude: number) {
   };
 }
 
+/** What several systems' figures of one attribute run from and to. */
+export interface FigureSpan {
+  min: number;
+  median: number;
+  max: number;
+  /** Each figure written in the scale that suits it: "18 min", "40 h". */
+  text: { min: string; median: string; max: string };
+  /** How many systems gave a figure to compare. */
+  systems: number;
+  /** Of those, the systems whose figure is confirmed. */
+  confirmed: number;
+}
+
+/**
+ * The span of one attribute across systems: every system counts once, with its own consensus, so
+ * a system reported a hundred times weighs no more than one reported once. `spec` names the
+ * attribute and its unit; `perSystem` holds each system's claims on it. Undefined when no system
+ * has a central figure in a unit the others share (text, or bounds only).
+ */
+export function figureSpan(
+  spec: Omit<SpecAttribute, "claims">,
+  perSystem: readonly SpecClaim[][],
+): FigureSpan | undefined {
+  const byUnit = new Map<string, { value: number; confirmed: boolean }[]>();
+  for (const claims of perSystem) {
+    const one = { ...spec, claims };
+    const c = consensus(one);
+    if (c.median === undefined) continue;
+    const point = claims.map((claim) => rawPoint(one, claim)).find((p) => p?.unit);
+    const unit = c.currency ?? targetUnit(one) ?? point?.unit ?? spec.unit ?? "";
+    const list = byUnit.get(unit) ?? [];
+    list.push({ value: c.median, confirmed: !c.unconfirmed && c.sources > 0 });
+    byUnit.set(unit, list);
+  }
+  // Two currencies, or two units nothing converts between, have no common scale: the one most
+  // systems use speaks, and `systems` says how many that is.
+  const top = [...byUnit].sort((a, b) => b[1].length - a[1].length)[0];
+  if (!top) return undefined;
+  const [unit, figures] = top;
+  const values = figures.map((f) => f.value).sort((a, b) => a - b);
+  const min = values[0]!;
+  const max = values[values.length - 1]!;
+  const median = values[Math.floor(values.length / 2)]!;
+  const write = (n: number) => writer(unit || undefined, n).one(n);
+  return {
+    min,
+    median,
+    max,
+    text: { min: write(min), median: write(median), max: write(max) },
+    systems: figures.length,
+    confirmed: figures.filter((f) => f.confirmed).length,
+  };
+}
+
 /** The spread between the sources' figures, "" when they agree. */
 export function spreadText(c: Pick<Consensus, "observedSpread" | "currency">): string {
   if (!c.observedSpread) return "";

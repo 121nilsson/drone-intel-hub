@@ -25,6 +25,7 @@ import {
 import { isLive } from "./sources-work";
 import { useSourceSyncState } from "./use-source-sync-state";
 import { yieldBySourceOf } from "./sources-yield";
+import { useArchiveYield } from "./use-archive-yield";
 import { SourceRow } from "./source-row";
 import { AddSourceForm, type SourceDraft } from "./source-add-form";
 import { OutletReliabilityPanel } from "./outlet-reliability-panel";
@@ -212,7 +213,13 @@ export function SourcesPage() {
   for (const d of dispatches) counts[d.status]++;
   const stale = dispatches.filter(isStale).length;
 
-  const yieldBySource = useMemo(() => yieldBySourceOf(dispatches), [dispatches]);
+  const archive = useArchiveYield(busy);
+  const loadedYield = useMemo(() => yieldBySourceOf(dispatches), [dispatches]);
+  const yieldBySource = archive ?? loadedYield;
+  const total = [...yieldBySource.values()].reduce(
+    (t, y) => ({ stored: t.stored + y.stored, waiting: t.waiting + y.waiting }),
+    { stored: 0, waiting: 0 },
+  );
 
   /** Sources that have produced at least one drone-related post - the "worth polling" answer. */
   const productiveSources = sources.filter((s) => {
@@ -263,7 +270,7 @@ export function SourcesPage() {
             items={[
               { label: "Sources", value: sources.length.toLocaleString("en-US") },
               { label: "Produced posts", value: productiveSources.toLocaleString("en-US") },
-              { label: "Posts waiting", value: counts.pending.toLocaleString("en-US") },
+              { label: "Posts waiting", value: total.waiting.toLocaleString("en-US") },
             ]}
           />
         }
@@ -284,7 +291,7 @@ export function SourcesPage() {
               className="mb-3 flex items-center justify-between gap-3 rounded-md border border-primary/25 bg-selected px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:border-primary pointer-coarse:min-h-11"
             >
               <span>
-                Intel feed · {dispatches.length} posts · {counts.pending} waiting
+                Intel feed · {total.stored.toLocaleString("en-US")} posts · {total.waiting} waiting
               </span>
               <span>→</span>
             </Link>
@@ -292,6 +299,8 @@ export function SourcesPage() {
               <p className="mb-3 font-mono text-xs text-muted-foreground">
                 <span className="text-primary">{productiveSources}</span> of {sources.length}{" "}
                 sources produced drone-related posts
+                {!archive &&
+                  `, among the ${total.stored.toLocaleString("en-US")} posts loaded here`}
               </p>
             )}
             <Input

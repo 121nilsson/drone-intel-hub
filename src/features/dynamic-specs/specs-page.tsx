@@ -26,6 +26,18 @@ function OriginTag({ k }: { k: SpecKeySummary }) {
   );
 }
 
+/** The middle figure, and how many systems the span rests on. */
+function SpanBasis({ k }: { k: SpecKeySummary }) {
+  if (!k.span) return null;
+  const { systems, confirmed, text } = k.span;
+  const basis = `median ${text.median} · ${confirmed} of ${systems} confirmed`;
+  return (
+    <div className="truncate text-muted-foreground" title={basis}>
+      {basis}
+    </div>
+  );
+}
+
 export function SpecsPage() {
   const drones = useDrones();
   const svc = useServices();
@@ -81,18 +93,14 @@ export function SpecsPage() {
             k.source.toLowerCase().includes(q),
         )
       : keys;
-    const num = (v: string) => {
-      const m = v.match(/-?\d+(\.\d+)?/);
-      return m ? parseFloat(m[0]) : NaN;
-    };
     return [...base].sort((a, b) => {
       let r = 0;
       if (sortKey === "label") r = a.label.localeCompare(b.label);
       else if (sortKey === "key") r = a.key.localeCompare(b.key);
       else if (sortKey === "value") {
-        const an = num(a.value);
-        const bn = num(b.value);
-        if (Number.isFinite(an) && Number.isFinite(bn)) r = an - bn;
+        // By the middle figure; attributes that hold text go together.
+        if (a.span && b.span) r = a.span.median - b.span.median;
+        else if (a.span || b.span) r = a.span ? -1 : 1;
         else r = a.value.localeCompare(b.value);
       } else if (sortKey === "count") r = a.count - b.count;
       else if (sortKey === "source") r = a.source.localeCompare(b.source);
@@ -207,15 +215,18 @@ export function SpecsPage() {
       ),
     },
     {
-      // Every system's claims pooled: the spread across systems, which is expected to vary, so
-      // it is not flagged as a dispute the way one system's conflicting sources are.
+      // One figure per system. Systems are expected to differ, so a wide span is not a dispute;
+      // an end that cannot be right is a claim to look at.
       id: "value",
       header: "Range across systems",
       width: "17%",
       sort: sort("value"),
       cell: (k) => (
-        <div className="truncate font-mono text-xs" title={k.value}>
-          {k.value}
+        <div className="min-w-0 font-mono text-xs">
+          <div className="truncate" title={k.value}>
+            {k.value}
+          </div>
+          <SpanBasis k={k} />
         </div>
       ),
     },
@@ -335,7 +346,10 @@ export function SpecsPage() {
                   </p>
                 </div>
                 <div className="min-w-0 space-y-0.5">
-                  <p className="font-mono text-xs">{k.value}</p>
+                  <div className="font-mono text-xs">
+                    {k.value}
+                    <SpanBasis k={k} />
+                  </div>
                   <p className="truncate text-xs text-muted-foreground" title={sourceText(k)}>
                     {sourceText(k)}
                   </p>

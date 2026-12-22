@@ -11,6 +11,7 @@ import type {
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
+import { newClaimsView, readableFigure } from "@/features/briefing/new-claims";
 import { placeWords } from "@/shared/ui/event-labels";
 
 /**
@@ -217,12 +218,14 @@ export function buildBriefing(
     `Systems seen in reporting for the first time: ${
       newSystems.map((d) => `${d.name} (${d.domain}, ${d.origin})`).join("; ") || "none"
     }.`,
+    // The same figures as the New spec claims panel: with their unit, and without what the checks
+    // rejected, so the summary cannot repeat a figure the page itself leaves out.
     `New specification claims: ${
-      newClaims
-        .slice(0, 25)
+      newClaimsView(newClaims)
+        .lines.slice(0, 25)
         .map(
-          (n) =>
-            `${n.drone.name} ${n.spec.label}: ${String(n.claim.value)} (${n.claim.source.split(" · ")[0]})${n.disputed ? " - disputed" : ""}`,
+          (l) =>
+            `${l.drone.name} ${l.spec.label}: ${readableFigure(l.figure, l.converted)} (${l.outlets.join(", ")})${l.unconfirmed ? " - unconfirmed" : ""}${l.disputed ? " - disputed" : ""}`,
         )
         .join("; ") || "none"
     }.`,

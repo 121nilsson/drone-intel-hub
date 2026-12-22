@@ -123,7 +123,7 @@ function computeRfOverlapEdges(source: Drone, drones: Drone[]): GraphEdge[] {
       strength: maxOverlap,
       evidence: overlaps.map(
         (o) =>
-          `${o.sourceRole}/${o.targetRole} · ${o.overlapStart}–${o.overlapEnd} MHz (${Math.round(o.overlapPct * 100)}% overlap)`,
+          `${o.sourceRole}/${o.targetRole} · ${o.overlapStart === o.overlapEnd ? o.overlapStart : `${o.overlapStart}–${o.overlapEnd}`} MHz (${Math.round(o.overlapPct * 100)}% overlap)`,
       ),
       deepLink: makeCounterpartDeepLink(source.id, target.id, "#ew"),
     });
@@ -158,7 +158,9 @@ function findRfOverlaps(a: Drone, b: Drone): RfOverlap[] {
       const spanA = linkA.freqMHz[1] - linkA.freqMHz[0];
       const spanB = linkB.freqMHz[1] - linkB.freqMHz[0];
       const overlapSpan = end - start;
-      const overlapPct = overlapSpan / Math.min(spanA, spanB);
+      // A link given as one frequency has no width: where it meets the other, all of it does.
+      const narrower = Math.min(spanA, spanB);
+      const overlapPct = narrower > 0 ? overlapSpan / narrower : 1;
 
       overlaps.push({
         sourceRole: linkA.role,

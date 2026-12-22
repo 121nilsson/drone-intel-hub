@@ -1,6 +1,6 @@
 import type { Candidate, Drone } from "@/entities/drone/types";
 import type { MonitoredSource } from "@/entities/source/types";
-import type { RawDispatch } from "@/entities/dispatch/types";
+import type { DispatchStatus, RawDispatch } from "@/entities/dispatch/types";
 import type { Procurement } from "@/entities/procurement/types";
 
 import type { StoredTaxonomyTerm, TaxonomyCandidate } from "@/entities/normalization/taxonomy";
@@ -201,6 +201,19 @@ export interface ArchiveCounter {
   archiveCounts(): Promise<DispatchCounts>;
 }
 
+/** One source's posts of one status in the whole archive. `queued` of them wait as candidates. */
+export interface SourcePostCount {
+  sourceId: string;
+  status: DispatchStatus;
+  posts: number;
+  queued: number;
+}
+
+/** A store that can count the whole archive by source. */
+export interface SourceYieldCounter {
+  countPostsBySource(): Promise<SourcePostCount[]>;
+}
+
 /**
  * Async document persistence — the only seam between repositories and storage.
  * Implementations: browser localStorage, remote server-function bridge, PostgreSQL.
@@ -209,7 +222,12 @@ export interface ArchiveCounter {
  * counting are optional capabilities, tested with `canLease` and `canCountArchive`.
  */
 export interface DocumentStore
-  extends DocumentReader, DocumentWriter, Partial<QueueLeasing>, Partial<ArchiveCounter> {
+  extends
+    DocumentReader,
+    DocumentWriter,
+    Partial<QueueLeasing>,
+    Partial<ArchiveCounter>,
+    Partial<SourceYieldCounter> {
   /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
   readonly guardedDroneChange?:
     ((change: GuardedDroneChange) => Promise<number | null>) | undefined;

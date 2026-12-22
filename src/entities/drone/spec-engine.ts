@@ -5,7 +5,7 @@ import type {
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
-import { consensus } from "@/entities/drone/consensus";
+import { consensus, figureSpan, type FigureSpan } from "@/entities/drone/consensus";
 import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalization/semantic";
 import { isActivitySpec, toActivity, withActivity } from "./activity";
 import type { ClaimProcessingV1 } from "../dispatch/processing-lineage";
@@ -202,24 +202,38 @@ export interface SpecKeySummary {
   label: string;
   count: number;
   discoveredBy: SpecAttribute["discoveredBy"];
-  /** Consensus display of the value across every claim on every system carrying this key. */
+  /** From the lowest system's figure to the highest; undefined when the values are not figures. */
+  span?: FigureSpan;
+  /** The span in words, or what a text attribute holds instead. */
   value: string;
   /** Distinct sources that stated a value for this attribute. */
   sources: number;
   /** Dominant source (most claims), for grouping/provenance. */
   source: string;
-  disputed: boolean;
+}
+
+const spanWords = ({ text }: FigureSpan) =>
+  text.min === text.max ? text.min : `${text.min} to ${text.max}`;
+
+/** A text attribute has no span: the one value its systems share, or how many there are. */
+function textValues(
+  spec: Omit<SpecAttribute, "claims">,
+  perSystem: readonly SpecClaim[][],
+): string {
+  const values = new Set(perSystem.map((claims) => consensus({ ...spec, claims }).display));
+  return values.size === 1 ? [...values][0]! : `${values.size} different values`;
 }
 
 export function allSpecKeys(drones: Drone[]): SpecKeySummary[] {
-  // Aggregate claims across all systems so consensus can be computed per attribute, not per drone.
+  // Each system's claims are kept apart: a consensus over all of them pooled is one system's
+  // figure at best, and says nothing about how the attribute varies.
   const m = new Map<
     string,
     {
       label: string;
       count: number;
       discoveredBy: SpecAttribute["discoveredBy"];
-      claims: SpecClaim[];
+      perSystem: SpecClaim[][];
       unit?: string;
       semantic?: string;
     }
@@ -229,14 +243,14 @@ export function allSpecKeys(drones: Drone[]): SpecKeySummary[] {
       const cur = m.get(s.key);
       if (cur) {
         cur.count += 1;
-        cur.claims.push(...s.claims);
+        cur.perSystem.push(s.claims);
         if (cur.discoveredBy !== "seed" && s.discoveredBy === "seed") cur.discoveredBy = "seed";
       } else {
         m.set(s.key, {
           label: s.label,
           count: 1,
           discoveredBy: s.discoveredBy,
-          claims: [...s.claims],
+          perSystem: [s.claims],
           ...(s.unit ? { unit: s.unit } : {}),
           ...(s.semantic ? { semantic: s.semantic } : {}),
         });
@@ -244,27 +258,27 @@ export function allSpecKeys(drones: Drone[]): SpecKeySummary[] {
     }),
   );
   return [...m.entries()].map(([key, v]) => {
-    const spec: SpecAttribute = {
+    const claims = v.perSystem.flat();
+    const spec: Omit<SpecAttribute, "claims"> = {
       key,
       label: v.label,
-      claims: v.claims,
       discoveredBy: v.discoveredBy,
       ...(v.unit ? { unit: v.unit } : {}),
       ...(v.semantic ? { semantic: v.semantic } : {}),
     };
-    const c = consensus(spec);
+    const span = figureSpan(spec, v.perSystem);
     const srcCounts = new Map<string, number>();
-    for (const cl of v.claims) srcCounts.set(cl.source, (srcCounts.get(cl.source) ?? 0) + 1);
+    for (const cl of claims) srcCounts.set(cl.source, (srcCounts.get(cl.source) ?? 0) + 1);
     const dominant = [...srcCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
     return {
       key,
       label: v.label,
       count: v.count,
       discoveredBy: v.discoveredBy,
-      value: c.display,
-      sources: c.sources,
+      ...(span ? { span } : {}),
+      value: span ? spanWords(span) : textValues(spec, v.perSystem),
+      sources: consensus({ ...spec, claims }).sources,
       source: dominant,
-      disputed: c.disputed,
     };
   });
 }

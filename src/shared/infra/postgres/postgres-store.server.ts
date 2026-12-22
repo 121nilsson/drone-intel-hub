@@ -3,6 +3,7 @@ import {
   type Collection,
   type CollectionMap,
   type DispatchCounts,
+  type SourcePostCount,
   type DocumentStore,
   type GuardedDroneChange,
   type StorePage,
@@ -230,6 +231,16 @@ export class PostgresStore implements DocumentStore {
              count(*) filter (where status = 'pending')::int as pending
         from dispatches`;
     return row ?? { total: 0, pending: 0 };
+  }
+
+  async countPostsBySource(): Promise<SourcePostCount[]> {
+    return [
+      ...(await this.connection()<SourcePostCount[]>`
+        select source_id as "sourceId", status, count(*)::int as posts,
+               count(*) filter (where data->>'outcome' = 'queued')::int as queued
+          from dispatches
+         group by source_id, status`),
+    ];
   }
 
   private async upsert<C extends Collection>(

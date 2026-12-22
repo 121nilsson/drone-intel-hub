@@ -27,6 +27,8 @@ import { useIncidents } from "@/shared/infra/incidents/use-incidents";
 import { EVENT_KIND_LABEL, incidentPlaceText } from "@/shared/ui/event-labels";
 import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
 import { fetchDispatchCounts } from "@/shared/infra/storage/store.functions";
+import type { Drone } from "@/entities/drone/types";
+import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
 import { savedPostsLine, type ArchiveCounts } from "@/features/dispatches/saved-posts-line";
 import { Input, Select } from "@/shared/ui/fields";
 import { FilterChip } from "@/shared/ui/filters";
@@ -135,6 +137,7 @@ const DispatchItem = memo(function DispatchItem({
   working,
   eventSizes,
   byId,
+  systems,
   svc,
   blur,
   assets,
@@ -144,12 +147,14 @@ const DispatchItem = memo(function DispatchItem({
   working: boolean;
   eventSizes: Map<string, number>;
   byId: Map<string, RawDispatch>;
+  systems: ReadonlyMap<string, Drone>;
   svc: ReturnType<typeof useServices>;
   blur: boolean;
   assets: ReadonlyMap<string, MediaAsset>;
 }) {
   const relatedIntel = useRelatedIntel(d.id);
   const pics = pictureSource(d, byId);
+  const linked = linkedSystems(d.droneIds, systems);
   const [open, setOpen] = useState<number | null>(null);
   const lightboxItems: LightboxItem[] = storedImages(pics).map((media) => ({
     media,
@@ -188,13 +193,13 @@ const DispatchItem = memo(function DispatchItem({
         <span className="font-medium text-foreground">{d.sourceName}</span>
         <span>{new Date(postTime(d)).toLocaleString()}</span>
       </div>
-      {(d.droneIds?.length ||
+      {(linked.length > 0 ||
         incidents ||
         d.outcome === "queued" ||
         (d.status === "duplicate" && d.duplicateOf)) && (
         <div className="mt-2 flex flex-wrap gap-2 font-mono text-xs">
-          {d.droneIds?.map((id) => (
-            <SystemChip key={id} id={id} name={id} />
+          {linked.map((s) => (
+            <SystemChip key={s.id} id={s.id} name={s.name} />
           ))}
           {incidents && <EventTags incidents={incidents} />}
           {d.outcome === "queued" && (
@@ -367,6 +372,9 @@ export function DispatchesPage({
       ),
     [drones],
   );
+  // The stored entries, not the view: a post can still carry the id of an entry merged since.
+  const stored = svc.drones.list();
+  const systems = useMemo(() => systemsById(stored), [stored]);
   const needle = useDeferredValue(q.trim().toLowerCase());
   const filtered = useMemo(() => {
     return dispatches.filter(
@@ -515,6 +523,7 @@ export function DispatchesPage({
               working={workingId === d.id}
               eventSizes={eventSizes}
               byId={byId}
+              systems={systems}
               svc={svc}
               blur={blur}
               assets={mediaAssets}

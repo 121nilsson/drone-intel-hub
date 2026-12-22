@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import type { RawDispatch } from "@/entities/dispatch/types";
+import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { allSpecKeys } from "@/entities/drone/spec-engine";
+import { buildBriefing } from "@/features/briefing/briefing-data";
+import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
+import { yieldBySourceOf, yieldFromCounts } from "@/features/sources/sources-yield";
+import { computeRelatedIntel } from "@/shared/ui/intel-graph/intel-graph.service";
+
+const NOW = Date.parse("2026-12-20T12:00:00.000Z");
+const RECENT = "2026-12-19T08:00:00.000Z";
+
+const claim = (value: SpecClaim["value"], over: Partial<SpecClaim> = {}): SpecClaim => ({
+  value,
+  ...(typeof value === "number"
+    ? { raw: `${value} km`, sourceUnit: "km", sourceUnitBasis: "value_text" as const }
+    : {}),
+  source: "Outlet A · https://a.example/1",
+  date: RECENT,
+  ...over,
+});
+const verdict = (state: "verified" | "uncertain" | "rejected") => ({
+  verification: { state, checks: [] } as unknown as NonNullable<SpecClaim["verification"]>,
+});
+const range = (...claims: SpecClaim[]): SpecAttribute => ({
+  key: "range_max",
+  label: "Range",
+  unit: "km",
+  discoveredBy: "ai",
+  claims,
+});
+const drone = (id: string, over: Partial<Drone> = {}): Drone =>
+  ({
+    id,
+    name: id.toUpperCase(),
+    aliases: [],
+    domain: "Air",
+    origin: "UA",
+    operators: [],
+    summary: "",
+    rf: [],
+    components: [],
+    specs: [],
+    evolution: [],
+    counterpartIds: [],
+    updatedAt: RECENT,
+    ...over,
+  }) as Drone;
+
+describe("range across systems", () => {
+  const key = (drones: Drone[]) => allSpecKeys(drones).find((k) => k.key === "range_max")!;
+
+  it("runs from the lowest system's figure to the highest, with the middle one", () => {
+    const k = key([
+      drone("a", { specs: [range(claim(2))] }),
+      drone("b", { specs: [range(claim(120))] }),
+      drone("c", { specs: [range(claim(2000))] }),
+    ]);
+    expect(k.value).toBe("2 km to 2000 km");
+    expect(k.span).toMatchObject({ min: 2, median: 120, max: 2000, systems: 3 });
+  });
+
+  it("counts a system once, however often it was reported", () => {
+    const often = Array.from({ length: 9 }, (_, i) =>
+      claim(2000, { source: `Outlet ${i} · https://o${i}.example/1` }),
+    );
+    const k = key([
+      drone("a", { specs: [range(claim(10))] }),
+      drone("b", { specs: [range(claim(20))] }),
+      drone("c", { specs: [range(...often)] }),
+    ]);
+    expect(k.span!.median).toBe(20);
+  });
+
+  it("leaves a rejected claim out and says how many figures are confirmed", () => {
+    const k = key([
+      drone("a", { specs: [range(claim(10, verdict("verified")))] }),
+      drone("b", { specs: [range(claim(20, verdict("uncertain")))] }),
+      drone("c", {
+        specs: [range(claim(30, verdict("verified")), claim(90_000, verdict("rejected")))],
+      }),
+    ]);
+    expect(k.span).toMatchObject({ max: 30, systems: 3, confirmed: 2 });
+  });
+
+  it("says how many values a text attribute holds instead of picking one", () => {
+    const guidance = (value: string): SpecAttribute => ({
+      key: "guidance",
+      label: "Guidance",
+      discoveredBy: "ai",
+      claims: [claim(value)],
+    });
+    const of = (...values: string[]) =>
+      allSpecKeys(values.map((v, i) => drone(`d${i}`, { specs: [guidance(v)] })))[0]!;
+    expect(of("inertial", "optical").value).toBe("2 different values");
+    expect(of("inertial", "inertial").value).toBe("inertial");
+    expect(of("inertial").span).toBeUndefined();
+  });
+});
+
+describe("briefing summary context", () => {
+  it("leaves out what the checks rejected and marks what they could not settle", () => {
+    const { context } = buildBriefing(
+      [
+        drone("a", { specs: [range(claim(9999, verdict("rejected")))] }),
+        drone("b", { specs: [range(claim(450, verdict("uncertain")))] }),
+        drone("c", { specs: [range(claim(300, verdict("verified")))] }),
+      ],
+      [],
+      NOW,
+    );
+    expect(context).not.toContain("9999");
+    expect(context).toMatch(/B Range: 450 km \(Outlet A\) - unconfirmed/);
+    expect(context).toMatch(/C Range: 300 km \(Outlet A\)[;.]/);
+  });
+});
+
+describe("systems a post is linked to", () => {
+  const byId = systemsById([
+    drone("mh-60r-fc6b", { name: "MH-60R" }),
+    drone("romeo-1a2b", { name: "Romeo", mergedInto: "mh-60r-fc6b" }),
+  ]);
+
+  it("names the system, never its internal id", () => {
+    expect(linkedSystems(["mh-60r-fc6b"], byId)).toEqual([{ id: "mh-60r-fc6b", name: "MH-60R" }]);
+  });
+
+  it("follows a merge and shows the system once", () => {
+    expect(linkedSystems(["romeo-1a2b", "mh-60r-fc6b"], byId)).toEqual([
+      { id: "mh-60r-fc6b", name: "MH-60R" },
+    ]);
+  });
+
+  it("leaves out an id the catalogue no longer holds", () => {
+    expect(linkedSystems(["gone-0000"], byId)).toEqual([]);
+    expect(linkedSystems(undefined, byId)).toEqual([]);
+  });
+});
+
+describe("source yield", () => {
+  it("reads the archive's counts the way it reads the posts themselves", () => {
+    const post = (sourceId: string, status: string, outcome?: string) =>
+      ({ sourceId, status, ...(outcome ? { outcome } : {}) }) as unknown as RawDispatch;
+    const counted = yieldFromCounts([
+      { sourceId: "s1", status: "processed", posts: 2, queued: 1 },
+      { sourceId: "s1", status: "pending", posts: 1, queued: 0 },
+      { sourceId: "s2", status: "irrelevant", posts: 1, queued: 0 },
+    ]);
+    expect(counted).toEqual(
+      yieldBySourceOf([
+        post("s1", "processed", "queued"),
+        post("s1", "processed"),
+        post("s1", "pending"),
+        post("s2", "irrelevant"),
+      ]),
+    );
+    expect(counted.get("s1")).toMatchObject({ stored: 3, analysed: 2, queued: 1, waiting: 1 });
+  });
+});
+
+describe("frequency overlap", () => {
+  const link = (from: number, to: number) => ({
+    band: "UHF",
+    role: "control",
+    freqMHz: [from, to] as [number, number],
+  });
+  const overlap = (a: [number, number], b: [number, number]) => {
+    const source = drone("a", { rf: [link(...a)] as Drone["rf"] });
+    const target = drone("b", { rf: [link(...b)] as Drone["rf"] });
+    return computeRelatedIntel("a", [source, target], [], []).edges.find(
+      (e) => e.type === "rf-overlap",
+    )!;
+  };
+
+  it("is whole, not NaN, where a link is given as one frequency", () => {
+    const e = overlap([915, 915], [915, 915]);
+    expect(e.strength).toBe(1);
+    expect(e.evidence[0]).toContain("915 MHz (100% overlap)");
+    expect(overlap([915, 915], [900, 930]).strength).toBe(1);
+  });
+
+  it("is still the share of the narrower band elsewhere", () => {
+    expect(overlap([900, 930], [915, 945]).strength).toBeCloseTo(0.5);
+  });
+});

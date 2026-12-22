@@ -7,6 +7,7 @@ import {
   canLease,
   type Collection,
   type GuardedDroneChange,
+  type SourcePostCount,
   type StoreCursor,
 } from "@/shared/contracts/store";
 import type { Drone } from "@/entities/drone/types";
@@ -227,6 +228,17 @@ export const fetchDispatchCounts = createServerFn({ method: "POST" }).handler(as
   const { createBackend } = await import("./backend.server");
   return createBackend().archiveCounts();
 });
+
+/** Posts per source over the whole archive; null when the storage cannot count them. */
+export const fetchPostsBySource = createServerFn({ method: "POST" }).handler(
+  async (): Promise<SourcePostCount[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.countPostsBySource ? s.countPostsBySource() : null;
+  },
+);
 
 const MAX_CLAIM = 200;
 
