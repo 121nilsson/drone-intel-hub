@@ -41,6 +41,10 @@ describe("a speed that is a limit or a link's is no system's", () => {
     ["Его максимальная скорость ограничена 120 км/ч.", ["max_speed=120km/h"]],
     ["Скорость ограничена двигателем до 160 км/ч.", ["speed=160km/h"]],
     ["Дрон достигает 450 км/ч и держит связь.", ["speed=450km/h"]],
+    // Something else is limited, and the drone moves.
+    ["In restricted airspace the drone flies at up to 100 km/h.", ["max_speed=100km/h"]],
+    ["В обмеженому просторі дрон розвиває швидкість до 100 км/год.", ["max_speed=100km/h"]],
+    ["В ограниченном пространстве дрон развивает скорость до 100 км/ч.", ["max_speed=100km/h"]],
   ])("still reads %j", (raw, expected) => expect(speeds(raw)).toEqual(expected));
 
   it("knows the limit again where the post only repeats the figure", () => {

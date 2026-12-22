@@ -17,7 +17,11 @@ const OWN = word(list("own"));
 
 /** A new item with a speed of its own after the limit: "a limit of 5 km and a speed of 90 km/h". */
 const NEXT_SPEED = String.raw`(?:,|(?<!\p{L})(?:and|with|та|і|й|и|з|із|с|со)(?!\p{L}))[^\d]*(?:speed|швидк|скорост)`;
-const LIMIT_BEFORE = new RegExp(String.raw`${LIMIT}(?!.*${NEXT_SPEED})[^\d]{0,60}$`, "iu");
+/** Nor what moves after it: "in restricted airspace the drone flies at 100 km/h". */
+const LIMIT_BEFORE = new RegExp(
+  String.raw`${LIMIT}(?!.*(?:${NEXT_SPEED}|${word(list("moves"))}))[^\d]{0,60}$`,
+  "iu",
+);
 /** "161 km/h speed limit", "450 kph Starlink limit". */
 const LIMIT_AFTER = new RegExp(String.raw`^\)?(?:[\s-]\p{L}+){0,2}[\s-]${LIMIT}`, "iu");
 /** Whose limit it is, by a word before it ("its top speed") or after ("by its engine"). */
