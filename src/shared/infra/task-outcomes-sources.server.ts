@@ -1,0 +1,144 @@
+/** How collection, media and upkeep jobs' runs are summarised. */
+
+import type { TaskOutcome } from "./task-run-record.server";
+
+/** The usual outcome of a job that reports `{ ran, reason }`. */
+export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.reason,
+});
+
+/**
+ * The source sync: a run that found collection stalled (every source paused, none answering for
+ * hours) is an alert with the reason first, never "ok" for having polled nothing.
+ */
+export const syncOutcome = (r: { ran: boolean; reason: string; alert?: string }): TaskOutcome =>
+  r.ran && r.alert ? { status: "alert", summary: `${r.alert}. ${r.reason}` } : ranOutcome(r);
+
+/** A heartbeat not sent because the server is unhealthy is something a person should look at. */
+export const heartbeatOutcome = (r: { pinged: boolean; reason: string }): TaskOutcome => ({
+  status: r.pinged ? "ok" : "alert",
+  summary: r.reason,
+});
+
+export const discoveryOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  added: string[];
+  withdrawn: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.added.length} source(s) added, ${r.withdrawn.length} withdrawn (${r.reason})`
+    : r.reason,
+});
+
+export const gapsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  searched: number;
+  stored: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.searched} search(es), ${r.stored} post(s) stored for analysis (${r.reason})`
+    : `skipped: ${r.reason}`,
+});
+
+export const mediaSweepOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  removed: number;
+  bytes: number;
+  unrecorded: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.removed} image(s) deleted (${r.bytes} bytes), ${r.unrecorded} unrecorded (${r.reason})`
+    : r.reason,
+});
+
+export const imageReviewOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  reviewed: number;
+  kept: number;
+  withdrawn: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.reviewed} image(s) reviewed, ${r.kept} kept, ${r.withdrawn} struck (${r.reason})`
+    : r.reason,
+});
+
+export const imageReadingOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  read: number;
+  failed: number;
+  textAdded: number;
+  requeued: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.read} image(s) read, ${r.failed} failed, text added to ${r.textAdded} post(s), ${r.requeued} sent back for analysis (${r.reason})`
+    : r.reason,
+});
+
+export const relevanceOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  sampled: number;
+  recovered: number;
+  controls: number;
+  controlsSaidNo: number;
+  learned: string[];
+  withdrawn: string[];
+  tokens: { input: number; output: number };
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.sampled} dropped post(s) read, ${r.recovered} sent back, ${r.controlsSaidNo} of ${r.controls} control(s) wrongly said no; ${r.learned.length} term(s) learned, ${r.withdrawn.length} withdrawn (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`
+    : r.reason,
+});
+
+/** A health check that found a regression ran fine, and still needs a person. */
+export const healthOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  regression: boolean;
+  details: string[];
+}): TaskOutcome =>
+  r.regression
+    ? { status: "alert", summary: `Regression: ${r.details.join("; ")}` }
+    : { status: r.ran ? "ok" : "skipped", summary: r.details.join("; ") || r.reason };
+
+/** A reference that could not be used is an alert: nothing was stored, and the cause is named. */
+export const recallOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  stored: boolean;
+  failure?: string;
+  report?: {
+    referenceCount: number;
+    overall: { recall: { num: number; den: number }; seen: { num: number; den: number } };
+  };
+}): TaskOutcome => {
+  if (r.failure) return { status: "alert", summary: `${r.failure}; nothing stored` };
+  if (!r.ran || !r.report) return { status: "skipped", summary: r.reason };
+  const { recall, seen } = r.report.overall;
+  return {
+    status: "ok",
+    summary: `recall ${recall.num}/${recall.den}, seen ${seen.num}/${seen.den}`,
+  };
+};
+
+/** A failed send is an alert on the job's own row: the operator is not being told what they should be. */
+export const notifyOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  failed: string[];
+}): TaskOutcome => ({
+  status: !r.ran ? "skipped" : r.failed.length ? "alert" : "ok",
+  summary: r.reason,
+});
