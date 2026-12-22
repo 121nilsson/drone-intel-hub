@@ -1,6 +1,12 @@
 import { nextCooldown } from "@/shared/infra/ingest/provider-outage";
 import { afterEach, expect, it, vi } from "vitest";
-import { budgetBlock, budgetPeriod, dailyBalance, reserveOutput } from "@/entities/ops/ai-budget";
+import {
+  budgetBlock,
+  budgetPeriod,
+  dailyBalance,
+  reserveOutput,
+  unlabelledShare,
+} from "@/entities/ops/ai-budget";
 import { automaticCandidate, budgetPolicy } from "@/shared/infra/ai-budget.server";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -93,4 +99,58 @@ it("distinguishes local skips and hard zero caps in both units", () => {
     oversized: false,
     direction: "output",
   });
+});
+it("lets calls without a purpose use only their share of the day, and leaves the rest alone", () => {
+  // A day's allowance of 1,000 with 300 used, 60 of it without a purpose.
+  const daily = dailyBalance(1000, 0, 1, { prior: 0, today: 300, raw: 0 }, false);
+  const status = {
+    account: "relay",
+    provider: "deeprelay",
+    estimated: false,
+    incomplete: 0,
+    nextDay: "day",
+    nextWeek: "week",
+    limits: {
+      input: { daily: null, rawRemaining: 500 },
+      output: { daily, rawRemaining: null },
+    },
+  };
+  const policy = { daily: { input: 1000, output: null }, unlabelledPercent: 10 };
+  const used = (output: number, input = 0) =>
+    unlabelledShare(status, policy, {
+      weighted: { input: 0, output },
+      raw: { input, output: 0 },
+    });
+  const factors = { input: 1, output: 1 };
+  const ask = (output: number) => ({ input: 1, output });
+  expect(budgetBlock(used(60), ask(40), factors)).toBeUndefined();
+  expect(budgetBlock(used(60), ask(41), factors)).toMatchObject({ scope: "account" });
+  expect(budgetBlock(used(100), ask(1), factors)).toMatchObject({
+    direction: "output",
+    oversized: false,
+    retryAt: "day",
+  });
+  // The provider's own raw cap is shared out the same way.
+  expect(budgetBlock(used(0, 100), ask(1), factors)).toMatchObject({ scope: "provider" });
+  // A labelled call is admitted against the day itself, and the share never adds to what is left.
+  expect(budgetBlock(status, ask(700), factors)).toBeUndefined();
+  expect(
+    unlabelledShare(
+      status,
+      { ...policy, unlabelledPercent: 100 },
+      {
+        weighted: { input: 0, output: 0 },
+        raw: { input: 0, output: 0 },
+      },
+    ).limits.output.daily?.remaining,
+  ).toBe(700);
+});
+it("reads the unlabelled share from the account's settings, 10 % unless set", () => {
+  vi.stubEnv("EXAMPLE_BUDGET_ACCOUNT", "sample");
+  vi.stubEnv("AI_BUDGET_SAMPLE_WEEKLY_OUTPUT_TOKENS", "1000");
+  expect(budgetPolicy("example")?.unlabelledPercent).toBe(10);
+  vi.stubEnv("AI_BUDGET_SAMPLE_UNLABELLED_PERCENT", "0");
+  expect(budgetPolicy("example")?.unlabelledPercent).toBe(0);
+  vi.stubEnv("AI_BUDGET_SAMPLE_UNLABELLED_PERCENT", "ten");
+  expect(() => budgetPolicy("example")).toThrow("AI_BUDGET_SAMPLE_UNLABELLED_PERCENT");
 });

@@ -1,9 +1,11 @@
 import {
   budgetBlock,
   budgetPeriod,
+  DAY_MS,
   dailyBalance,
   directions,
   reserveOutput,
+  unlabelledShare,
   type BudgetPolicy,
   type BudgetStatus,
   type Direction,
@@ -15,6 +17,7 @@ import type {
   ProposedAttempt,
 } from "@/shared/contracts/ai-budget";
 import type { TransactionSql as Tx } from "postgres";
+import { UNLABELLED } from "@/shared/contracts/ai-usage-repo";
 import { db } from "./db.server";
 
 interface State {
@@ -132,6 +135,23 @@ async function balance(sql: Tx, p: BudgetPolicy, locked?: State, preview = false
   return { status, saved };
 }
 
+/** What calls without a stated purpose have used today: weighted on the account, raw on the provider. */
+async function unlabelledToday(sql: Tx, p: BudgetPolicy, status: BudgetStatus) {
+  const day = new Date(Date.parse(status.nextDay) - DAY_MS);
+  const [row] = await sql<Record<string, string>[]>`select
+    coalesce(sum(coalesce(input,reserved_input)*input_factor),0) as weighted_input,
+    coalesce(sum(coalesce(output,reserved_output)*output_factor),0) as weighted_output,
+    coalesce(sum(coalesce(input,reserved_input)) filter(where provider=${p.provider}),0) as raw_input,
+    coalesce(sum(coalesce(output,reserved_output)) filter(where provider=${p.provider}),0) as raw_output
+    from ai_attempts where account=${p.account} and sent_at>=${day} and not caller_funded
+      and purpose=${UNLABELLED}`;
+  const amounts = (unit: string) => ({
+    input: Number(row![unit + "_input"]),
+    output: Number(row![unit + "_output"]),
+  });
+  return { weighted: amounts("weighted"), raw: amounts("raw") };
+}
+
 async function admit(
   sql: Tx,
   p: BudgetPolicy,
@@ -147,7 +167,9 @@ async function admit(
       and sent_at>=clock_timestamp()-interval '30 days'`;
   const output = reserveOutput(sample!.n, sample!.p95 === null ? null : Number(sample!.p95));
   const block = budgetBlock(
-    current,
+    a.purpose === UNLABELLED
+      ? unlabelledShare(current, p, await unlabelledToday(sql, p, current))
+      : current,
     { input, output },
     { input: a.inputFactor, output: a.outputFactor },
   );

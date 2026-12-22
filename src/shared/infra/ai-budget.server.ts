@@ -35,10 +35,20 @@ export function budgetPolicy(provider: string): BudgetPolicy | null {
   const reset = process.env[prefix + "RESET_UTC"]?.trim();
   if (reset && !/^(MON|TUE|WED|THU|FRI|SAT|SUN)@([01]\d|2[0-3]):[0-5]\d$/i.test(reset))
     throw new Error("Invalid " + prefix + "RESET_UTC");
-  const reservePercent = Number(process.env[prefix + "RESERVE_PERCENT"]?.trim() || 5);
-  if (!Number.isFinite(reservePercent) || reservePercent < 0 || reservePercent > 100)
-    throw new Error("Invalid " + prefix + "RESERVE_PERCENT");
-  return { provider, account, daily, weekly, reservePercent, resetMinute: resetMinute(reset) };
+  function percent(key: string, fallback: number) {
+    const n = Number(process.env[prefix + key]?.trim() || fallback);
+    if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error("Invalid " + prefix + key);
+    return n;
+  }
+  return {
+    provider,
+    account,
+    daily,
+    weekly,
+    reservePercent: percent("RESERVE_PERCENT", 5),
+    unlabelledPercent: percent("UNLABELLED_PERCENT", 10),
+    resetMinute: resetMinute(reset),
+  };
 }
 export async function budgetSummary(): Promise<ProviderBudget[]> {
   const { serverServices } = await import("./server-services.server");

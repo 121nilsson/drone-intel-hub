@@ -55,6 +55,8 @@ export interface BudgetPolicy {
   weekly: Amounts<number | null>;
   daily: Amounts<number | null>;
   reservePercent: number;
+  /** Share of the day's allowance that calls without a stated purpose may use together. */
+  unlabelledPercent: number;
 }
 
 export interface BudgetStatus {
@@ -70,6 +72,38 @@ export interface BudgetStatus {
     rawRemaining: number | null;
     correction?: number;
   }>;
+}
+
+/**
+ * The balance a call without a stated purpose is admitted against: the day's own, cut to the share
+ * such calls may use together. Nothing in the app sends one; a script or an experiment does, and
+ * on 2026-12-22 2,045 of them used 5.1 of the 7.9 million weighted output tokens the app had for
+ * the day.
+ * `used` is what they have spent today, weighted for the account and raw for the provider.
+ */
+export function unlabelledShare(
+  status: BudgetStatus,
+  policy: Pick<BudgetPolicy, "daily" | "unlabelledPercent">,
+  used: Record<"weighted" | "raw", Amounts>,
+): BudgetStatus {
+  const left = (allowance: number, spent: number) =>
+    Math.max(0, Math.floor((allowance * policy.unlabelledPercent) / 100) - spent);
+  const cut = (dir: Direction): BudgetStatus["limits"][Direction] => {
+    const { daily, rawRemaining, ...rest } = status.limits[dir];
+    const cap = policy.daily[dir];
+    return {
+      ...rest,
+      daily: daily && {
+        ...daily,
+        remaining: Math.min(daily.remaining, left(daily.allowance, used.weighted[dir])),
+      },
+      rawRemaining:
+        rawRemaining === null || cap === null
+          ? rawRemaining
+          : Math.min(rawRemaining, left(cap, used.raw[dir])),
+    };
+  };
+  return { ...status, limits: { input: cut("input"), output: cut("output") } };
 }
 
 /** Exhaustion takes precedence over an oversized request in the other direction. */

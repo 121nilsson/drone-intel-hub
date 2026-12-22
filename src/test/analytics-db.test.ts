@@ -50,6 +50,7 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
         daily: { input: null, output: null },
         resetMinute: 0,
         reservePercent: 0,
+        unlabelledPercent: 10,
       };
       await usage.budget!.preview!(policy);
       expect(await sql`select account from ai_budget_state where account=${account}`).toHaveLength(
@@ -57,6 +58,18 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
       );
       const admitted = await usage.budget!.admit(policy, proposed, 500);
       if (!admitted.allowed) throw Error("Unexpected admission block");
+      // A call without a purpose reserves 2,500 tokens: over a tenth of the day, within all of it.
+      const unlabelled = () => ({
+        ...proposed,
+        id: randomUUID(),
+        requestKey: randomUUID(),
+        purpose: "unlabelled",
+      });
+      const admitUnlabelled = (unlabelledPercent: number) =>
+        usage.budget!.admit({ ...policy, unlabelledPercent }, unlabelled(), 500);
+      expect(await admitUnlabelled(10)).toMatchObject({ allowed: false, direction: "output" });
+      expect(await admitUnlabelled(30)).toMatchObject({ allowed: true });
+      expect(await admitUnlabelled(30)).toMatchObject({ allowed: false });
       const readAttempt = async () =>
         (
           await repo.sends({

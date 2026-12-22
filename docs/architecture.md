@@ -210,7 +210,9 @@ before dispatch, checks raw provider caps and the weighted account allowance in 
 and inserts a provisional attempt in the same transaction. Settlement replaces estimates with
 measured counts. Missing counts retain the estimate. The first incomplete week uses a conservative
 opening balance until reset. Each new UTC budget day divides remaining spendable quota over
-the days left. The proxy skips unaffordable candidates without changing stored model preferences.
+the days left. Calls that state no purpose (scripts, experiments) may together use
+`AI_BUDGET_<ACCOUNT>_UNLABELLED_PERCENT` of that allowance, 10 % unless set.
+The proxy skips unaffordable candidates without changing stored model preferences.
 The hourly notification task also checks for replenishment when no requests are arriving.
 Queue retries use the earlier of the usual backoff and the first reported budget reset.
 For an optional adjustment, call the server-only `correctBudget` in
