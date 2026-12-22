@@ -72,7 +72,7 @@ describe("Second reader on injected errors", () => {
       name: "Second reader on errors real claims have",
     });
     const row = within(table).getByText("One-off event").closest("tr")!;
-    expect(row).toHaveTextContent("40 of 100");
+    expect(row).toHaveTextContent("40");
     expect(row).toHaveTextContent("10 of 40");
     expect(row).toHaveTextContent("25.0%");
     expect(row).toHaveTextContent("reader-a");

@@ -1,5 +1,5 @@
 import { cleanReading } from "@/entities/drone/claim-reading";
-import type { StoredEntailmentVerdict } from "@/entities/drone/types";
+import type { Drone, StoredEntailmentVerdict } from "@/entities/drone/types";
 import { readerOpposes } from "@/entities/drone/entailment-verdict";
 import {
   ENTAILMENT_VERSION,
@@ -9,6 +9,7 @@ import {
   independentReader,
   readEntailmentReply,
   type EntailmentQuestion,
+  type ReaderOption,
 } from "@/entities/drone/entailment";
 import {
   alteredControlValue,
@@ -31,6 +32,7 @@ import {
   REAL_ERROR_ENOUGH,
   REAL_ERROR_KINDS,
   summarizeRealErrors,
+  type RealErrorKind,
 } from "@/entities/drone/real-error-controls";
 import type { VerifierControlRun, VerifierControlsStatus } from "@/shared/contracts/verification";
 import type { StoredControlKind } from "@/shared/contracts/verification-repo";
@@ -81,9 +83,12 @@ const CONTROLS_PER_RUN = 20;
 
 /**
  * Real-error controls per run, after the ones a vote waits for and on top of them: at the most 120
- * a day, for the few days it takes each kind to reach REAL_ERROR_ENOUGH.
+ * a day, until each kind has REAL_ERROR_ENOUGH answers or its verified claims have run out.
  */
 const REAL_ERRORS_PER_RUN = 5;
+
+/** The share of the day's ceiling after which no real-error control is asked: the rest is the vote's. */
+const REAL_ERROR_CEILING_SHARE = 0.5;
 
 /** One control as it is asked and stored. */
 interface ControlPick {
@@ -98,6 +103,55 @@ interface ControlPick {
   askedAttribute: string | null;
   /** What the answer adds to the run's own counts. */
   tally: (verdict: StoredEntailmentVerdict) => void;
+}
+
+/** The real-error controls of one run, on posts the run has not asked another control about. */
+async function realErrorPicks(
+  drones: readonly Drone[],
+  options: readonly ReaderOption[],
+  asked: readonly ControlPick[],
+  tally: ControlPick["tally"],
+): Promise<ControlPick[]> {
+  const { verification } = serverServices();
+  const askedAs = async (kind: RealErrorKind) =>
+    new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, kind));
+  const already = {
+    wrong_attribute: await askedAs("wrong_attribute"),
+    named_system: await askedAs("named_system"),
+    one_off: await askedAs("one_off"),
+  };
+  if (REAL_ERROR_KINDS.every((k) => already[k].size >= REAL_ERROR_ENOUGH)) return [];
+  const verified = controlCandidates(drones, new Set());
+  if (!verified.length) return [];
+  const rows = await verification.postTexts([...new Set(verified.map((c) => c.claim.sourceId))]);
+  const texts = new Map(rows.flatMap((r) => (r.text ? [[r.id, r.text] as const] : [])));
+  return planRealErrors({
+    // A claim every configured reader extracted has nobody to answer for it.
+    candidates: controlCandidates(drones, new Set(), texts).filter((c) =>
+      independentReader(options, new Set(extractorModels(c.claim))),
+    ),
+    drones,
+    texts,
+    asked: already,
+    usedPosts: new Set(asked.map((p) => p.candidate.claim.sourceId)),
+    turn: Math.floor(Date.now() / 3_600_000),
+    limit: REAL_ERRORS_PER_RUN,
+  }).map(({ candidate, question: q }) => ({
+    kind: q.kind,
+    candidate,
+    text: q.text,
+    question: entailmentQuestion(
+      "1",
+      q.system,
+      { ...candidate.spec, label: q.attribute },
+      candidate.claim,
+      q.value,
+    ),
+    family: q.family,
+    askedDroneId: q.system.id === candidate.drone.id ? null : q.system.id,
+    askedAttribute: q.attribute === candidate.spec.label ? null : q.attribute,
+    tally,
+  }));
 }
 
 /**
@@ -165,19 +219,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
 
   // The language of a candidate reads its post, so the posts are loaded first: once to find the
   // posts the candidates come from, then the candidates again with those texts in hand.
-  const realAsked = {
-    wrong_attribute: new Set(
-      await verification.askedClaimIds(ENTAILMENT_VERSION, "wrong_attribute"),
-    ),
-    named_system: new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, "named_system")),
-    one_off: new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, "one_off")),
-  };
-  // Verified claims only, and none loaded once every kind has its answers.
-  const realDrawable = (texts?: ReadonlyMap<string, string>) =>
-    REAL_ERROR_KINDS.some((k) => realAsked[k].size < REAL_ERROR_ENOUGH)
-      ? controlCandidates(all, new Set(), texts)
-      : [];
-  const sourceIds = [...new Set([...drawable(), ...realDrawable()].map((c) => c.claim.sourceId))];
+  const sourceIds = [...new Set(drawable().map((c) => c.claim.sourceId))];
   const posts = new Map(
     sourceIds.length
       ? (await verification.postTexts(sourceIds)).flatMap((r) =>
@@ -216,92 +258,63 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   const counts = { ...empty };
   const kinds = byKind();
   const realErrors = { asked: 0, supported: 0 };
-  const picks: ControlPick[] = [
-    // The same question a real one is: an altered control changes the value, a wrong-system
-    // control the system, and a true control nothing.
-    ...forVotes.map(({ candidate, kind }): ControlPick => {
-      const text = posts.get(candidate.claim.sourceId)!.text;
-      const system =
-        kind === "wrong_system" ? wrongSystemFor(candidate, all, text)! : candidate.drone;
-      return {
-        kind,
-        candidate,
-        text,
-        question: entailmentQuestion(
-          "1",
-          system,
-          candidate.spec,
-          candidate.claim,
-          kind === "altered"
-            ? alteredControlValue(candidate.spec, candidate.claim, text)
-            : undefined,
-        ),
-        family: candidate.family,
-        askedDroneId: kind === "wrong_system" ? system.id : null,
-        askedAttribute: null,
-        tally: (verdict) => {
-          counts.asked++;
-          kinds[kind]++;
-          counts[
-            verdict === "supported"
-              ? "supported"
-              : readerOpposes(verdict)
-                ? "unsupported"
-                : "uncertain"
-          ]++;
-          // What the answer is worth depends on the kind: a "supported" is right on a true claim
-          // and a false support on the other two.
-          if (kind === "true") {
-            if (verdict === "contradicted") counts.falseObjections++;
-          } else if (verdict === "supported") counts.falseSupports++;
-        },
-      };
-    }),
-    // Last, so a run that reaches the token ceiling has spent it on the vote's controls.
-    ...planRealErrors({
-      // A claim every configured reader extracted has nobody to answer for it.
-      candidates: realDrawable(texts).filter((c) =>
-        independentReader(options, new Set(extractorModels(c.claim))),
-      ),
-      drones: all,
-      texts,
-      asked: realAsked,
-      usedPosts: new Set(forVotes.map((p) => p.candidate.claim.sourceId)),
-      turn: Math.floor(Date.now() / 3_600_000),
-      limit: REAL_ERRORS_PER_RUN,
-    }).map(({ candidate, question: q }): ControlPick => ({
-      kind: q.kind,
+  // The same question a real one is: an altered control changes the value, a wrong-system
+  // control the system, and a true control nothing.
+  const picks = forVotes.map(({ candidate, kind }): ControlPick => {
+    const text = posts.get(candidate.claim.sourceId)!.text;
+    const system =
+      kind === "wrong_system" ? wrongSystemFor(candidate, all, text)! : candidate.drone;
+    return {
+      kind,
       candidate,
-      text: q.text,
+      text,
       question: entailmentQuestion(
         "1",
-        q.system,
-        { ...candidate.spec, label: q.attribute },
+        system,
+        candidate.spec,
         candidate.claim,
-        q.value,
+        kind === "altered" ? alteredControlValue(candidate.spec, candidate.claim, text) : undefined,
       ),
-      family: q.family,
-      askedDroneId: q.system.id === candidate.drone.id ? null : q.system.id,
-      askedAttribute: q.attribute === candidate.spec.label ? null : q.attribute,
+      family: candidate.family,
+      askedDroneId: kind === "wrong_system" ? system.id : null,
+      askedAttribute: null,
       tally: (verdict) => {
-        realErrors.asked++;
-        if (verdict === "supported") realErrors.supported++;
+        counts.asked++;
+        kinds[kind]++;
+        counts[
+          verdict === "supported"
+            ? "supported"
+            : readerOpposes(verdict)
+              ? "unsupported"
+              : "uncertain"
+        ]++;
+        // What the answer is worth depends on the kind: a "supported" is right on a true claim
+        // and a false support on the other two.
+        if (kind === "true") {
+          if (verdict === "contradicted") counts.falseObjections++;
+        } else if (verdict === "supported") counts.falseSupports++;
       },
-    })),
-  ];
+    };
+  });
 
   // Picks every reader failed on: nothing is stored for them, and the run says how many.
   let noAnswer = 0;
   let stop = "";
-  try {
-    for (const pick of picks) {
+  /** Asks and stores the controls in order, until `share` of the day's ceiling is used. */
+  const askAll = async (list: readonly ControlPick[], share = 1) => {
+    for (const pick of list) {
       const { claim, drone, spec, language } = pick.candidate;
       const { system, prompt, truncated } = entailmentPrompt(pick.text, [pick.question]);
       const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
       const used = await usedToday();
-      if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output) {
-        stop = `daily token ceiling reached (${used.input} input, ${used.output} output today)`;
-        break;
+      if (
+        used.input + estimate > CEILING.input * share ||
+        used.output + OUTPUT_RESERVE > CEILING.output * share
+      ) {
+        // The vote's controls were cut short, or the real-error ones have had their share.
+        if (share === 1)
+          stop = `daily token ceiling reached (${used.input} input, ${used.output} output today)`;
+        return;
       }
       // A failed reader moves the control to the next independent one, never to a model that
       // extracted the claim - the same rule as the second reader.
@@ -357,6 +370,19 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       }
       if (!answered) noAnswer++;
     }
+  };
+  let asking = picks.length;
+  try {
+    await askAll(picks);
+    if (!stop) {
+      // Built only now: nothing about these can delay a control a vote waits for, or its order.
+      const real = await realErrorPicks(all, options, picks, (verdict) => {
+        realErrors.asked++;
+        if (verdict === "supported") realErrors.supported++;
+      });
+      asking += real.length;
+      await askAll(real, REAL_ERROR_CEILING_SHARE);
+    }
   } finally {
     // Whatever stopped the loop, the controls already answered are on the record.
     if (counts.asked + realErrors.asked)
@@ -371,10 +397,10 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       });
   }
 
-  const base = stop || (picks.length ? "asked every control due" : "no claim to control");
+  const base = stop || (asking ? "asked every control due" : "no claim to control");
   return {
     ran: true,
-    reason: picks.length
+    reason: asking
       ? `${base}; asked ${counts.asked + realErrors.asked}, ${noAnswer} had no reader answer`
       : base,
     ...counts,

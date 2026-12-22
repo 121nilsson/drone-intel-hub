@@ -47,31 +47,34 @@ export interface RealErrorQuestion {
 
 /**
  * The words a post uses for a measure, in the catalogue's three languages. Used one way only: to
- * refuse a control whose post might state the asked measure too, never to accept a claim.
+ * refuse a control: the asked measure's words anywhere in the post, or the claim's own missing
+ * where its figure stands. Word ends are written out because \b knows Latin letters only.
  */
 const CUE = {
-  detection: /detect|виявл|обнаруж|radar|радар|рлс/iu,
-  range: /\brange|дальн|радіус|радиус|запас ход/iu,
+  detection:
+    /detect|sensor|sonar|acoustic|camera|виявл|обнаруж|сенсор|датчик|акуст|камер|radar|радар|рлс/iu,
+  range: /(?<!\p{L})range|дальн|радіус|радиус|запас ход/iu,
   cruise: /cruis|econom|patrol|крейс|економ|эконом|патрул/iu,
-  topSpeed: /\bmax|\btop\b|up to|макс|до\s+\d/iu,
-  length: /length|\blong\b|довж|длин/iu,
+  topSpeed: /(?<!\p{L})max|(?<!\p{L})top(?!\p{L})|up to|макс|(?<!\p{L})до\s+\d/iu,
+  length: /length|(?<!\p{L})long(?!\p{L})|довж|длин/iu,
   wingspan: /wing\s*-?span|розмах|размах/iu,
-  payload: /payload|carr(?:y|ies)|\blift|вантаж|навантаж|нагруз|несе|несёт|несет/iu,
-  warhead: /warhead|бойов|боев|бч\b/iu,
-  launchWeight: /weigh|\bmass\b|take-?off|\bmtow\b|\bгросс|вага|важ|маса|масса|вес(?:ит|ом)?\b/iu,
+  payload: /payload|carr(?:y|ies)|(?<!\p{L})lift|вантаж|навантаж|нагруз|несе|несёт|несет/iu,
+  warhead: /warhead|бойов|боев|(?<!\p{L})бч(?!\p{L})/iu,
+  launchWeight:
+    /weigh|(?<!\p{L})mass(?!\p{L})|take-?off|mtow|вага|вагою|важ|мас[аоису]|(?<!\p{L})вес(?:а|у|ом|ит|ят)?(?!\p{L})/iu,
 } as const;
 type Cue = keyof typeof CUE;
 
 /**
  * Pairs that are two measures of one kind of quantity, so the figure alone does not give the error
- * away, and that no reading makes one: engagement range is left out (it is a missile's range), as
+ * away, and that no reading makes one: detection range asked as range is left out (it is a radar's
+ * range), engagement range too (a missile's), as
  * are control range (an FPV drone's reach) and warhead against payload (a loitering munition
  * carries nothing else).
  */
 const ASKED_AS: Readonly<
   Record<string, { label: string; semantic: string; own: Cue; asked: Cue }>
 > = {
-  "range.detection": { label: "Range", semantic: "range.max", own: "detection", asked: "range" },
   "range.max": {
     label: "Detection range",
     semantic: "range.detection",
@@ -137,6 +140,12 @@ function loneFigure(reading: string, text: string): number | undefined {
   return figuresIn(text).filter((n) => near(n, figures[0]!)).length === 1 ? figures[0] : undefined;
 }
 
+/** The part of a quote its figure stands in: "flies at 180 km/h" of "flies at 180 km/h and ...". */
+const partWith = (quote: string, figure: number): string =>
+  quote
+    .split(/[;\n]|,\s|(?<!\p{L})(?:and|with|та|і|й|и|с|з)(?!\p{L})/iu)
+    .find((part) => figuresIn(part).some((n) => near(n, figure))) ?? "";
+
 const names = (text: string, system: Drone) =>
   catalogNames(system).filter((n) => mentionsName(text, n));
 
@@ -151,8 +160,11 @@ function wrongAttribute(c: ControlCandidate, text: string): RealErrorQuestion | 
   const pair = ASKED_AS[attributeSemantic(c.spec)];
   const value = cleanReading(c.spec, c.claim);
   const figure = loneFigure(value, text);
-  const quote = c.claim.evidence ?? "";
-  if (!pair || figure === undefined || !CUE[pair.own].test(quote)) return undefined;
+  if (!pair || figure === undefined) return undefined;
+  if (!CUE[pair.own].test(partWith(c.claim.evidence ?? "", figure))) return undefined;
+  // What a sensor or a counter-drone system calls its range is the range it detects or fires at.
+  if (pair.semantic === "range.detection" && c.drone.scope && c.drone.scope !== "unmanned")
+    return undefined;
   // A boat or a rover has no wings to give a figure to: nobody files that error.
   if (pair.semantic === "dimension.wingspan" && c.drone.domain !== "Air") return undefined;
   const asked = c.drone.specs
@@ -173,49 +185,71 @@ function wrongAttribute(c: ControlCandidate, text: string): RealErrorQuestion | 
   };
 }
 
+/** One is the other's variant, or its base. */
 const linked = (a: Drone, b: Drone) =>
   a.variantOfId === b.id ||
   b.variantOfId === a.id ||
   !!a.variantIds?.includes(b.id) ||
-  !!b.variantIds?.includes(a.id) ||
-  (!!a.variantOfId && a.variantOfId === b.variantOfId);
-
-/** The letters before a designation's first digit: "Arrow 2" and "Arrow 3" share "arrow". */
-const series = (name: string) => /^(\p{L}[^\d]*?)[\s-]*\d/u.exec(name)?.[1]?.toLowerCase();
-
-/** Two members of one line of systems: linked in the catalogue, or numbered in one series. */
-const siblings = (a: Drone, b: Drone) =>
-  linked(a, b) || (!!series(a.name) && series(a.name) === series(b.name));
+  !!b.variantIds?.includes(a.id);
 
 /**
- * Whether two entries may be one system, or the asked one the umbrella of the claim's own: merged,
- * sharing a name, or a name of one inside a name of the other ("FP-5" and "FP-5 Flamingo" are one
- * missile, and an F-35A's fuel is arguably an F-35's). A variant asked about with its base model's
- * figure stays, when the catalogue links the two.
+ * The letters before a designation's first digit: "Arrow 2" and "Arrow 3" share "arrow". Two at
+ * least: an M142 fires the M31, and an "m" makes them no line.
  */
-function maybeOne(own: Drone, asked: Drone): boolean {
-  if (own.id === asked.id || own.mergedInto || asked.mergedInto) return true;
-  const theirs = catalogNames(asked).map((n) => ({ key: phoneticKey(n), lower: n.toLowerCase() }));
-  return catalogNames(own).some((n) => {
+const series = (name: string) => /^(\p{L}{2}[^\d]*?)[\s-]*\d/u.exec(name)?.[1]?.toLowerCase();
+
+/** Two members of one line of systems: variants of one base, or numbered in one series. */
+const siblings = (a: Drone, b: Drone) =>
+  (!!a.variantOfId && a.variantOfId === b.variantOfId) ||
+  (!!series(a.name) && series(a.name) === series(b.name));
+
+/**
+ * Whether two entries may be one system, or a system and its variant: merged, linked, sharing a
+ * name, or a name of one inside a name of the other ("FP-5" and "FP-5 Flamingo" are one missile).
+ * What a base model does is arguably true of its variant, and the reverse.
+ */
+function maybeOne(a: Drone, b: Drone): boolean {
+  if (a.id === b.id || a.mergedInto || b.mergedInto || linked(a, b)) return true;
+  const theirs = catalogNames(b).map((n) => ({ key: phoneticKey(n), lower: n.toLowerCase() }));
+  return catalogNames(a).some((n) => {
     const key = phoneticKey(n);
     const lower = n.toLowerCase();
     return theirs.some(
-      (m) =>
-        (key && key === m.key) ||
-        lower.includes(m.lower) ||
-        (m.lower.includes(lower) && !linked(own, asked)),
+      (m) => (key && key === m.key) || lower.includes(m.lower) || m.lower.includes(lower),
     );
   });
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Words that tie two names to one system when nothing else stands between them. */
+const TIE =
+  /^(?:the|also|known|called|named|dubbed|designated|as|or|aka|a|k|або|или|він|он|же|відом\p{L}*|известн\p{L}*|як|как|тобто|то|есть)$/iu;
 
-/** Whether the post writes two names as one system's: "Geran-2 (Shahed-136)", "X, known as Y". */
+/** Where any of the names stands in the text, as [start, end]. */
+const places = (lower: string, list: readonly string[]): [number, number][] =>
+  list.flatMap((n) => {
+    const name = n.toLowerCase();
+    const out: [number, number][] = [];
+    for (let i = lower.indexOf(name); i >= 0; i = lower.indexOf(name, i + name.length))
+      out.push([i, i + name.length]);
+    return out;
+  });
+
+/**
+ * Whether the post writes two names as one system's: "Geran-2 (Shahed-136)", "X, known as Y". Read
+ * word by word: one pattern over the whole post could be made to run for minutes by its text.
+ */
 function writtenAsOne(text: string, a: readonly string[], b: readonly string[]): boolean {
-  const any = (list: readonly string[]) => `(?:${list.map(escapeRe).join("|")})`;
-  const between =
-    "(?:[^\\p{L}\\p{N}.!?\\n]|also|known|called|named|dubbed|designated|as|or|aka|a\\.k\\.a\\.|або|или|він же|он же|відом\\p{L}*|известн\\p{L}*|як|как|тобто|то есть){1,8}";
-  return new RegExp(`${any(a)}${between}${any(b)}|${any(b)}${between}${any(a)}`, "iu").test(text);
+  const lower = text.toLowerCase();
+  const theirs = places(lower, b);
+  return places(lower, a).some(([start, end]) =>
+    theirs.some(([from, to]) => {
+      const [low, high] = from >= end ? [end, from] : [to, start];
+      if (high - low > 40) return false;
+      const gap = lower.slice(low, high);
+      if (/[.!?…]\s|\n|\d/.test(gap)) return false;
+      return (gap.match(/\p{L}+/gu) ?? []).every((w) => TIE.test(w));
+    }),
+  );
 }
 
 const sentences = (text: string) => text.split(/(?<=[.!?…])\s+|\n+/u);
@@ -236,9 +270,8 @@ function toldTogether(text: string, a: readonly string[], b: readonly string[]):
 
 /**
  * Another system the post names, for a claim whose quote names its own system and not that one. A
- * variant or numbered sibling first: it is the pair the extractor confuses, and the only one that
- * may be told of next to it. An umbrella entry is never asked about, because its variants' figures
- * are arguably its own.
+ * sibling first: it is the pair the extractor confuses, and the only one that may be told of next to
+ * it. An umbrella entry is never asked about, because its variants' figures are arguably its own.
  */
 function namedSystem(
   c: ControlCandidate,

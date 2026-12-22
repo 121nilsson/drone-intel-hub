@@ -88,6 +88,33 @@ describe("a figure asked about as another measure", () => {
     expect(ask("wrong_attribute", silent, ranged("The Bober went 800 km"))).toBeUndefined();
   });
 
+  it("reads the claim's own measure where the figure stands, not elsewhere in the quote", () => {
+    const quote = "flies at 180 km/h and has a maximum range of 900 km";
+    const top = spec("max_speed", "Maximum speed", "km/h", claim("180 km/h", 180, quote));
+    expect(ask("wrong_attribute", `The Bober ${quote}.`, system("Bober", [top]))).toBeUndefined();
+  });
+
+  it("knows the words of a weight in Russian and Ukrainian, whole words only", () => {
+    const quote = "несёт камеру 90 кг";
+    const own = system("Бобер", [
+      spec("payload", "Payload capacity", "kg", claim("90 кг", 90, quote)),
+    ]);
+    expect(ask("wrong_attribute", `Бобер ${quote}, готов весной.`, own)?.attribute).toBe(
+      "Launch weight",
+    );
+    for (const word of ["вес известен", "его масса известна", "вага відома"])
+      expect(ask("wrong_attribute", `Бобер ${quote}, ${word}.`, own)).toBeUndefined();
+  });
+
+  it("does not ask a sensor's range as its detection range", () => {
+    const text = "The Bober has a range of 800 km.";
+    expect(
+      ask("wrong_attribute", text, ranged("a range of 800 km", { scope: "counter_uas" })),
+    ).toBeUndefined();
+    const sonar = "The Bober has a range of 800 km. It is an acoustic buoy.";
+    expect(ask("wrong_attribute", sonar, ranged("a range of 800 km"))).toBeUndefined();
+  });
+
   it("never asks a boat's length as a wingspan", () => {
     const text = "The Bober is 5 metres long.";
     const length = [spec("length", "Length", "m", claim("5 m", 5, "The Bober is 5 metres long"))];
@@ -126,6 +153,48 @@ describe("a claim asked about another system the post names", () => {
     expect(ask("named_system", alias, own(), [harpy({})])).toBeUndefined();
   });
 
+  it("leaves out a variant and its base, and a launcher whose letter its rocket shares", () => {
+    const text = `${quote}. It was shown in May. The Harpy was shown in June.`;
+    expect(
+      ask("named_system", text, own({ variantOfId: "harpy" }), [system("Harpy")]),
+    ).toBeUndefined();
+    expect(
+      ask("named_system", text, own(), [system("Harpy", [], { variantOfId: "arrow 2" })]),
+    ).toBeUndefined();
+    const rocket = "The M31 has a range of 80 km";
+    const m31 = system("M31", [spec("range", "Range", "km", claim("80 km", 80, rocket))]);
+    expect(
+      ask("named_system", `${rocket}. The M142 fires it.`, m31, [system("M142")]),
+    ).toBeUndefined();
+  });
+
+  it("leaves out a name inside another, unless something else tells the two apart", () => {
+    const text = `${quote}. It was shown in May. The Arrow 2 Flamingo was shown in June.`;
+    expect(ask("named_system", text, own(), [system("Arrow 2 Flamingo")])).toBeUndefined();
+  });
+
+  it("needs the quote to name its own system and not the other, and the figure once", () => {
+    const other = [system("Arrow 3")];
+    const make = (q: string) =>
+      system("Arrow 2", [spec("range", "Range", "km", claim("150 km", 150, q))]);
+    const text = `${quote}. The Arrow 3 is newer.`;
+    expect(ask("named_system", text, make(quote), other)).toBeDefined();
+    expect(ask("named_system", text, make("a range of 150 km"), other)).toBeUndefined();
+    expect(ask("named_system", text, make(`${quote}. The Arrow 3`), other)).toBeUndefined();
+    expect(ask("named_system", `${text} It is 150 km off.`, make(quote), other)).toBeUndefined();
+  });
+
+  it("reads two names written as one, in three languages, and in time on a hostile post", () => {
+    for (const tie of ["(", ", also known as the ", ", відомий як ", " или "]) {
+      const text = `The Arrow 3${tie}Arrow 2. ${quote}.`;
+      expect(ask("named_system", text, own(), [system("Arrow 3")])).toBeUndefined();
+    }
+    const hostile = `${quote}. Arrow 3 ${"відом".repeat(4000)} ${"Arrow 2 відом Arrow 3 x ".repeat(400)}`;
+    const started = performance.now();
+    ask("named_system", hostile, own(), [system("Arrow 3")]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it("does not take an ordinary word for a name, nor a figure filed under both", () => {
     const text = `${quote}. It was shown in May. It has more power than before.`;
     expect(ask("named_system", text, own(), [system("POWER")])).toBeUndefined();
@@ -151,6 +220,40 @@ describe("a one-off event asked about as a specification", () => {
     expect(q.text).toMatch(/metres\.\n\nOn one flight last week, a Bober [^\n]+\.\n\nIt is built/);
     // The rest of the post is as it was.
     expect(q.text.replace(/\n\nOn one flight[^\n]+\n/, "")).toBe(text);
+  });
+
+  it("never asks the claim's own measure, nor a figure the post already holds", () => {
+    const quiet = "The Bober went 5 metres.";
+    const every = [
+      83, 117, 146, 212, 268, 334, 370, 640, 870, 1130, 1420, 1790, 74, 96, 128, 157, 183, 214,
+    ];
+    const c = (key: string, label: string) =>
+      system("Bober", [spec(key, label, "m", claim("5 m", 5, "The Bober went 5 metres"))]);
+    expect(ask("one_off", quiet, c("range", "Range"))?.family).not.toBe("range");
+    for (const id of ["a", "b", "c", "d", "e", "f"]) {
+      const own = system("Bober", [
+        spec("range", "Range", "m", claim("5 m", 5, "The Bober went 5 metres", { id })),
+      ]);
+      expect(ask("one_off", quiet, own)?.family).not.toBe("range");
+    }
+    expect(
+      ask("one_off", `${quiet} ${every.join("; ")}`, c("wingspan", "Wingspan")),
+    ).toBeUndefined();
+  });
+
+  it("says in Ukrainian and Russian that it was one flight", () => {
+    const say = (post: string) =>
+      ask(
+        "one_off",
+        post,
+        system("Бобер", [spec("wingspan", "Wingspan", "m", claim("5 м", 5, post))]),
+      )!.text;
+    expect(say("Бобер має крила 5 м, її збирають")).toMatch(
+      /Під час одного вильоту минулого тижня Бобер/,
+    );
+    expect(say("Бобер имеет крылья 5 м, это мы")).toMatch(
+      /В ходе одного вылета на прошлой неделе Бобер/,
+    );
   });
 
   it("asks only a measure the post is silent on, and nothing about a boat", () => {

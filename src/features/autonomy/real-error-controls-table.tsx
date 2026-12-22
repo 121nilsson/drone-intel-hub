@@ -60,7 +60,7 @@ const columns: readonly Column<RealErrorSummary>[] = [
   {
     id: "asked",
     header: "Asked",
-    cell: (r) => `${r.asked} of ${REAL_ERROR_ENOUGH}`,
+    cell: (r) => r.asked,
     align: "right",
     className: "font-mono whitespace-nowrap",
   },
@@ -102,8 +102,9 @@ export function RealErrorControls({ rows }: { rows: readonly RealErrorSummary[] 
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
         Harder controls: the figure is in the post, but it does not mean what the claim says.
-        Measured only. They change no vote, and show how much a vote earned on the controls above is
-        worth on such errors.
+        Measured only. They change no vote: they show how often the reader falls for such errors,
+        which the controls above do not. At most {REAL_ERROR_ENOUGH} of each are asked, fewer where
+        the verified claims do not give as many.
       </p>
       <div className="mt-3">
         <DataTable
