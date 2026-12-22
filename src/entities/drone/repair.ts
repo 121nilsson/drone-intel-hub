@@ -379,7 +379,7 @@ export function repairDrone(
   }
 
   // Events filed without the date their report states.
-  const events = withMissingDates(drone.reportedEvents);
+  const events = withMissingDates(drone);
   for (const d of events?.dated ?? [])
     changes.push({
       kind: "event_date",

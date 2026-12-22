@@ -32,35 +32,60 @@ function isoDay(y: number, m: number, d: number): string | undefined {
 const YESTERDAY = /(?:^|[^\p{L}])(?:yesterday|вчора|вчера)(?![\p{L}])/iu;
 const TODAY =
   /(?:^|[^\p{L}])(?:today|tonight|overnight|this (?:morning|afternoon|evening)|last night|сьогодні|сегодня|вночі|сегодня)(?![\p{L}])/iu;
+const YEAR = "(?:(?:,\\s*|\\s+)((?:19|20)\\d\\d)(?!\\d))?";
 /** "12 March", "12th of March 2025", "9 Dec.", "12 серпня". Not the minutes of "7:30 Dec. 9". */
-const DAY_MONTH =
-  /(?<!\d|\d[:.])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(\p{L}+)\.?(?:,?\s+((?:19|20)\d\d))?/giu;
+const DAY_MONTH = new RegExp(
+  `(?<!\\d|\\d[:.])(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(\\p{L}+)\\.?${YEAR}`,
+  "giu",
+);
 /** "March 12", "March 12th, 2025", "Dec. 9". */
-const MONTH_DAY =
-  /(\p{L}+)(?:\.\s*|\s+)(\d{1,2})(?:st|nd|rd|th)?(?![\d:])(?:,?\s+((?:19|20)\d\d))?/giu;
+const MONTH_DAY = new RegExp(
+  `(\\p{L}+)(?:\\.\\s*|\\s+)(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:])${YEAR}`,
+  "giu",
+);
 
-const SPAN = "(?:[-–—/&,]|(?:to|and|or|through|until|till|по|до|и|і|й|та|или|або)(?=\\s))";
-/** Another day number before the date, not a time: "10-" in "10-13 December", "1 to ". */
-const SPAN_BEFORE = new RegExp(`(?<![\\d:.])\\d{1,2}(?:st|nd|rd|th)?\\s*${SPAN}\\s*$`, "iu");
-/** Another day number after the date, not a time: "/21" in "Dec. 20/21", " and 10". */
-const SPAN_AFTER = new RegExp(
-  `^\\s*${SPAN}\\s*(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?(?![\\d:]|\\s*[ap]\\.?m)`,
+const WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day";
+/** What makes the number before it a time of day: "10 a.m.", "18 часов", "5 to 7 p.m.", ".30". */
+const CLOCK =
+  "(?:[:.]\\d|(?:\\s*(?:-|–|to|до)\\s*\\d{1,2})?\\s*(?:[ap]\\.?\\s?m(?!\\p{L})|hours|hrs|noon|o.clock|годин|ранку|вечора|ночі|дня|час|утра|вечера|ночи))";
+const SPAN =
+  "(?:[-‐‑–—−/&]+|,|(?:to|and|or|through|thru|into|until|till|по|до|на|и|і|й|та|или|або)(?=\\s))";
+/** Another day number before the date, not a time: "10-" in "10-13 December", "8 на ". */
+const SPAN_BEFORE = new RegExp(
+  `(?<![\\d:.]|\\p{L}-)\\d{1,2}(?:st|nd|rd|th)?\\s*${SPAN}\\s*(?:the\\s+)?(?:${WEEKDAY},?\\s+)?$`,
   "iu",
 );
+/** Another day number after the date, not a time: "/21" in "Dec. 20/21", " and 10". */
+const SPAN_AFTER = new RegExp(
+  `^\\s*${SPAN}\\s*(?:(?:the|early|late|morning|evening|night|of|${WEEKDAY}),?\\s+){0,5}\\d{1,2}(?:st|nd|rd|th)?(?!\\d|${CLOCK})`,
+  "iu",
+);
+/** Two digits that can be a year or a count: "9 Dec 25", "Dec. 9 '25". */
+const SHORT_YEAR = new RegExp(`^,?\\s*(?:['’]\\s?\\d\\d|(?<!,\\s*)\\d\\d)(?!\\d|${CLOCK})`, "iu");
 /** Words that place the event beside the day they lead up to: "before Dec. 8", "the week of". */
-const BESIDE_THE_DAY =
-  /(?:^|[^\p{L}])(?:before|until|till|by|after|prior to|ahead of|week of|до|после|після|перед)\s+(?:\p{L}+day,?\s+)?$/iu;
+const BESIDE_THE_DAY = new RegExp(
+  `(?:^|[^\\p{L}])(?:before|until|till|by|after|prior to|ahead of|week (?:of|beginning|starting|ending)|до|після|после|перед)\\s+(?:on\\s+)?(?:the\\s+)?(?:${WEEKDAY},?\\s+)?$`,
+  "iu",
+);
 /** A year told by its distance from the report's, which the latest such day is not. */
 const OTHER_YEAR =
   /(?:last|next|previous) year|years? (?:earlier|ago|before)|прошлого года|минулого року/iu;
+/** "may" in lower case where it can only be the month: "on may 5", "may 2025". */
+const LOWER_MAY =
+  /(?<=(?:^|\s)(?:in|on|of|early|late|mid)[\s-])may(?!\p{L})|(?<!\p{L})may(?=,?\s+(?:of\s+)?(?:19|20)\d\d)/gu;
+/** A wording is a few words; a longer text is no date, and is not searched for one. */
+const LONGEST_WORDING = 200;
 
 interface StatedDay {
   day: number;
   month: number;
   year?: number;
-  /** One end of several days, or a day the event is only placed beside. */
+  /** One end of several days. */
   span: boolean;
+  /** A day the event is only placed beside. */
   beside: boolean;
+  /** Followed by two digits that may be its year. */
+  unclearYear: boolean;
 }
 
 /** Every day with a month that a wording states, in both word orders. */
@@ -73,12 +98,16 @@ function statedDays(text: string): StatedDay[] {
       if (!month) return match;
       const at = m[4] as number;
       const before = within.slice(0, at);
+      const after = within.slice(at + match.length);
+      const spanBefore = SPAN_BEFORE.test(before);
       out.push({
         day: +(m[dayAt] as string),
         month,
         ...(m[3] ? { year: +(m[3] as string) } : {}),
-        span: SPAN_BEFORE.test(before) || SPAN_AFTER.test(within.slice(at + match.length)),
-        beside: BESIDE_THE_DAY.test(before),
+        span: spanBefore || SPAN_AFTER.test(after),
+        // "від 5 до 7 грудня": the word joins two days, it does not lead up to one.
+        beside: !spanBefore && BESIDE_THE_DAY.test(before),
+        unclearYear: !m[3] && SHORT_YEAR.test(after),
       });
       // Taken: "December 10" is not read out of "9 December 10 a.m.".
       return "#".repeat(match.length);
@@ -86,6 +115,12 @@ function statedDays(text: string): StatedDay[] {
   read(read(text, DAY_MONTH, 1), MONTH_DAY, 2);
   return out;
 }
+
+/** The days a wording states, an aside in brackets only where the rest states none. */
+const daysOf = (text: string): StatedDay[] => {
+  const outside = statedDays(text.replace(/\([^)]*\)/g, " "));
+  return outside.length ? outside : statedDays(text);
+};
 
 /**
  * The date a report states, as far as it allows: an ISO day, a month ("2025-08") or a year
@@ -98,8 +133,8 @@ export function resolveEventDate(
   wording: string | undefined,
   publishedAt: string | undefined,
 ): string | undefined {
-  const text = wording?.trim();
-  if (!text) return undefined;
+  const text = wording?.trim().replace(LOWER_MAY, "May");
+  if (!text || text.length > LONGEST_WORDING) return undefined;
   const iso = normalizeDate(text);
   if (iso) return iso;
   const ym = /^(20\d\d)-(\d{2})$/.exec(text);
@@ -111,18 +146,22 @@ export function resolveEventDate(
   const py = published.getUTCFullYear();
   const pm = published.getUTCMonth() + 1;
   const pd = published.getUTCDate();
-  if (known) {
+  /** "yesterday" and "today", read against the post. */
+  const relative = () => {
+    if (!known) return undefined;
     if (YESTERDAY.test(text)) {
       const t = new Date(Date.UTC(py, pm - 1, pd - 1));
       return isoDay(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
     }
-    if (TODAY.test(text)) return isoDay(py, pm, pd);
-  }
+    return TODAY.test(text) ? isoDay(py, pm, pd) : undefined;
+  };
 
-  const days = statedDays(text);
+  // A stated day outranks "overnight" and "yesterday": the post can be days younger than either.
+  const days = daysOf(text);
   const first = days[0];
   if (first) {
-    if (days.some((d) => d.beside || d.month !== first.month)) return undefined;
+    if (days.some((d) => d.beside)) return relative();
+    if (days.some((d) => d.unclearYear || d.month !== first.month)) return undefined;
     if (days.every((d) => !d.span && d.day === first.day)) {
       const year = days.find((d) => d.year)?.year;
       if (year) return isoDay(year, first.month, first.day);
@@ -132,6 +171,9 @@ export function resolveEventDate(
       const y = [py + 1, py].find((v) => Date.UTC(v, first.month - 1, first.day) <= latest);
       return isoDay(y ?? py - 1, first.month, first.day);
     }
+  } else {
+    const day = relative();
+    if (day) return day;
   }
 
   // A month or a year alone is read the way an activity figure's period is.
@@ -207,8 +249,13 @@ export const reportedOn = (s: ReportedEventSource): string => publishedOn(s) || 
 /** The day a report was published, standing in for the day of an event it dates no further. */
 const reportDay = (e: ReportedEvent) => (e.sources[0] ? reportedOn(e.sources[0]) : "");
 
+/** The days a month stands for when the report named them: "December 1 to 3" is not "15 to 18". */
+const spanOf = (e: ReportedEvent) =>
+  e.date?.length === 7 && e.dateLabel && statedDays(e.dateLabel).length ? fold(e.dateLabel) : "";
+
 /**
- * Same kind, country, place (folded) and resolved day - or month when only a month is known. An
+ * Same kind, country, place (folded) and resolved day - or month when only a month is known, and
+ * then the same days of it where the reports name them. An
  * event that dates itself no further is placed by the day its report was published, so a weekly
  * "Shahed seen over Kyiv" without a date does not collapse into one event for good.
  */
@@ -216,7 +263,7 @@ export function sameEvent(a: ReportedEvent, b: ReportedEvent): boolean {
   if (a.kind !== b.kind) return false;
   if ((a.country ?? "") !== (b.country ?? "")) return false;
   if (fold(a.place) !== fold(b.place)) return false;
-  if (a.date || b.date) return a.date === b.date;
+  if (a.date || b.date) return a.date === b.date && spanOf(a) === spanOf(b);
   return reportDay(a) === reportDay(b);
 }
 
@@ -259,6 +306,10 @@ export function withReportedEvents(
   return out;
 }
 
+/** Whether an analyst took back the date read from this report (`Drone.undatedReports`). */
+export const dateTakenBack = (drone: Pick<Drone, "undatedReports">, s: ReportedEventSource) =>
+  !!drone.undatedReports?.some((r) => r.key === sourceKey(s));
+
 /** The entry with this reading's events filed under it; the entry itself when there are none. */
 export function addReportedEvents(
   drone: Drone,
@@ -270,7 +321,12 @@ export function addReportedEvents(
     ...drone,
     reportedEvents: withReportedEvents(
       drone.reportedEvents,
-      events.map((e) => toReportedEvent(e, ctx)),
+      events.map((e) => {
+        const { date, ...undated } = toReportedEvent(e, ctx);
+        return !date || undated.sources.some((s) => dateTakenBack(drone, s))
+          ? undated
+          : { ...undated, date };
+      }),
     ),
   };
 }

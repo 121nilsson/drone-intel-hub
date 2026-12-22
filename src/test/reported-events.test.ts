@@ -151,6 +151,22 @@ describe("date resolution against the post", () => {
     ["Dec. 9, 18:00", "2026-12-09"],
     ["from 18:00 on Monday, 14 December", "2026-12-14"],
     ["Dec. 30", "2025-12-30"],
+    ["on Dec 9,2025", "2025-12-09"],
+    ["9 December, 18.00", "2026-12-09"],
+    ["9 декабря, 18 часов", "2026-12-09"],
+    ["December 9, 5 to 7 p.m.", "2026-12-09"],
+    ["9 December 10 a.m.", "2026-12-09"],
+    ["Su-34, 9 December", "2026-12-09"],
+    ["after midday December 9", "2026-12-09"],
+    ["у ніч на 9 грудня", "2026-12-09"],
+    ["on may 5", "2026-05-05"],
+    ["in may 2025", "2025-05"],
+    // The day stated, not the day the post came out.
+    ["overnight on Dec. 8", "2026-12-08"],
+    ["yesterday, Dec. 8", "2026-12-08"],
+    ["Overnight on December 21 (from 18:00 on December 20)", "2026-12-21"],
+    ["today (Dec. 22)", "2026-12-22"],
+    ["today, after the Dec. 5 attack", "2026-12-22"],
   ])("reads the abbreviated month or the day in %s -> %s", (wording, expected) => {
     expect(resolveEventDate(wording, december)).toBe(expected);
   });
@@ -162,6 +178,20 @@ describe("date resolution against the post", () => {
     "Dec. 9 and 10",
     "Dec. 9 to the 11th",
     "9-10 Dec.",
+    "8-9-10 Dec.",
+    "Dec. 9\u201110",
+    "Dec. 9 \u2212 10",
+    "Dec. 9 -- 10",
+    "Dec. 9 thru 10",
+    "Dec. 9 and the morning of the 10th",
+    "from the 5th to the 9th of Dec.",
+    "overnight on Dec. 13-14",
+    "09 DEC 25",
+    "Dec 9 '25",
+    "9 December 25",
+    "two days after the Dec. 5 attack",
+    "the week beginning Dec. 7",
+    `Dec. 9 ${"and so on ".repeat(30)}`,
     "9 and 10 Dec.",
     "the night of Dec. 10-11",
     "between Dec. 9 and Dec. 16",
@@ -182,9 +212,29 @@ describe("date resolution against the post", () => {
   });
 
   it("gives several days in one month the month, never one of the days", () => {
-    for (const wording of ["December 5 to 11", "2–3 December", "1 to 3 December", "10-13 декабря"])
+    for (const wording of [
+      "December 5 to 11",
+      "2–3 December",
+      "1 to 3 December",
+      "10-13 декабря",
+      "у ніч з 8 на 9 грудня",
+      "від 5 до 7 грудня",
+      "between the 5th and the 9th of December",
+      "Monday 7 and Tuesday 8 December",
+    ])
       expect(resolveEventDate(wording, december), wording).toBe("2026-12");
     expect(resolveEventDate("17-27 ноября 2026 года", december)).toBe("2026-11");
+  });
+
+  it("keeps different days of one month as different events", () => {
+    const at = (date: string) => toReportedEvent(seen({ date }), ctx("Ukrinform"));
+    const spans = ["1 to 3 March", "5 to 8 March", "in March", "1 to 3 March"].map(at);
+    expect(spans.map((e) => e.date)).toEqual(Array(4).fill("2026-03"));
+    expect(withReportedEvents([], spans).map((e) => e.dateLabel)).toEqual([
+      "1 to 3 March",
+      "5 to 8 March",
+      "in March",
+    ]);
   });
 
   it("does not put a report from the first hours of a day in its own time zone a year back", () => {

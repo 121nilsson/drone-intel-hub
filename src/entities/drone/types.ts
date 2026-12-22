@@ -1039,6 +1039,11 @@ export interface Drone {
    * one entry with two sources.
    */
   reportedEvents?: ReportedEvent[];
+  /**
+   * Reports (post and quote, `sourceKey`) whose date an analyst took back. Kept on the entry, not
+   * on the event: a re-read of the post takes its events out and files them anew.
+   */
+  undatedReports?: Array<{ key: string; by: "analyst"; at: string }>;
   rf: RFLink[];
   components: SupplyComponent[];
   payloads?: PayloadObservation[];
@@ -1473,8 +1478,6 @@ export interface ReportedEvent {
   place?: string;
   country?: string;
   sources: ReportedEventSource[];
-  /** An analyst took back the date the repair read from the wording: it does not fill it again. */
-  undated?: { by: "analyst"; at: string };
 }
 
 /**
