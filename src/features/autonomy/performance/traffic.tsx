@@ -160,7 +160,12 @@ export function Traffic({ report }: { report: PerformanceReport }) {
               <Panel title="Daily tokens by model">
                 <div className="h-60">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.days} margin={{ left: 0, right: 6, top: 10 }}>
+                    {/* Recharts 3 stacks in mount order, so a new series order needs a new chart. */}
+                    <BarChart
+                      key={data.series.join("|")}
+                      data={data.days}
+                      margin={{ left: 0, right: 6, top: 10 }}
+                    >
                       <CartesianGrid
                         vertical={false}
                         stroke="var(--border)"
