@@ -2,6 +2,7 @@ import { History } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useRemovedImages } from "./use-removed-images";
 import { SectionLink } from "./dossier-navigation";
+import { postedAt } from "@/entities/dispatch/post-time";
 import { countryName } from "@/entities/normalization/country";
 import { isNotASighting } from "@/entities/media/gallery";
 import { isEvidence, type MediaAsset } from "@/entities/media/types";
@@ -101,7 +102,7 @@ export function EventsPanel({
             media,
             dispatchId: d.id,
             sourceName: d.sourceName,
-            at: d.publishedAt ?? d.createdAt,
+            at: postedAt(d),
             postUrl: d.url,
           }
         : undefined;

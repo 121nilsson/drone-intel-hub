@@ -1,4 +1,5 @@
 import { abbreviatedMonth, inflectedMonth, normalizeDate } from "@/entities/normalization/dates";
+import { readTime } from "@/entities/dispatch/post-time";
 import { outletKey } from "@/entities/source/outlet-record";
 import { activityPeriod } from "./activity";
 import type { Drone, ExtractedEvent, ReportedEvent, ReportedEventSource } from "./types";
@@ -146,7 +147,7 @@ export function resolveEventDate(
   if (ym) return +ym[2]! >= 1 && +ym[2]! <= 12 ? text : undefined;
   if (/^20\d\d$/.test(text)) return text;
 
-  const published = new Date(publishedAt ?? "");
+  const published = new Date(readTime(publishedAt) ?? NaN);
   const known = !Number.isNaN(published.getTime());
   const py = published.getUTCFullYear();
   const pm = published.getUTCMonth() + 1;
@@ -230,16 +231,10 @@ export function toReportedEvent(e: ExtractedEvent, ctx: EventContext): ReportedE
   };
 }
 
-/**
- * The UTC day of a stored time. An RSS post keeps its feed's "Tue, 22 Dec 2026 08:26:27 +0000". A
- * time without a zone is read as UTC: read as local, its day would depend on the machine.
- */
+/** The UTC day of a stored time, whichever format its feed wrote (post-time.ts). */
 const utcDay = (at: string | undefined): string => {
-  if (!at) return "";
-  const zoned = /(?:[A-Z]{1,5}|[+-]\d\d:?\d\d)$/.test(at);
-  if (!zoned && /^\d{4}-\d\d-\d\d/.test(at)) return at.slice(0, 10);
-  const t = Date.parse(zoned ? at : `${at} UTC`);
-  return Number.isNaN(t) ? "" : new Date(t).toISOString().slice(0, 10);
+  const t = readTime(at);
+  return t === undefined ? "" : new Date(t).toISOString().slice(0, 10);
 };
 
 /** The day a report was published, where its post says so. */

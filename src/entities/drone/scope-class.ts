@@ -1,3 +1,4 @@
+import { readTime } from "@/entities/dispatch/post-time";
 import { catalogNames } from "./catalog-names";
 import { sourceCount, type SupportPost } from "./alias-support";
 import { reapplyCheck, withdrawal, carriedHistory } from "./reapply";
@@ -593,15 +594,18 @@ export function withdrawScope(
   };
 }
 
-/** When the newest report that fed this entry was published: what "recent" means for the loop. */
-export function lastReportedAt(drone: Drone): string {
-  let latest = "";
+/**
+ * When the newest report that fed this entry was published, in epoch ms: what "recent" means for
+ * the loop. A claim whose post has no readable date counts by when it was read.
+ */
+export function lastReportedAt(drone: Drone): number {
+  let latest = 0;
   for (const s of drone.specs)
     for (const c of s.claims) {
-      const at = c.publishedAt ?? c.date;
+      const at = readTime(c.publishedAt) ?? readTime(c.date) ?? 0;
       if (at > latest) latest = at;
     }
-  return latest || drone.updatedAt;
+  return latest || (readTime(drone.updatedAt) ?? 0);
 }
 
 /** The facet value an entry falls under on the Catalog page. */

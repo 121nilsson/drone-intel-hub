@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 # Lockfile first so the install layer is only re-run when the dependencies change.
 # `npm ci` installs exactly what the lockfile pins and fails when it is out of sync with
@@ -10,7 +10,7 @@ COPY . .
 ENV NITRO_PRESET=node-server
 RUN npm run build
 
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 # Build identity is injected at image build time and baked into the image. These values are
 # REGISTERED metadata, not independently verified proof; "unknown" is deliberately invalid for the

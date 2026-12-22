@@ -1,3 +1,4 @@
+import { postTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   DECLINE_MS,
@@ -216,8 +217,8 @@ export function discoveryView(input: {
   for (const d of posts) {
     if (!isRelevantPost(d) || typeof d.text !== "string" || typeof d.sourceName !== "string")
       continue;
-    const at = Date.parse(d.publishedAt ?? d.createdAt);
-    if (!Number.isFinite(at) || now - at > DISCOVERY_WINDOW_MS || at > now + 86_400_000) continue;
+    const at = postTime(d);
+    if (now - at > DISCOVERY_WINDOW_MS || at > now + 86_400_000) continue;
     for (const host of blockedCitations(d.text)) {
       const e = blocked.get(host) ?? { posts: 0, outlets: new Map() };
       e.posts++;

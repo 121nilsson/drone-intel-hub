@@ -38,7 +38,7 @@ export interface AutonomyEventInput {
 
 /** Records the event and returns its id, or null when it could not be recorded (best effort). */
 export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<string | null> {
-  let id: string | null = null;
+  let id: string | null;
   try {
     const ledger = serverServices().ledger;
     id = await ledger.append({

@@ -1,3 +1,4 @@
+import { newestFirst, postTime, postedAt } from "@/entities/dispatch/post-time";
 import { MEDIA_LED_MAX_CHARS } from "@/entities/dispatch/post-text";
 import { textExpired } from "@/entities/dispatch/relevance-sample";
 import type { RawDispatch } from "@/entities/dispatch/types";
@@ -47,9 +48,6 @@ export function unfetchedIndices(d: Pick<RawDispatch, "media">): number[] {
   return [...own, ...previews].slice(0, MAX_MEDIA_PER_POST).map((x) => x.i);
 }
 
-const timeOf = (d: RawDispatch) => Date.parse(d.publishedAt ?? d.createdAt);
-const newestFirst = (a: RawDispatch, b: RawDispatch) => (timeOf(b) || 0) - (timeOf(a) || 0);
-
 export interface MediaWorkOptions {
   /**
    * An image reading is on, so a picture can rescue a post the text gate would drop. Off until the
@@ -67,8 +65,8 @@ export function mediaWork(
   opts: MediaWorkOptions = {},
 ): RawDispatch[] {
   const reading = opts.readingEnabled === true;
-  return dispatches
-    .filter((d) => {
+  return newestFirst(
+    dispatches.filter((d) => {
       if (unfetchedIndices(d).length === 0) return false;
       if (phase === "before_analysis")
         return d.status === "pending" && d.mediaLed === true && (reading || relevant(d.text));
@@ -76,8 +74,8 @@ export function mediaWork(
       if (!young) return false;
       if (d.status === "processed") return true;
       return reading && d.status === "irrelevant" && d.mediaLed === true && !textExpired(d, now);
-    })
-    .sort(newestFirst);
+    }),
+  );
 }
 
 const evidenceOf = (d: Pick<RawDispatch, "media">) => (d.media ?? []).filter(isEvidence);
@@ -114,19 +112,19 @@ export function photoDuplicateOf(
   if (post.text.trim().length >= MEDIA_LED_MAX_CHARS) return null;
   const mine = evidenceOf(post);
   if (mine.length === 0) return null;
-  const when = post.publishedAt ?? post.createdAt;
-  const mineTime = timeOf(post);
+  const when = postedAt(post);
+  const mineTime = postTime(post);
   const earlier = others
     .filter(
       (o) =>
         o.id !== post.id &&
         o.status !== "duplicate" &&
         o.status !== "failed" &&
-        withinPhotoWindow(o.publishedAt ?? o.createdAt, when) &&
+        withinPhotoWindow(postedAt(o), when) &&
         // A tie goes to the smaller id, so two posts never make each other the original.
-        (timeOf(o) < mineTime || (timeOf(o) === mineTime && o.id < post.id)),
+        (postTime(o) < mineTime || (postTime(o) === mineTime && o.id < post.id)),
     )
-    .sort((a, b) => timeOf(a) - timeOf(b) || (a.id < b.id ? -1 : 1));
+    .sort((a, b) => postTime(a) - postTime(b) || (a.id < b.id ? -1 : 1));
   for (const o of earlier) {
     if (!addsNoText(post, o)) continue;
     const theirs = evidenceOf(o);

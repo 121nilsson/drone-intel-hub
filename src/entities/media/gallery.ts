@@ -1,3 +1,4 @@
+import { postedAt } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   isEvidence,
@@ -19,6 +20,7 @@ export const unstoredCount = (d: RawDispatch): number =>
 export interface PhotoPost {
   dispatchId: string;
   sourceName: string;
+  /** When the post was published, UTC ISO whatever its feed wrote (`postedAt`). */
   at: string;
   url: string;
 }
@@ -40,8 +42,6 @@ export interface PhotoGroup {
   versions: number;
 }
 
-const postTime = (d: RawDispatch) => d.publishedAt ?? d.createdAt;
-
 /**
  * Every evidence image of the given posts, one group per photo: the same asset, or a hash that
  * `samePhoto` calls the group's first photo (a flat hash never does, so it groups only by asset).
@@ -59,7 +59,7 @@ export function groupPhotos(dispatches: readonly RawDispatch[]): PhotoGroup[] {
           asset: m.asset!,
           ...(m.phash ? { phash: m.phash } : {}),
           area: (m.width ?? 0) * (m.height ?? 0),
-          post: { dispatchId: d.id, sourceName: d.sourceName, at: postTime(d), url: d.url },
+          post: { dispatchId: d.id, sourceName: d.sourceName, at: postedAt(d), url: d.url },
         });
   // Oldest first, so each group's first member, the one others are matched against, is the
   // earliest copy.

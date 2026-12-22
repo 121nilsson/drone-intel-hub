@@ -1,5 +1,6 @@
 import { isGenericAlias } from "@/entities/drone/alias-policy";
 import { NAME_STOPWORDS } from "@/entities/drone/catalog-names";
+import { newestFirst } from "./post-time";
 import type { RawDispatch } from "./types";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
 
@@ -37,7 +38,6 @@ export const WITHDRAW_MIN_ANALYSED = 20;
 export const WITHDRAW_BELOW_SHARE = 0.2;
 
 const DAY_MS = 86_400_000;
-const at = (d: RawDispatch) => d.publishedAt ?? d.createdAt;
 
 /** Same fold the evidence brake uses (entities/drone/verification-evidence.ts `fold`). */
 const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -86,7 +86,7 @@ function spread(posts: readonly RawDispatch[], max: number, checked: Map<string,
   const bySource = new Map<string, RawDispatch[]>();
   for (const d of posts) bySource.set(d.sourceId, [...(bySource.get(d.sourceId) ?? []), d]);
   const queues = [...bySource.entries()]
-    .map(([id, list]) => ({ id, list: list.sort((a, b) => at(b).localeCompare(at(a))) }))
+    .map(([id, list]) => ({ id, list: newestFirst(list) }))
     .sort(
       (a, b) => (checked.get(a.id) ?? 0) - (checked.get(b.id) ?? 0) || a.id.localeCompare(b.id),
     );

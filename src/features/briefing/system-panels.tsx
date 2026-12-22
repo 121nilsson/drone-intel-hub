@@ -34,12 +34,10 @@ export function MostReportedPanel({ reported }: { reported: readonly ReportedSys
                 <span className="flex items-center gap-2.5">
                   <RowBar value={r.outlets.length} max={max} />
                   <span className="w-6">
-                    {r.outlets.length}
-                    <span className="sr-only"> outlets,</span>
+                    {r.outlets.length} <span className="sr-only">outlets,</span>
                   </span>
                   <span className="w-8 text-muted-foreground">
-                    {r.posts}
-                    <span className="sr-only"> reports</span>
+                    {r.posts} <span className="sr-only">reports</span>
                   </span>
                 </span>
               }

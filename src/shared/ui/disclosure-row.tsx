@@ -51,14 +51,15 @@ export function DisclosureRow({
         <span className="min-w-0 flex-1 break-words text-sm font-medium text-foreground sm:flex-none">
           {title}
         </span>
+        {/* The spaces keep title, count and meta apart in the accessible name; flex drops them on screen. */}{" "}
         {count !== undefined && (
           <span className="font-mono text-sm tabular-nums text-muted-foreground">{count}</span>
-        )}
+        )}{" "}
         {meta !== undefined && (
           <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
             {meta}
           </span>
-        )}
+        )}{" "}
         {description !== undefined && (
           <span className="basis-full break-words pl-7 text-xs leading-relaxed text-muted-foreground">
             {description}
