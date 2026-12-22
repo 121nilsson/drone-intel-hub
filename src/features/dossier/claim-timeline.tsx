@@ -1,6 +1,6 @@
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
 import { SourceRef } from "@/shared/ui/links";
-import { cleanReading } from "@/entities/drone/claim-reading";
+import { shownReading } from "@/entities/drone/claim-reading";
 import { type Drone } from "@/entities/drone/types";
 
 export function ClaimTimeline({ drone: d }: { drone: Drone }) {
@@ -18,7 +18,7 @@ export function ClaimTimeline({ drone: d }: { drone: Drone }) {
                 {(claim.date ?? "").slice(0, 10) || "No date"} · {spec.label}
               </p>
               <p className="min-w-0 break-words text-sm [overflow-wrap:anywhere]">
-                {cleanReading(spec, claim)}{" "}
+                {shownReading(spec, claim)}{" "}
                 <span className="font-mono text-xs text-muted-foreground">
                   —{" "}
                   <SourceRef

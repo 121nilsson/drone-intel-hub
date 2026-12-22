@@ -91,17 +91,28 @@ describe("the supplier's country", () => {
 });
 
 describe("the page cells", () => {
-  it("shows the currency once", () => {
+  it("writes the amount one way and keeps the stored wording beside it", () => {
     expect(presentAmount({ amount: "$605.7 million USD", currency: "USD" })).toEqual({
       text: "$605.7 million",
-    });
-    expect(presentAmount({ amount: "4000000000 USD", currency: "USD" })).toEqual({
-      text: "4000000000",
-      chip: "USD",
+      stored: "$605.7 million USD",
     });
     expect(presentAmount({ amount: "$100 million", currency: "USD" })).toEqual({
       text: "$100 million",
     });
+    expect(presentAmount({ amount: "300 units per month" })).toEqual({
+      text: "300 units per month",
+    });
+    // A weight an earlier reader took for British money is not shown as money.
+    expect(presentAmount({ amount: "2,800 POUND", currency: "GBP" }).text).toBe("2,800 lb");
+    expect(presentAmount({ amount: "5 млн фунтів стерлінгів", currency: "GBP" }).text).toBe(
+      "£5 million",
+    );
+    expect(presentAmount({})).toEqual({ text: "" });
+  });
+
+  it("reads what a cut amount lost from the notes", () => {
+    const notes = "Contract value: Air Force issues massive $16B contract for engine work.";
+    expect(presentAmount({ amount: "$1", currency: "USD", notes }).text).toBe("$16 billion");
   });
 
   it("puts the buyer's name first and folds the prose after it", () => {

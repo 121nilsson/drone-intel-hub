@@ -1,4 +1,5 @@
 import type { Drone } from "@/entities/drone/types";
+import { presentAmount } from "./display";
 import type { Procurement } from "./types";
 
 export interface ProcurementSystemRef {
@@ -55,11 +56,12 @@ export function procurementDay(procurement: Procurement): string {
   return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : raw.slice(0, 10);
 }
 
-/** The text a procurement search reads. Amounts are included so "$2 billion" finds a deal. */
+/** The text a procurement search reads. The amount is in it both as shown and as stored. */
 export function procurementHaystack(procurement: Procurement): string {
   return [
     procurement.company,
     procurement.country,
+    presentAmount(procurement).text,
     procurement.amount,
     procurement.currency,
     procurement.program,

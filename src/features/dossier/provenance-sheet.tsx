@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { postedAt } from "@/entities/dispatch/post-time";
-import { cleanReading } from "@/entities/drone/claim-reading";
+import { shownReading } from "@/entities/drone/claim-reading";
 import { independenceContext } from "@/entities/drone/independence-context";
 import { explainFigureSources } from "@/entities/drone/verification-sources";
 import { claimSourceUnit } from "@/entities/normalization/claim-source-unit";
@@ -88,13 +88,13 @@ export function ProvenanceSheet({
               <div className="border-l-2 border-primary/50 pl-3">
                 <Eyebrow>Claimed value</Eyebrow>
                 <p className="mt-1 font-mono text-primary">
-                  {cleanReading(selection.spec, claim)}
+                  {shownReading(selection.spec, claim)}
                   {n?.canonicalValue !== undefined && claim.raw
                     ? ` → ${n.canonicalValue} ${displayUnit(n.canonicalUnit ?? "")}`
                     : ""}
                 </p>
                 <SourceUnitLine claim={claim} />
-                {claim.raw && claim.raw.trim() !== cleanReading(selection.spec, claim) && (
+                {claim.raw && claim.raw.trim() !== shownReading(selection.spec, claim) && (
                   <p className="mt-0.5 font-mono text-xs text-muted-foreground">
                     as stated: {claim.raw}
                   </p>

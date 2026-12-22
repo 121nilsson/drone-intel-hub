@@ -71,7 +71,7 @@ export interface CompiledScale {
   multiplier: number;
 }
 
-/** The magnitudes the money parser knows (lexicon MoneyScale); a rule may not invent others. */
+/** The magnitudes a rule may add a word for. The lexicons also know trillion; no rule may. */
 export const SCALE_MULTIPLIERS: readonly number[] = [1e3, 1e6, 1e9];
 
 export interface RuleSnapshot {

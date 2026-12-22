@@ -1,4 +1,10 @@
 import { qualifierBeforeFigure, type QuantityQualifier } from "@/entities/normalization/numeric";
+import {
+  currencyCode,
+  formatMoney,
+  formatMoneyText,
+  moneyInSentence,
+} from "@/entities/normalization/money-format";
 import { displayUnit, normalizeQuantity, rebaseQuantity } from "@/entities/normalization/units";
 import { displayScale } from "./consensus";
 import type { SpecAttribute, SpecClaim } from "./types";
@@ -87,6 +93,43 @@ export function cleanReading(
     ) ??
     claimReading(spec, claim)
   );
+}
+
+/** A value just extracted, with its unit: "40 km", "$1.4 million". Nothing is looked up or read. */
+export function extractedFigure(s: { value: number | string; unit?: string | undefined }): string {
+  const currency = currencyCode(s.unit);
+  if (currency && typeof s.value === "number") return formatMoney(s.value, currency);
+  const text = formatMoneyText(String(s.value), { currency });
+  return s.unit && !currency ? `${text} ${s.unit}` : text;
+}
+
+/** Longer than a stated price with its bound: the claim's text is the sentence it was read from. */
+const PHRASE_MAX = 60;
+
+/**
+ * A claim's value as a page shows it: `cleanReading`, with money written as everywhere else. Kept
+ * apart from it because the second reader is asked with `cleanReading`, and what a judge is asked
+ * does not change with how a page looks.
+ */
+export function shownReading(
+  spec: Pick<SpecAttribute, "unit"> & { semantic?: string },
+  claim: SpecClaim,
+): string {
+  const currency = currencyCode(spec.unit);
+  const stated = (claim.raw?.trim() || String(claim.value)).trim();
+  const price = !!currency || spec.semantic === "cost.unit";
+  if (stated.length <= PHRASE_MAX) {
+    // The quote is asked for a price only: beside "500 km for $500" a range of 500 is not money.
+    const written = formatMoneyText(
+      stated,
+      price ? { currency, evidence: claim.evidence, price } : {},
+    );
+    if (written !== stated) return written;
+  } else if (price && typeof claim.value === "number") {
+    const written = moneyInSentence(stated, claim.value);
+    if (written) return written;
+  }
+  return cleanReading(spec, claim);
 }
 
 function structuredReading(

@@ -1,5 +1,6 @@
 import type { Drone } from "@/entities/drone/types";
 import type { Procurement } from "@/entities/procurement/types";
+import { presentAmount } from "@/entities/procurement/display";
 import { procurementDay, procurementSystemRefs } from "@/entities/procurement/presentation";
 import { isUnknown } from "@/entities/procurement/same-deal";
 import { CountryBadge } from "@/shared/ui/country-badge";
@@ -9,8 +10,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * One contract as the dossier's contracts panel shows it. The procurement page draws its own row
- * and table. Both take the date and the system links from the same helpers; the amount and the
- * supplier's country are as stored here, where that page tidies the one and weighs the other.
+ * and table. Both take the date, the amount and the system links from the same helpers; the
+ * supplier's country is as stored here, where that page weighs it.
  */
 export function ContractRow({
   contract,
@@ -25,6 +26,7 @@ export function ContractRow({
   className?: string;
 }) {
   const systems = procurementSystemRefs(contract, drones);
+  const amount = presentAmount(contract);
   return (
     <article className={cn("min-w-0 space-y-2", className)} data-testid="contract-row">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -41,12 +43,12 @@ export function ContractRow({
             <span>· {procurementDay(contract)}</span>
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          <span className="font-mono text-sm text-primary">
-            {contract.amount ?? "Amount unknown"}
-          </span>
-          {contract.currency && <Tag>{contract.currency}</Tag>}
-        </div>
+        <span
+          className="shrink-0 font-mono text-sm text-primary"
+          title={amount.stored && `As recorded: ${amount.stored}`}
+        >
+          {amount.text || "Amount unknown"}
+        </span>
       </div>
       {(contract.customer || contract.program) && (
         <div className="flex flex-wrap gap-1.5">

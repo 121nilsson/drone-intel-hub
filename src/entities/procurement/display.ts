@@ -1,5 +1,6 @@
 import { countryCode } from "@/entities/normalization/country";
 import { parseMoney } from "@/entities/normalization/currency";
+import { formatMoneyText, moneyAmount } from "@/entities/normalization/money-format";
 import { organizationKey } from "@/entities/drone/types";
 import { organisationBasis, type OrganisationIndex } from "@/entities/drone/organisation-country";
 import type { Procurement } from "./types";
@@ -207,26 +208,38 @@ export function splitBuyer(customer: string | undefined): { name: string; rest: 
 
 // --- Amount and source ----------------------------------------------------------------------
 
-const SYMBOL = /[$€£₽₴₺¥]/;
-const CURRENCY_WORD = /дол|євро|евро|грн|грив|руб|dollar|euro|pound/i;
+/**
+ * A bare "pounds" is a weight: "a max gross takeoff weight of 987,000 pounds" was once filed as a
+ * contract value in GBP. British money is written "£" or "pounds sterling", or in millions.
+ */
+const WEIGHT = /^([\d.,\s]*\d)\s*pounds?$/i;
 
 /**
- * The amount with its currency once: "$605.7 million USD" with a USD chip said USD twice. A
- * trailing code equal to the record's currency is dropped; the chip is kept only when the text
- * itself (a symbol, a word) no longer names the currency.
+ * The amount as the pages write money (money-format.ts), with the stored wording when it differs.
+ * The notes hold the quote it was read from, which gives a bare figure its currency and an amount
+ * an earlier reader cut ("$1" of "$16B") its size.
  */
-export function presentAmount(p: Pick<Procurement, "amount" | "currency">): {
+export function presentAmount(p: Pick<Procurement, "amount" | "currency" | "notes">): {
   text: string;
-  chip?: string;
+  stored?: string;
 } {
-  const raw = (p.amount ?? "").trim();
-  if (!raw) return { text: "" };
-  const code = (p.currency ?? "").trim().toUpperCase();
-  if (!code) return { text: raw };
-  const text = raw.replace(new RegExp(`\\s*\\b${code}\\b\\.?\\s*$`, "i"), "").trim() || raw;
-  const named =
-    SYMBOL.test(text) || CURRENCY_WORD.test(text) || new RegExp(`\\b${code}\\b`, "i").test(text);
-  return named ? { text } : { text, chip: code };
+  const stored = (p.amount ?? "").trim();
+  if (!stored) return { text: "" };
+  const weight = WEIGHT.exec(stored)?.[1];
+  const text = weight ? `${weight} lb` : formatMoneyText(stored, asAmount(p));
+  return text === stored ? { text } : { text, stored };
+}
+
+const asAmount = (p: Pick<Procurement, "currency" | "notes">) => ({
+  currency: p.currency,
+  evidence: p.notes,
+  amount: true,
+});
+
+/** The amount the page shows, unrounded: two deals of one report may round to the same text. */
+export function dealAmount(p: Pick<Procurement, "amount" | "currency" | "notes">) {
+  const stored = (p.amount ?? "").trim();
+  return stored && !WEIGHT.test(stored) ? moneyAmount(stored, asAmount(p)) : undefined;
 }
 
 const decode = (u: string) => u.replace(/&#0*38;|&amp;/g, "&");
