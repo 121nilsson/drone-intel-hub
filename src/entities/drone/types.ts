@@ -194,6 +194,12 @@ export interface ClaimEntailment {
    * the post does not contain makes the verdict `uncertain`, whatever the reader said.
    */
   span?: string;
+  /**
+   * The passage the reader gave for a "supported" that the post does not contain, which is why the
+   * verdict reads `uncertain`. No evidence, and nothing counts it: it shows what was misquoted.
+   * Absent on readings before 2026-12-22.
+   */
+  missedSpan?: string;
   /** Why a verdict was downgraded or could not be given, in the verifier's own words. */
   note?: string;
   provider: string;
