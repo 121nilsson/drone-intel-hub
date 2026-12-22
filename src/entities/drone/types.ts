@@ -893,6 +893,8 @@ export interface EvolutionEvent {
   source: string;
   /** As on `SpecClaim.kept`, for a starting note. */
   kept?: { by: "analyst"; at: string };
+  /** The queued reading merged here and the facts it added (intake-record.ts), for its undo. */
+  intake?: { candidateId: string; added: string[] };
 }
 
 /** Wikipedia/Wikidata identity attached by the reference import. Not a spec claim. */
@@ -1335,6 +1337,19 @@ export interface Candidate {
   resolvedBy?: "auto" | "analyst";
   /** When the deep model was asked whether this is its matched catalog entry; asked once. */
   adjudicatedAt?: string;
+  /** The version of the question it was asked (auto-triage.ts `ADJUDICATION_VERSION`); absent: the first. */
+  adjudicationVersion?: number;
+  /**
+   * The entry a model said this is not although it has the entry's name. Corroboration files a name
+   * under the entry that has it, so without this the refusal is undone when a second outlet uses
+   * the word ("Odin", "Viktor").
+   */
+  refusedEntryId?: string;
+  /**
+   * Set when a person refused it, by taking the merge back on the Ledger page. Such a refusal is
+   * not asked again under a new question, and holds for every later reading of the same post.
+   */
+  refusedBy?: "analyst";
   /** Explainability snapshot captured at ingest time. */
   quality?: CandidateQuality;
   /**

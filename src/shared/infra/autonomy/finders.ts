@@ -66,7 +66,7 @@ export function finderOf(
 export interface FinderRow {
   /** The applied kind, e.g. alias_auto_applied. */
   applied: AutonomyEventKind;
-  /** Decisions of this kind made in the window. */
+  /** Decisions of this kind made in the window that can be taken back. */
   made: number;
   /** Of those, taken back, by who found the error. */
   takenBack: Record<Finder, number>;
@@ -100,7 +100,11 @@ export function finderReport(args: {
   const byId = new Map(args.withdrawals.map((w) => [w.id, w]));
   const rows: FinderRow[] = [];
   for (const [kind, { events, truncated }] of args.applied) {
-    const inWindow = events.filter((e) => Date.parse(e.at) >= start);
+    // A decision nobody can take back would only make the error rate look lower. One that was
+    // taken back counts whatever its flag says, or a changed flag could lower the rate.
+    const inWindow = events.filter(
+      (e) => (e.reversible || e.reversedBy) && Date.parse(e.at) >= start,
+    );
     if (!inWindow.length) continue;
     const takenBack = emptyCounts();
     for (const e of inWindow) {

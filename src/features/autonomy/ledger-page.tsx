@@ -4,7 +4,11 @@ import { Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Btn, EmptyNote, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
 import { ShareBar } from "@/shared/ui/share-bar";
-import { fetchLedgerCounts, fetchLedgerPage } from "@/shared/infra/autonomy/autonomy.functions";
+import {
+  fetchLedgerCounts,
+  fetchLedgerPage,
+  undoMergedReport,
+} from "@/shared/infra/autonomy/autonomy.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { AutonomyStatus } from "@/shared/infra/evaluation/rule-sandbox.server";
@@ -22,6 +26,7 @@ import {
 } from "./ledger-view";
 import { RuleLifecycle } from "./rule-lifecycle";
 import { ReleasePathHold } from "./release-path-hold";
+import { TakeBack } from "./take-back";
 import { TakeBackExternalAnswer } from "./take-back-external-answer";
 import { PutBackRelation } from "./put-back-relation";
 import { RepairRemoved } from "./repair-removed";
@@ -489,6 +494,14 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
         )}
         {e.action === "external_answer_added" && !e.reversedBy && (
           <TakeBackExternalAnswer id={e.targetId} onDone={onReleased} />
+        )}
+        {e.action === "candidate_auto_merged" && e.reversible && !e.reversedBy && (
+          <TakeBack
+            question="Take this report back out of the entry? What only it put there is removed, what another report or a person also states stays, and the report waits in the Queue and is not filed here again."
+            taken="Taken back. The report is in the Queue."
+            run={() => undoMergedReport({ data: { targetId: e.targetId } })}
+            onDone={onReleased}
+          />
         )}
       </div>
       <Actor event={e} />

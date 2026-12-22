@@ -2,7 +2,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
-import { fetchLedgerCounts, fetchLedgerPage } from "@/shared/infra/autonomy/autonomy.functions";
+import {
+  fetchLedgerCounts,
+  fetchLedgerPage,
+  undoMergedReport,
+} from "@/shared/infra/autonomy/autonomy.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { undoVerifierPathHold } from "@/shared/infra/verification/verifier-paths.functions";
 import { LedgerPage } from "@/features/autonomy/ledger-page";
@@ -10,6 +14,7 @@ import { LedgerPage } from "@/features/autonomy/ledger-page";
 vi.mock("@/shared/infra/autonomy/autonomy.functions", () => ({
   fetchLedgerPage: vi.fn(),
   fetchLedgerCounts: vi.fn(),
+  undoMergedReport: vi.fn(),
 }));
 vi.mock("@/shared/infra/evaluation/evaluation.functions", () => ({ fetchAutonomy: vi.fn() }));
 vi.mock("@/shared/infra/verification/verifier-paths.functions", () => ({
@@ -93,6 +98,30 @@ describe("LedgerPage", () => {
     fireEvent.click(buttons[2]!);
     expect(restoreStartingLabels).toHaveBeenCalledWith("geran-2", labels);
     expect(screen.getByText(/Geran-2: outlet and date .*ISW/)).toBeInTheDocument();
+  });
+
+  it("takes a merged report back in two steps, only where the row says it can", async () => {
+    const merged: AutonomyEvent = {
+      ...event,
+      action: "candidate_auto_merged",
+      targetId: "geran-5/c1-x",
+    };
+    counts.mockResolvedValue({ candidate_auto_merged: 3 });
+    page.mockResolvedValue({
+      events: [
+        merged,
+        { ...merged, id: "e2", targetId: "geran-5", reversible: false },
+        { ...merged, id: "e3", targetId: "geran-5/c2-x", reversedBy: "e4" },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(undoMergedReport).mockResolvedValue({ withdrawn: false, reason: "it changed" });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Take back" }));
+    expect(undoMergedReport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not taken back: it changed.");
+    expect(undoMergedReport).toHaveBeenCalledWith({ data: { targetId: "geran-5/c1-x" } });
   });
 
   it("lists rows with true totals per category", async () => {

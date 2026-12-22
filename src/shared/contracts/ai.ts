@@ -37,11 +37,13 @@ export interface RequoteReply {
 /**
  * The deep model's verdict on "is the system in this report that catalog entry?" - one entry,
  * yes or no, so it can be asked cheaply about candidates the pipeline matched without confidence.
+ * `otherFigures` are the positions in the candidate's specs of the figures the report states about
+ * something else; they say nothing about whether the system is the entry.
  */
 export type Adjudicator = (
   candidate: Candidate,
   target: Drone,
-) => Promise<{ same: boolean; confidence: number; reason?: string }>;
+) => Promise<{ same: boolean; confidence: number; reason?: string; otherFigures?: number[] }>;
 
 /**
  * The deep model's verdict on one contested figure: of the reports behind a spec's conflicting

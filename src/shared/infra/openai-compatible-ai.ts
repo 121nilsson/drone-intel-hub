@@ -32,7 +32,7 @@ import { mentionsName } from "./heuristic-ai";
 import { preferredKeys } from "@/entities/drone/spec-key-healing";
 import extractionPrompt from "@/shared/contracts/extraction-prompt.json";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
-import { anchoredExcerpt } from "./report-excerpt";
+import { anchoredExcerpt, mentionExcerpt } from "./report-excerpt";
 import type { HintsForPost } from "@/entities/drone/extraction-hints";
 
 const EXTRACT_SYS = extractionPrompt.system;
@@ -276,12 +276,44 @@ export class OpenAICompatibleSummarizer implements BriefingSummarizer {
   }
 }
 
-const ADJUDICATE_SYS = `You check whether a report is about one specific catalog system.
-Reply in json: {"same": boolean, "confidence": number between 0 and 1, "reason": short string}.
-"same" is true only if the report's system IS the catalog system (an alias, transliteration or
-spelling variant counts). A different variant number, a successor, a different system from the
-same manufacturer, or a system merely mentioned alongside it is NOT the same.
+/**
+ * Identity only, and of the name that was read. Two wordings failed: asked whether the report was
+ * "about" the system, the models refused one it names in passing; asked whether the report names the
+ * system, they accepted a reading of Geran-5 as Geran-2 because the post compares the two. Whose
+ * figures they are is the second answer.
+ */
+const adjudicateSystem = (figures: boolean) =>
+  `You are given a name that was read in a report, and one catalog system. Decide whether that name, as
+the report uses it, refers to that catalog system.
+Reply in json: {"same": boolean, "confidence": number between 0 and 1, "reason": short string${
+    figures ? ', "other": array of numbers' : ""
+  }}.
+"same" is true when the name read is this catalog system: its name, an alias, a transliteration, a
+spelling variant or an inflected form. A passing mention, a comparison or an item in a list is
+enough: it does not matter what the report is mainly about.
+"same" is false when:
+- the name read is a different system from the catalog system, even if the report names the catalog
+  system too. Only the name read counts: "Geran-5" is not "Geran-2" in a report that compares them;
+- the word is not a system's name there: an ordinary word, a person, a company, or the name is not
+  in the report at all;
+- another product shares the name: its maker, country, domain or kind of equipment is not the
+  catalog system's;
+- it is another variant or model number, a predecessor or a successor; or one of the two is a family
+  ("Shahed") and the other one numbered model of it ("Shahed-131"), even if the family name is among
+  the aliases;
+- one is a part, a munition or the carrier of the other: a missile is not its launcher.
+${
+  figures
+    ? `"other" lists the numbers of the figures below that the report does not state about this system: a
+figure of another system, of a target, a limit, a company or a whole programme. [] when every figure
+is about it. It does not change "same".
+`
+    : ""
+}The report may be shortened: "[… excerpt omitted …]" marks a gap.
 ${UNTRUSTED_RULE}`;
+
+/** How much of a report the adjudicator reads: the passages around the name, not its first part. */
+const ADJUDICATE_PROMPT_CHARS = 3_000;
 
 /** The deep model as an Adjudicator (see auto-triage.ts). Server or browser, via `chat`. */
 export function openAICompatibleAdjudicator(
@@ -289,6 +321,22 @@ export function openAICompatibleAdjudicator(
   chat: ChatTransport = (i) => chatCompletion({ data: i }),
 ): Adjudicator {
   return async (candidate, target) => {
+    const { extraction } = candidate;
+    const specs = extraction.specs ?? [];
+    const names = [extraction.name, target.name, target.cyrillic, ...target.aliases.slice(0, 15)];
+    const report = mentionExcerpt(
+      candidate.raw,
+      names.filter((n): n is string => !!n?.trim()),
+      specs.map((s) => s.evidence ?? ""),
+      ADJUDICATE_PROMPT_CHARS,
+    );
+    const figures = specs
+      .map((s, i) => {
+        const value = [s.value, s.unit].filter(Boolean).join(" ");
+        const quote = s.evidence ? ` — "${s.evidence.slice(0, 300)}"` : "";
+        return `${i + 1}. ${s.label ?? s.key}: ${value}${quote}`;
+      })
+      .join("\n");
     const entry = [
       `Name: ${target.name}`,
       target.cyrillic ? `Cyrillic: ${target.cyrillic}` : "",
@@ -306,19 +354,26 @@ export function openAICompatibleAdjudicator(
       json: true,
       tier: "tier2",
       purpose: "adjudication",
-      system: ADJUDICATE_SYS,
-      prompt: `Catalog system:\n${entry}\n\nThe pipeline read the report's system as: ${
-        candidate.extraction.name ?? "(unnamed)"
-      }\n\nReport:\n${untrusted(candidate.raw.slice(0, 3000), "post")}`,
+      system: adjudicateSystem(specs.length > 0),
+      // The entry's summary and names came out of posts too, so they are fenced like the report.
+      prompt: `Catalog system:\n${untrusted(entry, "catalog system")}\n\nName read in the report:\n${untrusted(
+        extraction.name ?? "(unnamed)",
+        "name read",
+      )}\n\nReport:\n${untrusted(report, "post")}${
+        figures ? `\n\nFigures read from the report:\n${untrusted(figures, "figures")}` : ""
+      }`,
     });
     const j = parseModelJson(r) ?? {};
     const confidence = Number(j["confidence"]);
     if (typeof j["same"] !== "boolean" || !Number.isFinite(confidence))
       throw new Error("Invalid adjudication JSON");
+    const listed = Array.isArray(j["other"]) ? j["other"].map((n) => Number(n) - 1) : [];
+    const otherFigures = specs.flatMap((_, i) => (listed.includes(i) ? [i] : []));
     return {
       same: j["same"],
       confidence: Math.max(0, Math.min(1, confidence)),
       ...(typeof j["reason"] === "string" ? { reason: j["reason"].slice(0, 200) } : {}),
+      ...(otherFigures.length ? { otherFigures } : {}),
     };
   };
 }

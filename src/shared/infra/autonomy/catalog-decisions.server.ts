@@ -1,3 +1,8 @@
+import type { Candidate } from "@/entities/drone/types";
+import { factKeys, without } from "@/entities/drone/intake-record";
+import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
+import { takenBack, undoMerges } from "@/shared/infra/ingest/undo-merge";
+import { serverServices } from "@/shared/infra/server-services.server";
 import type { TriageReport } from "@/shared/infra/ingest/auto-triage";
 import type { CatalogDecision } from "@/shared/infra/ingest/ingest-reports";
 import { repairLedgerEntry, type CatalogRepairReport } from "@/shared/infra/ingest/repair-catalog";
@@ -10,36 +15,137 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
  * their record. What the Queue's rules set aside or released in one sync is one event with the
  * counts (`recordQueueDrain`), so a run that clears hundreds of candidates shows in the ledger.
  *
- * A promotion can be removed as one entry. A merge is undone by reading its post again
- * (`requeueForReanalysis`): that retracts the post's machine claims, keeps analyst reviews, and
- * files the figures by the catalogue as it is then. The split loop does exactly that for the posts
- * filed through a name it splits off. Without a known post there is nothing to re-read, so such a
- * merge says it is not reversible.
+ * A promotion can be removed as one entry. A merge from the queue is taken back from its Ledger row
+ * (`takeBackMerge`), by the record of what it added. A merge the pipeline made at analysis, and one
+ * from before that record, holds none and says it is not reversible: reading the post again only
+ * replaces its figures and events, and leaves operators, aliases and payloads where they are.
  */
 export async function recordCatalogDecisions(decisions: readonly CatalogDecision[]): Promise<void> {
   for (const d of decisions) {
     const promoted = d.kind === "promoted";
+    const undoable = !promoted && !!d.readings?.length;
     await recordAutonomyEvent({
       action: promoted ? "candidate_auto_promoted" : "candidate_auto_merged",
       actor: d.by,
       actorKind: "system",
       targetCollection: "drones",
-      targetId: d.droneId,
+      // An entry gains many reports, so a row that can be taken back names which one it is.
+      targetId: undoable ? `${d.droneId}/${d.candidateId}` : d.droneId,
       category: d.by,
       before: { candidateId: d.candidateId },
       after: {
         droneId: d.droneId,
         ...(d.candidateIds ? { candidateIds: d.candidateIds } : {}),
         ...(d.dispatchId ? { dispatchId: d.dispatchId } : {}),
+        ...(undoable ? { readings: d.readings } : {}),
         ...(d.droneIds ? { droneIds: d.droneIds } : {}),
         source: d.source,
       },
       reason: promoted
         ? `${d.droneName}: added as a new system by ${d.by}`
-        : `${d.droneName}: report merged by ${d.by}`,
+        : // Which report it was: the undo on the row is about that one.
+          `${d.droneName}: report merged by ${d.by}${undoable ? `, from ${d.source}` : ""}`,
       confidence: d.confidence,
-      reversible: promoted || !!d.dispatchId,
+      reversible: promoted || undoable,
     });
+  }
+}
+
+/**
+ * The owner takes a merge from the queue back: the entry loses what those readings put there and
+ * nothing else states, and they wait in the queue again, refused as this entry (undo-merge.ts).
+ * The entry is written first, at the revision read here, so a refusal has changed nothing; a
+ * second call finishes one that stopped before the readings were back or the event was written.
+ */
+export async function takeBackMerge(
+  targetId: string,
+): Promise<{ withdrawn: boolean; reason: string }> {
+  const refuse = (reason: string) => ({ withdrawn: false, reason });
+  const services = serverServices();
+  const mergeEvent = async () =>
+    (
+      await services.ledger.page({
+        actions: ["candidate_auto_merged"],
+        target: targetId,
+        limit: 1,
+      })
+    ).events[0];
+  const event = await mergeEvent();
+  if (!event || event.targetId !== targetId) return refuse("no such merge");
+  if (event.reversedBy) return refuse("it is already taken back");
+  if (!event.reversible) return refuse("what it added was not recorded");
+  const [droneId, candidateId] = targetId.split("/") as [string, string];
+  const grouped = (event.after as { candidateIds?: string[] } | undefined)?.candidateIds;
+  const ids = new Set(grouped ?? [candidateId]);
+
+  const store = await services.backend.documents();
+  const [row] = await store.loadByIds("drones", [droneId]);
+  if (!row) return refuse("the entry is gone");
+  const candidates = ((await store.load("candidates")) ?? []).map((v) => v.doc);
+  const entry = undoMerges(row.doc, ids, candidates);
+  const readings = candidates.filter((c) => ids.has(c.id) && isMergedInto(c, droneId));
+  const returned = candidates.filter(
+    (c) => ids.has(c.id) && c.refusedBy === "analyst" && c.refusedEntryId === droneId,
+  );
+  if (!entry && !readings.length && !returned.length)
+    return refuse("nothing of it is left in the entry");
+  const at = new Date().toISOString();
+  if (entry) {
+    try {
+      await store.put("drones", { ...entry, updatedAt: at }, row.rev);
+    } catch (e) {
+      if (e instanceof DocumentConflictError)
+        return refuse("the entry changed since it was read, try again");
+      throw e;
+    }
+  }
+  for (const c of readings)
+    await putBack(store, c.id, droneId, (fresh) => takenBack(fresh, row.doc, at));
+  // A second click or another tab may have finished the same one meanwhile: one event is enough.
+  if ((await mergeEvent())?.reversedBy) return refuse("it is already taken back");
+  const taken = entry ? [...without(factKeys(row.doc), factKeys(entry))] : [];
+  const back = [...returned, ...readings].map((c) => c.id);
+  const recorded = await recordAutonomyEvent({
+    action: "candidate_merge_withdrawn",
+    actor: "analyst",
+    actorKind: "analyst",
+    targetCollection: "drones",
+    targetId,
+    category: event.category ?? null,
+    before: { droneId, taken },
+    after: { returnedToQueue: back },
+    reason:
+      `${row.doc.name}: the owner took the merged report back; ${taken.length} fact(s) taken out, ` +
+      (back.length
+        ? "and it is not filed here again."
+        : "and its post has been read again since, so a newer reading may stand."),
+    reversible: false,
+  });
+  // The event is what counts the error against the loop, so its loss is said and can be retried.
+  if (!recorded)
+    return refuse("the report is out of the entry, but the ledger did not record it, try again");
+  return { withdrawn: true, reason: "taken back" };
+}
+
+const isMergedInto = (c: Candidate, droneId: string) =>
+  c.status === "merged" && c.resolvedInto === droneId;
+
+/** The entry is written by now, so a reading another writer touched is read again, not given up. */
+async function putBack(
+  store: ServerDocumentStore,
+  id: string,
+  droneId: string,
+  apply: (fresh: Candidate) => Candidate,
+): Promise<void> {
+  for (let tries = 3; ; tries--) {
+    const [row] = await store.loadByIds("candidates", [id]);
+    if (!row || !isMergedInto(row.doc, droneId)) return;
+    try {
+      await store.put("candidates", apply(row.doc), row.rev);
+      return;
+    } catch (e) {
+      if (!(e instanceof DocumentConflictError) || tries <= 1) throw e;
+    }
   }
 }
 

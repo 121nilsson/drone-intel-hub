@@ -266,7 +266,12 @@ export function evidence(
 export function survival(rows: EventRow[], end: number) {
   const applied = new Set(Object.values(WITHDRAWAL_OF));
   return groups(
-    rows.filter((e) => applied.has(e.action) && e.at < end && (e.undo === null || e.undo >= e.at)),
+    rows.filter(
+      (e) =>
+        applied.has(e.action) &&
+        e.at < end &&
+        (e.undo === null ? e.reversible !== false : e.undo >= e.at),
+    ),
     (e) => e.action,
   ).flatMap(([s, g]) => {
     const cases = g

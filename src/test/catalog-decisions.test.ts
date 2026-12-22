@@ -23,23 +23,26 @@ const base: CatalogDecision = {
   source: "TWZ · https://example.test/a",
 };
 
-it("writes one ledger event per merge and promotion, and says which can be undone as one step", async () => {
+it("writes one ledger event per merge and promotion, and says which can be taken back", async () => {
   const events: LedgerRecord[] = [];
   setServerServices({ ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) } });
-  const { dispatchId: _post, ...noPost } = base;
-  void _post;
+  const readings = [{ candidateId: "c3", added: ["operator|RU"] }];
   await recordCatalogDecisions([
     base,
     { ...base, kind: "promoted", by: "triage:corroboration", droneId: "new-1", candidateId: "c2" },
-    { ...noPost, candidateId: "c3" },
+    { ...base, by: "triage:adjudication", candidateId: "c3", readings },
   ]);
-  // A merge is undone by reading its post again, so only one without a known post is final.
+  // Only a merge that recorded what it added can be taken back; a known post is not enough.
   expect(events.map((e) => [e.action, e.actor, e.reversible, e.confidence])).toEqual([
-    ["candidate_auto_merged", "pipeline", true, 0.91],
-    ["candidate_auto_promoted", "triage:corroboration", true, 0.91],
     ["candidate_auto_merged", "pipeline", false, 0.91],
+    ["candidate_auto_promoted", "triage:corroboration", true, 0.91],
+    ["candidate_auto_merged", "triage:adjudication", true, 0.91],
   ]);
   expect(events[0]).toMatchObject({ targetCollection: "drones", targetId: "shahed-136" });
+  expect(events[2]).toMatchObject({ targetId: "shahed-136/c3", after: { readings } });
+  // The row with an undo says which report it is about: an entry gains several.
+  expect(events[2]!.reason).toContain(base.source);
+  expect(events[0]!.reason).not.toContain(base.source);
 });
 
 it("writes nothing for no decisions", async () => {

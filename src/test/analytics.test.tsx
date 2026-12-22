@@ -73,7 +73,16 @@ describe("Analytics contracts", () => {
       reason: "",
       counts: null,
     };
-    const a = survival([e, { ...e, undo: 3 * day }, { ...e, action: "verification_run" }], 2 * day);
+    const a = survival(
+      [
+        e,
+        { ...e, undo: 3 * day },
+        { ...e, action: "verification_run" },
+        // Nobody could have taken it back, so its standing says nothing.
+        { ...e, undo: null, reversible: false },
+      ],
+      2 * day,
+    );
     expect(a.map((v) => [v.value, v.n])).toEqual([
       [100, 2],
       [50, 2],

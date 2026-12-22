@@ -21,6 +21,8 @@ export interface CatalogDecision {
   /** Every candidate behind the decision, when more than one was resolved at once. */
   candidateIds?: string[];
   dispatchId?: string;
+  /** Per reading merged into an entry that existed, the facts it added: what its undo takes out. */
+  readings?: { candidateId: string; added: string[] }[];
   /** Every system the report touched, when it named several. */
   droneIds?: string[];
   confidence: number;

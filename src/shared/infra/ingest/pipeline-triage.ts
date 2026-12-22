@@ -1,6 +1,8 @@
 import type { Drone, Extraction } from "@/entities/drone/types";
 import { numeralKey, trailingNumeral } from "@/entities/drone/name-key";
+import { canonicalIdOf } from "@/shared/infra/catalog-view";
 import { collisionKey } from "./pipeline-internal";
+import type { PipelineDeps } from "./pipeline-types";
 
 // The name gates live with the queue's standings (entities/drone/queue-standing.ts), so the page
 // that says why a candidate waits and the sync that acts on it read one definition.
@@ -12,6 +14,23 @@ export {
   retiredNameKeys,
   suppressedNameKeys,
 } from "@/entities/drone/queue-standing";
+
+/** Whether a person took a reading of this post back out of the entry it is matched to again. */
+export const takenBackFrom = (
+  d: Pick<PipelineDeps, "drones" | "candidates">,
+  dispatchId: string | undefined,
+  matchId: string,
+): boolean =>
+  !!dispatchId &&
+  d.candidates
+    .list()
+    .some(
+      (c) =>
+        c.dispatchId === dispatchId &&
+        c.refusedBy === "analyst" &&
+        c.status !== "merged" &&
+        canonicalIdOf(d.drones, c.refusedEntryId!) === canonicalIdOf(d.drones, matchId),
+    );
 
 /** True when any of the extraction's names is already a catalog name or alias. */
 export function collidesWithCatalog(e: Extraction, catalog: Drone[]): boolean {

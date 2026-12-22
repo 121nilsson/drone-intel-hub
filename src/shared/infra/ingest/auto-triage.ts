@@ -33,7 +33,8 @@ import { canonicalIdOf, catalogueOf } from "@/shared/infra/catalog-view";
  *    With the drain on, a match that model could not settle is put once to a model of another
  *    family, and a match whose entry no longer exists is released as a new name.
  * 2. CORROBORATION. A new system name the AI reported from two or more independent outlets is
- *    promoted (or merged, if the catalog meanwhile has it). Repetition across sources is better
+ *    promoted (or merged, if the catalog meanwhile has it). A reading rule 1 refused as the entry
+ *    of that name takes no part: the name is all this rule looks at. Repetition across sources is better
  *    evidence than one model's confidence, which is what the single-post promote gate relies on.
  *    Outlets count by their measured precision (outlet-record.ts): a pair of outlets with a real
  *    track record carries the evidence bar, while two feeds that only ever repost fall below it.
@@ -57,6 +58,12 @@ export {
 };
 /** The deep model's answer must be at least this confident to act on. */
 export const ADJUDICATION_CONFIDENCE = 0.8;
+/**
+ * The version of the question the models are asked. Raise it when the question changes: a pending
+ * reading an earlier one refused is then asked again, once, with what the run's cap leaves over.
+ * 2: "is this name that system", where 1 also refused a system the post only mentions.
+ */
+export const ADJUDICATION_VERSION = 2;
 /**
  * Adjudications per run (and, separately, second askings), so triage cannot eat the extraction
  * budget. The sync runs every 15 minutes, so 10 is up to 960 a day: a backlog of a few hundred
@@ -130,6 +137,44 @@ export function triageSummary(t: TriageReport): string {
   ];
   return `triage: ${parts.join(", ") || "nothing resolved"}${notes.length ? ` (${notes.join("; ")})` : ""}`;
 }
+
+/** Matched and never asked about. A weak match is not asked at all; it ages out. */
+const awaitsAdjudication = (c: Candidate): boolean =>
+  !!c.extraction.matchId &&
+  !c.adjudicatedAt &&
+  c.extraction.confidence >= CORROBORATION_MIN_CONFIDENCE;
+
+/** Released as a new name by the answer to an earlier version of the question, not by a person. */
+const refusedByEarlierQuestion = (c: Candidate): boolean =>
+  !!c.adjudicatedAt &&
+  !c.extraction.matchId &&
+  c.refusedBy !== "analyst" &&
+  (c.adjudicationVersion ?? 1) < ADJUDICATION_VERSION;
+
+/**
+ * The reading as it is merged when the model said some of its figures are about something else:
+ * those stay on the stored candidate and do not enter the entry. What is left meets the same
+ * verifier as before.
+ */
+function withoutFigures(
+  c: Candidate,
+  other: readonly number[] | undefined,
+  who: string,
+): Candidate {
+  if (!other?.length) return c;
+  const left = other.map((i) => c.extraction.specs[i]!).map((s) => `${s.label} ${s.value}`);
+  const note = `${who}: ${other.length} of ${c.extraction.specs.length} figures left out as not about it (${left.join(", ")})`;
+  return {
+    ...c,
+    extraction: {
+      ...c.extraction,
+      specs: c.extraction.specs.filter((_, i) => !other.includes(i)),
+      rationale: c.extraction.rationale ? `${c.extraction.rationale} · ${note}` : note,
+    },
+  };
+}
+
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 /** What autoTriage may do to the posts behind candidates; the caller owns the storage. */
 export interface TriagePosts {
@@ -224,6 +269,7 @@ export async function autoTriage(
       released: "adjudicatedReleased" | "secondReleased";
     },
   ): Promise<"stop" | undefined> => {
+    const asked = { [marker]: at, adjudicationVersion: ADJUDICATION_VERSION };
     let verdict: Awaited<ReturnType<Adjudicator>>;
     try {
       verdict = await adjudicate(c, target);
@@ -232,29 +278,37 @@ export async function autoTriage(
         report.stopReason = e.message;
         return "stop";
       }
-      d.candidates.update(c.id, { [marker]: at });
+      d.candidates.update(c.id, asked);
       return undefined;
     }
     if (verdict.confidence >= ADJUDICATION_CONFIDENCE && verdict.same) {
-      mergeInto(c, target.id, d);
-      d.candidates.update(c.id, { resolvedBy: "auto", [marker]: at });
+      const added = mergeInto(withoutFigures(c, verdict.otherFigures, who), target.id, d);
+      d.candidates.update(c.id, { resolvedBy: "auto", ...asked });
       report.decisions!.push({
         kind: "merged",
         by: "triage:adjudication",
         droneId: target.id,
         droneName: target.name,
         candidateId: c.id,
+        ...(c.dispatchId ? { dispatchId: c.dispatchId } : {}),
+        ...(added ? { readings: [{ candidateId: c.id, added }] } : {}),
         confidence: verdict.confidence,
         source: c.source,
       });
       report[count.merged]++;
     } else if (verdict.confidence >= ADJUDICATION_CONFIDENCE && !verdict.same) {
+      const key = phoneticKey(c.extraction.name ?? "");
+      const namesake = [target.name, target.cyrillic ?? "", ...target.aliases].some(
+        (n) => phoneticKey(n) === key,
+      );
       release(c, `${who}: not ${target.name}${verdict.reason ? ` (${verdict.reason})` : ""}`, {
-        [marker]: at,
+        ...asked,
+        // A person's refusal of another entry is not replaced: re-readings of the post look it up.
+        ...(namesake && !c.refusedBy ? { refusedEntryId: target.id } : {}),
       });
       report[count.released]++;
     } else {
-      d.candidates.update(c.id, { [marker]: at });
+      d.candidates.update(c.id, asked);
     }
     return undefined;
   };
@@ -275,12 +329,46 @@ export async function autoTriage(
       if (corroborated(group, opts.outletWeights, photosOf))
         for (const c of group) corroboratedIds.add(c.id);
     const index = ownNameIndex(catalogueOf(d.drones));
+    const discardedByAnalyst = new Set(
+      all.flatMap((c) =>
+        c.status === "discarded" && c.resolvedBy === "analyst" && c.extraction.name
+          ? [phoneticKey(c.extraction.name)]
+          : [],
+      ),
+    );
+    // Refusals of an earlier question only get the calls the readings already waiting leave over.
+    let spare =
+      (opts.maxAdjudications ?? MAX_ADJUDICATIONS) - pending().filter(awaitsAdjudication).length;
     for (const c of pending()) {
-      if (corroboratedIds.has(c.id) || newNameBlock(c, suppressed)) continue;
-      const entry = nameMatchOf(c, index);
+      if (corroboratedIds.has(c.id)) continue;
+      const again = refusedByEarlierQuestion(c);
+      const block = newNameBlock(c, suppressed);
+      // Refusals age out, and three outlets' worth of them made a name a learned negative although
+      // it is an entry's own. That does not keep the entry's reading from being asked again; an
+      // analyst's discard of the name does.
+      const learnedOnly =
+        block === "suppressed" &&
+        !discardedByAnalyst.has(phoneticKey(c.extraction.name!)) &&
+        !newNameBlock(c, NO_NAMES);
+      if (block && !(again && learnedOnly)) continue;
+      const { nameMatchedAt: _earlier, ...unmatched } = c;
+      void _earlier;
+      const entry = nameMatchOf(again ? unmatched : c, index);
       if (!entry) continue;
+      // Refused as this very entry: only a new question asks again.
+      if (!again && c.refusedEntryId && canonicalIdOf(d.drones, c.refusedEntryId) === entry.id)
+        continue;
+      if (again && spare-- <= 0) continue;
       const note = `matched by name to ${entry.name} after the entry appeared`;
       d.candidates.update(c.id, {
+        // A patch is merged, so an undefined value clears the earlier asking.
+        ...(again
+          ? ({
+              adjudicatedAt: undefined,
+              adjudicatedSecondAt: undefined,
+              refusedEntryId: undefined,
+            } as unknown as object)
+          : {}),
         nameMatchedAt: at,
         extraction: {
           ...c.extraction,
@@ -306,14 +394,7 @@ export async function autoTriage(
   // corroborated in the same pass.
   if (opts.adjudicate) {
     const max = opts.maxAdjudications ?? MAX_ADJUDICATIONS;
-    const borderline = pending()
-      .filter(
-        (c) =>
-          !!c.extraction.matchId &&
-          !c.adjudicatedAt &&
-          c.extraction.confidence >= CORROBORATION_MIN_CONFIDENCE,
-      )
-      .slice(0, max);
+    const borderline = pending().filter(awaitsAdjudication).slice(0, max);
     for (const c of borderline) {
       const target = targetOf(c);
       if (!target) continue;
@@ -372,12 +453,14 @@ export async function autoTriage(
     );
     const best = [...group].sort((a, b) => b.extraction.confidence - a.extraction.confidence)[0]!;
     const targetId = existing?.id ?? promote(best, d).id;
+    const readings: NonNullable<CatalogDecision["readings"]> = [];
     for (const c of group) {
       if (!existing && c.id === best.id) {
         resolveAuto(c);
         continue;
       }
-      mergeInto(c, targetId, d);
+      const added = mergeInto(c, targetId, d);
+      if (added) readings.push({ candidateId: c.id, added });
       resolveAuto(c);
     }
     const target = d.drones.get(targetId);
@@ -403,6 +486,7 @@ export async function autoTriage(
       droneName: target?.name ?? best.extraction.name ?? targetId,
       candidateId: best.id,
       candidateIds: group.map((c) => c.id),
+      ...(existing ? { readings } : {}),
       confidence: best.extraction.confidence,
       source: [...outlets, ...(reference ? [`reference ${reference.qid}`] : [])].join(", "),
     });
