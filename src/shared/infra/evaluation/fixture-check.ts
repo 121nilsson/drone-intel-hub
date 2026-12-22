@@ -5,11 +5,30 @@ import type { IntelExtractor } from "@/shared/contracts/ai";
 import type { EvalFixture, EvalMismatch } from "./evaluation-types";
 import { comparableSpecs, numbersClose, type Norm } from "./compare";
 import { namesOf } from "./identity";
+import { parseRange } from "@/entities/normalization/numeric";
+import { upToIsTheFigure } from "@/entities/normalization/stated-maximum";
 
 /**
  * Replays fixtures against a fresh heuristic run, and turns known bad outputs and agreements into
  * the fixture corpus that eval-corpus.test.ts keeps replaying.
  */
+
+/**
+ * The number a reading states, for grading against an answer key that holds bare numbers. A model
+ * that copies "more than 150 km" or "up to 48" has read the figure; graded on its point alone it
+ * counted as missed. "Less than X" is not X, and a span is its top only for an attribute that is
+ * itself a maximum ("450-900 km" of maximum range).
+ */
+function statedNumber(g: Norm): number | undefined {
+  if (g.canonical !== undefined) return g.canonical;
+  // A count has no unit, so no quantity was read from it: its wording is parsed here.
+  const r = g.range ?? (g.canonicalUnit ? undefined : parseRange(String(g.value)));
+  if (!r) return undefined;
+  if (r.value !== undefined) return r.value;
+  if (r.qualifier === "range") return upToIsTheFigure(g.semantic) ? r.max : undefined;
+  if (r.qualifier === "less_than") return undefined;
+  return r.max ?? r.min;
+}
 
 /** Whether a produced figure is the one a fixture states (or forbids). Value absent: any value. */
 export function specMatches(
@@ -18,12 +37,14 @@ export function specMatches(
 ): boolean {
   if (g.semantic !== want.semantic) return false;
   if (want.value === undefined) return true;
-  if (typeof want.value === "number")
+  if (typeof want.value === "number") {
+    const stated = statedNumber(g);
     return (
-      g.canonical !== undefined &&
-      numbersClose(g.canonical, want.value) &&
+      stated !== undefined &&
+      numbersClose(stated, want.value) &&
       (g.canonicalUnit ?? "") === (want.unit ?? "")
     );
+  }
   return String(g.value).toLowerCase() === String(want.value).toLowerCase();
 }
 
