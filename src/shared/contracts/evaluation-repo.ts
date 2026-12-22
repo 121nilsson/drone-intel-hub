@@ -44,8 +44,9 @@ export interface GitCorpusStore {
     fixture: unknown;
   }): Promise<void>;
   /**
-   * In one transaction: marks the named approved, undecided git_import version superseded and
-   * stores the fixture as the next one. False when that row is no longer so.
+   * In one transaction: marks the named approved, undecided git_import or agreement version
+   * superseded and stores the fixture as the next one, as git_import. False when that row is no
+   * longer so.
    */
   supersedeGitFixture(row: {
     id: string;

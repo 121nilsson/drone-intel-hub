@@ -30,9 +30,8 @@ describe.skipIf(!configured)("the git corpus store", () => {
     expect(latest).toMatchObject({ version: 2, decidedBy: null, fixture: { id, text: "b" } });
   });
 
-  it("does not supersede a version an analyst decided", async () => {
-    await db()`update eval_corpus set decided_by = 'analyst' where id = ${id} and version = 2`;
-
+  it("supersedes a harvested version and stores the next as git_import", async () => {
+    await db()`update eval_corpus set origin = 'agreement' where id = ${id} and version = 2`;
     const done = await store.supersedeGitFixture({
       id,
       version: 2,
@@ -40,7 +39,22 @@ describe.skipIf(!configured)("the git corpus store", () => {
       fixture: { id, text: "c" },
     });
 
+    expect(done).toBe(true);
+    const latest = (await store.latestFixtures()).find((r) => r.id === id);
+    expect(latest).toMatchObject({ version: 3, origin: "git_import" });
+  });
+
+  it("does not supersede a version an analyst decided", async () => {
+    await db()`update eval_corpus set decided_by = 'analyst' where id = ${id} and version = 3`;
+
+    const done = await store.supersedeGitFixture({
+      id,
+      version: 3,
+      kind: "positive",
+      fixture: { id, text: "d" },
+    });
+
     expect(done).toBe(false);
-    expect((await rows()).length).toBe(2);
+    expect((await rows()).length).toBe(3);
   });
 });

@@ -49,7 +49,7 @@ export function createPostgresGitCorpusStore(): GitCorpusStore {
       return await db().begin(async (tx) => {
         const old = await tx`
           update eval_corpus set status = 'superseded', decided_at = now(), decided_by = 'git_import'
-          where id = ${id} and version = ${version} and origin = 'git_import'
+          where id = ${id} and version = ${version} and origin in ('git_import', 'agreement')
             and status = 'approved' and decided_by is null
           returning id`;
         if (!old.length) return false;

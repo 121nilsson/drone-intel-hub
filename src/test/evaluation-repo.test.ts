@@ -249,6 +249,21 @@ describe("the evaluation jobs against an in-memory EvaluationRepo", () => {
     expect(await importGitCorpus()).toMatchObject({ imported: 0, updated: 0 });
   });
 
+  it("supersedes a harvested answer that differs, as git_import", async () => {
+    await importGitCorpus();
+    const [harvested] = state.gitFixtures;
+    harvested!.origin = "agreement";
+    harvested!.fixture = { id: harvested!.id };
+
+    expect(await importGitCorpus()).toMatchObject({ updated: 1 });
+    expect(state.gitFixtures.at(-1)).toMatchObject({
+      id: harvested!.id,
+      version: 2,
+      origin: "git_import",
+    });
+    expect(harvested!.status).toBe("superseded");
+  });
+
   it("leaves a row an analyst, another origin or a rejection holds", async () => {
     await importGitCorpus();
     const [analyst, adjudicated, rejected] = state.gitFixtures;

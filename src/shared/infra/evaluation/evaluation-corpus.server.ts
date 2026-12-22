@@ -38,7 +38,9 @@ const comparable = (fixture: unknown) => canonicalJsonStringify(sanitizeJson(fix
 /**
  * Brings eval_corpus up to the git corpus files (origin=git_import, status=approved). A fixture
  * corrected in git supersedes the imported one, so nothing keeps grading against the old answer.
- * A version any person or other origin holds, and a rejected one, is never touched.
+ * So does one that differs from a harvested (agreement) answer: that is the system's own, the file's
+ * was read against the post. A version a person decided, one of any other origin, and a rejected
+ * one are never touched.
  */
 export async function importGitCorpus(): Promise<GitImportResult> {
   const { backend, evaluation } = serverServices();
@@ -49,8 +51,7 @@ export async function importGitCorpus(): Promise<GitImportResult> {
     { path: "src/test/fixtures/eval-mismatches.json", kind: "negative" as const },
   ];
   const latest = new Map((await evaluation.latestFixtures()).map((r) => [r.id, r]));
-  const inForce = (r: LatestFixtureRow) =>
-    r.origin === "git_import" && r.status === "approved" && r.decidedBy === null;
+  const undecided = (r: LatestFixtureRow) => r.status === "approved" && r.decidedBy === null;
   const inFiles = new Set<string>();
   let filesRead = 0;
   for (const { path: p, kind } of files) {
@@ -64,7 +65,8 @@ export async function importGitCorpus(): Promise<GitImportResult> {
         await evaluation.insertGitFixture({ id: fx.id, kind, fixture: fx });
         result.imported++;
       } else if (
-        inForce(row) &&
+        undecided(row) &&
+        (row.origin === "git_import" || row.origin === "agreement") &&
         (row.kind !== kind || comparable(row.fixture) !== comparable(fx)) &&
         (await evaluation.supersedeGitFixture({
           id: fx.id,
@@ -82,7 +84,7 @@ export async function importGitCorpus(): Promise<GitImportResult> {
   // With a file missing, its ids would all read as removed.
   if (filesRead === files.length)
     result.removed = [...latest.values()]
-      .filter((r) => inForce(r) && !inFiles.has(r.id))
+      .filter((r) => r.origin === "git_import" && undecided(r) && !inFiles.has(r.id))
       .map((r) => r.id);
   return result;
 }
