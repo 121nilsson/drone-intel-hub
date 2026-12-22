@@ -8,6 +8,9 @@ process.env["PROVIDER_RPM"] = "0";
 process.env["PROVIDER_TIMEOUT_MS"] = "0";
 const { chatCompletionOnce, resetProviderState } = await import("@/shared/infra/ai-proxy.server");
 const { resetModelRoutes } = await import("@/shared/infra/model-route.server");
+// Here and not in the test: loading it takes over a second, which a busy machine turned into a
+// timeout of the test.
+const { probeTransport } = await import("@/shared/infra/evaluation/probes.server");
 
 const ENV = [
   "NVIDIA_API_KEY",
@@ -123,7 +126,6 @@ describe("stored routes in the proxy", () => {
   it("orders a call by the purpose it stands in for, and never explores with it", async () => {
     stored = [route()];
     // The probes' own transport: what an extractor sends, relabelled as a probe.
-    const { probeTransport } = await import("@/shared/infra/evaluation/probes.server");
     const send = probeTransport();
     const probe = (prompt: string, purpose?: string) =>
       send({

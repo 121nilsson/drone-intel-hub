@@ -6,6 +6,7 @@ import { WITHDRAWAL_OF } from "@/shared/contracts/verification";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { setServerServices } from "@/shared/infra/server-services.server";
+import { gradedDigest } from "@/shared/infra/evaluation/probe-grade";
 import { probeBarred, runModelRouting } from "@/shared/infra/autonomy/model-route-loop.server";
 import { resetModelRoutes } from "@/shared/infra/model-route.server";
 import { BUILTIN_PROVIDERS } from "@/shared/infra/ai-providers";
@@ -269,7 +270,7 @@ describe("withdrawal by the known-answer probes", () => {
     expected: "40 km",
     result: ok ? "ok" : "wrong",
     pipeline: PIPELINE_VERSION,
-    checkDigest: `digest-${i}`,
+    checkDigest: gradedDigest(`digest-${i}`),
     runId: `run-${at}`,
     probedAt: at,
     fixtureId: `fx-${i}`,

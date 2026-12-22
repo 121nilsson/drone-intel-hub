@@ -51,6 +51,25 @@ describe("task outcomes", () => {
     });
   });
 
+  it("says what the rule job took in from git, and alerts when it could not", () => {
+    const idle = {
+      supervise: {
+        ran: true,
+        reason: "ok",
+        breaker: { tripped: false, reasons: [] },
+        quarantined: [],
+      },
+      mine: { ran: true, reason: "ok", proposed: 0, passed: 0, sandboxed: 0 },
+    };
+    expect(
+      rulesOutcome({ ...idle, corpus: { imported: 0, updated: 2, removed: [] } }).summary,
+    ).toContain("2 corrected");
+    expect(rulesOutcome({ ...idle, corpus: { error: "boom" } })).toMatchObject({
+      status: "alert",
+      summary: expect.stringContaining("boom"),
+    });
+  });
+
   it("raises an alert for a health regression or a tripped breaker", () => {
     expect(
       healthOutcome({ ran: true, reason: "ok", regression: true, details: ["F1 -0.1"] }).status,

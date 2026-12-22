@@ -39,6 +39,162 @@ describe("extraction gates", () => {
   });
 });
 
+describe("combineExtractions: figures an AI gives only at the top level", () => {
+  const range = { key: "range", label: "Range", value: 40, unit: "km", evidence: "40 km" };
+  const speed = {
+    key: "max_speed",
+    label: "Speed",
+    value: 110,
+    unit: "km/h",
+    evidence: "110 km/h",
+  };
+  const slice = (name: string, specs: Extraction["specs"]) => ({
+    name,
+    specs,
+    rfBands: [],
+    confidence: 0.9,
+  });
+  const reading = (over: Partial<Extraction>): Extraction => {
+    const { matchId: _m, ...rest } = extraction();
+    void _m;
+    return {
+      ...rest,
+      name: "Lancet-3",
+      systems: [{ name: "Lancet-3" }, { name: "Zala 421" }],
+      specs: [range],
+      systemExtractions: [],
+      metadata: { schemaVersion: 2, engine: "ai", analyzedAt: "" },
+      ...over,
+    };
+  };
+  const figures = (e: Extraction) =>
+    Object.fromEntries((e.systemExtractions ?? []).map((s) => [s.name, s.specs.map((x) => x.key)]));
+
+  it("keeps them on the primary system when the other reader splits the post", () => {
+    const tier1 = reading({
+      specs: [],
+      systemExtractions: [slice("Lancet-3", []), slice("Zala 421", [speed])],
+    });
+    expect(figures(combineExtractions(tier1, reading({})))).toEqual({
+      "Lancet-3": ["range"],
+      "Zala 421": ["max_speed"],
+    });
+    expect(figures(combineExtractions(reading({}), tier1))).toEqual({
+      "Lancet-3": ["range"],
+      "Zala 421": ["max_speed"],
+    });
+  });
+
+  it("does not file another system's figure under the primary, however it is written", () => {
+    const both = reading({
+      specs: [range, { ...speed, key: "speed_max", value: "110 km/h" }],
+      systemExtractions: [slice("Zala 421", [speed])],
+    });
+    expect(figures(combineExtractions(reading({ specs: [] }), both))).toEqual({
+      "Lancet-3": ["range"],
+      "Zala 421": ["max_speed"],
+    });
+  });
+
+  it("keeps the primary's other facts when its new slice is what splits the post", () => {
+    const e = reading({
+      rfBands: ["868 MHz", "2.4 GHz"],
+      guidance: ["optical"],
+      systemExtractions: [{ ...slice("Zala 421", [speed]), rfBands: ["2.4 GHz"] }],
+    });
+    const [primary] = combineExtractions(reading({ specs: [] }), e).systemExtractions!;
+    expect(primary).toMatchObject({
+      name: "Lancet-3",
+      rfBands: ["868 MHz"],
+      guidance: ["optical"],
+    });
+  });
+
+  it("leaves a primary with a slice of its own as the model filed it", () => {
+    const own = reading({
+      specs: [range, speed],
+      systemExtractions: [slice("LANCET 3", [range]), slice("Zala 421", [])],
+    });
+    expect(figures(combineExtractions(reading({ specs: [] }), own))).toEqual({
+      "LANCET 3": ["range"],
+      "Zala 421": [],
+    });
+  });
+
+  it("does not take a figure the other reading files under another system, in either order", () => {
+    // KN-24's 400 km, listed at the top of a reading that gives no slice at all.
+    const ofOther = { ...range, value: 400, evidence: "400 km" };
+    const top = reading({ specs: [range, ofOther] });
+    const split = reading({
+      specs: [],
+      systemExtractions: [slice("Zala 421", [{ ...ofOther, key: "max_range", unit: "km" }])],
+    });
+    const right = { "Lancet-3": ["range"], "Zala 421": ["max_range"] };
+    expect(figures(combineExtractions(split, top))).toEqual(right);
+    expect(figures(combineExtractions(top, split))).toEqual(right);
+    // The same when the first reading was combined with the heuristic's before the second came.
+    const heuristic = reading({
+      specs: [],
+      metadata: { schemaVersion: 2, engine: "heuristic", analyzedAt: "" },
+    });
+    expect(figures(combineExtractions(combineExtractions(heuristic, top), split))).toEqual(right);
+    const stamped = { provider: "p", model: "m", tier: "tier1" as const };
+    const first = {
+      ...split,
+      systemExtractions: split.systemExtractions!.map((s) => ({
+        ...s,
+        specs: s.specs.map((x) => ({ ...x, producer: stamped })),
+      })),
+    };
+    expect(figures(combineExtractions(combineExtractions(heuristic, first), top))).toEqual(right);
+  });
+
+  it("lets the heuristic's attribution take nothing from it", () => {
+    const heuristic = reading({
+      specs: [range],
+      systemExtractions: [slice("Zala 421", [range])],
+      metadata: { schemaVersion: 2, engine: "heuristic", analyzedAt: "" },
+    });
+    expect(figures(combineExtractions(heuristic, reading({})))).toMatchObject({
+      "Lancet-3": ["range"],
+    });
+  });
+
+  it("makes no system of an alias, and joins no two by one", () => {
+    const heuristic = reading({
+      name: "Corsair",
+      systems: [{ name: "Corsair" }, { name: "Saronic Corsair" }, { name: "ASV" }],
+      specs: [],
+      systemExtractions: [slice("Saronic Corsair", []), slice("ASV", [])],
+      metadata: { schemaVersion: 2, engine: "heuristic", analyzedAt: "" },
+    });
+    const top = reading({
+      name: "Corsair",
+      aliases: ["Saronic Corsair", "ASV"],
+      systems: [{ name: "Corsair" }],
+    });
+    const once = combineExtractions(heuristic, top);
+    expect(figures(once)).toEqual({ Corsair: ["range"] });
+    const other = reading({
+      name: "Sea Baby",
+      systems: [{ name: "Sea Baby" }, { name: "Corsair" }],
+      specs: [],
+      systemExtractions: [{ ...slice("Sea Baby", [speed]), aliases: ["ASV"] }],
+    });
+    expect(figures(combineExtractions(once, other))).toEqual({
+      Corsair: ["range"],
+      "Sea Baby": ["max_speed"],
+    });
+  });
+
+  it("does not split the heuristic's own top level: its names are proposals", () => {
+    const heuristic = reading({
+      metadata: { schemaVersion: 2, engine: "heuristic", analyzedAt: "" },
+    });
+    expect(figures(combineExtractions(heuristic, reading({ specs: [] })))).toEqual({});
+  });
+});
+
 describe("combineExtractions: the AI decides identity", () => {
   /** `extraction()` minus identity fields; exactOptionalPropertyTypes forbids `name: undefined`. */
   const unnamed = (over: Partial<Extraction> = {}): Extraction => {

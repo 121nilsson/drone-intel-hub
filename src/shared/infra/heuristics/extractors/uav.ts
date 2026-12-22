@@ -18,6 +18,7 @@ import {
   sentenceBefore,
 } from "./common";
 import { reachOf } from "./frames";
+import { limitFigures } from "./limits";
 
 const ALTITUDE = ["altitude", "Maximum altitude"] as const;
 const TARGET_ALTITUDE = ["target_altitude_max", "Maximum target altitude"] as const;
@@ -48,12 +49,27 @@ const STRUCK_FLIES = new RegExp(
 const STRUCK = new RegExp(`${ENGAGES.source}|(?<!\\p{L})(?:catch|chase|counter)(?!\\p{L})`, "iu");
 const struckFlies = (said: string) => (/^flying/iu.test(said) ? STRUCK : STRUCK_FLIES);
 
-/** A speed that is a rule's, the wind's or another thing's: "limited to 90 km/h", "faster than". */
+/** A speed that is the wind's or another thing's: "faster than". A rule's is in limits.ts. */
 const OTHERS_SPEED =
-  /(?:снаряд|кул[іь](?!\p{L})|пул[ия](?!\p{L})|limit|restrict|threshold|faster than|slower than|(?<!\p{L})wind(?!\p{L})|gust|exceed(?:s|ing)? the|targeting|огранич|обмеж|порог|быстрее|швидше|ветер|ветр|вітер|вітр)[^.!?;\n]{0,60}$/iu;
+  /(?:снаряд|кул[іь](?!\p{L})|пул[ия](?!\p{L})|faster than|slower than|(?<!\p{L})wind(?!\p{L})|gust|exceed(?:s|ing)? the|targeting|быстрее|швидше|ветер|ветр|вітер|вітр)[^.!?;\n]{0,60}$/iu;
 
 /** Airframe performance: speed, range, endurance, ceiling, wingspan - every registered language. */
 export function extractUav(raw: string, add: AddSpec, taken: Taken) {
+  // Claimed before any cue, so that none reads them.
+  const limits = limitFigures(raw);
+  for (const f of limits) taken.add(f);
+  // Cruise first: "speed up to", a top speed's cue, also stands in "cruising speed up to 400 km/h".
+  measureCue(raw, add, {
+    cue: cue("cruiseSpeed"),
+    units: SPEED_UNITS,
+    key: "cruise_speed",
+    label: "Cruise speed",
+    gap: 16,
+    notAfter: TARGET_SPEED,
+    notBetween: new RegExp(cue("maxSpeed"), "iu"),
+    taken,
+    yields: true,
+  });
   // A stated top speed, in whatever unit the report used; normalization converts it.
   measureCue(raw, add, {
     cue: cue("maxSpeed"),
@@ -65,16 +81,25 @@ export function extractUav(raw: string, add: AddSpec, taken: Taken) {
     notBefore: NOT_THE_SYSTEMS,
     notInSentence: struckFlies,
     taken,
+    yields: true,
   });
-  measureCue(raw, add, {
-    cue: cue("cruiseSpeed"),
-    units: SPEED_UNITS,
-    key: "cruise_speed",
-    label: "Cruise speed",
-    gap: 16,
-    notAfter: TARGET_SPEED,
-    taken,
-  });
+  for (const [after, key, label] of [
+    ["maxSpeedAfter", "max_speed", "Maximum speed"],
+    ["cruiseSpeedAfter", "cruise_speed", "Cruise speed"],
+  ] as const)
+    measureCue(raw, add, {
+      cue: cue(after),
+      units: SPEED_UNITS,
+      key,
+      label,
+      gap: 12,
+      notAfter: TARGET_SPEED,
+      order: "after",
+      taken,
+    });
+  // A post that calls 161 km/h a limit means it by a bare "161 km/h" as well: "Terminals capped".
+  for (const f of figuresOf(raw))
+    if (limits.some((l) => l.value === f.value && l.unit === f.unit)) taken.add(f);
   measureCue(raw, add, {
     cue: cue("speed"),
     units: ["km/h", "mph", "Mach", "m/s"],

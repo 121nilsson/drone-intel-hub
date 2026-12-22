@@ -51,6 +51,7 @@ import { OpenAICompatibleExtractor } from "@/shared/infra/openai-compatible-ai";
 import { HeuristicExtractor } from "@/shared/infra/heuristic-ai";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline-types";
+import { gradedDigest } from "@/shared/infra/evaluation/probe-grade";
 import { shiftSince } from "@/shared/infra/evaluation/probe-standing.server";
 import { PROPOSAL_APPLIERS, admitProposal, mayAutoApply } from "@/shared/infra/proposals/admit";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -767,7 +768,7 @@ describe("the extraction hint loop", () => {
       expected: "40 km",
       result: ok ? "ok" : "wrong",
       pipeline: PIPELINE_VERSION,
-      checkDigest: `digest-${i}`,
+      checkDigest: gradedDigest(`digest-${i}`),
       runId: `run-${at}`,
       probedAt: iso(at),
       fixtureId: `fx-${i}`,

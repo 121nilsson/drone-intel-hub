@@ -23,7 +23,7 @@ import { serverServices } from "@/shared/infra/server-services.server";
 import { CHARS_PER_TOKEN, OUTPUT_RESERVE } from "@/shared/infra/verification/entailment.server";
 import type { EvalFixture } from "./evaluation-types";
 import { mutateFixtures, type ProbeVariant } from "./probe-mutations";
-import { gradeProbe, probeRoute } from "./probe-grade";
+import { gradedDigest, gradeProbe, probeRoute } from "./probe-grade";
 import { PROBE_RETENTION_DAYS } from "./probe-standing";
 import { awaitingPair } from "./probe-standing.server";
 import { holdBaseline } from "./reread-hold.server";
@@ -415,9 +415,11 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
         ...(fx.kind !== "seed"
           ? {
               pipeline: PIPELINE_VERSION,
-              checkDigest: createHash("sha256")
-                .update(JSON.stringify([fx, c.kind, c.family, c.semantic, c.expected]))
-                .digest("hex"),
+              checkDigest: gradedDigest(
+                createHash("sha256")
+                  .update(JSON.stringify([fx, c.kind, c.family, c.semantic, c.expected]))
+                  .digest("hex"),
+              ),
               ...(c.kind === "identity" &&
               cands.length === 1 &&
               checks.filter((x) => x.kind === "identity").length === 1 &&

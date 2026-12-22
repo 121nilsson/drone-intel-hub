@@ -17,6 +17,7 @@ heuristics/
     structure.ts          weights, payload, warhead, fuel capacity, dimensions
     observations.ts       counted equipment, sensors, guidance, propulsion, RF bands
                           (vocabulary from lexicon `observations`)
+    limits.ts             speeds that are a rule's or a radio link's: claimed first, read by none
     frames.ts             figures stated by a verb ("can carry up to 200 kg"); runs last
     dynamic.ts            RuleSnapshot cues (fixed units/guards per target) + context filters
 heuristic-ai.ts           HeuristicExtractor: orchestration, domain/origin, confidence

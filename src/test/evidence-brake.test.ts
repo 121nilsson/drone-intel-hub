@@ -148,6 +148,27 @@ describe("evidence brake: every system of a multi-system post", () => {
     expect(requote.mock.calls[0]![1].map((i) => i.value)).toEqual(["40 km", "5 kg"]);
   });
 
+  it("files a figure given only at the top level, and only when its quote is in the post", async () => {
+    const shape = twoSystems();
+    shape.specs = [
+      spec({ evidence: SAID }),
+      spec({ key: "max_speed", label: "Speed", value: 200, unit: "km/h", evidence: "200 km/h" }),
+    ];
+    // Lancet-3 has a slice, the primary has none.
+    shape.systemExtractions = [shape.systemExtractions![1]!];
+    const d = deps(aiTier(extraction([], "heuristic")));
+    d.heuristic = { ...aiTier(extraction([], "heuristic")), label: "heuristic" };
+    d.tier1 = d.tier2 = aiTier(shape);
+    await runTwoTier(TWO, "src", d);
+    const specsOf = (name: string) =>
+      d.candidates
+        .list()
+        .filter((c) => c.extraction.name === name)
+        .flatMap((c) => c.extraction.specs.map((x) => `${x.key} ${x.value}`));
+    expect(specsOf("Zala-421")).toEqual(["range 40"]);
+    expect(specsOf("Lancet-3")).toEqual(["warhead_mass 3"]);
+  });
+
   it("drops a text figure with no quote whose wording is not in the post", async () => {
     const text = spec({
       key: "guidance",

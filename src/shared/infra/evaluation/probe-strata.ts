@@ -5,6 +5,7 @@ import {
   STRATUM_MIN,
 } from "@/entities/drone/verifier-controls";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
+import { gradedAlike } from "./probe-grade";
 
 /**
  * What the known-answer probes say, per stratum (attribute family × language × model route).
@@ -64,7 +65,10 @@ export interface ProbeSummary {
   /** Distinct posts behind the checks. */
   posts: number;
   total: ProbeTally;
-  /** The same tally as it stood PROBE_TREND_DAYS ago, when there was one. */
+  /**
+   * The same tally as it stood PROBE_TREND_DAYS ago, when there was one and it was graded by the
+   * rules in force: after a grader change the difference would be the grader's.
+   */
   previous?: ProbeTally;
   strata: ProbeStratum[];
   lastProbedAt?: string;
@@ -135,6 +139,12 @@ const order = (t: ProbeTally) => (t.status === "over" && t.short ? 1 : STATUS_OR
 export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSummary {
   const current = latestChecks(rows, now);
   const before = latestChecks(rows, new Date(now.getTime() - PROBE_TREND_DAYS * 86_400_000));
+  // A seed check carries no digest, so it is told by its date: one read before the last check known
+  // to be graded by other rules was graded by them too.
+  const otherRules = rows
+    .filter((r) => isCheck(r) && r.fixtureKind !== "seed" && !gradedAlike(r))
+    .reduce((m, r) => Math.max(m, Date.parse(r.probedAt)), -Infinity);
+  const comparable = before.every((r) => !isCheck(r) || Date.parse(r.probedAt) > otherRules);
   const groups = new Map<string, ProbeRow[]>();
   for (const r of current.filter(isCheck)) {
     const k = `${r.family}|${r.language}|${r.route}`;
@@ -162,7 +172,7 @@ export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSumm
     windowDays: PROBE_WINDOW_DAYS,
     posts: new Set(current.filter(isCheck).map((r) => r.fixtureId)).size,
     total: tally(current),
-    ...(before.length ? { previous: tally(before) } : {}),
+    ...(before.length && comparable ? { previous: tally(before) } : {}),
     strata,
     ...(last ? { lastProbedAt: last } : {}),
   };
