@@ -1,3 +1,4 @@
+import { readTime } from "@/entities/dispatch/post-time";
 import { inflectedMonth, normalizeDate } from "@/entities/normalization/dates";
 import { outletKey } from "@/entities/source/outlet-record";
 import { activityPeriod } from "./activity";
@@ -130,11 +131,20 @@ export function toReportedEvent(e: ExtractedEvent, ctx: EventContext): ReportedE
   };
 }
 
-/** The day a report was published, standing in for the day of an event it dates no further. */
-const reportDay = (e: ReportedEvent) => {
-  const s = e.sources[0];
-  return (s?.publishedAt ?? s?.date ?? "").slice(0, 10);
+/** The UTC day of a stored time, whichever format its feed wrote (post-time.ts). */
+const utcDay = (at: string | undefined): string => {
+  const t = readTime(at);
+  return t === undefined ? "" : new Date(t).toISOString().slice(0, 10);
 };
+
+/** The day a report was published, where its post says so. */
+export const publishedOn = (s: ReportedEventSource): string => utcDay(s.publishedAt);
+
+/** The day a report was published, or was read when its post carries no date. */
+export const reportedOn = (s: ReportedEventSource): string => publishedOn(s) || utcDay(s.date);
+
+/** The day a report was published, standing in for the day of an event it dates no further. */
+const reportDay = (e: ReportedEvent) => (e.sources[0] ? reportedOn(e.sources[0]) : "");
 
 /**
  * Same kind, country, place (folded) and resolved day - or month when only a month is known. An
@@ -215,13 +225,14 @@ const startOf = (date: string) =>
 
 /** When an event is placed for sorting: its date, else the day it was first reported. */
 export const eventTime = (e: ReportedEvent): string =>
-  e.date
-    ? startOf(e.date)
-    : (e.sources.map((s) => (s.publishedAt ?? s.date).slice(0, 10)).sort()[0] ?? "");
+  e.date ? startOf(e.date) : (e.sources.map(reportedOn).filter(Boolean).sort()[0] ?? "");
 
-/** Newest first, for a timeline. */
+/** Newest first, for a timeline. A month or a year comes after the days that start with it. */
 export const timeline = (events: readonly ReportedEvent[]): ReportedEvent[] =>
-  [...events].sort((a, b) => eventTime(b).localeCompare(eventTime(a)));
+  [...events].sort(
+    (a, b) =>
+      eventTime(b).localeCompare(eventTime(a)) || (b.date ?? "").localeCompare(a.date ?? ""),
+  );
 
 /**
  * How many independent outlets report an event: the independence counting of verification-sources
@@ -247,8 +258,7 @@ export function firstSeen(
   for (const e of drone.reportedEvents ?? []) {
     const candidates: { date: string; basis: "event" | "report" }[] = [];
     if (e.date) candidates.push({ date: startOf(e.date), basis: "event" });
-    for (const s of e.sources)
-      candidates.push({ date: (s.publishedAt ?? s.date).slice(0, 10), basis: "report" });
+    for (const s of e.sources) candidates.push({ date: reportedOn(s), basis: "report" });
     for (const c of candidates)
       if (c.date && (!best || c.date < best.date)) best = { ...c, event: e };
   }

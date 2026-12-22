@@ -15,8 +15,7 @@ type Read =
 function Count({ cell, word }: { cell: AutonomyCell; word: string }) {
   const text = (
     <>
-      {cell.count}
-      <span className="sr-only"> {word}</span>
+      {cell.count} <span className="sr-only">{word}</span>
     </>
   );
   if (!cell.count || !cell.kind) return <span>{text}</span>;

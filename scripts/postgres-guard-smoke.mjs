@@ -1,5 +1,5 @@
 // Run from the repository with: node scripts/postgres-guard-smoke.mjs
-// Requires Docker Desktop's local postgres:18.6 image.
+// Requires Docker Desktop's local postgres:18.7 image.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -56,7 +56,7 @@ try {
     "POSTGRES_DB=" + database,
     "--env",
     "POSTGRES_PASSWORD",
-    "postgres:18.6",
+    "postgres:18.7",
   );
   const port = /^127\.0\.0\.1:(\d+)$/.exec(docker("port", container, "5432/tcp"))?.[1];
   assert.ok(port, "expected a random loopback port");
@@ -158,7 +158,7 @@ try {
   assert.deepEqual(await load(donor.id), []);
   await store.remove("drones", recipient.id, updated);
   assert.deepEqual(await store.load("drones"), [{ doc: unrelated, rev: 0 }]);
-  console.log("PostgreSQL 18.6 passed guarded update, guarded deletion and conditional removal.");
+  console.log("PostgreSQL 18.7 passed guarded update, guarded deletion and conditional removal.");
 } finally {
   try {
     await Promise.all([sql?.end({ timeout: 2 }), vite?.close()]);
