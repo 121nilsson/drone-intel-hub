@@ -21,7 +21,7 @@ import {
 } from "./origin-audit";
 import { carriedHistory } from "./reapply";
 import { repairCategories } from "./category-repair";
-import { withMissingDates, type DatedEvent } from "./event-date-repair";
+import { changedDate, withDatesReread, type DatedEvent } from "./event-date-repair";
 import { withoutInventedLabels, type StartingLabels } from "./starting-data";
 import { recountSources } from "./verification-sources";
 
@@ -95,7 +95,7 @@ export interface DroneRepair {
   changes: RepairChange[];
   /** The invented outlets and dates taken off the entry's starting data (starting-data.ts). */
   labels?: StartingLabels;
-  /** The events given a date their report states, with what they were (event-date-repair.ts). */
+  /** The events whose date was read again, with what they were (event-date-repair.ts). */
   dated?: DatedEvent[];
 }
 
@@ -378,12 +378,12 @@ export function repairDrone(
     });
   }
 
-  // Events filed without the date their report states.
-  const events = withMissingDates(drone);
+  // Events whose date is not the one their reports are read to state today.
+  const events = withDatesReread(drone);
   for (const d of events?.dated ?? [])
     changes.push({
       kind: "event_date",
-      detail: `event "${d.was.find((e) => !e.date)?.dateLabel ?? ""}" → ${d.date}${d.was.length > 1 ? `, ${d.was.length} events became one` : ""}`,
+      detail: `event ${changedDate(d)}${d.was.length > 1 ? `, ${d.was.length} events became one` : ""}`,
     });
 
   if (!changes.length) return { drone, financial, changes };

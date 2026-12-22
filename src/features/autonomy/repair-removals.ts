@@ -123,19 +123,22 @@ function reportedEvent(v: unknown): ReportedEvent | undefined {
   return { id, kind, ...Object.fromEntries(optional), sources };
 }
 
-/** One event the repair dated, with every event it was before; undefined when one is unreadable. */
+/** One event whose date the repair changed, with every event it was before; undefined when one is unreadable. */
 function datedEvent(v: unknown): DatedEvent | undefined {
   const d = fields<keyof DatedEvent>(v);
   const id = text(d?.id);
   const date = text(d?.date);
   const stored: unknown[] = Array.isArray(d?.was) ? d.was : [];
   const was = stored.flatMap((e) => reportedEvent(e) ?? []);
-  return id && date && was.length && was.length === stored.length ? { id, date, was } : undefined;
+  if (!id || !was.length || was.length !== stored.length) return undefined;
+  // Some event had another date, or the row undoes nothing.
+  if (was.every((e) => e.date === date)) return undefined;
+  return { id, ...(date ? { date } : {}), was };
 }
 
 /**
  * What a `catalog_repaired` event's `before` holds, one row per counterpart link, per payload
- * observation, per entry whose starting data lost its labels and per event it dated. The ledger
+ * observation, per entry whose starting data lost its labels and per event it gave another date. The ledger
  * event is the system's own record, but it is read as data: anything that is not in the shape the
  * repair writes is left out.
  */

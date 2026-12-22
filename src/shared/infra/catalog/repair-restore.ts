@@ -1,5 +1,5 @@
 import type { Drone, PayloadObservation, SystemRelationClaim } from "@/entities/drone/types";
-import { withoutFilledDate, type DatedEvent } from "@/entities/drone/event-date-repair";
+import { withDatePutBack, type DatedEvent } from "@/entities/drone/event-date-repair";
 import { withInventedLabels, type StartingLabels } from "@/entities/drone/starting-data";
 import { recountSources } from "@/entities/drone/verification-sources";
 import { storedEntry } from "@/shared/infra/catalog-view";
@@ -79,11 +79,11 @@ export function restoreEventDate(
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  // The document itself, also of an entry merged into another: the repair dated its own events.
+  // The document itself, also of an entry merged into another: the repair changed its own events.
   const drone = d.drones.get(droneId);
-  const next = drone && withoutFilledDate(drone, dated, at);
+  const next = drone && withDatePutBack(drone, dated, at);
   if (!next) return undefined;
-  d.drones.upsert(next, (fresh) => withoutFilledDate(fresh, dated, at) ?? fresh);
+  d.drones.upsert(next, (fresh) => withDatePutBack(fresh, dated, at) ?? fresh);
   return next;
 }
 

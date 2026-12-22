@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withMissingDates } from "@/entities/drone/event-date-repair";
+import { withDatesReread } from "@/entities/drone/event-date-repair";
 import { addReportedEvents, retractEventSources } from "@/entities/drone/reported-events";
 import type { Drone, ReportedEvent, ReportedEventSource } from "@/entities/drone/types";
 import { inflectedMonth } from "@/entities/normalization/dates";
@@ -57,12 +57,12 @@ const stored = (reportedEvents: ReportedEvent[]) => {
     upsert: (d: Drone) => void docs.set(d.id, d),
   } as unknown as DroneRepository;
 };
-const dates = (reportedEvents: ReportedEvent[] = []) => withMissingDates({ reportedEvents });
+const dates = (reportedEvents: ReportedEvent[] = []) => withDatesReread({ reportedEvents });
 const noDeals = { list: () => [] } as unknown as ProcurementRepository;
 
 describe("dates for stored events", () => {
   it("fills a missing date and leaves every other event as it is", () => {
-    const dated = event("b", "December 5", { date: "2025-12-05" });
+    const dated = event("b", "December 5", { date: "2026-12-05" });
     const vague = event("c", "earlier this month");
     const range = event("d", "Dec. 20/21");
     const got = dates([event("a", "Dec. 7"), dated, vague, range])!;
@@ -70,6 +70,36 @@ describe("dates for stored events", () => {
     expect(got.dated).toEqual([{ id: "a", date: "2026-12-07", was: [event("a", "Dec. 7")] }]);
     expect(dates(got.events)).toBeUndefined();
     expect(dates()).toBeUndefined();
+  });
+
+  it("corrects a date the wording does not give, and takes off one where it gives none", () => {
+    const span = event("a", "December 5 to 11", { date: "2026-12-05" });
+    const nights = event("b", "overnight on Dec. 13-14", { date: "2026-12-14" });
+    const got = dates([span, nights])!;
+    expect(got.events).toEqual([{ ...span, date: "2026-12" }, event("b", nights.dateLabel)]);
+    expect(got.dated).toEqual([
+      { id: "a", date: "2026-12", was: [span] },
+      { id: "b", was: [nights] },
+    ]);
+    expect(dates(got.events)).toBeUndefined();
+  });
+
+  it("keeps a stored date that one report still gives, or that has no wording beside it", () => {
+    const date = "2026-12-03";
+    const both = [source("a", "2–3 December"), source("b", "3 December")];
+    expect(dates([event("a", "2–3 December", { date, sources: both })])).toBeUndefined();
+    expect(dates([event("a", undefined, { date })])).toBeUndefined();
+  });
+
+  it("joins a corrected event with the one it is, and no undated one with another", () => {
+    const wrong = event("a", "overnight on December 7", { date: "2026-12-08" });
+    const right = event("b", "December 7", { date: "2026-12-07" });
+    const got = dates([wrong, right])!;
+    expect(got.events).toHaveLength(1);
+    expect(got.dated).toEqual([{ id: "a", date: "2026-12-07", was: [wrong, right] }]);
+    // Losing its date does not make it the undated event another report of that day told of.
+    const nights = event("c", "Dec. 6-7", { date: "2026-12-07" });
+    expect(dates([nights, event("d")])!.events.map((e) => e.id)).toEqual(["c", "d"]);
   });
 
   it("leaves an event undated when not every report of it gives that date", () => {
@@ -220,6 +250,35 @@ describe("the catalogue repair", () => {
     expect(drones.get("keeper")!.reportedEvents).toEqual([]);
   });
 
+  it("puts a corrected date back, and a re-read of the post keeps it", () => {
+    const wrong = [
+      event("a", "December 5 to 11", { date: "2026-12-05" }),
+      event("b", "overnight on Dec. 13-14", { date: "2026-12-14" }),
+    ];
+    const drones = stored(wrong);
+    const rows = rowsOf(drones);
+    expect(drones.get("patriot")!.reportedEvents!.map((e) => e.date)).toEqual([
+      "2026-12",
+      undefined,
+    ]);
+    for (const r of rows) restoreEventDate("patriot", r.dated, { drones }, AT);
+    const back = drones.get("patriot")!;
+    expect(back.reportedEvents).toEqual(wrong);
+    expect(repairCatalog(drones, noDeals).entries).toEqual([]);
+    for (const r of rows)
+      expect(restoreEventDate("patriot", r.dated, { drones }, AT)).toBeUndefined();
+    const { source: from, sourceId, date, publishedAt } = source("a");
+    const again = addReportedEvents(
+      {
+        ...back,
+        reportedEvents: retractEventSources(back.reportedEvents!, (s) => s.sourceId === "a"),
+      },
+      [{ kind: "other", country: "PL", evidence: "quote a", date: "December 5 to 11" }],
+      { source: from, sourceId: sourceId!, date, publishedAt: publishedAt! },
+    );
+    expect(again.reportedEvents!.map((e) => e.date)).toEqual(["2026-12-14", "2026-12-05"]);
+  });
+
   it("takes two runs back in either order", () => {
     const drones = stored([event("a", "Dec. 7")]);
     const [first] = rowsOf(drones);
@@ -239,6 +298,7 @@ describe("the catalogue repair", () => {
       "x",
       [null],
       [{ id: "a", date: "2026-12-07", was: [] }],
+      [{ id: "a", was: [good] }],
       [{ id: "a", date: "2026-12-07", was: [good, { ...good, kind: "party" }] }],
       [{ id: "a", date: "2026-12-07", was: [{ ...good, sources: [{}] }] }],
     ])
