@@ -271,6 +271,35 @@ describe("a claim whose answer was lost to its quote is asked again", () => {
     expect(claims().map((c) => c.entailment!.verdict)).toEqual(Array(3).fill("supported"));
   });
 
+  it("stores answers as it goes, so a run cut off keeps what it has paid for", async () => {
+    // Never read, so all seven are due in one run; the restart comes during the seventh call.
+    ids.push("p4", "p5", "p6", "p7");
+    stored = {
+      ...stored,
+      specs: stored.specs.map((s) => ({ ...s, claims: ids.map(claimOn) })),
+    };
+    let calls = 0;
+    let cut = () => {};
+    const restart = new Promise<void>((resolve) => (cut = resolve));
+    hoisted.chatCompletionOnce.mockImplementation(async () => {
+      if (++calls === 7) {
+        cut();
+        return new Promise(() => {});
+      }
+      return {
+        ok: true,
+        content: JSON.stringify({
+          answers: [{ ref: "1", verdict: "supported", span: "has a range of 40 km" }],
+        }),
+        usage: { input: 100, output: 10 },
+      };
+    });
+    void runEntailment();
+    await restart;
+    ids.length = 3;
+    expect(claims().filter((c) => c.entailment?.verdict === "supported")).toHaveLength(5);
+  });
+
   it("once: a reader that misquotes again is not paid a third time", async () => {
     answer("The Lancet-3 can fly 40 km");
     await runEntailment();

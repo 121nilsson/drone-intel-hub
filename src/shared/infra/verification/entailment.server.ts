@@ -90,6 +90,8 @@ const REREAD_POSTS_PER_RUN = 2;
  * a change to many of them at once may not keep every unread claim waiting.
  */
 const AUDITED_POSTS_PER_RUN = Math.ceil(POSTS_PER_RUN / 2);
+/** Posts answered between writes: what a restart in the middle of a run can lose. */
+const POSTS_PER_WRITE = 5;
 /** A reasoning model's thinking counts as output, so a call is budgeted at this before it runs. */
 export const OUTPUT_RESERVE = 2500;
 /** Characters per token, for a provider that reports no usage. Conservative for Cyrillic. */
@@ -278,6 +280,18 @@ export async function runEntailment(): Promise<SecondReaderRun> {
 
   const verdicts = new Map<string, ClaimEntailment>();
   const postTexts = new Map<string, string>();
+  // Answers paid for and not yet stored. A run takes up to twenty minutes and a restart ends it
+  // without the `finally`, so they are written every few posts, not once at the end.
+  let unwritten = new Map<string, ClaimEntailment>();
+  let postsUnwritten = 0;
+  const write = async () => {
+    const batch = unwritten;
+    await writeVerdicts(drones, batch);
+    // Not written twice, and kept for the last write when this one failed.
+    unwritten = new Map();
+    postsUnwritten = 0;
+    await appendAuditHistory(batch, postTexts);
+  };
   let attempted = 0;
   let stop = "";
   try {
@@ -339,23 +353,25 @@ export async function runEntailment(): Promise<SecondReaderRun> {
         post.due.forEach((t, i) => {
           const answer = answers.get(String(i + 1))!;
           const known = !!t.claim.model || !isAiExtracted(t.claim);
-          verdicts.set(t.claim.id, {
+          const verdict: ClaimEntailment = {
             ...toEntailment(answer, reader, post.hash, at, known, {
               claimFingerprint: claimFingerprint(t.drone, t.spec, t.claim, post.text),
               readerInputHash: inputHash,
               truncated,
             }),
             stratum: claimStratum(t.spec, t.claim, post.text),
-          });
+          };
+          verdicts.set(t.claim.id, verdict);
+          unwritten.set(t.claim.id, verdict);
           postTexts.set(t.claim.id, post.text);
         });
+        if (++postsUnwritten >= POSTS_PER_WRITE) await write();
         break;
       }
     }
   } finally {
     // Whatever stopped the loop, the verdicts already paid for are written.
-    await writeVerdicts(drones, verdicts);
-    await appendAuditHistory(verdicts, postTexts);
+    await write();
     await stampVotes(drones);
   }
 
