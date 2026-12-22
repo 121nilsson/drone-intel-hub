@@ -1,0 +1,116 @@
+/** Reading the run history back: what each scheduled job did last and when it runs next. */
+
+import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
+import type { TaskRunRow, TaskRunStatus, TaskTrigger } from "@/shared/contracts/task-run-repo";
+import {
+  AUTONOMY_SWITCHES,
+  autonomySwitchEnabled,
+  type AutonomySwitchName,
+} from "@/shared/infra/autonomy/switches.server";
+import { nextCronRun } from "@/shared/infra/cron";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { INTERRUPTED_AFTER_MS } from "./task-run-record.server";
+
+export interface TaskRun {
+  trigger: TaskTrigger;
+  startedAt: string;
+  durationMs?: number;
+  status: TaskRunStatus;
+  summary?: string;
+  error?: string;
+}
+
+export interface TaskStatus {
+  name: string;
+  label: string;
+  every: string;
+  does: string;
+  nextRunAt?: string;
+  /** The most recent run, whatever it did. */
+  last?: TaskRun;
+  /** The most recent run that did work (not skipped), for "last did something". */
+  lastWorked?: TaskRun;
+  /** Median duration of recent runs that did work. */
+  typicalMs?: number;
+  /** Durations of recent runs that did work, oldest first, for a sparkline. */
+  recentMs: number[];
+  /** Failed or interrupted runs among the last 20. */
+  recentFailures: number;
+  /** The autonomy switch this job names, and whether it is on now. Both absent without a switch. */
+  switch?: string;
+  switchOn?: boolean;
+}
+
+function toRun(r: TaskRunRow, now: number): TaskRun {
+  const lastSeen = (r.heartbeatAt ?? r.startedAt).getTime();
+  const status =
+    r.status === "running" && now - lastSeen > INTERRUPTED_AFTER_MS ? "interrupted" : r.status;
+  return {
+    trigger: r.trigger,
+    startedAt: r.startedAt.toISOString(),
+    status,
+    ...(r.durationMs !== null ? { durationMs: r.durationMs } : {}),
+    ...(r.summary ? { summary: r.summary } : {}),
+    ...(r.error ? { error: r.error } : {}),
+  };
+}
+
+const median = (xs: number[]) => {
+  if (!xs.length) return undefined;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
+
+/** Status of every scheduled job; recorded history is empty without a database. */
+export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
+  let rows: TaskRunRow[] = [];
+  try {
+    rows = await serverServices().taskRuns.recent();
+  } catch (e) {
+    console.error("[task-runs] could not read status", e);
+  }
+  const t = now.getTime();
+  return SCHEDULED_TASKS.map((task) => {
+    const runs = rows.filter((r) => r.task === task.name).map((r) => toRun(r, t));
+    const worked = runs.filter((r) => r.status !== "skipped" && r.status !== "running");
+    const durations = worked
+      .filter((r) => r.durationMs !== undefined && r.status !== "interrupted")
+      .map((r) => r.durationMs!);
+    const next = nextCronRun(task.cron, now);
+    const typicalMs = median(durations);
+    return {
+      name: task.name,
+      label: task.label,
+      every: task.every,
+      does: task.does,
+      ...(next ? { nextRunAt: next.toISOString() } : {}),
+      ...(runs[0] ? { last: runs[0] } : {}),
+      ...(worked[0] ? { lastWorked: worked[0] } : {}),
+      ...(typicalMs !== undefined ? { typicalMs } : {}),
+      recentMs: durations.slice(0, 20).reverse(),
+      recentFailures: runs
+        .slice(0, 20)
+        .filter((r) => r.status === "failed" || r.status === "interrupted").length,
+      ...(task.switch && task.switch in AUTONOMY_SWITCHES
+        ? {
+            switch: task.switch,
+            switchOn: autonomySwitchEnabled(task.switch as AutonomySwitchName),
+          }
+        : {}),
+    };
+  });
+}
+
+/**
+ * When each job last started, whatever came of it (a skip or a failure still started). Empty
+ * without a database. Jobs with no recorded run are absent.
+ */
+export async function lastTaskStarts(): Promise<Map<string, Date>> {
+  const out = new Map<string, Date>();
+  const rows = await serverServices().taskRuns.recent();
+  for (const r of rows) {
+    const seen = out.get(r.task);
+    if (!seen || r.startedAt > seen) out.set(r.task, r.startedAt);
+  }
+  return out;
+}
