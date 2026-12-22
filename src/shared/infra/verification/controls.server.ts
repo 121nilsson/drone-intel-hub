@@ -87,7 +87,11 @@ const CONTROLS_PER_RUN = 20;
  */
 const REAL_ERRORS_PER_RUN = 5;
 
-/** The share of the day's ceiling after which no real-error control is asked: the rest is the vote's. */
+/**
+ * The share of the day's ceiling after which no real-error control is asked. What they used until
+ * then still counts, at the most about 420,000 input tokens a day, so on a day that reaches the
+ * ceiling the vote's controls and the second reader have that much less.
+ */
 const REAL_ERROR_CEILING_SHARE = 0.5;
 
 /** One control as it is asked and stored. */

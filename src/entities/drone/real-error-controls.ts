@@ -18,7 +18,7 @@
 import { attributeFamily, errorRateUpperBound, type AuditLanguage } from "./audit";
 import { catalogNames } from "./catalog-names";
 import { cleanReading } from "./claim-reading";
-import { textHash } from "./entailment";
+import { MAX_POST_CHARS, textHash } from "./entailment";
 import { readerOpposes } from "./entailment-verdict";
 import { mentionsName, phoneticKey } from "./name-key";
 import { attributeSemantic } from "./spec-engine";
@@ -143,7 +143,7 @@ function loneFigure(reading: string, text: string): number | undefined {
 /** The part of a quote its figure stands in: "flies at 180 km/h" of "flies at 180 km/h and ...". */
 const partWith = (quote: string, figure: number): string =>
   quote
-    .split(/[;\n]|,\s|(?<!\p{L})(?:and|with|та|і|й|и|с|з)(?!\p{L})/iu)
+    .split(/[;\n]|,\s|(?<!\p{L})(?:and|with|at|та|і|й|и|с|з|при)(?!\p{L})/iu)
     .find((part) => figuresIn(part).some((n) => near(n, figure))) ?? "";
 
 const names = (text: string, system: Drone) =>
@@ -161,6 +161,8 @@ function wrongAttribute(c: ControlCandidate, text: string): RealErrorQuestion | 
   const value = cleanReading(c.spec, c.claim);
   const figure = loneFigure(value, text);
   if (!pair || figure === undefined) return undefined;
+  // "A warhead with a mass of 50 kg" filed as the launch weight would be right as the payload.
+  if (pair.asked === "payload" && CUE.warhead.test(text)) return undefined;
   if (!CUE[pair.own].test(partWith(c.claim.evidence ?? "", figure))) return undefined;
   // What a sensor or a counter-drone system calls its range is the range it detects or fires at.
   if (pair.semantic === "range.detection" && c.drone.scope && c.drone.scope !== "unmanned")
@@ -222,34 +224,35 @@ function maybeOne(a: Drone, b: Drone): boolean {
 
 /** Words that tie two names to one system when nothing else stands between them. */
 const TIE =
-  /^(?:the|also|known|called|named|dubbed|designated|as|or|aka|a|k|або|или|він|он|же|відом\p{L}*|известн\p{L}*|як|как|тобто|то|есть)$/iu;
+  /^(?:the|also|known|called|named|dubbed|designated|as|or|aka|a|або|или|він|он|же|відом\p{L}*|известн\p{L}*|як|как|тобто|то|есть)$/iu;
 
-/** Where any of the names stands in the text, as [start, end]. */
-const places = (lower: string, list: readonly string[]): [number, number][] =>
+/** Where any of the names stands in the text. */
+const places = (lower: string, list: readonly string[], own: boolean) =>
   list.flatMap((n) => {
     const name = n.toLowerCase();
-    const out: [number, number][] = [];
+    const out: { start: number; end: number; own: boolean }[] = [];
     for (let i = lower.indexOf(name); i >= 0; i = lower.indexOf(name, i + name.length))
-      out.push([i, i + name.length]);
+      out.push({ start: i, end: i + name.length, own });
     return out;
   });
 
 /**
  * Whether the post writes two names as one system's: "Geran-2 (Shahed-136)", "X, known as Y". Read
- * word by word: one pattern over the whole post could be made to run for minutes by its text.
+ * from each name to the next one, word by word: one pattern over the whole post could be made to
+ * run for minutes by its text, and so could every pair of names.
  */
 function writtenAsOne(text: string, a: readonly string[], b: readonly string[]): boolean {
   const lower = text.toLowerCase();
-  const theirs = places(lower, b);
-  return places(lower, a).some(([start, end]) =>
-    theirs.some(([from, to]) => {
-      const [low, high] = from >= end ? [end, from] : [to, start];
-      if (high - low > 40) return false;
-      const gap = lower.slice(low, high);
-      if (/[.!?…]\s|\n|\d/.test(gap)) return false;
-      return (gap.match(/\p{L}+/gu) ?? []).every((w) => TIE.test(w));
-    }),
+  const all = [...places(lower, a, true), ...places(lower, b, false)].sort(
+    (x, y) => x.start - y.start || x.end - y.end,
   );
+  return all.some((next, i) => {
+    const last = all[i - 1];
+    if (!last || last.own === next.own || next.start - last.end > 40) return false;
+    const gap = lower.slice(last.end, next.start).replace("a.k.a.", " ");
+    if (/[.!?…]\s|\n|\d/.test(gap)) return false;
+    return (gap.match(/\p{L}+/gu) ?? []).every((w) => TIE.test(w));
+  });
 }
 
 const sentences = (text: string) => text.split(/(?<=[.!?…])\s+|\n+/u);
@@ -421,6 +424,8 @@ export function realErrorQuestion(
   text: string,
   drones: readonly Drone[],
 ): RealErrorQuestion | undefined {
+  // A post the reader sees only part of: "not found" would then say nothing.
+  if (text.length > MAX_POST_CHARS - 200) return undefined;
   if (kind === "wrong_attribute") return wrongAttribute(c, text);
   if (kind === "named_system") return namedSystem(c, text, drones);
   return oneOff(c, text);

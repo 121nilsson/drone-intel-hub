@@ -92,6 +92,24 @@ describe("a figure asked about as another measure", () => {
     const quote = "flies at 180 km/h and has a maximum range of 900 km";
     const top = spec("max_speed", "Maximum speed", "km/h", claim("180 km/h", 180, quote));
     expect(ask("wrong_attribute", `The Bober ${quote}.`, system("Bober", [top]))).toBeUndefined();
+    for (const q of [
+      "has a maximum range of 900 km at 180 km/h",
+      "до 900 км при швидкості 180 км/год",
+    ]) {
+      const own = spec("max_speed", "Maximum speed", "km/h", claim("180 km/h", 180, q));
+      expect(ask("wrong_attribute", `Bober ${q}.`, system("Bober", [own]))).toBeUndefined();
+    }
+  });
+
+  it("does not ask a weight as the payload where a warhead is told of", () => {
+    const heavy = (q: string) =>
+      ask(
+        "wrong_attribute",
+        `${q}.`,
+        system("Bober", [spec("weight_launch", "Launch weight", "kg", claim("50 kg", 50, q))]),
+      );
+    expect(heavy("The Bober has a mass of 50 kg")?.attribute).toBe("Payload capacity");
+    expect(heavy("The Bober warhead has a mass of 50 kg")).toBeUndefined();
   });
 
   it("knows the words of a weight in Russian and Ukrainian, whole words only", () => {
@@ -171,6 +189,9 @@ describe("a claim asked about another system the post names", () => {
   it("leaves out a name inside another, unless something else tells the two apart", () => {
     const text = `${quote}. It was shown in May. The Arrow 2 Flamingo was shown in June.`;
     expect(ask("named_system", text, own(), [system("Arrow 2 Flamingo")])).toBeUndefined();
+    // The same post, with a name that holds no part of the other: only the name rule differs.
+    const apart = text.replace("Arrow 2 Flamingo", "Harpy Flamingo");
+    expect(ask("named_system", apart, own(), [system("Harpy Flamingo")])).toBeDefined();
   });
 
   it("needs the quote to name its own system and not the other, and the figure once", () => {
@@ -185,7 +206,7 @@ describe("a claim asked about another system the post names", () => {
   });
 
   it("reads two names written as one, in three languages, and in time on a hostile post", () => {
-    for (const tie of ["(", ", also known as the ", ", відомий як ", " или "]) {
+    for (const tie of ["(", ", also known as the ", " (a.k.a. ", ", відомий як ", " или "]) {
       const text = `The Arrow 3${tie}Arrow 2. ${quote}.`;
       expect(ask("named_system", text, own(), [system("Arrow 3")])).toBeUndefined();
     }
@@ -193,6 +214,20 @@ describe("a claim asked about another system the post names", () => {
     const started = performance.now();
     ask("named_system", hostile, own(), [system("Arrow 3")]);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it("is not built on a post the reader would be shown only part of", () => {
+    const text = `${quote}. The Arrow 3 is newer. ${"x ".repeat(16_000)}`;
+    expect(ask("named_system", text, own(), [system("Arrow 3")])).toBeUndefined();
+  });
+
+  it("lets two variants of one base be told of together, as numbered siblings are", () => {
+    const text = `${quote}. The Harpy is newer.`;
+    expect(ask("named_system", text, own(), [system("Harpy")])).toBeUndefined();
+    const pair = ask("named_system", text, own({ variantOfId: "base" }), [
+      system("Harpy", [], { variantOfId: "base" }),
+    ]);
+    expect(pair?.system.name).toBe("Harpy");
   });
 
   it("does not take an ordinary word for a name, nor a figure filed under both", () => {
@@ -230,9 +265,9 @@ describe("a one-off event asked about as a specification", () => {
     const c = (key: string, label: string) =>
       system("Bober", [spec(key, label, "m", claim("5 m", 5, "The Bober went 5 metres"))]);
     expect(ask("one_off", quiet, c("range", "Range"))?.family).not.toBe("range");
-    for (const id of ["a", "b", "c", "d", "e", "f"]) {
+    for (let id = 0; id < 40; id++) {
       const own = system("Bober", [
-        spec("range", "Range", "m", claim("5 m", 5, "The Bober went 5 metres", { id })),
+        spec("range", "Range", "m", claim("5 m", 5, "The Bober went 5 metres", { id: `c${id}` })),
       ]);
       expect(ask("one_off", quiet, own)?.family).not.toBe("range");
     }
@@ -241,19 +276,23 @@ describe("a one-off event asked about as a specification", () => {
     ).toBeUndefined();
   });
 
-  it("says in Ukrainian and Russian that it was one flight", () => {
-    const say = (post: string) =>
-      ask(
-        "one_off",
-        post,
-        system("Бобер", [spec("wingspan", "Wingspan", "m", claim("5 м", 5, post))]),
-      )!.text;
-    expect(say("Бобер має крила 5 м, її збирають")).toMatch(
-      /Під час одного вильоту минулого тижня Бобер/,
-    );
-    expect(say("Бобер имеет крылья 5 м, это мы")).toMatch(
-      /В ходе одного вылета на прошлой неделе Бобер/,
-    );
+  it("says in every language and for every measure that it was one flight last week", () => {
+    const once = {
+      "The Bober has wings of 5 m": /On one flight last week, a Bober/,
+      "Бобер має крила 5 м, її збирають": /Під час одного вильоту минулого тижня Бобер/,
+      "Бобер имеет крылья 5 м, это мы": /В ходе одного вылета на прошлой неделе Бобер/,
+    };
+    for (const [post, said] of Object.entries(once)) {
+      const measures = new Set<string>();
+      for (let id = 0; id < 40; id++) {
+        const c = claim("5 m", 5, post, { id: `c${id}` });
+        const name = post.startsWith("The") ? "Bober" : "Бобер";
+        const q = ask("one_off", post, system(name, [spec("wingspan", "Wingspan", "m", c)]))!;
+        expect(q.text).toMatch(said);
+        measures.add(q.attribute);
+      }
+      expect([...measures].sort()).toEqual(["Maximum altitude", "Maximum speed", "Range"]);
+    }
   });
 
   it("asks only a measure the post is silent on, and nothing about a boat", () => {

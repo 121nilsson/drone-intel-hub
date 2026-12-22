@@ -177,7 +177,7 @@ const foldQuote = (s: string) =>
  * the claim: a window would hide a contradiction stated elsewhere in it, and the sentence that
  * names the system a figure belongs to.
  */
-const MAX_POST_CHARS = 30_000;
+export const MAX_POST_CHARS = 30_000;
 /** Names listed per system; the catalogue keeps many spellings, and the first few carry it. */
 const MAX_ALIASES = 6;
 
