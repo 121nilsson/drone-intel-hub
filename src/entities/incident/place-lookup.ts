@@ -1,6 +1,6 @@
 import type { Gazetteer, GazetteerPlace } from "./gazetteer";
 import { KNOWN_PLACES } from "./known-places";
-import { foldName, isRegionWord, placeKey } from "./place-name";
+import { foldName, isRegionWord, locativeKey, placeKey } from "./place-name";
 import type { IncidentPlace, PlacePrecision, PlaceResult, UnplacedReason } from "./types";
 
 /**
@@ -13,10 +13,13 @@ import type { IncidentPlace, PlacePrecision, PlaceResult, UnplacedReason } from 
 const CONTESTED = new Set(["UA.11", "UA.20", "UA.05", "UA.14", "UA.26", "UA.08"]);
 
 /** One of several places: "Orel, Millerovo and Hvardiyske". "Trinidad and Tobago" is tried whole. */
-const JOINED = /(?:^|\s)(?:and|та|і|й|и|або|или|or|to)\s|[;/]/iu;
+const JOINED = /\p{Lu}.*\s(?:and|та|і|й|и|або|или|or|to)\s.*\p{Lu}|[;/]/u;
 /** A ship or an exercise carries place names and is not at them. */
 const NOT_A_PLACE =
-  /\b(?:HMS|USS|USNS|RFA)\b|\b(?:Operation|Exercise|operation|exercise)\b|навчан|учени[йя]/u;
+  /\b(?:HMS|USS|USNS|RFA)\b|\b(?:Operation|Exercise|operation|exercise)\b|навчан|учени[йя]|(?:ferry|tanker|vessel|frigate|corvette|паром|танкер|суд[нн]о|корабель|корабл\p{L}*|фрегат|корвет|контейнеровоз|сухогруз|суховантаж)\s+["«“]?\p{Lu}/u;
+/** "the Dnipro River" is not the town. */
+const RIVER =
+  /\p{Lu}[\p{L}'’-]*\s+[Rr]iver\b|(?<!\p{L})(?:рек[аиуе]|річк\p{L}*|рік[аиу]|ріці)\s+\p{Lu}\p{L}*/gu;
 const NEAR =
   /(?:^|[^\p{L}])(?:near|off|outside|around|vicinity|outskirts|sector|direction|front|coast|біля|поблизу|неподалік|під|околиц\p{L}*|напрям\p{L}*|узбережж\p{L}*|возле|под|около|вблизи|окраин\p{L}*|в районе|направлени\p{L}*|побереж\p{L}*|лес\p{L}*|ліс\p{L}*)(?![\p{L}])/iu;
 
@@ -72,8 +75,8 @@ function hitsOf(tokens: readonly Token[], gaz: Gazetteer, direction: boolean): H
       if (run.every((t) => isRegionWord(foldName(t.text)))) continue;
       if (size === 1 && FILLER.test(run[0]!.text)) continue;
       const name = run.map((t) => t.text).join(" ");
-      const found = [...(direction ? directionKeys(name) : []), placeKey(name)]
-        .map((key) => gaz.find(key))
+      const found = [...(direction ? directionKeys(name) : []), placeKey(name), locativeKey(name)]
+        .map((key) => (key ? gaz.find(key) : []))
         .find((l) => l.length);
       if (!found) continue;
       const beside = [tokens[from - 1], tokens[from + size], ...run].filter(
@@ -111,14 +114,15 @@ const regionKey = (p: GazetteerPlace) => `${p.country}.${p.region}`;
  */
 function pick(hits: readonly Hit[]): GazetteerPlace | undefined {
   const all = [...new Map(hits.map((h) => [h.place.id, h.place])).values()];
-  const first3 = [["town", "airfield"], ["quarter"], ["district"]].map((types) =>
-    all.filter((p) => types.includes(p.type)),
-  );
-  const order = hits[0]?.asRegion ? first3.reverse() : first3;
-  const places = (order.find((l) => l.length) ?? []).sort((a, b) => b.population - a.population);
+  const areas = all.filter((p) => p.type === "district" || p.type === "quarter");
+  const towns = all.filter((p) => !areas.includes(p));
+  const [meant, otherwise] = hits[0]?.asRegion ? [areas, towns] : [towns, areas];
+  const places = (meant.length ? meant : otherwise).sort((a, b) => b.population - a.population);
   const [first, second] = places;
   if (!first || !second) return first;
-  return first.population >= 12_000 && first.population >= 20 * Math.max(second.population, 1)
+  // Every larger city has a Shevchenkivskyi district.
+  if (first.type === "district" || first.type === "quarter") return undefined;
+  return first.population >= 12_000 && first.population >= 10 * Math.max(second.population, 1)
     ? first
     : undefined;
 }
@@ -156,7 +160,7 @@ export function placeOf(
   }
   if (NOT_A_PLACE.test(raw)) return no("unknown");
 
-  const tokens = tokensOf(raw);
+  const tokens = tokensOf(raw.replace(RIVER, " "));
   const groups = hitsOf(tokens, gaz, DIRECTION.test(raw));
   if (!groups.length) return no("unknown");
   const whole = groups.length === 1 && groups[0]![0]!.to - groups[0]![0]!.from === tokens.length;
@@ -219,12 +223,12 @@ export function placeOf(
     if (!country && !["UA", "RU"].includes(best.country) && rest.length) return no("unknown");
     return { place: placed(best, NEAR.test(raw) ? "near" : precisionOf(best), gaz) };
   }
-  if (towns.length) return no("ambiguous");
   if (regions.size === 1) {
-    // A town was named in the region and is not in the register: the region is what is known.
+    // The town named in the region is not in the register, or several fit: the region is what is known.
     const region = regionGroups[0]!.find((h) => h.place.type === "region" && inCountry(h.place))!;
     return { place: placed(region.place, "region", gaz) };
   }
+  if (towns.length) return no("ambiguous");
   if (named) return no("country_only");
   return no("unknown");
 }

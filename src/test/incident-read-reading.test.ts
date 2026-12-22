@@ -32,16 +32,16 @@ describe("which posts are read", () => {
     "Над Сызранью сбили три беспилотника.",
   ])("reads attack wording: %s", (text) => expect(wantsReading(post(text))).toBe(true));
 
-  it("leaves out posts without such wording, with a system, unprocessed or flagged", () => {
+  it("leaves out posts without such wording, unprocessed or flagged", () => {
     const text = "Russian forces attacked Dnipro.";
     expect(wantsReading(post("The company opened a factory in Toowoomba."))).toBe(false);
     expect(wantsReading(post(text, { status: "pending" }))).toBe(false);
-    expect(wantsReading(post(text, { status: "irrelevant" }))).toBe(false);
+    expect(wantsReading(post(text, { status: "irrelevant" }))).toBe(true);
     const suspect = { patterns: ["x"], at: "2026-12-20T10:00:00.000Z" } as never;
     expect(wantsReading(post(text, { injectionSuspect: suspect }))).toBe(false);
     const named = post(text, { droneIds: ["shahed-136"] });
-    expect(wantsReading(named)).toBe(false);
-    expect(wantsReading(named, { statuses: ["processed"], namedToo: true })).toBe(true);
+    expect(wantsReading(named)).toBe(true);
+    expect(wantsReading(named, { statuses: ["processed"], namedToo: false })).toBe(false);
   });
 });
 

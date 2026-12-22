@@ -27,7 +27,7 @@ export function parseGazetteer(text: string): Gazetteer {
   const byKey = new Map<string, GazetteerPlace[]>();
   const regions = new Map<string, GazetteerPlace>();
   let size = 0;
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     if (!line) continue;
     const [id, country, region, type, lat, lon, population, names] = line.split("\t");
     if (!names) continue;

@@ -49,13 +49,18 @@ export function draftsFromSystems(drones: readonly Drone[]): IncidentDraft[] {
   );
 }
 
+const SINCE = /^(?:since|з|із|с|со|від|от)\s/iu;
+
 /** What the incident reader found in one post. */
 export function draftsFromReading(
   post: Pick<RawDispatch, "id" | "sourceName" | "url" | "publishedAt" | "createdAt">,
   items: readonly ReadIncident[],
 ): IncidentDraft[] {
   return items.map((i) => {
-    const date = resolveEventDate(i.dateLabel, post.publishedAt);
+    // "since 10 December" is when a count began.
+    const date = SINCE.test(i.dateLabel ?? "")
+      ? undefined
+      : resolveEventDate(i.dateLabel, post.publishedAt);
     return {
       kind: i.kind,
       weapons: [i.weapon],
@@ -135,16 +140,17 @@ function toIncident(group: readonly Placed[]): Incident {
     group.map((g) => g.systems),
     (s: IncidentSystem) => s.id,
   );
-  const placeText = group.find((g) => g.placeText)?.placeText;
-  const country = first.at.place?.country || group.find((g) => g.country)?.country;
+  const at = (group.find((g) => g.at.place) ?? first).at;
+  const placeText = (group.find((g) => g.at.place) ?? group.find((g) => g.placeText))?.placeText;
+  const country = at.place?.country || group.find((g) => g.country)?.country;
   const dateLabel = dated?.dateLabel ?? group.find((g) => g.dateLabel)?.dateLabel;
   return {
-    id: idOf(first.kind, first.at.place?.id ?? foldName(placeText ?? ""), reports),
+    id: idOf(first.kind, at.place?.id ?? foldName(placeText ?? ""), reports),
     kind: first.kind,
     weapons: joinWeapons(group.map((g) => g.weapons)),
     ...(placeText ? { placeText } : {}),
     ...(country ? { country } : {}),
-    ...(first.at.place ? { place: first.at.place } : { unplaced: first.at.unplaced }),
+    ...(at.place ? { place: at.place } : { unplaced: at.unplaced }),
     ...(dated?.date ? { date: dated.date } : {}),
     ...(dateLabel ? { dateLabel } : {}),
     reportedOn: reports.find((r) => r.reportedOn)?.reportedOn ?? "",
@@ -161,6 +167,8 @@ function toIncident(group: readonly Placed[]): Incident {
  * - Otherwise: same kind, same place at the same precision, same day. An unplaced draft joins only
  *   on the same wording of the place, and only when both state the same date. Two reports of one
  *   month ("in July") join as well; two of one year do not.
+ * - The extraction and the incident reader can both read a post. When one of them has the place and
+ *   the other does not, and their quotes overlap, they are one incident.
  * - A draft without a date joins the one dated incident of its kind and place at most a day before
  *   it was reported. With two such incidents it stays apart, and two undated drafts of different
  *   days are never joined: Kyiv is attacked on consecutive days.
@@ -231,6 +239,26 @@ export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer)
         if (seen) parent.set(root(key), root(seen));
         else bySentence.set(sentence, key);
       }
+  const placedIn = new Map<string, { key: string; quote: string }[]>();
+  const each = (use: (key: string, p: Placed, post: string, quote: string) => void) => {
+    for (const [key, g] of groups)
+      for (const p of g)
+        for (const r of p.reports)
+          if (r.postId) use(key, p, `${p.kind}|${r.postId}`, foldName(r.quote));
+  };
+  each((key, p, post, quote) => {
+    if (p.at.place) placedIn.set(post, [...(placedIn.get(post) ?? []), { key, quote }]);
+  });
+  each((key, p, post, quote) => {
+    if (p.at.place) return;
+    const same = new Set(
+      (placedIn.get(post) ?? [])
+        .filter((o) => o.quote.includes(quote) || quote.includes(o.quote))
+        .map((o) => root(o.key)),
+    );
+    if (same.size === 1) parent.set(root(key), [...same][0]!);
+  });
+
   const joined = new Map<string, Placed[]>();
   for (const [key, g] of groups) {
     const r = root(key);

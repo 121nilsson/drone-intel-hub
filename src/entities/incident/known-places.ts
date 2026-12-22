@@ -73,7 +73,7 @@ export const KNOWN_PLACES: readonly KnownPlace[] = [
     "Crimean Bridge",
     ["UA", "11"],
     [45.284, 36.532],
-    /(?:crimean?|kerch)(?: strait)? bridge|(?:крымск|керченск|кримськ|керченськ)\p{L}* (?:мост|м[іо]ст)/u,
+    /(?:crimean?|kerch)(?: strait)? bridge|bridge (?:across|over) the kerch strait|(?:крымск|керченск|кримськ|керченськ)\p{L}* (?:мост|м[іо]ст)/u,
   ),
   facility(
     "antonivka-bridge",

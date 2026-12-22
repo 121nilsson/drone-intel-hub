@@ -27,6 +27,8 @@ export const foldName = (s: string): string =>
 function stem(word: string): string {
   if (!CYRILLIC.test(word)) return word.replace(/(.)\1/g, "$1");
   let w = word.replace(/ь(?=\p{L})/gu, "");
+  // "Уфа", "в Уфе": too short to lose a letter.
+  if (w.length === 3) return w.replace(/[аеуыіи]$/u, "*");
   for (let i = 0; i < 2; i++) {
     const cut = w.replace(ENDING, "");
     if (cut.length < 3 || cut === w || (i > 0 && !VOWEL.test(w.at(-1)!))) break;
@@ -46,9 +48,22 @@ function regionNoun(word: string): string | undefined {
 
 /** Words that name the kind of region and not the region. */
 const REGION_WORD =
-  /^(?:oblasts?|regions?|provinces?|krai|kray|governorates?|raions?|districts?|област\p{L}*|кра[йяюе]\p{L}*|регион\p{L}*|рег[іи]он\p{L}*|провинц\p{L}*|пров[іи]нц\p{L}*|район\p{L}*)$/u;
+  /^(?:обл|oblasts?|regions?|provinces?|krai|kray|governorates?|raions?|districts?|област\p{L}*|кра[йяюе]\p{L}*|регион\p{L}*|рег[іи]он\p{L}*|провинц\p{L}*|пров[іи]нц\p{L}*|район\p{L}*)$/u;
 
 export const isRegionWord = (word: string): boolean => REGION_WORD.test(word);
+
+/**
+ * The key of a Ukrainian locative, whose last consonant changes: "у Таганрозі", "в Авдіївці". Tried
+ * when the name as written is no place, because "у Вінниці" ends the same way and does not change.
+ */
+export function locativeKey(name: string): string | undefined {
+  const back = foldName(name)
+    .split(" ")
+    .map((w) => w.replace(/(\p{L}{2})([зцс])і$/u, (_, a: string, c: string) => a + LOCATIVE[c]))
+    .join(" ");
+  return back === foldName(name) ? undefined : placeKey(back);
+}
+const LOCATIVE: Record<string, string> = { з: "г", ц: "к", с: "х" };
 
 /** The key of a name of one or more words, without its words for "region" and "district". */
 export function placeKey(name: string): string {

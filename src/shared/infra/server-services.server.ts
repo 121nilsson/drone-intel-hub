@@ -90,7 +90,7 @@ export interface ServerServices {
   recall: RecallRepo;
   /** The archive read the echo networks are counted from. */
   echo: EchoRepo;
-  /** What the incident reader found in posts that name no system. */
+  /** What the incident reader found in the posts it was shown. */
   incidentReads: IncidentReadRepo;
   /** The frozen seed set; only the seed measurement reads it. */
   seedAudit: SeedAuditReader;

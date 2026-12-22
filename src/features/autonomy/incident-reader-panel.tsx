@@ -86,8 +86,8 @@ export function IncidentReaderPanel({ id }: { id?: string }) {
   return (
     <Panel id={id} title="Incident reading">
       <p className="text-xs text-muted-foreground">
-        A model reads reports that name no catalogued system and copies out strikes, shootdowns,
-        sightings and captures for the Events page.
+        A model reads reports worded like an attack and copies out strikes, shootdowns, sightings
+        and captures for the Events page.
       </p>
       {failed && (
         <p role="alert" className="mt-2 text-xs text-destructive">

@@ -32,7 +32,7 @@ import { gazetteer } from "./gazetteer.server";
 import { incidentsChanged } from "./incidents.server";
 
 /**
- * The incident reader: a model reads posts that name no catalogued system and copies out the
+ * The incident reader: a model reads posts worded like an attack and copies out the
  * incidents they report. It reads with one provider and model, the pair its controls were asked of,
  * and never falls back to another: an answer from a model nobody measured would pass the gate on
  * someone else's record. New posts come first; the archive follows when the ordinary queue is short.

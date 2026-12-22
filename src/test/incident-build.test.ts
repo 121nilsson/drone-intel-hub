@@ -118,6 +118,29 @@ describe("buildIncidents", () => {
     expect(build(of({}), of({}))).toHaveLength(2);
   });
 
+  it("the extraction's system and the reader's place in one post are one incident", () => {
+    const of = (over: object, quote: string, postId = "p") => {
+      const d = draft({ quote, ...over });
+      return { ...d, reports: d.reports.map((r) => ({ ...r, postId })) };
+    };
+    const quote = "Flamingo missiles hit a plant in Perm on Friday";
+    const system = { placeText: undefined, systems: [{ id: "fp5", name: "FP-5" }] };
+    const got = build(
+      of(system as object, "Flamingo missiles hit a plant"),
+      of({ placeText: "Perm", country: "RU" }, quote),
+    );
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ place: { name: "Perm" }, systems: [{ id: "fp5" }] });
+    // Two places in the overlapping text: which one the system hit is not said.
+    expect(
+      build(
+        of(system as object, "Flamingo missiles hit a plant"),
+        of({ placeText: "Perm", country: "RU" }, quote),
+        of({ placeText: "Kazan", country: "RU" }, quote),
+      ),
+    ).toHaveLength(3);
+  });
+
   it("leaves out what states neither place, country nor date", () => {
     const { placeText: _p, country: _c, ...bare } = draft({});
     expect(build(bare)).toHaveLength(0);

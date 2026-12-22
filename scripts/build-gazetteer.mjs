@@ -27,7 +27,10 @@ const CYRILLIC = /\p{Script=Cyrillic}/u;
 const clean = (names) => {
   const out = new Map();
   for (const n of names) {
-    const t = n?.trim();
+    const t = n
+      ?.replace(/[’ʼ']/g, "'")
+      .replace(/(?<=[a-z])'/gi, "")
+      .trim();
     if (!t || t.length < 3 || t.length > 60 || !LATIN_OR_CYRILLIC.test(t)) continue;
     // Spellings that read as one name to the lookup are stored once.
     const key = t
@@ -41,7 +44,13 @@ const clean = (names) => {
 const num = (v, d) => String(Number(Number(v).toFixed(d)));
 
 /** GeoNames' transliteration where the reports' spelling is another one; shown on the page. */
-const DISPLAY = { 687700: "Zaporizhzhia", 515012: "Oryol" };
+const DISPLAY = {
+  687700: "Zaporizhzhia",
+  515012: "Oryol",
+  689558: "Vinnytsia",
+  700569: "Mykolaiv",
+  519336: "Veliky Novgorod",
+};
 
 const rows = [];
 /** id, country, region code, type, lat, lon, population, names. */

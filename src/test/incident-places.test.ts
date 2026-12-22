@@ -32,6 +32,12 @@ describe("placeOf", () => {
     ["в Макеевке", undefined, "Makiyivka [town]"],
     ["Bandar Abbas, Iran", "IR", "Bandar Abbas [town]"],
     ["Оболонский район, Киев", "UA", "Kyiv [town]"],
+    // Ukrainian locatives, whose last consonant changes; Vinnytsia's does not.
+    ["Таганрозі Ростовської області Росії", undefined, "Taganrog [town]"],
+    ["в Авдіївці", "UA", "Avdiyivka [town]"],
+    ["у Вінниці", "UA", "Vinnytsia [town]"],
+    ["нефтеперерабатывающий комплекс в Уфе", "RU", "Ufa [town]"],
+    ["a center and underground shelter in Kherson", "UA", "Kherson [town]"],
   ])("a town: %s (%s)", (text, country, want) => {
     expect(at(text, country)).toBe(want);
   });
@@ -52,6 +58,10 @@ describe("placeOf", () => {
     ["Днепропетровщину", "UA", "Dnipropetrovsk [region]"],
     ["Smolensk region", "RU", "Smolensk [region]"],
     ["Bryansk Oblast", "RU", "Bryansk [region]"],
+    ["РЛС в Смоленской обл.", "RU", "Smolensk [region]"],
+    // Several villages of the name, or none: the region is what is known.
+    ["Веселое в Днепропетровской области", "UA", "Dnipropetrovsk [region]"],
+    ["Nowhereville, Kharkiv region", "UA", "Kharkiv [region]"],
   ])("a region is an area, not its capital: %s", (text, country, want) => {
     expect(at(text, country)).toBe(want);
   });
@@ -67,8 +77,8 @@ describe("placeOf", () => {
   it("an occupied town filed under Russia is found", () => {
     expect(at("Luhansk", "RU")).toBe("Luhansk [town]");
     expect(at("в Макеевке", "RU")).toBe("Makiyivka [town]");
-    // Rostov region has a Donetsk of its own.
-    expect(at("Donetsk", "RU")).toBe("ambiguous");
+    // Rostov region has a Donetsk of its own, twenty times smaller.
+    expect(at("Donetsk", "RU")).toBe("Donetsk [town]");
   });
 
   it.each([
@@ -78,8 +88,10 @@ describe("placeOf", () => {
     ["Oryol, Millerovo and Primorsko-Akhtarsk in Russia", undefined, "several_places"],
     // A dozen villages; a former name of Donetsk too, which must not win.
     ["Oleksandrivka sector", "UA", "ambiguous"],
-    ["Веселое в Днепропетровской области", "UA", "ambiguous"],
     ["USS Tripoli", undefined, "unknown"],
+    ["грузовой паром Mira", undefined, "unknown"],
+    // Every larger city has one.
+    ["medical facility in the city’s Shevchenkivskyi district", "UA", "ambiguous"],
     ["a warehouse", "UA", "unknown"],
   ])("not placed: %s (%s) -> %s", (text, country, want) => {
     expect(at(text, country)).toBe(want);

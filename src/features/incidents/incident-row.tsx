@@ -21,7 +21,7 @@ import { Tag } from "@/shared/ui/primitives";
 import { RowToggle } from "@/shared/ui/row-toggle";
 import { countryOf, rowId } from "./filter";
 
-const READ_BY_AI = "read by AI in a post that names no system";
+const READ_BY_AI = "found by the AI event reader";
 
 /** One incident; it opens to what each source wrote. */
 export function IncidentRow({

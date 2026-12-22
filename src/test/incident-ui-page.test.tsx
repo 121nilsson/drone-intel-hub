@@ -99,7 +99,7 @@ describe("the Events page", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Strike, Kharkiv region/ }));
     expect(screen.getByText(/<img src=x onerror=alert\(1\)> hit/)).toBeTruthy();
     expect(document.querySelector('a[href^="javascript"]')).toBeNull();
-    expect(screen.getByText("read by AI in a post that names no system")).toBeTruthy();
+    expect(screen.getByText("found by the AI event reader")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open in feed" }).getAttribute("href")).toContain("p3");
   });
 
