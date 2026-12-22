@@ -1,7 +1,15 @@
 import type { ExtractedSpec } from "@/entities/drone/types";
 import type { CompiledCue, CompiledFilter, CueTarget } from "@/shared/contracts/rules";
-import { unit } from "@/shared/lexicons";
-import { ENVELOPE, TARGET_SPEED, type AddSpec, lengthUnits, massUnits, measureCue } from "./common";
+import {
+  DISTANCE_UNITS,
+  ENVELOPE,
+  LENGTH_UNITS,
+  MASS_UNITS,
+  TARGET_SPEED,
+  TIME_UNITS,
+  type AddSpec,
+  measureCue,
+} from "./common";
 
 /**
  * Dynamic-rule application. A rule only adds vocabulary to a target the static extractors already
@@ -10,68 +18,62 @@ import { ENVELOPE, TARGET_SPEED, type AddSpec, lengthUnits, massUnits, measureCu
 interface Target {
   key: string;
   label: string;
-  units: Array<[string, string]>;
+  units: readonly string[];
   gap?: number;
   notAfter?: RegExp;
   orders?: ReadonlyArray<"before" | "after">;
 }
 
-const km = (): Array<[string, string]> => [[unit("km"), "km"]];
-/** A range as reports write it; normalization converts nautical and statute miles to km. */
-const distanceRange = (): Array<[string, string]> => [
-  ...km(),
-  [unit("nmi"), "nmi"],
-  [unit("miles"), "mi"],
-];
-const dist = (): Array<[string, string]> => [...km(), [unit("m"), "m"]];
+const DIST = ["km", "m"] as const;
 
 const TARGETS: Record<CueTarget, () => Target> = {
-  range: () => ({ key: "range", label: "Range", units: distanceRange(), notAfter: ENVELOPE }),
+  range: () => ({ key: "range", label: "Range", units: DISTANCE_UNITS, notAfter: ENVELOPE }),
   speed: () => ({
     key: "speed",
     label: "Speed",
-    units: [[unit("kmh"), "km/h"]],
+    units: ["km/h"],
     gap: 16,
     notAfter: TARGET_SPEED,
   }),
   endurance: () => ({
     key: "endurance",
     label: "Endurance",
-    units: [
-      [unit("days"), "d"],
-      [unit("hours"), "h"],
-      [unit("minutes"), "min"],
-    ],
+    units: TIME_UNITS,
   }),
-  altitude: () => ({ key: "altitude", label: "Maximum altitude", units: km(), notAfter: ENVELOPE }),
-  wingspan: () => ({ key: "wingspan", label: "Wingspan", units: lengthUnits(), gap: 16 }),
-  payload: () => ({ key: "payload", label: "Payload capacity", units: massUnits(), gap: 20 }),
+  altitude: () => ({
+    key: "altitude",
+    label: "Maximum altitude",
+    units: ["km"],
+    notAfter: ENVELOPE,
+  }),
+  wingspan: () => ({ key: "wingspan", label: "Wingspan", units: LENGTH_UNITS, gap: 16 }),
+  payload: () => ({ key: "payload", label: "Payload capacity", units: MASS_UNITS, gap: 20 }),
   warhead: () => ({
     key: "warhead",
     label: "Warhead weight",
-    units: massUnits(),
+    units: MASS_UNITS,
     gap: 20,
     orders: ["before", "after"],
   }),
   weight_mtow: () => ({
     key: "weight_mtow",
     label: "Maximum takeoff weight",
-    units: massUnits(),
+    units: MASS_UNITS,
     gap: 20,
   }),
   length: () => ({
     key: "length",
     label: "Length",
-    units: lengthUnits(),
+    units: LENGTH_UNITS,
     gap: 16,
     orders: ["before", "after"],
   }),
-  engagement_range: () => ({ key: "engagement_range", label: "Engagement range", units: dist() }),
-  detection_range: () => ({ key: "detection_range", label: "Detection range", units: dist() }),
+  engagement_range: () => ({ key: "engagement_range", label: "Engagement range", units: DIST }),
+  detection_range: () => ({ key: "detection_range", label: "Detection range", units: DIST }),
   target_altitude_max: () => ({
     key: "target_altitude_max",
     label: "Maximum target altitude",
-    units: dist(),
+    units: DIST,
   }),
 };
 
