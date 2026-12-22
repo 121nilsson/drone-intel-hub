@@ -1,0 +1,178 @@
+/** How the runs of jobs that measure, verify and learn are summarised. */
+
+import type { SecondReaderRun, VerifierControlRun } from "@/shared/contracts/verification";
+import type { TaskOutcome } from "./task-run-record.server";
+
+/**
+ * A probe run is ok when it graded posts; wrong checks are the measurement, shown on the Autonomy
+ * page, not a fault of the job. Every probe throwing is.
+ */
+export const probeOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  probed: number;
+  checks: number;
+  wrong: number;
+  missed: number;
+  failed: number;
+}): TaskOutcome => ({
+  status: !r.ran ? "skipped" : r.failed && !r.probed ? "alert" : "ok",
+  summary: r.ran
+    ? `${r.probed} posts, ${r.checks} checks: ${r.wrong} wrong, ${r.missed} missed${r.failed ? `, ${r.failed} failed` : ""}; ${r.reason}`
+    : r.reason,
+});
+
+export const challengerOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  posts: number;
+  claims: number;
+  contradicted: number;
+  controls: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.posts} posts, ${r.claims} claims challenged (${r.contradicted} contradicted), ${r.controls} controls; ${r.reason}`
+    : r.reason,
+});
+
+export const juryOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  checked: number;
+  controls: number;
+  withdrawn: string[];
+  standing: Record<string, { decided: number; errors: number; bound: number; votes: boolean }>;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.checked} decision(s) read, ${r.controls} control(s), ${r.withdrawn.length} withdrawn; ` +
+      Object.entries(r.standing)
+        .map(
+          ([k, s]) =>
+            `${k}: ${s.errors}/${s.decided} control errors, bound ${(s.bound * 100).toFixed(0)} %${s.votes ? ", votes" : ""}`,
+        )
+        .join("; ") +
+      ` (${r.reason})`
+    : r.reason,
+});
+
+export const routesOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  applied: string[];
+  withdrawn: string[];
+  held: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.applied.length} route(s) chosen, ${r.withdrawn.length} withdrawn, ${r.held.length} held (${r.reason})`
+    : r.reason,
+});
+
+export const hintsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  started: string[];
+  applied: string[];
+  withdrawn: string[];
+  held: string[];
+  setAside: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.started.length} trial(s) started, ${r.applied.length} hint(s) applied, ${r.withdrawn.length} withdrawn, ${r.held.length} held, ${r.setAside.length} trial(s) ended without a verdict (${r.reason})`
+    : r.reason,
+});
+
+export const invariantsOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  violations: Record<string, number>;
+  withdrawn: string[];
+  reportOnly: number;
+  paused: string[];
+}): TaskOutcome => {
+  if (!r.ran) return { status: "skipped", summary: r.reason };
+  const findings = Object.entries(r.violations)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${kind}`);
+  const breaker = r.paused.length
+    ? `Reversal rate paused ${r.paused.join(", ")}.`
+    : "No categories paused.";
+  return {
+    status: r.paused.length ? "alert" : "ok",
+    summary: [
+      findings.length ? `Invariants found ${findings.join(", ")}.` : "No invariant violations.",
+      `${r.reportOnly} report-only. ${r.withdrawn.length} decisions withdrawn in total.`,
+      breaker,
+    ].join(" "),
+  };
+};
+
+export const shadowOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  rules: number;
+  evaluated: number;
+  promoted: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.rules} rule(s) on ${r.evaluated} new report(s), activated ${r.promoted.join(", ") || "none"}`
+    : r.reason,
+});
+
+/** The second reader: how much it read, what it said, and what it spent. */
+export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.posts} post(s), ${r.claims} claim(s): ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.deferred} post(s) deferred (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`
+    : r.reason,
+});
+
+/**
+ * The verifier controls: what was asked by kind, and how many answers were wrong. A "supported" is
+ * right on a true claim, so the errors are counted by kind and not read off the verdicts.
+ */
+export const controlsOutcome = (r: VerifierControlRun): TaskOutcome => ({
+  status: r.ran && r.asked > 0 ? "ok" : "skipped",
+  summary:
+    r.ran && r.asked > 0
+      ? `${r.asked} control(s): ${r.byKind.altered} altered, ${r.byKind.true} true, ${r.byKind.wrong_system} wrong system; ${r.falseSupports} false support(s), ${r.falseObjections} false objection(s); answers: ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`
+      : r.reason,
+});
+
+/** Supervision and mining run as one job; a tripped breaker is what a person must see first. */
+export const rulesOutcome = (r: {
+  supervise: {
+    ran: boolean;
+    reason: string;
+    breaker: { tripped: boolean; reasons: string[] };
+    quarantined: string[];
+  };
+  mine: {
+    ran: boolean;
+    reason: string;
+    proposed: number;
+    passed: number;
+    sandboxed: number;
+    waiting?: number;
+  };
+  probation?: string[];
+}): TaskOutcome => {
+  const { supervise: s, mine: m } = r;
+  const probed = r.probation?.length ? `, ${r.probation.length} on probation` : "";
+  const sup = s.breaker.tripped
+    ? `breaker TRIPPED (${s.breaker.reasons.join("; ")})`
+    : s.ran
+      ? `supervision ok, ${s.quarantined.length} quarantined${probed}`
+      : `supervision skipped: ${s.reason}`;
+  const mined = m.ran
+    ? `${m.proposed} proposed, ${m.passed}/${m.sandboxed} passed sandbox${m.waiting ? `, ${m.waiting} waiting for it` : ""}`
+    : `mining skipped: ${m.reason}`;
+  return {
+    status: s.breaker.tripped || s.quarantined.length ? "alert" : s.ran || m.ran ? "ok" : "skipped",
+    summary: `${sup} · ${mined}`,
+  };
+};

@@ -14,7 +14,7 @@ import type { InjectionSuspect, RawDispatch } from "./types";
  */
 
 /** Characters that sit in a word without showing: soft hyphen, zero-width, bidi controls, BOM. */
-const INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+export const INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 /** This many in a row is not a script's ordinary joiner; a hidden payload or a padded phrase. */
 const INVISIBLE_RUN = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]{6,}/;
 

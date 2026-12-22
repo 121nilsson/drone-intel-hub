@@ -1,3 +1,4 @@
+import { INVISIBLE } from "@/entities/dispatch/injection-scan";
 import { UNTRUSTED_RULE, untrusted } from "@/entities/dispatch/untrusted-text";
 import { catalogNames } from "./catalog-names";
 import { cleanReading } from "./claim-reading";
@@ -65,6 +66,36 @@ export const needsEntailment = (
   claim.entailment.claimFingerprint !== claimFingerprint ||
   (claim.entailment.truncated === true && postLength !== undefined && postLength <= MAX_POST_CHARS);
 
+/** Why a "supported" was not taken: the reader's passage is not in the post. */
+const QUOTE_NOT_FOUND = "the passage the reader quoted is not in the post";
+
+/**
+ * A reading lost to its quote before the passage was kept (`missedSpan`). Up to 2026-12-22 the
+ * comparison also failed a true copy that wrote ’ as ', and what the reader had quoted was not
+ * stored, so the answer cannot be worked out again: the claim is asked once more. The new reading
+ * either stands or keeps the passage that was missed, so no claim is due by this rule twice.
+ */
+export const lostQuote = (claim: SpecClaim) =>
+  claim.entailment?.note === QUOTE_NOT_FOUND && claim.entailment.missedSpan === undefined;
+
+/**
+ * The posts one run tries, in order: those with a claim that was never read as it stands, then at
+ * most `perRun` that are due only for a lost quote. `turn` moves on by one each run, so a post no
+ * reader answers for does not keep the ones after it waiting.
+ */
+export function readingOrder<T extends { again: boolean }>(
+  due: readonly T[],
+  perRun: number,
+  turn: number,
+): T[] {
+  const again = due.filter((p) => p.again);
+  const start = again.length ? (turn * perRun) % again.length : 0;
+  return [
+    ...due.filter((p) => !p.again),
+    ...[...again.slice(start), ...again.slice(0, start)].slice(0, perRun),
+  ];
+}
+
 /** One claim as the reader sees it: no quote, no confidence, no rationale. */
 export interface EntailmentQuestion {
   ref: string;
@@ -105,8 +136,38 @@ export function entailmentQuestion(
 export interface EntailmentAnswer {
   verdict: EntailmentVerdict;
   span?: string;
+  /** The passage a "supported" was given for, when the post does not contain it. */
+  missedSpan?: string;
   note?: string;
 }
+
+/** A numeric character reference a feed left undecoded ("South Korea&#8217;s"). */
+const CHARACTER_REFERENCE = /&#(?:(\d{1,7})|x([0-9a-f]{1,6}));/gi;
+const decoded = (s: string) =>
+  s.replace(CHARACTER_REFERENCE, (whole, dec?: string, hex?: string) => {
+    const code = dec ? Number(dec) : parseInt(hex!, 16);
+    // The post is not ours: fromCodePoint throws on a number that is no character.
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+
+/**
+ * `fold`, with the characters a reader retypes when it copies a passage read as one: the shapes of
+ * an apostrophe, of a quotation mark and of a dash, characters that do not show, and a character
+ * reference as the character it stands for. Each is one character for the same one, so every word,
+ * figure and order of the passage must still be the post's. A passage with "..." for what it left
+ * out does not match: two places joined say something about each other that the post may not.
+ *
+ * For the second reader's quote only. The extractor's quote is checked by `fold` as before.
+ */
+const foldQuote = (s: string) =>
+  fold(
+    // Before fold: NFKC takes ´ and ″ apart into other characters.
+    decoded(s)
+      .replace(INVISIBLE, "")
+      .replace(/[\u2018-\u201B\u02B9\u02BC\u2032`\u00B4]/g, "'")
+      .replace(/[\u201C-\u201F\u00AB\u00BB\u2033]/g, '"')
+      .replace(/[\u2010-\u2015\u2212]/g, "-"),
+  );
 
 /**
  * The reader is shown as much of the post as the extractor read (EXTRACT_PROMPT_CHARS in
@@ -168,7 +229,7 @@ export function readEntailmentReply(
     reply && typeof reply === "object" && Array.isArray((reply as { answers?: unknown }).answers)
       ? ((reply as { answers: unknown[] }).answers as unknown[])
       : [];
-  const folded = fold(post);
+  const folded = foldQuote(post);
   for (const raw of list) {
     if (!raw || typeof raw !== "object") continue;
     const a = raw as Record<string, unknown>;
@@ -182,13 +243,14 @@ export function readEntailmentReply(
       continue;
     }
     const span = typeof a["span"] === "string" ? a["span"].trim().slice(0, 500) : "";
-    const found = !!span && folded.includes(fold(span));
+    const needle = foldQuote(span);
+    const found = !!needle && folded.includes(needle);
     if (verdict === "supported" && !found)
       answers.set(ref, {
         verdict: "uncertain",
-        note: span
-          ? "the passage the reader quoted is not in the post"
-          : "the reader gave no passage",
+        ...(needle
+          ? { note: QUOTE_NOT_FOUND, missedSpan: span }
+          : { note: "the reader gave no passage" }),
       });
     else if (verdict === "not_found" && truncated)
       answers.set(ref, {
@@ -242,6 +304,7 @@ export function toEntailment(
     verdict: answer.verdict,
     independence: extractorKnown ? "checked" : "unknown",
     ...(answer.span ? { span: answer.span } : {}),
+    ...(answer.missedSpan ? { missedSpan: answer.missedSpan } : {}),
     ...(answer.note ? { note: answer.note } : {}),
     provider: reader.provider,
     model: reader.model,
