@@ -1,3 +1,4 @@
+import { newestFirst } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Candidate } from "@/entities/drone/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
@@ -49,11 +50,7 @@ function failedRecently(d: RawDispatch): boolean {
  * which replaces their earlier contribution (see retractContribution) once the new run succeeds.
  */
 export function requeueStale(dispatches: DispatchRepository, limit: number): number {
-  const stale = dispatches
-    .list()
-    .filter(isStale)
-    .sort((a, b) => (b.publishedAt ?? b.createdAt).localeCompare(a.publishedAt ?? a.createdAt))
-    .slice(0, limit);
+  const stale = newestFirst(dispatches.list().filter(isStale)).slice(0, limit);
   for (const d of stale)
     dispatches.update(d.id, { status: "pending", attempts: 0, error: undefined, reanalyze: true });
   return stale.length;
@@ -130,13 +127,12 @@ export function requeueDegraded(
   const all = dispatches.list();
   const unmarked = unmarkedFallbacks(all, candidates);
   const markOf = (d: RawDispatch) => d.degradedRead ?? unmarked.get(d.id);
-  const due = all
-    .filter((d) => {
+  const due = newestFirst(
+    all.filter((d) => {
       const at = degradedRereadDueAt(d, markOf(d));
       return at !== undefined && at <= now;
-    })
-    .sort((a, b) => (b.publishedAt ?? b.createdAt).localeCompare(a.publishedAt ?? a.createdAt))
-    .slice(0, Math.max(0, limit));
+    }),
+  ).slice(0, Math.max(0, limit));
   // The mark as it stood, taken before the update: a repository may change the row in place.
   const out = due.map((d) => ({ id: d.id, ...markOf(d)! }));
   for (const d of out)
@@ -157,10 +153,11 @@ export function requeueDegraded(
  */
 export function requeueFailed(dispatches: DispatchRepository, ids?: string[]): number {
   const set = ids && ids.length ? new Set(ids) : null;
-  const failed = dispatches
-    .list()
-    .filter((d) => d.status === "failed" && !!d.text.trim() && (!set || set.has(d.id)))
-    .sort((a, b) => (b.publishedAt ?? b.createdAt).localeCompare(a.publishedAt ?? a.createdAt));
+  const failed = newestFirst(
+    dispatches
+      .list()
+      .filter((d) => d.status === "failed" && !!d.text.trim() && (!set || set.has(d.id))),
+  );
   for (const d of failed)
     dispatches.update(d.id, { status: "pending", attempts: 0, error: undefined });
   return failed.length;

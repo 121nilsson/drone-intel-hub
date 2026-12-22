@@ -192,7 +192,7 @@ export async function runScopePromotion(
         ),
     )
     .map((v) => ({ v, last: lastReportedAt(v) }))
-    .sort((a, b) => b.last.localeCompare(a.last));
+    .sort((a, b) => b.last - a.last);
   for (const { v } of candidates) {
     if (report.checked >= maxLooks || report.applied.length >= maxApply) break;
     const doc = rows.get(v.id)?.doc;

@@ -51,7 +51,8 @@ describe("reporting coverage", () => {
       ]),
     };
     const c = reportCoverage(drone, posts, profiles);
-    expect(c).toMatchObject({ reports: 4, thirdParty: 1, unknown: 1, last: "2026-01-04" });
+    expect(c).toMatchObject({ reports: 4, thirdParty: 1, unknown: 1 });
+    expect(c.last.slice(0, 10)).toBe("2026-01-04");
     expect(c.sources.map((s) => s.post.sourceName)).toEqual(["Other", "Local", "Wire (TG)"]);
     expect(reportCoverage(drone, [], profiles)).toMatchObject({
       reports: 0,

@@ -1,3 +1,4 @@
+import { postTime } from "@/entities/dispatch/post-time";
 import { isNearDuplicate } from "@/entities/dispatch/simhash";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { NO_SIGNAL_STORED, type SourceYield } from "@/entities/source/cadence";
@@ -313,8 +314,8 @@ export function tallyCitations(
   for (const d of dispatches) {
     if (!isRelevantPost(d) || typeof d.text !== "string" || typeof d.sourceName !== "string")
       continue;
-    const at = Date.parse(d.publishedAt ?? d.createdAt);
-    if (!Number.isFinite(at) || now - at > DISCOVERY_WINDOW_MS || at > now + 86_400_000) continue;
+    const at = postTime(d);
+    if (now - at > DISCOVERY_WINDOW_MS || at > now + 86_400_000) continue;
     const citer = byId.get(d.sourceId);
     // Only a source the system already follows, with a record of its own, speaks for a candidate.
     if (!citer || citer.autoSync === false || untrustedCiter(citer)) continue;

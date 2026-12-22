@@ -1,3 +1,4 @@
+import { newestFirst, postTime, postedAt, readTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { consensus } from "@/entities/drone/consensus";
 import { eventTime, independentOutlets } from "@/entities/drone/reported-events";
@@ -5,6 +6,7 @@ import type {
   Drone,
   EvolutionEvent,
   ReportedEvent,
+  ReportedEventSource,
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
@@ -85,11 +87,6 @@ function isReferenceClaim(c: SpecClaim): boolean {
   return c.extractionEngine === "reference" || REFERENCE_SOURCE.test(c.source);
 }
 
-/** When a post was reported, falling back to when it was collected. */
-export function postDate(d: RawDispatch): string {
-  return d.publishedAt ?? d.processedAt ?? d.createdAt;
-}
-
 const flat = (s: string, max: number) => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
@@ -103,9 +100,9 @@ export function buildBriefing(
   const recent = (iso: string | undefined) => !!iso && now - Date.parse(iso) < WEEK_MS;
   const byId = new Map(drones.map((d) => [d.id, d]));
 
-  const posts = dispatches
-    .filter((d) => d.status === "processed" && recent(postDate(d)))
-    .sort((a, b) => postDate(b).localeCompare(postDate(a)));
+  const posts = newestFirst(
+    dispatches.filter((d) => d.status === "processed" && now - postTime(d) < WEEK_MS),
+  );
   const linked = posts.filter((d) => d.droneIds?.some((id) => byId.has(id)));
 
   const tally = new Map<string, { posts: number; outlets: Set<string> }>();
@@ -147,18 +144,22 @@ export function buildBriefing(
     )
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  // Events the week's reports state, wherever the event itself happened.
+  // Events the week's reports state, wherever the event itself happened. A report is placed as its
+  // post is above; the date stamped on the event stands in where the post is not at hand.
+  const postAt = new Map(dispatches.map((d) => [d.id, postTime(d)]));
+  const reportAt = (s: ReportedEventSource) =>
+    postAt.get(s.sourceId ?? "") ?? readTime(s.publishedAt) ?? readTime(s.date) ?? 0;
   const events: WeekEvent[] = drones
     .flatMap((drone) =>
       (drone.reportedEvents ?? [])
-        .filter((event) => event.sources.some((s) => recent(s.publishedAt ?? s.date)))
+        .filter((event) => event.sources.some((s) => now - reportAt(s) < WEEK_MS))
         .map((event) => ({ drone, event, outlets: independentOutlets(event) })),
     )
     .sort((a, b) => eventTime(b.event).localeCompare(eventTime(a.event)));
 
   const headlines: Headline[] = linked.slice(0, 12).map((post) => ({
     id: post.id,
-    date: postDate(post),
+    date: postedAt(post),
     outlet: post.sourceName,
     url: post.url,
     excerpt: flat(post.text, 220),

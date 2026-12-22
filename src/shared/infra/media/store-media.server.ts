@@ -1,3 +1,4 @@
+import { postTime } from "@/entities/dispatch/post-time";
 import { createHash } from "node:crypto";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import {
@@ -236,10 +237,9 @@ export async function storePendingMedia(
     // Oldest first: of three reposts the second folds into the first, the third into the first too.
     const touched = [...patches.keys()];
     const fresh = dispatches.list();
-    const order = (d: RawDispatch) => Date.parse(d.publishedAt ?? d.createdAt) || 0;
     const mine = fresh
       .filter((d) => touched.includes(d.id) && d.status === "pending" && d.mediaLed === true)
-      .sort((a, b) => order(a) - order(b));
+      .sort((a, b) => postTime(a) - postTime(b));
     for (const post of mine) {
       const dup = photoDuplicateOf(post, dispatches.list());
       if (!dup) continue;
