@@ -10,17 +10,19 @@ import type { RawDispatch } from "./types";
 
 type Dated = Pick<RawDispatch, "publishedAt" | "createdAt">;
 
-const ZONED = /(?:[A-Z]{1,5}|[+-]\d\d:?\d\d)$/;
+/** A time with nothing after the clock, or a written-out day alone: no zone is stated. */
+const ZONELESS = /[T ]\d{1,2}:\d\d(?::\d\d(?:\.\d+)?)?(?: ?[AP]M)?$|^[^:]* \d{4}$/i;
 
 /**
- * Epoch ms of a stored time in either format; undefined when it is missing or unreadable. One
- * without a zone is read as UTC: as local time it would differ between the server and the browser.
+ * Epoch ms of a stored time in either format; undefined when it is missing or unreadable, and for
+ * the 1970 a feed writes when it has no date. One without a zone is read as UTC: as local time it
+ * would differ between the server and the browser.
  */
 export function readTime(at: string | null | undefined): number | undefined {
-  const s = at?.trim();
-  if (!s) return undefined;
-  const t = Date.parse(ZONED.test(s) ? s : `${s}${/^\d{4}-\d\d-\d\dT/.test(s) ? "Z" : " UTC"}`);
-  return Number.isNaN(t) ? undefined : t;
+  const s = at?.trim() ?? "";
+  const zone = !ZONELESS.test(s) ? "" : /^\d{4}-\d\d-\d\dT/.test(s) ? "Z" : " UTC";
+  const t = Date.parse(s + zone);
+  return t > 0 ? t : undefined;
 }
 
 /**

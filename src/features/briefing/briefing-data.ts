@@ -1,4 +1,4 @@
-import { newestFirst, postTime, postedAt } from "@/entities/dispatch/post-time";
+import { newestFirst, postTime, postedAt, readTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { consensus } from "@/entities/drone/consensus";
 import { eventTime, independentOutlets } from "@/entities/drone/reported-events";
@@ -6,6 +6,7 @@ import type {
   Drone,
   EvolutionEvent,
   ReportedEvent,
+  ReportedEventSource,
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
@@ -143,11 +144,15 @@ export function buildBriefing(
     )
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  // Events the week's reports state, wherever the event itself happened.
+  // Events the week's reports state, wherever the event itself happened. A report is placed as its
+  // post is above; the date stamped on the event stands in where the post is not at hand.
+  const postAt = new Map(dispatches.map((d) => [d.id, postTime(d)]));
+  const reportAt = (s: ReportedEventSource) =>
+    postAt.get(s.sourceId ?? "") ?? readTime(s.publishedAt) ?? readTime(s.date) ?? 0;
   const events: WeekEvent[] = drones
     .flatMap((drone) =>
       (drone.reportedEvents ?? [])
-        .filter((event) => event.sources.some((s) => recent(s.publishedAt ?? s.date)))
+        .filter((event) => event.sources.some((s) => now - reportAt(s) < WEEK_MS))
         .map((event) => ({ drone, event, outlets: independentOutlets(event) })),
     )
     .sort((a, b) => eventTime(b.event).localeCompare(eventTime(a.event)));

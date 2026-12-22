@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { drawSample } from "@/entities/dispatch/relevance-sample";
 import { newestFirst, postTime, postedAt, readTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
@@ -51,6 +51,8 @@ const repo = (rows: RawDispatch[]) => {
   return { dispatches, updated };
 };
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("when a post was published", () => {
   it("reads an ISO and an RSS date of one moment as the same time", () => {
     const at = Date.parse("2026-12-22T08:26:27Z");
@@ -60,20 +62,27 @@ describe("when a post was published", () => {
       "Tue, 22 Dec 2026 08:26:27 +0000",
       "Tue, 22 Dec 2026 08:26:27 GMT",
       "Tue, 22 Dec 2026 04:26:27 -0400",
+      "Tue, 22 Dec 2026 10:26:27 +0200 (CEST)",
+      "2026-12-22T08:26:27z",
     ])
       expect(readTime(s)).toBe(at);
   });
 
   it("reads a date without a zone as UTC, wherever it runs", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    // Without this the test would prove nothing on a machine that is in UTC.
+    expect(new Date("2026-12-22T00:00:00Z").getTimezoneOffset()).toBe(300);
     const at = Date.parse("2026-12-22T08:26:27Z");
     for (const s of ["2026-12-22T08:26:27", "2026-12-22 08:26:27", "Tue, 22 Dec 2026 08:26:27"])
       expect(readTime(s)).toBe(at);
-    expect(readTime("2026-12-22")).toBe(Date.parse("2026-12-22T00:00:00Z"));
+    expect(readTime("Dec 22, 2026 8:26:27 AM")).toBe(at);
+    for (const s of ["2026-12-22", "22 Dec 2026"])
+      expect(readTime(s)).toBe(Date.parse("2026-12-22T00:00:00Z"));
   });
 
   it("falls back to when the post was collected, for a missing or an unreadable date", () => {
     const createdAt = "2026-12-20T00:00:00.000Z";
-    for (const publishedAt of [undefined, "", "yesterday"]) {
+    for (const publishedAt of [undefined, "", "yesterday", "Thu, 01 Jan 1970 00:00:00 GMT"]) {
       expect(postedAt({ publishedAt, createdAt })).toBe(createdAt);
       // Never when it was processed: a re-reading of the archive would make every such post news.
       const reread = post("p", { publishedAt, createdAt, processedAt: "2026-12-22T11:00:00.000Z" });
@@ -115,6 +124,21 @@ describe("posts of both date formats, newest first", () => {
     });
     expect(buildBriefing([], [old], NOW).reports).toBe(0);
     expect(summaryBasis(NOW, [old], NOW).reportsThen).toBe(0);
+  });
+
+  it("places an event's report where the briefing places its post", () => {
+    const read = "2026-12-22T07:00:00.000Z";
+    const weekly = (over: Partial<RawDispatch>, publishedAt?: string) => {
+      const source = { source: "Source", sourceId: "p", date: read, evidence: "", publishedAt };
+      const event = { id: "e", kind: "strike", sources: [source] };
+      const one = { id: "one", createdAt: "", specs: [], evolution: [], reportedEvents: [event] };
+      const brief = buildBriefing([one as unknown as Drone], [post("p", over)], NOW);
+      return [brief.reports, brief.events.length];
+    };
+    // Undated and collected in October, read again today: neither the report nor its event is news.
+    expect(weekly({ createdAt: "2026-10-01T00:00:00.000Z", processedAt: read })).toEqual([0, 0]);
+    // A date nothing reads, on a post collected today: both are.
+    expect(weekly({ publishedAt: "yesterday" }, "yesterday")).toEqual([1, 1]);
   });
 
   it("orders a dossier's outlets by their newest report and names the last one", () => {
@@ -187,6 +211,7 @@ describe("posts of both date formats, newest first", () => {
     const read = { date: "2026-12-22T11:00:00.000Z" };
     const all = Object.values(DATES).map((publishedAt) => ({ ...read, publishedAt }));
     expect(lastReportedAt(entry(...all))).toBe(Date.parse(DATES.iso22));
+    expect(lastReportedAt(entry({ ...read, publishedAt: "soon" }))).toBe(Date.parse(read.date));
     expect(lastReportedAt(entry({ date: "" }))).toBe(Date.parse("2026-11-01T00:00:00.000Z"));
   });
 });

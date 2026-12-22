@@ -1,3 +1,4 @@
+import { postTime } from "@/entities/dispatch/post-time";
 import type { Drone, SpecAttribute, RFLink } from "@/entities/drone/types";
 import { resolveRelations, type ResolvedEdge } from "@/entities/drone/system-hierarchy";
 import { RELATION_LABEL } from "@/shared/ui/relation-labels";
@@ -425,7 +426,7 @@ function computeEventCorrelationEdges(source: Dispatch, dispatches: Dispatch[]):
     edges.push({
       type: "event-correlation",
       targetId: related.id,
-      targetLabel: `${related.sourceName} · ${new Date(related.publishedAt ?? related.createdAt).toLocaleDateString()}`,
+      targetLabel: `${related.sourceName} · ${new Date(postTime(related)).toLocaleDateString()}`,
       strength: 0.6,
       evidence: [`Same event (${sameEvent.length + 1} outlets)`],
       deepLink: makeDispatchDeepLink(related.id),
