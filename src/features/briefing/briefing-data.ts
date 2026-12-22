@@ -2,6 +2,7 @@ import { newestFirst, postTime, postedAt, readTime } from "@/entities/dispatch/p
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { consensus } from "@/entities/drone/consensus";
 import { eventTime, independentOutlets } from "@/entities/drone/reported-events";
+import type { Incident } from "@/entities/incident/types";
 import type {
   Drone,
   EvolutionEvent,
@@ -10,6 +11,7 @@ import type {
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
+import { placeWords } from "@/shared/ui/event-labels";
 
 /**
  * What the 7-day briefing is built from: the week's REPORTING, not the week's catalog edits.
@@ -65,6 +67,8 @@ export interface BriefingData {
   newClaims: NewClaim[];
   drift: (EvolutionEvent & { drone: Drone })[];
   events: WeekEvent[];
+  /** The week's incidents that name no catalogued system; `events` holds the others. */
+  unnamed: Incident[];
   headlines: Headline[];
   context: string;
 }
@@ -92,10 +96,22 @@ const flat = (s: string, max: number) => {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 
+/**
+ * Where, for the summary's prompt. A launch site must not be told as the place that was hit, and a
+ * place the register could not settle is the report's own wording, cut short.
+ */
+function whereUnnamed(i: Incident): string {
+  const country = i.country ? ` (${i.country})` : "";
+  if (i.unplaced === "launch_site") return `only the launch site is stated${country}`;
+  if (i.place) return `${placeWords(i.place)}${country}`;
+  return `${i.placeText ? flat(i.placeText, 80) : "place not stated"}${country}`;
+}
+
 export function buildBriefing(
   drones: readonly Drone[],
   dispatches: readonly RawDispatch[],
   now = Date.now(),
+  incidents: readonly Incident[] = [],
 ): BriefingData {
   const recent = (iso: string | undefined) => !!iso && now - Date.parse(iso) < WEEK_MS;
   const byId = new Map(drones.map((d) => [d.id, d]));
@@ -178,6 +194,17 @@ export function buildBriefing(
         )
         .join("; ")}.`
     : "";
+  const unnamed = incidents.filter((i) => !i.systems.length);
+  // The server lists them in a fixed order, so the same week gives the same line.
+  const unnamedLine = unnamed.length
+    ? `Events the week's reports state without naming a catalogued system (kind, weapon, place, date as stated, outlets): ${unnamed
+        .slice(0, 25)
+        .map(
+          (i) =>
+            `${i.kind} - ${i.weapons.map((w) => (w === "not_stated" ? "weapon not stated" : w)).join(" and ")}, ${whereUnnamed(i)}, ${i.date ?? "date not stated"}, ${i.outlets} ${i.outlets === 1 ? "outlet" : "outlets"}`,
+        )
+        .join("; ")}.`
+    : "";
   const context = [
     `Window: last 7 days. ${posts.length} drone-related reports from ${outlets} outlets; ${linked.length} named a catalogued system.`,
     `Most reported systems: ${
@@ -207,6 +234,7 @@ export function buildBriefing(
         .join("\n") || "none"
     }`,
     ...(eventsLine ? [eventsLine] : []),
+    ...(unnamedLine ? [unnamedLine] : []),
   ].join("\n");
 
   return {
@@ -217,6 +245,7 @@ export function buildBriefing(
     newClaims,
     drift,
     events,
+    unnamed,
     headlines,
     context,
   };

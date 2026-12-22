@@ -301,7 +301,10 @@ describe("sync state over its port", () => {
       { name: "sources:auto", lastSync: new Date("2026-02-02T00:00:00Z"), lastResult: null },
       { name: "sources:cooldown", lastSync: null, lastResult: { level: 1, until } },
     ];
-    const repo: SyncStateRepo = { readSlots: vi.fn(async () => rows) };
+    const repo: SyncStateRepo = {
+      readSlots: vi.fn(async () => rows),
+      writeSlot: async () => true,
+    };
     setServerServices({ syncState: repo });
     expect(await readSyncState()).toEqual({
       lastSync: "2026-02-02T00:00:00.000Z",
@@ -319,6 +322,7 @@ describe("sync state over its port", () => {
   it("returns the partial state when the read fails", async () => {
     setServerServices({
       syncState: {
+        writeSlot: async () => false,
         readSlots: async () => {
           throw new Error("down");
         },

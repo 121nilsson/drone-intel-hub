@@ -1,0 +1,426 @@
+import { postTime } from "@/entities/dispatch/post-time";
+import {
+  CONTROL_FOUND_SHARE,
+  CONTROL_MAX_INVENTED,
+  controlRight,
+  controlsDue,
+  incidentReaderStanding,
+} from "@/entities/incident/reader-controls";
+import {
+  INCIDENT_PROMPT_VERSION,
+  READ_SCOPE,
+  incidentPrompt,
+  readIncidentReply,
+  wantsReading,
+  type IncidentPost,
+} from "@/entities/incident/reading";
+import { readingFault } from "@/entities/incident/reading-check";
+import type { ReadIncident } from "@/entities/incident/types";
+import type {
+  IncidentBudget,
+  IncidentReader,
+  IncidentReaderStatus,
+} from "@/shared/contracts/incidents";
+import type { AutonomyEvent } from "@/shared/contracts/verification";
+import { getAvailableProviders, getProviderModel } from "@/shared/infra/ai-providers";
+import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
+import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
+import { parseModelJson } from "@/shared/infra/model-json";
+import { serverServices } from "@/shared/infra/server-services.server";
+import { gazetteer } from "./gazetteer.server";
+import { incidentsChanged } from "./incidents.server";
+
+/**
+ * The incident reader: a model reads posts that name no catalogued system and copies out the
+ * incidents they report. It reads with one provider and model, the pair its controls were asked of,
+ * and never falls back to another: an answer from a model nobody measured would pass the gate on
+ * someone else's record. New posts come first; the archive follows when the ordinary queue is short.
+ */
+
+export const INCIDENT_SWITCH = "incident_reading";
+const PURPOSE = "incident_read";
+const BACKFILL_PURPOSE = "incident_backfill";
+const ACTOR = "incidents:read";
+
+const MAX_POSTS_PER_RUN = 20;
+/** Runs start every 15 minutes; a slow model must not run into the next one. */
+const MAX_RUN_MS = 8 * 60_000;
+const DAY_MS = 86_400_000;
+const NEW_DAYS = 2;
+const BACKFILL_DAYS = 30;
+/** The archive is read while at most this many posts wait for the ordinary pipeline. */
+const MAX_QUEUED = 30;
+/** A post whose reply could not be read is asked about this many times in all. */
+const MAX_ATTEMPTS = 3;
+/** The checked readings: far more than the reader adds in the longest period the page shows. */
+const MAX_CHECKED = 10_000;
+/** Close to the longest reply seen, thinking included (4,414 tokens over 92 calls). */
+const OUTPUT_RESERVE = 5_000;
+/** Cyrillic runs to about three characters a token. */
+const CHARS_PER_TOKEN = 3;
+
+function positiveFromEnv(name: string, fallback: number): number {
+  const n = Number(process.env[name]?.trim().replace(/_/g, "") || fallback);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+/** New posts and the controls share one ceiling. */
+export async function incidentBudget(): Promise<IncidentBudget> {
+  return {
+    used: await serverServices().verification.usedToday([PURPOSE]),
+    ceiling: {
+      input: positiveFromEnv("INCIDENT_DAILY_INPUT_TOKENS", 600_000),
+      output: positiveFromEnv("INCIDENT_DAILY_OUTPUT_TOKENS", 150_000),
+    },
+  };
+}
+
+/** The archive has its own, so it never takes from new posts. A post is mostly reply, hence 4. */
+export async function incidentBackfillBudget(): Promise<IncidentBudget> {
+  const output = positiveFromEnv("INCIDENT_BACKFILL_DAILY_OUTPUT_TOKENS", 500_000);
+  return {
+    used: await serverServices().verification.usedToday([BACKFILL_PURPOSE]),
+    ceiling: { input: 4 * output, output },
+  };
+}
+
+/** The first provider with a key and its tier 1 model: the same one that reads posts first. */
+function currentReader(): IncidentReader | undefined {
+  const provider = getAvailableProviders()[0];
+  return (
+    provider && {
+      provider: provider.name,
+      model: getProviderModel(provider, "tier1"),
+      promptVersion: INCIDENT_PROMPT_VERSION,
+    }
+  );
+}
+
+type Answer =
+  | { items: ReadIncident[] }
+  /** The reply could not be read, or the call failed for this post alone. */
+  | { unreadable: string }
+  /** The next call would fail the same way: nothing is counted against the post. */
+  | { stop: string };
+
+async function ask(
+  reader: IncidentReader,
+  post: Pick<IncidentPost, "text" | "publishedAt" | "createdAt">,
+  purpose: typeof PURPOSE | typeof BACKFILL_PURPOSE,
+): Promise<Answer> {
+  const { system, prompt } = incidentPrompt(post);
+  const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
+  const { used, ceiling } =
+    purpose === PURPOSE ? await incidentBudget() : await incidentBackfillBudget();
+  if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output)
+    return { stop: `daily token ceiling reached (${purpose})` };
+  const res = await chatCompletionOnce({
+    provider: reader.provider,
+    model: reader.model,
+    system,
+    prompt,
+    json: true,
+    tier: "tier1",
+    purpose,
+  });
+  const { verification } = serverServices();
+  if (!res.ok) {
+    if (res.outage) return { stop: `model unavailable: ${res.error}`.slice(0, 200) };
+    await verification.recordUsage(purpose, { input: estimate, output: 0 });
+    return { unreadable: res.error };
+  }
+  await verification.recordUsage(
+    purpose,
+    res.usage ?? { input: estimate, output: Math.ceil(res.content.length / CHARS_PER_TOKEN) },
+  );
+  const items = readIncidentReply(parseModelJson(res.content), post.text);
+  return items ? { items } : { unreadable: "the reply holds no list of incidents" };
+}
+
+/** Asks the controls that are due. Returns why the run must stop, if it must. */
+async function askControls(reader: IncidentReader, now: number): Promise<string | undefined> {
+  const { incidentReads } = serverServices();
+  for (const control of controlsDue(await incidentReads.controlAnswers(reader), now)) {
+    const askedAt = new Date(now).toISOString();
+    const answer = await ask(reader, { text: control.text, createdAt: askedAt }, PURPOSE);
+    if ("stop" in answer) return answer.stop;
+    // No answer decides nothing; the control stays due.
+    if ("unreadable" in answer) continue;
+    await incidentReads.saveControlAnswer(
+      reader,
+      { controlId: control.id, right: controlRight(control, answer.items), askedAt },
+      answer.items,
+    );
+  }
+  return undefined;
+}
+
+const standingText = (s: ReturnType<typeof incidentReaderStanding>) =>
+  s.answered < s.controls
+    ? `${s.answered} of ${s.controls} controls answered`
+    : `its controls are below the bar: ${s.found} of ${s.incidentPosts} incidents found, ${s.invented} invented on ${s.traps} traps`;
+
+const daysAgo = (now: number, days: number) => new Date(now - days * DAY_MS).toISOString();
+
+/** Unread posts of the last two days, and older ones back to the backfill window, newest first. */
+async function unreadPosts(
+  now: number,
+  days: number,
+): Promise<{ fresh: IncidentPost[]; older: IncidentPost[] }> {
+  const posts = await serverServices().incidentReads.unread(
+    INCIDENT_PROMPT_VERSION,
+    daysAgo(now, days),
+    { scope: READ_SCOPE, maxAttempts: MAX_ATTEMPTS },
+  );
+  const wanted = posts
+    .filter((p) => wantsReading(p))
+    .sort((a, b) => (postTime(b) ?? 0) - (postTime(a) ?? 0));
+  const isFresh = (p: IncidentPost) => p.createdAt >= daysAgo(now, NEW_DAYS);
+  return { fresh: wanted.filter(isFresh), older: wanted.filter((p) => !isFresh(p)) };
+}
+
+export interface IncidentReadingReport {
+  ran: boolean;
+  reason: string;
+  read: number;
+  backfilled: number;
+  unreadable: number;
+  incidents: number;
+  withdrawn: number;
+}
+
+export async function runIncidentReading(
+  opts: { now?: number } = {},
+): Promise<IncidentReadingReport> {
+  const report: IncidentReadingReport = {
+    ran: false,
+    reason: "",
+    read: 0,
+    backfilled: 0,
+    unreadable: 0,
+    incidents: 0,
+    withdrawn: 0,
+  };
+  const skipped = (reason: string) => ({ ...report, reason });
+  const { incidentReads } = serverServices();
+  if (!incidentReads.available) return skipped("no database configured");
+  if (!(await storedSwitch(INCIDENT_SWITCH)).on) return skipped("incident reading is off");
+  const reader = currentReader();
+  if (!reader) return skipped("no AI provider has a key");
+
+  const now = opts.now ?? Date.now();
+  const started = Date.now();
+  report.ran = true;
+
+  let stop = await askControls(reader, now);
+  const standing = incidentReaderStanding(await incidentReads.controlAnswers(reader));
+  if (!stop && !standing.passed) stop = standingText(standing);
+
+  const added: { id: string; incidents: number }[] = [];
+  const read = async (posts: IncidentPost[], purpose: typeof PURPOSE | typeof BACKFILL_PURPOSE) => {
+    for (const post of posts) {
+      if (stop || report.read + report.backfilled + report.unreadable >= MAX_POSTS_PER_RUN) return;
+      if (Date.now() - started > MAX_RUN_MS) {
+        stop = "time limit reached";
+        return;
+      }
+      const answer = await ask(reader, post, purpose);
+      const at = new Date(now).toISOString();
+      if ("stop" in answer) {
+        stop = answer.stop;
+      } else if ("unreadable" in answer) {
+        await incidentReads.noteUnreadable(post.id, reader, at);
+        report.unreadable++;
+      } else {
+        await incidentReads.save({ ...reader, postId: post.id, readAt: at, items: answer.items });
+        report[purpose === PURPOSE ? "read" : "backfilled"]++;
+        if (answer.items.length) added.push({ id: post.id, incidents: answer.items.length });
+      }
+    }
+  };
+
+  try {
+    if (!stop) {
+      await read((await unreadPosts(now, NEW_DAYS)).fresh, PURPOSE);
+      const queued = stop ? 0 : await incidentReads.queued();
+      if (queued > MAX_QUEUED) stop = `the archive waits for ${queued} queued post(s)`;
+      if (!stop && report.read + report.unreadable < MAX_POSTS_PER_RUN)
+        await read((await unreadPosts(now, BACKFILL_DAYS)).older, BACKFILL_PURPOSE);
+    }
+  } finally {
+    // Whatever stopped the run, what it stored is on the record and can be undone.
+    report.incidents = added.reduce((n, a) => n + a.incidents, 0);
+    if (added.length) {
+      incidentsChanged();
+      await recordAutonomyEvent({
+        action: "incidents_read",
+        actor: ACTOR,
+        actorKind: "ai",
+        targetCollection: "incident_reads",
+        targetId: `run:${new Date(now).toISOString()}`,
+        after: { ...reader, postIds: added.map((a) => a.id), incidents: report.incidents },
+        reason: `${report.incidents} incident(s) read in ${added.length} of ${report.read + report.backfilled} post(s)`,
+      });
+    }
+  }
+  report.withdrawn = await withdrawFaulty(now);
+  report.reason = stop || "read every post it had room for";
+
+  if (!added.length && !report.withdrawn)
+    await recordAutonomyEvent({
+      action: "incident_reading_run",
+      actor: ACTOR,
+      actorKind: "ai",
+      targetCollection: "incident_reads",
+      targetId: "run",
+      reason: report.reason,
+      after: { read: report.read, backfilled: report.backfilled, unreadable: report.unreadable },
+      reversible: false,
+    });
+  return report;
+}
+
+/** Withdraws the readings the calendar or the register rules out; one the owner put back stands. */
+async function withdrawFaulty(now: number): Promise<number> {
+  const { incidentReads } = serverServices();
+  const gaz = gazetteer();
+  const faults = (await incidentReads.inForce(MAX_CHECKED)).flatMap(({ reading, post }) => {
+    const fault = reading.putBackAt ? undefined : readingFault(post, reading.items, gaz);
+    return fault ? [{ postId: reading.postId, fault }] : [];
+  });
+  if (!faults.length) return 0;
+  const at = new Date(now).toISOString();
+  const ids = await incidentReads.withdraw(
+    faults.map((f) => f.postId),
+    "the check after each run",
+    at,
+  );
+  incidentsChanged();
+  await recordAutonomyEvent({
+    action: "incidents_withdrawn",
+    actor: `${ACTOR}:check`,
+    actorKind: "heuristic",
+    targetCollection: "incident_reads",
+    targetId: `check:${at}`,
+    before: { inForce: true },
+    after: { inForce: false, postIds: ids, faults },
+    reason: `${ids.length} reading(s) withdrawn: ${faults.map((f) => f.fault).join("; ")}`,
+  });
+  return ids.length;
+}
+
+const postIdsOf = (e: AutonomyEvent | undefined): string[] => {
+  const ids = (e?.after as { postIds?: unknown } | null | undefined)?.postIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+};
+
+/** The newest ledger row of these kinds for a run, which holds the posts it changed. */
+async function postsOf(targetId: string, actions: readonly string[]): Promise<string[]> {
+  const page = await serverServices().ledger.page({ actions, target: targetId, limit: 1 });
+  return postIdsOf(page.events[0]);
+}
+
+/** The owner takes back what one run read: its incidents leave the page and are not read again. */
+export async function takeBackIncidents(
+  targetId: string,
+): Promise<{ withdrawn: boolean; reason: string }> {
+  const { incidentReads, ledger } = serverServices();
+  const ids = await incidentReads.withdraw(
+    await postsOf(targetId, ["incidents_read", "incidents_put_back"]),
+    "taken back by the owner",
+    new Date().toISOString(),
+  );
+  if (!ids.length) return { withdrawn: false, reason: "none of its readings is in force" };
+  incidentsChanged();
+  await recordAutonomyEvent({
+    action: "incidents_withdrawn",
+    actor: "analyst",
+    actorKind: "analyst",
+    targetCollection: "incident_reads",
+    targetId,
+    before: { inForce: true },
+    after: { inForce: false, postIds: ids },
+    reason: `${ids.length} reading(s) taken back`,
+  });
+  await ledger.markReversed(
+    "incidents_withdrawn",
+    "incidents_put_back",
+    "incident_reads",
+    targetId,
+  );
+  return { withdrawn: true, reason: "" };
+}
+
+/** The owner puts withdrawn readings back; the check after each run then leaves them alone. */
+export async function putBackIncidents(
+  targetId: string,
+): Promise<{ withdrawn: boolean; reason: string }> {
+  const { incidentReads, ledger } = serverServices();
+  const ids = await incidentReads.restore(
+    await postsOf(targetId, ["incidents_withdrawn"]),
+    new Date().toISOString(),
+  );
+  if (!ids.length) return { withdrawn: false, reason: "none of its readings is withdrawn" };
+  incidentsChanged();
+  await recordAutonomyEvent({
+    action: "incidents_put_back",
+    actor: "analyst",
+    actorKind: "analyst",
+    targetCollection: "incident_reads",
+    targetId,
+    before: { inForce: false },
+    after: { inForce: true, postIds: ids },
+    reason: `${ids.length} reading(s) put back`,
+  });
+  // Not a withdrawal of the kind WITHDRAWAL_OF counts: it restores the reader's own work.
+  await ledger.markReversed(
+    "incidents_put_back",
+    "incidents_withdrawn",
+    "incident_reads",
+    targetId,
+  );
+  return { withdrawn: true, reason: "" };
+}
+
+const overCeiling = ({ used, ceiling }: IncidentBudget) =>
+  used.input >= ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output;
+
+/** What the Operations page shows. Read-only. */
+export async function incidentReaderStatus(now = Date.now()): Promise<IncidentReaderStatus> {
+  const { incidentReads } = serverServices();
+  const reader = currentReader();
+  const [answers, today, backfill, posts, queued, setting] = await Promise.all([
+    reader ? incidentReads.controlAnswers(reader) : [],
+    incidentBudget(),
+    incidentBackfillBudget(),
+    unreadPosts(now, BACKFILL_DAYS),
+    incidentReads.queued(),
+    storedSwitch(INCIDENT_SWITCH),
+  ]);
+  const standing = incidentReaderStanding(answers);
+  const stopped = !incidentReads.available
+    ? "no database configured"
+    : !reader
+      ? "no AI provider has a key"
+      : !setting.on
+        ? undefined
+        : !standing.passed
+          ? standingText(standing)
+          : overCeiling(today)
+            ? "daily token ceiling reached"
+            : undefined;
+  return {
+    ...(reader ? { reader } : {}),
+    ...(stopped ? { stopped } : {}),
+    standing,
+    bar: { foundShare: CONTROL_FOUND_SHARE, maxInvented: CONTROL_MAX_INVENTED },
+    today,
+    backfill,
+    waiting: posts.fresh.length,
+    backfillLeft: posts.older.length,
+    backfillDays: BACKFILL_DAYS,
+    queued,
+    queueLimit: MAX_QUEUED,
+  };
+}

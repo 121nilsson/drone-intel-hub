@@ -355,6 +355,36 @@ export async function readCeilings(sql: boolean): Promise<CostCeiling[]> {
           }
         : noDb,
     ),
+    ceilingOf(
+      {
+        id: "incident_read",
+        name: "Incident reading",
+        stops: "No further new post is read for incidents until tomorrow.",
+        counted:
+          "Tokens (estimated where a provider reports none), UTC day, new posts and the reader's controls",
+      },
+      sql
+        ? async () => {
+            const { incidentBudget } = await import("@/shared/infra/incidents/reader.server");
+            return { tokens: await incidentBudget() };
+          }
+        : noDb,
+    ),
+    ceilingOf(
+      {
+        id: "incident_backfill",
+        name: "Incident reading, archive",
+        stops: "No further archived post is read for incidents until tomorrow.",
+        counted: "Tokens (estimated where a provider reports none), UTC day, posts of 2 to 30 days",
+      },
+      sql
+        ? async () => {
+            const { incidentBackfillBudget } =
+              await import("@/shared/infra/incidents/reader.server");
+            return { tokens: await incidentBackfillBudget() };
+          }
+        : noDb,
+    ),
   ]);
 }
 

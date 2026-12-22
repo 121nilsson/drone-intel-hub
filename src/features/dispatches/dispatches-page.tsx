@@ -22,6 +22,9 @@ import {
   useAttached,
 } from "@/shared/infra/use-services";
 import type { DispatchStatus } from "@/entities/dispatch/types";
+import type { Incident } from "@/entities/incident/types";
+import { useIncidents } from "@/shared/infra/incidents/use-incidents";
+import { EVENT_KIND_LABEL, incidentPlaceText } from "@/shared/ui/event-labels";
 import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
 import { fetchDispatchCounts } from "@/shared/infra/storage/store.functions";
 import { savedPostsLine, type ArchiveCounts } from "@/features/dispatches/saved-posts-line";
@@ -36,6 +39,7 @@ import {
   DISPATCH_FILTERS,
   countFlagged,
   fromFeedParams,
+  incidentsByPost,
   isFlaggedPost,
   toFeedSearch,
   type DispatchFilter,
@@ -97,8 +101,37 @@ function pictureSource(d: RawDispatch, byId: Map<string, RawDispatch>): RawDispa
   return canonical && storedImages(canonical).length > 0 ? canonical : d;
 }
 
+/** The widest period the Events page has, so every incident a loaded post can belong to is known. */
+const EVENT_DAYS = 90;
+/** One post can list a dozen strikes; the rest are a click away. */
+const EVENT_TAGS = 3;
+
+/** What the post reports, linked to the event on the Events page. */
+function EventTags({ incidents }: { incidents: readonly Incident[] }) {
+  const more = incidents.length - EVENT_TAGS;
+  return (
+    <>
+      {incidents.slice(0, EVENT_TAGS).map((i) => (
+        <Link
+          key={i.id}
+          to="/events"
+          search={{ days: EVENT_DAYS, incident: i.id }}
+          className={cn(chipLinkClass, "border-info/25 bg-info/10 text-info")}
+        >
+          <span className="truncate">
+            event: {EVENT_KIND_LABEL[i.kind].toLowerCase()}
+            {(i.place || i.placeText || i.country) && `, ${incidentPlaceText(i)}`}
+          </span>
+        </Link>
+      ))}
+      {more > 0 && <span className="self-center text-muted-foreground">and {more} more</span>}
+    </>
+  );
+}
+
 const DispatchItem = memo(function DispatchItem({
   d,
+  incidents,
   working,
   eventSizes,
   byId,
@@ -107,6 +140,7 @@ const DispatchItem = memo(function DispatchItem({
   assets,
 }: {
   d: RawDispatch;
+  incidents: readonly Incident[] | undefined;
   working: boolean;
   eventSizes: Map<string, number>;
   byId: Map<string, RawDispatch>;
@@ -155,12 +189,14 @@ const DispatchItem = memo(function DispatchItem({
         <span>{new Date(postTime(d)).toLocaleString()}</span>
       </div>
       {(d.droneIds?.length ||
+        incidents ||
         d.outcome === "queued" ||
         (d.status === "duplicate" && d.duplicateOf)) && (
         <div className="mt-2 flex flex-wrap gap-2 font-mono text-xs">
           {d.droneIds?.map((id) => (
             <SystemChip key={id} id={id} name={id} />
           ))}
+          {incidents && <EventTags incidents={incidents} />}
           {d.outcome === "queued" && (
             <Link
               to="/intake"
@@ -245,7 +281,9 @@ export function DispatchesPage({
   const sources = useSources();
   const stateFn = useServerFn(getSyncState);
   const state = useMemo(() => fromFeedParams(url), [url]);
-  const { q, status, sourceId, flagged } = state;
+  const { q, status, sourceId, flagged, events } = state;
+  const reported = useIncidents(EVENT_DAYS);
+  const ofPost = useMemo(() => incidentsByPost(reported.data?.incidents ?? []), [reported.data]);
   const setQ = (next: string) => setUrl(toFeedSearch({ ...state, q: next }));
   const setFilter = (next: DispatchFilter) => {
     setUrl(toFeedSearch({ ...state, status: next }));
@@ -257,6 +295,10 @@ export function DispatchesPage({
   };
   const setFlagged = (next: boolean) => {
     setUrl(toFeedSearch({ ...state, flagged: next }));
+    setLimit(20);
+  };
+  const setEvents = (next: boolean) => {
+    setUrl(toFeedSearch({ ...state, events: next }));
     setLimit(20);
   };
   const [limit, setLimit] = useState(20);
@@ -297,6 +339,10 @@ export function DispatchesPage({
   }, []);
 
   const flaggedCount = useMemo(() => countFlagged(dispatches), [dispatches]);
+  const eventCount = useMemo(
+    () => dispatches.reduce((n, d) => n + (ofPost.has(d.id) ? 1 : 0), 0),
+    [dispatches, ofPost],
+  );
   const counts = useMemo(() => {
     const c: Record<DispatchStatus, number> = {
       pending: 0,
@@ -329,6 +375,7 @@ export function DispatchesPage({
         (status === "all" || d.status === status) &&
         (!sourceId || d.sourceId === sourceId) &&
         (!flagged || isFlaggedPost(d)) &&
+        (!events || ofPost.has(d.id)) &&
         (!needle ||
           d.text.toLowerCase().includes(needle) ||
           d.sourceName.toLowerCase().includes(needle) ||
@@ -338,7 +385,7 @@ export function DispatchesPage({
           d.id.toLowerCase().includes(needle) ||
           (d.droneIds ?? []).some((id) => systemNames.get(id)?.includes(needle))),
     );
-  }, [dispatches, status, sourceId, flagged, needle, systemNames, state.day]);
+  }, [dispatches, status, sourceId, flagged, events, ofPost, needle, systemNames, state.day]);
   const shown = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
   const [blur] = useImageBlur();
   const byId = useMemo(() => new Map(dispatches.map((d) => [d.id, d])), [dispatches]);
@@ -368,7 +415,7 @@ export function DispatchesPage({
       </div>
 
       <div className="sticky top-(--app-header-height) z-30 space-y-2 rounded-lg border border-border bg-card p-3 shadow-xs">
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap">
           {STATUSES.map((k) => (
             <FilterChip key={k} pressed={status === k} onClick={() => setFilter(k)}>
               {k} {k === "all" ? dispatches.length : counts[k]}
@@ -376,6 +423,9 @@ export function DispatchesPage({
           ))}
           <FilterChip pressed={flagged} onClick={() => setFlagged(!flagged)}>
             flagged {flaggedCount}
+          </FilterChip>
+          <FilterChip pressed={events} onClick={() => setEvents(!events)}>
+            events {reported.data ? eventCount : reported.status === "loading" ? "…" : "?"}
           </FilterChip>
           {state.day && (
             <FilterChip pressed onClick={() => setUrl({ ...url, day: "" })}>
@@ -387,6 +437,14 @@ export function DispatchesPage({
         {flagged && (
           <p className="text-xs text-muted-foreground">
             Covers the posts loaded here. Every flag is also a ledger event.
+          </p>
+        )}
+        {reported.status === "failed" && (
+          <p role="alert" className="flex flex-wrap items-center gap-x-2 text-xs text-warning">
+            Which posts report an event could not be {reported.data ? "refreshed" : "loaded"}.
+            <Btn variant="link" size="sm" onClick={reported.retry}>
+              Try again
+            </Btn>
           </p>
         )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -416,7 +474,7 @@ export function DispatchesPage({
 
       {/* A filtered view that matches nothing is not the same situation as an empty archive. */}
       {shown.length === 0 ? (
-        attached ? (
+        attached && !(events && reported.status === "loading") ? (
           <Panel>
             {dispatches.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -429,7 +487,7 @@ export function DispatchesPage({
             ) : (
               <p className="text-sm text-muted-foreground">
                 No posts match the current filters.
-                {(status !== "all" || sourceId || flagged || q.trim() !== "") && (
+                {(status !== "all" || sourceId || flagged || events || q.trim() !== "") && (
                   <>
                     {" "}
                     Try a{" "}
@@ -453,6 +511,7 @@ export function DispatchesPage({
             <DispatchItem
               key={d.id}
               d={d}
+              incidents={ofPost.get(d.id)}
               working={workingId === d.id}
               eventSizes={eventSizes}
               byId={byId}

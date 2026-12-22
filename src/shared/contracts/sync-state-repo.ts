@@ -21,4 +21,6 @@ export interface SyncStateRepo {
    * then reports sync state as unavailable, which is different from "configured, nothing stored").
    */
   readSlots(names: readonly string[]): Promise<SyncSlotRow[] | null>;
+  /** Stores a slot's payload and the time of it. False when the backend has no database. */
+  writeSlot(name: string, result: unknown): Promise<boolean>;
 }

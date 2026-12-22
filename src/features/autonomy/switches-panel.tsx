@@ -6,8 +6,8 @@ import { Panel, Tag } from "@/shared/ui/primitives";
 import { useSwitches } from "./use-operations-status";
 
 /**
- * Which autonomous loops are switched on. State only: the owner changes a switch in the
- * environment, and no control here can. A switch that is off or set by hand is what differs from
+ * Which autonomous loops are switched on. State only: a switch is changed in the environment, or
+ * by its own button elsewhere on the page. A switch that is off or set by hand is what differs from
  * the code's defaults, so those rows stay in view and the defaults fold.
  */
 
@@ -140,7 +140,8 @@ export function SwitchesPanel({ id }: { id?: string }) {
       <p className="text-xs text-muted-foreground">
         A switch is read from its environment variable each time its loop runs, so changing one
         takes a restart or redeploy with the variable set (the value off turns it off; unset or
-        empty keeps the default; any other value counts as on). This page only shows state.
+        empty keeps the default; any other value counts as on). incident_reading has a button above
+        instead, and its variable can only turn it off.
       </p>
       {error && (
         <p role="alert" className="mt-2 text-xs text-destructive">

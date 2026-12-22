@@ -5,4 +5,7 @@ export const nullSyncStateRepo: SyncStateRepo = {
   async readSlots() {
     return null;
   },
+  async writeSlot() {
+    return false;
+  },
 };

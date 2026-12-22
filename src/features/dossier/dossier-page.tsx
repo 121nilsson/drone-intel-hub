@@ -280,7 +280,7 @@ export function DossierPage({ id }: { id: string }) {
         )}
         {tab === "history" && (
           <>
-            <EventsPanel events={d.reportedEvents} />
+            <EventsPanel events={d.reportedEvents} systemId={d.id} />
             <div className="grid items-start gap-4 lg:grid-cols-2">
               <EvolutionTimeline drone={d} />
               <ClaimTimeline drone={d} />

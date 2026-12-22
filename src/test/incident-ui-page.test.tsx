@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Incident } from "@/entities/incident/types";
+import { EventsPage } from "@/features/incidents/events-page";
+import type { EventsSearch } from "@/features/incidents/search";
+import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
+import { incident, place } from "./incident-ui-fixtures";
+
+const fetchIncidents = vi.hoisted(() => vi.fn());
+vi.mock("@/shared/infra/incidents/incidents.functions", () => ({ fetchIncidents }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, params, search, children, ...rest }: Record<string, unknown>) => (
+    <a
+      href={`${String(to).replace("$id", (params as { id?: string })?.id ?? "")}${search ? `?${JSON.stringify(search)}` : ""}`}
+      {...rest}
+    >
+      {children as string}
+    </a>
+  ),
+}));
+
+const kyiv = place({ id: "703448", name: "Kyiv", lat: 50.45, lon: 30.52 });
+const list: Incident[] = [
+  incident({
+    id: "a",
+    date: "2026-12-21",
+    place: kyiv,
+    systems: [{ id: "geran-2", name: "Geran-2" }],
+    outlets: 3,
+  }),
+  incident({ id: "b", kind: "shootdown", place: kyiv, reportedOn: "2026-12-20" }),
+  incident({
+    id: "c",
+    place: place({ id: "r:UA.07", name: "Kharkiv", precision: "region", region: "UA.07" }),
+    reports: [
+      {
+        postId: "p3",
+        source: "Someone · javascript:alert(1)",
+        quote: "<img src=x onerror=alert(1)> hit",
+        reportedOn: "2026-12-19",
+        readBy: "incident_reader",
+      },
+    ],
+  }),
+  incident({ id: "d", placeText: "Hvardiyske", unplaced: "launch_site" }),
+  incident({ id: "e", country: "UA", unplaced: "country_only" }),
+];
+
+function Page({ start = {}, seen }: { start?: EventsSearch; seen?: (s: EventsSearch) => void }) {
+  const [search, setSearch] = useState(start);
+  return (
+    <EventsPage
+      search={search}
+      onSearch={(s) => {
+        setSearch(s);
+        seen?.(s);
+      }}
+    />
+  );
+}
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  fetchIncidents.mockImplementation(async ({ data }: { data: { days: number } }) => ({
+    days: data.days,
+    incidents: list,
+    generatedAt: "2026-12-22T12:00:00Z",
+  }));
+});
+afterEach(() => {
+  cleanup();
+  forgetIncidents();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+const toggle = (name: RegExp) => screen.getByRole("button", { name });
+
+describe("the Events page", () => {
+  it("says how many are on the map and how many are not", async () => {
+    render(<Page />);
+    await screen.findByText("5 events: 3 on the map at 2 places, 2 not placed.");
+    expect(screen.getByText("3 outlets")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/confirmed|independent|corroborated/i);
+  });
+
+  it("opens to the quotes, as text, and links only to web addresses", async () => {
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Strike, Kharkiv region/ }));
+    expect(screen.getByText(/<img src=x onerror=alert\(1\)> hit/)).toBeTruthy();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+    expect(screen.getByText("read by AI in a post that names no system")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open in feed" }).getAttribute("href")).toContain("p3");
+  });
+
+  it("lists the unplaced by reason and filters them", async () => {
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: "Not placed 2" }));
+    expect(toggle(/^Strike, Hvardiyske/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Strike, Kharkiv/ })).toBeNull();
+    fireEvent.click(toggle(/^Only a country is stated 1$/));
+    expect(screen.queryByRole("button", { name: /^Strike, Hvardiyske/ })).toBeNull();
+    expect(toggle(/^Strike, Ukraine/)).toBeTruthy();
+  });
+
+  it("chooses a place on the map with the keyboard, and the list follows", async () => {
+    const seen = vi.fn();
+    render(<Page seen={seen} />);
+    const mark = await screen.findByRole("button", {
+      name: "Kyiv. 2 events: Strike 1, Shot down 1.",
+    });
+    const map = screen.getByRole("group", { name: /^Map of the events/ });
+    const marks = within(map).getAllByRole("button");
+    expect(marks).toHaveLength(2);
+    // One stop in the tab order, and the arrows go on from there.
+    expect(marks.filter((m) => m.getAttribute("tabindex") === "0")).toHaveLength(1);
+    act(() => mark.focus());
+    fireEvent.keyDown(mark, { key: "ArrowRight" });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Kharkiv region. Strike. Only the area is stated.",
+    );
+    fireEvent.keyDown(mark, { key: "Enter" });
+    expect(seen).toHaveBeenLastCalledWith({ place: "703448" });
+    expect(mark.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("2 events here.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Strike, Kharkiv/ })).toBeNull();
+    fireEvent.keyDown(mark, { key: "Escape" });
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+
+  it("marks the place of the row that is opened", async () => {
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Strike, Kharkiv region/ }));
+    const mark = await screen.findByRole("button", { name: /^Kharkiv region\. Strike/ });
+    expect(mark.getAttribute("aria-pressed")).toBe("true");
+    expect(mark.getAttribute("data-form")).toBe("outline");
+  });
+
+  it("narrows to some days with the keyboard", async () => {
+    render(<Page />);
+    const last = await screen.findByRole("slider", { name: "Last day" });
+    expect(last.getAttribute("aria-valuetext")).toBe("22 Dec 2026");
+    act(() => last.focus());
+    fireEvent.keyDown(last, { key: "ArrowLeft" });
+    fireEvent.keyDown(last, { key: "ArrowLeft" });
+    expect(last.getAttribute("aria-valuetext")).toBe("20 Dec 2026");
+    expect(screen.getByText(/^1 event: 1 on the map/)).toBeTruthy();
+  });
+
+  it("says so when the linked event is not in the period, and offers the longest", async () => {
+    const seen = vi.fn();
+    render(<Page start={{ incident: "gone" }} seen={seen} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Look in 90 days" }));
+    expect(seen).toHaveBeenLastCalledWith({ days: 90, incident: "gone" });
+  });
+
+  it("shows a failure and tries again; it never reads as a quiet week", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchIncidents.mockRejectedValueOnce(new Error("database unavailable"));
+    render(<Page />);
+    expect((await screen.findByRole("alert")).textContent).toContain("database unavailable");
+    expect(document.body.textContent).not.toMatch(/No strike/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText(/^5 events:/);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks once for panels that show the same period", async () => {
+    render(
+      <>
+        <Page />
+        <Page />
+      </>,
+    );
+    await waitFor(() => expect(screen.getAllByText(/^5 events:/)).toHaveLength(2));
+    expect(fetchIncidents).toHaveBeenCalledTimes(1);
+  });
+});

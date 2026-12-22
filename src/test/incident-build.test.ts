@@ -1,0 +1,215 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildIncidents,
+  draftsFromReading,
+  draftsFromSystems,
+  incidentDay,
+} from "@/entities/incident/build";
+import { namesLaunchSite } from "@/entities/incident/launch-site";
+import type { IncidentDraft } from "@/entities/incident/types";
+import { weaponsIn } from "@/entities/incident/weapon";
+import type { Drone, ReportedEvent } from "@/entities/drone/types";
+import { gazetteer } from "@/shared/infra/incidents/gazetteer.server";
+
+let n = 0;
+function draft(over: Partial<IncidentDraft> & { on?: string; outlet?: string; quote?: string }) {
+  const { on = "2026-12-10", outlet = `Outlet ${++n}`, quote = `quote ${++n}`, ...rest } = over;
+  return {
+    kind: "strike",
+    weapons: ["drone"],
+    placeText: "Kyiv",
+    country: "UA",
+    systems: [],
+    reports: [
+      {
+        postId: `p${++n}`,
+        source: `${outlet} · https://example.org/${n}`,
+        quote,
+        reportedOn: on,
+        readBy: "extraction",
+      },
+    ],
+    ...rest,
+  } as IncidentDraft;
+}
+const build = (...d: IncidentDraft[]) => buildIncidents(d, gazetteer());
+
+describe("buildIncidents", () => {
+  it("joins two outlets on kind, place and day, across languages", () => {
+    const got = build(
+      draft({ date: "2026-12-09", weapons: ["missile"] }),
+      draft({ date: "2026-12-09", placeText: "Київ" }),
+    );
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ outlets: 2, weapons: ["missile", "drone"] });
+  });
+
+  it("one outlet twice is one outlet", () => {
+    const got = build(
+      draft({ date: "2026-12-09", outlet: "Same" }),
+      draft({ date: "2026-12-09", outlet: "Same" }),
+    );
+    expect(got.map((i) => i.outlets)).toEqual([1]);
+  });
+
+  it.each([
+    ["another day", { date: "2026-12-08" }],
+    ["another kind", { date: "2026-12-09", kind: "shootdown" as const }],
+    ["the region and not the town", { date: "2026-12-09", placeText: "Kyiv region" }],
+    ["outside the town", { date: "2026-12-09", placeText: "near Kyiv" }],
+  ])("keeps %s apart", (_, over) => {
+    expect(build(draft({ date: "2026-12-09" }), draft(over))).toHaveLength(2);
+  });
+
+  it("an undated report joins the one dated incident of the day before", () => {
+    const got = build(draft({ date: "2026-12-09" }), draft({ on: "2026-12-10" }));
+    expect(got).toHaveLength(1);
+    expect(got[0]!.date).toBe("2026-12-09");
+  });
+
+  it("an undated report that fits two dated incidents joins neither", () => {
+    const got = build(
+      draft({ date: "2026-12-09" }),
+      draft({ date: "2026-12-10" }),
+      draft({ on: "2026-12-10" }),
+    );
+    expect(got).toHaveLength(3);
+  });
+
+  it("two undated reports of different days are two incidents, of one day one", () => {
+    expect(build(draft({ on: "2026-12-09" }), draft({ on: "2026-12-10" }))).toHaveLength(2);
+    expect(build(draft({ on: "2026-12-10" }), draft({ on: "2026-12-10" }))).toHaveLength(1);
+  });
+
+  it("a year alone joins nothing", () => {
+    expect(build(draft({ date: "2026" }), draft({ date: "2026" }))).toHaveLength(2);
+  });
+
+  it("one sentence filed under two systems is one incident with both", () => {
+    const report = {
+      postId: "p",
+      source: "O · https://example.org",
+      quote: "Neptune and FP-5 hit the plant",
+      reportedOn: "2026-12-10",
+      readBy: "extraction" as const,
+    };
+    const shared = { placeText: "the plant", country: "RU", reports: [report] };
+    const got = build(
+      draft({ ...shared, systems: [{ id: "a", name: "A" }] }),
+      draft({ ...shared, systems: [{ id: "b", name: "B" }] }),
+    );
+    expect(got).toHaveLength(1);
+    expect(got[0]!.systems.map((s) => s.id)).toEqual(["a", "b"]);
+    expect(got[0]!.reports).toHaveLength(1);
+  });
+
+  it("one sentence about two places is two incidents with their own ids", () => {
+    const quote = "Strikes on Kyiv and Kharkiv";
+    const got = build(
+      draft({ quote, outlet: "O" }),
+      draft({ quote, outlet: "O", placeText: "Kharkiv" }),
+    );
+    expect(new Set(got.map((i) => i.id)).size).toBe(2);
+  });
+
+  it("unplaced reports join only on the same wording and date", () => {
+    const of = (over: object) => draft({ placeText: "a warehouse", ...over });
+    expect(build(of({ date: "2026-12-09" }), of({ date: "2026-12-09" }))).toHaveLength(1);
+    expect(build(of({}), of({}))).toHaveLength(2);
+  });
+
+  it("leaves out what states neither place, country nor date", () => {
+    const { placeText: _p, country: _c, ...bare } = draft({});
+    expect(build(bare)).toHaveLength(0);
+    expect(build({ ...bare, date: "2026-12-09" })).toHaveLength(1);
+  });
+
+  it("keeps an id when a later report joins", () => {
+    const first = draft({ date: "2026-12-09", on: "2026-12-09" });
+    const [before] = build(first);
+    const [after] = build(first, draft({ date: "2026-12-09", on: "2026-12-11" }));
+    expect(after!.id).toBe(before!.id);
+  });
+});
+
+describe("a launch site is not where it hit", () => {
+  it.each([
+    ["Russia launched Iskander missiles from Russia's Bryansk region", "Bryansk region"],
+    ["25 крылатых ракет из воздушного пространства Вологодской области", "Вологодская область"],
+    ["The aircraft reached launch positions in the Bryansk region and fired", "Bryansk region"],
+  ])("%s", (quote, placeText) => {
+    expect(namesLaunchSite(quote, placeText)).toBe(true);
+    expect(build(draft({ quote, placeText, country: "RU" }))[0]!.unplaced).toBe("launch_site");
+  });
+
+  it.each([
+    ["Drones launched from Ukraine struck a plant in Bryansk", "Bryansk"],
+    ["Дрони атакували завод у Брянську", "Брянськ"],
+    ["A drone attack on Bryansk", "Bryansk"],
+  ])("stays a target: %s", (quote, placeText) => {
+    expect(namesLaunchSite(quote, placeText)).toBe(false);
+  });
+});
+
+describe("weaponsIn", () => {
+  it.each([
+    ["A Shahed drone hit a school", ["drone"]],
+    ["Ракета влучила в міст", ["missile"]],
+    ["drones and missiles", ["drone", "missile"]],
+    ["Авиабомба попала в дом", ["other"]],
+    ["The plant was hit", ["not_stated"]],
+  ])("%s", (text, want) => {
+    expect(weaponsIn(text)).toEqual(want);
+  });
+});
+
+describe("the drafts", () => {
+  it("leaves out events that belong to no map", () => {
+    const event = (kind: ReportedEvent["kind"]): ReportedEvent =>
+      ({
+        id: kind,
+        kind,
+        place: "Kyiv",
+        sources: [{ source: "O · https://example.org", evidence: "q", date: "2026-12-10" }],
+      }) as unknown as ReportedEvent;
+    const drone = {
+      id: "d",
+      name: "D",
+      reportedEvents: [event("strike"), event("test")],
+    } as unknown as Drone;
+    expect(draftsFromSystems([drone]).map((d) => d.kind)).toEqual(["strike"]);
+  });
+
+  it("a reading with only a launch place is not placed", () => {
+    const post = {
+      id: "p",
+      sourceName: "O",
+      url: "https://example.org",
+      publishedAt: "2026-12-10T10:00:00Z",
+      createdAt: "2026-12-10T11:00:00Z",
+    };
+    const [d] = draftsFromReading(post as never, [
+      {
+        kind: "strike",
+        weapon: "drone",
+        launchPlace: "Oryol",
+        dateLabel: "yesterday",
+        quote: "launched from Oryol",
+      },
+    ]);
+    expect(d).toMatchObject({ date: "2026-12-09", launchOnly: true });
+    expect(build(d!)[0]!.unplaced).toBe("launch_site");
+  });
+});
+
+describe("incidentDay", () => {
+  it.each([
+    [{ date: "2026-12-09", reportedOn: "2026-12-10" }, "2026-12-09"],
+    [{ reportedOn: "2026-12-10" }, "2026-12-10"],
+    [{ date: "2026-12", reportedOn: "2026-12-10" }, "2026-12-10"],
+    [{ date: "2026-07", reportedOn: "2026-12-10" }, "2026-07-01"],
+    [{ date: "2019", reportedOn: "2026-12-10" }, "2019-01-01"],
+  ])("%o", (i, want) => {
+    expect(incidentDay(i)).toBe(want);
+  });
+});

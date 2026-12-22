@@ -31,6 +31,7 @@ const ROUTES = [
   "/",
   "/catalog",
   "/dispatches",
+  "/events",
   "/intake",
   "/audit",
   "/evaluation",

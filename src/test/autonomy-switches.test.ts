@@ -4,6 +4,7 @@ import {
   AUTONOMY_SWITCH_NAMES,
   autonomySwitchEnabled,
   catalogRepairMode,
+  isButtonSwitch,
 } from "@/shared/infra/autonomy/switches.server";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 
@@ -93,6 +94,7 @@ describe("autonomy switch definitions", () => {
       "image_reader_vote",
       "image_reading",
       "image_review",
+      "incident_reading",
       "media_collection",
       "model_route",
       "notify",
@@ -113,7 +115,8 @@ describe("autonomy switch definitions", () => {
     for (const name of AUTONOMY_SWITCH_NAMES) {
       const s = AUTONOMY_SWITCHES[name];
       expect(s.env).toMatch(/^[A-Z_]+$/);
-      expect(s.default).toBe(true);
+      // A switch with a button starts off, until somebody presses it.
+      expect(s.default).toBe(!isButtonSwitch(name));
       expect(s.description.length).toBeGreaterThan(0);
     }
   });
@@ -145,6 +148,7 @@ describe("scheduled jobs and their switches", () => {
       "identity:review",
       "identity:scope",
       "identity:splits",
+      "incidents:read",
       "media:read",
       "media:review",
       "media:sweep",

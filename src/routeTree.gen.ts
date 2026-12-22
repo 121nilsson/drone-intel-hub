@@ -19,6 +19,7 @@ import { Route as CounterpartsRouteImport } from './routes/counterparts'
 import { Route as DesignSystemRouteImport } from './routes/design-system'
 import { Route as DispatchesRouteImport } from './routes/dispatches'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
+import { Route as EventsRouteImport } from './routes/events'
 import { Route as FamiliesRouteImport } from './routes/families'
 import { Route as FeedDotxmlRouteImport } from './routes/feed[.]xml'
 import { Route as HealthRouteImport } from './routes/health'
@@ -83,6 +84,11 @@ const DispatchesRoute = DispatchesRouteImport.update({
 const EvaluationRoute = EvaluationRouteImport.update({
   id: '/evaluation',
   path: '/evaluation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsRoute = EventsRouteImport.update({
+  id: '/events',
+  path: '/events',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FamiliesRoute = FamiliesRouteImport.update({
@@ -172,6 +178,7 @@ export interface FileRoutesByFullPath {
   '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
+  '/events': typeof EventsRoute
   '/families': typeof FamiliesRoute
   '/feed.xml': typeof FeedDotxmlRoute
   '/health': typeof HealthRoute
@@ -199,6 +206,7 @@ export interface FileRoutesByTo {
   '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
+  '/events': typeof EventsRoute
   '/families': typeof FamiliesRoute
   '/feed.xml': typeof FeedDotxmlRoute
   '/health': typeof HealthRoute
@@ -227,6 +235,7 @@ export interface FileRoutesById {
   '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
   '/evaluation': typeof EvaluationRoute
+  '/events': typeof EventsRoute
   '/families': typeof FamiliesRoute
   '/feed.xml': typeof FeedDotxmlRoute
   '/health': typeof HealthRoute
@@ -256,6 +265,7 @@ export interface FileRouteTypes {
     | '/design-system'
     | '/dispatches'
     | '/evaluation'
+    | '/events'
     | '/families'
     | '/feed.xml'
     | '/health'
@@ -283,6 +293,7 @@ export interface FileRouteTypes {
     | '/design-system'
     | '/dispatches'
     | '/evaluation'
+    | '/events'
     | '/families'
     | '/feed.xml'
     | '/health'
@@ -310,6 +321,7 @@ export interface FileRouteTypes {
     | '/design-system'
     | '/dispatches'
     | '/evaluation'
+    | '/events'
     | '/families'
     | '/feed.xml'
     | '/health'
@@ -338,6 +350,7 @@ export interface RootRouteChildren {
   DesignSystemRoute: typeof DesignSystemRoute
   DispatchesRoute: typeof DispatchesRoute
   EvaluationRoute: typeof EvaluationRoute
+  EventsRoute: typeof EventsRoute
   FamiliesRoute: typeof FamiliesRoute
   FeedDotxmlRoute: typeof FeedDotxmlRoute
   HealthRoute: typeof HealthRoute
@@ -425,6 +438,13 @@ declare module '@tanstack/react-router' {
       path: '/evaluation'
       fullPath: '/evaluation'
       preLoaderRoute: typeof EvaluationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events': {
+      id: '/events'
+      path: '/events'
+      fullPath: '/events'
+      preLoaderRoute: typeof EventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/families': {
@@ -546,6 +566,7 @@ const rootRouteChildren: RootRouteChildren = {
   DesignSystemRoute: DesignSystemRoute,
   DispatchesRoute: DispatchesRoute,
   EvaluationRoute: EvaluationRoute,
+  EventsRoute: EventsRoute,
   FamiliesRoute: FamiliesRoute,
   FeedDotxmlRoute: FeedDotxmlRoute,
   HealthRoute: HealthRoute,

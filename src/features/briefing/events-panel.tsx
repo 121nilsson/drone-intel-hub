@@ -1,22 +1,94 @@
+import { Link } from "@tanstack/react-router";
 import { CalendarRange } from "lucide-react";
+import type { ReactNode } from "react";
 import type { ReportedEventKind } from "@/entities/drone/types";
+import { eventTime } from "@/entities/drone/reported-events";
+import { incidentDay } from "@/entities/incident/build";
+import type { Incident } from "@/entities/incident/types";
 import type { WeekEvent } from "@/features/briefing/briefing-data";
 import { SystemLink } from "@/features/briefing/system-link";
+import { cn } from "@/lib/utils";
 import { CompactGroup, CompactList, CompactRow } from "@/shared/ui/compact-list";
 import { CountryFlag } from "@/shared/ui/country-badge";
-import { EVENT_KIND_ICON, EVENT_KIND_LABEL, eventDateText } from "@/shared/ui/event-labels";
+import {
+  EVENT_KIND_ICON,
+  EVENT_KIND_LABEL,
+  WEAPON_LABEL,
+  dayText,
+  eventDateText,
+  incidentPlaceText,
+} from "@/shared/ui/event-labels";
 import { EmptyNote, Panel } from "@/shared/ui/primitives";
 
 const SHOWN = 12;
+/** Of those that name no system, so a busy week of named ones does not push them all out. */
+const SHOWN_UNNAMED = 6;
 
 const KINDS = Object.keys(EVENT_KIND_ICON) as ReportedEventKind[];
+
+/** One line of the panel: an event filed under a system, or an incident that names none. */
+interface Row {
+  key: string;
+  kind: ReportedEventKind;
+  day: string;
+  title: ReactNode;
+  country: string | undefined;
+  place: string;
+  date: string | undefined;
+  outlets: number;
+}
+
+const ofSystem = (w: WeekEvent): Row => ({
+  key: `${w.drone.id}-${w.event.id}`,
+  kind: w.event.kind,
+  day: eventTime(w.event),
+  title: <SystemLink drone={w.drone} />,
+  country: w.event.country,
+  place: w.event.place ?? "",
+  date: w.event.date && eventDateText(w.event),
+  outlets: w.outlets,
+});
+
+/** Named by its weapon, since the report names no system; it opens on the Events page. */
+const ofIncident = (i: Incident): Row => ({
+  key: i.id,
+  kind: i.kind,
+  day: incidentDay(i),
+  title: (
+    <Link
+      to="/events"
+      search={{ incident: i.id }}
+      className="text-muted-foreground underline-offset-[3px] hover:underline"
+    >
+      {i.weapons.map((w) => WEAPON_LABEL[w]).join(", ")}, no system named
+    </Link>
+  ),
+  country: i.country,
+  place: i.place || i.placeText ? incidentPlaceText(i) : "",
+  date: i.date && dayText(i.date),
+  outlets: i.outlets,
+});
 
 /**
  * The week's events by kind. A date or a second outlet is the exception, so the header says what
  * holds for the rest and a row speaks up only when it differs.
  */
-export function EventsPanel({ events }: { events: readonly WeekEvent[] }) {
-  const shown = events.slice(0, SHOWN);
+export function EventsPanel({
+  events,
+  unnamed = [],
+  incomplete = false,
+}: {
+  events: readonly WeekEvent[];
+  /** The week's incidents that name no system. */
+  unnamed?: readonly Incident[];
+  /** Those could not be read. */
+  incomplete?: boolean;
+}) {
+  const total = events.length + unnamed.length;
+  const shown = [
+    ...events.slice(0, SHOWN).map(ofSystem),
+    ...unnamed.slice(0, SHOWN_UNNAMED).map(ofIncident),
+  ].sort((a, b) => b.day.localeCompare(a.day));
   return (
     <Panel
       icon={CalendarRange}
@@ -24,8 +96,7 @@ export function EventsPanel({ events }: { events: readonly WeekEvent[] }) {
       contentClassName={shown.length ? "p-0" : undefined}
       right={
         <span className="text-xs text-muted-foreground">
-          {events.length > SHOWN ? `${SHOWN} of ${events.length}` : events.length} reported this
-          week
+          {total > shown.length ? `${shown.length} of ${total}` : total} reported this week
           {shown.length > 0 && " · single source and undated unless noted"}
         </span>
       }
@@ -33,7 +104,7 @@ export function EventsPanel({ events }: { events: readonly WeekEvent[] }) {
       {shown.length ? (
         <CompactList>
           {KINDS.map((kind) => {
-            const rows = shown.filter((w) => w.event.kind === kind);
+            const rows = shown.filter((r) => r.kind === kind);
             if (!rows.length) return null;
             return (
               <CompactGroup
@@ -42,17 +113,16 @@ export function EventsPanel({ events }: { events: readonly WeekEvent[] }) {
                 title={kind === "other" ? "Other" : EVENT_KIND_LABEL[kind]}
                 count={rows.length}
               >
-                {rows.map((w) => {
-                  const noted = [
-                    w.event.date ? eventDateText(w.event) : "",
-                    w.outlets > 1 ? `${w.outlets} outlets` : "",
-                  ].filter(Boolean);
+                {rows.map((r) => {
+                  const noted = [r.date ?? "", r.outlets > 1 ? `${r.outlets} outlets` : ""].filter(
+                    Boolean,
+                  );
                   return (
                     <CompactRow
-                      key={`${w.drone.id}-${w.event.id}`}
-                      lead={w.event.country ? <CountryFlag code={w.event.country} /> : null}
-                      title={<SystemLink drone={w.drone} />}
-                      detail={w.event.place ?? ""}
+                      key={r.key}
+                      lead={r.country ? <CountryFlag code={r.country} /> : null}
+                      title={r.title}
+                      detail={r.place}
                       value={
                         noted.length ? (
                           <span className="flex flex-col text-xs text-muted-foreground sm:flex-row sm:gap-2.5">
@@ -71,6 +141,16 @@ export function EventsPanel({ events }: { events: readonly WeekEvent[] }) {
         </CompactList>
       ) : (
         <EmptyNote>No events reported this week.</EmptyNote>
+      )}
+      {incomplete && (
+        <p
+          className={cn(
+            "text-[13px] text-warning",
+            shown.length ? "px-(--panel-pad) pb-3" : "mt-2",
+          )}
+        >
+          Events that name no system could not be loaded, so they are missing here.
+        </p>
       )}
     </Panel>
   );

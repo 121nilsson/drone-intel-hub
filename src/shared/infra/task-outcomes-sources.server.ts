@@ -85,6 +85,21 @@ export const imageReadingOutcome = (r: {
     : r.reason,
 });
 
+export const incidentReadingOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  read: number;
+  backfilled: number;
+  unreadable: number;
+  incidents: number;
+  withdrawn: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.read} new post(s) read, ${r.backfilled} from the archive, ${r.incidents} incident(s) found, ${r.unreadable} unreadable repl(ies), ${r.withdrawn} reading(s) withdrawn (${r.reason})`
+    : r.reason,
+});
+
 export const relevanceOutcome = (r: {
   ran: boolean;
   reason: string;

@@ -8,6 +8,7 @@ import { AttemptPanel } from "./attempt-panel";
 import { BackupPanel } from "./backup-panel";
 import { BudgetPanel } from "./budget-panel";
 import { CostPanel } from "./cost-panel";
+import { IncidentReaderPanel } from "./incident-reader-panel";
 import { MediaPanel } from "./media-panel";
 import { SourceHealthPanel } from "./source-health-panel";
 import { SwitchesPanel } from "./switches-panel";
@@ -17,12 +18,13 @@ import { useCostReport, useOpsStatus, useSwitches } from "./use-operations-statu
  * Whether the engine is running: which loops are switched on, when each job last ran and what it
  * said, what the AI work costs against its daily ceilings, which sources fail to fetch, and whether
  * the backups would restore.
- * Read-only. What the loops decided is on the Ledger page; how well the checks are measured is on
+ * Read-only but for the incident reader's button. What the loops decided is on the Ledger page; how well the checks are measured is on
  * the Autonomy page.
  */
 
 const SECTIONS = [
   { id: "jobs", label: "Jobs" },
+  { id: "incident-reading", label: "Incident reading" },
   { id: "switches", label: "Switches" },
   { id: "cost", label: "Tokens and cost" },
   { id: "budgets", label: "Provider budgets" },
@@ -104,8 +106,8 @@ export function OperationsPage() {
         subtitle={
           <>
             Whether the engine is running: which loops are on, when each job last ran, what the AI
-            work costs, which sources fail, and whether the backups restore. Nothing here changes a
-            setting.
+            work costs, which sources fail, and whether the backups restore. Only incident reading
+            is switched on and off here.
             <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
               <Link to="/ledger" className="hover:text-foreground">
                 Ledger: what it decided →
@@ -126,6 +128,7 @@ export function OperationsPage() {
       <SectionNav sections={SECTIONS} label="Sections of the Operations page" />
 
       <JobStatusView id="jobs" status={jobs} />
+      <IncidentReaderPanel id="incident-reading" />
       <SwitchesPanel id="switches" />
       <CostPanel id="cost" />
       <BudgetPanel id="budgets" />

@@ -33,6 +33,7 @@ export {
   mediaSweepOutcome,
   imageReviewOutcome,
   imageReadingOutcome,
+  incidentReadingOutcome,
   relevanceOutcome,
   healthOutcome,
   recallOutcome,

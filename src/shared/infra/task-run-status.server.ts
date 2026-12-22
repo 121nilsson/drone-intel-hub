@@ -4,9 +4,9 @@ import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import type { TaskRunRow, TaskRunStatus, TaskTrigger } from "@/shared/contracts/task-run-repo";
 import {
   AUTONOMY_SWITCHES,
-  autonomySwitchEnabled,
   type AutonomySwitchName,
 } from "@/shared/infra/autonomy/switches.server";
+import { switchOn } from "@/shared/infra/autonomy/stored-switches.server";
 import { nextCronRun } from "@/shared/infra/cron";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { INTERRUPTED_AFTER_MS } from "./task-run-record.server";
@@ -70,6 +70,14 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
     console.error("[task-runs] could not read status", e);
   }
   const t = now.getTime();
+  const switched = new Map<string, boolean>();
+  for (const name of new Set(SCHEDULED_TASKS.map((task) => task.switch)))
+    if (name && name in AUTONOMY_SWITCHES)
+      try {
+        switched.set(name, await switchOn(name as AutonomySwitchName));
+      } catch (e) {
+        console.error(`[task-runs] could not read the switch ${name}`, e);
+      }
   return SCHEDULED_TASKS.map((task) => {
     const runs = rows.filter((r) => r.task === task.name).map((r) => toRun(r, t));
     const worked = runs.filter((r) => r.status !== "skipped" && r.status !== "running");
@@ -91,11 +99,8 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
       recentFailures: runs
         .slice(0, 20)
         .filter((r) => r.status === "failed" || r.status === "interrupted").length,
-      ...(task.switch && task.switch in AUTONOMY_SWITCHES
-        ? {
-            switch: task.switch,
-            switchOn: autonomySwitchEnabled(task.switch as AutonomySwitchName),
-          }
+      ...(task.switch && switched.has(task.switch)
+        ? { switch: task.switch, switchOn: switched.get(task.switch)! }
         : {}),
     };
   });

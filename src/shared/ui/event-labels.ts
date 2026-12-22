@@ -10,6 +10,13 @@ import {
   Truck,
   type LucideIcon,
 } from "lucide-react";
+import type {
+  Incident,
+  IncidentPlace,
+  IncidentWeapon,
+  UnplacedReason,
+} from "@/entities/incident/types";
+import { countryName } from "@/entities/normalization/country";
 import { normalizeDate } from "@/entities/normalization/dates";
 import type { ReportedEvent, ReportedEventKind } from "@/entities/drone/types";
 
@@ -89,3 +96,59 @@ export function eventWording(e: Pick<ReportedEvent, "date" | "dateLabel">): stri
   const same = [e.date, dayText(e.date), periodText(e.date)].map((t) => t.toLowerCase());
   return same.includes(said) ? undefined : wording;
 }
+
+/* Incidents: what happened, on the Events page and wherever one is shown. */
+
+export const WEAPON_LABEL: Record<IncidentWeapon, string> = {
+  drone: "Drone",
+  missile: "Missile",
+  artillery: "Artillery",
+  other: "Other",
+  not_stated: "Weapon not stated",
+};
+
+/** Why an incident is listed and not drawn, in plain words. */
+export const UNPLACED_LABEL: Record<UnplacedReason, string> = {
+  no_place: "No place is stated",
+  country_only: "Only a country is stated",
+  several_places: "Several places are named together",
+  launch_site: "Names the launch site, not where it hit",
+  ambiguous: "Several places have this name",
+  unknown: "The place name is not in our register",
+};
+
+/** Names that already say what kind of area they are. */
+const SELF_EXPLAINING =
+  /\b(?:region|oblast|krai|republic|okrug|province|governorate|district|raion|county|state|city|emirate|crimea|sevastopol|strip|west bank)\b/i;
+
+/** "Kharkiv region", "Krasnodar Krai", "Crimea". */
+export const regionWords = (name: string): string =>
+  SELF_EXPLAINING.test(name) ? name : `${name} region`;
+
+/** A place with its precision in words: "Bakhmut", "near Robotyne", "Kharkiv region". */
+export function placeWords(p: Pick<IncidentPlace, "name" | "precision" | "country">): string {
+  if (p.precision === "near") return /\bsector\b/i.test(p.name) ? p.name : `near ${p.name}`;
+  if (p.precision === "district")
+    return SELF_EXPLAINING.test(p.name) ? p.name : `${p.name} district`;
+  // Open water has no country and is called by its own name.
+  if (p.precision === "region") return p.country ? regionWords(p.name) : p.name;
+  return p.name;
+}
+
+/** Where an incident was, as far as it is known: the place, the report's wording, or the country. */
+export function incidentPlaceText(
+  i: Pick<Incident, "place" | "placeText" | "country" | "unplaced">,
+): string {
+  if (i.place) return placeWords(i.place);
+  return i.placeText ?? (i.country ? countryName(i.country) : "Place not stated");
+}
+
+/** "20 Dec 2026" as a report dates it, "reported 21 Dec 2026" when none does. */
+export function incidentDateText(i: Pick<Incident, "date" | "reportedOn">): string {
+  if (i.date) return dayText(i.date);
+  return i.reportedOn ? `reported ${dayText(i.reportedOn)}` : "date not stated";
+}
+
+export const outletsText = (n: number): string => `${n} ${n === 1 ? "outlet" : "outlets"}`;
+
+export const eventsText = (n: number): string => `${n} ${n === 1 ? "event" : "events"}`;

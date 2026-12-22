@@ -6,11 +6,17 @@ import { Btn } from "@/shared/ui/primitives";
  * the second does it. The withdrawal is a ledger event of its own.
  */
 export function TakeBack({
+  label = "Take back",
+  failed = "Not taken back",
   question,
   taken,
   run,
   onDone,
 }: {
+  /** What the button says. */
+  label?: string;
+  /** Said before the reason when it was not done. */
+  failed?: string;
   /** What taking it back does, asked before it is done. */
   question: string;
   /** What is true once it is done. */
@@ -37,10 +43,10 @@ export function TakeBack({
     try {
       const r = await run();
       if (r.withdrawn) setDone(true);
-      else setError(`Not taken back: ${r.reason}.`);
+      else setError(`${failed}: ${r.reason}.`);
       onDone?.();
     } catch (e) {
-      setError(`Not taken back: ${e instanceof Error ? e.message : String(e)}`);
+      setError(`${failed}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(false);
     }
@@ -52,7 +58,7 @@ export function TakeBack({
         <div className="flex min-w-0 flex-wrap items-center gap-2 border border-destructive/60 px-3 py-2 text-xs">
           <span className="min-w-0">{question}</span>
           <Btn size="sm" variant="danger" disabled={busy} onClick={takeBack}>
-            {busy ? "Taking back…" : "Confirm"}
+            {busy ? "Working…" : "Confirm"}
           </Btn>
           <Btn size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>
             Cancel
@@ -60,7 +66,7 @@ export function TakeBack({
         </div>
       ) : (
         <Btn size="sm" variant="ghost" onClick={() => setConfirming(true)}>
-          Take back
+          {label}
         </Btn>
       )}
       {error && (

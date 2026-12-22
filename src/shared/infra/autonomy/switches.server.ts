@@ -256,9 +256,23 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the system send what needs a person, and a daily digest of what it decided, to the webhook the operator set in NOTIFY_WEBHOOK_URL (https, or http to localhost; no redirect is followed). It changes no catalogue data and each send is written to the ledger. Without NOTIFY_WEBHOOK_URL nothing is sent whatever this says. Off sends nothing; the Atom feed at /feed.xml is unaffected.",
   },
+  incident_reading: {
+    env: "INCIDENT_READING",
+    default: false,
+    button: true,
+    description:
+      "Lets a model read posts that name no catalogued system and report a strike, a shootdown, a sighting or a capture, for the Events page. It copies the place, the date and a quote, each kept only when it stands in the post; the place register gives the coordinates. It writes only while its answers to constructed posts hold the bar. Each run that added something is one Ledger row with an undo. Off until it is switched on here; off reads nothing and leaves what was read on the page.",
+  },
 } as const;
 
 export type AutonomySwitchName = keyof typeof AUTONOMY_SWITCHES;
+
+/** Switches turned on and off on the Operations page: asked with `switchOn` (stored-switches). */
+export type ButtonSwitchName = {
+  [N in AutonomySwitchName]: (typeof AUTONOMY_SWITCHES)[N] extends { button: true } ? N : never;
+}[AutonomySwitchName];
+export const isButtonSwitch = (name: AutonomySwitchName): name is ButtonSwitchName =>
+  "button" in AUTONOMY_SWITCHES[name];
 
 export const AUTONOMY_SWITCH_NAMES = Object.keys(AUTONOMY_SWITCHES) as AutonomySwitchName[];
 
@@ -290,7 +304,9 @@ export function catalogRepairMode(): CatalogRepairMode {
 export const CATALOG_REPAIR_MAX_ENTRIES = 100;
 
 /** Whether the named loop switch is on, read from its environment variable at call time. */
-export function autonomySwitchEnabled(name: AutonomySwitchName): boolean {
+export function autonomySwitchEnabled(
+  name: Exclude<AutonomySwitchName, ButtonSwitchName>,
+): boolean {
   const definition = AUTONOMY_SWITCHES[name];
   const raw = process.env[definition.env];
   if (raw === undefined || raw.trim() === "") return definition.default;

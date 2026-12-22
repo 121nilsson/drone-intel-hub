@@ -1,4 +1,4 @@
-/** What the Operations page shows about the autonomy switches. State only; nothing here flips one. */
+/** What the Operations page shows about the autonomy switches. */
 export interface SwitchState {
   kind: "switch";
   name: string;
@@ -10,6 +10,15 @@ export interface SwitchState {
   description: string;
   /** Labels of the scheduled jobs that name this switch. */
   jobs: string[];
+  /** Turned on and off on the Operations page instead of in the environment. */
+  button?: ButtonState;
+}
+
+export interface ButtonState {
+  /** Why it is off: the environment forbids it, or nobody has switched it on. */
+  offBecause?: "environment" | "not_switched_on";
+  /** When it was last switched, as an ISO time. */
+  changedAt?: string;
 }
 
 /** A setting that is not an on/off loop switch: the catalogue repair mode and instrumentation flags. */

@@ -1,0 +1,253 @@
+import type { RawDispatch } from "@/entities/dispatch/types";
+import { postedAt } from "@/entities/dispatch/post-time";
+import { reportedOn, resolveEventDate } from "@/entities/drone/reported-events";
+import type { Drone } from "@/entities/drone/types";
+import { outletKey } from "@/entities/source/outlet-record";
+import type { Gazetteer } from "./gazetteer";
+import { namesLaunchSite } from "./launch-site";
+import { placeOf } from "./place-lookup";
+import { foldName } from "./place-name";
+import {
+  isIncidentKind,
+  type Incident,
+  type IncidentDraft,
+  type IncidentReport,
+  type IncidentSystem,
+  type IncidentWeapon,
+  type PlaceResult,
+  type ReadIncident,
+} from "./types";
+import { weaponsIn } from "./weapon";
+
+/** The incidents, computed from what the extraction and the incident reader filed. Pure. */
+
+/** The events the main extraction filed under a system. Pass the catalogue's view (merged entries). */
+export function draftsFromSystems(drones: readonly Drone[]): IncidentDraft[] {
+  return drones.flatMap((d) =>
+    (d.reportedEvents ?? []).flatMap((e): IncidentDraft[] =>
+      !isIncidentKind(e.kind) || !e.sources.length
+        ? []
+        : [
+            {
+              kind: e.kind,
+              weapons: weaponsIn(e.sources.map((s) => s.evidence).join("\n")),
+              ...(e.place ? { placeText: e.place } : {}),
+              ...(e.country ? { country: e.country } : {}),
+              ...(e.date ? { date: e.date } : {}),
+              ...(e.dateLabel ? { dateLabel: e.dateLabel } : {}),
+              systems: [{ id: d.id, name: d.name }],
+              reports: e.sources.map((s) => ({
+                ...(s.sourceId ? { postId: s.sourceId } : {}),
+                source: s.source,
+                quote: s.evidence,
+                reportedOn: reportedOn(s),
+                readBy: "extraction" as const,
+              })),
+            },
+          ],
+    ),
+  );
+}
+
+/** What the incident reader found in one post. */
+export function draftsFromReading(
+  post: Pick<RawDispatch, "id" | "sourceName" | "url" | "publishedAt" | "createdAt">,
+  items: readonly ReadIncident[],
+): IncidentDraft[] {
+  return items.map((i) => {
+    const date = resolveEventDate(i.dateLabel, post.publishedAt);
+    return {
+      kind: i.kind,
+      weapons: [i.weapon],
+      ...(i.place ? { placeText: i.place } : {}),
+      ...(i.launchPlace && !i.place ? { launchOnly: true } : {}),
+      ...(i.country ? { country: i.country } : {}),
+      ...(date ? { date } : {}),
+      ...(i.dateLabel ? { dateLabel: i.dateLabel } : {}),
+      systems: [],
+      reports: [
+        {
+          postId: post.id,
+          source: `${post.sourceName} · ${post.url}`,
+          quote: i.quote,
+          reportedOn: postedAt(post).slice(0, 10),
+          readBy: "incident_reader" as const,
+        },
+      ],
+    };
+  });
+}
+
+/**
+ * "Lancet crews hit tanks" states no place, no country and no time: it says what a system is used
+ * for, and stays on the system's own timeline.
+ */
+const isOccasion = (d: IncidentDraft): boolean =>
+  !!(d.placeText || d.country || d.date || d.launchOnly);
+
+interface Placed extends IncidentDraft {
+  at: PlaceResult;
+  /** First day it was reported. */
+  day: string;
+}
+
+function place(d: IncidentDraft, gaz: Gazetteer): PlaceResult {
+  if (d.launchOnly) return { unplaced: "launch_site" };
+  const text = d.placeText;
+  if (d.kind === "strike" && text && d.reports.every((r) => namesLaunchSite(r.quote, text)))
+    return { unplaced: "launch_site" };
+  return placeOf(text, d.country, gaz);
+}
+
+const DAY = 86_400_000;
+const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY;
+const isDay = (d: string | undefined): d is string => d?.length === 10;
+
+const reportKey = (r: IncidentReport) => `${r.postId ?? r.source}|${foldName(r.quote)}`;
+
+const union = <T>(lists: readonly (readonly T[])[], key: (t: T) => string): T[] => [
+  ...new Map(lists.flat().map((t) => [key(t), t])).values(),
+];
+
+function joinWeapons(lists: readonly IncidentWeapon[][]): IncidentWeapon[] {
+  const all = [...new Set(lists.flat())];
+  const stated = all.filter((w) => w !== "not_stated");
+  return stated.length ? stated : ["not_stated"];
+}
+
+/** A small, stable id: from the first report, so a later one does not break a link. */
+function idOf(kind: string, where: string, reports: readonly IncidentReport[]): string {
+  const first = reports.map((r) => `${r.reportedOn}|${reportKey(r)}`).sort()[0];
+  let h = 0xcbf29ce484222325n;
+  for (const c of `${kind}|${where}|${first}`)
+    h = BigInt.asUintN(64, (h ^ BigInt(c.codePointAt(0)!)) * 0x100000001b3n);
+  return `inc_${h.toString(36)}`;
+}
+
+function toIncident(group: readonly Placed[]): Incident {
+  const reports = union(
+    group.map((g) => g.reports),
+    reportKey,
+  ).sort((a, b) => a.reportedOn.localeCompare(b.reportedOn));
+  const dated = group.find((g) => isDay(g.date)) ?? group.find((g) => g.date);
+  const first = group[0]!;
+  const systems = union(
+    group.map((g) => g.systems),
+    (s: IncidentSystem) => s.id,
+  );
+  const placeText = group.find((g) => g.placeText)?.placeText;
+  const country = first.at.place?.country || group.find((g) => g.country)?.country;
+  const dateLabel = dated?.dateLabel ?? group.find((g) => g.dateLabel)?.dateLabel;
+  return {
+    id: idOf(first.kind, first.at.place?.id ?? foldName(placeText ?? ""), reports),
+    kind: first.kind,
+    weapons: joinWeapons(group.map((g) => g.weapons)),
+    ...(placeText ? { placeText } : {}),
+    ...(country ? { country } : {}),
+    ...(first.at.place ? { place: first.at.place } : { unplaced: first.at.unplaced }),
+    ...(dated?.date ? { date: dated.date } : {}),
+    ...(dateLabel ? { dateLabel } : {}),
+    reportedOn: reports.find((r) => r.reportedOn)?.reportedOn ?? "",
+    systems,
+    reports,
+    outlets: new Set(reports.map((r) => outletKey(r.source) || r.source)).size,
+  };
+}
+
+/**
+ * Joins the drafts that are one incident.
+ *
+ * - Two drafts of one sentence in one post are one, whatever system each was filed under.
+ * - Otherwise: same kind, same place at the same precision, same day. An unplaced draft joins only
+ *   on the same wording of the place, and only when both state the same date. Two reports of one
+ *   month ("in July") join as well; two of one year do not.
+ * - A draft without a date joins the one dated incident of its kind and place at most a day before
+ *   it was reported. With two such incidents it stays apart, and two undated drafts of different
+ *   days are never joined: Kyiv is attacked on consecutive days.
+ */
+export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer): Incident[] {
+  const placed: Placed[] = drafts.filter(isOccasion).map((d) => ({
+    ...d,
+    at: place(d, gaz),
+    day:
+      d.reports
+        .map((r) => r.reportedOn)
+        .filter(Boolean)
+        .sort()[0] ?? "",
+  }));
+
+  // The place a draft is at, as a key: a town and its region are two places.
+  const spot = (p: Placed): string | undefined =>
+    p.at.place
+      ? `${p.at.place.id}|${p.at.place.precision === "near" ? "near" : ""}`
+      : p.placeText && p.date
+        ? `text:${p.country ?? ""}|${foldName(p.placeText)}`
+        : undefined;
+
+  const groups = new Map<string, Placed[]>();
+  const put = (key: string, p: Placed) => {
+    const g = groups.get(key);
+    if (g) g.push(p);
+    else groups.set(key, [p]);
+  };
+  const undated: { p: Placed; where: string }[] = [];
+  let alone = 0;
+  for (const p of placed) {
+    const where = spot(p);
+    // A year is no occasion: two reports of "2026" in one town are not known to be one incident.
+    if (!where || p.date?.length === 4) put(`alone:${p.kind}:${alone++}`, p);
+    else if (p.date) put(`${p.kind}|${where}|${p.date}`, p);
+    else undated.push({ p, where });
+  }
+  const dated = [...groups.entries()].flatMap(([key, g]) =>
+    isDay(g[0]!.date) && !key.startsWith("alone:") ? [{ key, date: g[0]!.date }] : [],
+  );
+  for (const { p, where } of undated) {
+    const prefix = `${p.kind}|${where}|`;
+    const fits = p.day
+      ? dated.filter(({ key, date }) => {
+          if (!key.startsWith(prefix)) return false;
+          const age = daysBetween(date, p.day);
+          return age >= 0 && age <= 1;
+        })
+      : [];
+    put(fits.length === 1 ? fits[0]!.key : `${prefix}reported ${p.day}`, p);
+  }
+
+  // One sentence filed under several systems is one incident, also when nothing else joined it.
+  const parent = new Map([...groups.keys()].map((k) => [k, k]));
+  const root = (k: string): string => {
+    let r = k;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    return r;
+  };
+  const bySentence = new Map<string, string>();
+  for (const [key, g] of groups)
+    for (const p of g)
+      for (const r of p.reports) {
+        // A sentence can tell of two places: only drafts of the same wording of the place are one.
+        const sentence = `${p.kind}|${reportKey(r)}|${foldName(p.placeText ?? "")}`;
+        const seen = bySentence.get(sentence);
+        if (seen) parent.set(root(key), root(seen));
+        else bySentence.set(sentence, key);
+      }
+  const joined = new Map<string, Placed[]>();
+  for (const [key, g] of groups) {
+    const r = root(key);
+    joined.set(r, [...(joined.get(r) ?? []), ...g]);
+  }
+  return [...joined.values()].map(toIncident).sort((a, b) => {
+    const byDay = incidentDay(b).localeCompare(incidentDay(a));
+    return byDay || b.outlets - a.outlets || a.id.localeCompare(b.id);
+  });
+}
+
+/**
+ * The day an incident is sorted and filtered by: the day it happened, else the day it was reported.
+ * One dated to a month or a year is placed at its report when that falls inside the span, and at
+ * the start of the span otherwise ("in July", reported in December).
+ */
+export function incidentDay(i: Pick<Incident, "date" | "reportedOn">): string {
+  if (!i.date || isDay(i.date)) return i.date ?? i.reportedOn;
+  return i.reportedOn.startsWith(i.date) ? i.reportedOn : `${i.date}-01-01`.slice(0, 10);
+}

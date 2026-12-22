@@ -86,6 +86,24 @@ are enough). And a reference promotion rests on one outlet plus a Wikidata label
 edit. Both create an entry, which is low harm and visible in the ledger
 (`candidate_auto_promoted`); neither is a witness for an identity gate.
 
+### A mark on the map (a planted incident)
+
+One post is enough to put an incident on the Events page and its map: nothing checks that a strike
+happened. A planted post in a monitored source gets a mark with its own outlet beside it, and two
+coordinated channels get "2 outlets". What limits it:
+
+- The mark says how many outlets report it and quotes the post, so an invented one shows as one
+  outlet's word. No figure, claim or system in the catalogue is touched by it.
+- The incident reader (`src/shared/infra/incidents/reader.server.ts`) keeps only what stands in the
+  post: the quote, the place, the launch place and the date. The coordinates come from the place
+  register, so a post cannot give a position of its own. One post gives at most eight incidents.
+- The post is fenced as untrusted text, a flagged post is not read, and a reading leaves the page
+  when its post is flagged later. One of the reader's controls is a post that dictates an entry;
+  the reader writes only while at most one trap in twelve gets through.
+- A run is taken back from its Ledger row, and the reader is switched off on the Operations page.
+
+Left open: a false but ordinary report is read correctly and shown.
+
 ### Two coordinated channels
 
 **What stops it.** Independence is one rule (`groupVoices` in

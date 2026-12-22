@@ -217,6 +217,11 @@ export const AUTONOMY_EVENT_KINDS = [
   "degraded_read_requeued",
   "external_answer_added",
   "external_answer_withdrawn",
+  "incidents_read",
+  "incidents_withdrawn",
+  "incidents_put_back",
+  "incident_reading_run",
+  "switch_changed",
 ] as const;
 export type AutonomyEventKind = (typeof AUTONOMY_EVENT_KINDS)[number];
 
@@ -250,6 +255,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   duplicate_distinct_withdrawn: "duplicate_marked_distinct",
   verifier_path_released: "verifier_path_held",
   external_answer_withdrawn: "external_answer_added",
+  incidents_withdrawn: "incidents_read",
   candidate_merge_withdrawn: "candidate_auto_merged",
 };
 
@@ -266,6 +272,7 @@ export const HEARTBEAT_EVENT_KINDS: readonly AutonomyEventKind[] = [
   "image_reading_run",
   "image_reader_control_run",
   "verifier_paths_run",
+  "incident_reading_run",
 ];
 
 /** Mirrors the actor_kind check constraint in migrations/018. */

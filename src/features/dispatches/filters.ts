@@ -1,5 +1,6 @@
 import { isSuspectPost } from "@/entities/dispatch/injection-scan";
 import type { RawDispatch } from "@/entities/dispatch/types";
+import type { Incident } from "@/entities/incident/types";
 
 /**
  * Feed status filter tabs plus the URL codec for the feed's filters. Like the catalog, the feed
@@ -23,6 +24,8 @@ export interface FeedState {
   sourceId: string;
   /** Only posts that carry an injection flag no analyst has cleared. */
   flagged: boolean;
+  /** Only posts that report an event the Events page lists. */
+  events: boolean;
 }
 
 const FILTERS: DispatchFilter[] = [...DISPATCH_FILTERS];
@@ -36,6 +39,7 @@ export function parseFeedSearchParams(s: Record<string, unknown>): Record<string
     out["status"] = s["status"];
   if (typeof s["source"] === "string" && s["source"]) out["source"] = s["source"];
   if (s["flagged"] === "1" || s["flagged"] === 1 || s["flagged"] === true) out["flagged"] = "1";
+  if (s["events"] === "1" || s["events"] === 1 || s["events"] === true) out["events"] = "1";
   return out;
 }
 
@@ -46,6 +50,7 @@ export function fromFeedParams(p: Record<string, string>): FeedState {
     status: (FILTERS.find((f) => f === p["status"]) ?? "all") as DispatchFilter,
     sourceId: p["source"] ?? "",
     flagged: p["flagged"] === "1",
+    events: p["events"] === "1",
   };
 }
 
@@ -56,6 +61,20 @@ export function toFeedSearch(state: FeedState): Record<string, string> {
   if (state.status !== "all") out["status"] = state.status;
   if (state.sourceId) out["source"] = state.sourceId;
   if (state.flagged) out["flagged"] = "1";
+  if (state.events) out["events"] = "1";
+  return out;
+}
+
+/** The incidents each post reports, by the post's id. */
+export function incidentsByPost(incidents: readonly Incident[]): Map<string, Incident[]> {
+  const out = new Map<string, Incident[]>();
+  for (const i of incidents)
+    for (const id of new Set(i.reports.map((r) => r.postId))) {
+      if (!id) continue;
+      const of = out.get(id);
+      if (of) of.push(i);
+      else out.set(id, [i]);
+    }
   return out;
 }
 

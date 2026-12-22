@@ -46,6 +46,9 @@ import { nullRecallRepo } from "@/shared/infra/null-repos/recall";
 import type { EchoRepo } from "@/shared/contracts/echo-repo";
 import { createPostgresEchoRepo } from "@/shared/infra/postgres/echo-repo.server";
 import { nullEchoRepo } from "@/shared/infra/null-repos/echo";
+import type { IncidentReadRepo } from "@/shared/contracts/incidents";
+import { createPostgresIncidentReadRepo } from "@/shared/infra/postgres/incident-read-repo.server";
+import { nullIncidentReadRepo } from "@/shared/infra/null-repos/incidents";
 import type { ModelRouteRepo } from "@/shared/contracts/model-route-repo";
 import { createPostgresModelRouteRepo } from "@/shared/infra/postgres/model-route-repo.server";
 import { nullModelRouteRepo } from "@/shared/infra/null-repos/modelRoutes";
@@ -87,6 +90,8 @@ export interface ServerServices {
   recall: RecallRepo;
   /** The archive read the echo networks are counted from. */
   echo: EchoRepo;
+  /** What the incident reader found in posts that name no system. */
+  incidentReads: IncidentReadRepo;
   /** The frozen seed set; only the seed measurement reads it. */
   seedAudit: SeedAuditReader;
   /** Which configured provider a tier tries first, as chosen by the model-route loop. */
@@ -121,6 +126,7 @@ function build(kind: BackendKind): ServerServices {
         aiUsage: createPostgresAiUsageRepo(),
         recall: createPostgresRecallRepo(),
         echo: createPostgresEchoRepo(),
+        incidentReads: createPostgresIncidentReadRepo(),
         seedAudit: createPostgresSeedAuditReader(),
         modelRoutes: createPostgresModelRouteRepo(),
         media: createPostgresMediaRepo(),
@@ -145,6 +151,7 @@ function build(kind: BackendKind): ServerServices {
         aiUsage: nullAiUsageRepo,
         recall: nullRecallRepo,
         echo: nullEchoRepo,
+        incidentReads: nullIncidentReadRepo,
         seedAudit: nullSeedAuditReader,
         modelRoutes: nullModelRouteRepo,
         media: nullMediaRepo,

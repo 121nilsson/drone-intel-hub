@@ -1,0 +1,153 @@
+import { Link } from "@tanstack/react-router";
+import { useId } from "react";
+import { sourceUrl } from "@/entities/drone/reported-events";
+import type { Incident, IncidentReport } from "@/entities/incident/types";
+import { cn } from "@/lib/utils";
+import { CountryFlag } from "@/shared/ui/country-badge";
+import {
+  EVENT_KIND_LABEL,
+  UNPLACED_LABEL,
+  WEAPON_LABEL,
+  dayText,
+  eventWording,
+  incidentDateText,
+  incidentPlaceText,
+  outletsText,
+  regionWords,
+} from "@/shared/ui/event-labels";
+import { ExternalSourceLink, SystemChip } from "@/shared/ui/links";
+import { KindSymbol } from "@/shared/ui/map/kind-symbol";
+import { Tag } from "@/shared/ui/primitives";
+import { RowToggle } from "@/shared/ui/row-toggle";
+import { countryOf, rowId } from "./filter";
+
+const READ_BY_AI = "read by AI in a post that names no system";
+
+/** One incident; it opens to what each source wrote. */
+export function IncidentRow({
+  incident: i,
+  open,
+  onToggle,
+  reason = true,
+}: {
+  incident: Incident;
+  open: boolean;
+  onToggle: () => void;
+  /** Say why it is not on the map; not needed under a heading that does. */
+  reason?: boolean;
+}) {
+  const id = useId();
+  const place = incidentPlaceText(i);
+  const kind = EVENT_KIND_LABEL[i.kind];
+  const country = countryOf(i);
+  // A town alone is easy to mistake for its namesake: the region says which.
+  const region =
+    i.place?.regionName && i.place.precision !== "region" && i.place.regionName !== i.place.name
+      ? regionWords(i.place.regionName)
+      : "";
+  const wording = eventWording(i);
+  const byAi = i.reports.every((r) => r.readBy === "incident_reader");
+  return (
+    <li
+      id={rowId(i.id)}
+      className={cn(
+        "min-w-0 scroll-mt-24 border-b border-border last:border-b-0",
+        open && "bg-secondary/40",
+      )}
+    >
+      <div className="relative flex min-w-0 gap-3 px-(--panel-pad) py-2.5 transition-colors hover:bg-secondary/40">
+        <KindSymbol kind={i.kind} className="mt-[5px]" />
+        <div className="min-w-0 flex-1 text-sm">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+            <p className="min-w-0 leading-6">
+              <span className="font-semibold">{kind}</span>
+              <span className="text-muted-foreground"> · </span>
+              {country && (
+                <>
+                  <CountryFlag code={country} />{" "}
+                </>
+              )}
+              <span className={i.place ? undefined : "text-muted-foreground"}>{place}</span>
+              {region && <span className="text-muted-foreground">, {region}</span>}
+            </p>
+            <p
+              className={cn(
+                "text-xs whitespace-nowrap sm:ml-auto",
+                !i.date && "text-muted-foreground",
+              )}
+            >
+              {incidentDateText(i)}
+            </p>
+          </div>
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span>{i.weapons.map((w) => WEAPON_LABEL[w]).join(", ")}</span>
+            <span>{outletsText(i.outlets)}</span>
+            {i.systems.map((s) => (
+              <SystemChip key={s.id} id={s.id} name={s.name} className="relative z-10" />
+            ))}
+            {byAi && (
+              <Tag tone="info" title={READ_BY_AI}>
+                read by AI
+              </Tag>
+            )}
+            {reason && i.unplaced && (
+              <span>Not on the map: {lower(UNPLACED_LABEL[i.unplaced])}</span>
+            )}
+          </div>
+        </div>
+        <RowToggle
+          open={open}
+          onToggle={onToggle}
+          controls={id}
+          label={`${kind}, ${place}, ${incidentDateText(i)}: what the sources wrote`}
+          className="mt-1"
+        />
+      </div>
+      {open && (
+        <div
+          id={id}
+          className="space-y-3 px-(--panel-pad) pt-1 pb-3.5 pl-[calc(var(--panel-pad)+26px)]"
+        >
+          {wording && (
+            <p className="text-xs text-muted-foreground">Date in the report: “{wording}”</p>
+          )}
+          <ul className="space-y-3">
+            {i.reports.map((r, n) => (
+              <Report key={`${r.postId ?? r.source}-${n}`} r={r} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </li>
+  );
+}
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+function Report({ r }: { r: IncidentReport }) {
+  const url = sourceUrl(r.source);
+  const outlet = r.source.split(" · ")[0] || "Unnamed source";
+  return (
+    <li className="min-w-0 border-l-2 border-input pl-3 text-sm">
+      <p className="max-w-[76ch] leading-6 text-pretty [overflow-wrap:anywhere]">“{r.quote}”</p>
+      <p className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+        {url ? (
+          <ExternalSourceLink href={url}>{outlet}</ExternalSourceLink>
+        ) : (
+          <span className="min-w-0 truncate">{outlet}</span>
+        )}
+        {r.reportedOn && <span>{dayText(r.reportedOn)}</span>}
+        {r.postId && (
+          <Link
+            to="/dispatches"
+            search={{ q: r.postId }}
+            className="font-medium text-primary underline-offset-[3px] hover:underline"
+          >
+            Open in feed
+          </Link>
+        )}
+        {r.readBy === "incident_reader" && <span>{READ_BY_AI}</span>}
+      </p>
+    </li>
+  );
+}

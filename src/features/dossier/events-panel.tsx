@@ -1,5 +1,6 @@
 import { History } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { SystemEventMap } from "./system-event-map";
 import { useRemovedImages } from "./use-removed-images";
 import { SectionLink } from "./dossier-navigation";
 import { postedAt } from "@/entities/dispatch/post-time";
@@ -53,9 +54,12 @@ type KindFilter = ReportedEventKind | "all";
 export function EventsPanel({
   events,
   preview = false,
+  systemId,
 }: {
   events: readonly ReportedEvent[] | undefined;
   preview?: boolean;
+  /** With it, the events that have a place are shown on a map above the list. */
+  systemId?: string;
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const rows = useMemo(() => eventRows(events ?? []), [events]);
@@ -169,6 +173,7 @@ export function EventsPanel({
     >
       {rows.length ? (
         <>
+          {systemId && <SystemEventMap systemId={systemId} />}
           {long && <p className="px-(--panel-pad) py-2.5">{summary}</p>}
           <CompactList className="pb-0">
             {groups.map((g) => {

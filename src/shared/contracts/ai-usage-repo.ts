@@ -32,6 +32,8 @@ export const AI_PURPOSES = [
   "image_read",
   "image_controls",
   "image_review",
+  "incident_read",
+  "incident_backfill",
   "probe",
   "challenge",
 ] as const;

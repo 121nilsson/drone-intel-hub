@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { DomainCoverage } from "./domain-coverage";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { useIncidents } from "@/shared/infra/incidents/use-incidents";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
 import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
 import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
@@ -25,6 +26,7 @@ import { KnownAnswersLine } from "@/features/briefing/known-answers-line";
 import { VerifierPathsLine } from "@/features/briefing/verifier-paths-line";
 import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
 import { CatalogChangesPanel } from "@/features/briefing/catalog-changes-panel";
+import { EventsMapPanel } from "@/features/briefing/events-map-panel";
 import { EventsPanel } from "@/features/briefing/events-panel";
 import { MostReportedPanel, NewSystemsPanel } from "@/features/briefing/system-panels";
 import { summaryBasis } from "@/features/briefing/summary-basis";
@@ -100,8 +102,16 @@ function Briefing() {
   const dispatches = useDispatches();
   const { summarizer, settings, aiConfigured, attached } = useServices();
   const [now] = useState(() => Date.now());
+  const week = useIncidents(7);
+  const incidents = week.data?.incidents;
   // Memoised so unrelated re-renders never rebuild the context (and with it, the summary request).
-  const brief = useMemo(() => buildBriefing(drones, dispatches, now), [drones, dispatches, now]);
+  const brief = useMemo(
+    () => buildBriefing(drones, dispatches, now, incidents),
+    [drones, dispatches, now, incidents],
+  );
+  // The summary is cached by its context. Written before the incidents are in, it would be written
+  // twice; if they cannot be read it is written without them.
+  const contextReady = attached && week.status !== "loading";
   const { context } = brief;
   const headlineOutlets = new Set(brief.headlines.map((h) => h.outlet)).size;
   const [summary, setSummary] = useState<string | null>(
@@ -127,6 +137,7 @@ function Briefing() {
   // flight. Without a guard the older response can land last and overwrite a newer one.
   const reqId = useRef(0);
   useEffect(() => {
+    if (!contextReady) return;
     const id = ++reqId.current;
     setErr(null);
 
@@ -185,7 +196,7 @@ function Briefing() {
     return () => {
       reqId.current = id + 1;
     };
-  }, [context, regenKey]);
+  }, [context, contextReady, regenKey]);
 
   const CopyIcon = copied ? Check : Copy;
 
@@ -434,7 +445,12 @@ function Briefing() {
         <NewClaimsPanel claims={brief.newClaims} />
       </div>
 
-      <EventsPanel events={brief.events} />
+      <EventsMapPanel week={week} />
+      <EventsPanel
+        events={brief.events}
+        unnamed={brief.unnamed}
+        incomplete={week.status === "failed"}
+      />
 
       <div className={columns}>
         <MostReportedPanel reported={brief.reported} />

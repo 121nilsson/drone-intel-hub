@@ -1,5 +1,5 @@
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
-import type { SettingState, SwitchesReport } from "@/shared/contracts/switches-report";
+import type { SettingState, SwitchesReport, SwitchState } from "@/shared/contracts/switches-report";
 import {
   AUTONOMY_SWITCHES,
   AUTONOMY_SWITCH_NAMES,
@@ -7,7 +7,9 @@ import {
   catalogRepairMode,
   dispatchCaptureEnabled,
   dispatchClaimLineageEnabled,
+  isButtonSwitch,
 } from "./switches.server";
+import { storedSwitch } from "./stored-switches.server";
 
 const isSet = (env: string) => (process.env[env] ?? "").trim() !== "";
 
@@ -15,20 +17,26 @@ const jobsFor = (name: string) =>
   SCHEDULED_TASKS.filter((t) => t.switch === name).map((t) => t.label);
 
 /** Every switch's state now, read at call time. Only the switches' own variables are consulted. */
-export function switchesReport(): SwitchesReport {
-  const switches = AUTONOMY_SWITCH_NAMES.map((name) => {
-    const def = AUTONOMY_SWITCHES[name];
-    return {
-      kind: "switch" as const,
-      name,
-      env: def.env,
-      on: autonomySwitchEnabled(name),
-      default: def.default,
-      setExplicitly: isSet(def.env),
-      description: def.description,
-      jobs: jobsFor(name),
-    };
-  });
+export async function switchesReport(): Promise<SwitchesReport> {
+  const switches = await Promise.all(
+    AUTONOMY_SWITCH_NAMES.map(async (name): Promise<SwitchState> => {
+      const def = AUTONOMY_SWITCHES[name];
+      const { on, ...button } = isButtonSwitch(name)
+        ? await storedSwitch(name)
+        : { on: autonomySwitchEnabled(name) };
+      return {
+        kind: "switch",
+        name,
+        env: def.env,
+        on,
+        default: def.default,
+        setExplicitly: isSet(def.env),
+        description: def.description,
+        jobs: jobsFor(name),
+        ...(isButtonSwitch(name) ? { button } : {}),
+      };
+    }),
+  );
   const settings: SettingState[] = [
     {
       kind: "setting",

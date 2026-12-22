@@ -9,6 +9,7 @@ import {
   fetchLedgerPage,
   undoMergedReport,
 } from "@/shared/infra/autonomy/autonomy.functions";
+import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { AutonomyStatus } from "@/shared/infra/evaluation/rule-sandbox.server";
@@ -498,6 +499,24 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
         )}
         {e.action === "external_answer_added" && !e.reversedBy && (
           <TakeBackExternalAnswer id={e.targetId} onDone={onReleased} />
+        )}
+        {(e.action === "incidents_read" || e.action === "incidents_put_back") && !e.reversedBy && (
+          <TakeBack
+            question="Take back everything this run read? Its incidents leave the Events page and these posts are not read for incidents again."
+            taken="Taken back. The incidents are off the Events page."
+            run={() => undoIncidentRun({ data: { target: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "incidents_withdrawn" && !e.reversedBy && (
+          <TakeBack
+            label="Put back"
+            failed="Not put back"
+            question="Put these readings back? Their incidents return to the Events page and the check after each run leaves them alone."
+            taken="Put back. The incidents are on the Events page again."
+            run={() => restoreIncidentRun({ data: { target: e.targetId } })}
+            onDone={onReleased}
+          />
         )}
         {e.action === "candidate_auto_merged" && e.reversible && !e.reversedBy && (
           <TakeBack
