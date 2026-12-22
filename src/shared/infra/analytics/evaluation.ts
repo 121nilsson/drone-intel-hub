@@ -2,6 +2,7 @@ import { chart, groups, point, ratio, safeLabel, sum, wilson } from "@/entities/
 import type { Probe } from "@/shared/contracts/analytics";
 import type { VerifierControlsStatus } from "@/shared/contracts/verification";
 import type { EvalReport } from "../evaluation/evaluation-types";
+import { gradedAlike } from "../evaluation/probe-grade";
 export function pairedChecks(probes: Probe[]) {
   const versions = groups(
     [...probes].sort((a, b) => a.at - b.at),
@@ -33,7 +34,9 @@ export function pairedChecks(probes: Probe[]) {
       b.size,
   };
 }
-export function evaluation(runs: EvalReport[], probes: Probe[], controls: VerifierControlsStatus) {
+export function evaluation(runs: EvalReport[], stored: Probe[], controls: VerifierControlsStatus) {
+  // Versions are set beside each other here, so only checks graded by the rules in force.
+  const probes = stored.filter((p) => gradedAlike({ checkDigest: p.digest }));
   const last = runs.at(-1),
     entries = Object.entries(last?.perKey ?? {}).filter(([, v]) => v.tp + v.fp + v.fn > 0);
   const scored = probes.filter((p) => p.score !== null && p.score >= 0 && p.score <= 1);
@@ -79,7 +82,7 @@ export function evaluation(runs: EvalReport[], probes: Probe[], controls: Verifi
       "Regression matrix",
       "matrix",
       "%",
-      "Known-answer pass share by family and pipeline version · rotating non-seed checks",
+      "Known-answer pass share by family and pipeline version · rotating non-seed checks · graded by the rules in force",
       matrix,
     ),
     chart(

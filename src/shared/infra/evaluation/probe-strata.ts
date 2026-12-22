@@ -139,7 +139,12 @@ const order = (t: ProbeTally) => (t.status === "over" && t.short ? 1 : STATUS_OR
 export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSummary {
   const current = latestChecks(rows, now);
   const before = latestChecks(rows, new Date(now.getTime() - PROBE_TREND_DAYS * 86_400_000));
-  const comparable = before.every((r) => !r.checkDigest || gradedAlike(r));
+  // A seed check carries no digest, so it is told by its date: one read before the last check known
+  // to be graded by other rules was graded by them too.
+  const otherRules = rows
+    .filter((r) => isCheck(r) && r.fixtureKind !== "seed" && !gradedAlike(r))
+    .reduce((m, r) => Math.max(m, Date.parse(r.probedAt)), -Infinity);
+  const comparable = before.every((r) => !isCheck(r) || Date.parse(r.probedAt) > otherRules);
   const groups = new Map<string, ProbeRow[]>();
   for (const r of current.filter(isCheck)) {
     const k = `${r.family}|${r.language}|${r.route}`;
