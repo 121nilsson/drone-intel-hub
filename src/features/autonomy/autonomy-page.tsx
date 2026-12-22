@@ -6,6 +6,8 @@ import { useDrones, useServices } from "@/shared/infra/use-services";
 import { Btn, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SectionNav } from "@/shared/ui/section-nav";
+import { SourceRef } from "@/shared/ui/links";
+import { splitSourceLabel } from "@/shared/ui/source-label";
 import { Figures, Stat } from "./stat";
 import { ChainOverview, ErrorBudgets } from "./autonomy-overview";
 import { useProbeReport } from "./use-autonomy-status";
@@ -59,6 +61,19 @@ const SECTIONS = [
 /** Two claims can match in every field (one post read twice), so a row keeps its place as key. */
 type ExceptionRow = VerificationExceptionRow & { key: string };
 
+function ExceptionSource({ e }: { e: ExceptionRow }) {
+  const { name, url } = splitSourceLabel(e.source);
+  return (
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+      <SourceRef source={name} href={url} className="max-w-full" />
+      <span className="font-mono whitespace-nowrap">{e.date.slice(0, 10) || "No date"}</span>
+      <span className="whitespace-nowrap @4xl/table:hidden">
+        {e.independentSources} outlet{e.independentSources === 1 ? "" : "s"}
+      </span>
+    </span>
+  );
+}
+
 const exceptionColumns: readonly Column<ExceptionRow>[] = [
   {
     id: "claim",
@@ -69,10 +84,18 @@ const exceptionColumns: readonly Column<ExceptionRow>[] = [
       </>
     ),
   },
-  { id: "value", header: "Value", cell: (e) => e.value, className: "font-mono" },
+  {
+    id: "value",
+    header: "Value",
+    inCard: "aside",
+    cell: (e) => e.value,
+    cardCell: (e) => <span className="font-mono text-sm">{e.value}</span>,
+    className: "font-mono",
+  },
   {
     id: "why",
     header: "Why it did not pass",
+    inCard: "line",
     cell: (e) => (
       <>
         <span className={e.state === "rejected" ? "text-destructive" : "text-muted-foreground"}>
@@ -85,18 +108,15 @@ const exceptionColumns: readonly Column<ExceptionRow>[] = [
   {
     id: "source",
     header: "Source",
-    cell: (e) => (
-      <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-        {e.source}
-        <span className="block font-mono whitespace-nowrap">
-          {e.date.slice(0, 10) || "No date"}
-        </span>
-      </span>
-    ),
+    inCard: "line",
+    className: "min-w-40",
+    // One line: the address is there to recognise the outlet and to open it, not to be read out.
+    cell: (e) => <ExceptionSource e={e} />,
   },
   {
     id: "outlets",
     header: "Outlets",
+    inCard: "none",
     cell: (e) => e.independentSources,
     align: "right",
     className: "font-mono",
@@ -104,6 +124,7 @@ const exceptionColumns: readonly Column<ExceptionRow>[] = [
   {
     id: "open",
     header: <span className="sr-only">Open</span>,
+    inCard: "line",
     cell: (e) => (
       <Link
         to="/systems/$id"
@@ -357,6 +378,7 @@ export function AutonomyPage() {
           <>
             <DataTable
               bare
+              tableFrom="4xl"
               label="Claims to look at"
               columns={exceptionColumns}
               rows={exceptions.map((e, i) => ({ ...e, key: `${i}|${e.droneId}|${e.specKey}` }))}

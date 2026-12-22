@@ -112,20 +112,18 @@ export function Table() {
   ];
   return (
     <>
-      <div className="hidden md:block">
-        <DataTable
-          label="Sample reports"
-          columns={columns}
-          rows={rows}
-          cards={false}
-          rowKey={(r) => r.name}
-        />
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        {(["inline", "stacked"] as const).map((layout) => (
+      <DataTable
+        label="Sample reports"
+        tableFrom="xl"
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.name}
+      />
+      <div className="grid gap-3 md:grid-cols-3">
+        {(["inline", "stacked", "grid"] as const).map((layout) => (
           <div key={layout} className="min-w-0 space-y-2">
             <code className="text-xs text-muted-foreground">cardLayout="{layout}"</code>
-            <div className="rounded-lg border p-3">
+            <div className="@container/table rounded-lg border p-3">
               <RowCard layout={layout} columns={columns} row={rows[0]!} />
             </div>
           </div>

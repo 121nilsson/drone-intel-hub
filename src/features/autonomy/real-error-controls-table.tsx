@@ -110,7 +110,8 @@ export function RealErrorControls({ rows }: { rows: readonly RealErrorSummary[] 
         <DataTable
           bare
           label="Second reader on errors real claims have"
-          cardLayout="stacked"
+          cardLayout="grid"
+          tableFrom="3xl"
           columns={columns}
           rows={[...rows]}
           rowKey={(r) => r.kind}

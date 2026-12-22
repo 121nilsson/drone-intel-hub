@@ -17,7 +17,6 @@ import { organisationIndex, type OrganisationIndex } from "@/entities/drone/orga
 import type { Drone } from "@/entities/drone/types";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { useProcurements } from "@/shared/infra/use-procurements";
-import { ContractRow } from "@/shared/ui/contracts";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SearchInput } from "@/shared/ui/fields";
@@ -76,12 +75,102 @@ function SupplierCountryCell({
   );
 }
 
-function columns(
+/**
+ * The parts of a contract, written once: the table puts them in columns, and the row a narrow
+ * frame gets puts the same parts on lines, so the two cannot disagree about a figure or a link.
+ */
+function contractParts(
   drones: Drone[],
   reports: ReadonlyMap<string, number>,
   orgs: OrganisationIndex,
   witnesses: SupplierWitnesses,
-): Column<Procurement>[] {
+) {
+  return {
+    company: (c: Procurement) => (
+      <>
+        <p className="font-medium">
+          {isUnknown(c.company) ? <Unstated>Company not stated</Unstated> : c.company}
+        </p>
+        <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+          <SupplierCountryCell c={c} orgs={orgs} witnesses={witnesses} />
+        </p>
+        {isProductionFigure(c) && (
+          <Tag className="mt-1" title="A production rate or capacity, not a contract">
+            production figure
+          </Tag>
+        )}
+        {(reports.get(c.id) ?? 1) > 1 && (
+          <Tag className="mt-1" title="The same report and figure were read more than once">
+            {reports.get(c.id)} reads
+          </Tag>
+        )}
+      </>
+    ),
+    notes: (c: Procurement) =>
+      c.notes ? (
+        <p className="line-clamp-3 text-xs text-muted-foreground" title={c.notes}>
+          {c.notes}
+        </p>
+      ) : null,
+    buyer: (c: Procurement) => {
+      const buyer = splitBuyer(c.customer);
+      return (
+        <>
+          <p className="line-clamp-3" title={c.customer}>
+            {isUnknown(c.customer) ? <Unstated>Buyer not stated</Unstated> : buyer.name}
+          </p>
+          {buyer.rest && !isUnknown(c.customer) && (
+            <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={c.customer}>
+              {buyer.rest}
+            </p>
+          )}
+          {c.program && (
+            <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={c.program}>
+              {c.program}
+            </p>
+          )}
+        </>
+      );
+    },
+    amount: (c: Procurement) => {
+      const a = presentAmount(c);
+      return (
+        <>
+          {a.text || "—"}
+          {a.chip && <Tag className="ml-1.5 align-middle">{a.chip}</Tag>}
+        </>
+      );
+    },
+    announced: (c: Procurement) => <TimeAgo iso={c.announcedAt ?? c.createdAt} />,
+    systems: (c: Procurement) => {
+      const systems = procurementSystemRefs(c, drones);
+      if (!systems.length) return null;
+      return (
+        <div className="flex min-w-0 flex-wrap gap-1">
+          {systems.map((system, i) =>
+            system.id ? (
+              <SystemChip key={`${system.id}-${i}`} id={system.id} name={system.name} />
+            ) : (
+              <Tag key={`${system.name}-${i}`} caps={false} mono={false}>
+                {system.name}
+              </Tag>
+            ),
+          )}
+        </div>
+      );
+    },
+    source: (c: Procurement) => {
+      const s = procurementSource(c);
+      return <SourceRef source={s.name} href={s.href} className="max-w-full" />;
+    },
+  };
+}
+
+type ContractParts = ReturnType<typeof contractParts>;
+
+const quiet = "font-mono text-xs text-muted-foreground";
+
+function columns(parts: ContractParts): Column<Procurement>[] {
   return [
     {
       id: "company",
@@ -89,110 +178,63 @@ function columns(
       width: "24%",
       cell: (c) => (
         <>
-          <p className="break-words font-medium">
-            {isUnknown(c.company) ? <Unstated>Company not stated</Unstated> : c.company}
-          </p>
-          <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-            <SupplierCountryCell c={c} orgs={orgs} witnesses={witnesses} />
-          </p>
-          {isProductionFigure(c) && (
-            <Tag className="mt-1" title="A production rate or capacity, not a contract">
-              production figure
-            </Tag>
-          )}
-          {(reports.get(c.id) ?? 1) > 1 && (
-            <Tag className="mt-1" title="The same report and figure were read more than once">
-              {reports.get(c.id)} reads
-            </Tag>
-          )}
-          {c.notes && (
-            <p
-              className="mt-1 line-clamp-3 break-words text-xs text-muted-foreground"
-              title={c.notes}
-            >
-              {c.notes}
-            </p>
-          )}
+          {parts.company(c)}
+          <div className="mt-1">{parts.notes(c)}</div>
         </>
       ),
     },
-    {
-      id: "buyer",
-      header: "Buyer / programme",
-      width: "15%",
-      cell: (c) => {
-        const buyer = splitBuyer(c.customer);
-        return (
-          <>
-            <p className="break-words" title={c.customer}>
-              {isUnknown(c.customer) ? <Unstated>Buyer not stated</Unstated> : buyer.name}
-            </p>
-            {buyer.rest && !isUnknown(c.customer) && (
-              <p className="mt-0.5 break-words text-xs text-muted-foreground" title={c.customer}>
-                {buyer.rest}
-              </p>
-            )}
-            {c.program && (
-              <p className="mt-0.5 break-words text-xs text-muted-foreground">{c.program}</p>
-            )}
-          </>
-        );
-      },
-    },
+    { id: "buyer", header: "Buyer / programme", width: "20%", cell: parts.buyer },
     {
       id: "amount",
       header: "Amount",
       width: "13%",
       className: "font-mono text-primary",
-      cell: (c) => {
-        const a = presentAmount(c);
-        return (
-          <>
-            {a.text || "—"}
-            {a.chip && <Tag className="ml-1.5 align-middle">{a.chip}</Tag>}
-          </>
-        );
-      },
+      cell: parts.amount,
     },
     {
       id: "announced",
       header: "Announced",
-      width: "10%",
-      className: "whitespace-nowrap font-mono text-xs text-muted-foreground",
-      cell: (c) => <TimeAgo iso={c.announcedAt ?? c.createdAt} />,
+      width: "11%",
+      className: `whitespace-nowrap ${quiet}`,
+      cell: parts.announced,
     },
     {
       id: "systems",
       header: "Systems",
-      width: "22%",
-      cell: (c) => {
-        const systems = procurementSystemRefs(c, drones);
-        if (!systems.length) return <span className="text-muted-foreground">—</span>;
-        return (
-          <div className="flex min-w-0 flex-wrap gap-1">
-            {systems.map((system, i) =>
-              system.id ? (
-                <SystemChip key={`${system.id}-${i}`} id={system.id} name={system.name} />
-              ) : (
-                <Tag key={`${system.name}-${i}`} caps={false} mono={false}>
-                  {system.name}
-                </Tag>
-              ),
-            )}
-          </div>
-        );
-      },
+      width: "18%",
+      cell: (c) => parts.systems(c) ?? <span className="text-muted-foreground">—</span>,
     },
-    {
-      id: "source",
-      header: "Source",
-      width: "16%",
-      cell: (c) => {
-        const s = procurementSource(c);
-        return <SourceRef source={s.name} href={s.href} className="max-w-full" />;
-      },
-    },
+    { id: "source", header: "Source", width: "14%", cell: parts.source },
   ];
+}
+
+/**
+ * A contract where the table has no room: who and how much on the first line, then who bought it
+ * and when, what was said, and where it was read.
+ */
+function ContractEvent({ c, parts }: { c: Procurement; parts: ContractParts }) {
+  return (
+    <article
+      data-testid="contract-event"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 @xl/table:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_10rem]"
+    >
+      <div className="min-w-0">{parts.company(c)}</div>
+      <div className="max-w-40 text-right @xl/table:col-start-3 @xl/table:max-w-none">
+        <p className="font-mono text-sm text-primary">{parts.amount(c)}</p>
+        <p className={`mt-0.5 ${quiet}`}>{parts.announced(c)}</p>
+      </div>
+      <div className="col-span-2 min-w-0 text-sm @xl/table:col-span-1 @xl/table:col-start-2 @xl/table:row-start-1">
+        {parts.buyer(c)}
+      </div>
+      <div className="col-span-2 min-w-0 space-y-2 @xl/table:col-span-3">
+        {parts.notes(c)}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+          {parts.systems(c)}
+          <div className={`min-w-0 max-w-full ${quiet}`}>{parts.source(c)}</div>
+        </div>
+      </div>
+    </article>
+  );
 }
 
 export function ProcurementPage({
@@ -237,10 +279,11 @@ export function ProcurementPage({
   // One row per deal: the same report and figure read twice is one contract, counted.
   const deals = useMemo(() => groupSameDeal(rows), [rows]);
   const reads = useMemo(() => new Map(deals.map((d) => [d.contract.id, d.reports])), [deals]);
-  const cols = useMemo(
-    () => columns(drones, reads, orgs, witnesses),
+  const parts = useMemo(
+    () => contractParts(drones, reads, orgs, witnesses),
     [drones, reads, orgs, witnesses],
   );
+  const cols = useMemo(() => columns(parts), [parts]);
 
   const setState = (next: ProcurementState) => setUrl(toProcurementSearchParams(next));
   const toggle = (key: "countries" | "currencies" | "buyers", value: string) => {
@@ -395,10 +438,10 @@ export function ProcurementPage({
             columns={cols}
             rows={deals.map((d) => d.contract)}
             rowKey={(c) => c.id}
-            minWidth="960px"
+            tableFrom="5xl"
             testId="procurement-table"
             cardTestId="procurement-cards"
-            card={(c) => <ContractRow contract={c} drones={drones} showNotes />}
+            card={(c) => <ContractEvent c={c} parts={parts} />}
           />
         )}
       </FilterLayout>

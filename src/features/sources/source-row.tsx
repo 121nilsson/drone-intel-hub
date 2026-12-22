@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { ExternalSourceLink } from "@/shared/ui/links";
@@ -6,6 +7,7 @@ import { sampleDispatch } from "@/entities/source/seed";
 import { useServices } from "@/shared/infra/use-services";
 import { FAILURES_BEFORE_PAUSE, isPaused, reenable, silenceNotice } from "@/entities/source/health";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { Btn, Tag } from "@/shared/ui/primitives";
 import { DiscoveredNote } from "./discovered-note";
@@ -25,6 +27,10 @@ export function SourceRow({
 }) {
   const svc = useServices();
   const nav = useNavigate();
+  // On a phone the settings and the rare actions wait behind Edit, so a source is a few lines and
+  // not a form; from sm up there is room and they always show.
+  const [editing, setEditing] = useState(false);
+  const rare = editing ? undefined : "hidden sm:inline-flex";
   const sample = (s: MonitoredSource) =>
     nav({ to: "/intake", search: { draft: sampleDispatch(s.domain), source: s.name } });
   return (
@@ -61,7 +67,17 @@ export function SourceRow({
         )}
         {s.notes && <p className="mt-1 text-sm text-muted-foreground">{s.notes}</p>}
         <DiscoveredNote s={s} />
-        <SourceProfileFields s={s} />
+        {!editing && (
+          <p className="mt-1 font-mono text-2xs text-muted-foreground sm:hidden">
+            {s.kind ?? "kind unclassified"} ·{" "}
+            {s.alignment === "independent"
+              ? "independent"
+              : s.alignment
+                ? `speaks for ${s.alignment}`
+                : "speaks for: unclassified"}
+          </p>
+        )}
+        <SourceProfileFields s={s} className={editing ? undefined : "hidden sm:flex"} />
         {s.lastFetched && (
           <p className="mt-1 font-mono text-[11px] text-muted-foreground">
             Last synced <TimeAgo iso={s.lastFetched} /> ·{" "}
@@ -100,7 +116,7 @@ export function SourceRow({
           </p>
         )}
       </div>
-      <div className="grid grid-cols-4 items-center gap-2 sm:flex sm:flex-wrap">
+      <div className="flex flex-wrap items-center gap-2">
         <label
           className="flex items-center gap-2 font-mono text-xs text-muted-foreground"
           title="Include this source in the scheduled server-side auto-sync"
@@ -121,13 +137,23 @@ export function SourceRow({
         <Btn size="sm" variant="ghost" disabled={!!busy} onClick={() => onSync(s)}>
           {busy === s.id ? "Syncing…" : "Sync"}
         </Btn>
-        <Btn size="sm" variant="quiet" onClick={() => sample(s)}>
+        <Btn
+          size="sm"
+          variant="quiet"
+          className="sm:hidden"
+          aria-expanded={editing}
+          aria-label={`${editing ? "Close the settings of" : "Edit"} ${s.name}`}
+          onClick={() => setEditing((e) => !e)}
+        >
+          {editing ? "Done" : "Edit"}
+        </Btn>
+        <Btn size="sm" variant="quiet" className={rare} onClick={() => sample(s)}>
           Sample
         </Btn>
         <Btn
           size="sm"
           variant="quiet"
-          className="hover:text-destructive"
+          className={cn("hover:text-destructive", rare)}
           onClick={() => {
             // Undo restores the exact pre-removal snapshot; nothing else depended on the
             // source between remove and undo in normal analyst reaction time.

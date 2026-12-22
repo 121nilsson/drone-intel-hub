@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import {
   storedTerm,
   resolveTerm,
@@ -160,6 +161,8 @@ export function TaxonomyPage() {
   const [targetTaxonomy, setTargetTaxonomy] = useState<Record<string, string>>({});
   const [aliasFor, setAliasFor] = useState(terms[0]?.id ?? "");
   const [alias, setAlias] = useState("");
+  // The candidate whose pickers are open on a phone; from sm up every row has room for its own.
+  const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<"score" | "occurrences" | "term">("score");
   const openAll = candidates.filter(isOpenCandidate);
@@ -290,6 +293,7 @@ export function TaxonomyPage() {
               recommendation?.canonicalId ||
               options[0]?.canonicalId ||
               "";
+            const folded = editing !== c.id;
             return (
               <li key={c.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -318,6 +322,7 @@ export function TaxonomyPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     size="sm"
+                    className={cn(folded && "hidden sm:block")}
                     value={chosenTaxonomy}
                     onChange={(e) => {
                       setTargetTaxonomy((prev) => ({ ...prev, [c.id]: e.target.value }));
@@ -333,6 +338,7 @@ export function TaxonomyPage() {
                   </Select>
                   <Select
                     size="sm"
+                    className={cn(folded && "hidden sm:block")}
                     value={chosen}
                     onChange={(e) => setTarget((prev) => ({ ...prev, [c.id]: e.target.value }))}
                     aria-label={`Canonical term for ${c.rawTerm}`}
@@ -351,9 +357,16 @@ export function TaxonomyPage() {
                     onClick={() => mapTo(c.id, chosenTaxonomy, c.rawTerm, chosen)}
                   >
                     Map
+                    {/* Without the pickers in sight the button says where the phrase goes. */}
+                    {folded && chosen && (
+                      <span className="sm:hidden">
+                        to {options.find((t) => t.canonicalId === chosen)?.label ?? chosen}
+                      </span>
+                    )}
                   </Btn>
                   <Btn
                     size="sm"
+                    className={cn(folded && "hidden sm:inline-flex")}
                     title="Add this phrase as a new canonical term - only when nothing above fits"
                     onClick={() => promote(c.id, chosenTaxonomy, c.rawTerm)}
                   >
@@ -374,6 +387,16 @@ export function TaxonomyPage() {
                     }}
                   >
                     Reject
+                  </Btn>
+                  <Btn
+                    size="sm"
+                    variant="quiet"
+                    className="sm:hidden"
+                    aria-expanded={!folded}
+                    aria-label={`${folded ? "Change where to map" : "Close the choices for"} ${c.rawTerm}`}
+                    onClick={() => setEditing(folded ? c.id : null)}
+                  >
+                    {folded ? "Edit" : "Done"}
                   </Btn>
                 </div>
               </li>

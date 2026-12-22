@@ -100,6 +100,7 @@ export function SourceHealthPanel({ id }: { id?: string }) {
     {
       id: "status",
       header: "Status",
+      inCard: "aside",
       cell: (h) =>
         h.drift === "quiet" ? (
           <Tag tone="muted" mono>
@@ -138,6 +139,7 @@ export function SourceHealthPanel({ id }: { id?: string }) {
       ) : (
         <DataTable
           bare
+          cardLayout="grid"
           label="Source fetch health"
           columns={columns}
           rows={rows}

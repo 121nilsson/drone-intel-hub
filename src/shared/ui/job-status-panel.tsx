@@ -93,12 +93,12 @@ function Job({ t }: { t: TaskStatus }) {
               </span>
             )}
             {last?.error ? (
-              <span className="block truncate text-destructive" title={last.error}>
+              <span className="line-clamp-2 text-destructive" title={last.error}>
                 {last.error}
               </span>
             ) : (
               last?.summary && (
-                <span className="block truncate" title={last.summary}>
+                <span className="line-clamp-2" title={last.summary}>
                   {last.summary}
                 </span>
               )

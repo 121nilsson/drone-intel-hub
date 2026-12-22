@@ -26,6 +26,8 @@ const by = (f: Finder, label: string, title: string): Column<FinderRow> & { id: 
   id: f,
   header: <span title={title}>{label}</span>,
   cell: (r) => count(r.takenBack[f]),
+  // In a card a finder that took nothing back is left out rather than listed as a zero.
+  cardCell: (r) => r.takenBack[f] || null,
   align: "right",
   className: "font-mono",
 });
@@ -153,7 +155,7 @@ export function FinderPanel() {
             <div className="mt-4">
               <DataTable
                 bare
-                cards={false}
+                tableFrom="3xl"
                 label="Decisions taken back, by who found the error"
                 columns={columns}
                 rows={touched}
@@ -172,7 +174,6 @@ export function FinderPanel() {
             >
               <DataTable
                 bare
-                cards={false}
                 label="Decisions nobody took back"
                 columns={[...FINDER_COLUMNS, RATE_COLUMN]}
                 rows={untouched}

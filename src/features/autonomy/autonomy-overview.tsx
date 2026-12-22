@@ -131,12 +131,16 @@ export function ChainOverview({
       <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="size-2 rounded-full bg-primary" />
-          <span className="font-mono text-foreground tabular-nums">{fmt(coverage.verified)}</span>
+          <span className="shrink-0 font-mono text-foreground tabular-nums">
+            {fmt(coverage.verified)}
+          </span>
           verified
         </li>
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="size-2 rounded-full bg-destructive" />
-          <span className="font-mono text-foreground tabular-nums">{fmt(coverage.rejected)}</span>
+          <span className="shrink-0 font-mono text-foreground tabular-nums">
+            {fmt(coverage.rejected)}
+          </span>
           rejected, not counted
         </li>
         <li className="flex items-center gap-1.5">
@@ -144,7 +148,9 @@ export function ChainOverview({
             aria-hidden
             className="size-2 rounded-full bg-border ring-1 ring-muted-foreground/40"
           />
-          <span className="font-mono text-foreground tabular-nums">{fmt(coverage.uncertain)}</span>
+          <span className="shrink-0 font-mono text-foreground tabular-nums">
+            {fmt(coverage.uncertain)}
+          </span>
           uncertain, shown as unconfirmed and sent to the second reader
         </li>
       </ul>

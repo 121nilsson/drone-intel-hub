@@ -333,7 +333,8 @@ export function ChartPanel({
       </footer>
       {table && (
         <div className="max-h-80 overflow-auto border-t border-border px-(--panel-pad) py-2">
-          <table className="w-full text-left text-xs tabular-nums">
+          {/* A word breaks only when it is wider than its column: the panel's own rule breaks anywhere. */}
+          <table className="w-full text-left text-xs tabular-nums [overflow-wrap:break-word]">
             <thead>
               <tr>
                 {["Label", "Series", "Value", "Details"].map((k) => (
@@ -351,12 +352,17 @@ export function ChartPanel({
               {rows.map((p, i) => (
                 <tr className="h-(--row-height) border-t border-border hover:bg-muted" key={i}>
                   <td className="pr-2">
-                    <Btn variant="link" size="sm" onClick={() => pick(p)}>
+                    <Btn
+                      variant="link"
+                      size="sm"
+                      className="[overflow-wrap:break-word]"
+                      onClick={() => pick(p)}
+                    >
                       {p.label}
                     </Btn>
                   </td>
                   <td className="px-2">{p.series}</td>
-                  <td className="px-2 font-mono">{num(p.value)}</td>
+                  <td className="px-2 font-mono whitespace-nowrap">{num(p.value)}</td>
                   <td className="pl-2">{describe({ ...p, label: "", series: "" })}</td>
                 </tr>
               ))}

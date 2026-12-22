@@ -294,6 +294,8 @@ html[data-density="analyst"] {
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     background-color: var(--muted);
+    /* What a pinned table column in here paints itself with (DataTable). */
+    --pin-surface: var(--muted);
   }
 }
 

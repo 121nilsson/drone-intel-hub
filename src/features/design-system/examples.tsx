@@ -313,7 +313,7 @@ export const layout: Example[] = [
   ],
   [
     "DataTable · RowCard",
-    "Sort by Reports on desktop. Compare inline and stacked labels for narrow screens.",
+    "Sort by Reports. Compare the three ways a card lays out its values; the Grids group shows when to use which.",
     <Table />,
     true,
   ],

@@ -49,8 +49,9 @@ function AttemptTable({ report }: { report: AttemptReport }) {
     {
       id: "pair",
       header: "Provider / sent model",
+      className: "min-w-48",
       cell: (r) => (
-        <div className="break-all font-mono text-xs">
+        <div className="font-mono text-xs [overflow-wrap:anywhere]">
           {r.provider} / {r.model}
           <div className="text-muted-foreground">
             {r.callerFunded ? "Caller key" : r.account}
@@ -85,21 +86,21 @@ function AttemptTable({ report }: { report: AttemptReport }) {
       id: "mean",
       header: "Mean",
       align: "right",
-      className: "font-mono text-xs",
+      className: "whitespace-nowrap font-mono text-xs",
       cell: (r) => time(r.mean),
     },
     {
       id: "p50",
       header: "P50",
       align: "right",
-      className: "font-mono text-xs",
+      className: "whitespace-nowrap font-mono text-xs",
       cell: (r) => time(r.p50),
     },
     {
       id: "p95",
       header: "P95",
       align: "right",
-      className: "font-mono text-xs",
+      className: "whitespace-nowrap font-mono text-xs",
       cell: (r) => time(r.p95),
     },
     {
@@ -181,6 +182,8 @@ function AttemptTable({ report }: { report: AttemptReport }) {
         <>
           <DataTable
             bare
+            cardLayout="grid"
+            tableFrom="6xl"
             label="Provider attempts"
             rows={shown}
             columns={columns}

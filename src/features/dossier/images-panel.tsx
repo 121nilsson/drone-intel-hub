@@ -199,8 +199,8 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
                   size="aspect-square w-full"
                   onOpen={() => openAsset(g.asset)}
                 />
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs text-muted-foreground">
+                <div className={captionClass}>
+                  <p className="min-w-0 text-xs text-muted-foreground">
                     First seen here {g.firstSeen.at.slice(0, 10)} · {g.firstSeen.sourceName}
                   </p>
                   {thumbsFor(g.key)}
@@ -310,7 +310,7 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
                       size="aspect-square w-full"
                       onOpen={() => openAsset(a.id)}
                     />
-                    <div className="flex items-start justify-between gap-2">
+                    <div className={captionClass}>
                       <ResemblanceNote asset={a} ids={ids} reason />
                       {thumbsFor(a.id)}
                     </div>
@@ -340,8 +340,8 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
                     size="aspect-square w-full"
                     onOpen={() => openAsset(x.asset)}
                   />
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs text-muted-foreground">{x.why}</p>
+                  <div className={captionClass}>
+                    <p className="min-w-0 text-xs text-muted-foreground">{x.why}</p>
                     {thumbsFor(x.thumbOn)}
                   </div>
                 </li>
@@ -354,6 +354,9 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
     </Panel>
   );
 }
+
+/** A caption and its thumbs: beside each other, or the thumbs under it where a tile is narrow. */
+const captionClass = "flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-2";
 
 /** One line under a picture: a model says it resembles this system, and whether a second reader agreed. */
 function ResemblanceNote({

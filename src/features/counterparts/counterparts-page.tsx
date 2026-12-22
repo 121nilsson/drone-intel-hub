@@ -240,9 +240,10 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
         )}
       </Panel>
       <Panel title="Specification delta">
-        {/* On a phone each attribute is a card (attribute, then one line per system), not three squeezed columns. */}
+        {/* On a phone each attribute is a card (attribute, then the two systems side by side), not three squeezed columns. */}
         <DataTable
           bare
+          cardLayout="grid"
           label="Specification delta"
           rows={keys}
           rowKey={(k) => k}
@@ -256,6 +257,8 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
             ...[A, B].map((d) => ({
               id: d.id,
               header: d.name,
+              // Equal columns, so the eye compares the two figures and not their distance.
+              width: "34%",
               align: "right" as const,
               className: "font-mono",
               cell: (k: string) => {

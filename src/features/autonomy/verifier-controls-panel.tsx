@@ -74,7 +74,7 @@ function holds(s: ControlStratum) {
   const { votes } = s;
   const held = [votes.support && "support", votes.objection && "objection"].filter(Boolean);
   return (
-    <div className="space-y-0.5 md:min-w-56">
+    <div className="min-w-0 space-y-0.5 @5xl/table:min-w-56">
       <span className={held.length ? "font-medium text-primary" : "text-muted-foreground"}>
         {held.length ? held.join(" and ") : "None"}
       </span>
@@ -88,13 +88,55 @@ function holds(s: ControlStratum) {
   );
 }
 
+/** The same in a card, as one sentence: the reasons are long and the label is not there to help. */
+function voteLine(s: ControlStratum) {
+  const { votes } = s;
+  const held = [votes.support && "support", votes.objection && "objection"].filter(Boolean);
+  const why = [
+    !votes.support && `Support: ${votes.supportWhy}.`,
+    !votes.objection && `Objection: ${votes.objectionWhy}.`,
+  ].filter(Boolean);
+  return (
+    <p className="text-xs text-muted-foreground">
+      <span className={held.length ? "font-medium text-primary" : "text-foreground"}>
+        {held.length ? `Holds ${held.join(" and ")}.` : "No vote."}
+      </span>{" "}
+      {why.join(" ")}
+    </p>
+  );
+}
+
+const askedOf = (s: ControlStratum) => s.asked + s.wrongSystem.asked + s.trueControls.asked;
+
 const columns: readonly Column<ControlStratum>[] = [
-  { id: "family", header: "Family", cell: (s) => s.family, className: "whitespace-nowrap" },
-  { id: "language", header: "Language", cell: (s) => s.language, className: "font-mono" },
+  {
+    id: "family",
+    header: "Family",
+    cell: (s) => s.family,
+    cardCell: (s) => (
+      <>
+        {s.family} <span className="font-mono text-muted-foreground">{s.language}</span>
+      </>
+    ),
+    className: "whitespace-nowrap",
+  },
+  {
+    id: "language",
+    header: "Language",
+    inCard: "none",
+    cell: (s) => s.language,
+    className: "font-mono",
+  },
   {
     id: "asked",
     header: "Asked",
-    cell: (s) => s.asked + s.wrongSystem.asked + s.trueControls.asked,
+    inCard: "aside",
+    cell: askedOf,
+    cardCell: (s) => (
+      <span className="font-mono text-muted-foreground">
+        {askedOf(s).toLocaleString("en-US")} asked
+      </span>
+    ),
     align: "right",
     className: "font-mono",
   },
@@ -125,7 +167,7 @@ const columns: readonly Column<ControlStratum>[] = [
         s.trueControls.status,
       ),
   },
-  { id: "votes", header: "Vote", cell: holds },
+  { id: "votes", header: "Vote", inCard: "line", cell: holds, cardCell: voteLine },
 ];
 
 /**
@@ -216,7 +258,8 @@ export function VerifierControlsPanel() {
               <DataTable
                 bare
                 label="Second reader strata"
-                cardLayout="stacked"
+                cardLayout="grid"
+                tableFrom="5xl"
                 columns={columns}
                 rows={shown}
                 rowKey={(s) => `${s.family}|${s.language}`}
@@ -239,7 +282,8 @@ export function VerifierControlsPanel() {
               <DataTable
                 bare
                 label="Second reader strata with too few controls"
-                cardLayout="stacked"
+                cardLayout="grid"
+                tableFrom="5xl"
                 columns={columns}
                 rows={rest}
                 rowKey={(s) => `${s.family}|${s.language}`}

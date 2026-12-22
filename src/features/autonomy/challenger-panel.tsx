@@ -42,8 +42,24 @@ function objectionCell(s: Row) {
 
 const columns: readonly Column<Row>[] = [
   { id: "model", header: "Model family", cell: (s) => s.model, className: "font-mono text-xs" },
-  { id: "family", header: "Attribute family", cell: (s) => s.family },
-  { id: "language", header: "Language", cell: (s) => s.language, className: "font-mono" },
+  {
+    id: "family",
+    header: "Attribute family",
+    inCard: "title",
+    cell: (s) => s.family,
+    cardCell: (s) => (
+      <>
+        {s.family} <span className="font-mono text-muted-foreground">{s.language}</span>
+      </>
+    ),
+  },
+  {
+    id: "language",
+    header: "Language",
+    inCard: "none",
+    cell: (s) => s.language,
+    className: "font-mono",
+  },
   {
     id: "asked",
     header: "True controls",
@@ -62,6 +78,14 @@ const columns: readonly Column<Row>[] = [
           <p className="text-[11px] text-muted-foreground">{s.votes.objectionWhy}.</p>
         )}
       </div>
+    ),
+    inCard: "line",
+    cardCell: (s) => (
+      <p className="text-xs text-muted-foreground">
+        {s.votes.objection
+          ? "Its contradiction counts."
+          : `Its contradiction does not count: ${s.votes.objectionWhy}.`}
+      </p>
     ),
   },
 ];
@@ -164,7 +188,8 @@ export function ChallengerPanel() {
             >
               <DataTable
                 bare
-                cards={false}
+                cardLayout="grid"
+                tableFrom="4xl"
                 label="Challenger true controls per stratum"
                 columns={columns}
                 rows={rows}

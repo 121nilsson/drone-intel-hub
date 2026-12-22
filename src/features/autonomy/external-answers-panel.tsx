@@ -65,6 +65,7 @@ export function ExternalAnswersPanel() {
     {
       id: "item",
       header: "Wikidata item",
+      className: "min-w-40",
       cell: (a) => (
         <a
           href={a.itemUrl}
@@ -79,6 +80,7 @@ export function ExternalAnswersPanel() {
     {
       id: "figures",
       header: "Known answer",
+      className: "min-w-40",
       cell: (a) => (
         <span className="font-mono text-xs">
           {figureText(a)}
@@ -108,9 +110,14 @@ export function ExternalAnswersPanel() {
       id: "added",
       header: "Added (UTC)",
       cell: (a) => dateTime(a.addedAt),
-      className: "font-mono text-xs",
+      className: "font-mono text-xs whitespace-nowrap",
     },
-    { id: "undo", header: "", cell: (a) => <TakeBackExternalAnswer id={a.id} onDone={load} /> },
+    {
+      id: "undo",
+      header: <span className="sr-only">Take back</span>,
+      inCard: "line",
+      cell: (a) => <TakeBackExternalAnswer id={a.id} onDone={load} />,
+    },
   ];
 
   const p = status?.probes;
@@ -171,7 +178,8 @@ export function ExternalAnswersPanel() {
               </Eyebrow>
               <DataTable
                 bare
-                cards={false}
+                cardLayout="stacked"
+                tableFrom="4xl"
                 label="Known answers from Wikidata"
                 columns={columns}
                 rows={status.answers}

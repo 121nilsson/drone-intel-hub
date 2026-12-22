@@ -53,13 +53,15 @@ function columns(now: Date): readonly Column<BackupRun>[] {
     {
       id: "started",
       header: "Started (UTC)",
-      className: mono,
+      className: `${mono} whitespace-nowrap`,
       cell: (r) => dateTime(r.startedAt),
+      cardCell: (r) => <span className={mono}>{dateTime(r.startedAt)}</span>,
     },
     { id: "trigger", header: "By", className: mono, cell: (r) => r.trigger },
     {
       id: "state",
       header: "Result",
+      inCard: "aside",
       cell: (r) => {
         const s = runState(r, now);
         return <Tag tone={STATE_TONE[s]}>{STATE_LABEL[s]}</Tag>;
@@ -76,12 +78,19 @@ function columns(now: Date): readonly Column<BackupRun>[] {
       id: "check",
       header: "Restore check",
       className: "text-xs",
+      inCard: "line",
       cell: (r) =>
         r.error ? (
           <span className="text-destructive">{r.error}</span>
         ) : (
           <span className="text-muted-foreground">{r.detail ?? "—"}</span>
         ),
+      cardCell: (r) =>
+        r.error || r.detail ? (
+          <span className={r.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+            {r.error ?? r.detail}
+          </span>
+        ) : null,
     },
   ];
 }
@@ -126,7 +135,7 @@ function Runs({ runs, now }: { runs: BackupRun[]; now: Date }) {
     >
       <DataTable
         bare
-        cards={false}
+        tableFrom="3xl"
         label="Backup runs"
         columns={columns(now)}
         rows={runs}

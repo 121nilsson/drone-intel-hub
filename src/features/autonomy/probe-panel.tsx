@@ -60,9 +60,31 @@ const found = (t: ProbeTally) =>
   t.figures ? `${t.figuresFound} of ${t.figures} (${pct(t.figuresFound / t.figures)})` : "—";
 
 const strataColumns: readonly Column<ProbeStratum>[] = [
-  { id: "family", header: "Family", cell: (s) => s.family },
-  { id: "language", header: "Language", cell: (s) => s.language, className: "font-mono" },
-  { id: "route", header: "Model route", cell: (s) => s.route, className: "font-mono text-xs" },
+  {
+    id: "family",
+    header: "Family",
+    cell: (s) => s.family,
+    cardCell: (s) => (
+      <>
+        {s.family} <span className="font-mono text-muted-foreground">{s.language}</span>
+      </>
+    ),
+  },
+  {
+    id: "language",
+    header: "Language",
+    inCard: "none",
+    cell: (s) => s.language,
+    className: "font-mono",
+  },
+  {
+    id: "route",
+    header: "Model route",
+    inCard: "line",
+    cell: (s) => s.route,
+    cardCell: (s) => <span className="font-mono text-xs text-muted-foreground">{s.route}</span>,
+    className: "min-w-40 font-mono text-xs [overflow-wrap:anywhere]",
+  },
   {
     id: "checks",
     header: "Checks (independent)",
@@ -73,7 +95,7 @@ const strataColumns: readonly Column<ProbeStratum>[] = [
   { id: "wrong", header: "Wrong", cell: wrongCell, className: "font-mono" },
   { id: "missed", header: "Missed", cell: (s) => s.missed, align: "right", className: "font-mono" },
   { id: "found", header: "Figures found", cell: found, className: "font-mono" },
-  { id: "status", header: "Status", cell: statusTag },
+  { id: "status", header: "Status", inCard: "aside", cell: statusTag },
 ];
 
 const RESULT_TONE = {
@@ -101,11 +123,12 @@ const problemColumns: readonly Column<ProbeRow>[] = [
     id: "when",
     header: "Probed (UTC)",
     cell: (r) => dateTime(r.probedAt),
-    className: "font-mono text-xs",
+    className: "whitespace-nowrap font-mono text-xs",
   },
   {
     id: "post",
     header: "Post",
+    inCard: "title",
     cell: (r) => (
       <span className="font-mono text-xs" title={r.fixtureId}>
         {postLabel(r.fixtureId)}
@@ -128,6 +151,7 @@ const problemColumns: readonly Column<ProbeRow>[] = [
   {
     id: "result",
     header: "Result",
+    inCard: "aside",
     cell: (r) => (
       <div className="space-y-0.5">
         <Tag tone={RESULT_TONE[r.result]}>{r.result}</Tag>
@@ -135,7 +159,12 @@ const problemColumns: readonly Column<ProbeRow>[] = [
       </div>
     ),
   },
-  { id: "route", header: "Route", cell: (r) => r.route, className: "font-mono text-[11px]" },
+  {
+    id: "route",
+    header: "Route",
+    cell: (r) => r.route,
+    className: "min-w-36 font-mono text-[11px] [overflow-wrap:anywhere]",
+  },
 ];
 
 /** The failed checks of one post and its variants, read together: one cause, one row. */
@@ -187,6 +216,7 @@ const groupColumns: readonly Column<ProbeGroup>[] = [
   {
     id: "what",
     header: "What went wrong",
+    inCard: "line",
     cell: (g) => (
       <span className="text-sm">
         <span
@@ -212,7 +242,13 @@ const groupColumns: readonly Column<ProbeGroup>[] = [
   {
     id: "checks",
     header: "Checks",
+    inCard: "aside",
     cell: (g) => g.checks.length,
+    cardCell: (g) => (
+      <span className="font-mono text-muted-foreground">
+        {g.checks.length} check{g.checks.length === 1 ? "" : "s"}
+      </span>
+    ),
     align: "right",
     className: "font-mono",
   },
@@ -226,7 +262,7 @@ const groupColumns: readonly Column<ProbeGroup>[] = [
     id: "route",
     header: "Route",
     cell: (g) => distinct(g.checks.map((c) => c.route)).join(", "),
-    className: "font-mono text-[11px]",
+    className: "min-w-36 font-mono text-[11px] [overflow-wrap:anywhere]",
   },
 ];
 
@@ -319,7 +355,8 @@ export function ProbePanel() {
                   </h3>
                   <DataTable
                     bare
-                    cards={false}
+                    cardLayout="stacked"
+                    tableFrom="4xl"
                     label="Known-answer checks that failed, by post"
                     columns={groupColumns}
                     rows={groupProblems(report.problems)}
@@ -337,7 +374,8 @@ export function ProbePanel() {
               >
                 <DataTable
                   bare
-                  cards={false}
+                  cardLayout="grid"
+                  tableFrom="5xl"
                   label="Known-answer strata"
                   columns={strataColumns}
                   rows={s.strata}
@@ -355,7 +393,8 @@ export function ProbePanel() {
                 >
                   <DataTable
                     bare
-                    cards={false}
+                    cardLayout="grid"
+                    tableFrom="4xl"
                     label="Known-answer checks that failed"
                     columns={problemColumns}
                     rows={report.problems}

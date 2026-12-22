@@ -50,8 +50,12 @@ export function OutletReliabilityPanel({ dispatches }: { dispatches: readonly Ra
                   ? "text-primary"
                   : "text-muted-foreground";
             return (
-              <div key={r.key} className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
+              <div
+                key={r.key}
+                className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border pb-1 last-of-type:border-b-0"
+              >
+                {/* The weight goes under the text when both do not fit, instead of squeezing it. */}
+                <div className="min-w-0 flex-[1_1_13rem]">
                   <div className="truncate">{r.name}</div>
                   <div className="text-[11px] text-muted-foreground">
                     {r.stored} stored · {r.relevant} relevant · {Math.round(ratio * 100)}% signal
@@ -65,7 +69,7 @@ export function OutletReliabilityPanel({ dispatches }: { dispatches: readonly Ra
                     {a && a.corrected > 0 ? ` · ${a.corrected} unit-corrected` : ""}
                   </div>
                 </div>
-                <div className={`shrink-0 text-right text-[11px] ${tone}`}>
+                <div className={`ml-auto shrink-0 text-right text-[11px] ${tone}`}>
                   {r.weight.toFixed(2)}
                   {(r.accuracyFactor !== 1 || r.kindFactor !== 1) && (
                     <div className="text-muted-foreground">

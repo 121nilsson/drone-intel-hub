@@ -227,7 +227,7 @@ function OwnSpecTable({
         {
           id: "attribute",
           header: "Attribute",
-          width: "52%",
+          width: "44%",
           cell: (s) => (
             <>
               {s.label}{" "}
@@ -243,7 +243,7 @@ function OwnSpecTable({
         {
           id: "consensus",
           header: "Consensus",
-          width: "18%",
+          width: "19%",
           className: "font-mono text-primary",
           cell: (s) => {
             const c = cons(s);
@@ -273,7 +273,7 @@ function OwnSpecTable({
             return (
               <>
                 {spread(c) || (ranges.length ? "" : "—")}
-                {/* What each source stated as a range or bound; the phone card shows the same lines. */}
+                {/* What each source stated as a range or bound; the card shows the same lines. */}
                 {ranges.map((line) => (
                   <span key={line} className="block text-[11px] [overflow-wrap:anywhere]">
                     {line}
@@ -286,7 +286,7 @@ function OwnSpecTable({
         {
           id: "sources",
           header: "Sources",
-          width: "9%",
+          width: "14%",
           className: "font-mono text-xs",
           cell: (s) => {
             const c = cons(s);
@@ -310,7 +310,7 @@ function OwnSpecTable({
         {
           id: "confidence",
           header: "Conf.",
-          width: "9%",
+          width: "11%",
           cell: (s) => <ConfidenceTag level={cons(s).confidence} />,
         },
       ];
@@ -347,6 +347,7 @@ function OwnSpecTable({
             rows: g.specs,
           }))}
           rowKey={(s) => rowKeys.get(s)!}
+          tableFrom={plain ? "xl" : "5xl"}
           card={(s) => {
             if (plain)
               return (
@@ -360,8 +361,13 @@ function OwnSpecTable({
               );
             const c = cons(s);
             return (
-              <div data-testid={`spec-${s.key}`}>
-                <div className="flex items-start justify-between gap-2">
+              // The name and the claims on the left, the figure and what it rests on on the right;
+              // on a phone the figure comes between the two.
+              <div
+                data-testid={`spec-${s.key}`}
+                className="grid gap-x-5 @xl/table:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @xl/table:grid-rows-[auto_1fr]"
+              >
+                <div className="flex items-start justify-between gap-2 @xl/table:justify-start">
                   <p className="text-sm">
                     {s.label}
                     {s.discoveredBy === "ai" && (
@@ -372,28 +378,31 @@ function OwnSpecTable({
                   </p>
                   <ConfidenceTag level={c.confidence} />
                 </div>
-                <p className="mt-1 font-mono text-lg text-primary">
-                  {c.display}
-                  {c.disputed && <StandingTag state="disputed" className="ml-2" />}
-                  {c.unconfirmed && <StandingTag state="unconfirmed" className="ml-2" />}
-                  <OwnSideTag support={c.support} />
-                </p>
-                {c.stepChange && (
+                <div className="min-w-0 @xl/table:col-start-2 @xl/table:row-span-2 @xl/table:row-start-1">
+                  <p className="mt-1 font-mono text-lg text-primary @xl/table:mt-0">
+                    {c.display}
+                    {c.disputed && <StandingTag state="disputed" className="ml-2" />}
+                    {c.unconfirmed && <StandingTag state="unconfirmed" className="ml-2" />}
+                    <OwnSideTag support={c.support} />
+                  </p>
+                  {c.stepChange && (
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {asOf(c.stepChange)} · {previously(c.stepChange)} ·{" "}
+                      {stepSources(c.stepChange)}
+                    </p>
+                  )}
                   <p className="font-mono text-xs text-muted-foreground">
-                    {asOf(c.stepChange)} · {previously(c.stepChange)} · {stepSources(c.stepChange)}
+                    {spread(c) ? `${spread(c)} · ` : ""}
+                    {c.sources} source{c.sources === 1 ? "" : "s"}
+                    {c.unconfirmedClaims ? ` · ${c.unconfirmedClaims} unconfirmed left out` : ""}
+                    {c.support ? ` · ${supportDetail(c.support)}` : ""}
                   </p>
-                )}
-                <p className="font-mono text-xs text-muted-foreground">
-                  {spread(c) ? `${spread(c)} · ` : ""}
-                  {c.sources} source{c.sources === 1 ? "" : "s"}
-                  {c.unconfirmedClaims ? ` · ${c.unconfirmedClaims} unconfirmed left out` : ""}
-                  {c.support ? ` · ${supportDetail(c.support)}` : ""}
-                </p>
-                {statedRanges(c).map((line) => (
-                  <p key={line} className="font-mono text-[11px] text-muted-foreground">
-                    {line}
-                  </p>
-                ))}
+                  {statedRanges(c).map((line) => (
+                    <p key={line} className="font-mono text-[11px] text-muted-foreground">
+                      {line}
+                    </p>
+                  ))}
+                </div>
                 {chips(s)}
               </div>
             );

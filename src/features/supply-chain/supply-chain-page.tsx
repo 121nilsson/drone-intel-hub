@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useDrones } from "@/shared/infra/use-services";
 import { supplyPivot, type PivotRow, type PivotSystem } from "@/entities/drone/supply-pivot";
 import { organisationBasis } from "@/entities/drone/organisation-country";
@@ -102,6 +102,55 @@ const reports = (r: PivotRow) =>
     r.reportCount
   );
 
+/** What a card says about the row beside its country: the short columns of each tab, as one line. */
+const ABOUT: Record<SupplyTab, (r: PivotRow) => string> = {
+  components: (r) =>
+    [r.category, r.makers.join(", ") || "maker unknown"].filter(Boolean).join(" · "),
+  makers: (r) => r.parts.slice(0, 3).join(", "),
+  organisations: (r) => r.roles.join(", "),
+};
+
+/**
+ * A row where the table has no room: name, what it is, the two counts, and the systems that use it
+ * across the whole width, since a column of chips one chip wide is what made these rows tall.
+ */
+function PivotCard({
+  r,
+  name,
+  about,
+  origin,
+}: {
+  r: PivotRow;
+  name: ReactNode;
+  about: string;
+  origin: ReactNode;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="grid items-baseline gap-x-4 gap-y-1 @xl/table:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_13rem]">
+        <div className="min-w-0">{name}</div>
+        <div className="min-w-0 space-y-0.5 text-sm">
+          {origin}
+          {about && <p className="text-xs text-muted-foreground">{about}</p>}
+        </div>
+        <p className="font-mono text-xs text-muted-foreground @xl/table:text-right">
+          <span className="whitespace-nowrap">
+            {r.systems.length} system{r.systems.length === 1 ? "" : "s"}
+          </span>{" "}
+          <span className="whitespace-nowrap">
+            ·{" "}
+            {r.reportCount === null
+              ? "sources unknown"
+              : `${r.reportCount} report${r.reportCount === 1 ? "" : "s"}`}
+          </span>
+        </p>
+      </div>
+      {(r.sharedAcrossSides || r.mixedOrigins.length > 0 || r.unknown) && <Signals r={r} />}
+      <Systems systems={r.systems} />
+    </div>
+  );
+}
+
 export function SupplyChainPage({
   url,
   setUrl,
@@ -152,11 +201,13 @@ export function SupplyChainPage({
   const chipsCol: Column<PivotRow> = {
     id: "chips",
     header: "Used by",
+    className: "min-w-56",
     cell: (r) => <Systems systems={r.systems} />,
   };
   const sigCol: Column<PivotRow> = {
     id: "signals",
     header: "Signal",
+    className: "min-w-36",
     cell: (r) => <Signals r={r} />,
   };
   const repCol: Column<PivotRow> = {
@@ -166,13 +217,16 @@ export function SupplyChainPage({
     cell: reports,
   };
 
+  const origin = (r: PivotRow) =>
+    tab === "organisations" ? <OrgCountry r={r} /> : <Countries codes={r.originCountries} />;
+
   const columns: Column<PivotRow>[] =
     tab === "components"
       ? [
           nameCol,
           { id: "category", header: "Category", cell: (r) => r.category ?? "—" },
           { id: "maker", header: "Maker", cell: (r) => r.makers.join(", ") || "Unknown" },
-          { id: "origin", header: "Origin", cell: (r) => <Countries codes={r.originCountries} /> },
+          { id: "origin", header: "Origin", cell: origin },
           countCol,
           repCol,
           sigCol,
@@ -181,11 +235,7 @@ export function SupplyChainPage({
       : tab === "makers"
         ? [
             nameCol,
-            {
-              id: "origin",
-              header: "Origin",
-              cell: (r) => <Countries codes={r.originCountries} />,
-            },
+            { id: "origin", header: "Origin", cell: origin },
             { id: "parts", header: "Parts", cell: (r) => r.parts.slice(0, 3).join(", ") || "—" },
             countCol,
             repCol,
@@ -195,11 +245,7 @@ export function SupplyChainPage({
         : [
             nameCol,
             { id: "roles", header: "Roles", cell: (r) => r.roles.join(", ") || "—" },
-            {
-              id: "origin",
-              header: "Country",
-              cell: (r) => <OrgCountry r={r} />,
-            },
+            { id: "origin", header: "Country", cell: origin },
             countCol,
             repCol,
             sigCol,
@@ -274,6 +320,10 @@ export function SupplyChainPage({
           columns={columns}
           rows={rows}
           rowKey={(r) => `${r.kind}:${r.key}`}
+          tableFrom="6xl"
+          card={(r) => (
+            <PivotCard r={r} name={nameCol.cell(r)} about={ABOUT[tab](r)} origin={origin(r)} />
+          )}
           label={`Supply chain ${tab}`}
           testId="supply-table"
         />

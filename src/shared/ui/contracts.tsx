@@ -8,9 +8,9 @@ import { Tag } from "@/shared/ui/primitives";
 import { cn } from "@/lib/utils";
 
 /**
- * One contract, as the procurement table's mobile card and the dossier's contracts panel show it.
- * The desktop table uses cells, but every field comes from the same presentation helpers so the
- * two views cannot disagree about a date or a system link.
+ * One contract as the dossier's contracts panel shows it. The procurement page draws its own row
+ * and table; every field comes from the same presentation helpers, so the views cannot disagree
+ * about a date or a system link.
  */
 export function ContractRow({
   contract,

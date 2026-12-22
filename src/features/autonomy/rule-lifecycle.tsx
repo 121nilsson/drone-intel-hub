@@ -69,8 +69,7 @@ export function RuleLifecycle({
           <div className="mt-3">
             <DataTable
               bare
-              cards={false}
-              minWidth="52rem"
+              tableFrom="4xl"
               label="Rule lifecycle"
               rows={tracks}
               rowKey={(t) => t.ruleId}
@@ -88,6 +87,7 @@ export function RuleLifecycle({
                 {
                   id: "kind",
                   header: "Kind",
+                  inCard: "aside",
                   width: "8rem",
                   cell: (t) => <span className="text-muted-foreground">{t.kind ?? "Rule"}</span>,
                 },
@@ -100,6 +100,7 @@ export function RuleLifecycle({
                       <span className="absolute right-0">Now</span>
                     </span>
                   ),
+                  inCard: "line",
                   cell: (t) => <Track t={t} at={at} nowIso={nowIso} />,
                 },
                 {

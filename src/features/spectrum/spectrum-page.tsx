@@ -19,6 +19,9 @@ import { useRelatedIntel, RelatedRail } from "@/shared/ui/intel-graph";
 import { SpectrumChart } from "./spectrum-chart";
 import { unplottedLabel, unplottedSystems } from "./unplotted";
 
+/** Systems without a frequency shown before the reader asks for the rest: on a phone each is a row. */
+const UNPLOTTED_SHOWN = 12;
+
 const EXPOSURE: Record<Exposure, { label: string; cls: string }> = {
   jammed: { label: "Jammed", cls: "border-destructive/60 bg-destructive/10 text-destructive" },
   evades: { label: "Evades", cls: "border-success/60 bg-success/10 text-success" },
@@ -201,6 +204,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
   const exposure = focused ? linkExposure(focused, entries) : [];
   const relatedIntel = useRelatedIntel(focus);
   const [copied, setCopied] = useState(false);
+  const [allUnplotted, setAllUnplotted] = useState(false);
   // GNSS is the band every airframe depends on, so its links and protection get their own view.
   const gnss = segments.find((s) => s.segment.id === "gnss");
   const gnssLinks = useMemo(() => entries.filter((e) => e.role === "gnss"), [entries]);
@@ -353,7 +357,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
               {unplotted.length === 1 ? "" : "s"} without a recorded frequency
             </Eyebrow>
             <div className="mt-1 flex flex-wrap gap-1">
-              {unplotted.map((u) => (
+              {(allUnplotted ? unplotted : unplotted.slice(0, UNPLOTTED_SHOWN)).map((u) => (
                 <Link
                   key={u.systemId}
                   to="/systems/$id"
@@ -365,6 +369,13 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
                   {unplottedLabel(u)}
                 </Link>
               ))}
+              {unplotted.length > UNPLOTTED_SHOWN && (
+                <Btn size="sm" variant="quiet" onClick={() => setAllUnplotted((a) => !a)}>
+                  {allUnplotted
+                    ? `Show the first ${UNPLOTTED_SHOWN}`
+                    : `Show all ${unplotted.length}`}
+                </Btn>
+              )}
             </div>
           </div>
         )}

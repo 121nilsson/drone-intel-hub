@@ -256,6 +256,7 @@ const summaryColumns: readonly Column<VerifierPathRow>[] = [
   {
     id: "state",
     header: "State",
+    inCard: "aside",
     cell: (r) => {
       const tag = pathStatus(r);
       const held = r.standing.kind === "held";
@@ -295,6 +296,8 @@ function Body({ status, onChanged }: { status: VerifierPathsStatus; onChanged: (
       <div className="mt-4">
         <DataTable
           bare
+          cardLayout="grid"
+          tableFrom="4xl"
           label="Verifier paths"
           columns={summaryColumns}
           rows={status.paths}

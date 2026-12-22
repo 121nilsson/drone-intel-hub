@@ -19,15 +19,24 @@ function Rate({ r, atLeast = false }: { r: Ratio; atLeast?: boolean }) {
   );
 }
 
+/** A count: a zero is a cell in the table, but no line of its own in a card. */
+const count = (id: string, header: string, n: (r: RecallRow) => number): Column<RecallRow> => ({
+  id,
+  header,
+  align: "right",
+  cell: n,
+  cardCell: (r) => n(r) || null,
+});
+
 function columns(first: string): Column<RecallRow>[] {
   return [
     { id: "key", header: first, cell: (r) => <span className="font-mono">{r.key}</span> },
     { id: "recall", header: "Catalogued", cell: (r) => <Rate r={r.recall} /> },
     { id: "seen", header: "Seen", cell: (r) => <Rate r={r.seen} atLeast={r.missing > 0} /> },
-    { id: "import", header: "By import", align: "right", cell: (r) => r.catalogued_by_import },
-    { id: "snc", header: "Seen, no entry", align: "right", cell: (r) => r.seen_not_catalogued },
-    { id: "never", header: "Never seen", align: "right", cell: (r) => r.never_seen },
-    { id: "unknown", header: "Unknown", align: "right", cell: (r) => r.missing },
+    count("import", "By import", (r) => r.catalogued_by_import),
+    count("snc", "Seen, no entry", (r) => r.seen_not_catalogued),
+    count("never", "Never seen", (r) => r.never_seen),
+    count("unknown", "Unknown", (r) => r.missing),
   ];
 }
 
@@ -114,6 +123,7 @@ export function RecallPanel() {
     {
       id: "outcome",
       header: "Outcome",
+      inCard: "aside",
       cell: (m) => (
         <Tag tone={m.outcome === "seen_not_catalogued" ? "warning" : "muted"} mono>
           {OUTCOME_LABEL[m.outcome]}
@@ -175,6 +185,7 @@ export function RecallPanel() {
         <DataTable
           label="Recall by country of origin"
           bare
+          cardLayout="grid"
           columns={columns("Origin")}
           rows={report.byCountry}
           rowKey={(r) => r.key}
@@ -182,6 +193,7 @@ export function RecallPanel() {
         <DataTable
           label="Recall by inception"
           bare
+          cardLayout="grid"
           columns={columns("Inception")}
           rows={report.byInception.filter((r) => r.total > 0)}
           rowKey={(r) => r.key}

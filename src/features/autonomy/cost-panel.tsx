@@ -84,14 +84,13 @@ const modelColumns: readonly Column<CostModelRow>[] = [
   },
 ];
 
-/** The model split of one purpose, opened from its row. */
+/** The model split of one purpose, opened under its row so it has the table's whole width. */
 function ModelSplit({ row }: { row: CostRow }) {
   const [open, setOpen] = useState(false);
   return (
     <DisclosureRow
       as="div"
       size="sm"
-      className="mt-1"
       title={row.models.length === 1 ? "Model" : "Models"}
       count={row.models.length}
       open={open}
@@ -99,7 +98,7 @@ function ModelSplit({ row }: { row: CostRow }) {
     >
       <DataTable
         bare
-        cards={false}
+        tableFrom="xl"
         label={`Models used for ${row.purpose}`}
         columns={modelColumns}
         rows={row.models}
@@ -328,6 +327,7 @@ function DailyTable({ report }: { report: CostReport }) {
         <DataTable
           bare
           cards={false}
+          pinned
           minWidth="40rem"
           label="Tokens per day and purpose"
           columns={columns}
@@ -360,12 +360,7 @@ export function CostPanel({ id }: { id?: string }) {
     {
       id: "purpose",
       header: "Purpose",
-      cell: (r) => (
-        <>
-          <span className="font-mono">{r.purpose}</span>
-          <ModelSplit row={r} />
-        </>
-      ),
+      cell: (r) => <span className="font-mono">{r.purpose}</span>,
     },
     {
       id: "calls",
@@ -472,10 +467,13 @@ export function CostPanel({ id }: { id?: string }) {
             ) : (
               <DataTable
                 bare
+                cardLayout="grid"
+                tableFrom="3xl"
                 label="Cost and yield per purpose"
                 columns={columns}
                 rows={rows}
                 rowKey={(r) => r.purpose}
+                below={(r) => <ModelSplit row={r} />}
               />
             )}
           </div>
@@ -489,6 +487,8 @@ export function CostPanel({ id }: { id?: string }) {
           <h3 className="mt-6 mb-1 text-sm font-medium">Daily ceilings</h3>
           <DataTable
             bare
+            tableFrom="4xl"
+            cardLayout="stacked"
             label="Daily ceilings"
             columns={ceilingColumns}
             rows={report.ceilings}

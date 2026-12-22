@@ -29,20 +29,22 @@ function providerColumns(available: readonly string[]): Column<ProviderStatus>[]
     {
       id: "priority",
       header: "Priority",
-      width: "5rem",
+      inCard: "aside",
       cell: (p) => (
         <span className="font-mono tabular-nums text-muted-foreground">{p.priority}</span>
       ),
+      cardCell: (p) => <span className="text-muted-foreground">priority {p.priority}</span>,
     },
     {
       id: "provider",
       header: "Provider",
+      inCard: "title",
       cell: (p) => <span className={used(p) ? undefined : "text-muted-foreground"}>{p.name}</span>,
     },
     {
       id: "model",
       header: "Default model",
-      className: "break-all font-mono text-xs",
+      className: "min-w-48 font-mono text-xs [overflow-wrap:anywhere]",
       cell: (p) => (
         <span className={used(p) ? undefined : "text-muted-foreground"}>
           {modelOn(p.name, p.defaultModel)}
@@ -52,8 +54,9 @@ function providerColumns(available: readonly string[]): Column<ProviderStatus>[]
     {
       id: "url",
       header: "Base URL",
-      className: "break-all font-mono text-xs text-muted-foreground",
+      className: "min-w-48 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]",
       cell: (p) => p.baseUrl,
+      cardCell: (p) => <span className="font-mono text-xs text-muted-foreground">{p.baseUrl}</span>,
     },
     {
       id: "key",
@@ -103,6 +106,7 @@ function Providers({ env }: { env: ProviderEnvConfig | null | undefined }) {
           bare
           label="Providers"
           cardLayout="stacked"
+          tableFrom="4xl"
           columns={providerColumns(r.available)}
           rows={r.providers}
           rowKey={(p) => p.name}
@@ -175,11 +179,13 @@ function Thresholds({ settings }: { settings: AIProviderSettings }) {
             {
               id: "does",
               header: "What it does",
+              inCard: "line",
               cell: (t) => <span className="text-muted-foreground">{t.does}</span>,
             },
             {
               id: "value",
               header: "Value",
+              inCard: "aside",
               align: "right",
               cell: (t) => (
                 <span className="font-mono tabular-nums">{String(settings[t.key])}</span>

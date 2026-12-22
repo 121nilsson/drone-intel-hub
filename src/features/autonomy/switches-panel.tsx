@@ -60,13 +60,16 @@ const columns: readonly Column<Row>[] = [
     cell: (r) => (
       <>
         <span className="font-mono text-sm">{r.name}</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{r.description}</span>
+        <span className="mt-0.5 block max-w-[74ch] text-xs font-normal text-muted-foreground">
+          {r.description}
+        </span>
       </>
     ),
   },
   {
     id: "state",
     header: "State",
+    inCard: "aside",
     className: "whitespace-nowrap",
     cell: (r) => (
       <Tag tone={r.tone} mono>
@@ -78,6 +81,7 @@ const columns: readonly Column<Row>[] = [
     id: "origin",
     header: "Variable",
     className: "whitespace-nowrap",
+    inCard: "line",
     cell: (r) => (
       <>
         <span className="font-mono text-xs">{r.env}</span>
@@ -86,10 +90,19 @@ const columns: readonly Column<Row>[] = [
         </span>
       </>
     ),
+    // The two last columns as one quiet line under the description, which is what a reader is after.
+    cardCell: (r) => (
+      <p className="text-xs text-muted-foreground">
+        <span className="font-mono">{r.env}</span> {r.set ? "set" : "unset, default"} ·{" "}
+        {r.jobs.length ? `gates ${r.jobs.join(", ")}` : "no job of its own"}
+      </p>
+    ),
   },
   {
     id: "jobs",
     header: "Gates",
+    inCard: "none",
+    className: "min-w-40",
     cell: (r) =>
       r.jobs.length ? (
         <span className="text-xs">{r.jobs.join(", ")}</span>
@@ -100,7 +113,16 @@ const columns: readonly Column<Row>[] = [
 ];
 
 function Table({ rows, label }: { rows: Row[]; label: string }) {
-  return <DataTable bare label={label} columns={columns} rows={rows} rowKey={(r) => r.key} />;
+  return (
+    <DataTable
+      bare
+      tableFrom="4xl"
+      label={label}
+      columns={columns}
+      rows={rows}
+      rowKey={(r) => r.key}
+    />
+  );
 }
 
 function Fold({ title, rows, label }: { title: string; rows: Row[]; label: string }) {

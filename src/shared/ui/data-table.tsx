@@ -1,6 +1,16 @@
-import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 import { eyebrowClass } from "./eyebrow-class";
+import { ScrollFrame } from "./scroll-frame";
+import { fixedMinWidth } from "./table-widths";
 
 export interface Column<T> {
   id: string;
@@ -12,6 +22,17 @@ export interface Column<T> {
   align?: "left" | "right";
   /** Makes the header a sort button; the page owns the sort state and the sorting. */
   sort?: { direction: "asc" | "desc" | null; onSort: () => void };
+  /**
+   * Where the column goes when the row is drawn as a card. `title` names the row (the first column
+   * when no column says so), `aside` stands to the right of the title, `line` gets a line of its
+   * own without a label, `field` (the default) is a label and its value, `none` is left out.
+   */
+  inCard?: "title" | "aside" | "line" | "field" | "none";
+  /**
+   * The value in a card, when it differs from the cell. Null leaves the column out of that card; a
+   * field comes back, with its cell, where cards are wide enough to line up under each other.
+   */
+  cardCell?: (row: T) => ReactNode;
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
@@ -22,7 +43,21 @@ function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
-function HeaderCell<T>({ c }: { c: Column<T> }) {
+function SortButton<T>({ c }: { c: Column<T> }) {
+  const dir = c.sort?.direction;
+  return (
+    <button
+      type="button"
+      onClick={c.sort?.onSort}
+      className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-left uppercase tracking-wider hover:text-primary"
+    >
+      {c.header}
+      {dir && <span aria-hidden>{dir === "asc" ? "↑" : "↓"}</span>}
+    </button>
+  );
+}
+
+function HeaderCell<T>({ c, className }: { c: Column<T>; className?: string | undefined }) {
   const dir = c.sort?.direction;
   return (
     <th
@@ -31,34 +66,50 @@ function HeaderCell<T>({ c }: { c: Column<T> }) {
         c.sort ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined
       }
       className={cn(
-        "h-(--control) whitespace-nowrap px-3 py-2 font-mono text-2xs font-medium uppercase tracking-wider text-muted-foreground first:pl-(--panel-pad) last:pr-(--panel-pad)",
+        "h-(--control) px-3 py-2 font-mono text-2xs font-medium uppercase tracking-wider text-muted-foreground [overflow-wrap:normal] first:pl-(--panel-pad) last:pr-(--panel-pad)",
         c.align === "right" && "text-right",
         dir && "text-primary",
+        className,
       )}
     >
-      {c.sort ? (
-        <button
-          type="button"
-          onClick={c.sort.onSort}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-sm uppercase tracking-wider hover:text-primary"
-        >
-          {c.header}
-          {dir && <span aria-hidden>{dir === "asc" ? "↑" : "↓"}</span>}
-        </button>
-      ) : (
-        c.header
-      )}
+      {c.sort ? <SortButton c={c} /> : c.header}
     </th>
   );
 }
 
 /**
- * The card a row becomes on a phone when the page does not draw one: the first column as the
- * title, every other column as a label and its value. Columns are the description of the row, so
- * a table that only gave columns still reads on a narrow screen.
+ * How a card lays out its labelled values where it is narrow: `inline` puts label and value on one
+ * line, `stacked` the label above a long value, `grid` two short values side by side. Where the
+ * card has room, all three spread the values over as many columns as fit.
  */
-export type CardLayout = "inline" | "stacked";
+export type CardLayout = "inline" | "stacked" | "grid";
 
+const FIELDS: Record<CardLayout, { list: string; field: string; label: string; value: string }> = {
+  inline: {
+    list: "gap-y-1 text-xs @lg/table:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] @lg/table:text-sm",
+    field: "flex items-baseline justify-between gap-3 @lg/table:block",
+    label: "max-w-[45%] shrink-0 @lg/table:max-w-none",
+    value: "text-right @lg/table:text-left",
+  },
+  stacked: {
+    list: "gap-y-3 text-sm @lg/table:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]",
+    field: "space-y-0.5",
+    label: "",
+    value: "",
+  },
+  grid: {
+    list: "grid-cols-2 gap-y-2 text-sm @lg/table:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]",
+    field: "",
+    label: "",
+    value: "",
+  },
+};
+
+/**
+ * The card a row becomes when the table has no room: the title column on the first line, and the
+ * other columns where their `inCard` puts them, by default a label and its value. Columns are the
+ * description of the row, so a table that only gave columns still reads on a narrow screen.
+ */
 export function RowCard<T>({
   columns,
   row,
@@ -68,66 +119,122 @@ export function RowCard<T>({
   row: T;
   layout?: CardLayout;
 }) {
-  const [first, ...rest] = columns;
-  const stacked = layout === "stacked";
+  const title = columns.find((c) => c.inCard === "title") ?? columns[0];
+  const rest = columns
+    .filter((c) => c !== title && c.inCard !== "none")
+    .map((c) => ({ c, value: (c.cardCell ?? c.cell)(row) }));
+  const stated = rest.filter(({ value }) => value !== null && value !== undefined);
+  const asides = stated.filter(({ c }) => c.inCard === "aside");
+  const lines = stated.filter(({ c }) => c.inCard === "line");
+  const fields = rest.filter(({ c }) => c.inCard === undefined || c.inCard === "field");
+  const look = FIELDS[layout];
   return (
-    <div className="space-y-1.5">
-      {first && <div className="font-medium">{first.cell(row)}</div>}
-      <dl className={stacked ? "space-y-3 text-sm" : "space-y-1 text-xs"}>
-        {rest.map((c) => (
-          <div
-            key={c.id}
-            className={stacked ? "space-y-0.5" : "flex items-baseline justify-between gap-3"}
-          >
-            <dt
-              className={eyebrowClass({
-                className: stacked ? "" : "max-w-[45%] shrink-0 [overflow-wrap:anywhere]",
-              })}
-            >
-              {c.header}
-            </dt>
-            <dd className={cn("min-w-0", !stacked && "text-right")}>{c.cell(row)}</dd>
+    <div className="min-w-0 space-y-2">
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        {title && (
+          <div className="min-w-0 flex-1 font-medium">{(title.cardCell ?? title.cell)(row)}</div>
+        )}
+        {asides.length > 0 && (
+          <div className="flex max-w-[50%] shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-right text-xs">
+            {asides.map(({ c, value }) => (
+              <div key={c.id} className="min-w-0">
+                {value}
+              </div>
+            ))}
           </div>
-        ))}
-      </dl>
+        )}
+      </div>
+      {lines.map(({ c, value }) => (
+        <div key={c.id} className="min-w-0 text-sm">
+          {value}
+        </div>
+      ))}
+      {fields.length > 0 && (
+        <dl className={cn("grid gap-x-4", look.list)}>
+          {fields.map(({ c, value }) => {
+            const unstated = value === null || value === undefined;
+            return (
+              <div
+                key={c.id}
+                className={cn("min-w-0", look.field, unstated && "hidden @lg/table:block")}
+              >
+                <dt className={eyebrowClass({ className: look.label })}>{c.header}</dt>
+                <dd className={cn("min-w-0", look.value)}>{unstated ? c.cell(row) : value}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
     </div>
   );
 }
 
-type Layout = "cards" | "table" | "both";
+/**
+ * The width a table needs, as a container-query step. Class names are written out because Tailwind
+ * only builds the ones it can read in the source.
+ */
+const TABLE_FROM = {
+  xl: { rem: 36, list: "@xl/table:hidden", table: "hidden @xl/table:block" },
+  "2xl": { rem: 42, list: "@2xl/table:hidden", table: "hidden @2xl/table:block" },
+  "3xl": { rem: 48, list: "@3xl/table:hidden", table: "hidden @3xl/table:block" },
+  "4xl": { rem: 56, list: "@4xl/table:hidden", table: "hidden @4xl/table:block" },
+  "5xl": { rem: 64, list: "@5xl/table:hidden", table: "hidden @5xl/table:block" },
+  "6xl": { rem: 72, list: "@6xl/table:hidden", table: "hidden @6xl/table:block" },
+} as const;
 
-// Tailwind md starts at 48rem. The server cannot see the viewport, so it and the first
-// hydration render draw both layouts and let CSS pick one: a phone paints cards from the start
-// and a browser without JavaScript keeps them. Once hydrated, or on a client-only mount, only
-// the layout the viewport needs is built.
-function useLayout(enabled: boolean): Layout {
-  const media = useMemo(
-    () =>
-      enabled && typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(width < 48rem)")
-        : null,
-    [enabled],
+export type TableFrom = keyof typeof TABLE_FROM;
+
+type Layout = "list" | "table" | "both" | "unmeasured";
+
+const never = () => () => {};
+
+// The table's own width decides, not the window's: a filter column, a sidebar or a panel inside a
+// panel takes room that the window does not know of. The server cannot measure, so it and the first
+// hydration render draw both layouts and let a container query pick one: a phone paints cards from
+// the start and a browser without JavaScript keeps them. A mount in the browser measures before it
+// draws any row, so only the layout that fits is ever built.
+function useLayout(frame: RefObject<HTMLDivElement | null>, from: number | null): Layout {
+  const hydrating = useSyncExternalStore(
+    never,
+    () => false,
+    () => true,
   );
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      media?.addEventListener("change", notify);
-      return () => media?.removeEventListener("change", notify);
-    },
-    [media],
-  );
-  return useSyncExternalStore(
-    subscribe,
-    () => (media?.matches ? "cards" : "table"),
-    () => (enabled ? "both" : "table"),
-  );
+  const [roomy, setRoomy] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (from === null || !el) return;
+    const fits = () => {
+      const width = el.clientWidth;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // Zero is a frame that is not on screen (or a test without layout): nothing to fit.
+      return width === 0 || width >= from * rem;
+    };
+    let shown = fits();
+    setRoomy(shown);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const next = fits();
+      if (next === shown) return;
+      shown = next;
+      // Before the browser paints: a long list takes a while to draw, and until then the reader
+      // would see the old layout squeezed into the new width.
+      flushSync(() => setRoomy(next));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [frame, from]);
+  if (from === null) return "table";
+  if (roomy === null) return hydrating ? "both" : "unmeasured";
+  return roomy ? "table" : "list";
 }
 
 /**
- * A table on wide screens and a list of cards below md: a phone gets one readable card per row
- * instead of a table it has to scroll sideways. Pages describe columns and may draw their own
- * `card`; without one the columns become a label-and-value card (`RowCard`), and `cards={false}`
- * keeps the table at every width for the rare table that is only meaningful as a grid. The layout,
- * header style and row rules live here once.
+ * A table where there is room for one, and a list of cards where there is not: a phone, a tablet or
+ * a narrow panel gets one readable row at a time instead of squeezed columns. Pages describe
+ * columns and may draw their own `card`; without one the columns become a card (`RowCard`).
+ * `cards={false}` keeps the table at every width, for the rare table that is only meaningful as a
+ * grid; add `pinned` so its first column stays in sight. The layout, header style and row rules
+ * live here once.
  */
 export function DataTable<T>({
   columns,
@@ -136,12 +243,16 @@ export function DataTable<T>({
   card,
   cardLayout = "inline",
   cards = true,
+  tableFrom = "2xl",
+  narrow,
+  pinned = false,
   minWidth,
   label,
   testId,
   cardTestId,
   bare = false,
   sections,
+  below,
 }: {
   columns: readonly Column<T>[];
   rows: readonly T[];
@@ -152,10 +263,16 @@ export function DataTable<T>({
   sections?: readonly { id: string; label: string; rows: readonly T[] }[];
   rowKey: (row: T) => string;
   card?: (row: T) => ReactNode;
-  /** Put labels above long values on narrow screens. Custom cards own their layout. */
+  /** How the values of a card stand where it is narrow. Custom cards own their layout. */
   cardLayout?: CardLayout;
   /** False keeps the table at every width, with no cards (for a grid that only reads as a grid). */
   cards?: boolean;
+  /** The width of its own frame from which the table is drawn; narrower than that, cards. */
+  tableFrom?: TableFrom;
+  /** Takes the place of all the cards, for a grid that reads better one row at a time. */
+  narrow?: () => ReactNode;
+  /** Keeps the first column in place while the rest scrolls sideways. */
+  pinned?: boolean;
   /** Below this width the table scrolls inside its frame rather than squeezing its columns. */
   minWidth?: string;
   label: string;
@@ -163,50 +280,85 @@ export function DataTable<T>({
   cardTestId?: string;
   /** Inside a Panel: no frame of its own, rows divided by rules, so it is not a box in a box. */
   bare?: boolean;
+  /** Content of a row that spans the whole width under it, in the table and in the card. */
+  below?: (row: T) => ReactNode;
 }) {
-  const fixed = columns.some((c) => c.width);
-  const groups = sections ?? [{ id: "", label: "", rows }];
-  const layout = useLayout(cards);
+  const frame = useRef<HTMLDivElement>(null);
+  const from = TABLE_FROM[tableFrom];
+  const layout = useLayout(frame, cards || narrow ? from.rem : null);
   const both = layout === "both";
+  const groups = sections ?? [{ id: "", label: "", rows }];
+  const fixed = columns.some((c) => c.width);
+  const least = minWidth ?? fixedMinWidth(columns);
+  const sortable = columns.filter((c) => c.sort);
   const drawCard =
     card ?? ((row: T) => <RowCard columns={columns} row={row} layout={cardLayout} />);
-  const list = layout !== "table" && (
-    <ul
-      className={cn(both && "md:hidden", bare ? "divide-y divide-border" : "space-y-2")}
-      aria-label={label}
-      data-testid={cardTestId}
-    >
-      {groups.map((g) => [
-        g.label && (
-          <li key={`h-${g.id}`} className="pb-1 pt-4 first:pt-0">
-            <SectionLabel>{g.label}</SectionLabel>
-          </li>
-        ),
-        ...g.rows.map((row) => (
-          <li
-            key={rowKey(row)}
+
+  const list = (layout === "list" || both) && (
+    <div className={cn(both && from.list)}>
+      {narrow ? (
+        narrow()
+      ) : (
+        <>
+          {sortable.length > 0 && (
+            <div
+              role="group"
+              aria-label={`Sort ${label}`}
+              className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-2xs font-medium uppercase tracking-wider text-muted-foreground"
+            >
+              <span>Sort by</span>
+              {sortable.map((c) => (
+                <span key={c.id} className={cn(c.sort?.direction && "text-primary")}>
+                  <SortButton c={c} />
+                </span>
+              ))}
+            </div>
+          )}
+          <ul
             className={cn(
-              "min-w-0 [overflow-wrap:anywhere]",
-              bare ? "py-3 first:pt-0" : "rounded-lg border border-border bg-card p-(--panel-pad)",
+              "divide-y divide-border",
+              !bare && "overflow-hidden rounded-lg border border-border bg-card",
             )}
+            aria-label={label}
+            data-testid={cardTestId}
           >
-            {drawCard(row)}
-          </li>
-        )),
-      ])}
-    </ul>
+            {groups.map((g) => [
+              g.label && (
+                <li
+                  key={`h-${g.id}`}
+                  className={cn("pb-1 pt-4", bare ? "first:pt-0" : "px-(--panel-pad)")}
+                >
+                  <SectionLabel>{g.label}</SectionLabel>
+                </li>
+              ),
+              ...g.rows.map((row) => (
+                <li
+                  key={rowKey(row)}
+                  className={cn(
+                    "min-w-0 [overflow-wrap:anywhere]",
+                    bare ? "py-3 first:pt-0 last:pb-0" : "px-(--panel-pad) py-3",
+                  )}
+                >
+                  {drawCard(row)}
+                  {below?.(row)}
+                </li>
+              )),
+            ])}
+          </ul>
+        </>
+      )}
+    </div>
   );
-  if (layout === "cards") return list;
-  return (
-    <>
-      {list}
-      <div
-        className={cn(
-          "overflow-x-auto",
-          !bare && "rounded-lg border border-border bg-card",
-          both && "hidden md:block",
-        )}
-      >
+
+  // The first column of a pinned table covers the cells that pass behind it, so it carries the
+  // surface it lies on: a card, or the inset of an opened row (`--pin-surface`).
+  const pin = pinned
+    ? "first:sticky first:left-0 first:z-10 first:bg-(--pin-surface,var(--card)) group-hover/row:first:bg-muted first:shadow-[1px_0_0_var(--border)]"
+    : undefined;
+
+  const table = (layout === "table" || both) && (
+    <div className={cn(!bare && "rounded-lg border border-border bg-card", both && from.table)}>
+      <ScrollFrame label={label} pinned={pinned} className={bare ? undefined : "rounded-[inherit]"}>
         <table
           className={cn(
             "w-full border-collapse text-sm tabular-nums",
@@ -214,7 +366,7 @@ export function DataTable<T>({
             // Bare tables align with the panel's own padding instead of indenting the edges.
             bare && "[&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0",
           )}
-          style={minWidth ? { minWidth } : undefined}
+          style={least ? { minWidth: least } : undefined}
           aria-label={label}
           data-testid={testId}
         >
@@ -228,7 +380,7 @@ export function DataTable<T>({
           <thead>
             <tr className="border-b border-border text-left">
               {columns.map((c) => (
-                <HeaderCell key={c.id} c={c} />
+                <HeaderCell key={c.id} c={c} className={pin} />
               ))}
             </tr>
           </thead>
@@ -245,29 +397,53 @@ export function DataTable<T>({
                   </th>
                 </tr>
               )}
-              {g.rows.map((row) => (
-                <tr
-                  key={rowKey(row)}
-                  className="h-(--row-height) align-middle transition-colors hover:bg-muted"
-                >
-                  {columns.map((c) => (
-                    <td
-                      key={c.id}
-                      className={cn(
-                        "min-w-0 px-3 py-2 first:pl-(--panel-pad) last:pr-(--panel-pad)",
-                        c.align === "right" && "text-right",
-                        c.className,
-                      )}
-                    >
-                      {c.cell(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {g.rows.map((row) => {
+                const under = below?.(row);
+                const spans = under !== undefined && under !== null;
+                return [
+                  <tr
+                    key={rowKey(row)}
+                    className={cn(
+                      "group/row h-(--row-height) align-middle transition-colors hover:bg-muted",
+                      // The rule goes under what belongs to the row, not between the two.
+                      spans && "border-b-0",
+                    )}
+                  >
+                    {columns.map((c) => (
+                      <td
+                        key={c.id}
+                        className={cn(
+                          // A word breaks only when it is longer than its whole column. The panel
+                          // around allows a break anywhere, which lets a column shrink to a letter.
+                          "min-w-0 px-3 py-2 [overflow-wrap:break-word] first:pl-(--panel-pad) last:pr-(--panel-pad)",
+                          c.align === "right" && "text-right",
+                          pin,
+                          c.className,
+                        )}
+                      >
+                        {c.cell(row)}
+                      </td>
+                    ))}
+                  </tr>,
+                  spans && (
+                    <tr key={`${rowKey(row)}-below`}>
+                      <td colSpan={columns.length} className="px-(--panel-pad) pb-3">
+                        {under}
+                      </td>
+                    </tr>
+                  ),
+                ];
+              })}
             </tbody>
           ))}
         </table>
-      </div>
-    </>
+      </ScrollFrame>
+    </div>
+  );
+  return (
+    <div ref={frame} className="@container/table min-w-0">
+      {list}
+      {table}
+    </div>
   );
 }

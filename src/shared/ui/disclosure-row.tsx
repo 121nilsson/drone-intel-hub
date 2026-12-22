@@ -43,28 +43,37 @@ export function DisclosureRow({
         onToggle={onToggle}
         controls={open ? id : undefined}
         className={cn(
-          "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-[inherit]",
+          "flex min-w-0 items-start gap-x-3 rounded-[inherit]",
           size === "sm" ? "px-2.5 py-2" : "px-3 py-3",
         )}
       >
-        <DisclosureChevron open={open} />
-        <span className="min-w-0 flex-1 break-words text-sm font-medium text-foreground sm:flex-none">
-          {title}
+        {/* As tall as the title's first line, so the chevron stays beside it when the title wraps. */}
+        <span className="flex h-5 shrink-0 items-center">
+          <DisclosureChevron open={open} />
         </span>
-        {/* The spaces keep title, count and meta apart in the accessible name; flex drops them on screen. */}{" "}
-        {count !== undefined && (
-          <span className="font-mono text-sm tabular-nums text-muted-foreground">{count}</span>
-        )}{" "}
-        {meta !== undefined && (
-          <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
-            {meta}
-          </span>
-        )}{" "}
-        {description !== undefined && (
-          <span className="basis-full break-words pl-7 text-xs leading-relaxed text-muted-foreground">
-            {description}
-          </span>
-        )}
+        {/* The title and its count claim the line at their full length: a meta that does not fit
+            beside them goes under, instead of squeezing the title to a letter per line. */}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="min-w-0 max-w-full flex-auto text-sm">
+            <span className="break-words font-medium text-foreground">{title}</span>
+            {/* The spaces keep title, count and meta apart in the accessible name too. */}{" "}
+            {count !== undefined && (
+              <span className="ml-1.5 whitespace-nowrap font-mono tabular-nums text-muted-foreground">
+                {count}
+              </span>
+            )}
+          </span>{" "}
+          {meta !== undefined && (
+            <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
+              {meta}
+            </span>
+          )}{" "}
+          {description !== undefined && (
+            <span className="min-w-0 basis-full break-words text-xs leading-relaxed text-muted-foreground">
+              {description}
+            </span>
+          )}
+        </span>
       </DisclosureButton>
       {(open || keepMounted) && (
         <div

@@ -7,6 +7,7 @@ import { groupSpecs } from "@/entities/drone/spec-groups";
 import { headlineFigure, type HeadlineFigure } from "@/entities/drone/headline-figure";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
+import { cn } from "@/lib/utils";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { rfBandLabel } from "@/shared/ui/format";
 import { ieeeLabel } from "@/entities/normalization/bands";
@@ -57,6 +58,9 @@ import {
   type CatalogSort,
 } from "@/features/catalog/catalog-state";
 
+/** Operators on a card before the rest is a count: cards in a row share the tallest one's height. */
+const OPERATORS_SHOWN = 4;
+
 const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
   // The two best-known figures, never a price or a programme number.
   const top = groupSpecs(d.specs)
@@ -96,11 +100,16 @@ const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone |
           <p className="mt-2 break-words font-mono text-xs text-foreground/80">{top.join(" · ")}</p>
         )}
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {d.operators.map((o) => (
+          {d.operators.slice(0, OPERATORS_SHOWN).map((o) => (
             <Tag key={o} tone="accent" caps={false} mono={false}>
               Op <CountryBadge code={o} />
             </Tag>
           ))}
+          {d.operators.length > OPERATORS_SHOWN && (
+            <Tag tone="muted" title={d.operators.slice(OPERATORS_SHOWN).join(", ")}>
+              +{d.operators.length - OPERATORS_SHOWN} operators
+            </Tag>
+          )}
           {d.rf.slice(0, 3).map((r, i) => (
             <Tag key={i}>
               {linkIsFiber(r)
@@ -167,6 +176,46 @@ function SystemName({ d, series }: { d: Drone; series: number[] | undefined }) {
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * A row of the compact list where the table has no room. The name keeps the line; what is short
+ * (country, domain, scope) goes under it, and the figure stands beside it or, on a phone, below.
+ */
+function SystemRow({
+  d,
+  series,
+  headline,
+  reported,
+}: {
+  d: Drone;
+  series: number[] | undefined;
+  headline: HeadlineFigure | undefined;
+  reported: string | undefined;
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 @xl/table:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_5rem]">
+      <div className="min-w-0">
+        <SystemName d={d} series={series} />
+      </div>
+      <div className="text-right font-mono text-xs text-muted-foreground @xl/table:col-start-3 @xl/table:row-start-1">
+        <TimeAgo iso={reported} />
+      </div>
+      <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground @xl/table:col-span-1 @xl/table:col-start-1">
+        <CountryBadge code={d.origin} />
+        <span>{d.domain}</span>
+        {d.scope && <span>· {scopeCell(d)}</span>}
+      </div>
+      <div
+        className={cn(
+          "col-span-2 min-w-0 font-mono text-xs text-foreground/80 @xl/table:col-span-1 @xl/table:col-start-2 @xl/table:row-span-2 @xl/table:row-start-1",
+          !headline && "hidden @xl/table:block",
+        )}
+      >
+        <Headline h={headline} />
+      </div>
+    </div>
   );
 }
 
@@ -381,21 +430,21 @@ export function CatalogPage({
       {
         id: "origin",
         header: "Origin",
-        width: "6rem",
+        width: "5rem",
         cell: (d) => <CountryBadge code={d.origin} />,
       },
       {
         id: "domain",
         header: "Domain",
-        width: "6rem",
+        width: "5.5rem",
         className: "font-mono text-xs",
         cell: (d) => d.domain,
       },
       {
         id: "headline",
         header: "Headline figure",
-        width: "36%",
-        className: "font-mono text-xs [overflow-wrap:anywhere]",
+        width: "34%",
+        className: "font-mono text-xs",
         cell: (d) => <Headline h={headlines.get(d.id)} />,
       },
       {
@@ -425,22 +474,14 @@ export function CatalogPage({
           columns={columns}
           rows={sorted}
           rowKey={(d) => d.id}
+          tableFrom="4xl"
           card={(d) => (
-            <div className="space-y-1">
-              <div className="flex items-start justify-between gap-2">
-                <SystemName d={d} series={reportSeries.get(d.id)} />
-                <span className="shrink-0 font-mono text-xs text-muted-foreground">{d.domain}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
-                <CountryBadge code={d.origin} />
-                {headlines.get(d.id) && (
-                  <span className="text-foreground/80">
-                    <Headline h={headlines.get(d.id)} />
-                  </span>
-                )}
-                {d.scope && <span>{scopeCell(d)}</span>}
-              </div>
-            </div>
+            <SystemRow
+              d={d}
+              series={reportSeries.get(d.id)}
+              headline={headlines.get(d.id)}
+              reported={lastReport.get(d.id)}
+            />
           )}
         />
       ) : (
@@ -451,7 +492,7 @@ export function CatalogPage({
           })}
         </CardGrid>
       ),
-    [view, columns, sorted, reportSeries, headlines, counterparts],
+    [view, columns, sorted, reportSeries, headlines, lastReport, counterparts],
   );
 
   // The repositories fill asynchronously after SSR; until then every list reads empty, which

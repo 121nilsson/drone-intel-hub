@@ -2,6 +2,7 @@ import type { MonitoredSource, SourceKind } from "@/entities/source/types";
 import { SOURCE_KINDS } from "@/entities/source/types";
 import { Select } from "@/shared/ui/fields";
 import { useServices } from "@/shared/infra/use-services";
+import { cn } from "@/lib/utils";
 
 /** Countries the seed speaks for plus the usual neighbours; a stored value outside is kept as is. */
 const ALIGNMENTS = ["UA", "RU", "US", "GB", "DE", "FR", "PL", "TR", "EE", "IL", "IR", "CN", "BY"];
@@ -10,7 +11,13 @@ const ALIGNMENTS = ["UA", "RU", "US", "GB", "DE", "FR", "PL", "TR", "EE", "IL", 
  * An analyst sets or clears who is speaking. Any edit marks the source `profileBy: "analyst"`, so
  * the seed never fills a field the analyst cleared (seedProfileFor).
  */
-export function SourceProfileFields({ s }: { s: MonitoredSource }) {
+export function SourceProfileFields({
+  s,
+  className,
+}: {
+  s: MonitoredSource;
+  className?: string | undefined;
+}) {
   const svc = useServices();
   const set = (patch: Partial<Pick<MonitoredSource, "kind" | "alignment">>) =>
     svc.sources.update(s.id, { ...patch, profileBy: "analyst" });
@@ -19,7 +26,12 @@ export function SourceProfileFields({ s }: { s: MonitoredSource }) {
       ? [...ALIGNMENTS, s.alignment]
       : ALIGNMENTS;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-2xs text-muted-foreground">
+    <div
+      className={cn(
+        "mt-1 flex flex-wrap items-center gap-2 font-mono text-2xs text-muted-foreground",
+        className,
+      )}
+    >
       <label className="flex items-center gap-1" title="Who is speaking">
         Kind
         <Select

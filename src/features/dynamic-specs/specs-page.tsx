@@ -194,7 +194,7 @@ export function SpecsPage() {
     k.sources > 1 ? `${k.source} · ${k.sources} sources` : k.source;
 
   const columns: Column<SpecKeySummary>[] = [
-    { id: "label", header: "Label", width: "19%", sort: sort("label"), cell: labelCell },
+    { id: "label", header: "Label", width: "18%", sort: sort("label"), cell: labelCell },
     {
       id: "key",
       header: "Key",
@@ -249,9 +249,11 @@ export function SpecsPage() {
     {
       id: "actions",
       header: "Actions",
-      width: "16%",
+      width: "17%",
       align: "right",
-      cell: (k) => <div className="flex items-center justify-end gap-1.5">{actions(k)}</div>,
+      cell: (k) => (
+        <div className="flex flex-wrap items-center justify-end gap-1.5">{actions(k)}</div>
+      ),
     },
   ];
 
@@ -320,21 +322,25 @@ export function SpecsPage() {
             columns={columns}
             rows={filtered}
             rowKey={(k) => k.key}
-            minWidth="1100px"
+            tableFrom="6xl"
             card={(k) => (
-              <div className="space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">{labelCell(k)}</div>
-                  <OriginTag k={k} />
+              <div className="grid gap-x-4 gap-y-1.5 @xl/table:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_10rem] @xl/table:items-center">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex min-w-0 items-center justify-between gap-2 @xl/table:justify-start">
+                    <div className="min-w-0">{labelCell(k)}</div>
+                    <OriginTag k={k} />
+                  </div>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {k.key} · {k.count} system{k.count === 1 ? "" : "s"}
+                  </p>
                 </div>
-                <p className="font-mono text-xs text-muted-foreground">
-                  {k.key} · {k.count} system{k.count === 1 ? "" : "s"}
-                </p>
-                <p className="font-mono text-xs">{k.value}</p>
-                <p className="truncate text-xs text-muted-foreground">{sourceText(k)}</p>
-                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
-                  {actions(k)}
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-mono text-xs">{k.value}</p>
+                  <p className="truncate text-xs text-muted-foreground" title={sourceText(k)}>
+                    {sourceText(k)}
+                  </p>
                 </div>
+                <div className="flex flex-wrap items-center justify-end gap-1.5">{actions(k)}</div>
               </div>
             )}
           />
