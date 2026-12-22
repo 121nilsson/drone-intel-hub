@@ -1,4 +1,5 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
+import type { Candidate } from "@/entities/drone/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 
@@ -59,8 +60,8 @@ export function requeueStale(dispatches: DispatchRepository, limit: number): num
 }
 
 /** How often one post is handed back because a model did not answer; after that it stays as read. */
-export const MAX_DEGRADED_REREADS = 3;
-/** The rest before the first hand-back; each later one waits four times longer (1 h, 4 h, 16 h). */
+export const MAX_DEGRADED_REREADS = 4;
+/** The rest before the first hand-back; each later one waits four times longer (1, 4, 16, 64 h). */
 export const DEGRADED_REREAD_WAIT_MS = 3_600_000;
 
 /** One post handed back by requeueDegraded, with its mark as it stood before. */
@@ -71,9 +72,40 @@ export interface DegradedRequeue {
   rereads: number;
 }
 
+type DegradedMark = NonNullable<RawDispatch["degradedRead"]>;
+
+const FALLBACK_NOTE = /tier-[12] AI unavailable — [\p{L}\d ]+/gu;
+
+/**
+ * The mark of posts whose current reading is a fallback filed before there was a mark
+ * (2026-12-19): the note stands in the candidate's rationale. Only for a post last read under
+ * another pipeline version: every reading under this one writes the mark or takes it off, so a
+ * post gets this one hand-back and is then judged by its own mark.
+ */
+function unmarkedFallbacks(
+  dispatches: readonly RawDispatch[],
+  candidates: readonly Candidate[],
+): ReadonlyMap<string, DegradedMark> {
+  const noted = new Map<string, DegradedMark>();
+  for (const c of candidates) {
+    const notes = c.extraction.rationale?.match(FALLBACK_NOTE);
+    if (notes) noted.set(c.id, { at: c.createdAt, notes: [...new Set(notes)], rereads: 0 });
+  }
+  const out = new Map<string, DegradedMark>();
+  if (!noted.size) return out;
+  for (const d of dispatches) {
+    if (d.degradedRead || d.pipelineVersion === PIPELINE_VERSION) continue;
+    const id = d.candidateIds?.find((x) => noted.has(x));
+    if (id) out.set(d.id, noted.get(id)!);
+  }
+  return out;
+}
+
 /** When a post read without the model it was owed may be handed back; undefined when never. */
-export function degradedRereadDueAt(d: RawDispatch): number | undefined {
-  const mark = d.degradedRead;
+export function degradedRereadDueAt(
+  d: RawDispatch,
+  mark: DegradedMark | undefined = d.degradedRead,
+): number | undefined {
   if (d.status !== "processed" || !mark || !d.text.trim()) return undefined;
   if (mark.rereads >= MAX_DEGRADED_REREADS) return undefined;
   const at = Date.parse(mark.at);
@@ -87,22 +119,26 @@ export function degradedRereadDueAt(d: RawDispatch): number | undefined {
  * not as an outage, and the post would otherwise keep the heuristic reading for good. The brake is
  * the wait, which grows, and MAX_DEGRADED_REREADS; during an outage the post simply stays pending
  * (processPending). The earlier contribution is replaced once the new reading succeeds.
+ * `candidates` adds the fallback readings filed before the mark existed (unmarkedFallbacks).
  */
 export function requeueDegraded(
   dispatches: DispatchRepository,
   limit: number,
   now = Date.now(),
+  candidates: readonly Candidate[] = [],
 ): DegradedRequeue[] {
-  const due = dispatches
-    .list()
+  const all = dispatches.list();
+  const unmarked = unmarkedFallbacks(all, candidates);
+  const markOf = (d: RawDispatch) => d.degradedRead ?? unmarked.get(d.id);
+  const due = all
     .filter((d) => {
-      const at = degradedRereadDueAt(d);
+      const at = degradedRereadDueAt(d, markOf(d));
       return at !== undefined && at <= now;
     })
     .sort((a, b) => (b.publishedAt ?? b.createdAt).localeCompare(a.publishedAt ?? a.createdAt))
     .slice(0, Math.max(0, limit));
   // The mark as it stood, taken before the update: a repository may change the row in place.
-  const out = due.map((d) => ({ id: d.id, ...d.degradedRead! }));
+  const out = due.map((d) => ({ id: d.id, ...markOf(d)! }));
   for (const d of out)
     dispatches.update(d.id, {
       status: "pending",

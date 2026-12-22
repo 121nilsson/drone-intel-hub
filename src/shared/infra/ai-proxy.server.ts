@@ -28,7 +28,9 @@ import { parseModelJson } from "./model-json";
 import { startAttempt } from "./ai-usage.server";
 import {
   outputOptions,
+  reasoningOptions,
   rejectsOutputLimit,
+  rejectsReasoning,
   rejectsTemperature,
   samplingOptions,
 } from "./ai-output.server";
@@ -189,6 +191,9 @@ const limitRejected = new Set<string>();
 /** Provider + model pairs that refused `temperature: 0`; sent without it from then on. */
 const temperatureRejected = new Set<string>();
 
+/** Provider + model pairs that refused a reasoning effort; sent without one from then on. */
+const reasoningRejected = new Set<string>();
+
 /** Consecutive timeouts per provider + model; any HTTP response resets the count. */
 const consecutiveTimeouts = new Map<string, number>();
 /** Two timeouts in a row means the model is overloaded, not that one post was too long. */
@@ -215,6 +220,7 @@ export function resetProviderState() {
   consecutiveTimeouts.clear();
   limitRejected.clear();
   temperatureRejected.clear();
+  reasoningRejected.clear();
 }
 
 /** Reserve this caller's start slot on `provider` and wait for it. */
@@ -660,11 +666,17 @@ async function callSingleProvider(
   // Like the limit, only for the configured endpoint: a caller's own endpoint may not take it.
   let sampling =
     baseUrl === configuredUrl && !temperatureRejected.has(mk) ? samplingOptions(name, d.json) : {};
+  // By the purpose the call stands in for, so a probe thinks as long as the extraction it measures.
+  let reasoning =
+    baseUrl === configuredUrl && !reasoningRejected.has(mk)
+      ? reasoningOptions(name, d.routeAs ?? d.purpose)
+      : {};
   const bodyWith = (cap: object) =>
     JSON.stringify({
       model: d.model,
       ...cap,
       ...sampling,
+      ...reasoning,
       messages: [
         { role: "system", content: d.system },
         {
@@ -885,6 +897,20 @@ async function callSingleProvider(
         `[ai-proxy] provider refused temperature 0 (${lastFailure}); sending once more without it — ${label}`,
       );
       sampling = {};
+      body = bodyWith(limit);
+      owed = 0;
+      continue;
+    }
+    if (
+      "reasoning_effort" in reasoning &&
+      rejectsReasoning(res.status, said) &&
+      attempt < ATTEMPTS - 1
+    ) {
+      reasoningRejected.add(mk);
+      console.warn(
+        `[ai-proxy] provider refused the reasoning effort (${lastFailure}); sending once more without it — ${label}`,
+      );
+      reasoning = {};
       body = bodyWith(limit);
       owed = 0;
       continue;
