@@ -1473,6 +1473,8 @@ export interface ReportedEvent {
   place?: string;
   country?: string;
   sources: ReportedEventSource[];
+  /** An analyst took back the date the repair read from the wording: it does not fill it again. */
+  undated?: { by: "analyst"; at: string };
 }
 
 /**

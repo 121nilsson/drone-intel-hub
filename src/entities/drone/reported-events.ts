@@ -1,4 +1,4 @@
-import { inflectedMonth, normalizeDate } from "@/entities/normalization/dates";
+import { abbreviatedMonth, inflectedMonth, normalizeDate } from "@/entities/normalization/dates";
 import { outletKey } from "@/entities/source/outlet-record";
 import { activityPeriod } from "./activity";
 import type { Drone, ExtractedEvent, ReportedEvent, ReportedEventSource } from "./types";
@@ -16,7 +16,11 @@ import { groupVoices } from "./verification-sources";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const cap = (w: string) => (w ? w[0]!.toUpperCase() + w.slice(1) : w);
-const monthOfWord = (w: string) => inflectedMonth(cap(w.toLowerCase())) ?? inflectedMonth(w);
+/** The month a word next to a day number names. "may" in lower case is a verb, not the month. */
+const monthOfWord = (w: string) =>
+  w === "may"
+    ? undefined
+    : (inflectedMonth(cap(w.toLowerCase())) ?? inflectedMonth(w) ?? abbreviatedMonth(w));
 
 function isoDay(y: number, m: number, d: number): string | undefined {
   if (m < 1 || m > 12 || d < 1 || d > 31) return undefined;
@@ -28,16 +32,67 @@ function isoDay(y: number, m: number, d: number): string | undefined {
 const YESTERDAY = /(?:^|[^\p{L}])(?:yesterday|вчора|вчера)(?![\p{L}])/iu;
 const TODAY =
   /(?:^|[^\p{L}])(?:today|tonight|overnight|this (?:morning|afternoon|evening)|last night|сьогодні|сегодня|вночі|сегодня)(?![\p{L}])/iu;
-/** "12 March", "12th of March 2025", "12 серпня". */
-const DAY_MONTH = /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(\p{L}+)\.?(?:,?\s+(20\d\d))?/iu;
-/** "March 12", "March 12th, 2025". */
-const MONTH_DAY = /(\p{L}+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?![\d:])(?:,?\s+(20\d\d))?/iu;
+/** "12 March", "12th of March 2025", "9 Dec.", "12 серпня". Not the minutes of "7:30 Dec. 9". */
+const DAY_MONTH =
+  /(?<!\d|\d[:.])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(\p{L}+)\.?(?:,?\s+((?:19|20)\d\d))?/giu;
+/** "March 12", "March 12th, 2025", "Dec. 9". */
+const MONTH_DAY =
+  /(\p{L}+)(?:\.\s*|\s+)(\d{1,2})(?:st|nd|rd|th)?(?![\d:])(?:,?\s+((?:19|20)\d\d))?/giu;
+
+const SPAN = "(?:[-–—/&,]|(?:to|and|or|through|until|till|по|до|и|і|й|та|или|або)(?=\\s))";
+/** Another day number before the date, not a time: "10-" in "10-13 December", "1 to ". */
+const SPAN_BEFORE = new RegExp(`(?<![\\d:.])\\d{1,2}(?:st|nd|rd|th)?\\s*${SPAN}\\s*$`, "iu");
+/** Another day number after the date, not a time: "/21" in "Dec. 20/21", " and 10". */
+const SPAN_AFTER = new RegExp(
+  `^\\s*${SPAN}\\s*(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?(?![\\d:]|\\s*[ap]\\.?m)`,
+  "iu",
+);
+/** Words that place the event beside the day they lead up to: "before Dec. 8", "the week of". */
+const BESIDE_THE_DAY =
+  /(?:^|[^\p{L}])(?:before|until|till|by|after|prior to|ahead of|week of|до|после|після|перед)\s+(?:\p{L}+day,?\s+)?$/iu;
+/** A year told by its distance from the report's, which the latest such day is not. */
+const OTHER_YEAR =
+  /(?:last|next|previous) year|years? (?:earlier|ago|before)|прошлого года|минулого року/iu;
+
+interface StatedDay {
+  day: number;
+  month: number;
+  year?: number;
+  /** One end of several days, or a day the event is only placed beside. */
+  span: boolean;
+  beside: boolean;
+}
+
+/** Every day with a month that a wording states, in both word orders. */
+function statedDays(text: string): StatedDay[] {
+  const out: StatedDay[] = [];
+  const read = (within: string, pattern: RegExp, dayAt: 1 | 2) =>
+    within.replace(pattern, (...m) => {
+      const match = m[0] as string;
+      const month = monthOfWord(m[dayAt === 1 ? 2 : 1] as string);
+      if (!month) return match;
+      const at = m[4] as number;
+      const before = within.slice(0, at);
+      out.push({
+        day: +(m[dayAt] as string),
+        month,
+        ...(m[3] ? { year: +(m[3] as string) } : {}),
+        span: SPAN_BEFORE.test(before) || SPAN_AFTER.test(within.slice(at + match.length)),
+        beside: BESIDE_THE_DAY.test(before),
+      });
+      // Taken: "December 10" is not read out of "9 December 10 a.m.".
+      return "#".repeat(match.length);
+    });
+  read(read(text, DAY_MONTH, 1), MONTH_DAY, 2);
+  return out;
+}
 
 /**
  * The date a report states, as far as it allows: an ISO day, a month ("2025-08") or a year
  * ("2025"). A day or month without a year is the latest such date on or before the post was
  * published, as `activityPeriod` places a month; "yesterday" and "today" are read against the post.
- * Nothing is resolved from a wording that states no date.
+ * Nothing is resolved from a wording that states no date, and no single day from one that states
+ * several ("Dec. 20/21", "December 5 to 11"): those give at most the month they share.
  */
 export function resolveEventDate(
   wording: string | undefined,
@@ -64,22 +119,23 @@ export function resolveEventDate(
     if (TODAY.test(text)) return isoDay(py, pm, pd);
   }
 
-  const dm = DAY_MONTH.exec(text);
-  const dmMonth = dm && monthOfWord(dm[2]!);
-  const md = dmMonth ? undefined : MONTH_DAY.exec(text);
-  const mdMonth = md && monthOfWord(md[1]!);
-  const month = dmMonth || mdMonth;
-  const day = dmMonth ? +dm![1]! : mdMonth ? +md![2]! : undefined;
-  const written = dmMonth ? dm![3] : md?.[3];
-  if (day !== undefined && month) {
-    if (written) return isoDay(+written, month, day);
-    if (!known) return undefined;
-    const past = month < pm || (month === pm && day <= pd);
-    return isoDay(past ? py : py - 1, month, day);
+  const days = statedDays(text);
+  const first = days[0];
+  if (first) {
+    if (days.some((d) => d.beside || d.month !== first.month)) return undefined;
+    if (days.every((d) => !d.span && d.day === first.day)) {
+      const year = days.find((d) => d.year)?.year;
+      if (year) return isoDay(year, first.month, first.day);
+      if (!known || OTHER_YEAR.test(text)) return undefined;
+      // The post's day is read in UTC, and its own calendar can be a day ahead of that.
+      const latest = Date.UTC(py, pm - 1, pd + 1);
+      const y = [py + 1, py].find((v) => Date.UTC(v, first.month - 1, first.day) <= latest);
+      return isoDay(y ?? py - 1, first.month, first.day);
+    }
   }
 
   // A month or a year alone is read the way an activity figure's period is.
-  const capped = text.replace(/\p{L}+/gu, cap);
+  const capped = text.replace(/\p{L}+/gu, (w) => (w === "may" ? w : cap(w)));
   const { period } = activityPeriod(capped, publishedAt ?? "");
   if (!period?.from || !period.to) return undefined;
   if (period.from.slice(0, 7) === period.to.slice(0, 7)) return period.from.slice(0, 7);
@@ -149,7 +205,23 @@ export function sameEvent(a: ReportedEvent, b: ReportedEvent): boolean {
   return reportDay(a) === reportDay(b);
 }
 
-const sourceKey = (s: ReportedEventSource) => `${s.sourceId ?? s.source}|${fold(s.evidence)}`;
+export const sourceKey = (s: ReportedEventSource) =>
+  `${s.sourceId ?? s.source}|${fold(s.evidence)}`;
+
+/** Both lists' sources; the same post and quote once. */
+export function joinSources(
+  a: readonly ReportedEventSource[],
+  b: readonly ReportedEventSource[],
+): ReportedEventSource[] {
+  const have = new Set(a.map(sourceKey));
+  const out = [...a];
+  for (const s of b) {
+    if (have.has(sourceKey(s))) continue;
+    have.add(sourceKey(s));
+    out.push(s);
+  }
+  return out;
+}
 
 /**
  * Add events an entry does not already hold. An event it does hold gains the new sources; a
@@ -166,12 +238,7 @@ export function withReportedEvents(
       out.push({ ...e, sources: [...e.sources] });
       continue;
     }
-    const have = new Set(hit.sources.map(sourceKey));
-    for (const s of e.sources) {
-      if (have.has(sourceKey(s))) continue;
-      have.add(sourceKey(s));
-      hit.sources.push(s);
-    }
+    hit.sources = joinSources(hit.sources, e.sources);
     if (!hit.dateLabel && e.dateLabel) hit.dateLabel = e.dateLabel;
   }
   return out;

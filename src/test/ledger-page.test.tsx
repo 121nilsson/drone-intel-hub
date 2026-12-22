@@ -24,11 +24,18 @@ vi.mock("@/shared/infra/verification/verifier-paths.functions", () => ({
 const restoreCounterpart = vi.fn();
 const restorePayload = vi.fn();
 const restoreStartingLabels = vi.fn();
+const restoreEventDate = vi.fn();
 const reviewClaim = vi.fn();
 const getDrone = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
   useServices: () => ({
-    catalog: { restoreCounterpart, restorePayload, restoreStartingLabels, reviewClaim },
+    catalog: {
+      restoreCounterpart,
+      restorePayload,
+      restoreStartingLabels,
+      restoreEventDate,
+      reviewClaim,
+    },
     drones: { get: getDrone },
   }),
   useAttached: () => true,
@@ -71,6 +78,12 @@ describe("LedgerPage", () => {
       claims: [{ specKey: "range", claimId: "c1", source: "ISW", date: "2026-10-06" }],
       notes: [],
     };
+    const report = { source: "Feed", evidence: "struck Merefa", date: "2026-12-05" };
+    const dated = {
+      id: "e1",
+      date: "2026-12-04",
+      was: [{ id: "e1", kind: "strike", dateLabel: "Friday evening, Dec. 4", sources: [report] }],
+    };
     counts.mockResolvedValue({ catalog_repaired: 1 });
     page.mockResolvedValue({
       events: [
@@ -82,6 +95,7 @@ describe("LedgerPage", () => {
             counterparts: [{ droneId: "geran", name: "Geran", ids: ["geran-2"] }],
             payloads: [{ droneId: "s-400", name: "S-400", observations: [dropped] }],
             startingLabels: [{ droneId: "geran-2", name: "Geran-2", labels }],
+            eventDates: [{ droneId: "geran", name: "Geran", events: [dated] }],
           },
         },
       ],
@@ -91,7 +105,9 @@ describe("LedgerPage", () => {
     restorePayload.mockReturnValue(undefined);
     restoreStartingLabels.mockReturnValue({ name: "Geran-2" });
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Taken out by this run 3" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Taken out or dated by this run 4" }),
+    );
     const buttons = screen.getAllByRole("button", { name: "Put it back" });
     fireEvent.click(buttons[0]!);
     expect(restoreCounterpart).toHaveBeenCalledWith("geran", "geran-2");
@@ -99,10 +115,14 @@ describe("LedgerPage", () => {
     expect(screen.getByRole("button", { name: "Put back" })).toBeDisabled();
     fireEvent.click(buttons[1]!);
     expect(restorePayload).toHaveBeenCalledWith("s-400", dropped);
-    expect(screen.getAllByRole("button", { name: "Put it back" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Put it back" })).toHaveLength(3);
     fireEvent.click(buttons[2]!);
     expect(restoreStartingLabels).toHaveBeenCalledWith("geran-2", labels);
     expect(screen.getByText(/Geran-2: outlet and date .*ISW/)).toBeInTheDocument();
+    restoreEventDate.mockReturnValue({ name: "Geran" });
+    fireEvent.click(buttons[3]!);
+    expect(restoreEventDate).toHaveBeenCalledWith("geran", dated);
+    expect(screen.getByText(/dated 2026-12-04 from “Friday evening, Dec. 4”/)).toBeInTheDocument();
   });
 
   it("rejects a figure a catalogue repair put back, as the analyst's verdict", async () => {

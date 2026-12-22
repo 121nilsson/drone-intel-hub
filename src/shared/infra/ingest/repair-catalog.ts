@@ -8,6 +8,7 @@ import {
   withoutRelativeCounterparts,
 } from "@/entities/drone/relations";
 import { isWeaponCount } from "@/entities/drone/payload-kind";
+import type { DatedEvent } from "@/entities/drone/event-date-repair";
 import type { StartingLabels } from "@/entities/drone/starting-data";
 import type {
   Candidate,
@@ -64,13 +65,15 @@ export interface CatalogRepairReport {
   counterpartsRemoved: number;
   /**
    * What the repair took out of stored records and nothing else holds: the counterpart links, the
-   * payload observations and the outlets and dates its starting data carried, whole, so the ledger
-   * event can say what they were and a person can put one back.
+   * payload observations and the outlets and dates its starting data carried, whole, and the events
+   * it dated as they were before, so the ledger event can say what they were and a person can put
+   * one back.
    */
   removed: {
     counterparts: Array<{ droneId: string; name: string; ids: string[] }>;
     payloads: Array<{ droneId: string; name: string; observations: PayloadObservation[] }>;
     startingLabels: Array<{ droneId: string; name: string; labels: StartingLabels }>;
+    eventDates: Array<{ droneId: string; name: string; events: DatedEvent[] }>;
   };
   /** Figures put back that a re-read of their post had taken away (reread-restore.ts). */
   restored: RestoredFigure[];
@@ -137,7 +140,7 @@ export function repairCatalog(
     procurementsAdded: 0,
     linksNarrowed: 0,
     counterpartsRemoved: 0,
-    removed: { counterparts: [], payloads: [], startingLabels: [] },
+    removed: { counterparts: [], payloads: [], startingLabels: [], eventDates: [] },
     restored: [],
     entries: [],
     deferred: 0,
@@ -241,6 +244,8 @@ export function repairCatalog(
       });
     if (r.labels)
       rep.removed.startingLabels.push({ droneId: drone.id, name: drone.name, labels: r.labels });
+    if (r.dated)
+      rep.removed.eventDates.push({ droneId: drone.id, name: drone.name, events: r.dated });
     for (const s of r.financial) file(drone, s);
     if (!apply) continue;
     drones.upsert({ ...r.drone, updatedAt: at }, (fresh) => {
@@ -377,6 +382,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
   sensors: "entr(ies) with sensors filed under their category",
   payloads: "weapon count(s) dropped from payloads",
   starting_data: "entr(ies) with starting data no longer credited to an outlet",
+  event_date: "event(s) given the date their report states",
   procurement: "deal(s) filed as procurement",
   links: "deal link set(s) narrowed",
   relations: "relation link(s) copied or counterpart link(s) removed",
@@ -386,7 +392,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
 /**
  * The ledger's reading of one applied repair run: how many changes of each kind on how many
  * entries, which entries, and in `before` what was taken out whole (counterpart links, payload
- * observations, starting data's labels), which is what a person needs to put one back. Undefined for a run that changed
+ * observations, starting data's labels, events before they were dated), which is what a person needs to put one back. Undefined for a run that changed
  * nothing. Pure; `recordCatalogRepair` writes it.
  */
 export function repairLedgerEntry(rep: CatalogRepairReport):

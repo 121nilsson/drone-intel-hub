@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import { withMissingDates } from "@/entities/drone/event-date-repair";
+import type { Drone, ReportedEvent, ReportedEventSource } from "@/entities/drone/types";
+import { inflectedMonth } from "@/entities/normalization/dates";
+import { repairRemovals } from "@/features/autonomy/repair-removals";
+import type { DroneRepository, ProcurementRepository } from "@/shared/contracts/repository";
+import { restoreEventDate } from "@/shared/infra/catalog/repair-restore";
+import { repairCatalog, repairLedgerEntry } from "@/shared/infra/ingest/repair-catalog";
+
+/** Stored events whose wording states a date that an earlier reading missed ("Dec. 9"). */
+
+const AT = "2026-12-23T00:00:00.000Z";
+const PUBLISHED = "Tue, 08 Dec 2026 17:48:14 +0000";
+
+const source = (id: string, wording?: string): ReportedEventSource => ({
+  source: `Outlet ${id}`,
+  sourceId: id,
+  evidence: `quote ${id}`,
+  date: "2026-12-10T00:00:00.000Z",
+  publishedAt: PUBLISHED,
+  ...(wording ? { wording } : {}),
+});
+
+const event = (id: string, wording?: string, over: Partial<ReportedEvent> = {}): ReportedEvent => ({
+  id,
+  kind: "other",
+  country: "PL",
+  ...(wording ? { dateLabel: wording } : {}),
+  sources: [source(id, wording)],
+  ...over,
+});
+
+const stored = (reportedEvents: ReportedEvent[]) => {
+  const drone = {
+    id: "patriot",
+    name: "Patriot",
+    aliases: [],
+    domain: "Air",
+    origin: "US",
+    operators: [],
+    propulsion: "Unknown",
+    summary: "",
+    specs: [],
+    rf: [],
+    components: [],
+    evolution: [],
+    counterpartIds: [],
+    createdAt: "",
+    updatedAt: "",
+    reportedEvents,
+  } as Drone;
+  const docs = new Map([[drone.id, drone]]);
+  return {
+    get: (id: string) => docs.get(id),
+    list: () => [...docs.values()],
+    upsert: (d: Drone) => void docs.set(d.id, d),
+  } as unknown as DroneRepository;
+};
+const noDeals = { list: () => [] } as unknown as ProcurementRepository;
+
+describe("dates for stored events", () => {
+  it("fills a missing date and leaves every other event as it is", () => {
+    const dated = event("b", "December 5", { date: "2025-12-05" });
+    const vague = event("c", "earlier this month");
+    const range = event("d", "Dec. 20/21");
+    const got = withMissingDates([event("a", "Dec. 7"), dated, vague, range])!;
+    expect(got.events).toEqual([event("a", "Dec. 7", { date: "2026-12-07" }), dated, vague, range]);
+    expect(got.dated).toEqual([{ id: "a", date: "2026-12-07", was: [event("a", "Dec. 7")] }]);
+    expect(withMissingDates(got.events)).toBeUndefined();
+    expect(withMissingDates(undefined)).toBeUndefined();
+  });
+
+  it("leaves an event undated when not every report of it gives that date", () => {
+    for (const other of [undefined, "Monday", "Nov. 17"])
+      expect(
+        withMissingDates([
+          event("a", "Dec. 7", { sources: [source("a", "Dec. 7"), source("b", other)] }),
+        ]),
+      ).toBeUndefined();
+  });
+
+  it("makes it one event with the one it turns out to be, in either order", () => {
+    const abbreviated = event("a", "Dec. 7");
+    const full = event("b", "7 грудня", { date: "2026-12-07" });
+    for (const events of [
+      [abbreviated, full],
+      [full, abbreviated],
+    ]) {
+      const got = withMissingDates(events)!;
+      expect(got.events).toHaveLength(1);
+      expect(got.events[0]).toMatchObject({ id: events[0]!.id, date: "2026-12-07" });
+      expect(got.events[0]!.sources.map((s) => s.sourceId)).toEqual(
+        events.map((e) => e.sources[0]!.sourceId),
+      );
+      expect(got.dated[0]!.was).toEqual(events);
+    }
+  });
+
+  it("does not join two events the entry already kept apart", () => {
+    const twin = (id: string) => event(id, "7 December", { date: "2026-12-07", place: "Rzeszow" });
+    const got = withMissingDates([twin("a"), twin("b"), event("c", "Dec. 7")])!;
+    expect(got.events.map((e) => e.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("the catalogue repair", () => {
+  const events = () => [
+    event("a", "Dec. 7"),
+    event("b", "7 грудня", { date: "2026-12-07" }),
+    event("c", "Dec. 5"),
+  ];
+  /** The rows of the run's ledger event, which is stored as JSON. */
+  const rowsOf = (drones: DroneRepository) =>
+    repairRemovals(
+      JSON.parse(JSON.stringify(repairLedgerEntry(repairCatalog(drones, noDeals))!.before)),
+    ).flatMap((r) => (r.kind === "event_date" ? [r] : []));
+
+  it("dates them, records what they were, and is done after one run", () => {
+    const drones = stored(events());
+    const preview = repairCatalog(drones, noDeals, { apply: false });
+    expect(preview.entries.map((e) => e.kind)).toEqual(["event_date", "event_date"]);
+    expect(drones.get("patriot")!.reportedEvents).toEqual(events());
+
+    const rep = repairCatalog(drones, noDeals);
+    expect(repairLedgerEntry(rep)!.after.byKind).toEqual({ event_date: 2 });
+    expect(drones.get("patriot")!.reportedEvents!.map((e) => [e.id, e.date])).toEqual([
+      ["a", "2026-12-07"],
+      ["c", "2026-12-05"],
+    ]);
+    expect(repairCatalog(drones, noDeals).entries).toEqual([]);
+  });
+
+  it("can be taken back from its ledger event, and then stays taken back", () => {
+    const drones = stored(events());
+    const [joined, single] = rowsOf(drones);
+    const undated = { by: "analyst" as const, at: AT };
+    const [a, b, c] = events();
+    restoreEventDate("patriot", joined!.dated, { drones }, AT);
+    const back = restoreEventDate("patriot", single!.dated, { drones }, AT)!;
+    expect(back.reportedEvents).toEqual([{ ...a, undated }, b, { ...c, undated }]);
+    expect(repairCatalog(drones, noDeals).entries).toEqual([]);
+    // Asked twice, there is nothing left to put back.
+    expect(restoreEventDate("patriot", joined!.dated, { drones }, AT)).toBeUndefined();
+    expect(restoreEventDate("gone", joined!.dated, { drones }, AT)).toBeUndefined();
+  });
+
+  it("keeps a report filed since, and does not bring back one taken away since", () => {
+    const drones = stored(events());
+    const [joined, single] = rowsOf(drones);
+    const now = drones.get("patriot")!;
+    const later = source("later", "7 December");
+    drones.upsert({
+      ...now,
+      reportedEvents: now.reportedEvents!.map((e) => ({
+        ...e,
+        // The post behind "a" was read again and no longer reports it; a new one arrived on each.
+        sources: [...e.sources.filter((s) => s.sourceId !== "a"), later],
+      })),
+    });
+    const one = restoreEventDate("patriot", joined!.dated, { drones }, AT)!;
+    expect(one.reportedEvents!.map((e) => [e.date, e.sources.map((s) => s.sourceId)])).toEqual([
+      ["2026-12-07", ["b", "later"]],
+      ["2026-12-05", ["c", "later"]],
+    ]);
+    const two = restoreEventDate("patriot", single!.dated, { drones }, AT)!;
+    expect(two.reportedEvents!.map((e) => [e.date, e.sources.map((s) => s.sourceId)])).toEqual([
+      ["2026-12-07", ["b", "later"]],
+      [undefined, ["c"]],
+      ["2026-12-05", ["later"]],
+    ]);
+  });
+
+  it("reads a malformed row as nothing", () => {
+    const good = event("a", "Dec. 7");
+    const row = (events: unknown) => ({ eventDates: [{ droneId: "patriot", events }] });
+    for (const events of [
+      "x",
+      [null],
+      [{ id: "a", date: "2026-12-07", was: [] }],
+      [{ id: "a", date: "2026-12-07", was: [good, { ...good, kind: "party" }] }],
+      [{ id: "a", date: "2026-12-07", was: [{ ...good, sources: [{}] }] }],
+    ])
+      expect(repairRemovals(row(events))).toEqual([]);
+  });
+});
+
+it("leaves the running-text month reader on full names only", () => {
+  for (const word of ["Dec", "Mar", "mar", "may", "Sept"])
+    expect(inflectedMonth(word)).toBeUndefined();
+});

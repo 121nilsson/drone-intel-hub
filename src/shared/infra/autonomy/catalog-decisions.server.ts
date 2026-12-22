@@ -191,13 +191,14 @@ export async function recordQueueDrain(t: TriageReport): Promise<void> {
 /**
  * One event for what the catalogue repair wrote in a sync (never for a preview): the counts per
  * kind of change, the entries it touched, and in `before` the counterpart links, payload
- * observations and starting data's outlets and dates it took out, whole. Nothing is written for a run that changed nothing, which is
+ * observations and starting data's outlets and dates it took out, whole, and the events it dated as
+ * they were. Nothing is written for a run that changed nothing, which is
  * every run once a rule has healed what it covers. Origin fills keep their own event each
  * (`origin_auto_applied`), because each is an identity decision with a marker and a withdrawal.
  *
  * The way back is from this event, on its Ledger row (features/autonomy/repair-removed.tsx): a
- * counterpart link put back is the analyst's relation, and a payload observation or a label put back
- * is marked kept, and the repair leaves them from then on. A figure the run put back
+ * counterpart link put back is the analyst's relation, and a payload observation, a label or an
+ * undated event put back is marked, and the repair leaves them from then on. A figure the run put back
  * (reread-restore.ts) is listed in `after` and rejected from the same row as the analyst's verdict:
  * the rejected claim stays, which is what stops a later run from putting it back. `CATALOG_REPAIR=preview` stops the repair from
  * writing at all. The other kinds re-read or move a figure and keep no copy: they are undone by

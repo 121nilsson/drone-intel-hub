@@ -151,6 +151,20 @@ export function inflectedMonth(word: string): number | undefined {
   return m && (/[ая]$/.test(w) || w === "лютого") ? m : undefined;
 }
 
+const ENGLISH_ABBREVIATED: ReadonlySet<string> = new Set(
+  "jan feb mar apr jun jul aug sep sept oct nov dec".split(" "),
+);
+
+/**
+ * The month an abbreviated English name gives ("Dec", "Sept"), without its full stop. Only for a
+ * word already standing next to a day in a date wording: `inflectedMonth` reads running text and
+ * takes full names alone. "mar" in lower case is a verb.
+ */
+export function abbreviatedMonth(word: string): number | undefined {
+  const w = word.toLowerCase();
+  return ENGLISH_ABBREVIATED.has(w) && word !== "mar" ? MONTHS[w] : undefined;
+}
+
 const ISO = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
 /** Day first: "12.10.2025", "12/10/2025". */
 const DAY_FIRST = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/;

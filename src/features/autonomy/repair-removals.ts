@@ -1,5 +1,11 @@
+import type { DatedEvent } from "@/entities/drone/event-date-repair";
 import type { StartingLabels } from "@/entities/drone/starting-data";
-import type { PayloadObservation } from "@/entities/drone/types";
+import {
+  EVENT_KINDS,
+  type PayloadObservation,
+  type ReportedEvent,
+  type ReportedEventSource,
+} from "@/entities/drone/types";
 
 /** One thing a catalogue repair took out of an entry, as its ledger event kept it. */
 export type RepairRemoval =
@@ -11,7 +17,8 @@ export type RepairRemoval =
       name: string;
       observation: PayloadObservation;
     }
-  | { kind: "labels"; key: string; droneId: string; name: string; labels: StartingLabels };
+  | { kind: "labels"; key: string; droneId: string; name: string; labels: StartingLabels }
+  | { kind: "event_date"; key: string; droneId: string; name: string; dated: DatedEvent };
 
 /** A figure a catalogue repair put back, as its ledger event names it. */
 export interface RepairRestoredFigure {
@@ -86,16 +93,57 @@ function startingLabels(v: unknown): StartingLabels | undefined {
   return claims.length || notes.length ? { claims, notes } : undefined;
 }
 
+function eventSource(v: unknown): ReportedEventSource | undefined {
+  const s = fields<keyof ReportedEventSource>(v);
+  const source = text(s?.source);
+  if (!s || !source) return undefined;
+  const confidence = count(s.confidence);
+  const optional = (["sourceId", "publishedAt", "wording", "extractionEngine", "model"] as const)
+    .map((k) => [k, text(s[k])] as const)
+    .filter(([, value]) => value);
+  return {
+    source,
+    evidence: text(s.evidence) ?? "",
+    date: text(s.date) ?? "",
+    ...Object.fromEntries(optional),
+    ...(confidence !== undefined ? { confidence } : {}),
+  };
+}
+
+function reportedEvent(v: unknown): ReportedEvent | undefined {
+  const e = fields<keyof ReportedEvent>(v);
+  const id = text(e?.id);
+  const kind = EVENT_KINDS.find((k) => k === e?.kind);
+  const stored: unknown[] = Array.isArray(e?.sources) ? e.sources : [];
+  const sources = stored.flatMap((s) => eventSource(s) ?? []);
+  if (!e || !id || !kind || !sources.length) return undefined;
+  const optional = (["date", "dateLabel", "place", "country"] as const)
+    .map((k) => [k, text(e[k])] as const)
+    .filter(([, value]) => value);
+  return { id, kind, ...Object.fromEntries(optional), sources };
+}
+
+/** One event the repair dated, with every event it was before; undefined when one is unreadable. */
+function datedEvent(v: unknown): DatedEvent | undefined {
+  const d = fields<keyof DatedEvent>(v);
+  const id = text(d?.id);
+  const date = text(d?.date);
+  const stored: unknown[] = Array.isArray(d?.was) ? d.was : [];
+  const was = stored.flatMap((e) => reportedEvent(e) ?? []);
+  return id && date && was.length && was.length === stored.length ? { id, date, was } : undefined;
+}
+
 /**
  * What a `catalog_repaired` event's `before` holds, one row per counterpart link, per payload
- * observation and per entry whose starting data lost its labels. The event is the system's own record, but it is read as data: anything that is not
- * in the shape the repair writes is left out.
+ * observation, per entry whose starting data lost its labels and per event it dated. The ledger
+ * event is the system's own record, but it is read as data: anything that is not in the shape the
+ * repair writes is left out.
  */
 export function repairRemovals(before: unknown): RepairRemoval[] {
-  const b = fields<"counterparts" | "payloads" | "startingLabels">(before);
+  const b = fields<"counterparts" | "payloads" | "startingLabels" | "eventDates">(before);
   const list = (v: unknown) =>
     Array.isArray(v)
-      ? v.map((x) => fields<"droneId" | "name" | "ids" | "observations" | "labels">(x))
+      ? v.map((x) => fields<"droneId" | "name" | "ids" | "observations" | "labels" | "events">(x))
       : [];
   const out: RepairRemoval[] = [];
   for (const c of list(b?.counterparts)) {
@@ -139,6 +187,21 @@ export function repairRemovals(before: unknown): RepairRemoval[] {
         name: text(s.name) ?? droneId,
         labels,
       });
+  }
+  for (const e of list(b?.eventDates)) {
+    const droneId = text(e?.droneId);
+    if (!e || !droneId || !Array.isArray(e.events)) continue;
+    for (const raw of e.events) {
+      const dated = datedEvent(raw);
+      if (dated)
+        out.push({
+          kind: "event_date",
+          key: `e|${droneId}|${dated.id}`,
+          droneId,
+          name: text(e.name) ?? droneId,
+          dated,
+        });
+    }
   }
   return out;
 }

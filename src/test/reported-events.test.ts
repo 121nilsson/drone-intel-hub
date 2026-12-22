@@ -123,6 +123,75 @@ describe("date resolution against the post", () => {
     expect(resolveEventDate(wording, published)).toBe(expected);
   });
 
+  // The wordings of stored events that had no date (2026-12-22), read against late December.
+  const december = "Tue, 22 Dec 2026 08:26:27 +0000";
+  it.each([
+    ["Dec. 9", "2026-12-09"],
+    ["Dec 9", "2026-12-09"],
+    ["Dec.9", "2026-12-09"],
+    ["DEC. 9", "2026-12-09"],
+    ["9 Dec.", "2026-12-09"],
+    ["9 Dec", "2026-12-09"],
+    ["9th of Dec.", "2026-12-09"],
+    ["Wednesday evening, Dec. 9", "2026-12-09"],
+    ["Friday evening, Dec. 4", "2026-12-04"],
+    ["beginning at 6 p.m. on Dec. 8", "2026-12-08"],
+    ["7:30 Dec. 9", "2026-12-09"],
+    ["Nov. 20 this year", "2026-11-20"],
+    ["Sept. 14", "2026-09-14"],
+    ["Sep 14", "2026-09-14"],
+    ["on Dec. 4, 2025", "2025-12-04"],
+    ["on 4 Dec. 2025", "2025-12-04"],
+    ["on Dec. 4, 1991", "1991-12-04"],
+    ["May 5", "2026-05-05"],
+    ["Mar. 5", "2026-03-05"],
+    ["5 Mar", "2026-03-05"],
+    ["Dec. 9 at 10 a.m.", "2026-12-09"],
+    ["Dec. 9, 10 a.m.", "2026-12-09"],
+    ["Dec. 9, 18:00", "2026-12-09"],
+    ["from 18:00 on Monday, 14 December", "2026-12-14"],
+    ["Dec. 30", "2025-12-30"],
+  ])("reads the abbreviated month or the day in %s -> %s", (wording, expected) => {
+    expect(resolveEventDate(wording, december)).toBe(expected);
+  });
+
+  it.each([
+    "Dec. 20/21",
+    "Dec. 7-13",
+    "Dec. 9–10",
+    "Dec. 9 and 10",
+    "Dec. 9 to the 11th",
+    "9-10 Dec.",
+    "9 and 10 Dec.",
+    "the night of Dec. 10-11",
+    "between Dec. 9 and Dec. 16",
+    "Between 6:00 p.m. on Thursday, Dec. 3, and 8:00 a.m. on Friday, Dec. 4",
+    "Nov. 28 to Dec. 3",
+    "November 28 to December 3",
+    "before Dec. 8",
+    "by Friday, Dec. 18",
+    "the week of Dec. 7",
+    "Dec. 20 last year",
+    "5 may have been hit",
+    "it may 5 times",
+    "5 mar the record",
+    "Dec. 32",
+    "Feb. 30",
+  ])("gives no day for %s", (wording) => {
+    expect(resolveEventDate(wording, december)).toBeUndefined();
+  });
+
+  it("gives several days in one month the month, never one of the days", () => {
+    for (const wording of ["December 5 to 11", "2–3 December", "1 to 3 December", "10-13 декабря"])
+      expect(resolveEventDate(wording, december), wording).toBe("2026-12");
+    expect(resolveEventDate("17-27 ноября 2026 года", december)).toBe("2026-11");
+  });
+
+  it("does not put a report from the first hours of a day in its own time zone a year back", () => {
+    expect(resolveEventDate("Dec. 9", "Wed, 09 Dec 2026 00:30:00 +0200")).toBe("2026-12-09");
+    expect(resolveEventDate("Jan. 1", "Fri, 01 Jan 2027 00:30:00 +0200")).toBe("2027-01-01");
+  });
+
   it("resolves nothing from a wording that states no date, or a day the month lacks", () => {
     expect(resolveEventDate("recently", published)).toBeUndefined();
     expect(resolveEventDate("31 February", published)).toBeUndefined();

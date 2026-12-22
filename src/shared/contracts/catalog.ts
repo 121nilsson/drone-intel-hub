@@ -9,6 +9,7 @@ import type {
   SpecClaim,
   SystemClass,
 } from "@/entities/drone/types";
+import type { DatedEvent } from "@/entities/drone/event-date-repair";
 import type { StartingLabels } from "@/entities/drone/starting-data";
 import type { SplitClaim } from "@/entities/drone/variant-split";
 
@@ -66,6 +67,12 @@ export interface CatalogMutations {
    * on. Returns the entry, or undefined when it is gone or holds no such starting data any more.
    */
   restoreStartingLabels(droneId: string, labels: StartingLabels): Drone | undefined;
+  /**
+   * Take back a date the catalogue repair read from an event's wording, as the `catalog_repaired`
+   * event kept it: events the date had made one are apart again. They are marked, so the repair
+   * does not date them again. Returns the entry, or undefined when it or the dated event is gone.
+   */
+  restoreEventDate(droneId: string, dated: DatedEvent): Drone | undefined;
   /**
    * Put back a counterpart link the catalogue repair removed because the other entry is this
    * one's own variant, parent or sibling. The link becomes the analyst's confirmed relation, which

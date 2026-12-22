@@ -1,4 +1,5 @@
 import type { Drone, PayloadObservation, SystemRelationClaim } from "@/entities/drone/types";
+import { withoutFilledDate, type DatedEvent } from "@/entities/drone/event-date-repair";
 import { withInventedLabels, type StartingLabels } from "@/entities/drone/starting-data";
 import { recountSources } from "@/entities/drone/verification-sources";
 import { storedEntry } from "@/shared/infra/catalog-view";
@@ -68,6 +69,20 @@ export function restoreStartingLabels(
   const next = drone && apply(drone);
   if (!next) return undefined;
   d.drones.upsert(next, (fresh) => apply(fresh) ?? fresh);
+  return next;
+}
+
+/** See CatalogMutations.restoreEventDate. */
+export function restoreEventDate(
+  droneId: string,
+  dated: DatedEvent,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  const drone = storedEntry(d.drones, droneId);
+  const next = drone && withoutFilledDate(drone, dated, at);
+  if (!next) return undefined;
+  d.drones.upsert(next, (fresh) => withoutFilledDate(fresh, dated, at) ?? fresh);
   return next;
 }
 
