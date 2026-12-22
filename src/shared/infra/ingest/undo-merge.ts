@@ -1,6 +1,7 @@
 import type { Candidate, Drone } from "@/entities/drone/types";
 import { isActivitySpec } from "@/entities/drone/activity";
 import { factKeys, without, withoutFacts } from "@/entities/drone/intake-record";
+import { withoutUnrepeated } from "@/entities/drone/reread-keep";
 import { mergeFacts } from "./pipeline-actions";
 import { applyNormalization } from "./pipeline-internal";
 
@@ -34,7 +35,13 @@ export function undoMerges(
     o.candidateId && ids.has(o.candidateId) ? [`origin|${o.candidateId}`] : [],
   );
   if (!mine.length) return origins.length ? withoutFacts(entry, new Set(origins)) : undefined;
-  const bare = withoutFacts(entry, new Set([...origins, ...mine.flatMap((r) => r.added)]));
+  // Figures of the same post an earlier reading filed and a re-read kept: taking the report out
+  // takes the post's word on this entry, not only what its latest reading added.
+  const posts = candidates.flatMap((c) => (ids.has(c.id) && c.dispatchId ? [c.dispatchId] : []));
+  const bare = posts.reduce(
+    (d, post) => withoutUnrepeated(d, post),
+    withoutFacts(entry, new Set([...origins, ...mine.flatMap((r) => r.added)])),
+  );
   const first = entry.evolution.findIndex((e) => e.intake && ids.has(e.intake.candidateId));
   const since = Date.parse(entry.evolution[first]!.date) - READ_TO_MERGED_MS;
   const later = new Set(entry.evolution.slice(first).map((e) => e.intake?.candidateId));

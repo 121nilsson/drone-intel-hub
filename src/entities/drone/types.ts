@@ -170,6 +170,13 @@ export interface SpecClaim {
    * figure (starting-data.ts): the repair leaves it from then on.
    */
   kept?: { by: "analyst"; at: string };
+  /**
+   * The latest reading of the post did not repeat this claim, and it stays because nothing in that
+   * reading speaks against it (reread-keep.ts). `since` is the first reading that left it out,
+   * `readings` how many in a row have. `restoredFrom`: an earlier re-read had removed it, and the
+   * catalogue repair put it back from this stored candidate. Gone once a reading states it again.
+   */
+  unrepeated?: { since: string; readings: number; restoredFrom?: string };
 }
 
 /**

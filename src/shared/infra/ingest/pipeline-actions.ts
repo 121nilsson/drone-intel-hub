@@ -13,6 +13,7 @@ import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations"
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
+import { withoutUnrepeated } from "@/entities/drone/reread-keep";
 import { addReportedEvents } from "@/entities/drone/reported-events";
 import { organizationKey } from "@/entities/drone/types";
 import { buildConflictMap, intakeAliasClaims } from "@/entities/drone/alias-claims";
@@ -50,7 +51,7 @@ export const claimIdsOf = (drone: Drone): Set<string> =>
  * and merge used to drop all three, so a claim from the queue could not be checked against its
  * post, nor read by a second model guaranteed to be a different one.
  */
-const provenanceOf = (c: Candidate) => ({
+export const provenanceOf = (c: Candidate) => ({
   ...(c.dispatchId ? { sourceId: c.dispatchId } : {}),
   ...(c.publishedAt ? { publishedAt: c.publishedAt } : {}),
   ...readBy(c.extraction),
@@ -215,7 +216,8 @@ export function mergeInto(
   const target = storedEntry(d.drones, droneId);
   if (!target) return undefined;
   const extracted = applyNormalization(c.extraction, d.taxonomies?.terms()).extraction;
-  const applyMerge = (base: Drone): Drone => {
+  const applyMerge = (stored: Drone): Drone => {
+    const base = withoutUnrepeated(stored, c.dispatchId, extracted.specs);
     // Read from `base`, not from the caller's `target`: a replay after a conflict is handed the
     // stored copy, which may carry a claim another writer just added. That claim came from a
     // different post, so it must not be checked against this one's text.

@@ -104,6 +104,14 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
         </span>
       )}
       {verificationMark(claim.verification, Boolean(claim.review))}
+      {claim.unrepeated && (
+        <span
+          className="shrink-0 opacity-70"
+          title={`The latest reading of this post did not repeat this figure (${claim.unrepeated.readings === 1 ? "one reading" : `${claim.unrepeated.readings} readings`} so far, first on ${claim.unrepeated.since.slice(0, 10)}). It stays because the post still states it and nothing in the new reading contradicts it.${claim.unrepeated.restoredFrom ? " An earlier re-read had removed it and the catalogue repair put it back." : ""}`}
+        >
+          not repeated by the latest reading
+        </span>
+      )}
       {fromImage(claim) && (
         <span
           className="shrink-0 opacity-70"
