@@ -69,16 +69,13 @@ export interface EvalFixture {
      * of two expected systems is wrong, not right.
      */
     system?: string;
-    /** The sentence of the post that states it, verbatim (the region measurement reads it). */
+    /** The sentence of the post that states it, verbatim (where the answer came from). */
     sentence?: string;
   }[];
   /** Specs that must NOT be produced (known bad outputs). */
   forbid?: { semantic: string; value?: number | string; unit?: string }[];
   expectNames?: string[];
-  /**
-   * Other systems the post names, with no expected figure: not graded, but where one is written
-   * about another system's region ends (region-measure.ts).
-   */
+  /** Other systems the post names, with no expected figure: recorded with the answers, not graded. */
   otherNames?: string[];
   /** The other names the post itself writes a system as ("Capa-X" for "U050 Capa-X"), by name. */
   nameAliases?: Record<string, string[]>;

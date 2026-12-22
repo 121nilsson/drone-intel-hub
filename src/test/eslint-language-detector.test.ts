@@ -19,7 +19,7 @@ const functions = path.join(SRC, "shared", "infra", "ai-proxy.functions.ts");
 const entity = path.join(SRC, "entities", "normalization", "language-legacy.ts");
 const sibling = path.join(SRC, "entities", "normalization", "numeric.ts");
 const proxy = path.join(SRC, "shared", "infra", "ai-proxy.server.ts");
-const evalCode = path.join(SRC, "entities", "normalization", "semantic-eval", "sampling.ts");
+const accuracy = path.join(SRC, "entities", "normalization", "language-accuracy.ts");
 const test = path.join(SRC, "test", "probe.test.ts");
 const script = path.join(SRC, "..", "scripts", "probe.ts");
 
@@ -38,7 +38,7 @@ tester.run("no-unapproved-language-detector", repoRules.rules["no-unapproved-lan
       code: 'import { detectLanguageWithEvidence } from "@/entities/normalization/language";',
       filename: proxy,
     },
-    { code: 'import { detectLanguageWithEvidence } from "../language";', filename: evalCode },
+    { code: 'import { detectLanguageWithEvidence } from "./language";', filename: accuracy },
     { code: 'import { detectLanguage } from "@/entities/normalization/language";', filename: test },
     {
       code: 'import { detectLanguage } from "../src/entities/normalization/language";',

@@ -2,11 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { detectLanguageWithEvidence } from "@/entities/normalization/language";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 import { PRE_D0_GOLDEN } from "./fixtures/language-pre-d0-golden";
-import { buildFrame } from "@/entities/normalization/semantic-eval/sampling";
-import {
-  CODE_SEED_SNAPSHOT,
-  SEMANTIC_RESOLVER_VERSION,
-} from "@/entities/normalization/semantic-resolver";
 
 /**
  * Translation has its own route: TRANSLATE_PROVIDER goes first with TRANSLATE_MODEL (or its own
@@ -425,56 +420,24 @@ describe("language provenance end to end (D0)", () => {
     const detection = detectLanguageWithEvidence(sentence);
     // 2. translation routing
     await translateCompletion({ system: "Translate to English.", prompt: sentence });
-    // 3. a frame row with no declared language becomes a frozen example;
-    // 4. the resolver call records what it was given.
-    const resolveSpy = vi.fn((input: Parameters<typeof CODE_SEED_SNAPSHOT.resolve>[0]) =>
-      CODE_SEED_SNAPSHOT.resolve(input),
-    );
-    const snapshot = { ...CODE_SEED_SNAPSHOT, resolve: resolveSpy };
-    const built = buildFrame(
-      [
-        {
-          sourceId: "dispatch-e2e",
-          rawKey: "range_km",
-          rawValue: "250",
-          excerpt: sentence,
-          publishedAt: "2026-03-02T00:00:00.000Z",
-        },
-      ],
-      {
-        frameId: "e2e",
-        snapshot,
-        resolverVersion: SEMANTIC_RESOLVER_VERSION,
-        schemaVersion: "1.1.0",
-      },
-    );
-    return { detection, system: seen[0]?.system, warn, example: built.examples[0]!, resolveSpy };
+    return { detection, system: seen[0]?.system, warn };
   };
 
-  it("short decisive Ukrainian: uk-en by the pre-D0 rule, detection recorded only, resolver gets no language", async () => {
+  it("short decisive Ukrainian: uk-en by the pre-D0 rule, detection does not route", async () => {
     // Decision 2026-11-27: a decisive 3.1.0 detection is provenance only. The pair is uk-en
-    // because the pre-D0 rule also says uk here; the stratum is unknown without a declaration.
+    // because the pre-D0 rule also says uk here.
     const r = await run("Дрон вже має дальність польоту 250 км.");
     expect(r.detection).toMatchObject({ language: "uk", decisive: true });
     expect(r.system).toBe("uk-en");
-    expect(r.example.declaredLanguage).toBeUndefined();
-    expect(r.example.detectedLanguage).toBe("uk");
-    expect(r.example.languageDetectionDecisive).toBe(true);
-    expect(r.example.language).toBe("unknown");
-    expect(r.resolveSpy).toHaveBeenCalledTimes(1);
-    expect("language" in r.resolveSpy.mock.calls[0]![0]).toBe(false);
   });
 
-  it("short Ukrainian whose only distinctive letter is in the first word: not decisive, ru-en, no language", async () => {
+  it("short Ukrainian whose only distinctive letter is in the first word: not decisive, ru-en", async () => {
     const r = await run("Дальність польоту становить 250 км.");
     expect(r.detection).toMatchObject({ language: "ru", decisive: false });
     expect(r.system).toBe("ru-en");
-    expect(r.example.declaredLanguage).toBeUndefined();
-    expect(r.example.language).toBe("unknown");
-    expect("language" in r.resolveSpy.mock.calls[0]![0]).toBe(false);
   });
 
-  it("undecidable Ukrainian: ru-en kept, cyrillic_undetermined logged, resolver gets no language", async () => {
+  it("undecidable Ukrainian: ru-en kept, cyrillic_undetermined logged", async () => {
     const r = await run("Корисне навантаження становить 35 кг.");
     expect(r.detection).toMatchObject({
       language: "ru",
@@ -485,12 +448,5 @@ describe("language provenance end to end (D0)", () => {
     expect(r.warn.mock.calls.some((c) => String(c[0]).includes("cyrillic_undetermined"))).toBe(
       true,
     );
-    expect(r.example.declaredLanguage).toBeUndefined();
-    expect(r.example.detectedLanguage).toBe("ru");
-    expect(r.example.languageDetectionDecisive).toBe(false);
-    expect(r.example.languageDetectionReason).toBe("cyrillic_undetermined");
-    expect(r.example.language).toBe("unknown");
-    expect(r.resolveSpy).toHaveBeenCalledTimes(1);
-    expect("language" in r.resolveSpy.mock.calls[0]![0]).toBe(false);
   });
 });

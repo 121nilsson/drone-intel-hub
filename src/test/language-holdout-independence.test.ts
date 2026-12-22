@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   HOLDOUT_TEXT_HASH_METHOD,
@@ -113,4 +114,9 @@ describe("V4: holdout independence gate", () => {
     expect(r.accepted).toBe(false);
     expect(JSON.stringify(r)).not.toContain("Секретный");
   });
+});
+
+it("sha256Hex, which the guard hashes with, matches node:crypto", () => {
+  for (const t of ["", "abc", "x".repeat(55), "x".repeat(56), "x".repeat(64), "å中🙂".repeat(40)])
+    expect(sha256Hex(t)).toBe(createHash("sha256").update(t, "utf8").digest("hex"));
 });

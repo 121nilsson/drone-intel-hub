@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { digest, uuid } from "../provenance/contract.ts";
+import { digest, uuid } from "./capture-format.ts";
 
 export const captureSchemaVersion = "dispatch-capture-1.0.0";
 export const projectionVersion = "dispatch-capture-projection-1.0.0";
