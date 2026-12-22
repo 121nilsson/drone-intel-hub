@@ -72,7 +72,7 @@ describe("a catalogue name the post only uses as a word", () => {
 
   it("counts as a name in the whole post once it is written as one anywhere", () => {
     const text = "Lockheed showed POWER. The KAUX runs on electric power and has a range of 40 km.";
-    expect(ordinaryNames(text, catalog).has("POWER")).toBe(false);
+    expect(ordinaryNames(text, catalog).other.has("POWER")).toBe(false);
     expect(ruleOf(text, kaux, "The KAUX runs on electric power and has a range of 40 km.")).toBe(
       "identity.both_named",
     );
@@ -83,8 +83,17 @@ describe("a catalogue name the post only uses as a word", () => {
     expect(ruleOf(text, catalog[1]!)).toBe("identity.no_name");
   });
 
+  it("nor when the catalogue holds the word in this script", () => {
+    const reis = drone("reis", "Tupolev Tu-143", { aliases: ["Рейс"] });
+    const read = (text: string) => identityCheck(reis, claim(text), text, [kaux, reis], AT).verdict;
+    expect(read("Комплекс може перевозити вантаж за один рейс на 40 км.")).toBe("uncertain");
+    expect(read("Комплекс перевозит груз за один рейс на 40 км.")).toBe("uncertain");
+    expect(read("«Рейс» має дальність 40 км.")).toBe("pass");
+  });
+
   it("never takes a name with a digit or two words for a word", () => {
     const names = [drone("a", "Rogue 1"), drone("b", "Dark Eagle")];
-    expect(ordinaryNames("the rogue 1 and the dark eagle flew", names).size).toBe(0);
+    const found = ordinaryNames("the rogue 1 and the dark eagle flew", names);
+    expect([found.other.size, found.own.size]).toEqual([0, 0]);
   });
 });

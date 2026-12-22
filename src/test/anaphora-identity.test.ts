@@ -279,12 +279,11 @@ describe("anaphora and multi-sentence identity resolution", () => {
     expect(check.detail).toContain("context anchor");
 
     // A contextAnchor not present in the post text must not establish identity. Another system
-    // named just before the figure keeps the post itself from vouching for it.
+    // named later in the post keeps the post itself from vouching for the figure.
     const ungrounded = { ...claim, contextAnchor: "Shahed-136 only in prompt" };
-    const lancetNearer =
-      "Shahed-136 Technical Overview\nThe Lancet-3 was not shown.\nThe range is about 2,500 km.";
+    const lancetLater = `${text}\nThe Lancet-3 was not shown.`;
     const lancetEntry = drone("lancet", "Lancet-3", []);
-    expect(identityCheck(merged, ungrounded, lancetNearer, [merged, lancetEntry], AT).verdict).toBe(
+    expect(identityCheck(merged, ungrounded, lancetLater, [merged, lancetEntry], AT).verdict).toBe(
       "uncertain",
     );
 
@@ -383,11 +382,11 @@ describe("anaphora and multi-sentence identity resolution", () => {
       "It flies at 185 km/h.",
       "It operates at 4,000 m.",
       "It has a range of 2,500 km.",
+      // Another system named after the figure: the post alone does not vouch for it.
+      "The Lancet-3 was not involved.",
     ].join(" ");
-    // Asked as a price, which the post as a whole never vouches for: the walk alone decides.
     expect(
-      diagnoseIdentity(shahed, chainClaim, longText, [shahed, lancet], AT, "cost.unit")
-        .blockReasons,
+      diagnoseIdentity(shahed, chainClaim, longText, [shahed, lancet], AT).blockReasons,
     ).toEqual(["distance_limit"]);
 
     // Blocked by disqualifying discourse shift

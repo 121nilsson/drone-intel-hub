@@ -132,6 +132,75 @@ export function headsForeignList(
   );
 }
 
+/** A row of a table whose first cell is a name that is not this system's: "Zarnitsa | 56 km". */
+function rowOfAnother(
+  line: string,
+  ownNames: readonly string[],
+  lowerCase: ReadonlySet<string>,
+): boolean {
+  const cell = /^[\s|]*([^|]+)\|[^|]*\d/u.exec(line)?.[1];
+  const ws = cell ? wordsOf(cell) : [];
+  return (
+    ws.length > 0 &&
+    ws.length <= 3 &&
+    ws.every(
+      ({ text }) =>
+        /^\p{Lu}/u.test(text) && !COMMON.test(text) && !lowerCase.has(text.toLowerCase()),
+    ) &&
+    !ownNames.some((n) => mentionsName(cell!, n))
+  );
+}
+
+/** Verbs whose object is a thing the sentence brings in: "the army received the Zarnitsa". */
+const BRINGS_IN = w(
+  "received|got|bought|purchased|ordered|acquired|unveiled|showed|presented|introduced|отрима(?:в|ла|ли|ло)|купи(?:в|л|ла|ли|ло)|придба(?:в|ла|ли)|замови(?:в|ла|ли)|показа(?:в|л|ла|ли)|представи(?:в|л|ла|ли)|получи(?:л|ла|ли|ло)|закупи(?:в|л|ла|ли)|приобр[её](?:л|ла|ли)|заказа(?:л|ла|ли)",
+);
+/** Of those, the ones whose object is a product even without a name: "Sweden ordered naval guns". */
+const ORDERS = w(
+  "bought|purchased|ordered|купи(?:в|л|ла|ли|ло)|придба(?:в|ла|ли)|замови(?:в|ла|ли)|закупи(?:в|л|ла|ли)|приобр[её](?:л|ла|ли)|заказа(?:л|ла|ли)",
+);
+
+/** Whether a sentence that does not name this system brings in another as the object of its verb. */
+export function bringsInAnother(sentence: string, ownNames: readonly string[]): boolean {
+  const ws = wordsOf(sentence);
+  const at = ws.findIndex((x, i) => i > 0 && BRINGS_IN.test(x.text));
+  if (at < 0 || ownNames.some((n) => mentionsName(sentence, n))) return false;
+  let i = at + 1;
+  const open = () => i < ws.length && !BREAK.test(ws[i]!.sep);
+  if (ORDERS.test(ws[at]!.text)) return open();
+  while (open() && i < at + 4 && (ARTICLE.test(ws[i]!.text) || HEAD_NOUN.test(ws[i]!.text))) i++;
+  return open() && /^\p{Lu}/u.test(ws[i]!.text) && !COMMON.test(ws[i]!.text);
+}
+
+/**
+ * What stands before a name that a sentence only measures against or aims at: "smaller than the X",
+ * "has downed 300 X drones", "захищатимуть Київ від X", "создали для охоты на X".
+ */
+const OBJECT_OF =
+  /(?<!\p{L})(?:(?:than|ніж|чем|\p{L}+ш(?:ий|а|е|і)\s+за)(?:\s+[^\s.,;:]+){0,2}|(?:defend|protect|захи[сщ]|защи[тщ]|оборон)\p{L}*(?:\s+[^\s.,;:]+){0,4}\s+(?:from|against|від|от|проти|против)(?:\s+[^\s.,;:]+){0,2}|(?:down(?:s|ed|ing)|sh(?:o|oo)t(?:s|ing)? down|hunt(?:s|ed|ing)?|intercept(?:s|ed|ing)?|destroy(?:s|ed|ing)?|against|збива\p{L}*|збив|збил[аио]|сбива\p{L}*|сбил[аио]?|знищ(?:ив|ил|ув|ую|ен)\p{L}*|уничтож\p{L}+|перехопи\p{L}*|перехоплю(?:є|ют|ва)\p{L}*|перехоплен\p{L}*|перехват(?:а|у|ом|ил|ыв)\p{L}*|полюван\p{L}*|полю[єю]\p{L}*|охот(?:а|ы|е|у|ит|ят)\p{L}*|проти|против)(?:\s+[^\s.,;:]+){0,5})\s+[«"“„]?$/iu;
+
+/** Whether every place a sentence names this system is such an object: it is about something else. */
+export function namedAsObject(sentence: string, ownNames: readonly string[]): boolean {
+  const ws = wordsOf(sentence);
+  const isOwn = (from: number, to: number) =>
+    ownNames.some((n) => mentionsName(joined(ws, from, to), n));
+  let named = false;
+  let before = "";
+  for (let i = 0; i < ws.length; i++) {
+    before += ws[i]!.sep;
+    // The name starts here: the words from here on hold it, and from the next one they do not.
+    if ([1, 2, 3, 4].some((n) => isOwn(i, i + n) && !isOwn(i + 1, i + n))) {
+      if (!OBJECT_OF.test(before)) return false;
+      named = true;
+    }
+    before = (before + ws[i]!.text).slice(-OBJECT_REACH);
+  }
+  return named;
+}
+
+/** How far back the words before a name are read. */
+const OBJECT_REACH = 120;
+
 /** A Cyrillic adjective: before a class noun it describes ("Морський дрон має"), it does not name. */
 const ADJECTIVE = /^\p{Script=Cyrillic}{2,}(?:ий|ій|ый|ой|а|я|е|є|ое|ее|ая|яя|і|ї|ые|ие)$/iu;
 
@@ -197,6 +266,7 @@ export function namesForeignSubject(
   ownNames: readonly string[],
   lowerCase: ReadonlySet<string>,
 ): boolean {
+  if (rowOfAnother(sentence, ownNames, lowerCase)) return true;
   const ws = wordsOf(sentence);
   const isOwn = (s: string) => ownNames.some((n) => mentionsName(s, n));
   return ws.some(

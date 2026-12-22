@@ -49,7 +49,7 @@ describe("the Briefing's line about held verifier paths", () => {
     fetchHeld.mockResolvedValue(ok([held("identity.post", 120)]));
     render(<VerifierPathsLine />);
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Verifier path held: \u201cThe system the post was last naming\u201d since 2026-12-19, 120 claims unconfirmed.",
+      "Verifier path held: \u201cThe only system the post names\u201d since 2026-12-19, 120 claims unconfirmed.",
     );
   });
 
@@ -58,7 +58,7 @@ describe("the Briefing's line about held verifier paths", () => {
     render(<VerifierPathsLine />);
     const line = await screen.findByRole("status");
     expect(line).toHaveTextContent(
-      "\u201cThe system the post was last naming\u201d since 2026-12-19, 120 claims unconfirmed",
+      "\u201cThe only system the post names\u201d since 2026-12-19, 120 claims unconfirmed",
     );
     expect(line).toHaveTextContent(
       "\u201cNamed in the quote\u201d since 2026-12-19, 1 claim unconfirmed.",
