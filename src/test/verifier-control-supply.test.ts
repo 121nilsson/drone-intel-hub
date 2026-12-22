@@ -705,4 +705,26 @@ describe("the hourly job, with a claim that was already an altered control", () 
     // The run's one post was asked for a vote, so no real-error control was due.
     expect(partly.reason).toContain("asked every control due");
   });
+
+  it("counts only the real-error controls still left when the limit comes between two", async () => {
+    const claims = ["c1", "c2", "c3"].map((id) => claim({ id, sourceId: `p-${id}` }));
+    const fake = repo(claims.flatMap((c) => allThree().map((a) => ({ ...a, claimId: c.id }))));
+    const postTexts = fake.r.postTexts;
+    fake.r.postTexts = async (ids) =>
+      (await postTexts(["p1"])).flatMap((p) => ids.map((id) => ({ ...p, id })));
+    const record = fake.r.recordControl;
+    let answered = 0;
+    fake.r.recordControl = async (c) => {
+      answered++;
+      return record(c);
+    };
+    fake.r.usedToday = async () => ({ input: answered ? CEILING.input * 0.6 : 0, output: 0 });
+    setServerServices({
+      backend: backend([system("lancet-3", "Lancet-3", claims), ...drones().slice(1)]),
+      verification: fake.r,
+    });
+    const run = await runVerifierControls();
+    expect(run).toMatchObject({ asked: 0, realErrors: { asked: 1 } });
+    expect(run.reason).toContain("; 2 real-error control(s) left for later");
+  });
 });
