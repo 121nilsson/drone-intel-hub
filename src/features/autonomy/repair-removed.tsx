@@ -53,7 +53,7 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
           : r.kind === "labels"
             ? "Not put back: the entry is gone, or its starting data has changed."
             : r.kind === "event_date"
-              ? "Not put back: the entry is gone, or the event has changed."
+              ? "Not put back: it is put back already, or the event has changed."
               : "Not put back: the entry is gone.",
       );
       return;
