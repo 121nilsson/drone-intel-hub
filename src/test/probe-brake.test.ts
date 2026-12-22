@@ -348,6 +348,18 @@ describe("the hold against the ledger and the probe results", () => {
     expect(ledger[0]).toMatchObject({ verdict: "regressed", after: { previous: OLD } });
   });
 
+  it("does not end a regressed hold because the grader changed, only its age does", async () => {
+    probeRows = [...old(30), ...posts(30, 12, T0)];
+    expect(await at(T0 + HOUR)).toMatchObject({ run: false });
+    probeRows = probeRows.map((r) => ({ ...r, checkDigest: `digest-${r.fixtureId}` }));
+    const standing = await at(T0 + 2 * HOUR);
+    expect(standing).toMatchObject({ run: false, startProbes: false });
+    expect(standing.reason).toMatch(/before the grading rules changed/);
+    expect(ledger).toHaveLength(1);
+    expect(await at(T0 + HOUR + REREAD_MAX_HOLD_MS)).toMatchObject({ run: true });
+    expect(ledger[0]).toMatchObject({ verdict: "max_age" });
+  });
+
   it("does not take a version for a baseline when only its failed probes are left", async () => {
     const failed = { kind: "error", result: "error" } as const;
     probeRows = old(30).map(({ checkDigest: _d, ...r }) => {
