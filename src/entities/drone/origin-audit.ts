@@ -156,13 +156,21 @@ export const importedWithOrigin = (drone: Drone): boolean =>
 /**
  * Whether the stored origin is known, reports give the entry a country, and nothing on record
  * gives this one: no report, no analyst, not the entry's own import, not the country its maker's
- * other systems share. An entry with no origin reports is not judged.
+ * other systems share. An entry with no origin reports is not judged. What the entries merged into
+ * this one have on record (`group`) speaks for it too: readers see them as one.
  */
-export function originUnsupported(drone: Drone, index: OrganisationIndex): boolean {
+export function originUnsupported(
+  drone: Drone,
+  index: OrganisationIndex,
+  group: readonly Drone[] = [],
+): boolean {
   const code = drone.origin ? countryCode(drone.origin) : "";
   if (!known(code) || !drone.originClaims?.length) return false;
   if (drone.originReview?.origin && countryCode(drone.originReview.origin) === code) return false;
-  if (originTally(drone).some((t) => t.country === code) || importedWithOrigin(drone)) return false;
+  const gives = (d: Drone) =>
+    originTally(d).some((t) => t.country === code) ||
+    (importedWithOrigin(d) && countryCode(d.origin) === code);
+  if (gives(drone) || group.some(gives)) return false;
   if (!usableOrganisationName(drone.manufacturer)) return true;
   const maker = index.country(organizationKey(drone.manufacturer!), {
     exclude: drone.id,
@@ -172,16 +180,30 @@ export function originUnsupported(drone: Drone, index: OrganisationIndex): boole
 }
 
 /**
+ * An origin the entry was imported with that at least two independent sources contradict with one
+ * voice, and none gives: the import may be wrong. The reports may as well be about a namesake, so
+ * the system changes nothing and the analyst gets it as a proposal.
+ */
+export function importContradicted(drone: Drone): OriginProposal | undefined {
+  const p = importedWithOrigin(drone) ? originProposal(drone) : undefined;
+  return p?.kind === "change" && p.tally.length === 1 ? p : undefined;
+}
+
+/**
  * Whether the repair withholds the stored origin (`originUnsupported`). Only a value nobody
  * decided on: an analyst's ruling and a fill of the system's own have their own way back, and an
  * origin withheld before and restored is not withheld twice.
  */
-export const withholdOrigin = (drone: Drone, index: OrganisationIndex): boolean =>
+export const withholdOrigin = (
+  drone: Drone,
+  index: OrganisationIndex,
+  group: readonly Drone[] = [],
+): boolean =>
   !drone.mergedInto &&
   !drone.originReview &&
   (!drone.originAuto || (!!drone.originAuto.revokedAt && known(drone.originAuto.origin))) &&
   originTally(drone).length > 0 &&
-  originUnsupported(drone, index);
+  originUnsupported(drone, index, group);
 
 /** What the reports support about the entry's origin, or undefined when nothing is to be done. */
 export function originProposal(

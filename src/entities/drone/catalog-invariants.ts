@@ -5,6 +5,7 @@ import { familyAutoInForce, familyClassGate } from "./family-class";
 import { canonicalId } from "./identity-group";
 import { phoneticKey } from "./name-key";
 import {
+  importContradicted,
   manufacturerFillHolds,
   ORIGIN_MIN_SUPPORT,
   originTally,
@@ -153,12 +154,14 @@ export function catalogInvariants(
       : `${names}; the alias loop has not read it yet`;
   };
 
+  const entries = new Map(view.map((v) => [v.id, v]));
   // (a) A verified alias belongs to one identity group only. One that names nothing where it is
   // stored (a month, a class word, the bare family name) files no report there, so it is no clash.
   const aliasHolders = new Map<string, { group: string; drone: Drone; claimId: string }[]>();
   for (const d of stored)
     for (const c of d.aliasClaims ?? []) {
-      if (c.status !== "verified" || !aliasNamesEntry(c.alias, d)) continue;
+      if (c.status !== "verified" || !aliasNamesEntry(c.alias, entries.get(group(d.id)) ?? d))
+        continue;
       const fold = aliasFold(c.alias);
       if (!fold) continue;
       aliasHolders.set(fold, [
@@ -306,9 +309,18 @@ export function catalogInvariants(
   // (e) A stored origin the reports are on record for has something behind it: a report, the
   // entry's own import, its maker or an analyst.
   const orgs = organisationIndex(stored);
+  const members = new Map<string, Drone[]>();
+  for (const d of stored) members.set(group(d.id), [...(members.get(group(d.id)) ?? []), d]);
   const noReport = new Set<string>();
   for (const d of stored) {
-    if (!originUnsupported(d, orgs)) continue;
+    const against = importContradicted(d);
+    if (against)
+      out.push({
+        invariant: "origin_unsupported",
+        targets: [d.id],
+        detail: `${d.name} was imported with origin ${countryCode(d.origin)}, and all ${against.support} independent sources that name a country give ${against.country}`,
+      });
+    if (!originUnsupported(d, orgs, members.get(group(d.id)))) continue;
     const code = countryCode(d.origin);
     // A fill read from the manufacturer rests on the maker's systems, checked just below.
     if (d.originAuto?.basis && !d.originAuto.revokedAt) continue;

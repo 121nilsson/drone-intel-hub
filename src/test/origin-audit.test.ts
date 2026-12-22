@@ -347,6 +347,13 @@ describe("origin rules (step 8)", () => {
     expect(withholdOrigin(decideOrigin(drone("RU", ["UA"]), "RU", AT), index)).toBe(false);
   });
 
+  it("does not withhold an origin a report on a merged entry gives", () => {
+    const index = organisationIndex([]);
+    const keeper = drone("RU", ["UA"]);
+    expect(withholdOrigin(keeper, index, [drone("RU", ["RU"])])).toBe(false);
+    expect(withholdOrigin(keeper, index, [drone("RU", ["UA"])])).toBe(true);
+  });
+
   it("does not change an origin while the loop's cap is spent", () => {
     const d = drone("RU", ["US", "US"]);
     expect(repairDrone(d, undefined, AT, false).drone.origin).toBe("RU");

@@ -55,6 +55,13 @@ export function OriginControl({ drone }: { drone: Drone }) {
         {standing.state === "auto" && standing.origin === UNKNOWN_ORIGIN && (
           <span className="ml-1 text-muted-foreground">
             (was {standing.previous}, withheld by the system: nothing on record gives it)
+            <Btn
+              size="sm"
+              variant="ghost"
+              onClick={() => set(standing.previous, `Origin put back to ${standing.previous}`)}
+            >
+              Put back {standing.previous}
+            </Btn>
           </span>
         )}
         {standing.state === "auto" && standing.origin !== UNKNOWN_ORIGIN && (
