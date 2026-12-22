@@ -56,7 +56,9 @@ export function extractPrice(raw: string, extra: ExtraScales = []): string | und
   // Compounds first: "50 mkr" must not read as magnitude "m" + currency "kr".
   const c = raw.match(getRe(`(\\d[\\d,. ]{0,24}\\d|\\d)\\s*(${COMPOUND})${END}`, "iu"));
   if (c) return `${c[1]} ${c[2]!.toUpperCase()}`;
-  const w = raw.match(getRe(`(\\d[\\d,. ]{0,24}\\d|\\d)\\s*(${MAG})?\\s*(${CUR_WORD})${END}`, "iu"));
+  const w = raw.match(
+    getRe(`(\\d[\\d,. ]{0,24}\\d|\\d)\\s*(${MAG})?\\s*(${CUR_WORD})${END}`, "iu"),
+  );
   if (w) return `${w[1]}${w[2] ? ` ${w[2]}` : ""} ${w[3]!.toUpperCase()}`;
 
   return undefined;
