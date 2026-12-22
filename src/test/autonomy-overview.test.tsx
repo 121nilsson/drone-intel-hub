@@ -95,6 +95,7 @@ function seed() {
       missed: 33,
       falseObjectionBound: 0.033,
     },
+    realErrors: [],
     strata: [],
   };
   challenger = {

@@ -297,11 +297,12 @@ function fakeRepo(posts: PostTextRow[], seed: ControlRecord[] = []) {
       controls
         .filter((c) => c.entailmentVersion === v && c.kind !== "challenger_true")
         .map(({ kind, verdict, family, language }) => ({
-          kind: kind as Exclude<typeof kind, "challenger_true">,
+          kind: kind as ControlKind,
           verdict,
           family,
           language,
         })),
+    realErrorVerdicts: async () => [],
     challengerVerdicts: async (v) =>
       controls
         .filter((c) => c.entailmentVersion === v && c.kind === "challenger_true")

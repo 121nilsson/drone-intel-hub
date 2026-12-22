@@ -12,6 +12,7 @@ const run: VerifierControlRun = {
   falseSupports: 0,
   falseObjections: 0,
   byKind: { altered: 0, true: 10, wrong_system: 10 },
+  realErrors: { asked: 0, supported: 0 },
   tokens: { input: 74749, output: 9391 },
 };
 

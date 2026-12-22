@@ -289,6 +289,7 @@ describe("the challenger's run", () => {
         recorded.push(r);
       },
       controlVerdicts: async () => [],
+      realErrorVerdicts: async () => [],
       challengerVerdicts: async () => [],
       usedToday: async () => ({ input: 0, output: 0 }),
       recordUsage: async () => {},
