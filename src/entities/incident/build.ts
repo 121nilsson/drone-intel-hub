@@ -249,11 +249,11 @@ export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer)
         else bySentence.set(sentence, key);
       }
   const placedIn = new Map<string, { key: string; quote: string }[]>();
-  const each = (use: (key: string, p: Placed, post: string, quote: string) => void) => {
+  const each = (visit: (key: string, p: Placed, post: string, quote: string) => void) => {
     for (const [key, g] of groups)
       for (const p of g)
         for (const r of p.reports)
-          if (r.postId) use(key, p, `${p.kind}|${r.postId}`, foldName(r.quote));
+          if (r.postId) visit(key, p, `${p.kind}|${r.postId}`, foldName(r.quote));
   };
   each((key, p, post, quote) => {
     if (p.at.place) placedIn.set(post, [...(placedIn.get(post) ?? []), { key, quote }]);
