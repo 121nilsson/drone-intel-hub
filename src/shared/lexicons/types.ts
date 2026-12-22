@@ -129,6 +129,9 @@ export interface Lexicon {
      * as cruise: a top speed read as cruise was a wrong figure on the right system.
      */
     maxSpeed: string[];
+    /** Top and cruise speed as the noun after the figure ("the 100 km/h optimal cruise speed"). */
+    maxSpeedAfter: string[];
+    cruiseSpeedAfter: string[];
     /** Stated cruise speed ("cruises at", "крейсерська швидкість"). */
     cruiseSpeed: string[];
     range: string[];
@@ -205,6 +208,20 @@ export interface Lexicon {
    * word starts. Any other catalogue name in small letters is taken for the ordinary word it is.
    */
   nicknames: string[];
+  /** Speeds that are a rule's or a radio link's, not a system's (extractors/limits.ts). */
+  speedLimits: {
+    /** What sets a speed ("limit", "обмеження", "порог"), with the verbs of setting it. */
+    limits: string[];
+    /** Words that make the limit the system's own: "its", "engine". */
+    own: string[];
+    /** What stops working at a speed: a connection, a terminal. */
+    links: string[];
+    lost: string[];
+    /** The system moving, so that a speed after it is the system's. */
+    moves: string[];
+    /** What makes the movement a condition: "when", "якщо". */
+    when: string[];
+  };
   /**
    * Vocabulary of the observation readers (extractors/observations.ts) and the fiber-spool claim.
    * A list may be empty where the English entry already covers the language (acronyms like GPS).

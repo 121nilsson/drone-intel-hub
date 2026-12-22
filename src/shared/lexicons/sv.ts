@@ -74,6 +74,8 @@ export const sv: Lexicon = {
   cues: {
     speed: ["hastighet"],
     cruiseSpeed: ["marschfart", "marschhastighet"],
+    maxSpeedAfter: [],
+    cruiseSpeedAfter: [],
     maxSpeed: ["topphastighet", "maxhastighet", "maxfart", "högsta hastighet"],
     range: ["räckvidd", "räckvidden"],
     rangeAfter: ["räckvidd(?!\\p{L})"],
@@ -111,6 +113,7 @@ export const sv: Lexicon = {
     weightLaunch: ["startvikt", "startmassa", "väger"],
     weightTotal: ["(?<!\\p{L})(?:total)?vikt(?!\\p{L})"],
   },
+  speedLimits: { limits: [], own: [], links: [], lost: [], moves: [], when: [] },
   nicknames: ["shahed", "lancet", "geran"],
   observations: {
     counted: {
