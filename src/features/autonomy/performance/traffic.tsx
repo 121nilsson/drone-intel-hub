@@ -16,7 +16,7 @@ import { Panel, Segmented } from "@/shared/ui/primitives";
 import { Select } from "@/shared/ui/fields";
 import { breakDown, amount, label, type Flow, type Unit } from "./traffic-data";
 import { pctPrecise } from "@/shared/ui/format";
-import { axis, color, compact, duration, exact, tip } from "./format";
+import { axis, color, compact, duration, drawnOrder, exact, tip } from "./format";
 
 function ModelBars({
   models,
@@ -177,6 +177,7 @@ export function Traffic({ report }: { report: PerformanceReport }) {
                       <Tooltip
                         cursor={{ fill: "var(--muted)" }}
                         contentStyle={tip}
+                        itemSorter={drawnOrder}
                         formatter={(v) => exact(Number(v))}
                       />
                       {data.series.map((s, i) => (

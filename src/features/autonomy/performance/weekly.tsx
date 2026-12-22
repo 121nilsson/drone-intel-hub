@@ -16,7 +16,7 @@ import type { PerformanceReport } from "@/shared/contracts/ai-performance";
 import { Panel, Tag, Segmented } from "@/shared/ui/primitives";
 import { Select } from "@/shared/ui/fields";
 import { dateTime, pctPrecise } from "@/shared/ui/format";
-import { axis, compact, exact, tip, color } from "./format";
+import { axis, compact, drawnOrder, exact, tip, color } from "./format";
 
 function Provider({ row }: { row: FleetRow }) {
   return (
@@ -167,6 +167,7 @@ function BudgetChart({ report, row }: { report: PerformanceReport; row: FleetRow
             <Tooltip
               contentStyle={tip}
               labelFormatter={(v) => "Day " + Number(v).toFixed(2)}
+              itemSorter={drawnOrder}
               formatter={(v) => exact(Number(v))}
             />
             <ReferenceLine
