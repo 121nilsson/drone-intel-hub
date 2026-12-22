@@ -1,5 +1,6 @@
+import { postTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
-import { WEEK_MS, postDate } from "@/features/briefing/briefing-data";
+import { WEEK_MS } from "@/features/briefing/briefing-data";
 
 /**
  * What the executive summary on screen was computed on. The text is cached for up to twelve hours,
@@ -36,8 +37,7 @@ export function summaryBasis(
   let reportsSince = 0;
   for (const d of dispatches) {
     if (d.status !== "processed") continue;
-    const t = Date.parse(postDate(d));
-    if (!Number.isFinite(t)) continue;
+    const t = postTime(d);
     if (t <= generatedAt) {
       if (generatedAt - t < WEEK_MS) reportsThen++;
     } else if (t <= now) {

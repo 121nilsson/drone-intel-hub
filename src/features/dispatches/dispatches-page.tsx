@@ -3,6 +3,7 @@ import { ExternalSourceLink, SystemChip, chipLinkClass } from "@/shared/ui/links
 import { cn } from "@/lib/utils";
 import { useServerFn } from "@tanstack/react-start";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { postTime, postedAt } from "@/entities/dispatch/post-time";
 import { storedImages } from "@/entities/media/gallery";
 import type { MediaAsset } from "@/entities/media/types";
 import {
@@ -120,7 +121,7 @@ const DispatchItem = memo(function DispatchItem({
     media,
     dispatchId: pics.id,
     sourceName: pics.sourceName,
-    at: pics.publishedAt ?? pics.createdAt,
+    at: postedAt(pics),
     postUrl: pics.url,
   }));
 
@@ -151,7 +152,7 @@ const DispatchItem = memo(function DispatchItem({
           </Tag>
         )}
         <span className="font-medium text-foreground">{d.sourceName}</span>
-        <span>{new Date(d.publishedAt ?? d.createdAt).toLocaleString()}</span>
+        <span>{new Date(postTime(d)).toLocaleString()}</span>
       </div>
       {(d.droneIds?.length ||
         d.outcome === "queued" ||
