@@ -22,7 +22,11 @@ import {
   MAX_DEMOTIONS_PER_RUN,
 } from "@/shared/infra/identity/alias-promotion.server";
 import { MAX_APPLY_PER_RUN as MAX_MERGES } from "@/shared/infra/identity/merge-promotion.server";
-import { MAX_RELATIONS_PER_RUN } from "@/shared/infra/identity/relation-promotion.server";
+import {
+  MAX_RELATION_DEMOTIONS_PER_RUN,
+  MAX_RELATIONS_PER_RUN,
+  RELATION_DEMOTION_ACTOR,
+} from "@/shared/infra/identity/relation-promotion.server";
 import { MAX_KEYS_PER_RUN } from "@/shared/infra/identity/spec-key-healing.server";
 import { MAX_SPLITS_PER_RUN, SPLITS_ACTOR } from "@/shared/infra/identity/split-promotion.server";
 import { DUPLICATE_JURY_ACTOR } from "@/entities/drone/duplicate-jury";
@@ -71,6 +75,7 @@ interface Category {
     | "aliases"
     | "alias_demotions"
     | "relations"
+    | "relation_demotions"
     | "merges"
     | "splits"
     | "families"
@@ -125,6 +130,18 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     refOf: (id) => {
       const s = split(id);
       return s && { kind: "relation", ...s };
+    },
+  },
+  {
+    // Stored relations returned to candidate (relation-auto.ts): the withdrawal puts the relation,
+    // the entry's own link and the parent's listing back.
+    name: "relation_demotions",
+    loop: RELATION_DEMOTION_ACTOR,
+    applied: "relation_auto_demoted",
+    max: MAX_RELATION_DEMOTIONS_PER_RUN,
+    refOf: (id) => {
+      const s = split(id);
+      return s && { kind: "relation_demotion", ...s };
     },
   },
   {

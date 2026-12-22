@@ -45,6 +45,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       flight_profile_auto_unapplied: "flight_profile_auto_applied",
       entry_auto_restored: "entry_auto_retired",
       relation_auto_unapplied: "relation_auto_applied",
+      relation_demotion_withdrawn: "relation_auto_demoted",
       correction_unapplied: "correction_applied",
       spec_key_unmapped: "spec_key_mapped",
       taxonomy_alias_withdrawn: "taxonomy_alias_applied",

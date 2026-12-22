@@ -5,10 +5,18 @@ import type { StorageBackend } from "@/shared/contracts/backend";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
 import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
-import { runRelationPromotion } from "@/shared/infra/identity/relation-promotion.server";
+import { restoreRelation } from "@/shared/infra/catalog-operations";
+import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
+import {
+  MAX_RELATION_DEMOTIONS_PER_RUN,
+  RELATION_DEMOTION_ACTOR,
+  runRelationPromotion,
+} from "@/shared/infra/identity/relation-promotion.server";
+import { decisionWithdrawal } from "@/shared/infra/identity/withdraw-decision.server";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
-import { setServerServices } from "@/shared/infra/server-services.server";
+import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
+import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
@@ -259,18 +267,20 @@ describe("a stored relation the catalogue's own links contradict", () => {
       [],
     );
     const r = await runRelationPromotion({ now: NOW });
-    expect(r.revoked).toEqual(["f-35a/rel-f-16-variant_of"]);
+    expect(r.demoted).toEqual(["f-35a/rel-f-16-variant_of"]);
     const child = await env.stored("f-35a");
     expect(child).toMatchObject({ variantOfId: "f-35", relations: [{ status: "candidate" }] });
     expect((await env.stored("f-16")).variantIds).toEqual(["f-16v"]);
     expect((await env.stored("f-16v")).relations![0]!.status).toBe("verified");
     expect(env.events).toMatchObject([
       {
-        action: "relation_auto_unapplied",
+        action: "relation_auto_demoted",
+        reversible: true,
         before: { status: "verified", parent: "f-16", variantOfId: "f-35", listedByParent: true },
+        after: { status: "candidate", variantOfId: "f-35", listedByParent: false },
       },
     ]);
-    expect((await runRelationPromotion({ now: NOW })).revoked).toEqual([]);
+    expect((await runRelationPromotion({ now: NOW })).demoted).toEqual([]);
   });
 
   it("of two entries that name each other, keeps the modification as the variant", async () => {
@@ -281,7 +291,7 @@ describe("a stored relation the catalogue's own links contradict", () => {
       ],
       [],
     );
-    expect((await runRelationPromotion({ now: NOW })).revoked).toEqual([
+    expect((await runRelationPromotion({ now: NOW })).demoted).toEqual([
       "f-35/rel-f-35a-variant_of",
     ]);
     expect((await env.stored("f-35")).variantOfId).toBeUndefined();
@@ -301,6 +311,103 @@ describe("a stored relation the catalogue's own links contradict", () => {
       ],
       [],
     );
-    expect((await runRelationPromotion({ now: NOW })).revoked).toEqual([]);
+    const r = await runRelationPromotion({ now: NOW });
+    expect([r.revoked, r.demoted]).toEqual([[], []]);
+  });
+
+  it("reads no contradiction from a link that was turned down", async () => {
+    const no = { verdict: "rejected" as const, by: "analyst" as const, at: "2026-11-03" };
+    await setup(
+      [
+        drone("a", "A-1", {
+          variantOfId: "b",
+          relations: [copy("c"), copy("b", { status: "rejected", review: no })],
+        }),
+        drone("b", "Bravo"),
+        drone("c", "Charlie"),
+      ],
+      [],
+    );
+    expect((await runRelationPromotion({ now: NOW })).demoted).toEqual([]);
+  });
+
+  /** Two that name each other, so the return clears the entry's own link and the parent's listing. */
+  const pair = () => [
+    drone("f-35", "F-35", { variantOfId: "f-35a", relations: [copy("f-35a")] }),
+    drone("f-35a", "F-35A", {
+      variantOfId: "f-35",
+      variantIds: ["f-35"],
+      relations: [copy("f-35")],
+    }),
+  ];
+  const stands = (child: Drone, parent: Drone) => {
+    expect(child).toMatchObject({ variantOfId: "f-35a", relations: [{ status: "verified" }] });
+    expect(parent.variantIds).toEqual(["f-35"]);
+  };
+
+  it("is put back whole by the breaker, and not returned again", async () => {
+    const env = await setup(pair(), []);
+    await runRelationPromotion({ now: NOW });
+    expect(await env.stored("f-35a")).toMatchObject({ variantIds: [] });
+    const category = BREAKER_CATEGORIES.find((c) => c.name === "relation_demotions")!;
+    expect(category).toMatchObject({
+      loop: RELATION_DEMOTION_ACTOR,
+      applied: "relation_auto_demoted",
+      max: MAX_RELATION_DEMOTIONS_PER_RUN,
+    });
+    const ref = category.refOf("f-35/rel-f-35a-variant_of")!;
+    const documents = await serverServices().backend.documents();
+    const rows = new Map(((await documents.load("drones")) ?? []).map((r) => [r.doc.id, r]));
+    const w = decisionWithdrawal(documents, rows, NOW.toISOString(), "identity:invariants");
+    expect(await w.withdraw(ref, "breaker: paused")).toBe(true);
+    expect(await w.withdraw(ref, "breaker: paused")).toBe(false);
+    stands(await env.stored("f-35"), await env.stored("f-35a"));
+    expect((await runRelationPromotion({ now: NOW })).demoted).toEqual([]);
+    expect(env.events.map((e) => e.action)).toEqual([
+      "relation_auto_demoted",
+      "relation_demotion_withdrawn",
+    ]);
+  });
+
+  it("is put back whole by an analyst, who keeps it, and the ledger says so once", async () => {
+    const env = await setup(pair(), []);
+    await runRelationPromotion({ now: NOW });
+    const drones = new LocalDroneRepository();
+    await drones.attach(await serverServices().backend.documents());
+    const id = "rel-f-35a-variant_of";
+    expect(restoreRelation("f-35", id, { drones })).toBeDefined();
+    expect(restoreRelation("f-35", id, { drones })).toBeUndefined();
+    await drones.flush();
+    stands(await env.stored("f-35"), await env.stored("f-35a"));
+    expect((await env.stored("f-35")).relations![0]!.review?.verdict).toBe("confirmed");
+    const r = await runRelationPromotion({ now: NOW });
+    expect([r.demoted, r.demotionsWithdrawn]).toEqual([[], [`f-35/${id}`]]);
+    expect((await runRelationPromotion({ now: NOW })).demotionsWithdrawn).toEqual([]);
+    expect(env.events[1]).toMatchObject({
+      action: "relation_demotion_withdrawn",
+      actorKind: "analyst",
+    });
+  });
+
+  it("comes back when the links stop contradicting it, not when the entry's own link is gone", async () => {
+    const run = async (own: string | undefined) => {
+      const env = await setup(
+        [
+          drone("f-35a", "F-35A", { variantOfId: "f-35", relations: [copy("f-16")] }),
+          drone("f-35", "F-35"),
+          drone("f-16", "F-16"),
+        ],
+        [],
+      );
+      await runRelationPromotion({ now: NOW });
+      const documents = await serverServices().backend.documents();
+      const row = (await documents.load("drones"))!.find((x) => x.doc.id === "f-35a")!;
+      const { variantOfId: _was, ...rest } = row.doc;
+      await documents.put("drones", { ...rest, ...(own ? { variantOfId: own } : {}) }, row.rev);
+      const r = await runRelationPromotion({ now: NOW });
+      return [r.demotionsWithdrawn.length, (await env.stored("f-35a")).relations![0]!.status];
+    };
+    expect(await run("f-16")).toEqual([1, "verified"]);
+    expect(await run(undefined)).toEqual([0, "candidate"]);
   });
 });

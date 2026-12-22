@@ -1,3 +1,7 @@
+import {
+  relationDemotionInForce,
+  restoreRelation as restoredRelation,
+} from "@/entities/drone/relation-auto";
 import type { Drone, RelationKind } from "@/entities/drone/types";
 import {
   relationProblem,
@@ -74,6 +78,29 @@ export function reviewRelation(
   if (verdict === "rejected" && claim?.kind === "counterpart_to")
     dropFromCounterparts(claim.targetSystemId, drone.id, d, at);
   return next;
+}
+
+/** See CatalogMutations.restoreRelation. */
+export function restoreRelation(
+  droneId: string,
+  claimId: string,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  // The claim stays on the document it was filed on, whichever entry of the merge group shows it.
+  const child = storedGroup(d.drones, droneId).find((m) =>
+    m.relations?.some((r) => r.id === claimId && relationDemotionInForce(r)),
+  );
+  const claim = child?.relations?.find((r) => r.id === claimId);
+  const parent = claim && d.drones.get(claim.targetSystemId);
+  if (!child || !parent) return undefined;
+  const restored = (c: Drone, p: Drone) => restoredRelation(c, p, claimId, "", at, "analyst");
+  const next = restored(child, parent);
+  if (!next) return undefined;
+  d.drones.upsert(next.child, (fresh) => restored(fresh, parent)?.child ?? fresh);
+  if (next.parent !== parent)
+    d.drones.upsert(next.parent, (fresh) => restored(child, fresh)?.parent ?? fresh);
+  return next.child;
 }
 
 /** See CatalogMutations.declineRelation. */

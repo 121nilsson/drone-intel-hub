@@ -1516,6 +1516,26 @@ export interface SystemRelationClaim {
   auto?: RelationAutoDecision;
   /** When the system last looked for support for this candidate and found too little. */
   autoCheckedAt?: string;
+  /**
+   * Set when the system returned this stored relation to candidate because the catalogue's own links
+   * contradict it (relation-auto.ts). `revokedAt` records that this was taken back; one taken back
+   * is not returned again.
+   */
+  demotedAuto?: RelationDemotion;
+}
+
+/** What a returned relation rested on, and what went with it, so taking it back restores both. */
+export interface RelationDemotion {
+  at: string;
+  reason: string;
+  /** The parent the entry's own link named instead; absent when the other entry's link decided. */
+  ownParentId?: string;
+  /** The entry's own link named the parent too, and was removed with the relation. */
+  clearedLink?: true;
+  /** The parent listed the entry as its variant, and the entry was taken off the list. */
+  clearedListing?: true;
+  revokedAt?: string;
+  revokedReason?: string;
 }
 
 export interface RelationAutoDecision {
