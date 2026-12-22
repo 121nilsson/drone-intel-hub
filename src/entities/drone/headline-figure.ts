@@ -143,16 +143,19 @@ function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undef
     };
   }
   // Held back for want of a unit: the value is still what the reports said.
-  const claim = spec.claims.find((x) => claimCounts(x) && typeof x.value === "number");
+  // A report's value before starting data, so the count is of the sources that gave the value.
+  const values = spec.claims.filter((x) => claimCounts(x) && typeof x.value === "number");
+  const claim = values.find((x) => !withoutReport(x)) ?? values[0];
   if (!claim) return undefined;
   return {
     label: spec.label,
     display: `${String(claim.value)} (unit not evidenced)`,
     unconfirmed: claimGrade(claim) === "unconfirmed",
     disputed: false,
-    sources: new Set(
-      spec.claims.filter((x) => claimCounts(x) && !withoutReport(x)).map((x) => x.source),
-    ).size,
+    sources: withoutReport(claim)
+      ? 0
+      : new Set(spec.claims.filter((x) => claimCounts(x) && !withoutReport(x)).map((x) => x.source))
+          .size,
     semantic,
     unitNotEvidenced: true,
   };

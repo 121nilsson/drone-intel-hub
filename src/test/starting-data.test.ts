@@ -3,6 +3,7 @@ import { detectCorrection } from "@/entities/drone/auto-correction";
 import { reviewClaim } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
 import { groundAgainst } from "@/entities/drone/contradiction-grounds";
+import { headlineFigure } from "@/entities/drone/headline-figure";
 import { repairDrone } from "@/entities/drone/repair";
 import { SEED_DRONES } from "@/entities/drone/seed";
 import { STARTING_SOURCE } from "@/entities/drone/starting-data";
@@ -109,6 +110,37 @@ describe("what starting data counts for", () => {
   it("gives way to a report, whatever the report's grade", () => {
     const c = consensus(range(start(2000), start(2500), report(1500, "Outlet A")));
     expect(c).toMatchObject({ display: "1500 km", sources: 1, unconfirmedClaims: 2 });
+  });
+
+  it("still speaks when the only report's unit is unknown, which gives no figure", () => {
+    const noUnit: SpecClaim = {
+      id: "r1",
+      value: 9,
+      source: "Outlet A · https://example.com/9",
+      sourceId: "a|9",
+      date: AT,
+      evidence: "a range of 9",
+    };
+    const s = range(start(2000), noUnit);
+    expect(consensus(s)).toMatchObject({ display: "2000 km", sources: 0, heldBack: 1 });
+  });
+
+  it("does not lend its value the sources of a report in the headline figure", () => {
+    const bare = (value: number | string, source: string): SpecClaim => ({
+      id: `${source}${value}`,
+      value,
+      source,
+      date: source === STARTING_SOURCE ? "" : AT,
+    });
+    const head = (...claims: SpecClaim[]) => headlineFigure(drone({ specs: [range(...claims)] }));
+    expect(head(bare(3, STARTING_SOURCE), bare(7, "Outlet A"))).toMatchObject({
+      display: "7 (unit not evidenced)",
+      sources: 1,
+    });
+    expect(head(bare(3, STARTING_SOURCE), bare("100–200", "Outlet A"))).toMatchObject({
+      display: "3 (unit not evidenced)",
+      sources: 0,
+    });
   });
 
   it("is no witness for a figure a report gives, nor for its own", () => {

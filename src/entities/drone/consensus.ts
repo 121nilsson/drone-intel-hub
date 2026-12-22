@@ -482,7 +482,7 @@ export function consensus(spec: SpecAttribute, opts: ConsensusOptions = {}): Con
  * confirmed, the uncertain ones are left out (and counted in `left`). A spec with nothing
  * confirmed keeps them, and `unconfirmed` says every one of them is uncertain. Starting data
  * speaks only while no report does: whatever a report's grade, it says more than a figure nobody
- * can show the origin of.
+ * can show the origin of. A report whose unit nothing evidences gives no figure to put in its place.
  */
 function countedClaims(spec: SpecAttribute): {
   counted: { claim: SpecClaim; i: number }[];
@@ -491,7 +491,8 @@ function countedClaims(spec: SpecAttribute): {
 } {
   const all = spec.claims.flatMap((claim, i) => (claimCounts(claim) ? [{ claim, i }] : []));
   const reported = all.filter(({ claim }) => !withoutReport(claim));
-  const counted = reported.length ? reported : all;
+  const gives = reported.some(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
+  const counted = gives ? reported : all;
   const grades = counted.map(({ claim }) => claimGrade(claim));
   if (grades.includes("confirmed")) {
     const kept = counted.filter((_, k) => grades[k] !== "unconfirmed");
