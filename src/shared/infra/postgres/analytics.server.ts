@@ -37,7 +37,7 @@ export const postgresAnalytics: AnalyticsRepo = {
     return db()<
       EventRow[]
     >`select extract(epoch from e.at)::float8*1000 as at,e.action,e.actor_kind as actor,
- extract(epoch from u.at)::float8*1000 as undo,
+ extract(epoch from u.at)::float8*1000 as undo,e.reversible,
  case when e.reason ilike '%invariant%' then 'Invariant' when e.reason ilike '%jury%' then 'Jury'
  when e.reason ilike '%support%' then 'Support changed' when e.actor_kind='analyst' then 'Analyst' else 'Other' end as reason,
  case when e.action='verification_run' then e.after end as counts,

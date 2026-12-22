@@ -65,6 +65,8 @@ describe("the finder report", () => {
       ev({ at: daysAgo(40), reversedBy: person.id }),
       // Nobody could have taken this one back, so it says nothing about the error rate.
       ev({ reversible: false }),
+      // This one was taken back, so it counts whatever its flag says now.
+      ev({ reversible: false, reversedBy: person.id }),
     ];
     const r = finderReport({
       now: NOW,
@@ -77,9 +79,9 @@ describe("the finder report", () => {
     });
     expect(r.rows).toHaveLength(1);
     const row = r.rows[0]!;
-    expect(row.made).toBe(4);
-    expect(row.takenBack).toMatchObject({ self_recheck: 1, analyst: 1, ai_brake: 1 });
-    expect(row.independent).toBe(1);
+    expect(row.made).toBe(5);
+    expect(row.takenBack).toMatchObject({ self_recheck: 1, analyst: 2, ai_brake: 1 });
+    expect(row.independent).toBe(2);
     expect(row.bound).toBeGreaterThan(0.25);
     expect(row.truncated).toBe(false);
   });

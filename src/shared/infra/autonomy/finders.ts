@@ -100,8 +100,11 @@ export function finderReport(args: {
   const byId = new Map(args.withdrawals.map((w) => [w.id, w]));
   const rows: FinderRow[] = [];
   for (const [kind, { events, truncated }] of args.applied) {
-    // A decision nobody can take back would only make the error rate look lower.
-    const inWindow = events.filter((e) => e.reversible && Date.parse(e.at) >= start);
+    // A decision nobody can take back would only make the error rate look lower. One that was
+    // taken back counts whatever its flag says, or a changed flag could lower the rate.
+    const inWindow = events.filter(
+      (e) => (e.reversible || e.reversedBy) && Date.parse(e.at) >= start,
+    );
     if (!inWindow.length) continue;
     const takenBack = emptyCounts();
     for (const e of inWindow) {

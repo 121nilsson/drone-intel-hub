@@ -7,6 +7,8 @@ export interface EventRow {
   action: AutonomyEventKind;
   actor: string;
   undo: number | null;
+  /** False when nobody can take it back: it says nothing about how long decisions stand. */
+  reversible?: boolean;
   reason: string;
   counts: Record<string, number> | null;
   version: string | null;
