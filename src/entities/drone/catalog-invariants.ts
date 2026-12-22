@@ -1,14 +1,16 @@
 import { countryCode } from "@/entities/normalization/country";
 import { aliasFold } from "./alias-policy";
+import { aliasNamesEntry } from "./catalog-names";
 import { familyAutoInForce, familyClassGate } from "./family-class";
 import { canonicalId } from "./identity-group";
 import { phoneticKey } from "./name-key";
 import {
+  importContradicted,
   manufacturerFillHolds,
   ORIGIN_MIN_SUPPORT,
   originTally,
+  originUnsupported,
   reportFillHolds,
-  UNKNOWN_ORIGIN,
   type OriginEvidence,
 } from "./origin-audit";
 import { organisationIndex } from "./organisation-country";
@@ -140,11 +142,26 @@ export function catalogInvariants(
     return [...mergesBelow(a, shared), ...mergesBelow(b, shared)];
   };
 
-  // (a) A verified alias belongs to one identity group only.
+  /** Where the alias loop stands on a shared name (alias-demotion.ts), for one nobody owns. */
+  const undecidedAlias = (holders: readonly { drone: Drone; claimId: string }[]): string => {
+    const names = [...new Set(holders.map((h) => h.drone.name))].join(", ");
+    const read = holders
+      .flatMap((h) => h.drone.aliasClaims!.find((c) => c.id === h.claimId)?.nameCheckedAt ?? [])
+      .sort()
+      .at(-1);
+    return read
+      ? `${names}; read on ${read.slice(0, 10)}, and neither the catalogue nor two independent sources settle whose it is`
+      : `${names}; the alias loop has not read it yet`;
+  };
+
+  const entries = new Map(view.map((v) => [v.id, v]));
+  // (a) A verified alias belongs to one identity group only. One that names nothing where it is
+  // stored (a month, a class word, the bare family name) files no report there, so it is no clash.
   const aliasHolders = new Map<string, { group: string; drone: Drone; claimId: string }[]>();
   for (const d of stored)
     for (const c of d.aliasClaims ?? []) {
-      if (c.status !== "verified") continue;
+      if (c.status !== "verified" || !aliasNamesEntry(c.alias, entries.get(group(d.id)) ?? d))
+        continue;
       const fold = aliasFold(c.alias);
       if (!fold) continue;
       aliasHolders.set(fold, [
@@ -169,7 +186,9 @@ export function catalogInvariants(
     out.push({
       invariant: "alias_one_group",
       targets: sorted(holders.map((h) => h.drone.id)),
-      detail: `"${fold}" is a verified alias in ${new Set(holders.map((h) => h.group)).size} identity groups`,
+      detail:
+        `"${fold}" is a verified alias in ${new Set(holders.map((h) => h.group)).size} identity groups` +
+        (owner ? "" : `: ${undecidedAlias(holders)}`),
       ...(owner ? { owner } : {}),
     });
   }
@@ -287,14 +306,22 @@ export function catalogInvariants(
       });
     }
 
-  // (e) A stored origin the reports are on record for has at least one supporting report.
+  // (e) A stored origin the reports are on record for has something behind it: a report, the
+  // entry's own import, its maker or an analyst.
+  const orgs = organisationIndex(stored);
+  const members = new Map<string, Drone[]>();
+  for (const d of stored) members.set(group(d.id), [...(members.get(group(d.id)) ?? []), d]);
   const noReport = new Set<string>();
   for (const d of stored) {
-    if (!d.originClaims?.length) continue;
-    const code = d.origin ? countryCode(d.origin) : "";
-    if (!code || code === UNKNOWN_ORIGIN || code === "-") continue;
-    if (d.originReview?.origin && countryCode(d.originReview.origin) === code) continue;
-    if (originTally(d).some((t) => t.country === code)) continue;
+    const against = importContradicted(d);
+    if (against)
+      out.push({
+        invariant: "origin_unsupported",
+        targets: [d.id],
+        detail: `${d.name} was imported with origin ${countryCode(d.origin)}, and all ${against.support} independent sources that name a country give ${against.country}`,
+      });
+    if (!originUnsupported(d, orgs, members.get(group(d.id)))) continue;
+    const code = countryCode(d.origin);
     // A fill read from the manufacturer rests on the maker's systems, checked just below.
     if (d.originAuto?.basis && !d.originAuto.revokedAt) continue;
     const fill = d.originAuto;
@@ -306,14 +333,13 @@ export function catalogInvariants(
     out.push({
       invariant: "origin_unsupported",
       targets: [d.id],
-      detail: `${d.name} has origin ${code} and none of its ${d.originClaims.length} origin report(s) gives it`,
+      detail: `${d.name} has origin ${code} and none of its ${d.originClaims?.length ?? 0} origin report(s) gives it, nor its import or its maker`,
       ...(owner ? { owner } : {}),
     });
   }
 
   // (e2) A country read from the manufacturer still has the basis it was read from: the maker's
   // other systems share it, and no report gives another country.
-  const orgs = organisationIndex(stored);
   for (const d of stored) {
     const fill = d.originAuto;
     if (!fill?.basis || fill.revokedAt || d.originReview?.origin) continue;

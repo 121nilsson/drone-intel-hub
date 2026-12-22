@@ -41,6 +41,8 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   entry_auto_restored: "Retired entry restored",
   relation_auto_applied: "Variant relation approved by the archive",
   relation_auto_unapplied: "Variant relation withdrawn",
+  relation_auto_demoted: "Stored variant relation returned to candidate: other links contradict it",
+  relation_demotion_withdrawn: "Returned variant relation put back",
   origin_auto_applied: "Origin filled or changed from the reports",
   origin_auto_unapplied: "Automatic origin withdrawn",
   origin_fill_recounted:
@@ -153,6 +155,8 @@ export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   entry_auto_restored: "Identity",
   relation_auto_applied: "Identity",
   relation_auto_unapplied: "Identity",
+  relation_auto_demoted: "Identity",
+  relation_demotion_withdrawn: "Identity",
   candidate_auto_merged: "Identity",
   candidate_auto_promoted: "Identity",
   identity_invariants_run: "Identity",

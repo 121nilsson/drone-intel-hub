@@ -128,6 +128,17 @@ export function designationRelation(a: string, b: string): DesignationRelation {
   return "same";
 }
 
+/** Whether `name` is the plain designation `base` with something added: F-35A of F-35. */
+export function isModificationOf(name: string, base: string): boolean {
+  const b = parseDesignation(base);
+  return (
+    !b.suffix &&
+    !b.block &&
+    !b.modification &&
+    designationRelation(name, base) === "different_modification"
+  );
+}
+
 /**
  * The strongest designation difference between two lists of names, each list one entry's own
  * names: `same` as soon as any pair is the same system by its designation, since one shared name

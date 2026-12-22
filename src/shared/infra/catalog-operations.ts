@@ -5,7 +5,13 @@
 export type { CatalogDeps } from "./catalog/shared";
 export { mergeDrones, unmergeDrone } from "./catalog/merge";
 export { removalImpact, removeDrone } from "./catalog/removal";
-export { declineRelation, linkSystems, reviewRelation, unlinkSystems } from "./catalog/relations";
+export {
+  declineRelation,
+  linkSystems,
+  restoreRelation,
+  reviewRelation,
+  unlinkSystems,
+} from "./catalog/relations";
 export { setOrigin } from "./catalog/origin";
 export { splitVariant } from "./catalog/split";
 export { markDistinct, setFlightProfile, setScope, setSystemClass } from "./catalog/classification";

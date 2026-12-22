@@ -12,14 +12,17 @@ import {
   unsetAliasVerdict,
 } from "@/entities/drone/alias-claims";
 import {
+  aliasHolderIndex,
   demotionGate,
   demotionInForce,
   demotionLapsed,
   demotionMarker,
+  distinctiveNames,
   isStoredAlias,
   nameOwner,
   ownNameIndex,
   postsThroughAlias,
+  sharedNameOwner,
   statedSources,
 } from "@/entities/drone/alias-demotion";
 import { aliasClock } from "@/entities/drone/alias-standing";
@@ -618,5 +621,128 @@ describe("the breaker and the ledger", () => {
     expect(AUTONOMY_EVENT_KINDS).toContain("alias_auto_demoted");
     expect(AUTONOMY_EVENT_KINDS).toContain("alias_demotion_withdrawn");
     expect(WITHDRAWAL_OF.alias_demotion_withdrawn).toBe("alias_auto_demoted");
+  });
+});
+
+describe("a name two entries store and neither is called", () => {
+  const family = (over: Partial<Drone> = {}) =>
+    drone("geran", "Geran", { systemClass: "family", ...over });
+  const member = (over: Partial<Drone> = {}) =>
+    drone("geran-2", "Geran-2", { variantOfId: "geran", ...over });
+  const owner = (alias: string, entry: Drone, view: Drone[]) =>
+    sharedNameOwner(alias, entry, aliasHolderIndex(view), view);
+  const holds = (...names: string[]) => ({ aliasClaims: names.map((n) => storedAlias(n)) });
+
+  it("is the member's when it has a number, the family's when it has none", () => {
+    const view = [family(holds("Shahed", "Shahed-136")), member(holds("Shahed", "Shahed-136"))];
+    const [top, below] = view as [Drone, Drone];
+    expect(owner("Shahed-136", top, view)).toMatchObject({ id: "geran-2" });
+    expect(owner("Shahed-136", below, view)).toBeUndefined();
+    expect(owner("Shahed", below, view)).toMatchObject({ id: "geran" });
+    expect(owner("Shahed", top, view)).toBeUndefined();
+  });
+
+  it("is the entry's it is built on, by a name the other does not have", () => {
+    const dan = drone("dan", "Dan", holds("Dan-T"));
+    const view = [family(holds("Dan-T")), dan];
+    expect(owner("Dan-T", view[0]!, view)).toMatchObject({ id: "dan" });
+    expect(owner("Dan-T", dan, view)).toBeUndefined();
+  });
+
+  it("is the entry's whose variant is named after it", () => {
+    const view = [
+      drone("fp-1", "FP-1", holds("AN-196")),
+      drone("lyutyi", "Lyutyi", holds("AN-196")),
+      drone("rs", "Ан-196 RS", { variantOfId: "lyutyi" }),
+    ];
+    expect(owner("AN-196", view[0]!, view)).toMatchObject({ id: "lyutyi" });
+    expect(owner("AN-196", view[1]!, view)).toBeUndefined();
+  });
+
+  it("is nobody's when the catalogue says nothing, or says it of two entries", () => {
+    const plain = [drone("a", "Alpha", holds("Zephyr")), drone("b", "Bravo", holds("Zephyr"))];
+    expect(owner("Zephyr", plain[0]!, plain)).toBeUndefined();
+    const two = [
+      drone("x", "Xray", holds("Dan Orlan")),
+      drone("dan", "Dan", holds("Dan Orlan")),
+      drone("orlan", "Orlan", holds("Dan Orlan")),
+    ];
+    expect(owner("Dan Orlan", two[0]!, two)).toBeUndefined();
+  });
+
+  it("counts a report only by the names no other entry answers to", () => {
+    const view = [family(holds("Shahed")), member(holds("Shahed", "Geranium-2"))];
+    const names = ["Geran-2", "Shahed", "Geranium-2", "Geran"];
+    expect(distinctiveNames(view[1]!, names, ownNameIndex(view), aliasHolderIndex(view))).toEqual([
+      "Geran-2",
+      "Geranium-2",
+    ]);
+  });
+
+  it("does not take a name for the entry's own because the fold drops its Roman numeral", () => {
+    const view = [
+      drone("base", "Precision Weapon", holds("APKWS")),
+      drone("ii", "APKWS-II", holds("APKWS")),
+    ];
+    const names = ["APKWS-II", "APKWS"];
+    expect(distinctiveNames(view[1]!, names, ownNameIndex(view), aliasHolderIndex(view))).toEqual([
+      "APKWS-II",
+    ]);
+  });
+
+  const run = (drones: Drone[], reports: Record<string, VerificationPostRow[]> = {}) =>
+    identityLoopSetup(drones, { reports, dispatches: [], at: AT });
+
+  it("goes back to candidate on the entry it does not belong to, and stays there", async () => {
+    const env = await run([family(holds("Shahed-136")), member(holds("Shahed-136"))]);
+    expect((await runAliasPromotion({ now: NOW })).demoted).toEqual(["geran/alias-shahed136"]);
+    const c = (await env.stored("geran"))!.aliasClaims![0]!;
+    expect(c).toMatchObject({ status: "candidate", demotedAuto: { ownerId: "geran-2" } });
+    expect(c.demotedAuto!.because).toMatch(/numbered name is the member's/);
+    expect((await env.stored("geran-2"))!.aliasClaims![0]!.status).toBe("verified");
+    expect(env.events[0]).toMatchObject({ action: "alias_auto_demoted", reversible: true });
+    // The other entry still holds it, so the reason stands.
+    const again = await runAliasPromotion({ now: new Date(NOW.getTime() + DAY) });
+    expect(again).toMatchObject({ demoted: [], demotionsWithdrawn: [] });
+  });
+
+  it("is an alias again when the other entry no longer holds it", async () => {
+    const env = await run([family(holds("Shahed-136")), member(holds("Shahed-136"))]);
+    await runAliasPromotion({ now: NOW });
+    const rows = (await env.store.load("drones"))!;
+    const after = rows.map((r) =>
+      r.doc.id === "geran-2"
+        ? { ...r.doc, aliasClaims: r.doc.aliasClaims!.map((c) => ({ ...c, status: "rejected" })) }
+        : r.doc,
+    ) as Drone[];
+    const env2 = await run(after);
+    const r = await runAliasPromotion({ now: new Date(NOW.getTime() + DAY) });
+    expect(r.demotionsWithdrawn).toEqual(["geran/alias-shahed136"]);
+    expect((await env2.stored("geran"))!.aliasClaims![0]!.status).toBe("verified");
+  });
+
+  it("is decided by the reports when the catalogue says nothing, and left when they do not", async () => {
+    const pair = () => [
+      drone("apkws", "Precision Kill Weapon", { ...holds("Zephyr"), distinctFrom: ["apkws-ii"] }),
+      drone("apkws-ii", "Hatchet-II", holds("Zephyr")),
+    ];
+    const tied = [
+      post("z1", "Militarnyi", "The Precision Kill Weapon (Zephyr) was fired at a drone."),
+      post("z2", "TWZ", "Precision Kill Weapon, also known as Zephyr, entered service."),
+    ];
+    const env = await run(pair(), { Zephyr: tied });
+    expect((await runAliasPromotion({ now: NOW })).demoted).toEqual(["apkws-ii/alias-zephyr"]);
+    expect((await env.stored("apkws"))!.aliasClaims![0]!.status).toBe("verified");
+    const env2 = await run(pair(), { Zephyr: tied.slice(0, 1) });
+    expect((await runAliasPromotion({ now: NOW })).demoted).toEqual([]);
+    expect((await env2.stored("apkws-ii"))!.aliasClaims![0]).toMatchObject({
+      status: "verified",
+      nameCheckedAt: AT,
+    });
+  });
+
+  it("is left to the merge loop when nothing holds the two entries apart", async () => {
+    await run([drone("a", "Dan", holds("Dan-T")), drone("b", "Bravo", holds("Dan-T"))]);
+    expect((await runAliasPromotion({ now: NOW })).demoted).toEqual([]);
   });
 });

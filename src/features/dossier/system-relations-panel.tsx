@@ -9,6 +9,7 @@ import {
   resolveRelations,
 } from "@/entities/drone/system-hierarchy";
 import { isDisputed } from "@/entities/drone/reapply";
+import { relationDemotionInForce } from "@/entities/drone/relation-auto";
 import { SCOPES, SCOPE_LABEL } from "@/entities/drone/scope-class";
 import type {
   Drone,
@@ -250,12 +251,16 @@ export function SystemRelationsPanel({
                         disabled={busy}
                         onClick={() =>
                           run(
-                            () => svc.catalog.reviewRelation(drone.id, r.id, "confirmed"),
-                            "Confirmed",
+                            // Confirming refuses a second parent; putting one back restores what was.
+                            () =>
+                              relationDemotionInForce(r)
+                                ? svc.catalog.restoreRelation(drone.id, r.id)
+                                : svc.catalog.reviewRelation(drone.id, r.id, "confirmed"),
+                            relationDemotionInForce(r) ? "Put back" : "Confirmed",
                           )
                         }
                       >
-                        Confirm
+                        {relationDemotionInForce(r) ? "Put it back" : "Confirm"}
                       </Btn>
                       <Btn
                         size="sm"
@@ -271,6 +276,12 @@ export function SystemRelationsPanel({
                         Reject
                       </Btn>
                     </p>
+                    {relationDemotionInForce(r) && (
+                      <p className="text-xs text-muted-foreground">
+                        Returned to candidate by the system on {r.demotedAuto!.at.slice(0, 10)}:{" "}
+                        {r.demotedAuto!.reason}
+                      </p>
+                    )}
                     {r.evidence && (
                       <p className="text-xs italic text-muted-foreground">“{r.evidence}”</p>
                     )}

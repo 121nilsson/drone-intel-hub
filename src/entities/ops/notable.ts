@@ -311,6 +311,7 @@ export const RECORD_TITLES: Readonly<Record<string, string>> = {
   alias_auto_applied: "Alias approved",
   alias_auto_demoted: "Stored alias returned to candidate",
   relation_auto_applied: "Variant relation approved",
+  relation_auto_demoted: "Stored variant relation returned to candidate",
   catalog_repaired: "Catalogue repaired",
   verifier_path_held: "Verifier pass path held",
 };
@@ -334,6 +335,7 @@ const WITHDRAWAL_WORDS: Readonly<Record<string, string>> = {
   alias_auto_unapplied: "Alias approval withdrawn",
   alias_demotion_withdrawn: "Alias demotion taken back",
   relation_auto_unapplied: "Variant relation withdrawn",
+  relation_demotion_withdrawn: "Returned variant relation put back",
   merge_auto_unapplied: "Merge withdrawn",
   split_auto_unapplied: "Split withdrawn",
   family_class_auto_unapplied: "Family class withdrawn",

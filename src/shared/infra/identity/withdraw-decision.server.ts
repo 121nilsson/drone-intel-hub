@@ -6,7 +6,7 @@ import { withdrawFamilyClass } from "@/entities/drone/family-class";
 import { withdrawFlightProfile } from "@/entities/drone/flight-profile-class";
 import { withdrawOriginFill } from "@/entities/drone/origin-audit";
 import { withdrawScope } from "@/entities/drone/scope-class";
-import { autoRevokeRelation } from "@/entities/drone/relation-auto";
+import { autoRevokeRelation, restoreRelation } from "@/entities/drone/relation-auto";
 import { revokeKeyMapping } from "@/entities/drone/spec-key-healing";
 import type { Drone } from "@/entities/drone/types";
 import { DocumentConflictError, type ServerDocumentStore } from "@/shared/contracts/store";
@@ -23,7 +23,10 @@ import {
   settleUndoneMerges,
   withdrawnMergeDoc,
 } from "@/shared/infra/identity/merge-promotion.server";
-import { relationUnappliedEvent } from "@/shared/infra/identity/relation-promotion.server";
+import {
+  relationDemotionWithdrawnEvent,
+  relationUnappliedEvent,
+} from "@/shared/infra/identity/relation-promotion.server";
 import { specKeyUnmappedEvent } from "@/shared/infra/identity/spec-key-healing.server";
 import { splitUnappliedEvent, withdrawSplit } from "@/shared/infra/identity/split-promotion.server";
 import { withdrawTaxonomyMapping } from "@/shared/infra/taxonomy/taxonomy-healing.server";
@@ -46,6 +49,8 @@ export type DecisionRef =
   | { kind: "alias" | "relation"; droneId: string; claimId: string }
   /** A stored alias the system returned to candidate: the withdrawal makes it an alias again. */
   | { kind: "alias_demotion"; droneId: string; claimId: string }
+  /** A stored relation the system returned to candidate: the withdrawal puts it back. */
+  | { kind: "relation_demotion"; droneId: string; claimId: string }
   /** A "two systems" mark of the duplicate jury: the pair is `droneId` and `claimId`, either way round. */
   | { kind: "distinct"; droneId: string; claimId: string }
   | { kind: "merge" | "split" | "family" | "retire"; droneId: string }
@@ -210,6 +215,22 @@ export function decisionWithdrawal(
           claim,
           actor: actor,
           reason: `${reason} (${doc.name}: ${claim.kind} ${claim.targetSystemId} withdrawn)`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "relation_demotion") {
+      const claim = doc.relations?.find((r) => r.id === ref.claimId);
+      const parent = claim && rows.get(claim.targetSystemId)?.doc;
+      const next = parent && restoreRelation(doc, parent, ref.claimId, reason, at);
+      if (!next || !(await save(next.child))) return false;
+      if (next.parent !== parent) await save(next.parent);
+      await recordAutonomyEvent(
+        relationDemotionWithdrawnEvent({
+          child: doc,
+          claim,
+          actor,
+          reason: `${reason} (${doc.name}: "variant of ${parent.name}" is put back)`,
         }),
       );
       return true;

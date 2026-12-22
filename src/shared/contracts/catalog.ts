@@ -192,6 +192,12 @@ export interface CatalogMutations {
     verdict: "confirmed" | "rejected" | null,
     notes?: string,
   ): Drone | undefined;
+  /**
+   * Put back a variant relation the system returned to candidate: the relation, the entry's own link
+   * and the parent's listing are as they were, and the relation is the analyst's from then on, so
+   * the system leaves it. Undefined when it is not returned any more or an entry is gone.
+   */
+  restoreRelation(droneId: string, claimId: string): Drone | undefined;
   /** What kind of system an entry is (a family, a platform, …), or null to clear it. */
   setSystemClass(droneId: string, systemClass: SystemClass | null): Drone | undefined;
   /**

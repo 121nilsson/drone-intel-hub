@@ -14,18 +14,23 @@ import {
 } from "@/entities/drone/alias-claims";
 import {
   ALIAS_DEMOTION_CATEGORY,
+  aliasHolderIndex,
   demotionGate,
   demotionInForce,
   demotionLapsed,
   demotionMarker,
+  distinctiveNames,
   isStoredAlias,
   MAX_DEMOTION_POSTS,
   nameOwner,
   ownNameIndex,
   type NameOwner,
   postsThroughAlias,
+  sharedNameOwner,
   statedSources,
+  whoseName,
 } from "@/entities/drone/alias-demotion";
+import { aliasFold } from "@/entities/drone/alias-policy";
 import {
   aliasNameIndex,
   aliasStanding,
@@ -37,6 +42,7 @@ import {
 import {
   aliasGate,
   aliasSupport,
+  MIN_EQUIVALENCE_SOURCES,
   type AliasSupport,
   type SupportPost,
 } from "@/entities/drone/alias-support";
@@ -71,8 +77,8 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  *   what it approved the kind is distrusted and it stops approving (earned-trust.ts).
  *
  * The same run works the stored aliases nobody decided on (entities/drone/alias-demotion.ts): one
- * that is another entry's own name, and that fewer than two independent sources say is the same
- * system, goes back to being a candidate. That is as reversible as an approval: the claim keeps a
+ * that is another entry's own name, or that another entry stores too and is shown to own, and that
+ * fewer than two independent sources say is the same system, goes back to being a candidate. That is as reversible as an approval: the claim keeps a
  * marker, the posts that reached the entry only through the name are read again, both directions
  * are ledger events, the cap is read from its own events and starts at 1, and an analyst who
  * approves the alias owns it.
@@ -293,7 +299,14 @@ export async function runAliasPromotion(
     const view = catalogueOf(drones);
     const groupOf = (id: string) => view.find((d) => d.id === id || d.viewOf?.includes(id));
 
-    const supportFor = async (drone: Drone, claim: AliasClaim) => {
+    const names = ownNameIndex(view);
+    const holders = aliasHolderIndex(view);
+
+    /**
+     * `distinctive`: count only the ties to names no other entry answers to, for the question of
+     * which entry a stored alias belongs to.
+     */
+    const supportFor = async (drone: Drone, claim: AliasClaim, distinctive = false) => {
       const rows = await services.verification.postsMentioning(claim.alias, POSTS_PER_ALIAS);
       const posts: SupportPost[] = rows.map((r) => ({
         id: r.id,
@@ -310,7 +323,8 @@ export async function runAliasPromotion(
         (n) => n.toLowerCase() !== claim.alias.toLowerCase(),
       );
       const others = view.filter((d) => d !== self && d.id !== drone.id);
-      const support = aliasSupport(claim.alias, own, others, posts, independence.ctx);
+      const ties = distinctive ? distinctiveNames(self, own, names, holders) : own;
+      const support = aliasSupport(claim.alias, ties, others, posts, independence.ctx);
       return { support, gate: aliasGate(claim, drone, support), posts, own };
     };
 
@@ -356,7 +370,6 @@ export async function runAliasPromotion(
     // 1b. Stored aliases nobody decided on (alias-demotion.ts). First what is owed on the
     // demotions in force: an analyst's approval is recorded, one whose reason is gone is taken
     // back, and one with posts still to hand back hands back the next ones.
-    const names = ownNameIndex(view);
     /**
      * Why the merge gate holds an entry and a name's owner apart, no reports read: its blocks that
      * neither reports nor time lift (a family, an active relation, entries marked as different,
@@ -399,7 +412,13 @@ export async function runAliasPromotion(
           continue;
         }
         const entry = groupOf(drone.id) ?? drone;
-        const lapsed = demotionLapsed(claim, entry, names, (owner) => apartOf(entry, owner));
+        const lapsed = demotionLapsed(
+          claim,
+          entry,
+          names,
+          (owner) => apartOf(entry, owner),
+          holders,
+        );
         if (lapsed) {
           const next = restoreDemotedAlias(current, claim.id, lapsed, at);
           if (!next || next === current) continue;
@@ -438,9 +457,29 @@ export async function runAliasPromotion(
         });
       }
     }
-    // Then the stored aliases that are another entry's own name. The merge gate is asked first:
-    // where it holds the two apart the reports decide, where it does not the pair is the merge
-    // loop's and the archive is not read.
+    // Then the stored aliases that are another entry's own name, or that another entry stores too.
+    // The merge gate is asked first: where it holds the two apart the reports decide, where it does
+    // not the pair is the merge loop's and the archive is not read.
+    const sharers = (entry: Drone, alias: string) =>
+      (holders.get(aliasFold(alias)) ?? []).filter((h) => h.id !== entry.id);
+    /** The other holder of a shared name that two independent sources tie it to. */
+    const ownerByReports = async (entry: Drone, alias: string): Promise<NameOwner | undefined> => {
+      for (const other of sharers(entry, alias)) {
+        if (!apartOf(entry, other).length) continue;
+        const theirs = other.aliasClaims!.find(
+          (c) => c.status === "verified" && aliasFold(c.alias) === aliasFold(alias),
+        )!;
+        report.checked++;
+        const stated = statedSources((await supportFor(other, theirs, true)).support);
+        if (stated >= MIN_EQUIVALENCE_SOURCES)
+          return {
+            id: other.id,
+            name: other.name,
+            because: `${stated} independent sources tie it to that entry`,
+          };
+      }
+      return undefined;
+    };
     const named = catalog.flatMap((drone) =>
       (drone.aliasClaims ?? [])
         .filter(
@@ -449,7 +488,8 @@ export async function runAliasPromotion(
             !c.demotedAuto &&
             (!c.nameCheckedAt ||
               !(now.getTime() - Date.parse(c.nameCheckedAt) < NAME_RECHECK_MS)) &&
-            !!nameOwner(c.alias, groupOf(drone.id) ?? drone, names),
+            (!!nameOwner(c.alias, groupOf(drone.id) ?? drone, names) ||
+              sharers(groupOf(drone.id) ?? drone, c.alias).length > 0),
         )
         .map((claim) => ({ drone, claim })),
     );
@@ -461,17 +501,21 @@ export async function runAliasPromotion(
     for (const { drone, claim } of named) {
       if (report.checked >= maxChecks || report.demoted.length >= maxDemote) break;
       const entry = groupOf(drone.id) ?? drone;
-      const owner = nameOwner(claim.alias, entry, names);
-      if (!owner) continue;
+      const owner =
+        nameOwner(claim.alias, entry, names) ??
+        sharedNameOwner(claim.alias, entry, holders, view) ??
+        (await ownerByReports(entry, claim.alias));
       const current = drones.get(drone.id) ?? drone;
       const leave = () => {
+        // A demotion this run changed which names tell the two entries apart: asked again next run.
+        if (report.demoted.some((id) => id.startsWith(`${drone.id}/`))) return;
         const marked = markNameChecked(current, claim.id, at);
         if (marked && marked !== current) drones.upsert(marked);
       };
-      const apart = apartOf(entry, owner);
-      if (!demotionGate(claim, owner, apart).blocks.length) {
+      const apart = owner ? apartOf(entry, owner) : [];
+      if (owner && !demotionGate(claim, owner, apart).blocks.length) {
         report.checked++;
-        const { support, posts, own } = await supportFor(drone, claim);
+        const { support, posts, own } = await supportFor(drone, claim, true);
         if (demotionGate(claim, owner, apart, support).pass) {
           const through = postsThroughAlias(current, claim.alias, own, posts);
           const marker = demotionMarker(owner, apart, support, through, at);
@@ -502,7 +546,7 @@ export async function runAliasPromotion(
                 posts: marker.posts,
                 postsLeft: marker.postsLeft ?? 0,
               },
-              reason: `${drone.name}: "${claim.alias}" is the name of ${owner.name}, the two cannot be one entry (${apart[0]}), and ${statedSources(support)} of 2 independent sources say they are one system; it is a candidate again and ${marker.posts.length} post(s) are read again`,
+              reason: `${drone.name}: "${claim.alias}" is not this entry's: ${whoseName(owner)}, the two cannot be one entry (${apart[0]}), and ${statedSources(support)} of 2 independent sources say they are one system; it is a candidate again and ${marker.posts.length} post(s) are read again`,
               confidence: null,
               reversible: true,
             },
