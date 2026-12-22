@@ -144,14 +144,15 @@
   {
     "id": "1bea2e0f-5348-4a61-999f-31dcc190b33c",
     "text": "Sybiha: 76 Energy Strikes Prove Moscow Flouts Ceasefire. Ukrainian Foreign Minister Andrii Sybiha declared that 76 Russian strikes against Ukraine’s energy sector over the past week prove Moscow has honored no commitments since Donald Trump declared an “energy ceasefire.” Highlighting a weekly barrage of nearly 2,700 drones, 1,700 guided bombs, and 66 missiles, Sybiha warned that the Kremlin is imitating diplomacy to secure economic accommodations. He cautioned Western partners that waiving sanctions or easing economic pressure merely injects fresh hard currency into the Russian military budget, urging allies to intensify economic deterrence and bolster Ukrainian air defenses ahead of winter.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87429",
+    "expectNames": [],
+    "forbid": [
       {
         "value": 66,
         "semantic": "payload.missile.count"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87429",
-    "expectNames": ["AHEAD"]
+    ]
   },
   {
     "id": "22fbe12d-0dcc-4974-bbfd-15d453089c73",
@@ -223,7 +224,7 @@
       {
         "unit": "km/h",
         "value": 100,
-        "semantic": "speed.stated"
+        "semantic": "speed.max"
       },
       {
         "unit": "min",
@@ -231,13 +232,20 @@
         "semantic": "endurance.flight"
       },
       {
+        "unit": "km",
+        "value": 0.3,
+        "semantic": "altitude.max"
+      }
+    ],
+    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/edrone-dlya-rozvidky-stvoryla-drakon/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=edrone-dlya-rozvidky-stvoryla-drakon",
+    "expectNames": ["DRAKON"],
+    "forbid": [
+      {
         "unit": "m",
         "value": 300,
         "semantic": "dimension.height"
       }
-    ],
-    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/edrone-dlya-rozvidky-stvoryla-drakon/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=edrone-dlya-rozvidky-stvoryla-drakon",
-    "expectNames": ["DRAKON"]
+    ]
   },
   {
     "id": "31051597-9b84-4b53-a747-4c7b2946193c",
@@ -368,7 +376,7 @@
       }
     ],
     "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/perehoplyuvach-zbyv-geran-5-na-430-km-god/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=perehoplyuvach-zbyv-geran-5-na-430-km-god",
-    "expectNames": ["Geran"]
+    "expectNames": ["Geran-5"]
   },
   {
     "id": "4d3a9286-50eb-4c26-8bdf-2483cfc1d64a",
@@ -377,7 +385,7 @@
       {
         "unit": "km",
         "value": 35,
-        "semantic": "range.max"
+        "semantic": "range.link"
       },
       {
         "unit": "kg",
@@ -386,7 +394,14 @@
       }
     ],
     "source": "Analyst paste",
-    "expectNames": ["BERTIL-01"]
+    "expectNames": ["BERTIL-01"],
+    "forbid": [
+      {
+        "unit": "km",
+        "value": 35,
+        "semantic": "range.max"
+      }
+    ]
   },
   {
     "id": "593aceab-cf43-4071-b798-b923e6b31335",
@@ -420,7 +435,7 @@
       {
         "unit": "km/h",
         "value": 105,
-        "semantic": "speed.stated"
+        "semantic": "speed.max"
       }
     ],
     "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/ukrayini-vyprobovuyut-bezpilotnyk-stargate/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=ukrayini-vyprobovuyut-bezpilotnyk-stargate",
@@ -649,11 +664,18 @@
       {
         "unit": "km",
         "value": 100,
-        "semantic": "range.max"
+        "semantic": "range.link"
       }
     ],
     "source": "Analyst paste",
-    "expectNames": ["Zolt Hybrid"]
+    "expectNames": ["Zolt Hybrid"],
+    "forbid": [
+      {
+        "unit": "km",
+        "value": 100,
+        "semantic": "range.max"
+      }
+    ]
   },
   {
     "id": "98f21b6b-e384-404c-9db2-041bb6dac9c7",
@@ -760,7 +782,7 @@
       }
     ],
     "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/btr-82a-otrymav-zavodskyj-mangal-vid-droniv/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=btr-82a-otrymav-zavodskyj-mangal-vid-droniv",
-    "expectNames": ["MANGAL"]
+    "expectNames": []
   },
   {
     "id": "b1008600-d3ad-4743-bcbf-24d05ee725b8",
@@ -783,7 +805,7 @@
       }
     ],
     "source": "Defence Blog (RSS) · https://defence-blog.com/german-startup-tests-rdx-1-tracked-ground-drone-with-troops/",
-    "expectNames": ["AHEAD"]
+    "expectNames": []
   },
   {
     "id": "b9add82f-7e72-4b23-adf9-b6167436c3b0",
@@ -806,11 +828,6 @@
       },
       {
         "unit": "m",
-        "value": 14,
-        "semantic": "dimension.length"
-      },
-      {
-        "unit": "m",
         "value": 94,
         "semantic": "dimension.length"
       },
@@ -821,7 +838,14 @@
       }
     ],
     "source": "Naval News · https://www.navalnews.com/naval-news/2026/10/hd-hhi-launches-third-2400-ton-opv-brp-rajah-humabon-for-philippine-navy/",
-    "expectNames": ["AHEAD"]
+    "expectNames": [],
+    "forbid": [
+      {
+        "unit": "m",
+        "value": 14,
+        "semantic": "dimension.length"
+      }
+    ]
   },
   {
     "id": "bfe3795a-0043-4e83-9bf6-0d54569c20e6",
@@ -891,11 +915,18 @@
       {
         "unit": "km",
         "value": 50,
-        "semantic": "range.max"
+        "semantic": "range.link"
       }
     ],
     "source": "Analyst paste",
-    "expectNames": ["Zolt"]
+    "expectNames": ["Zolt"],
+    "forbid": [
+      {
+        "unit": "km",
+        "value": 50,
+        "semantic": "range.max"
+      }
+    ]
   },
   {
     "id": "db4d43f1-0398-4cf1-8fa6-23ab5b60561c",
@@ -917,7 +948,7 @@
       {
         "unit": "km",
         "value": 35,
-        "semantic": "range.max"
+        "semantic": "range.link"
       },
       {
         "unit": "kg",
@@ -926,7 +957,14 @@
       }
     ],
     "source": "Analyst paste",
-    "expectNames": ["ADAM-02"]
+    "expectNames": ["ADAM-02"],
+    "forbid": [
+      {
+        "unit": "km",
+        "value": 35,
+        "semantic": "range.max"
+      }
+    ]
   },
   {
     "id": "ecfd50a8-3b26-44f0-ad0a-fabdae0a4e44",
@@ -935,11 +973,18 @@
       {
         "unit": "km",
         "value": 25,
-        "semantic": "range.max"
+        "semantic": "range.engagement"
       }
     ],
     "source": "Defense News · https://www.defensenews.com/global/asia-pacific/2026/10/12/india-sells-air-defense-missiles-to-tajikistan-turkmenistan-in-central-asia-push/",
-    "expectNames": ["Akash"]
+    "expectNames": ["Akash"],
+    "forbid": [
+      {
+        "unit": "km",
+        "value": 25,
+        "semantic": "range.max"
+      }
+    ]
   },
   {
     "id": "ee23c26b-545b-4f94-a88f-a3fa0ec3f3ee",
@@ -962,7 +1007,7 @@
       {
         "unit": "km",
         "value": 35,
-        "semantic": "range.max"
+        "semantic": "range.link"
       },
       {
         "unit": "kg",
@@ -970,7 +1015,14 @@
         "semantic": "payload.capacity"
       }
     ],
-    "source": "Analyst paste"
+    "source": "Analyst paste",
+    "forbid": [
+      {
+        "unit": "km",
+        "value": 35,
+        "semantic": "range.max"
+      }
+    ]
   },
   {
     "id": "f3bd923f-c160-44d1-9ee2-a3971a400d18",
@@ -1035,7 +1087,7 @@
       {
         "unit": "km",
         "value": 35,
-        "semantic": "range.max"
+        "semantic": "range.link"
       },
       {
         "unit": "kg",
@@ -1044,7 +1096,14 @@
       }
     ],
     "source": "Analyst paste",
-    "expectNames": ["ADAM-01"]
+    "expectNames": ["ADAM-01"],
+    "forbid": [
+      {
+        "unit": "km",
+        "value": 35,
+        "semantic": "range.max"
+      }
+    ]
   },
   {
     "id": "f84da712-afc9-4dbb-8cc7-e5279f12b53c",

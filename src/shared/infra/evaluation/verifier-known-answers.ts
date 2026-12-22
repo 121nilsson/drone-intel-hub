@@ -254,6 +254,12 @@ const MORE_LABELS: Record<string, Record<Lang, string>> = {
     uk: "дальність виявлення",
     ru: "дальность обнаружения",
   },
+  "range.link": { en: "link range", uk: "дальність зв'язку", ru: "дальность связи" },
+  "range.engagement": {
+    en: "engagement range",
+    uk: "дальність ураження",
+    ru: "дальность поражения",
+  },
   "altitude.max": { en: "ceiling", uk: "стелю", ru: "потолок" },
   "dimension.width": { en: "width", uk: "ширину", ru: "ширину" },
   "dimension.height": { en: "height", uk: "висоту", ru: "высоту" },

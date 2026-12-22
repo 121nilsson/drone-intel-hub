@@ -168,6 +168,14 @@ export const HAND_CASES: HandCase[] = [
 
   // bounds
   {
+    rule: "bounds.outside",
+    input: input(
+      range,
+      claim({ value: 90_000, raw: "90,000 km", evidence: "a range of 90,000 km" }),
+      "Shahed-136 has a range of 90,000 km.",
+    ),
+  },
+  {
     rule: "bounds.unit_unevidenced",
     input: input(range, claim({ sourceUnitBasis: "unknown" }), POST),
   },
@@ -232,6 +240,13 @@ export const HAND_CASES: HandCase[] = [
   },
 
   // identity
+  {
+    rule: "identity.post_names_this",
+    input: around(
+      "It has a range of 40 km. Crews know the Shahed-136.",
+      "It has a range of 40 km.",
+    ),
+  },
   {
     rule: "identity.no_text",
     input: input(range, claim({ raw: undefined, evidence: undefined }), undefined),

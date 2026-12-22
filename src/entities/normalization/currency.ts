@@ -108,7 +108,7 @@ function amountOf(
   magnitude: string | undefined,
   extra: ExtraScales = [],
 ): number | undefined {
-  const base = parseNumber(num.trim());
+  let base = parseNumber(num.trim());
   if (base === undefined) return undefined;
   if (!magnitude) return base;
   // Next to a currency a lowercase "m" is million ("$2.5m"); on its own it would be metres.
@@ -117,7 +117,11 @@ function amountOf(
     magnitude === "m"
       ? 1e6
       : (scaleOf(magnitude) ?? extra.find((x) => x.word === word)?.multiplier);
-  return mult === undefined ? undefined : base * mult;
+  if (mult === undefined) return undefined;
+  // "€22.165 billion" is a decimal: nobody counts billions by the thousand.
+  if (mult >= 1e9 && /^\d{1,3}[.,]\d{3}$/.test(num.trim()))
+    base = Number(num.trim().replace(",", "."));
+  return base * mult;
 }
 
 /**

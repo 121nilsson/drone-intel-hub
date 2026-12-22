@@ -4,7 +4,7 @@ import { semanticKeyFor } from "@/entities/normalization/semantic";
 import { ExtractedSpecSchema } from "@/shared/contracts/extraction.schema";
 import type { RuleSnapshot } from "@/shared/contracts/rules";
 import { alt, unit } from "@/shared/lexicons";
-import { END, NUMBER, num, type AddSpec } from "./extractors/common";
+import { END, NUMBER, num, type AddSpec, type Taken } from "./extractors/common";
 import { extractCuas } from "./extractors/cuas";
 import { applyContextFilters, extractDynamicCues, labelForKey } from "./extractors/dynamic";
 import {
@@ -14,6 +14,7 @@ import {
   extractSensors,
   type ObservationSink,
 } from "./extractors/observations";
+import { extractFrames } from "./extractors/frames";
 import { extractShorad } from "./extractors/shorad";
 import { extractStructure } from "./extractors/structure";
 import { extractUav } from "./extractors/uav";
@@ -26,16 +27,17 @@ export interface Facts extends ObservationSink {
 }
 
 /**
- * Spec extractors, run in order. Order matters only for display order and first-wins dedupe;
- * add a new system class by appending one entry.
+ * Spec extractors, run in order: display order, first-wins dedupe, and who takes a figure first.
+ * A new system class goes before extractFrames, which reads the figures no cue took.
  */
-export const SPEC_EXTRACTORS: Array<(raw: string, add: AddSpec) => void> = [
+export const SPEC_EXTRACTORS: Array<(raw: string, add: AddSpec, taken: Taken) => void> = [
   extractUav,
   extractUgv,
   extractUsv,
   extractCuas,
   extractShorad,
   extractStructure,
+  extractFrames,
 ];
 
 /** Unit price, else contract-scale value under its own key - never mixed. */
@@ -122,7 +124,8 @@ export function extractFacts(raw: string, rules?: RuleSnapshot): Facts {
     facts.specs.push(spec);
   };
 
-  for (const x of SPEC_EXTRACTORS) x(raw, add);
+  const taken: Taken = new Set();
+  for (const x of SPEC_EXTRACTORS) x(raw, add, taken);
   if (rules?.cues.length) {
     // A dynamic cue only fills gaps: a figure a static cue already read is not restated.
     const known = (key: string, value: number | string, unit?: string) =>
