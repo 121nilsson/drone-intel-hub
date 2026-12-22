@@ -3,6 +3,7 @@ import {
   INVARIANT_NAMES,
   type InvariantName,
   type Owner,
+  type Violation,
 } from "@/entities/drone/catalog-invariants";
 import { catalogueView } from "@/entities/drone/identity-group";
 import type { OriginEvidence } from "@/entities/drone/origin-audit";
@@ -21,7 +22,11 @@ import {
   MAX_DEMOTIONS_PER_RUN,
 } from "@/shared/infra/identity/alias-promotion.server";
 import { MAX_APPLY_PER_RUN as MAX_MERGES } from "@/shared/infra/identity/merge-promotion.server";
-import { MAX_RELATIONS_PER_RUN } from "@/shared/infra/identity/relation-promotion.server";
+import {
+  MAX_RELATION_DEMOTIONS_PER_RUN,
+  MAX_RELATIONS_PER_RUN,
+  RELATION_DEMOTION_ACTOR,
+} from "@/shared/infra/identity/relation-promotion.server";
 import { MAX_KEYS_PER_RUN } from "@/shared/infra/identity/spec-key-healing.server";
 import { MAX_SPLITS_PER_RUN, SPLITS_ACTOR } from "@/shared/infra/identity/split-promotion.server";
 import { DUPLICATE_JURY_ACTOR } from "@/entities/drone/duplicate-jury";
@@ -61,6 +66,8 @@ export const MAX_WITHDRAWALS = 20;
 export const MAX_BREAKER_WITHDRAWALS = 50;
 /** The breaker reverts what was applied since this long ago: what the paused category did last. */
 export const BREAKER_WINDOW_MS = 24 * 3_600_000;
+/** Report-only violations the run's ledger event lists in full. */
+const OPEN_LISTED = 25;
 export const INVARIANTS_ACTOR = "identity:invariants";
 
 interface Category {
@@ -68,6 +75,7 @@ interface Category {
     | "aliases"
     | "alias_demotions"
     | "relations"
+    | "relation_demotions"
     | "merges"
     | "splits"
     | "families"
@@ -122,6 +130,18 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     refOf: (id) => {
       const s = split(id);
       return s && { kind: "relation", ...s };
+    },
+  },
+  {
+    // Stored relations returned to candidate (relation-auto.ts): the withdrawal puts the relation,
+    // the entry's own link and the parent's listing back.
+    name: "relation_demotions",
+    loop: RELATION_DEMOTION_ACTOR,
+    applied: "relation_auto_demoted",
+    max: MAX_RELATION_DEMOTIONS_PER_RUN,
+    refOf: (id) => {
+      const s = split(id);
+      return s && { kind: "relation_demotion", ...s };
     },
   },
   {
@@ -272,10 +292,13 @@ export async function runInvariantsAndBreaker(
     origin: await originEvidenceFor(documents, stored(), now),
     ...(held ? { held } : {}),
   });
+  const open: Pick<Violation, "invariant" | "targets" | "detail">[] = [];
   for (const v of violations) {
     report.violations[v.invariant]++;
     if (!v.owner) {
       report.reportOnly++;
+      if (open.length < OPEN_LISTED)
+        open.push({ invariant: v.invariant, targets: v.targets, detail: v.detail });
       continue;
     }
     const ref = ownerRef(v.owner);
@@ -340,11 +363,14 @@ export async function runInvariantsAndBreaker(
       byInvariants,
       byBreaker,
       reportOnly: report.reportOnly,
+      // Which ones stay, and why: a count alone tells the reader of the ledger nothing to act on.
+      open,
       paused: report.paused,
     },
     reason:
       `${violations.length} violation(s), ${report.withdrawn.length} decision(s) withdrawn, ` +
-      `${report.reportOnly} report-only, ${report.paused.length} categor${report.paused.length === 1 ? "y" : "ies"} paused`,
+      `${report.reportOnly} report-only, ${report.paused.length} categor${report.paused.length === 1 ? "y" : "ies"} paused` +
+      (open.length ? `. Open: ${open.map((v) => v.detail).join("; ")}` : ""),
     reversible: false,
   });
   return report;

@@ -95,7 +95,7 @@ const tokensOf = (s: string) =>
     .filter(Boolean);
 
 /** Whether `inner` is a run of consecutive words of `outer`, and shorter. */
-function isRunOf(inner: string[], outer: string[]): boolean {
+export function isRunOf(inner: string[], outer: string[]): boolean {
   if (!inner.length || inner.length >= outer.length) return false;
   for (let i = 0; i + inner.length <= outer.length; i++)
     if (inner.every((t, j) => outer[i + j] === t)) return true;

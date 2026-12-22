@@ -4,9 +4,14 @@ import { parseDesignation } from "@/entities/drone/designation";
 import {
   autoApproveRelation,
   autoRevokeRelation,
+  contradictedRelation,
+  demoteRelation,
   markRelationChecked,
   mayAutoRelate,
+  relationDemotionLapsed,
   relationReapplyCheck,
+  restoreRelation,
+  settleRelationOverruled,
   variantClaim,
 } from "@/entities/drone/relation-auto";
 import {
@@ -39,6 +44,11 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * parse only picks the pair: the archive must still state it. A pair the gate turns down is stored as a
  * candidate with the time it was looked at, so it shows to an analyst and is not re-read at once.
  *
+ * A stored relation nobody decided on goes back to being a candidate when the catalogue's own links
+ * contradict it (relation-auto.ts `contradictedRelation`), under a cap and ledger kinds of its own.
+ * It is put back when the links stop contradicting it, by the nightly breaker, or by an analyst on
+ * the Ledger row or the dossier, and is not returned a second time.
+ *
  * Only `variant_of` is applied here. Merges, splits, family classes and origin have loops of
  * their own (merge-, split- and family-promotion.server.ts, and the catalogue repair).
  */
@@ -48,6 +58,11 @@ export const MAX_RELATION_CHECKS_PER_RUN = 20;
 export const RELATION_RECHECK_MS = 24 * 3_600_000;
 export const POSTS_PER_RELATION = 300;
 export const RELATION_AUTO_CATEGORY = "relation:auto";
+/** The most stored relations returned to candidate in one run; the cap starts at 1. */
+export const MAX_RELATION_DEMOTIONS_PER_RUN = 3;
+/** The actor of a return, so its cap is read from its own events and not the approvals'. */
+export const RELATION_DEMOTION_ACTOR = "identity:relation-demotion";
+export const RELATION_DEMOTION_CATEGORY = "relation:demotion";
 
 export interface RelationPromotionReport {
   ran: boolean;
@@ -55,6 +70,9 @@ export interface RelationPromotionReport {
   checked: number;
   applied: string[];
   revoked: string[];
+  /** Stored relations returned to candidate, and returns taken back. */
+  demoted: string[];
+  demotionsWithdrawn: string[];
   /** What the independence counting knew this run (echo networks, or why it ran on attribution alone). */
   independence?: string;
 }
@@ -65,6 +83,8 @@ const skipped = (reason: string): RelationPromotionReport => ({
   checked: 0,
   applied: [],
   revoked: [],
+  demoted: [],
+  demotionsWithdrawn: [],
 });
 
 const olderThan = (at: string | undefined, now: number) =>
@@ -156,6 +176,29 @@ export function relationUnappliedEvent(args: {
   };
 }
 
+/** The ledger event for a returned relation put back: the loop, the breaker and an analyst share it. */
+export function relationDemotionWithdrawnEvent(args: {
+  child: Drone;
+  claim: SystemRelationClaim;
+  actor: string;
+  actorKind?: "system" | "analyst";
+  reason: string;
+}): EventInput {
+  const { child, claim, actor, reason } = args;
+  return {
+    action: "relation_demotion_withdrawn",
+    actor,
+    actorKind: args.actorKind ?? "system",
+    targetCollection: "drones",
+    targetId: `${child.id}/${claim.id}`,
+    category: RELATION_DEMOTION_CATEGORY,
+    before: { status: "candidate", parent: claim.targetSystemId, demoted: claim.demotedAuto },
+    after: { status: "verified" },
+    reason,
+    reversible: true,
+  };
+}
+
 function decision(support: RelationSupport, at: string): RelationAutoDecision {
   return {
     at,
@@ -167,7 +210,7 @@ function decision(support: RelationSupport, at: string): RelationAutoDecision {
 }
 
 export async function runRelationPromotion(
-  opts: { now?: Date; maxApply?: number; maxChecks?: number } = {},
+  opts: { now?: Date; maxApply?: number; maxChecks?: number; maxDemote?: number } = {},
 ): Promise<RelationPromotionReport> {
   const services = serverServices();
   if (!autonomySwitchEnabled("identity_autoapply")) return skipped("switched off");
@@ -195,8 +238,11 @@ export async function runRelationPromotion(
     checked: 0,
     applied: [],
     revoked: [],
+    demoted: [],
+    demotionsWithdrawn: [],
   };
-  const events: Parameters<typeof recordAutonomyEvent>[0][] = [];
+  const events: EventInput[] = [];
+  const demotionEvents: EventInput[] = [];
   try {
     const catalog = drones.list();
     const trust = relationAutoTrust(catalog);
@@ -262,6 +308,96 @@ export async function runRelationPromotion(
           }),
         );
       }
+    }
+
+    // 1b. Stored relations the catalogue's own links contradict. First the returns in force: an
+    // analyst's confirmation is recorded, and one whose reason is gone is put back.
+    const write = (next: { child: Drone; parent: Drone }) => {
+      drones.upsert(next.child);
+      if (next.parent !== drones.get(next.parent.id)) drones.upsert(next.parent);
+    };
+    for (const { id } of catalog)
+      for (const claim of drones.get(id)?.relations ?? []) {
+        if (!claim.demotedAuto || claim.demotedAuto.revokedAt) continue;
+        const child = drones.get(id)!;
+        const parent = drones.get(claim.targetSystemId);
+        const name = parent?.name ?? claim.targetSystemId;
+        let event: EventInput;
+        if (claim.review?.verdict === "confirmed") {
+          drones.upsert(settleRelationOverruled(child, claim.id, at));
+          event = relationDemotionWithdrawnEvent({
+            child,
+            claim,
+            actor: "analyst",
+            actorKind: "analyst",
+            reason: `${child.name}: an analyst confirmed "variant of ${name}", which the system had returned to candidate; it is not returned again`,
+          });
+        } else {
+          if (!parent || !relationDemotionLapsed(child, claim, drones.list())) continue;
+          const why = "the catalogue's links no longer contradict it";
+          const back = restoreRelation(child, parent, claim.id, why, at);
+          if (!back) continue;
+          write(back);
+          event = relationDemotionWithdrawnEvent({
+            child,
+            claim,
+            actor: RELATION_DEMOTION_ACTOR,
+            reason: `${child.name}: "variant of ${name}" is put back - ${why}`,
+          });
+        }
+        report.demotionsWithdrawn.push(`${id}/${claim.id}`);
+        demotionEvents.push(event);
+      }
+    const contradicted = catalog.flatMap(({ id }) =>
+      (drones.get(id)?.relations ?? [])
+        .filter((claim) => contradictedRelation(drones.get(id)!, claim, catalog))
+        .map((claim) => ({ id, claimId: claim.id })),
+    );
+    const maxDemote = !contradicted.length
+      ? 0
+      : (opts.maxDemote ??
+        (
+          await readLoopCap(
+            RELATION_DEMOTION_ACTOR,
+            ["relation_auto_demoted"],
+            MAX_RELATION_DEMOTIONS_PER_RUN,
+            now,
+          )
+        ).cap);
+    for (const { id, claimId } of contradicted) {
+      if (report.demoted.length >= maxDemote) break;
+      // Asked again: returning one of two relations that contradict each other settles the other.
+      const child = drones.get(id)!;
+      const claim = child.relations?.find((r) => r.id === claimId);
+      const why = claim && contradictedRelation(child, claim, drones.list());
+      const parent = claim && drones.get(claim.targetSystemId);
+      if (!claim || !why || !parent) continue;
+      const next = demoteRelation(child, parent, claim, why, at);
+      write(next);
+      const target = `${id}/${claimId}`;
+      report.demoted.push(target);
+      demotionEvents.push({
+        action: "relation_auto_demoted",
+        actor: RELATION_DEMOTION_ACTOR,
+        actorKind: "system",
+        targetCollection: "drones",
+        targetId: target,
+        category: RELATION_DEMOTION_CATEGORY,
+        before: {
+          status: "verified",
+          parent: parent.id,
+          variantOfId: child.variantOfId ?? null,
+          listedByParent: next.parent !== parent,
+        },
+        after: {
+          status: "candidate",
+          variantOfId: next.child.variantOfId ?? null,
+          listedByParent: false,
+        },
+        reason: `${child.name}: the stored link "variant of ${parent.name}" is a candidate again - ${why.reason}`,
+        confidence: null,
+        reversible: true,
+      });
     }
 
     // 2. Approve what the archive states, unless analysts distrust the kind.
@@ -340,9 +476,23 @@ export async function runRelationPromotion(
     if (failures.length) {
       report.ran = false;
       report.reason = `${failures.length} write(s) failed: ${failures.slice(0, 3).join("; ")}`;
+      // A return that did land is recorded all the same: its marker keeps the rule from acting on
+      // the relation twice, so no later run would write the event.
+      const stored = new Map(
+        ((await documents.load("drones")) ?? []).map((r) => [r.doc.id, r.doc]),
+      );
+      for (const e of demotionEvents) {
+        const [id, claimId] = [
+          e.targetId.slice(0, e.targetId.lastIndexOf("/")),
+          e.targetId.slice(e.targetId.lastIndexOf("/") + 1),
+        ];
+        const marker = stored.get(id)?.relations?.find((r) => r.id === claimId)?.demotedAuto;
+        if ((e.action === "relation_auto_demoted" ? marker?.at : marker?.revokedAt) === at)
+          await recordAutonomyEvent(e);
+      }
       return report;
     }
-    for (const e of events) await recordAutonomyEvent(e);
+    for (const e of [...demotionEvents, ...events]) await recordAutonomyEvent(e);
     return report;
   } finally {
     off();

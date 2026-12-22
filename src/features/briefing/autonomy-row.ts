@@ -41,12 +41,14 @@ export const AUTONOMY_CATEGORIES: readonly AutonomyCategory[] = [
       "scope_auto_applied",
       "flight_profile_auto_applied",
       "relation_auto_applied",
+      "relation_auto_demoted",
     ],
     takenBack: [
       "family_class_auto_unapplied",
       "scope_auto_unapplied",
       "flight_profile_auto_unapplied",
       "relation_auto_unapplied",
+      "relation_demotion_withdrawn",
     ],
   },
   {

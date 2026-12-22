@@ -112,6 +112,30 @@ describe("alias in one identity group", () => {
     expect(v!.owner).toBeUndefined();
   });
 
+  it("ignores a name that is never read as the entry's, and says where an open one stands", () => {
+    const month = ["a", "b"].map((id) =>
+      drone(id, id.toUpperCase(), { aliasClaims: [aliasClaim("Февраль", "legacy")] }),
+    );
+    expect(check(month, "alias_one_group")).toEqual([]);
+    const open = [holder("a", "legacy"), holder("b", "legacy")];
+    expect(check(open, "alias_one_group")[0]!.detail).toMatch(/A, B; the alias loop has not read/);
+    open[0]!.aliasClaims![0]!.nameCheckedAt = T2;
+    expect(check(open, "alias_one_group")[0]!.detail).toMatch(/read on 2026-12-02, and neither/);
+  });
+
+  it("reads a merged entry's alias the way its keeper does", () => {
+    // "F-35" is the bare family name on F-35A and files nothing there; under a keeper called
+    // Lightning it does, so the clash is real.
+    const donor = (into?: string) =>
+      drone("a", "F-35A", {
+        aliasClaims: [aliasClaim("F-35", "legacy")],
+        ...(into ? analystMerge(into, T2) : {}),
+      });
+    const other = drone("b", "Bravo", { aliasClaims: [aliasClaim("F-35", "legacy")] });
+    expect(check([donor(), other], "alias_one_group")).toEqual([]);
+    expect(check([donor("k"), drone("k", "Lightning"), other], "alias_one_group")).toHaveLength(1);
+  });
+
   it("skips an approval that was already withdrawn or that an analyst has ruled on", () => {
     const withdrawn = aliasClaim("Geran-2", "auto", T2);
     withdrawn.auto!.revokedAt = T3;
@@ -293,6 +317,33 @@ describe("a stored origin has a supporting report", () => {
       ),
     ).toEqual([]);
     expect(check([drone("a", "Alpha", { originAuto: fill })], "origin_unsupported")).toEqual([]);
+  });
+
+  it("skips an origin the entry was imported with, and one its maker's other systems share", () => {
+    const reports = { originClaims: [claim("RU", 0)] };
+    const imported = drone("a", "Alpha", {
+      ...reports,
+      reference: { importedAt: "2026-01-01T00:00:00.000Z" } as NonNullable<Drone["reference"]>,
+    });
+    expect(check([imported], "origin_unsupported")).toEqual([]);
+    // Two sources that all give one other country: the import may be the wrong one, so it shows.
+    const against = { ...imported, originClaims: [claim("UA", 0), claim("UA", 1)] };
+    const [shown] = check([against], "origin_unsupported");
+    expect(shown!.detail).toMatch(/imported with origin IR, and all 2 independent sources .* UA/);
+    expect(shown!.owner).toBeUndefined();
+    const split = { ...imported, originClaims: [claim("UA", 0), claim("UA", 1), claim("RU", 2)] };
+    expect(check([split], "origin_unsupported")).toEqual([]);
+    // Linked to its card later: the card did not bring the origin.
+    const linked = {
+      ...imported,
+      reference: { importedAt: T1 } as NonNullable<Drone["reference"]>,
+    } as Drone;
+    expect(check([linked], "origin_unsupported")).toHaveLength(1);
+    const made = (id: string, over = {}) =>
+      drone(id, id, { manufacturer: "Acme Defence", ...over });
+    const maker = [made("a", reports), made("b"), made("c"), made("d")];
+    expect(check(maker, "origin_unsupported")).toEqual([]);
+    expect(check([maker[0]!], "origin_unsupported")).toHaveLength(1);
   });
 
   it("has no owner when the system did not fill it", () => {

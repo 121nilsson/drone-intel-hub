@@ -28,6 +28,7 @@ import { RuleLifecycle } from "./rule-lifecycle";
 import { ReleasePathHold } from "./release-path-hold";
 import { TakeBack } from "./take-back";
 import { TakeBackExternalAnswer } from "./take-back-external-answer";
+import { PutBackRelation } from "./put-back-relation";
 import { RepairRemoved } from "./repair-removed";
 import { repairRemovals } from "./repair-removals";
 
@@ -487,6 +488,9 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
         )}
         {e.action === "verifier_path_held" && !e.reversedBy && (
           <ReleasePathHold rule={e.targetId} onDone={onReleased} />
+        )}
+        {e.action === "relation_auto_demoted" && !e.reversedBy && (
+          <PutBackRelation target={e.targetId} />
         )}
         {e.action === "external_answer_added" && !e.reversedBy && (
           <TakeBackExternalAnswer id={e.targetId} onDone={onReleased} />

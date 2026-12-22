@@ -182,8 +182,11 @@ function AliasRow({
             ) : null}
             {demotionInForce(claim) && claim.demotedAuto ? (
               <span>
-                Returned to candidate on {claim.demotedAuto.at.slice(0, 10)}: it is the name of{" "}
-                {claim.demotedAuto.ownerName}, the two cannot be one entry
+                Returned to candidate on {claim.demotedAuto.at.slice(0, 10)}:{" "}
+                {claim.demotedAuto.because
+                  ? `it belongs to ${claim.demotedAuto.ownerName} (${claim.demotedAuto.because})`
+                  : `it is the name of ${claim.demotedAuto.ownerName}`}
+                , the two cannot be one entry
                 {claim.demotedAuto.apart[0] ? ` (${claim.demotedAuto.apart[0]})` : ""}, and{" "}
                 {claim.demotedAuto.equivalenceSources} of 2 independent sources say they are one
                 system. Approve keeps it here for good.

@@ -4,7 +4,13 @@ import { mergeDrones, unmergeDrone } from "./merge";
 import { removalImpact, removeDrone } from "./removal";
 import { restoreEntry } from "./retirement";
 import { restoreCounterpart, restorePayload } from "./repair-restore";
-import { declineRelation, linkSystems, reviewRelation, unlinkSystems } from "./relations";
+import {
+  declineRelation,
+  linkSystems,
+  restoreRelation,
+  reviewRelation,
+  unlinkSystems,
+} from "./relations";
 import { setOrigin } from "./origin";
 import { splitVariant } from "./split";
 import { markDistinct, setFlightProfile, setScope, setSystemClass } from "./classification";
@@ -70,6 +76,7 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     unlinkSystems: (sourceId, targetId) => unlinkSystems(sourceId, targetId, d),
     reviewRelation: (droneId, claimId, verdict, notes) =>
       reviewRelation(droneId, claimId, verdict, d, notes),
+    restoreRelation: (droneId, claimId) => restoreRelation(droneId, claimId, d),
     setSystemClass: (droneId, systemClass) => setSystemClass(droneId, systemClass, d),
     setScope: (droneId, scope) => setScope(droneId, scope, d),
     setFlightProfile: (droneId, profile) => setFlightProfile(droneId, profile, d),
