@@ -8,6 +8,8 @@ export const en: Lexicon = {
       thousand: ["thousand", "k", "K"],
       million: ["million", "m", "M", "mn"],
       billion: ["billion", "b", "bn"],
+      // Not "T": "5 t" is tonnes. The money readers take it glued to a figure ("$1.5T").
+      trillion: ["trillion", "trn"],
     },
     currencies: {
       USD: ["USD", "US dollars?", "dollars?"],
@@ -15,11 +17,16 @@ export const en: Lexicon = {
       GBP: ["GBP", "pounds sterling", "(?:British )pounds?"],
       RUB: ["RUB", "rubles?", "roubles?"],
       UAH: ["UAH", "hryvnias?"],
-      SEK: ["SEK"],
+      SEK: ["SEK", "Swedish kron(?:or|a)"],
       TRY: ["TRY", "lira"],
       JPY: ["JPY", "yen"],
       CAD: ["CAD"],
       AUD: ["AUD"],
+      NOK: ["NOK", "Norwegian kron(?:er|e)"],
+      DKK: ["DKK", "Danish kron(?:er|e)"],
+      CZK: ["CZK", "(?:Czech )?korun(?:a|y)?"],
+      PLN: ["PLN", "zlotys?"],
+      CHF: ["CHF", "Swiss francs?"],
     },
     unitPriceCues: [
       "unit[\\s-]*(?:costs?|prices?)",

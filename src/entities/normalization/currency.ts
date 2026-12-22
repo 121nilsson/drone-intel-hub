@@ -2,6 +2,7 @@ import {
   compoundAlt,
   compoundOf,
   currencyAlt,
+  currencyCodes,
   currencyOf,
   magnitudeAlt,
   scaleOf,
@@ -30,7 +31,8 @@ export interface MoneyRange {
   raw: string;
 }
 
-const SYMBOL: Record<string, string> = {
+/** Symbol to ISO code: what the parser reads and what the display writes (money-format.ts). */
+export const SYMBOL: Readonly<Record<string, string>> = {
   $: "USD",
   "€": "EUR",
   "£": "GBP",
@@ -52,7 +54,7 @@ export const SYMBOL_ALT = String.raw`C\$|A\$|[$€£₽₴₺¥]`;
  * A number that cannot swallow a neighbouring one: groups are exactly three digits, so the model
  * number in "Matrice 4 1 900 000 ₽" stays out of the amount. Used where the number comes first.
  */
-export const NUM_STRICT = String.raw`(?<![\d.,])(?:\d{1,3}(?:[ .,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)`;
+export const NUM_STRICT = String.raw`(?<![\d.,'’])(?:\d{1,3}(?:[ .,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?!\d)`;
 
 /** ISO code for a symbol; "$" is USD unless the same text says CAD or AUD. */
 function symbolCurrency(symbol: string, text: string): string | undefined {
@@ -64,6 +66,18 @@ function symbolCurrency(symbol: string, text: string): string | undefined {
 }
 
 const END = String.raw`(?![\p{L}])`;
+/** What may stand between a figure and its magnitude: "$115 million", "$115-million". */
+export const MAG_GAP = String.raw`(?:\s*|-)`;
+/**
+ * Where a magnitude ends. Not in a model number after a price: "$700 M4 carbines", "$900 B-52". A
+ * letter written against its figure may start a span ("$5M-10M").
+ */
+export const MAG_END = String.raw`(?![\p{L}\d])(?!(?<=\s\p{L})-)`;
+/**
+ * "T" and "tn" are trillion only when glued to a figure that has its symbol ("$1.5T"): "5 t" is
+ * tonnes, and "$900 T-72" is a tank.
+ */
+export const GLUED_TRILLION = String.raw`(?<=\d)(?:T|tn)(?![\p{L}\p{N}-])`;
 
 /**
  * Magnitude and currency words come from the shared lexicons (@/shared/lexicons), the same
@@ -76,6 +90,9 @@ type Patterns = {
   symbolSuffix: RegExp;
   compound: RegExp;
   word: RegExp;
+  code: RegExp;
+  /** A figure and the magnitude after it. */
+  magnitude: RegExp;
 };
 /** Keyed by the extra words, so each distinct rule set compiles once. */
 const patterns = new Map<string, Patterns>();
@@ -90,18 +107,33 @@ function re(extra: ExtraScales = []): Patterns {
       `\\d\\s*(?:(?:${mag})\\.?|${SYMBOL_ALT}|[A-Z]{3})?\\s*(?:-|–|—|\\bto\\b)\\s*(?:${SYMBOL_ALT}|[A-Z]{3})?\\s*\\d`,
       "iu",
     ),
-    symbol: new RegExp(`(${SYMBOL_ALT})\\s*(${NUM})(?:\\s*(${mag})\\.?${END})?`, "iu"),
+    symbol: new RegExp(
+      `(${SYMBOL_ALT})\\s*(${NUM})(?:${MAG_GAP}(${mag})\\.?${MAG_END}|(${GLUED_TRILLION}))?`,
+      "iu",
+    ),
     // Symbol after the amount, e.g. "1 900 000 ₽" or "45 тыс. ₽"; common in RU/UA sources.
     symbolSuffix: new RegExp(
       `(${NUM_STRICT})\\s*(?:(${mag})\\.?)?\\s*(${SYMBOL_ALT})(?![\\p{L}\\d])`,
       "iu",
     ),
     compound: new RegExp(`(${NUM})\\s*(${compoundAlt()})${END}`, "iu"),
-    word: new RegExp(`(${NUM})\\s*(?:(${mag})\\.?\\s*)?(${currencyAlt()})${END}`, "iu"),
+    word: new RegExp(`(${NUM})(?:${MAG_GAP}(${mag})\\.?)?${MAG_GAP}(${currencyAlt()})${END}`, "iu"),
+    code: new RegExp(
+      `(?<![\\p{L}\\d])(${currencyCodes().join("|")})\\s?(${NUM_STRICT})(?:${MAG_GAP}(${mag})\\.?${MAG_END})?`,
+      "giu",
+    ),
+    magnitude: new RegExp(
+      `(${NUM})(?:${MAG_GAP}(${mag})\\.?${MAG_END}|(${GLUED_TRILLION}))?`,
+      "iu",
+    ),
   };
   patterns.set(key, built);
   return built;
 }
+
+/** English groups thousands with a comma. Ukrainian, Russian and Swedish write decimals with it. */
+const groupsWithComma = (magnitude: string) =>
+  /^[a-z]+$/.test(magnitude) && !/^(?:milj|bilj|mdr)/.test(magnitude);
 
 function amountOf(
   num: string,
@@ -118,11 +150,17 @@ function amountOf(
       ? 1e6
       : (scaleOf(magnitude) ?? extra.find((x) => x.word === word)?.multiplier);
   if (mult === undefined) return undefined;
-  // "€22.165 billion" is a decimal: nobody counts billions by the thousand.
-  if (mult >= 1e9 && /^\d{1,3}[.,]\d{3}$/.test(num.trim()))
+  // "€22.165 billion" is a decimal: nobody counts billions by the thousand. Before a million, a
+  // point is a decimal in every language read here, and a comma is in those that write decimals
+  // with it: "77,108 мільйона" is 77.108 million, an English "1,274 million" is 1.274 billion.
+  const mark = /^\d{1,3}([.,])\d{3}$/.exec(num.trim())?.[1];
+  if (mark && (mult >= 1e9 || (mult >= 1e6 && (mark === "." || !groupsWithComma(word)))))
     base = Number(num.trim().replace(",", "."));
-  return base * mult;
+  return scaled(base, mult);
 }
+
+/** 2.14 × 1e9 without the float noise, so the same amount written two ways is the same number. */
+const scaled = (base: number, mult: number) => Number((base * mult).toPrecision(12));
 
 /**
  * Parse a single amount. A range such as "$15,000 - $20,000" returns undefined so it is
@@ -131,7 +169,7 @@ function amountOf(
 export function parseMoney(raw: string, extra: ExtraScales = []): Money | undefined {
   const text = raw.trim().replace(/[\u00a0\u202f\u2009]/g, " ");
   if (!text) return undefined;
-  const { range, symbol, symbolSuffix, compound, word } = re(extra);
+  const { range, symbol, symbolSuffix, compound, word, code } = re(extra);
   if (range.test(text)) return undefined;
 
   // Whichever form starts first wins: in "1 900 000 ₽ 2 шт" the prefix form would pair the
@@ -142,7 +180,7 @@ export function parseMoney(raw: string, extra: ExtraScales = []): Money | undefi
     post && (!pre || post.index! < pre.index!)
       ? { sym: post[3]!, num: post[1]!, mag: post[2] }
       : pre
-        ? { sym: pre[1]!, num: pre[2]!, mag: pre[3] }
+        ? { sym: pre[1]!, num: pre[2]!, mag: pre[3] ?? (pre[4] ? "trillion" : undefined) }
         : undefined;
   if (hit) {
     const currency = symbolCurrency(hit.sym, text);
@@ -155,11 +193,16 @@ export function parseMoney(raw: string, extra: ExtraScales = []): Money | undefi
     const info = compoundOf(c[2]!);
     const base = parseNumber(c[1]!.trim());
     if (info && base !== undefined)
-      return { amount: base * info.scale, currency: info.currency, raw };
+      return { amount: scaled(base, info.scale), currency: info.currency, raw };
   }
 
   const w = text.match(word);
-  if (!w) return undefined;
+  if (!w) {
+    // The code first, "NOK 10 billion". Upper case only: "try 5" is not five lira.
+    const lead = [...text.matchAll(code)].find((m) => m[1] === m[1]!.toUpperCase());
+    const value = lead && amountOf(lead[2]!, lead[3], extra);
+    return value === undefined ? undefined : { amount: value, currency: lead![1]!, raw };
+  }
   const currency = currencyOf(w[3]!);
   const amount = amountOf(w[1]!, w[2], extra);
   return currency && amount !== undefined ? { amount, currency, raw } : undefined;
@@ -179,9 +222,17 @@ export function parseMoneyRange(raw: string, extra: ExtraScales = []): MoneyRang
     parseMoney(rightRaw, extra) ??
     parseMoney(left ? `${rightRaw} ${left.currency}` : rightRaw, extra);
   if (!left || !right || left.currency !== right.currency) return undefined;
+  // "$150–160 million" is 150 million to 160 million. "$500 to $1 million" is as written: a left
+  // figure above the right one's cannot share its magnitude.
+  const { magnitude } = re(extra);
+  const from = magnitude.exec(parts[0]!);
+  const to = magnitude.exec(rightRaw);
+  const word = to?.[2] ?? (to?.[3] ? "trillion" : undefined);
+  const shared = from && !from[2] && !from[3] && word ? amountOf(from[1]!, word, extra) : undefined;
+  const first = shared !== undefined && shared < right.amount ? shared : left.amount;
   return {
-    min: Math.min(left.amount, right.amount),
-    max: Math.max(left.amount, right.amount),
+    min: Math.min(first, right.amount),
+    max: Math.max(first, right.amount),
     currency: left.currency,
     raw,
   };

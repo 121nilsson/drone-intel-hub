@@ -25,17 +25,15 @@ describe("consensus", () => {
   });
 
   it("reads a price written in words, with its currency", () => {
-    expect(consensus(price("5–7 тисяч доларів", "7000 доларів")).display).toBe("7000 USD");
-    expect(consensus(price("5–7 тисяч доларів")).display).toBe("5000–7000 USD");
-    expect(consensus(price("more than $50 million")).display).toBe("≥50000000 USD");
+    expect(consensus(price("5–7 тисяч доларів", "7000 доларів")).display).toBe("$7,000");
+    expect(consensus(price("5–7 тисяч доларів")).display).toBe("$5,000–$7,000");
+    expect(consensus(price("more than $50 million")).display).toBe("≥$50 million");
   });
 
   it("does not take a median across currencies, or past a price it cannot read", () => {
     // The row keeps a source's own wording rather than an aggregate in one of the currencies.
-    expect(consensus(price("$2.1 billion", "€100 million")).display).not.toMatch(/ (USD|EUR)$/);
-    expect(consensus(price("40 million Swedish krona", "$2.1 billion")).display).toBe(
-      "40 million Swedish krona",
-    );
+    expect(consensus(price("$2.1 billion", "€100 million")).display).toBe("$2.1 billion");
+    expect(consensus(price("40 million rupees", "$2.1 billion")).display).toBe("40 million rupees");
   });
 
   it("reads thrust stated in kilogram-force", () => {
@@ -252,7 +250,7 @@ describe("consensus", () => {
         },
       ],
     });
-    expect(c.display).toBe("50000 USD");
+    expect(c.display).toBe("$50,000");
     expect(c.sources).toBe(1);
   });
 });

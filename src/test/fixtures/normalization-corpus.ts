@@ -77,7 +77,8 @@ export const NUMBERS: NumberFixture[] = [
   { raw: "—", expected: undefined, note: "em-dash placeholder" },
   { raw: "N/A", expected: undefined },
   // Pinned gap: mixed Western grouping ("1,234.56") is rejected outright rather than mis-parsed.
-  { raw: "1,234.56", expected: undefined, note: "PINNED GAP: mixed grouping is not parsed" },
+  { raw: "1,234.56", expected: 1234.56, note: "groups by one mark, decimals by the other" },
+  { raw: "1.234,56", expected: 1234.56 },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -245,8 +246,8 @@ export const MONEY: MoneyFixture[] = [
   },
   {
     raw: "UAH 350,000",
-    expected: undefined,
-    note: "PINNED GAP: currency-first ordering is not parsed",
+    expected: { amount: 350_000, currency: "UAH" },
+    note: "ISO code before the number",
   },
   { raw: "€1.2 million", expected: { amount: 1_200_000, currency: "EUR" } },
   { raw: "₽4.5 million", expected: { amount: 4_500_000, currency: "RUB" } },

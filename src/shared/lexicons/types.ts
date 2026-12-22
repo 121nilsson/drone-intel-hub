@@ -4,7 +4,7 @@
  * language means adding one object of this shape and registering it in ./index.ts - no
  * extractor changes.
  */
-export type MoneyScale = "thousand" | "million" | "billion";
+export type MoneyScale = "thousand" | "million" | "billion" | "trillion";
 
 /** Equipment the counted-noun reader files as `<noun>s` ("4 jammers" → `jammers`). */
 export type CountedNoun = "jammer" | "camera" | "missile" | "rotor" | "antenna" | "bomb";

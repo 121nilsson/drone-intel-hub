@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { consensus } from "@/entities/drone/consensus";
+import { consensus, sourceRangeText, spreadText } from "@/entities/drone/consensus";
 import { familyFigures, familyGroups, familyHeadlines } from "@/entities/drone/family-figures";
 import { groupSpecs, topSpecs } from "@/entities/drone/spec-groups";
 import { locateClaim, specIdentity } from "@/entities/drone/claim-review";
@@ -7,7 +7,6 @@ import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 import { ConfidenceTag, Tag, Eyebrow, StandingTag } from "@/shared/ui/primitives";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
-import { displayUnit } from "@/entities/normalization/units";
 import { KeyFigures } from "./key-figures";
 import { ClaimChip } from "./claim-chip";
 import { rangeText } from "./family-figures-text";
@@ -18,26 +17,11 @@ import { supportDetail } from "./source-profiles";
 import { ProvenanceSheet } from "./provenance-sheet";
 import type { ClaimSelection } from "./provenance-types";
 
-/** "min–max" when the claims disagree on the figure, else empty. */
-// The spread between point readings only: the envelope (min–max) mixes ranges and bounds, and
-// would show a source's range that no source stated.
-function spread(c: ReturnType<typeof consensus>): string {
-  return c.observedSpread ? `${c.observedSpread.min}–${c.observedSpread.max}` : "";
-}
-
 /** What each source stated as a range or bound, one line per source: never merged into one range. */
 function statedRanges(c: ReturnType<typeof consensus>): string[] {
-  return (c.explicitRanges ?? []).map((r) => {
-    const unit = displayUnit(r.canonicalUnit);
-    const outlet = r.source.split(" · ")[0] ?? r.source;
-    const figure =
-      r.min !== undefined && r.max !== undefined
-        ? `${r.min}–${r.max}`
-        : r.max !== undefined
-          ? `≤${r.max}`
-          : `≥${r.min}`;
-    return `${outlet}: ${figure} ${unit}`;
-  });
+  return (c.explicitRanges ?? []).map(
+    (r) => `${r.source.split(" · ")[0] ?? r.source}: ${sourceRangeText(r)}`,
+  );
 }
 
 function liveSelection(drone: Drone, sel: ClaimSelection): ClaimSelection | null {
@@ -272,7 +256,7 @@ function OwnSpecTable({
             const ranges = statedRanges(c);
             return (
               <>
-                {spread(c) || (ranges.length ? "" : "—")}
+                {spreadText(c) || (ranges.length ? "" : "—")}
                 {/* What each source stated as a range or bound; the card shows the same lines. */}
                 {ranges.map((line) => (
                   <span key={line} className="block text-[11px] [overflow-wrap:anywhere]">
@@ -392,7 +376,7 @@ function OwnSpecTable({
                     </p>
                   )}
                   <p className="font-mono text-xs text-muted-foreground">
-                    {spread(c) ? `${spread(c)} · ` : ""}
+                    {spreadText(c) ? `${spreadText(c)} · ` : ""}
                     {c.sources} source{c.sources === 1 ? "" : "s"}
                     {c.unconfirmedClaims ? ` · ${c.unconfirmedClaims} unconfirmed left out` : ""}
                     {c.support ? ` · ${supportDetail(c.support)}` : ""}

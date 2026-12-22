@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import type { Consensus } from "@/entities/drone/consensus";
+import { spreadText, type Consensus } from "@/entities/drone/consensus";
 
 import type { SpecAttribute } from "@/entities/drone/types";
 import { DisclosureButton, DisclosureChevron } from "@/shared/ui/disclosure-row";
@@ -105,7 +105,7 @@ function FigureRow({
         </span>
         <span className="hidden font-mono text-xs text-muted-foreground sm:block">
           <span className="sr-only">Spread </span>
-          {c.observedSpread ? c.observedSpread.min + "–" + c.observedSpread.max : "—"}
+          {spreadText(c) || "—"}
         </span>
         <span className="col-start-2 row-start-2 font-mono text-xs sm:col-auto sm:row-auto">
           {c.sources} <span className="sm:sr-only">source{c.sources === 1 ? "" : "s"}</span>
@@ -125,11 +125,7 @@ function FigureRow({
               {previously(c.stepChange)} · {stepSources(c.stepChange)}
             </p>
           )}
-          {c.observedSpread && (
-            <p className="sm:hidden">
-              Spread {c.observedSpread.min}–{c.observedSpread.max}
-            </p>
-          )}
+          {c.observedSpread && <p className="sm:hidden">Spread {spreadText(c)}</p>}
           {details(s)}
         </div>
       )}

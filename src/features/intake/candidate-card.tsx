@@ -5,6 +5,7 @@ import { Btn, ChipButton, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
+import { extractedFigure } from "@/entities/drone/claim-reading";
 import type { Candidate } from "@/entities/drone/types";
 import type { QueueStanding } from "@/entities/drone/queue-standing";
 import { ExpandableText } from "@/shared/ui/expandable-text";
@@ -85,8 +86,7 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
       <div className="mt-2 flex flex-wrap gap-1.5">
         {e.specs.map((s, i) => (
           <Tag key={i} tone="primary">
-            {s.label}: {String(s.value)}
-            {s.unit ? ` ${s.unit}` : ""}
+            {s.label}: {extractedFigure(s)}
           </Tag>
         ))}
         {e.rfBands.map((b) => (
@@ -103,9 +103,8 @@ export function CandidateCard({ c, standing }: { c: Candidate; standing?: QueueS
                 {system.variantOf ? ` · variant of ${system.variantOf}` : ""}
               </p>
               <p className="text-muted-foreground">
-                {system.specs
-                  .map((s) => `${s.label}: ${String(s.value)}${s.unit ? ` ${s.unit}` : ""}`)
-                  .join(" · ") || "Identity only; facts need review"}
+                {system.specs.map((s) => `${s.label}: ${extractedFigure(s)}`).join(" · ") ||
+                  "Identity only; facts need review"}
               </p>
             </div>
           ))}

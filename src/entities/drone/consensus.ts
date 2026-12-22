@@ -6,6 +6,7 @@ import {
   normalizeQuantityLoose,
 } from "@/entities/normalization/units";
 import { parseMoney, parseMoneyRange } from "@/entities/normalization/currency";
+import { currencyCode, formatMoney, formatMoneyText } from "@/entities/normalization/money-format";
 import { statedPoint } from "@/entities/normalization/stated-maximum";
 import {
   leadingQualifier,
@@ -23,7 +24,9 @@ import type { SourceInterest } from "@/entities/source/source-interest";
 import type { SpecAttribute, SpecClaim } from "./types";
 
 function targetUnit(spec: SpecAttribute): string | undefined {
-  if (spec.canonicalUnit) return spec.canonicalUnit;
+  // A price is in no measured unit, whatever an earlier reading left on the attribute ("km").
+  const misread = spec.semantic === "cost.unit" && !currencyCode(spec.canonicalUnit);
+  if (spec.canonicalUnit && !misread) return spec.canonicalUnit;
   if (spec.semantic) return canonicalUnitForSemantic(spec.semantic);
   const inferred = semanticKeyFor(spec.key, spec.label);
   if (inferred.startsWith("dimension.")) return canonicalUnitForSemantic(inferred);
@@ -112,6 +115,8 @@ export interface Consensus {
   confidence: "high" | "medium" | "low";
   /** One entry per counted source that states a range or a bound. */
   explicitRanges?: ExplicitSourceRange[];
+  /** The ISO currency the figures are in, when they are money. */
+  currency?: string;
   /** Spread between point readings only. Present when at least two point readings differ. */
   observedSpread?: { min: number; max: number };
   /**
@@ -333,6 +338,42 @@ export function displayScale(unit: string | undefined, magnitude: number) {
   if (unit === "min" && Math.abs(magnitude) >= 120) return { factor: 60, suffix: " h" };
   // g_load is the internal name of a load factor; people read it as "g".
   return { factor: 1, suffix: unit ? ` ${displayUnit(unit)}` : "" };
+}
+
+/** How the figures of one attribute are written: money as everywhere else, the rest in its unit. */
+function writer(unit: string | undefined, magnitude: number) {
+  const currency = currencyCode(unit);
+  const { factor, suffix } = displayScale(unit, magnitude);
+  const bare = (n: number) => (currency ? formatMoney(n, currency) : `${round(n / factor)}`);
+  const end = currency ? "" : suffix;
+  return {
+    currency,
+    one: (n: number) => bare(n) + end,
+    span: (from: number, to: number) => `${bare(from)}–${bare(to)}${end}`,
+  };
+}
+
+/** The spread between the sources' figures, "" when they agree. */
+export function spreadText(c: Pick<Consensus, "observedSpread" | "currency">): string {
+  if (!c.observedSpread) return "";
+  const { min, max } = c.observedSpread;
+  if (!c.currency) return `${min}–${max}`;
+  const [low, high] = [formatMoney(min, c.currency), formatMoney(max, c.currency)];
+  // The same once rounded: the sources differ by less than the figures show.
+  return low === high ? `≈${low}` : `${low}–${high}`;
+}
+
+/** The range or bound one source stated: "≤€455,000", "20–35 kW". */
+export function sourceRangeText(r: ExplicitSourceRange): string {
+  const currency = currencyCode(r.canonicalUnit);
+  const n = (v: number) => (currency ? formatMoney(v, currency) : `${v}`);
+  const figure =
+    r.min !== undefined && r.max !== undefined
+      ? `${n(r.min)}–${n(r.max)}`
+      : r.max !== undefined
+        ? `≤${n(r.max)}`
+        : `≥${n(r.min!)}`;
+  return currency ? figure : `${figure} ${displayUnit(r.canonicalUnit)}`;
 }
 
 /** One counted source's reading, with the claim that carries it. */
@@ -560,8 +601,7 @@ function stepChangeOf(
   const previousValue = medianOfValues(split.earlier.map((i) => points[i]!.value));
   const currentValue = medianOfValues(split.later.map((i) => points[i]!.value));
   const unit = targetUnit(spec) ?? current.unit ?? spec.unit;
-  const { factor, suffix } = displayScale(unit, currentValue);
-  const shown = (n: number) => `${round(n / factor)}${suffix}`;
+  const shown = writer(unit, currentValue).one;
   return {
     change: {
       current: { value: currentValue, display: shown(currentValue) },
@@ -625,7 +665,7 @@ function aggregate(
   });
   const semantic = spec.semantic ?? semanticKeyFor(spec.key, spec.label);
   // Prices in two currencies have no common scale without an exchange rate: a median of SEK and
-  // USD is neither. A price that cannot be read ("40 million Swedish krona") may be just such a
+  // USD is neither. A price that cannot be read ("40 million rupees") may be just such a
   // second currency, so it does not drop out silently either. Such a row keeps the sources'
   // own wording.
   const unreadablePrices =
@@ -652,8 +692,24 @@ function aggregate(
     );
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
     const agree = top ? top[1] / observed.length : 0;
+    // The wording a source used, with the money in it written as everywhere else. A bare price
+    // takes the currency its own quote gives it; the attribute's may be another source's.
+    const quoted = observed.find(({ claim }) => String(claim.value) === top?.[0])?.claim;
+    const read = readings.find((r) => r.claim === quoted)?.m.unit ?? spec.unit;
+    const words = top
+      ? formatMoneyText(
+          top[0],
+          semantic === "cost.unit"
+            ? {
+                currency: read,
+                evidence: quoted?.evidence,
+                price: true,
+              }
+            : {},
+        )
+      : "—";
     return {
-      display: top?.[0] ?? "—",
+      display: words,
       sources,
       disputed: agree < 0.6 && sources > 1,
       confidence: sources >= 3 && agree > 0.6 ? "high" : sources >= 2 ? "medium" : "low",
@@ -689,11 +745,11 @@ function aggregate(
   const unit = hasPoints
     ? (targetUnit(spec) ?? pointReadings.find((r) => r.m.unit)?.m.unit ?? spec.unit)
     : readable.find((r) => r.m.unit)?.m.unit;
-  const { factor, suffix } = displayScale(
+  const { currency, one, span } = writer(
     unit,
     hasPoints || disputed || mids.length > 0 ? central : (envMax ?? envMin ?? 0),
   );
-  const show = (n: number) => round(n / factor);
+  const money = currency ? { currency } : {};
   // What is shown is something a source said, or a central figure. The envelope over several
   // readings ("20–40 kW" out of 20–35 and 25–40, "20–100 km" out of "at least 20" and "up to 100")
   // is a span no source stated, so it is never the display:
@@ -713,21 +769,21 @@ function aggregate(
   const boundsOnly = !hasPoints && mids.length === 0;
   const asWritten = () =>
     envMin !== undefined && envMax !== undefined
-      ? `${show(envMin)}–${show(envMax)}${suffix}`
+      ? span(envMin, envMax)
       : envMax !== undefined
-        ? `≤${show(envMax)}${suffix}`
+        ? `≤${one(envMax)}`
         : envMin !== undefined
-          ? `≥${show(envMin)}${suffix}`
+          ? `≥${one(envMin)}`
           : "—";
   const display = hasPoints
-    ? `${show(central)}${suffix}`
+    ? one(central)
     : readable.length === 1 || sameInterval
       ? asWritten()
       : boundsOnly
         ? loosestLower !== undefined && loosestUpper !== undefined
-          ? `≥${show(loosestLower)}${suffix} · ≤${show(loosestUpper)}${suffix}`
+          ? `≥${one(loosestLower)} · ≤${one(loosestUpper)}`
           : asWritten()
-        : `${show(central)}${suffix}`;
+        : one(central);
 
   if (!hasPoints) {
     // "At least 100" with "up to 10" would put the lower figure above the higher one.
@@ -741,6 +797,7 @@ function aggregate(
       sources,
       disputed,
       confidence: "low",
+      ...money,
       ...explicit,
     };
   }
@@ -774,6 +831,7 @@ function aggregate(
     spreadPct: spread,
     ...(outliers.length ? { outliers } : {}),
     ...(observedSpread ? { observedSpread } : {}),
+    ...money,
     ...explicit,
     sources,
     disputed,

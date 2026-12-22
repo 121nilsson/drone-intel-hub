@@ -64,6 +64,11 @@ export function parseNumber(s: string): number | undefined {
 
   if (/^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(t)) return Number(t.replace(/[.,]/g, ""));
 
+  // Groups by one mark and decimals by the other can be read one way only: "38,152,142.80".
+  if (/^[1-9]\d{0,2}(?:,\d{3})+\.\d+$/.test(t)) return Number(t.replace(/,/g, ""));
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+,\d+$/.test(t))
+    return Number(t.replace(/\./g, "").replace(",", "."));
+
   const normalized = t.replace(",", ".");
   if (!/^[+-]?\d+(?:\.\d+)?$/.test(normalized)) return undefined;
   const n = Number(normalized);

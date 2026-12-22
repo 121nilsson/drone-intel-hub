@@ -8,6 +8,7 @@ export const sv: Lexicon = {
       thousand: ["tusen"],
       million: ["miljoner", "miljon", "milj"],
       billion: ["miljarder", "miljard", "mdr"],
+      trillion: ["biljoner", "biljon"],
     },
     currencies: {
       SEK: ["kronor", "SEK", "kr"],

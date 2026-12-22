@@ -1,4 +1,4 @@
-import { parseMoney } from "@/entities/normalization/currency";
+import { dealAmount } from "./display";
 import type { Procurement } from "./types";
 
 const UNKNOWN = /^(unknown|n\/a|-|—)?$/i;
@@ -9,9 +9,9 @@ export const isUnknown = (v: string | undefined) => UNKNOWN.test((v ?? "").trim(
 /** One report's figure: "$32 million", "US$32 million" and "$32M" are the same amount. */
 function dealKey(p: Procurement): string {
   const where = p.sourceUrl ?? p.sourceId ?? p.source;
-  const money = p.amount ? parseMoney(p.amount) : undefined;
+  const money = dealAmount(p);
   const amount = money
-    ? `${money.currency}:${money.amount}`
+    ? `${money.currency ?? ""}:${money.amount}`
     : (p.amount ?? "").toLowerCase().replace(/[^a-z0-9.]/g, "");
   return `${where.trim().toLowerCase()}|${amount}`;
 }

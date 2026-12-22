@@ -132,12 +132,7 @@ function contractParts(
     },
     amount: (c: Procurement) => {
       const a = presentAmount(c);
-      return (
-        <>
-          {a.text || "—"}
-          {a.chip && <Tag className="ml-1.5 align-middle">{a.chip}</Tag>}
-        </>
-      );
+      return <span title={a.stored && `As recorded: ${a.stored}`}>{a.text || "—"}</span>;
     },
     announced: (c: Procurement) => <TimeAgo iso={c.announcedAt ?? c.createdAt} />,
     systems: (c: Procurement) => {

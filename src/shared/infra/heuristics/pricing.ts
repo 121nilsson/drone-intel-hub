@@ -1,4 +1,7 @@
 import {
+  GLUED_TRILLION,
+  MAG_END,
+  MAG_GAP,
   NUM_STRICT,
   SYMBOL_ALT,
   parseMoney,
@@ -22,6 +25,11 @@ const STATIC_MAG = magnitudeAlt();
 const CUR_WORD = currencyAlt();
 const COMPOUND = compoundAlt();
 const END = "(?![\\p{L}])";
+/**
+ * Where an amount written after its symbol ends. Never inside the figure: with only END, "$1.5T"
+ * and "$16B" fell back to "$1", which is a different amount and not a shorter one.
+ */
+const AMOUNT_END = "(?![\\p{L}\\d]|[.,]\\d)";
 
 /**
  * `extra` = dynamic unit-scale words (RuleSnapshot.scales). They join the same longest-first
@@ -30,10 +38,11 @@ const END = "(?![\\p{L}])";
 export function extractPrice(raw: string, extra: ExtraScales = []): string | undefined {
   const MAG = extra.length ? magnitudeAlt(extra.map((x) => x.pattern)) : STATIC_MAG;
   raw = raw.replace(/[\p{Zs}]/gu, " ");
-  const AMT = `(\\d[\\d,. ]{0,24}\\d|\\d)\\s*(${MAG})?`;
+  const AMT = `(\\d[\\d,. ]{0,24}\\d|\\d)(?:${MAG_GAP}(${MAG}${MAG_END}|${GLUED_TRILLION}))?`;
+  // Case-insensitive: "$16B" and "$200 Million" are how headlines write them.
   const re = getRe(
-    `(${CUR})\\s?${AMT}${END}(?:\\s*(?:-|–|—|to)\\s*(?:${CUR})?\\s?${AMT}${END})?`,
-    "u",
+    `(${CUR})\\s?${AMT}${AMOUNT_END}(?:\\s*(?:-|–|—|to)\\s*(?:${CUR})?\\s?${AMT}${AMOUNT_END})?`,
+    "iu",
   );
   const m = raw.match(re);
   // Symbol after the amount ("1 900 000 ₽", "1,5 млн ₽", "50-60 $"). Whichever form starts first

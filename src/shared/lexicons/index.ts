@@ -30,7 +30,12 @@ export const rate = (k: keyof Lexicon["rates"]) => alt((l) => l.rates[k]);
 
 // ---- Money vocabulary, shared by heuristic extraction and normalization ----
 
-export const SCALE: Record<MoneyScale, number> = { thousand: 1e3, million: 1e6, billion: 1e9 };
+export const SCALE: Record<MoneyScale, number> = {
+  thousand: 1e3,
+  million: 1e6,
+  billion: 1e9,
+  trillion: 1e12,
+};
 const SCALES = Object.keys(SCALE) as MoneyScale[];
 
 /**
@@ -42,6 +47,10 @@ export const magnitudeAlt = (extra: readonly string[] = []) =>
 /** Every currency word or code in every language. */
 export const currencyAlt = () =>
   alt((l) => Object.values(l.money.currencies).flatMap((v) => v ?? []));
+/** The ISO codes alone, for a code written before its figure ("NOK 10 billion"). */
+export const currencyCodes = () => [
+  ...new Set(LEXICONS.flatMap((l) => Object.keys(l.money.currencies))),
+];
 /** Every combined magnitude+currency token ("mkr"). */
 export const compoundAlt = () => alt((l) => (l.money.compounds ?? []).map((c) => c.word));
 
