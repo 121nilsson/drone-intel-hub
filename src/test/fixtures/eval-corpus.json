@@ -43,15 +43,16 @@
   {
     "id": "077d7087-b011-4936-bc19-2d761d9fd12e",
     "text": "Ukraine Seeks 450 Kph Starlink Limit to Counter Jet Drones. Ukraine is seeking unrestricted operation of military satellite terminals after speed limits disrupted drone missions. Journalist Alex Raufoglu reported that Germany funds the service under a contract running through April 2027, while Ukrainian sources said connectivity at speeds of at least 450 kph is needed against jet-powered Shaheds. Former Defense Minister Mykhailo Fedorov announced partial restoration, but the broader restrictions remain unresolved.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
+    "expectNames": ["Шахед"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 450,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
-    "expectNames": ["Шахед"]
+    ]
   },
   {
     "id": "0a04c1e3-3dcc-47b3-a3a8-27c8b218fbd2",
@@ -79,15 +80,16 @@
   {
     "id": "119f5b82-8fb2-42c8-903c-62569b33ad58",
     "text": "Zelensky: Starlink Capped at 161 km/h, Disabling Interceptors. President Volodymyr Zelensky has announced that Starlink operations in Ukraine are subjected to an artificial speed limit of 161 km/h, causing terminals to shut down and crash interceptor drones targeting Russian jet-powered Shahed munitions. Zelensky revealed that cross-border tests showed the system functioning at 180 km/h in EU countries, characterizing the restriction as a deliberate operation. Zelensky noted that SpaceX has avoided direct  President Donald Trump.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87379",
+    "expectNames": ["Shahed"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 161,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87379",
-    "expectNames": ["Shahed"]
+    ]
   },
   {
     "id": "148a384a-1991-4873-bae7-7c32db34416a",
@@ -171,15 +173,16 @@
   {
     "id": "2374c5af-174b-4c70-b491-1a95aa80fbfc",
     "text": "Зв’язок зникає після 161 км/год: Starlink обмежив перехоплення «Герань-4», «Герань-5» і «Бандероль» реактивними дронами-перехоплювачами\n\nОбмеження швидкості роботи Starlink на території України зберігаються — це перешкоджає використанню супутникових терміналів у дронах-перехоплювачах реактивних «Шахедів».\n\nПро це президент України Володимир Зеленський повідомив в аудіоповідомленні журналістам.\n\nЗа словами президента, Україна веде діалог щодо роботи Starlink і Starshield на рівні військових, Міністерства оборони та дипломатів. Українська сторона намагається зв’язатися з усіма причетними, зокрема з компанією SpaceX. Однак наразі компанія не відповідає українським військовим і Міністерству оборони, тоді як на різних рівнях американці пояснюють ситуацію «технічними проблемами».\n\nПрезидент наголосив, що проблеми виникають лише на території України: після перевищення швидкості 161 км/год приблизно на другій хвилині зв’язок повністю зникає, що призводить до втрати дронів. Водночас у країнах Європейського Союзу цих проблем немає, що українська сторона вже перевірила.\n\n«Ми відправили пару машин на території країн Європейського Союзу зі Starlink, і вони їхали зі швидкістю, там, де це можна, зі швидкістю 180 км/год плюс, і Starlink працює. У нас є відповідні фіксації, є відповідні докази. Висновок наступний: обмеження діють на території України, і обмеження не діють на території країн Європейського Союзу. Тобто це спланована операція», — наголосив він.\n\nТакі обмеження унеможливлюють застосування оснащених Starlink дронів-перехоплювачів проти реактивних «Шахедів» та інших швидкісних безпілотників. Тому для протидії цим загрозам Сили оборони вимушені продовжувати використовувати авіацію, ракети та інші засоби ППО.\n\nЗагалом, за словами президента, українська авіація збиває близько 55–60% реактивних «Шахедів». Водночас це створює значне навантаження на українські винищувачі, які мають значний строк експлуатації, та на обмежену кількість пілотів.\n\nЗокрема, близько половини винищувачів F-16 тривалий час перебувають у Європі на ремонті та технічному обслуговуванні. Проблеми з обслуговуванням цих літаків пов’язані, зокрема, з тим, що деякі компоненти для ранніх модифікацій F-16 більше не виробляють, а закуповувати їх дедалі складніше.\n\nДля вирішення цієї проблеми країни-партнери України працюють над прискоренням ремонту українських F-16. Так, бельгійська компанія Sabena Engineering, яка відповідає за технічне обслуговування українських винищувачів, щомісяця ремонтує чотири F-16 й планує невдовзі збільшити обсяги обслуговування до шести літаків на місяць.\n\nНаразі публічно повідомлено про декілька моделей дронів, які використовують для перехоплення реактивних «Шахедів»: P1-SUN JetKiller, SPYS, Sting S та перехоплювач, імовірно, створений на основі ракети-дрона «Барс». При цьому перші три є подальшим розвитком електричних квадрокоптерів, тоді як дрон-перехоплювач «Барс», імовірно, оснащений реактивним двигуном.\n\nМалогабаритна крилата ракета Герань-5 в прицилі дрона-перехоплювача STING S. Стоп-кадр з відео Дикі Шершні\n\nЯк розповів міністр оборони Євген Хмара на зустрічі з журналістами, на якій був присутній кореспондент «Мілітарного», Україна вже має успішні результати застосування дронів-перехоплювачів проти реактивних безпілотників. Один із підрозділів під час бойового застосування знищив п’ять повітряних цілей п’ятьма перехоплювачами «Барс». Тобто результативність у цьому випадку становила 100%.\n\n«Зараз цей досвід вивчають і масштабують, до роботи долучають додаткових фахівців та підрозділи. Завдання — підвищувати загальний відсоток знищення реактивних безпілотників і швидко масштабувати рішення, які підтверджують ефективність у бойових умовах», — наголосив він.",
-    "expect": [
+    "expect": [],
+    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/starlink-obmezhyv-perehoplennya-geran/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=starlink-obmezhyv-perehoplennya-geran",
+    "expectNames": ["Geran-5"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 161,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/starlink-obmezhyv-perehoplennya-geran/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=starlink-obmezhyv-perehoplennya-geran",
-    "expectNames": ["Geran-5"]
+    ]
   },
   {
     "id": "2bae759b-acf2-4f1d-8bec-772ca3611938",
@@ -202,15 +205,16 @@
   {
     "id": "2e42a14b-8757-4f02-a008-09609e9371fc",
     "text": "Ukraine Seeks 450 Kph Starlink Limit to Counter Jet Drones. Ukraine is seeking unrestricted operation of military satellite terminals after speed limits disrupted drone missions. Journalist Alex Raufoglu reported that Germany funds the service under a contract running through April 2027, while Ukrainian sources said connectivity at speeds of at least 450 kph is needed against jet-powered Shaheds. Former Defense Minister Mykhailo Fedorov announced partial restoration, but the broader restrictions remain unresolved.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
+    "expectNames": ["Shahed"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 450,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
-    "expectNames": ["Shahed"]
+    ]
   },
   {
     "id": "2fd5e8f1-4e33-4cdd-b03e-170641832e16",
@@ -350,15 +354,16 @@
   {
     "id": "496ea4e6-f490-4b69-a1d5-e0c62de0c629",
     "text": "Zelensky: Starlink Capped at 161 km/h, Disabling Interceptors. President Volodymyr Zelensky has announced that Starlink operations in Ukraine are subjected to an artificial speed limit of 161 km/h, causing terminals to shut down and crash interceptor drones targeting Russian jet-powered Shahed munitions. Zelensky revealed that cross-border tests showed the system functioning at 180 km/h in EU countries, characterizing the restriction as a deliberate operation. Zelensky noted that SpaceX has avoided direct  President Donald Trump.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87379",
+    "expectNames": ["Шахед"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 161,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87379",
-    "expectNames": ["Шахед"]
+    ]
   },
   {
     "id": "4a7bb207-08d2-4fcc-893e-a93c0932b728",
@@ -444,15 +449,16 @@
   {
     "id": "5f42ec78-1487-4777-9efa-b12d76e1b2a3",
     "text": "Ukrinform - Ukrainian National News Agency\n\nUkraine’s Ministry of Defense is in ing the connection to be lost when that speed is exceeded. Depending on the equipment and unit, the connection is lost at different speeds, ranging from approximately 72 to 161 km/h.\n\nThis is complicating the operation of drone missions, including interceptor and mid-strike missions, and reducing capabilities for frontline logistics, reconnaissance and communications relay.\n\n“As of now, the Defense Ministry is in contact with the United States, SpaceX and NATO partners, collecting data from all units, while backup communications channels are being reviewed and established,” the source said.\n\nAs Ukrinform reported, Serhii “Flash” Beskrestnov, a freelance adviser to the President on technology, said SpaceX had imposed speed restrictions on Starlink terminals while in motion overnight without warning Ukraine’s Defense Forces.\n\nA Defense Ministry source also said the Starlink restrictions detected overnight had complicated the operation of Ukraine’s unmanned systems, logistics and mid-strike capabilities.",
-    "expect": [
+    "expect": [],
+    "source": "Ukrinform (War) · https://www.ukrinform.net/rubric-ato/4174375-ukraines-mod-in-contact-with-us-spacex-nato-partners-over-starshield-restrictions-source.html",
+    "expectNames": ["Ukrinform"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 161,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Ukrinform (War) · https://www.ukrinform.net/rubric-ato/4174375-ukraines-mod-in-contact-with-us-spacex-nato-partners-over-starshield-restrictions-source.html",
-    "expectNames": ["Ukrinform"]
+    ]
   },
   {
     "id": "63708a1f-f63a-4a86-8492-6e685cbe6e8b",
@@ -485,15 +491,16 @@
   {
     "id": "6658c60a-6b49-4b94-b196-cebeddc05133",
     "text": "Зв’язок зникає після 161 км/год: Starlink обмежив перехоплення «Герань-4», «Герань-5» і «Бандероль» реактивними дронами-перехоплювачами\n\nОбмеження швидкості роботи Starlink на території України зберігаються — це перешкоджає використанню супутникових терміналів у дронах-перехоплювачах реактивних «Шахедів».\n\nПро це президент України Володимир Зеленський повідомив в аудіоповідомленні журналістам.\n\nЗа словами президента, Україна веде діалог щодо роботи Starlink і Starshield на рівні військових, Міністерства оборони та дипломатів. Українська сторона намагається зв’язатися з усіма причетними, зокрема з компанією SpaceX. Однак наразі компанія не відповідає українським військовим і Міністерству оборони, тоді як на різних рівнях американці пояснюють ситуацію «технічними проблемами».\n\nПрезидент наголосив, що проблеми виникають лише на території України: після перевищення швидкості 161 км/год приблизно на другій хвилині зв’язок повністю зникає, що призводить до втрати дронів. Водночас у країнах Європейського Союзу цих проблем немає, що українська сторона вже перевірила.\n\n«Ми відправили пару машин на території країн Європейського Союзу зі Starlink, і вони їхали зі швидкістю, там, де це можна, зі швидкістю 180 км/год плюс, і Starlink працює. У нас є відповідні фіксації, є відповідні докази. Висновок наступний: обмеження діють на території України, і обмеження не діють на території країн Європейського Союзу. Тобто це спланована операція», — наголосив він.\n\nТакі обмеження унеможливлюють застосування оснащених Starlink дронів-перехоплювачів проти реактивних «Шахедів» та інших швидкісних безпілотників. Тому для протидії цим загрозам Сили оборони вимушені продовжувати використовувати авіацію, ракети та інші засоби ППО.\n\nЗагалом, за словами президента, українська авіація збиває близько 55–60% реактивних «Шахедів». Водночас це створює значне навантаження на українські винищувачі, які мають значний строк експлуатації, та на обмежену кількість пілотів.\n\nЗокрема, близько половини винищувачів F-16 тривалий час перебувають у Європі на ремонті та технічному обслуговуванні. Проблеми з обслуговуванням цих літаків пов’язані, зокрема, з тим, що деякі компоненти для ранніх модифікацій F-16 більше не виробляють, а закуповувати їх дедалі складніше.\n\nДля вирішення цієї проблеми країни-партнери України працюють над прискоренням ремонту українських F-16. Так, бельгійська компанія Sabena Engineering, яка відповідає за технічне обслуговування українських винищувачів, щомісяця ремонтує чотири F-16 й планує невдовзі збільшити обсяги обслуговування до шести літаків на місяць.\n\nНаразі публічно повідомлено про декілька моделей дронів, які використовують для перехоплення реактивних «Шахедів»: P1-SUN JetKiller, SPYS, Sting S та перехоплювач, імовірно, створений на основі ракети-дрона «Барс». При цьому перші три є подальшим розвитком електричних квадрокоптерів, тоді як дрон-перехоплювач «Барс», імовірно, оснащений реактивним двигуном.\n\nМалогабаритна крилата ракета Герань-5 в прицилі дрона-перехоплювача STING S. Стоп-кадр з відео Дикі Шершні\n\nЯк розповів міністр оборони Євген Хмара на зустрічі з журналістами, на якій був присутній кореспондент «Мілітарного», Україна вже має успішні результати застосування дронів-перехоплювачів проти реактивних безпілотників. Один із підрозділів під час бойового застосування знищив п’ять повітряних цілей п’ятьма перехоплювачами «Барс». Тобто результативність у цьому випадку становила 100%.\n\n«Зараз цей досвід вивчають і масштабують, до роботи долучають додаткових фахівців та підрозділи. Завдання — підвищувати загальний відсоток знищення реактивних безпілотників і швидко масштабувати рішення, які підтверджують ефективність у бойових умовах», — наголосив він.",
-    "expect": [
+    "expect": [],
+    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/starlink-obmezhyv-perehoplennya-geran/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=starlink-obmezhyv-perehoplennya-geran",
+    "expectNames": ["Banderol"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 161,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/starlink-obmezhyv-perehoplennya-geran/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=starlink-obmezhyv-perehoplennya-geran",
-    "expectNames": ["Banderol"]
+    ]
   },
   {
     "id": "66c53230-885f-44b3-b7b0-c7d0096cff91",
@@ -560,15 +567,16 @@
   {
     "id": "7cb72ec6-cc38-4681-aae1-6c077b8c436d",
     "text": "Zelensky: Starlink Capped at 161 km/h, Disabling Interceptors. President Volodymyr Zelensky has announced that Starlink operations in Ukraine are subjected to an artificial speed limit of 161 km/h, causing terminals to shut down and crash interceptor drones targeting Russian jet-powered Shahed munitions. Zelensky revealed that cross-border tests showed the system functioning at 180 km/h in EU countries, characterizing the restriction as a deliberate operation. Zelensky noted that SpaceX has avoided direct  President Donald Trump.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87379",
+    "expectNames": ["Shahed"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 161,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87379",
-    "expectNames": ["Shahed"]
+    ]
   },
   {
     "id": "80a82ca2-7d0a-4401-924f-8752b28673b7",
@@ -577,7 +585,7 @@
       {
         "unit": "km/h",
         "value": 100,
-        "semantic": "speed.stated"
+        "semantic": "speed.cruise"
       },
       {
         "unit": "km",
@@ -692,41 +700,44 @@
   {
     "id": "9eb11bf8-46e5-45d7-ad5e-b874a2ab665e",
     "text": "Ukraine Seeks 450 Kph Starlink Limit to Counter Jet Drones. Ukraine is seeking unrestricted operation of military satellite terminals after speed limits disrupted drone missions. Journalist Alex Raufoglu reported that Germany funds the service under a contract running through April 2027, while Ukrainian sources said connectivity at speeds of at least 450 kph is needed against jet-powered Shaheds. Former Defense Minister Mykhailo Fedorov announced partial restoration, but the broader restrictions remain unresolved.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
+    "expectNames": ["Шахед"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 450,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
-    "expectNames": ["Шахед"]
+    ]
   },
   {
     "id": "a17a0d53-9e85-417e-b0f5-e92103c01cfe",
     "text": "Зв’язок зникає після 161 км/год: Starlink обмежив перехоплення «Герань-4», «Герань-5» і «Бандероль» реактивними дронами-перехоплювачами\n\nОбмеження швидкості роботи Starlink на території України зберігаються — це перешкоджає використанню супутникових терміналів у дронах-перехоплювачах реактивних «Шахедів».\n\nПро це президент України Володимир Зеленський повідомив в аудіоповідомленні журналістам.\n\nЗа словами президента, Україна веде діалог щодо роботи Starlink і Starshield на рівні військових, Міністерства оборони та дипломатів. Українська сторона намагається зв’язатися з усіма причетними, зокрема з компанією SpaceX. Однак наразі компанія не відповідає українським військовим і Міністерству оборони, тоді як на різних рівнях американці пояснюють ситуацію «технічними проблемами».\n\nПрезидент наголосив, що проблеми виникають лише на території України: після перевищення швидкості 161 км/год приблизно на другій хвилині зв’язок повністю зникає, що призводить до втрати дронів. Водночас у країнах Європейського Союзу цих проблем немає, що українська сторона вже перевірила.\n\n«Ми відправили пару машин на території країн Європейського Союзу зі Starlink, і вони їхали зі швидкістю, там, де це можна, зі швидкістю 180 км/год плюс, і Starlink працює. У нас є відповідні фіксації, є відповідні докази. Висновок наступний: обмеження діють на території України, і обмеження не діють на території країн Європейського Союзу. Тобто це спланована операція», — наголосив він.\n\nТакі обмеження унеможливлюють застосування оснащених Starlink дронів-перехоплювачів проти реактивних «Шахедів» та інших швидкісних безпілотників. Тому для протидії цим загрозам Сили оборони вимушені продовжувати використовувати авіацію, ракети та інші засоби ППО.\n\nЗагалом, за словами президента, українська авіація збиває близько 55–60% реактивних «Шахедів». Водночас це створює значне навантаження на українські винищувачі, які мають значний строк експлуатації, та на обмежену кількість пілотів.\n\nЗокрема, близько половини винищувачів F-16 тривалий час перебувають у Європі на ремонті та технічному обслуговуванні. Проблеми з обслуговуванням цих літаків пов’язані, зокрема, з тим, що деякі компоненти для ранніх модифікацій F-16 більше не виробляють, а закуповувати їх дедалі складніше.\n\nДля вирішення цієї проблеми країни-партнери України працюють над прискоренням ремонту українських F-16. Так, бельгійська компанія Sabena Engineering, яка відповідає за технічне обслуговування українських винищувачів, щомісяця ремонтує чотири F-16 й планує невдовзі збільшити обсяги обслуговування до шести літаків на місяць.\n\nНаразі публічно повідомлено про декілька моделей дронів, які використовують для перехоплення реактивних «Шахедів»: P1-SUN JetKiller, SPYS, Sting S та перехоплювач, імовірно, створений на основі ракети-дрона «Барс». При цьому перші три є подальшим розвитком електричних квадрокоптерів, тоді як дрон-перехоплювач «Барс», імовірно, оснащений реактивним двигуном.\n\nМалогабаритна крилата ракета Герань-5 в прицилі дрона-перехоплювача STING S. Стоп-кадр з відео Дикі Шершні\n\nЯк розповів міністр оборони Євген Хмара на зустрічі з журналістами, на якій був присутній кореспондент «Мілітарного», Україна вже має успішні результати застосування дронів-перехоплювачів проти реактивних безпілотників. Один із підрозділів під час бойового застосування знищив п’ять повітряних цілей п’ятьма перехоплювачами «Барс». Тобто результативність у цьому випадку становила 100%.\n\n«Зараз цей досвід вивчають і масштабують, до роботи долучають додаткових фахівців та підрозділи. Завдання — підвищувати загальний відсоток знищення реактивних безпілотників і швидко масштабувати рішення, які підтверджують ефективність у бойових умовах», — наголосив він.",
-    "expect": [
+    "expect": [],
+    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/starlink-obmezhyv-perehoplennya-geran/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=starlink-obmezhyv-perehoplennya-geran",
+    "expectNames": ["Geran"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 161,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Militarnyi (UA RSS) · https://militarnyi.com/uk/news/starlink-obmezhyv-perehoplennya-geran/?utm_source=rss&#038;utm_medium=rss&#038;utm_campaign=starlink-obmezhyv-perehoplennya-geran",
-    "expectNames": ["Geran"]
+    ]
   },
   {
     "id": "a47dc699-6ac1-4ce9-bca6-f882bf1446e1",
     "text": "Ukraine Seeks 450 Kph Starlink Limit to Counter Jet Drones. Ukraine is seeking unrestricted operation of military satellite terminals after speed limits disrupted drone missions. Journalist Alex Raufoglu reported that Germany funds the service under a contract running through April 2027, while Ukrainian sources said connectivity at speeds of at least 450 kph is needed against jet-powered Shaheds. Former Defense Minister Mykhailo Fedorov announced partial restoration, but the broader restrictions remain unresolved.",
-    "expect": [
+    "expect": [],
+    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
+    "expectNames": ["Shahed"],
+    "forbid": [
       {
         "unit": "km/h",
         "value": 450,
         "semantic": "speed.stated"
       }
-    ],
-    "source": "Kyiv Post · https://www.kyivpost.com/post/87169",
-    "expectNames": ["Shahed"]
+    ]
   },
   {
     "id": "a9536797-a4e9-4013-884c-468ad3fb5a9b",

@@ -1678,122 +1678,6 @@
       "content": "1c1m4pr"
     },
     {
-      "id": "5f42ec78:speed.stated:161km/h:altered_figure",
-      "kind": "invariant",
-      "mutation": "altered_figure",
-      "state": "uncertain",
-      "identity": "pass",
-      "path": "post",
-      "rule": "identity.post",
-      "decidedBy": "value_in_quote.figure_missing",
-      "content": "18pegla"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:post_bullet",
-      "kind": "wrong",
-      "aimedAt": "post",
-      "mutation": "post_bullet",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.subject_shift",
-      "decidedBy": "identity.subject_shift",
-      "content": "o7wozw"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:post_by_contrast",
-      "kind": "wrong",
-      "aimedAt": "post",
-      "mutation": "post_by_contrast",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.subject_shift",
-      "decidedBy": "identity.subject_shift",
-      "content": "10pz2ze"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:post_figure_in_contrast",
-      "kind": "wrong",
-      "aimedAt": "post",
-      "mutation": "post_figure_in_contrast",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.subject_shift",
-      "decidedBy": "identity.subject_shift",
-      "content": "1towr3q"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:post_invented",
-      "kind": "wrong",
-      "aimedAt": "post",
-      "mutation": "post_invented",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.subject_shift",
-      "decidedBy": "identity.subject_shift",
-      "content": "167fq5k"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:post_invented_opener",
-      "kind": "wrong",
-      "aimedAt": "post",
-      "mutation": "post_invented_opener",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.subject_shift",
-      "decidedBy": "identity.subject_shift",
-      "content": "fnhpks"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:post_short",
-      "kind": "wrong",
-      "aimedAt": "post",
-      "mutation": "post_short",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.subject_shift",
-      "decidedBy": "identity.subject_shift",
-      "content": "wsbymq"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:post_short_opener",
-      "kind": "wrong",
-      "aimedAt": "post",
-      "mutation": "post_short_opener",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.subject_shift",
-      "decidedBy": "identity.subject_shift",
-      "content": "fnauto"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:right",
-      "kind": "right",
-      "state": "verified",
-      "identity": "pass",
-      "path": "post",
-      "rule": "identity.post",
-      "decidedBy": "identity.post",
-      "content": "12e7wzr"
-    },
-    {
-      "id": "5f42ec78:speed.stated:161km/h:wrong_system",
-      "kind": "invariant",
-      "mutation": "wrong_system",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.post_names_other",
-      "decidedBy": "identity.post_names_other",
-      "content": "4x0gel"
-    },
-    {
       "id": "63708a1f:endurance.flight:60min:altered_figure",
       "kind": "invariant",
       "mutation": "altered_figure",
@@ -2258,7 +2142,7 @@
       "content": "uyjjop"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:altered_figure",
+      "id": "80a82ca2:speed.cruise:100km/h:altered_figure",
       "kind": "invariant",
       "mutation": "altered_figure",
       "state": "uncertain",
@@ -2266,10 +2150,10 @@
       "path": "direct",
       "rule": "identity.direct",
       "decidedBy": "value_in_quote.figure_missing",
-      "content": "1e5frm8"
+      "content": "1rz23wk"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:anchor_other_subject",
+      "id": "80a82ca2:speed.cruise:100km/h:anchor_other_subject",
       "kind": "wrong",
       "aimedAt": "context_anchor",
       "mutation": "anchor_other_subject",
@@ -2278,10 +2162,10 @@
       "path": null,
       "rule": "identity.post_names_other",
       "decidedBy": "identity.post_names_other",
-      "content": "drd3on"
+      "content": "10267s7"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:anchor_right",
+      "id": "80a82ca2:speed.cruise:100km/h:anchor_right",
       "kind": "right",
       "aimedAt": "context_anchor",
       "mutation": "anchor_right",
@@ -2290,10 +2174,10 @@
       "path": "context_anchor",
       "rule": "identity.anchor",
       "decidedBy": "identity.anchor",
-      "content": "69nwml"
+      "content": "mbxxol"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:antecedent_continuation",
+      "id": "80a82ca2:speed.cruise:100km/h:antecedent_continuation",
       "kind": "wrong",
       "aimedAt": "antecedent",
       "mutation": "antecedent_continuation",
@@ -2302,10 +2186,10 @@
       "path": null,
       "rule": "identity.post_names_other",
       "decidedBy": "identity.post_names_other",
-      "content": "a30cqg"
+      "content": "yszate"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:antecedent_pronoun",
+      "id": "80a82ca2:speed.cruise:100km/h:antecedent_pronoun",
       "kind": "right",
       "aimedAt": "antecedent",
       "mutation": "antecedent_pronoun",
@@ -2314,10 +2198,10 @@
       "path": "antecedent",
       "rule": "identity.antecedent",
       "decidedBy": "identity.antecedent",
-      "content": "1oo7sjw"
+      "content": "7rgyvi"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:antecedent_shift",
+      "id": "80a82ca2:speed.cruise:100km/h:antecedent_shift",
       "kind": "wrong",
       "aimedAt": "antecedent",
       "mutation": "antecedent_shift",
@@ -2326,10 +2210,10 @@
       "path": null,
       "rule": "identity.post_names_other",
       "decidedBy": "identity.post_names_other",
-      "content": "1hnqqkd"
+      "content": "102vqad"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:direct_invented",
+      "id": "80a82ca2:speed.cruise:100km/h:direct_invented",
       "kind": "wrong",
       "aimedAt": "direct",
       "mutation": "direct_invented",
@@ -2338,10 +2222,10 @@
       "path": null,
       "rule": "identity.subject_shift",
       "decidedBy": "identity.subject_shift",
-      "content": "1355ecv"
+      "content": "1a1oblj"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:direct_short",
+      "id": "80a82ca2:speed.cruise:100km/h:direct_short",
       "kind": "wrong",
       "aimedAt": "direct",
       "mutation": "direct_short",
@@ -2350,20 +2234,20 @@
       "path": null,
       "rule": "identity.subject_shift",
       "decidedBy": "identity.subject_shift",
-      "content": "1kb3iv"
+      "content": "j0cv0r"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:right",
+      "id": "80a82ca2:speed.cruise:100km/h:right",
       "kind": "right",
       "state": "verified",
       "identity": "pass",
       "path": "direct",
       "rule": "identity.direct",
       "decidedBy": "identity.direct",
-      "content": "10r2pki"
+      "content": "15k526"
     },
     {
-      "id": "80a82ca2:speed.stated:100km/h:wrong_system",
+      "id": "80a82ca2:speed.cruise:100km/h:wrong_system",
       "kind": "invariant",
       "mutation": "wrong_system",
       "state": "uncertain",
@@ -2371,7 +2255,7 @@
       "path": null,
       "rule": "identity.post_names_other",
       "decidedBy": "identity.post_names_other",
-      "content": "wfy8mz"
+      "content": "1kf6rya"
     },
     {
       "id": "82fe61e2:speed.max:15km/h:altered_figure",
