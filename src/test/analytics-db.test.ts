@@ -68,8 +68,9 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
       const admitUnlabelled = (unlabelledPercent: number) =>
         usage.budget!.admit({ ...policy, unlabelledPercent }, unlabelled(), 500);
       expect(await admitUnlabelled(10)).toMatchObject({ allowed: false, direction: "output" });
-      expect(await admitUnlabelled(30)).toMatchObject({ allowed: true });
-      expect(await admitUnlabelled(30)).toMatchObject({ allowed: false });
+      // Two at once share the account's lock, so only one fits.
+      const both = await Promise.all([admitUnlabelled(30), admitUnlabelled(30)]);
+      expect(both.filter((r) => r.allowed)).toHaveLength(1);
       const readAttempt = async () =>
         (
           await repo.sends({

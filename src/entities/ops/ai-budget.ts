@@ -77,7 +77,7 @@ export interface BudgetStatus {
 /**
  * The balance a call without a stated purpose is admitted against: the day's own, cut to the share
  * such calls may use together. Nothing in the app sends one; a script or an experiment does, and
- * on 2026-12-22 2,045 of them used 5.1 of the 7.9 million weighted output tokens the app had for
+ * on 2026-12-22 1,839 of them used 5.1 of the 7.9 million weighted output tokens the app had for
  * the day.
  * `used` is what they have spent today, weighted for the account and raw for the provider.
  */
