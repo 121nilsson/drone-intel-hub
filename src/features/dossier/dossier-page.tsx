@@ -196,8 +196,11 @@ export function DossierPage({ id }: { id: string }) {
                 icon={FileText}
                 title="Intelligence brief"
                 right={
-                  coverage.specSources === 1 && (
-                    <Tag tone="warning">Single specification source</Tag>
+                  coverage.specSources <= 1 &&
+                  d.specs.some((s) => s.claims.length) && (
+                    <Tag tone="warning">
+                      {coverage.specSources ? "Single" : "No"} specification source
+                    </Tag>
                   )
                 }
               >

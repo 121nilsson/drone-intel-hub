@@ -1,4 +1,5 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { withoutReport } from "@/entities/drone/starting-data";
 import type { Drone } from "@/entities/drone/types";
 import { outletKey } from "@/entities/source/outlet-record";
 import { sourceInterest, type SourceProfiles } from "@/entities/source/source-interest";
@@ -30,7 +31,9 @@ export function reportCoverage(
   );
   return {
     last,
-    specSources: new Set(drone.specs.flatMap((s) => s.claims.map((c) => c.source))).size,
+    specSources: new Set(
+      drone.specs.flatMap((s) => s.claims.flatMap((c) => (withoutReport(c) ? [] : [c.source]))),
+    ).size,
     reports,
     sources,
     thirdParty: sources.filter((s) => s.interest === "third_party").length,

@@ -99,8 +99,11 @@ export interface SpecClaim {
    * none of these (`extractorModels`). Absent on claims written before it existed.
    */
   models?: string[];
-  /** When the report was read. A re-analysis rewrites it, so it never places a figure in time. */
-  date: string; // ISO
+  /**
+   * When the report was read, ISO. A re-analysis rewrites it, so it never places a figure in time.
+   * Empty on starting data (starting-data.ts): no report was read.
+   */
+  date: string;
   /** When the post was published, stamped at ingest. What a step change is dated by (figure-drift.ts). */
   publishedAt?: string;
   /**
@@ -162,6 +165,11 @@ export interface SpecClaim {
    * word of a reader. Only that vote can confirm a claim whose evidence is image text.
    */
   imageVote?: { script: ControlScript; provider: string; model: string; at: string };
+  /**
+   * Set when an analyst put back the outlet and date the catalogue repair had taken off a starting
+   * figure (starting-data.ts): the repair leaves it from then on.
+   */
+  kept?: { by: "analyst"; at: string };
 }
 
 /**
@@ -872,10 +880,13 @@ export type EvolutionKind = "frequency" | "motor" | "payload" | "airframe" | "me
 export interface EvolutionEvent {
   /** Donor of a catalog merge, used to resume reference updates after a partial save. */
   mergedFromId?: string;
+  /** ISO; empty on a note of the starting data, which no report dates (starting-data.ts). */
   date: string;
   kind: EvolutionKind;
   description: string;
   source: string;
+  /** As on `SpecClaim.kept`, for a starting note. */
+  kept?: { by: "analyst"; at: string };
 }
 
 /** Wikipedia/Wikidata identity attached by the reference import. Not a spec claim. */

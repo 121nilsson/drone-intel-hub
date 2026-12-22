@@ -4,6 +4,7 @@ import { sharePhoto, withinPhotoWindow } from "@/entities/media/phash";
 import { outletKey } from "@/entities/source/outlet-record";
 import { claimCounts, correctedPoint } from "./claim-review";
 import { rawPoint } from "./consensus";
+import { withoutReport } from "./starting-data";
 import type { SpecAttribute, SpecClaim } from "./types";
 
 /** The outlet behind a source string, so two feeds or reposts of one outlet count once. */
@@ -188,12 +189,13 @@ export function explainVoiceGroups(
  * The claims of one attribute, grouped into observations: claims from one outlet, and claims whose
  * posts are near-duplicates, are one observation each. Unlike independentSourceCount this looks at
  * every claim whatever figure it states, so a dispute can see two sources that disagree. Each
- * group keeps the claims' own order.
+ * group keeps the claims' own order. Starting data is nobody's observation and is left out.
  */
 export function clusterObservations(
-  claims: readonly SpecClaim[],
+  stored: readonly SpecClaim[],
   ctx?: IndependenceContext,
 ): SpecClaim[][] {
+  const claims = stored.filter((c) => !withoutReport(c));
   // A claim whose source names no outlet is not the same source as every other nameless claim:
   // an unknown identity is its own, unless the post's content hash shows it is a repost.
   const voices = claims.map((c, i) => {
@@ -203,17 +205,20 @@ export function clusterObservations(
   return groupVoices(voices, ctx).map((group) => group.map((i) => claims[i]!));
 }
 
-/** The claims that speak for the same figure as `claim`, with their voices, `claim` first. */
+/**
+ * The claims that speak for the same figure as `claim`, with their voices, `claim` first. Starting
+ * data has no voice, its own included: only reports that give its figure do.
+ */
 function figureVoices(
   spec: SpecAttribute,
   claim: SpecClaim,
 ): { voices: Voice[]; claims: SpecClaim[] } {
   const mine = correctedPoint(claim) ?? rawPoint(spec, claim);
   const own = outletOf(claim.source);
-  const voices: Voice[] = [{ ...voiceOf(claim), outlet: own }];
-  const claims: SpecClaim[] = [claim];
+  const claims: SpecClaim[] = withoutReport(claim) ? [] : [claim];
+  const voices: Voice[] = claims.map((c) => ({ ...voiceOf(c), outlet: own }));
   for (const other of spec.claims) {
-    if (other === claim) continue;
+    if (other === claim || withoutReport(other)) continue;
     const outlet = outletOf(other.source);
     if (outlet === own) continue;
     if (!claimCounts(other)) continue;
@@ -250,6 +255,27 @@ export function independentSourceCount(
   ctx?: IndependenceContext,
 ): number {
   return groupVoices(figureVoices(spec, claim).voices, ctx).length;
+}
+
+/**
+ * The attribute with the source count its stored verdicts carry taken again, for when what counts
+ * as a source changed under them. The verdicts themselves stand: no check reads the count.
+ */
+export function recountSources(spec: SpecAttribute): SpecAttribute {
+  return {
+    ...spec,
+    claims: spec.claims.map((c) =>
+      c.verification
+        ? {
+            ...c,
+            verification: {
+              ...c.verification,
+              independentSources: independentSourceCount(spec, c),
+            },
+          }
+        : c,
+    ),
+  };
 }
 
 /** The sources behind a figure, grouped as they are counted, each group with why it counts once. */

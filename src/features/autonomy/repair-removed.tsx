@@ -6,10 +6,22 @@ import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn } from "@/shared/ui/primitives";
 import { repairRemovals, type RepairRemoval } from "./repair-removals";
 
+const what = (r: RepairRemoval): string => {
+  if (r.kind === "counterpart") return `${r.name}: counterpart link to ${r.otherId}`;
+  if (r.kind === "labels") {
+    const rows = [...r.labels.claims, ...r.labels.notes];
+    const outlets = [...new Set(rows.map((x) => x.source))].join(", ");
+    return `${r.name}: outlet and date of its starting data, ${rows.length} in all (${outlets})`;
+  }
+  const { name, quantity, evidence } = r.observation;
+  return `${r.name}: payload "${name}${quantity !== undefined ? ` × ${quantity}` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
+};
+
 /**
- * The way back for a catalogue repair: each counterpart link and payload observation the run took
- * out, with a button that puts it back as the analyst's. A link put back is an analyst's relation
- * and an observation put back is marked kept, so the repair leaves both from then on.
+ * The way back for a catalogue repair: each counterpart link, payload observation and set of
+ * starting data labels the run took out, with a button that puts it back as the analyst's. A link
+ * put back is an analyst's relation and the others are marked kept, so the repair leaves them from
+ * then on.
  */
 export function RepairRemoved({ event }: { event: AutonomyEvent }) {
   const svc = useServices();
@@ -23,12 +35,16 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
     const back =
       r.kind === "counterpart"
         ? svc.catalog.restoreCounterpart(r.droneId, r.otherId)
-        : svc.catalog.restorePayload(r.droneId, r.observation);
+        : r.kind === "labels"
+          ? svc.catalog.restoreStartingLabels(r.droneId, r.labels)
+          : svc.catalog.restorePayload(r.droneId, r.observation);
     if (!back) {
       toast.error(
         r.kind === "counterpart"
           ? "Not put back: it is your link already, or one of the entries is gone."
-          : "Not put back: the entry is gone.",
+          : r.kind === "labels"
+            ? "Not put back: the entry is gone, or its starting data has changed."
+            : "Not put back: the entry is gone.",
       );
       return;
     }
@@ -51,11 +67,7 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
       <ul className="space-y-1 text-xs">
         {removals.map((r) => (
           <li key={r.key} className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              {r.kind === "counterpart"
-                ? `${r.name}: counterpart link to ${r.otherId}`
-                : `${r.name}: payload "${r.observation.name}${r.observation.quantity !== undefined ? ` × ${r.observation.quantity}` : ""}"${r.observation.evidence ? ` (“${r.observation.evidence}”)` : ""}`}
-            </span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{what(r)}</span>
             <Btn
               size="sm"
               variant="ghost"

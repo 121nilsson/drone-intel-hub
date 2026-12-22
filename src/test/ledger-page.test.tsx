@@ -18,8 +18,9 @@ vi.mock("@/shared/infra/verification/verifier-paths.functions", () => ({
 }));
 const restoreCounterpart = vi.fn();
 const restorePayload = vi.fn();
+const restoreStartingLabels = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
-  useServices: () => ({ catalog: { restoreCounterpart, restorePayload } }),
+  useServices: () => ({ catalog: { restoreCounterpart, restorePayload, restoreStartingLabels } }),
   useAttached: () => true,
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -56,6 +57,10 @@ const open = (props: { kind?: string; target?: string } = {}) => {
 describe("LedgerPage", () => {
   it("lists what a catalogue repair took out and puts one back as the analyst's", async () => {
     const dropped = { name: "missile", quantity: 600, evidence: "600 Missiles" };
+    const labels = {
+      claims: [{ specKey: "range", claimId: "c1", source: "ISW", date: "2026-10-06" }],
+      notes: [],
+    };
     counts.mockResolvedValue({ catalog_repaired: 1 });
     page.mockResolvedValue({
       events: [
@@ -66,6 +71,7 @@ describe("LedgerPage", () => {
           before: {
             counterparts: [{ droneId: "geran", name: "Geran", ids: ["geran-2"] }],
             payloads: [{ droneId: "s-400", name: "S-400", observations: [dropped] }],
+            startingLabels: [{ droneId: "geran-2", name: "Geran-2", labels }],
           },
         },
       ],
@@ -73,8 +79,9 @@ describe("LedgerPage", () => {
     });
     restoreCounterpart.mockReturnValue({ name: "Geran" });
     restorePayload.mockReturnValue(undefined);
+    restoreStartingLabels.mockReturnValue({ name: "Geran-2" });
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Taken out by this run 2" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Taken out by this run 3" }));
     const buttons = screen.getAllByRole("button", { name: "Put it back" });
     fireEvent.click(buttons[0]!);
     expect(restoreCounterpart).toHaveBeenCalledWith("geran", "geran-2");
@@ -82,7 +89,10 @@ describe("LedgerPage", () => {
     expect(screen.getByRole("button", { name: "Put back" })).toBeDisabled();
     fireEvent.click(buttons[1]!);
     expect(restorePayload).toHaveBeenCalledWith("s-400", dropped);
-    expect(screen.getAllByRole("button", { name: "Put it back" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Put it back" })).toHaveLength(2);
+    fireEvent.click(buttons[2]!);
+    expect(restoreStartingLabels).toHaveBeenCalledWith("geran-2", labels);
+    expect(screen.getByText(/Geran-2: outlet and date .*ISW/)).toBeInTheDocument();
   });
 
   it("lists rows with true totals per category", async () => {

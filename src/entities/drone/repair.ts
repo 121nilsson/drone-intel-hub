@@ -21,6 +21,8 @@ import {
 } from "./origin-audit";
 import { carriedHistory } from "./reapply";
 import { repairCategories } from "./category-repair";
+import { withoutInventedLabels, type StartingLabels } from "./starting-data";
+import { recountSources } from "./verification-sources";
 
 /**
  * Brings a stored entry up to the rules new reporting is read with. The ingest boundary only
@@ -44,7 +46,8 @@ export type RepairKind =
   | "brief"
   | "propulsion"
   | "sensors"
-  | "payloads";
+  | "payloads"
+  | "starting_data";
 
 const CRUISE = new RegExp(cue("cruiseSpeed"), "iu");
 
@@ -88,6 +91,8 @@ export interface DroneRepair {
   /** Deal figures taken out of the specs, for the caller to file as procurement records. */
   financial: SpecAttribute[];
   changes: RepairChange[];
+  /** The invented outlets and dates taken off the entry's starting data (starting-data.ts). */
+  labels?: StartingLabels;
 }
 
 const analystOwned = (s: SpecAttribute) =>
@@ -356,14 +361,29 @@ export function repairDrone(
   const categories = repairCategories(drone, terms);
   changes.push(...categories.changes);
 
+  // Starting data that names an outlet and a date no report gave.
+  const honest = withoutInventedLabels({ ...drone, specs });
+  if (honest) {
+    const { claims, notes } = honest.taken;
+    const touched = new Set(claims.map((c) => c.specKey));
+    // The sheet shows the stored count as "3 outlets agree".
+    specs = honest.drone.specs.map((s) => (touched.has(s.key) ? recountSources(s) : s));
+    changes.push({
+      kind: "starting_data",
+      detail: `starting data: outlet and date no report gave taken off ${claims.length} figure(s) and ${notes.length} note(s)`,
+    });
+  }
+
   if (!changes.length) return { drone, financial, changes };
   return {
+    ...(honest ? { labels: honest.taken } : {}),
     drone: {
       ...(poisoned ? withoutBrief(drone) : drone),
       origin,
       ...(originAuto ? { originAuto } : {}),
       operators,
       specs,
+      ...(honest ? { evolution: honest.drone.evolution } : {}),
       ...(activity ? { activity } : {}),
       ...(categories.propulsionId ? { propulsionId: categories.propulsionId } : {}),
       ...(categories.sensors ? { sensors: categories.sensors } : {}),

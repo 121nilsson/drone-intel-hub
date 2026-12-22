@@ -1,3 +1,4 @@
+import type { StartingLabels } from "@/entities/drone/starting-data";
 import type { PayloadObservation } from "@/entities/drone/types";
 
 /** One thing a catalogue repair took out of an entry, as its ledger event kept it. */
@@ -9,7 +10,8 @@ export type RepairRemoval =
       droneId: string;
       name: string;
       observation: PayloadObservation;
-    };
+    }
+  | { kind: "labels"; key: string; droneId: string; name: string; labels: StartingLabels };
 
 /** An object read as the named fields, each still unknown; anything else is undefined. */
 const fields = <K extends string>(v: unknown): Partial<Record<K, unknown>> | undefined =>
@@ -38,15 +40,53 @@ function observation(v: unknown): PayloadObservation | undefined {
   };
 }
 
+/** The contradiction check's backing of a starting figure, the only verdict the repair takes off. */
+function backing(v: unknown): Pick<StartingLabels["claims"][number], "adjudication"> {
+  const a = fields<"verdict" | "confidence" | "at" | "reason">(v);
+  const at = text(a?.at);
+  const confidence = count(a?.confidence);
+  const reason = text(a?.reason);
+  if (a?.verdict !== "supported" || !at || confidence === undefined) return {};
+  return {
+    adjudication: { verdict: "supported", confidence, at, ...(reason ? { reason } : {}) },
+  };
+}
+
+/** The labels of one entry's starting data; a row that names no outlet is left out. */
+function startingLabels(v: unknown): StartingLabels | undefined {
+  const l = fields<keyof StartingLabels>(v);
+  const rows = (x: unknown) =>
+    (Array.isArray(x) ? x : []).flatMap((r) => {
+      const f = fields<"specKey" | "claimId" | "description" | "source" | "date" | "adjudication">(
+        r,
+      );
+      const source = text(f?.source);
+      return f && source ? [{ f, source, date: text(f.date) ?? "" }] : [];
+    });
+  const claims = rows(l?.claims).flatMap(({ f, source, date }) => {
+    const claimId = text(f.claimId);
+    return claimId
+      ? [{ specKey: text(f.specKey) ?? "", claimId, source, date, ...backing(f.adjudication) }]
+      : [];
+  });
+  const notes = rows(l?.notes).flatMap(({ f, source, date }) => {
+    const description = text(f.description);
+    return description ? [{ description, source, date }] : [];
+  });
+  return claims.length || notes.length ? { claims, notes } : undefined;
+}
+
 /**
- * What a `catalog_repaired` event's `before` holds, one row per counterpart link and per payload
- * observation. The event is the system's own record, but it is read as data: anything that is not
+ * What a `catalog_repaired` event's `before` holds, one row per counterpart link, per payload
+ * observation and per entry whose starting data lost its labels. The event is the system's own record, but it is read as data: anything that is not
  * in the shape the repair writes is left out.
  */
 export function repairRemovals(before: unknown): RepairRemoval[] {
-  const b = fields<"counterparts" | "payloads">(before);
+  const b = fields<"counterparts" | "payloads" | "startingLabels">(before);
   const list = (v: unknown) =>
-    Array.isArray(v) ? v.map((x) => fields<"droneId" | "name" | "ids" | "observations">(x)) : [];
+    Array.isArray(v)
+      ? v.map((x) => fields<"droneId" | "name" | "ids" | "observations" | "labels">(x))
+      : [];
   const out: RepairRemoval[] = [];
   for (const c of list(b?.counterparts)) {
     const droneId = text(c?.droneId);
@@ -77,6 +117,18 @@ export function repairRemovals(before: unknown): RepairRemoval[] {
           observation: obs,
         });
     });
+  }
+  for (const s of list(b?.startingLabels)) {
+    const droneId = text(s?.droneId);
+    const labels = startingLabels(s?.labels);
+    if (s && droneId && labels)
+      out.push({
+        kind: "labels",
+        key: `s|${droneId}`,
+        droneId,
+        name: text(s.name) ?? droneId,
+        labels,
+      });
   }
   return out;
 }

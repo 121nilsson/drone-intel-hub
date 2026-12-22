@@ -88,7 +88,9 @@ const exceptionColumns: readonly Column<ExceptionRow>[] = [
     cell: (e) => (
       <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
         {e.source}
-        <span className="block font-mono whitespace-nowrap">{e.date.slice(0, 10)}</span>
+        <span className="block font-mono whitespace-nowrap">
+          {e.date.slice(0, 10) || "No date"}
+        </span>
       </span>
     ),
   },

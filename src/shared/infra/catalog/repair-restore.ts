@@ -1,4 +1,6 @@
 import type { Drone, PayloadObservation, SystemRelationClaim } from "@/entities/drone/types";
+import { withInventedLabels, type StartingLabels } from "@/entities/drone/starting-data";
+import { recountSources } from "@/entities/drone/verification-sources";
 import { storedEntry } from "@/shared/infra/catalog-view";
 import type { CatalogDeps } from "./shared";
 
@@ -45,6 +47,27 @@ export function restorePayload(
   };
   const next = apply(drone);
   d.drones.upsert(next, apply);
+  return next;
+}
+
+/** See CatalogMutations.restoreStartingLabels. */
+export function restoreStartingLabels(
+  droneId: string,
+  labels: StartingLabels,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  const drone = storedEntry(d.drones, droneId);
+  const keys = new Set(labels.claims.map((c) => c.specKey));
+  const apply = (fresh: Drone): Drone | undefined => {
+    const back = withInventedLabels(fresh, labels, at);
+    return (
+      back && { ...back, specs: back.specs.map((s) => (keys.has(s.key) ? recountSources(s) : s)) }
+    );
+  };
+  const next = drone && apply(drone);
+  if (!next) return undefined;
+  d.drones.upsert(next, (fresh) => apply(fresh) ?? fresh);
   return next;
 }
 

@@ -3,6 +3,7 @@ import { claimCounts, claimGrade } from "./claim-review";
 import { consensus } from "./consensus";
 import { specGroupOf } from "./spec-groups";
 import { attributeSemantic } from "./spec-engine";
+import { withoutReport } from "./starting-data";
 import type { Drone, SpecAttribute } from "./types";
 import { isFinancialSpec } from "@/entities/procurement/routing";
 
@@ -149,7 +150,9 @@ function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undef
     display: `${String(claim.value)} (unit not evidenced)`,
     unconfirmed: claimGrade(claim) === "unconfirmed",
     disputed: false,
-    sources: new Set(spec.claims.filter(claimCounts).map((x) => x.source)).size,
+    sources: new Set(
+      spec.claims.filter((x) => claimCounts(x) && !withoutReport(x)).map((x) => x.source),
+    ).size,
     semantic,
     unitNotEvidenced: true,
   };

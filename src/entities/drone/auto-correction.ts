@@ -1,6 +1,7 @@
 import { ANALYST_SOURCE } from "./claim-review";
 import { rawPoint } from "./consensus";
 import { attributeSemantic } from "./spec-engine";
+import { withoutReport } from "./starting-data";
 import { convert, normalizeQuantityLoose } from "@/entities/normalization/units";
 import type { AutoCorrection, FlightProfile, SpecAttribute, SpecClaim } from "./types";
 
@@ -154,9 +155,10 @@ const clean = (n: number) => Number(n.toPrecision(6));
 
 /**
  * A claim another claim can be measured against: one nobody has ruled out, and not itself a
- * correction, so one corrected figure cannot vouch for the next.
+ * correction, so one corrected figure cannot vouch for the next. Starting data is no report.
  */
 function independent(c: SpecClaim): boolean {
+  if (withoutReport(c)) return false;
   if (c.review) return c.review.verdict === "confirmed";
   if (c.autoCorrection?.applied) return false;
   return c.adjudication?.verdict !== "outlier";

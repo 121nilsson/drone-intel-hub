@@ -7,6 +7,7 @@ import {
   sameFigure,
   type ContradictionGround,
 } from "@/entities/drone/contradiction-grounds";
+import { withoutReport } from "@/entities/drone/starting-data";
 import type { Drone, SpecAttribute } from "@/entities/drone/types";
 import { ProviderOutageError, type ContradictionAdjudicator } from "@/shared/contracts/ai";
 import type { DroneRepository } from "@/shared/contracts/repository";
@@ -75,8 +76,10 @@ export async function adjudicateContradictions(
   for (const { drone, spec } of queue.slice(0, max)) {
     // A claim an analyst rejected is settled. Offering it as a candidate would let the check
     // back a figure a person has already ruled out, so it is left out of the question and its
-    // record is left as it is.
-    const asked = spec.claims.flatMap((c, i) => (c.review?.verdict === "rejected" ? [] : [i]));
+    // record is left as it is. Starting data is no report, so it can neither be backed nor lose.
+    const asked = spec.claims.flatMap((c, i) =>
+      c.review?.verdict === "rejected" || withoutReport(c) ? [] : [i],
+    );
     let verdict;
     try {
       verdict = await opts.adjudicate({

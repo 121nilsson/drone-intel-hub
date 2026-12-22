@@ -12,7 +12,7 @@ export function EvolutionTimeline({ drone: d }: { drone: Drone }) {
             <li key={i} className="mb-4 ml-4 min-w-0">
               <span className="absolute -left-1.5 mt-1.5 h-3 w-3 border border-primary bg-background" />
               <p className="font-mono text-xs text-muted-foreground">
-                {e.date.slice(0, 10)} · {e.kind}
+                {e.date.slice(0, 10) || "No date"} · {e.kind}
               </p>
               <p className="min-w-0 break-words text-sm [overflow-wrap:anywhere]">
                 {e.description}{" "}

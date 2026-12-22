@@ -15,7 +15,7 @@ export function ClaimTimeline({ drone: d }: { drone: Drone }) {
             <li key={`${spec.key}-${index}`} className="mb-3 ml-4 min-w-0">
               <span className="absolute -left-1.5 mt-1.5 h-2.5 w-2.5 border border-primary bg-background" />
               <p className="font-mono text-xs text-muted-foreground">
-                {(claim.date ?? "").slice(0, 10)} · {spec.label}
+                {(claim.date ?? "").slice(0, 10) || "No date"} · {spec.label}
               </p>
               <p className="min-w-0 break-words text-sm [overflow-wrap:anywhere]">
                 {cleanReading(spec, claim)}{" "}

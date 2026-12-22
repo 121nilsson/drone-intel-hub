@@ -18,6 +18,7 @@ import {
 import { Tag, Eyebrow } from "@/shared/ui/primitives";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import { claimKey } from "@/entities/drone/claim-review";
+import { noPostOrigin } from "./provenance-labels";
 import type { ClaimSelection } from "./provenance-types";
 import { ClaimReviewPanel } from "./claim-review-panel";
 import { VerificationPanel } from "./verification-panel";
@@ -66,17 +67,20 @@ export function ProvenanceSheet({
                   className="max-w-full"
                 />
                 {claim.date && <span className="shrink-0">· {claim.date.slice(0, 10)}</span>}
-                <Link
-                  to="/dispatches"
-                  search={{
-                    q: dispatch
-                      ? (dispatch.url ?? dispatch.externalId ?? dispatch.id)
-                      : (claim.source ?? droneName),
-                  }}
-                  className="shrink-0 font-mono text-xs text-primary hover:underline"
-                >
-                  {dispatch ? "View post →" : "Search in feed →"}
-                </Link>
+                {/* A claim that came from no post has nothing to look for in the feed. */}
+                {claim.sourceId && (
+                  <Link
+                    to="/dispatches"
+                    search={{
+                      q: dispatch
+                        ? (dispatch.url ?? dispatch.externalId ?? dispatch.id)
+                        : claim.source,
+                    }}
+                    className="shrink-0 font-mono text-xs text-primary hover:underline"
+                  >
+                    {dispatch ? "View post →" : "Search in feed →"}
+                  </Link>
+                )}
               </SheetDescription>
             </SheetHeader>
             <div className="mt-4 space-y-4 text-sm">
@@ -143,11 +147,7 @@ export function ProvenanceSheet({
                   </div>
                 </div>
               ) : (
-                <p className="border-t border-border pt-4 text-muted-foreground">
-                  {claim.sourceId
-                    ? "The source post is no longer in the archive."
-                    : "Seed or analyst claim — no saved source post."}
-                </p>
+                <NoPostNote claim={claim} />
               )}
               <Link
                 to="/dispatches"
@@ -161,6 +161,21 @@ export function ProvenanceSheet({
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** What a claim without a saved post is, with the page it was read from when it names one. */
+function NoPostNote({ claim }: { claim: SpecClaim }) {
+  const { text, href } = noPostOrigin(claim);
+  return (
+    <div className="space-y-2 border-t border-border pt-4 text-muted-foreground">
+      <p>{text}</p>
+      {href && (
+        <ExternalSourceLink href={href} className="font-mono text-xs">
+          Open original
+        </ExternalSourceLink>
+      )}
+    </div>
   );
 }
 

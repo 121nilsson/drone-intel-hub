@@ -17,6 +17,7 @@ import { feedsNumbers, unitStanding } from "./unit-policy";
 import { toleranceFor, type AttributeTolerance } from "@/entities/normalization/core-registry";
 import { claimCounts, claimGrade, claimKey, correctedPoint } from "./claim-review";
 import { clusterObservations } from "./verification-sources";
+import { withoutReport } from "./starting-data";
 import { claimTime, findStepChange } from "./figure-drift";
 import type { SourceInterest } from "@/entities/source/source-interest";
 import type { SpecAttribute, SpecClaim } from "./types";
@@ -72,7 +73,10 @@ export interface Consensus {
    * shown, labelled unconfirmed, and kept apart from a confirmed one.
    */
   unconfirmed?: boolean;
-  /** Uncertain claims left out because other claims in the spec are confirmed. */
+  /**
+   * Uncertain claims left out because other claims in the spec are confirmed, and starting data
+   * left out because a report gives the figure.
+   */
   unconfirmedClaims?: number;
   /**
    * What a reader sees. Non-disputed: the median (or the range or bound a single source gave).
@@ -95,9 +99,15 @@ export interface Consensus {
   spreadPct?: number;
   /** Indexes of point claims that sit at least 60% away from the median. */
   outliers?: number[];
-  /** Distinct sources, where sources that repeat one post or one outlet count once. */
+  /**
+   * Distinct sources, where sources that repeat one post or one outlet count once. Zero when the
+   * figure is starting data no report has given (starting-data.ts).
+   */
   sources: number;
-  /** Sources materially disagree beyond the attribute's tolerance (see core-registry). */
+  /**
+   * Sources materially disagree beyond the attribute's tolerance (see core-registry). Never true
+   * without a source: starting figures that differ show in `observedSpread`.
+   */
   disputed: boolean;
   confidence: "high" | "medium" | "low";
   /** One entry per counted source that states a range or a bound. */
@@ -470,21 +480,25 @@ export function consensus(spec: SpecAttribute, opts: ConsensusOptions = {}): Con
  * The claims that feed the figures, with their index in `spec.claims`. A claim the checks left
  * uncertain never adds to a confirmed value or to its source count: while anything in the spec is
  * confirmed, the uncertain ones are left out (and counted in `left`). A spec with nothing
- * confirmed keeps them, and `unconfirmed` says every one of them is uncertain.
+ * confirmed keeps them, and `unconfirmed` says every one of them is uncertain. Starting data
+ * speaks only while no report does: whatever a report's grade, it says more than a figure nobody
+ * can show the origin of.
  */
 function countedClaims(spec: SpecAttribute): {
   counted: { claim: SpecClaim; i: number }[];
   unconfirmed: boolean;
   left: number;
 } {
-  const counted = spec.claims.flatMap((claim, i) => (claimCounts(claim) ? [{ claim, i }] : []));
+  const all = spec.claims.flatMap((claim, i) => (claimCounts(claim) ? [{ claim, i }] : []));
+  const reported = all.filter(({ claim }) => !withoutReport(claim));
+  const counted = reported.length ? reported : all;
   const grades = counted.map(({ claim }) => claimGrade(claim));
   if (grades.includes("confirmed")) {
     const kept = counted.filter((_, k) => grades[k] !== "unconfirmed");
-    return { counted: kept, unconfirmed: false, left: counted.length - kept.length };
+    return { counted: kept, unconfirmed: false, left: all.length - kept.length };
   }
   const allUncertain = counted.length > 0 && grades.every((g) => g === "unconfirmed");
-  return { counted, unconfirmed: allUncertain, left: 0 };
+  return { counted, unconfirmed: allUncertain, left: all.length - counted.length };
 }
 
 /** What aggregate() saw, for the step-change check: each counted source with its whole cluster. */
@@ -592,12 +606,16 @@ function aggregate(
   // One observation per outlet or repost cluster, stated by the cluster's latest claim. An outlet
   // that restated its figure counts once, with the restated figure; a wire text carried by two
   // outlets counts once, whatever figure each of them printed.
-  const observed = clusterObservations(kept.map(({ claim }) => claim)).map((cluster) => {
-    const claim = cluster.reduce((latest, c) => (supersedes(c, latest) ? c : latest));
-    return { claim, index: indexOf.get(claim)!, cluster };
-  });
-  const sources = observed.length;
-  trace.clusters = observed.map((o) => o.cluster);
+  const clusters = clusterObservations(kept.map(({ claim }) => claim));
+  // Nothing but starting data: its figures are shown, each as it is, and none is a source.
+  const observed = (clusters.length ? clusters : kept.map(({ claim }) => [claim])).map(
+    (cluster) => {
+      const claim = cluster.reduce((latest, c) => (supersedes(c, latest) ? c : latest));
+      return { claim, index: indexOf.get(claim)!, cluster };
+    },
+  );
+  const sources = clusters.length;
+  trace.clusters = clusters;
   const readings: Reading[] = observed.flatMap(({ claim, index }) => {
     // A corrected reading is already in the spec's unit (rawPoint is what it was derived from).
     const fixed = correctedPoint(claim);
@@ -632,7 +650,7 @@ function aggregate(
       counts.set(String(claim.value), (counts.get(String(claim.value)) ?? 0) + 1),
     );
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    const agree = top ? top[1] / sources : 0;
+    const agree = top ? top[1] / observed.length : 0;
     return {
       display: top?.[0] ?? "—",
       sources,
@@ -666,7 +684,7 @@ function aggregate(
   const envMin = finiteLows.length ? Math.min(...finiteLows) : undefined;
   const envMax = finiteHighs.length ? Math.max(...finiteHighs) : undefined;
 
-  const disputed = disputedAt(intervals, central, toleranceFor(semantic));
+  const disputed = sources > 0 && disputedAt(intervals, central, toleranceFor(semantic));
   const unit = hasPoints
     ? (targetUnit(spec) ?? pointReadings.find((r) => r.m.unit)?.m.unit ?? spec.unit)
     : readable.find((r) => r.m.unit)?.m.unit;
