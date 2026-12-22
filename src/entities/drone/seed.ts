@@ -1,7 +1,8 @@
 import { STARTING_SOURCE } from "./starting-data";
 import type { Drone, SpecAttribute } from "./types";
 
-const ago = (d: number) => new Date(Date.now() - d * 86400000).toISOString();
+/** The day the starting catalogue was written, the only date known for it. */
+const WRITTEN = "2026-10-05T00:00:00.000Z";
 /** Figures from before the catalogue read any report: no outlet and no date is known for them. */
 const s = (
   key: string,
@@ -78,8 +79,8 @@ export const SEED_DRONES: Drone[] = [
       },
     ],
     counterpartIds: ["lyutyi"],
-    createdAt: ago(200),
-    updatedAt: ago(3),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "lyutyi",
@@ -112,8 +113,8 @@ export const SEED_DRONES: Drone[] = [
       },
     ],
     counterpartIds: ["geran-2"],
-    createdAt: ago(150),
-    updatedAt: ago(6),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "lancet-3",
@@ -149,8 +150,8 @@ export const SEED_DRONES: Drone[] = [
       },
     ],
     counterpartIds: ["warmate"],
-    createdAt: ago(300),
-    updatedAt: ago(2),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "warmate",
@@ -173,8 +174,8 @@ export const SEED_DRONES: Drone[] = [
     components: [{ part: "Datalink", manufacturer: "WB Electronics", origin: "PL" }],
     evolution: [],
     counterpartIds: ["lancet-3"],
-    createdAt: ago(300),
-    updatedAt: ago(60),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "kvn-fiber",
@@ -206,8 +207,8 @@ export const SEED_DRONES: Drone[] = [
       },
     ],
     counterpartIds: ["ua-fiber-fpv"],
-    createdAt: ago(120),
-    updatedAt: ago(1),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "ua-fiber-fpv",
@@ -234,8 +235,8 @@ export const SEED_DRONES: Drone[] = [
       },
     ],
     counterpartIds: ["kvn-fiber"],
-    createdAt: ago(100),
-    updatedAt: ago(5),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "magura-v5",
@@ -268,8 +269,8 @@ export const SEED_DRONES: Drone[] = [
       },
     ],
     counterpartIds: ["katran-x"],
-    createdAt: ago(250),
-    updatedAt: ago(4),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "katran-x",
@@ -288,8 +289,8 @@ export const SEED_DRONES: Drone[] = [
       { date: "", kind: "other", description: "First cataloged", source: STARTING_SOURCE },
     ],
     counterpartIds: ["magura-v5"],
-    createdAt: ago(2),
-    updatedAt: ago(2),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "courier-ugv",
@@ -316,8 +317,8 @@ export const SEED_DRONES: Drone[] = [
       { date: "", kind: "payload", description: "Onboard jammer fitted", source: STARTING_SOURCE },
     ],
     counterpartIds: ["termit"],
-    createdAt: ago(80),
-    updatedAt: ago(3),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "termit",
@@ -342,8 +343,8 @@ export const SEED_DRONES: Drone[] = [
     components: [],
     evolution: [],
     counterpartIds: ["courier-ugv"],
-    createdAt: ago(5),
-    updatedAt: ago(5),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "tor-m2",
@@ -370,8 +371,8 @@ export const SEED_DRONES: Drone[] = [
     components: [],
     evolution: [],
     counterpartIds: ["geran-2"],
-    createdAt: ago(10),
-    updatedAt: ago(10),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "volnorez",
@@ -393,8 +394,8 @@ export const SEED_DRONES: Drone[] = [
     components: [],
     evolution: [],
     counterpartIds: [],
-    createdAt: ago(10),
-    updatedAt: ago(10),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
   {
     id: "edm4s-skywiper",
@@ -421,8 +422,8 @@ export const SEED_DRONES: Drone[] = [
     components: [],
     evolution: [],
     counterpartIds: [],
-    createdAt: ago(10),
-    updatedAt: ago(10),
+    createdAt: WRITTEN,
+    updatedAt: WRITTEN,
   },
 ];
 

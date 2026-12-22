@@ -14,6 +14,7 @@ import {
 import { outletAccuracy } from "@/entities/source/outlet-accuracy";
 import { noPostOrigin } from "@/features/dossier/provenance-labels";
 import { repairRemovals } from "@/features/autonomy/repair-removals";
+import { buildBriefing } from "@/features/briefing/briefing-data";
 import type { DroneRepository, ProcurementRepository } from "@/shared/contracts/repository";
 import { restoreStartingLabels } from "@/shared/infra/catalog/repair-restore";
 import { repairCatalog, repairLedgerEntry } from "@/shared/infra/ingest/repair-catalog";
@@ -73,6 +74,16 @@ describe("the seed", () => {
     const rows = SEED_DRONES.flatMap((d) => [...d.specs.flatMap((s) => s.claims), ...d.evolution]);
     expect(rows.length).toBeGreaterThan(50);
     expect(rows.filter((r) => r.source !== STARTING_SOURCE || r.date !== "")).toEqual([]);
+  });
+
+  it("dates every entry the day it was written, so a fresh install calls none of them new", () => {
+    const days = SEED_DRONES.flatMap((d) => [d.createdAt, d.updatedAt]);
+    expect([...new Set(days)]).toEqual(["2026-10-05T00:00:00.000Z"]);
+    expect(buildBriefing(SEED_DRONES, [], Date.parse(AT))).toMatchObject({
+      newSystems: [],
+      newClaims: [],
+      drift: [],
+    });
   });
 
   it("holds nothing the repair would change", () => {
