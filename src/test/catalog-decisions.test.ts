@@ -40,6 +40,9 @@ it("writes one ledger event per merge and promotion, and says which can be taken
   ]);
   expect(events[0]).toMatchObject({ targetCollection: "drones", targetId: "shahed-136" });
   expect(events[2]).toMatchObject({ targetId: "shahed-136/c3", after: { readings } });
+  // The row with an undo says which report it is about: an entry gains several.
+  expect(events[2]!.reason).toContain(base.source);
+  expect(events[0]!.reason).not.toContain(base.source);
 });
 
 it("writes nothing for no decisions", async () => {

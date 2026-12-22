@@ -43,7 +43,8 @@ export async function recordCatalogDecisions(decisions: readonly CatalogDecision
       },
       reason: promoted
         ? `${d.droneName}: added as a new system by ${d.by}`
-        : `${d.droneName}: report merged by ${d.by}`,
+        : // Which report it was: the undo on the row is about that one.
+          `${d.droneName}: report merged by ${d.by}${undoable ? `, from ${d.source}` : ""}`,
       confidence: d.confidence,
       reversible: promoted || undoable,
     });
