@@ -27,6 +27,7 @@ import {
   readEntailmentReply,
   readingOrder,
   textHash,
+  type PostDue,
 } from "@/entities/drone/entailment";
 import { evidenceCheck } from "@/entities/drone/verification-evidence";
 import type { ClaimEntailment, Drone, SpecClaim } from "@/entities/drone/types";
@@ -105,19 +106,51 @@ describe("a passage that is not in the post still fails", () => {
 });
 
 describe("the order a run reads in", () => {
-  const post = (id: string, again: boolean) => ({ id, again });
+  const post = (id: string, again: boolean, over: Partial<PostDue> = {}) => ({
+    id,
+    again,
+    audited: false,
+    gain: "new" as const,
+    at: 0,
+    ...over,
+  });
+  const order = (
+    due: ReturnType<typeof post>[],
+    againPerRun: number,
+    turn = 0,
+    auditedPerRun = 2,
+  ) => readingOrder(due, { againPerRun, turn, auditedPerRun }).map((p) => p.id);
 
   it("reads what was never read first, then a few of those read again", () => {
     const due = [post("a", true), post("new", false), post("b", true), post("c", true)];
-    expect(readingOrder(due, 2, 0).map((p) => p.id)).toEqual(["new", "a", "b"]);
+    expect(order(due, 2)).toEqual(["new", "a", "b"]);
+  });
+
+  it("reads a leading figure nobody has read before other new claims, and those before re-asks", () => {
+    const due = [
+      post("changed", false, { gain: "changed", at: 9 }),
+      post("new", false, { at: 8 }),
+      post("old headline", false, { gain: "headline", at: 1 }),
+      post("headline", false, { gain: "headline", at: 2 }),
+      post("lost", true, { gain: "changed", at: 10 }),
+    ];
+    expect(order(due, 2)).toEqual(["headline", "old headline", "new", "changed", "lost"]);
+  });
+
+  it("keeps audited claims in front, but never all of a run", () => {
+    const audited = ["x", "y", "z"].map((id, i) =>
+      post(id, false, { audited: true, gain: "changed", at: 9 - i }),
+    );
+    const due = [post("headline", false, { gain: "headline" }), ...audited];
+    expect(order(due, 2)).toEqual(["x", "y", "headline", "z"]);
   });
 
   it("moves on each run, so posts no reader answers for do not block the rest", () => {
     const due = ["a", "b", "c"].map((id) => post(id, true));
-    const seen = [0, 1, 2].flatMap((turn) => readingOrder(due, 1, turn).map((p) => p.id));
+    const seen = [0, 1, 2].flatMap((turn) => order(due, 1, turn));
     expect(seen).toEqual(["a", "b", "c"]);
-    expect(readingOrder(due, 5, 1)).toHaveLength(3);
-    expect(readingOrder([], 2, 7)).toEqual([]);
+    expect(order(due, 5, 1)).toHaveLength(3);
+    expect(order([], 2, 7)).toEqual([]);
   });
 });
 

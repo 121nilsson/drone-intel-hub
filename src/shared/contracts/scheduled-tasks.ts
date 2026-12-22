@@ -211,7 +211,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "55 * * * *",
     label: "Second reader",
     every: "hourly at :55",
-    does: 'An independent model checks the claims the deterministic checks left uncertain, and every audited claim, within the daily token ceiling. An answer lost because the passage it quoted was not found in the post, and was not kept, is asked for once more, two posts an hour. It never changes a claim\'s deterministic state. Where its injected controls earn it, its "supported" confirms an uncertain claim and its "contradicted", with a passage from the post, takes an uncertain claim out of the count (shown, not hidden); both are re-stamped every run and taken back when a stratum drifts or AI_VERIFIER_VOTE is off.',
+    does: 'An independent model checks the claims the deterministic checks left uncertain, and every audited claim, within the daily token ceiling. Audited claims take at most half of a run; then come claims it never read on the leading figures of a system, other claims it never read, and claims that changed since it read them. An answer lost because the passage it quoted was not found in the post, and was not kept, is asked for once more, two posts an hour. It never changes a claim\'s deterministic state. Where its injected controls earn it, its "supported" confirms an uncertain claim and its "contradicted", with a passage from the post, takes an uncertain claim out of the count (shown, not hidden); both are re-stamped every run and taken back when a stratum drifts or AI_VERIFIER_VOTE is off.',
     switch: "ai_verifier",
   },
   {

@@ -106,6 +106,10 @@ export function headlineKind(d: KindInput): HeadlineKind {
   return "airframe";
 }
 
+/** Whether a system of this kind is led by this figure: one a reader looks up a system for. */
+export const isHeadlineSpec = (d: KindInput, spec: SpecAttribute): boolean =>
+  HEADLINE_ORDER_BY_KIND[headlineKind(d)].includes(attributeSemantic(spec));
+
 export interface HeadlineFigure {
   label: string;
   /** The consensus value with its unit. */
