@@ -6,8 +6,10 @@ import {
   entailmentPrompt,
   entailmentQuestion,
   independentReader,
+  lostQuote,
   needsEntailment,
   readEntailmentReply,
+  readingOrder,
   textHash,
   toEntailment,
   type EntailmentQuestion,
@@ -76,6 +78,12 @@ export const CEILING = {
 const BUDGETED = ["verifier", "challenger", "controls", "identity", "jury", "relevance"];
 /** Posts read per run: the backlog spreads over a few hourly runs instead of one long one. */
 const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
+/**
+ * Of those, the posts read again only because an earlier answer was lost to its quote (119 on
+ * 2026-12-22, one call each, about 3,200 weighted output tokens): 48 a day, so the repair takes
+ * days and about 2 % of the provider account's daily allowance.
+ */
+const REREAD_POSTS_PER_RUN = 2;
 /** A reasoning model's thinking counts as output, so a call is budgeted at this before it runs. */
 export const OUTPUT_RESERVE = 2500;
 /** Characters per token, for a provider that reports no usage. Conservative for Cyrillic. */
@@ -225,7 +233,7 @@ export async function runEntailment(): Promise<SecondReaderRun> {
   );
   // Only what still needs reading against the post as it stands: audited claims first, because
   // they are what the reader is measured on, then the newest posts.
-  const queue = [...byPost.entries()]
+  const waiting = [...byPost.entries()]
     .flatMap(([id, targets]) => {
       const post = posts.get(id);
       if (!post?.text) return [];
@@ -233,7 +241,7 @@ export async function runEntailment(): Promise<SecondReaderRun> {
       const hash = textHash(text);
       // A reading is only current for the claim it was given on: a changed figure under an
       // unchanged post is read again, and so is a reading that never recorded the claim.
-      const due = targets.filter((t) =>
+      const stale = targets.filter((t) =>
         needsEntailment(
           t.claim,
           hash,
@@ -241,13 +249,18 @@ export async function runEntailment(): Promise<SecondReaderRun> {
           text.length,
         ),
       );
-      return due.length ? [{ id, text: post.text, at: +post.created_at, hash, due }] : [];
+      const due = targets.filter((t) => stale.includes(t) || lostQuote(t.claim));
+      return due.length
+        ? [{ id, text: post.text, at: +post.created_at, hash, due, again: !stale.length }]
+        : [];
     })
     .sort(
       (a, b) =>
         Number(b.due.some((t) => audited.has(t.claim.id))) -
           Number(a.due.some((t) => audited.has(t.claim.id))) || b.at - a.at,
     );
+  const queue = readingOrder(waiting, REREAD_POSTS_PER_RUN, Math.floor(Date.now() / 3_600_000));
+  const later = waiting.length - queue.length;
 
   const verdicts = new Map<string, ClaimEntailment>();
   const postTexts = new Map<string, string>();
@@ -339,7 +352,13 @@ export async function runEntailment(): Promise<SecondReaderRun> {
   ).size;
   return {
     ran: true,
-    reason: stop || (queue.length ? "tried every post that was due" : "nothing due"),
+    reason:
+      stop ||
+      (later
+        ? `tried every new post that was due; ${later} to read again wait for a later run`
+        : queue.length
+          ? "tried every post that was due"
+          : "nothing due"),
     posts: answeredPosts,
     claims: all.length,
     supported: count("supported"),
@@ -348,7 +367,7 @@ export async function runEntailment(): Promise<SecondReaderRun> {
     contradicted: count("contradicted"),
     notFound: count("not_found"),
     uncertain: count("uncertain"),
-    deferred: queue.length - answeredPosts,
+    deferred: waiting.length - answeredPosts,
     tokens,
   };
 }
