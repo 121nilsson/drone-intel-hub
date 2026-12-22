@@ -106,7 +106,7 @@ describe("LedgerPage", () => {
     restoreStartingLabels.mockReturnValue({ name: "Geran-2" });
     open();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Taken out or dated by this run 4" }),
+      await screen.findByRole("button", { name: "Taken out or redated by this run 4" }),
     );
     const buttons = screen.getAllByRole("button", { name: "Put it back" });
     fireEvent.click(buttons[0]!);
@@ -122,7 +122,7 @@ describe("LedgerPage", () => {
     restoreEventDate.mockReturnValue({ name: "Geran" });
     fireEvent.click(buttons[3]!);
     expect(restoreEventDate).toHaveBeenCalledWith("geran", dated);
-    expect(screen.getByText(/dated 2026-12-04 from “Friday evening, Dec. 4”/)).toBeInTheDocument();
+    expect(screen.getByText(/“Friday evening, Dec. 4”: no date → 2026-12-04/)).toBeInTheDocument();
   });
 
   it("rejects a figure a catalogue repair put back, as the analyst's verdict", async () => {

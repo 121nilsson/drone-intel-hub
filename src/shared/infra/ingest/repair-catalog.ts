@@ -66,7 +66,7 @@ export interface CatalogRepairReport {
   /**
    * What the repair took out of stored records and nothing else holds: the counterpart links, the
    * payload observations and the outlets and dates its starting data carried, whole, and the events
-   * it dated as they were before, so the ledger event can say what they were and a person can put
+   * whose date it changed as they were before, so the ledger event can say what they were and a person can put
    * one back.
    */
   removed: {
@@ -382,7 +382,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
   sensors: "entr(ies) with sensors filed under their category",
   payloads: "weapon count(s) dropped from payloads",
   starting_data: "entr(ies) with starting data no longer credited to an outlet",
-  event_date: "event(s) given the date their report states",
+  event_date: "event date(s) read again from the report's wording",
   procurement: "deal(s) filed as procurement",
   links: "deal link set(s) narrowed",
   relations: "relation link(s) copied or counterpart link(s) removed",
@@ -392,7 +392,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
 /**
  * The ledger's reading of one applied repair run: how many changes of each kind on how many
  * entries, which entries, and in `before` what was taken out whole (counterpart links, payload
- * observations, starting data's labels, events before they were dated), which is what a person needs to put one back. Undefined for a run that changed
+ * observations, starting data's labels, events before their date changed), which is what a person needs to put one back. Undefined for a run that changed
  * nothing. Pure; `recordCatalogRepair` writes it.
  */
 export function repairLedgerEntry(rep: CatalogRepairReport):

@@ -1040,10 +1040,11 @@ export interface Drone {
    */
   reportedEvents?: ReportedEvent[];
   /**
-   * Dates an analyst took back, by the report and event they were read for (`dateReadingKey`). Kept on the entry, not
-   * on the event: a re-read of the post takes its events out and files them anew.
+   * Dates an analyst took back, by the report and event they were read for (`dateReadingKey`), with
+   * the date the event keeps instead, if any. Kept on the entry, not on the event: a re-read of the
+   * post takes its events out and files them anew.
    */
-  undatedReports?: Array<{ key: string; by: "analyst"; at: string }>;
+  undatedReports?: Array<{ key: string; date?: string; by: "analyst"; at: string }>;
   rf: RFLink[];
   components: SupplyComponent[];
   payloads?: PayloadObservation[];

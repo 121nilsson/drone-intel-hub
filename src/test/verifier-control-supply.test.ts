@@ -691,11 +691,41 @@ describe("the hourly job, with a claim that was already an altered control", () 
     const fake = repo(allThree());
     fake.r.usedToday = async () => ({ input: CEILING.input * 0.6, output: 0 });
     setServerServices({ backend: backend(drones()), verification: fake.r });
-    expect(await runVerifierControls()).toMatchObject({ asked: 0, realErrors: { asked: 0 } });
+    const held = await runVerifierControls();
+    expect(held).toMatchObject({ asked: 0, realErrors: { asked: 0 } });
+    // The run says they were left, and why: "asked every control due" would hide it.
+    expect(held.reason).toContain("1 real-error control(s) left for later: they stop at 50 % of");
+    expect(held.reason).not.toContain("every control due");
 
     const fresh = repo([]);
     fresh.r.usedToday = fake.r.usedToday;
     setServerServices({ backend: backend(drones()), verification: fresh.r });
-    expect(await runVerifierControls()).toMatchObject({ asked: 1, realErrors: { asked: 0 } });
+    const partly = await runVerifierControls();
+    expect(partly).toMatchObject({ asked: 1, realErrors: { asked: 0 } });
+    // The run's one post was asked for a vote, so no real-error control was due.
+    expect(partly.reason).toContain("asked every control due");
+  });
+
+  it("counts only the real-error controls still left when the limit comes between two", async () => {
+    const ids = ["c1", "c2", "c3"];
+    const claims = ids.map((id) => claim({ id, sourceId: `p-${id}` }));
+    const fake = repo(ids.flatMap((claimId) => allThree().map((a) => ({ ...a, claimId }))));
+    const postTexts = fake.r.postTexts;
+    fake.r.postTexts = async (wanted) =>
+      (await postTexts(["p1"])).flatMap((p) => wanted.map((id) => ({ ...p, id })));
+    const record = fake.r.recordControl;
+    let answered = 0;
+    fake.r.recordControl = async (c) => {
+      answered++;
+      return record(c);
+    };
+    fake.r.usedToday = async () => ({ input: answered ? CEILING.input * 0.6 : 0, output: 0 });
+    setServerServices({
+      backend: backend([system("lancet-3", "Lancet-3", claims), ...drones().slice(1)]),
+      verification: fake.r,
+    });
+    const run = await runVerifierControls();
+    expect(run).toMatchObject({ asked: 0, realErrors: { asked: 1 } });
+    expect(run.reason).toContain("; 2 real-error control(s) left for later");
   });
 });

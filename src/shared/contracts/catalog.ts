@@ -68,9 +68,10 @@ export interface CatalogMutations {
    */
   restoreStartingLabels(droneId: string, labels: StartingLabels): Drone | undefined;
   /**
-   * Take back a date the catalogue repair read from an event's wording, as the `catalog_repaired`
-   * event kept it: events the date had made one are apart again. They are marked, so the repair
-   * does not date them again. Returns the entry, or undefined when it or the dated event is gone.
+   * Take back a date the catalogue repair filled, corrected or took off by an event's wording, as the
+   * `catalog_repaired` event kept it: the event has the date it had, or none, and events the change
+   * had made one are apart again. They are marked, so the repair leaves them from then on. Returns
+   * the entry, or undefined when it or the event is gone, or the date was put back already.
    */
   restoreEventDate(droneId: string, dated: DatedEvent): Drone | undefined;
   /**

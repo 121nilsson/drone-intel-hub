@@ -312,13 +312,15 @@ export const dateReadingKey = (
   s: ReportedEventSource,
 ): string => [sourceKey(s), fold(s.wording), e.kind, e.country ?? "", fold(e.place)].join("|");
 
-/** Whether an analyst took back a date read from one of the event's reports. */
+/** The analyst's word that a date read from one of the event's reports is not to be used. */
 export const dateTakenBack = (
   drone: Pick<Drone, "undatedReports">,
   e: Pick<ReportedEvent, "kind" | "country" | "place" | "sources">,
-): boolean =>
-  !!drone.undatedReports?.length &&
-  e.sources.some((s) => drone.undatedReports!.some((r) => r.key === dateReadingKey(e, s)));
+) => {
+  if (!drone.undatedReports?.length) return undefined;
+  const keys = new Set(e.sources.map((s) => dateReadingKey(e, s)));
+  return drone.undatedReports.find((r) => keys.has(r.key));
+};
 
 /** The entry with this reading's events filed under it; the entry itself when there are none. */
 export function addReportedEvents(
@@ -333,7 +335,9 @@ export function addReportedEvents(
       drone.reportedEvents,
       events.map((e) => {
         const { date, ...undated } = toReportedEvent(e, ctx);
-        return !date || dateTakenBack(drone, undated) ? undated : { ...undated, date };
+        const kept = dateTakenBack(drone, undated);
+        const use = kept ? kept.date : date;
+        return use ? { ...undated, date: use } : undated;
       }),
     ),
   };
