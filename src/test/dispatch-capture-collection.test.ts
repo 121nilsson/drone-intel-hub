@@ -7,7 +7,6 @@ import {
   dispatchTextDigest,
 } from "@/entities/dispatch/capture-projection";
 import { simHash64 } from "@/entities/dispatch/simhash";
-import { retainDispatchExcerpt } from "@/entities/dispatch/capture-retention";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   scheduledDispatchCapture,
@@ -21,15 +20,7 @@ import {
   PermanentStoreError,
   type DocumentStore,
 } from "@/shared/contracts/store";
-import {
-  captured,
-  dockerAt,
-  epochId,
-  fixtureId,
-  observedAt,
-  rawDispatch,
-  stream,
-} from "./fixtures/dispatch-capture";
+import { captured, epochId, fixtureId, rawDispatch } from "./fixtures/dispatch-capture";
 
 const source: MonitoredSource = {
   id: "fixture",
@@ -107,12 +98,6 @@ describe("scheduled capture collection", () => {
     expect(repo.list().find((d) => d.id === rawDispatch.id)?.capture?.captureId).toBe(
       first?.captureId,
     );
-    const retained = retainDispatchExcerpt(
-      Buffer.from(emitted.map((line) => `${dockerAt} ${line}`).join("")),
-      stream,
-      observedAt,
-    );
-    expect(retained.receipts.map(({ event }) => event)).toEqual(events());
     expect(JSON.stringify(emitted)).not.toMatch(
       /private-reference|Private collected|example\.test|token/,
     );

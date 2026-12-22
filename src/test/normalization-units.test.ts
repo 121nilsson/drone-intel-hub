@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CANONICAL_UNIT,
+  UNIT_NORMALIZER_VERSION,
   canonicalUnitFor,
   convert,
   displayUnit,
@@ -185,5 +187,60 @@ describe("acceleration is never read as speed (findUnit path)", () => {
       canonicalUnit: "km/h",
       canonicalValue: 36,
     });
+  });
+});
+
+describe("standalone unit classification", () => {
+  it("CANONICAL_UNIT is frozen at runtime", () => {
+    expect(Object.isFrozen(CANONICAL_UNIT)).toBe(true);
+  });
+
+  it("golden unit classification, pinned to UNIT_NORMALIZER_VERSION", () => {
+    // Changing any of these means recognition behaviour changed: bump UNIT_NORMALIZER_VERSION
+    // in units.ts, then update this table and the version below together.
+    expect(UNIT_NORMALIZER_VERSION).toBe("1.1.0");
+    const golden: Record<string, string | null> = {
+      g: "kg",
+      kg: "kg",
+      lb: "kg",
+      km: "km",
+      m: "km",
+      mi: "km",
+      "km/h": "km/h",
+      "m/s": "km/h",
+      "m/s2": "m/s2",
+      "m/s²": "m/s2",
+      "м/с2": "m/s2",
+      mph: "km/h",
+      kt: "km/h",
+      min: "min",
+      h: "min",
+      W: "W",
+      kW: "W",
+      hp: "W",
+      l: "l",
+      gal: "l",
+      N: "N",
+      g_load: "g_load",
+      "units/month": "units/month",
+      deg: null,
+      "°": null,
+      banana: null,
+    };
+    for (const [unit, expected] of Object.entries(golden)) {
+      expect(canonicalUnitFor(unit) ?? null, unit).toBe(expected);
+    }
+  });
+
+  it("rejects strings that only START with a unit", () => {
+    for (const u of ["m/s3", "m/s2x", "m/sec ond", "km/hx", "kgx", "m/s2 per s"]) {
+      expect(canonicalUnitFor(u), u).toBeUndefined();
+    }
+  });
+
+  it("convert() applies the same rule", () => {
+    expect(convert(10, "m/s", "km/h")).toBe(36);
+    expect(convert(10, "m/s2", "km/h")).toBeUndefined();
+    expect(convert(10, "m/s2", "m/s2")).toBe(10);
   });
 });

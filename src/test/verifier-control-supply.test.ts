@@ -33,6 +33,7 @@ import {
   decidedStillNeeded,
   planControls,
   STRATUM_MIN,
+  supportedCandidates,
   waitingByStratum,
   type ControlAnswer,
   type ControlCandidate,
@@ -269,6 +270,67 @@ describe("which controls a run draws", () => {
   });
 });
 
+describe("uncertain claims the reader supported", () => {
+  const read = (over: Record<string, unknown> = {}, claimOver: Record<string, unknown> = {}) =>
+    claim({
+      id: "u1",
+      verification: { state: "uncertain", checks: [{ kind: "unit_dimension", verdict: "pass" }] },
+      entailment: {
+        verdict: "supported",
+        independence: "checked",
+        version: ENTAILMENT_VERSION,
+        ...over,
+      },
+      ...claimOver,
+    });
+  const drawn = (c: SpecClaim) => supportedCandidates([system("d", "D", [c])], new Set());
+
+  it("may be asked with an altered figure, and never as a control that is right as asked", () => {
+    const [c] = drawn(read());
+    expect(c!.only).toBe("altered");
+    const input = {
+      candidates: [c!],
+      answered: new Map<string, number>(),
+      needs: new Map(),
+      postAt: () => 0,
+      limit: 5,
+    };
+    // Even where an altered figure cannot be built, it is not asked as another kind.
+    expect(
+      planControls({ ...input, asked: none(), feasible: (_c, kind) => kind !== "altered" }),
+    ).toEqual([]);
+    expect(planControls({ ...input, asked: none(), feasible: () => true })[0]!.kind).toBe(
+      "altered",
+    );
+    const asked = { ...none(), altered: new Set(["u1"]) };
+    expect(planControls({ ...input, asked, feasible: () => true })).toEqual([]);
+  });
+
+  it("are left out when the reader did not support them itself, now and independently", () => {
+    expect(drawn(read({ verdict: "uncertain" }))).toEqual([]);
+    expect(drawn(read({ verdict: "contradicted" }))).toEqual([]);
+    expect(drawn(read({ independence: "unknown" }))).toEqual([]);
+    expect(drawn(read({ version: "entailment-1" }))).toEqual([]);
+    expect(drawn(read({}, { entailment: undefined }))).toEqual([]);
+    // Neither a rejected claim nor a verified one, which controlCandidates already gives.
+    for (const state of ["rejected", "verified"])
+      expect(
+        drawn(
+          read(
+            {},
+            {
+              verification: { state, checks: [{ kind: "unit_dimension", verdict: "pass" }] },
+            },
+          ),
+        ),
+      ).toEqual([]);
+  });
+
+  it("are not given to those who need a claim that is right", () => {
+    expect(controlCandidates([system("d", "D", [read()])], new Set())).toEqual([]);
+  });
+});
+
 describe("a reused claim does not buy a vote", () => {
   const vote = (answers: ControlAnswer[]) => controlStrata(answers)[0]!.votes;
 
@@ -403,6 +465,21 @@ describe("the hourly job, with a claim that was already an altered control", () 
     setServerServices(null);
     vi.unstubAllEnvs();
     vi.clearAllMocks();
+  });
+
+  it("asks a supported uncertain claim with an altered figure once, and nothing else", async () => {
+    const fake = repo([]);
+    const uncertain = claim({
+      verification: { state: "uncertain", checks: [{ kind: "unit_dimension", verdict: "pass" }] },
+      entailment: { verdict: "supported", independence: "checked", version: ENTAILMENT_VERSION },
+    });
+    setServerServices({
+      backend: backend([system("lancet-3", "Lancet-3", [uncertain]), ...drones().slice(1)]),
+      verification: fake.r,
+    });
+    expect((await runVerifierControls()).byKind).toEqual({ altered: 1, true: 0, wrong_system: 0 });
+    await runVerifierControls();
+    expect(fake.controls.map((c) => c.kind)).toEqual(["altered"]);
   });
 
   it("asks it again as a kind it has not been, and says there is nothing left once all three are", async () => {

@@ -5,6 +5,7 @@ import {
   processPending,
   requeueDegraded,
 } from "@/shared/infra/ingest/auto-ingest";
+import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { rereadDegraded } from "@/shared/infra/ingest/degraded-reread.server";
 import type { AutonomyEventInput } from "@/shared/infra/autonomy/ledger.server";
 import { AUTONOMY_SWITCHES } from "@/shared/infra/autonomy/switches.server";
@@ -54,6 +55,10 @@ const repo = (rows: RawDispatch[]) =>
     add: () => true,
   }) as unknown as DispatchRepository;
 
+const none = { list: () => [] as Candidate[] };
+const candidate = (id: string, rationale: string) =>
+  ({ id, createdAt: iso(NOW - 90 * HOUR), extraction: { rationale } }) as unknown as Candidate;
+
 afterEach(() => vi.unstubAllEnvs());
 
 describe("handing back a post read without a model", () => {
@@ -69,10 +74,11 @@ describe("handing back a post read without a model", () => {
     expect(out[0]!.rereads).toBe(0);
   });
 
-  it("waits four times longer each time and stops after three", () => {
+  it("waits four times longer each time and stops after four", () => {
     const due = (hoursAgo: number, rereads: number) =>
       requeueDegraded(repo([marked(hoursAgo, rereads)]), 10, NOW).length;
     expect([due(3, 1), due(5, 1), due(15, 2), due(17, 2)]).toEqual([0, 1, 0, 1]);
+    expect([due(63, 3), due(65, 3)]).toEqual([0, 1]);
     expect(due(1000, MAX_DEGRADED_REREADS)).toBe(0);
     expect(DEGRADED_REREAD_WAIT_MS).toBe(HOUR);
   });
@@ -95,6 +101,36 @@ describe("handing back a post read without a model", () => {
     expect(requeueDegraded(repo(rows), 1, NOW).map((o) => o.id)).toEqual(["new"]);
     expect(requeueDegraded(repo(rows), 0, NOW)).toEqual([]);
   });
+
+  it("hands back once a fallback reading filed before there was a mark", () => {
+    const old = { pipelineVersion: "drone-osint-v10/2" };
+    const rows = [
+      post({ ...old, candidateIds: ["c1"] }),
+      // Read since, and the earlier candidate kept its place: its note is not this reading's.
+      post({ ...old, id: "p2", candidateIds: ["c3"] }),
+      // Read under this version, which writes the mark itself: no mark means every model answered.
+      post({ id: "p3", candidateIds: ["c4"], pipelineVersion: PIPELINE_VERSION }),
+    ];
+    const note = "tier-2 AI unavailable — kept tier 1";
+    const candidates = [
+      candidate("c1", `Named. · ${note}`),
+      candidate("c2", note),
+      candidate("c3", "Named."),
+      candidate("c4", note),
+    ];
+    const out = requeueDegraded(repo(rows), 10, NOW, candidates);
+    expect(out).toEqual([{ id: "p1", at: iso(NOW - 90 * HOUR), notes: [note], rereads: 0 }]);
+    expect(rows[0]).toMatchObject({ status: "pending", reanalyze: true });
+    expect(rows[0]!.degradedRead).toMatchObject({ notes: [note], rereads: 1 });
+
+    // Every model answered this time: the mark is off and the post is not taken again.
+    Object.assign(rows[0]!, {
+      status: "processed",
+      degradedRead: undefined,
+      pipelineVersion: PIPELINE_VERSION,
+    });
+    expect(requeueDegraded(repo(rows), 10, NOW, candidates)).toEqual([]);
+  });
 });
 
 describe("the sync's step", () => {
@@ -102,7 +138,7 @@ describe("the sync's step", () => {
     vi.stubEnv(AUTONOMY_SWITCHES.degraded_reread.env, "off");
     const rows = [marked(5)];
     const record = vi.fn(async () => null);
-    expect(await rereadDegraded(repo(rows), 10, { now: NOW, record })).toBe(0);
+    expect(await rereadDegraded(repo(rows), none, 10, { now: NOW, record })).toBe(0);
     expect(rows[0]!.status).toBe("processed");
     expect(record).not.toHaveBeenCalled();
   });
@@ -110,11 +146,11 @@ describe("the sync's step", () => {
   it("records one event with each post's mark as it stood, and none when nothing is due", async () => {
     const events: AutonomyEventInput[] = [];
     const record = async (e: AutonomyEventInput) => void events.push(e);
-    expect(await rereadDegraded(repo([marked(0.1)]), 10, { now: NOW, record })).toBe(0);
+    expect(await rereadDegraded(repo([marked(0.1)]), none, 10, { now: NOW, record })).toBe(0);
     expect(events).toEqual([]);
 
     const rows = [marked(5), marked(5, 1, { id: "p2" })];
-    expect(await rereadDegraded(repo(rows), 10, { now: NOW, record })).toBe(2);
+    expect(await rereadDegraded(repo(rows), none, 10, { now: NOW, record })).toBe(2);
     expect(events).toHaveLength(1);
     expect(AUTONOMY_EVENT_KINDS).toContain(events[0]!.action);
     expect(events[0]).toMatchObject({

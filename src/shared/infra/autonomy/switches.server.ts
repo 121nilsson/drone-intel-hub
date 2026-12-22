@@ -218,7 +218,7 @@ export const AUTONOMY_SWITCHES = {
     env: "DEGRADED_REREAD",
     default: true,
     description:
-      "Lets the sync read a post again when a model it was owed did not answer and the heuristic or the shallow result was kept instead. Such a post is marked when it is filed and handed back to the queue once the queue is clear: at most 25 a run, after 1 hour, then 4, then 16, and three times in all; a reading in which every model answered takes the mark off and replaces the earlier one. While the providers are out the post waits in the queue and nothing is filed. One ledger event a run that handed something back. Off: nothing is handed back, and a fallback reading stays until the pipeline version changes.",
+      "Lets the sync read a post again when a model it was owed did not answer and the heuristic or the shallow result was kept instead. Such a post is marked when it is filed and handed back to the queue once the queue is clear: at most 25 a run, after 1 hour, then 4, then 16, then 64, and four times in all; a reading in which every model answered takes the mark off and replaces the earlier one. While the providers are out the post waits in the queue and nothing is filed. One ledger event a run that handed something back. Off: nothing is handed back, and a fallback reading stays until the pipeline version changes.",
   },
   queue_drain: {
     env: "QUEUE_DRAIN",

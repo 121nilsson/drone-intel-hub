@@ -57,6 +57,34 @@ export function samplingOptions(
   return json && setting !== "default" ? { temperature: 0 } : {};
 }
 
+/**
+ * How long a deep extraction may think, for the providers whose default does not end in time. Left
+ * to itself GLM 5.3 Flash on DeepRelay spent 90% of its output on reasoning on the long posts it
+ * finished (December 2026), and on more than half of them it reasoned until the timeout or the
+ * output ceiling without an answer; "high" is well under that default. Only the deep extraction,
+ * the one purpose measured. Not a default for every provider: on Groq's gpt-oss, whose own default
+ * is "medium", the same word asks for more thinking. `<PROVIDER>_TIER2_REASONING_EFFORT` sets
+ * another level; `default` sends none.
+ */
+const DEEP_EFFORT: Readonly<Record<string, string>> = { deeprelay: "high" };
+
+export function reasoningOptions(
+  provider: string,
+  purpose: AiPurpose | undefined,
+): { reasoning_effort?: string } {
+  if (purpose !== "extraction_tier2") return {};
+  const setting = process.env[provider.toUpperCase() + "_TIER2_REASONING_EFFORT"]
+    ?.trim()
+    .toLowerCase();
+  const effort = setting || DEEP_EFFORT[provider];
+  return effort && effort !== "default" ? { reasoning_effort: effort } : {};
+}
+
+/** The provider rejected the request because of the reasoning effort it was given. */
+export function rejectsReasoning(status: number, said: string): boolean {
+  return (status === 400 || status === 422) && /reasoning/i.test(said);
+}
+
 /** The provider rejected the request because of the temperature it was given. */
 export function rejectsTemperature(status: number, said: string): boolean {
   return (status === 400 || status === 422) && /temperature/i.test(said);
