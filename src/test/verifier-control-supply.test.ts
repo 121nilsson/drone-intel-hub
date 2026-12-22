@@ -259,27 +259,78 @@ describe("which controls a run draws", () => {
     expect(waitingByStratum([d])).toEqual(new Map([["range|en", 2]]));
   });
 
-  it("asks a stratum with claims waiting only what its vote lacks: the guard, then altered figures", () => {
-    const clean = [
-      ...rows(47, "contradicted", "altered", "near"),
-      ...rows(15, "contradicted", "wrong_system", "near"),
+  /** The kinds a stratum is asked, in order, until its altered-figure record can carry a vote. */
+  const untilVote = (altered: number, wrong: number, wrongErrors = 0) => {
+    const answers = [
+      ...rows(altered, "contradicted", "altered", "near"),
+      ...rows(wrong - wrongErrors, "contradicted", "wrong_system", "near"),
+      ...rows(wrongErrors, "supported", "wrong_system", "near"),
     ];
     const picks = planControls(
-      input(many("near", 60), { needs: controlNeeds(clean), waiting: new Map([["near|en", 9]]) }),
+      input(many("near", 150), {
+        limit: 150,
+        needs: controlNeeds(answers),
+        answered: new Map([
+          ["near|en|altered", altered],
+          ["near|en|wrong_system", wrong],
+        ]),
+        waiting: new Map([["near|en", 9]]),
+      }),
     ).map((p) => p.kind);
-    expect(picks.slice(0, STRATUM_MIN - 15)).toEqual(Array(5).fill("wrong_system"));
-    const toVote = decidedStillNeeded(47, 0);
-    expect(picks.slice(5, 5 + toVote)).toEqual(Array(toVote).fill("altered"));
-    // What is asked in full is what the vote rule reads: the last of these answers earns it.
-    const after = (n: number) =>
-      controlStrata([
-        ...clean,
-        ...picks.slice(0, n).map((kind) => ({ ...rows(1, "contradicted", kind, "near")[0]! })),
-      ])[0]!;
-    expect(after(5 + toVote - 1).votes.support).toBe(false);
-    expect(after(5 + toVote).votes.support).toBe(true);
-    expect(after(5 + toVote).wrongSystem.status).not.toBe("too_few");
+    let left = decidedStillNeeded(altered, 0);
+    return picks.slice(0, picks.findIndex((k) => k === "altered" && --left === 0) + 1);
+  };
+
+  it("asks the two kinds a support vote rests on in step, so neither record is short when it is earned", () => {
+    const fresh = untilVote(0, 0);
+    expect(fresh).not.toContain("true");
+    // As many as there are altered figures, less the one that earns the vote - as when all three
+    // kinds took turns. With STRATUM_MIN a reader that confuses systems was let through.
+    expect(fresh.filter((k) => k === "wrong_system")).toHaveLength(decidedStillNeeded(0, 0) - 1);
+    // One that has fallen behind is caught up before the next altered figure.
+    const behind = untilVote(47, 15);
+    expect(behind.slice(0, 32)).toEqual(Array(32).fill("wrong_system"));
+    expect(behind.filter((k) => k === "altered")).toHaveLength(decidedStillNeeded(47, 0));
   });
+
+  it.each([0, 5, 12])(
+    "has as many wrong-system answers behind each altered one as a stratum nobody waits for (one error in %i)",
+    (every) => {
+      // A stratum asked first must not reach its vote on a shorter record than any other would.
+      const behindEach = (waiting: Map<string, number>) => {
+        const asked = none();
+        const answers: ReturnType<typeof rows> = [];
+        const wrongAt: number[] = [];
+        const wrong = () => answers.filter((r) => r.kind === "wrong_system").length;
+        while (wrongAt.length < 59) {
+          const picks = planControls(
+            input(many("a", 80), {
+              asked,
+              waiting,
+              needs: controlNeeds(answers),
+              answered: new Map(
+                KINDS.map((k) => [`a|en|${k}`, answers.filter((r) => r.kind === k).length]),
+              ),
+            }),
+          );
+          expect(picks.length).toBeGreaterThan(0);
+          for (const { candidate: c, kind } of picks) {
+            asked[kind].add(c.claim.id);
+            const err = kind === "wrong_system" && every && (wrong() + 1) % every === 0;
+            answers.push(
+              ...rows(1, err || kind === "true" ? "supported" : "contradicted", kind, "a"),
+            );
+            if (kind === "altered") wrongAt.push(wrong());
+          }
+        }
+        return wrongAt.slice(0, 59);
+      };
+      const alone = behindEach(new Map());
+      behindEach(new Map([["a|en", 9]])).forEach((n, i) =>
+        expect(n).toBeGreaterThanOrEqual(alone[i]! - 1),
+      );
+    },
+  );
 
   it("goes first where a vote confirms the most claims per missing answer, never where it cannot be reached", () => {
     const picks = planControls(
@@ -287,7 +338,11 @@ describe("which controls a run draws", () => {
         limit: 20,
         needs: controlNeeds([
           ...rows(50, "contradicted", "altered", "near"),
-          ...rows(20, "contradicted", "wrong_system", "near"),
+          ...rows(59, "contradicted", "wrong_system", "near"),
+        ]),
+        answered: new Map([
+          ["near|en|altered", 50],
+          ["near|en|wrong_system", 59],
         ]),
         waiting: new Map([
           ["near|en", 10],
@@ -324,7 +379,7 @@ describe("which controls a run draws", () => {
     expect(last.slice(0, 40)).toEqual(first.slice(0, 40));
   });
 
-  it("does not hold a stratum at a guard no claim can be asked for", () => {
+  it("goes on with altered figures when no claim can be asked about another system", () => {
     const picks = planControls(
       input(many("a", 60), {
         limit: 5,
