@@ -58,6 +58,18 @@ export function extractUav(raw: string, add: AddSpec, taken: Taken) {
   // Claimed before any cue, so that none reads them.
   const limits = limitFigures(raw);
   for (const f of limits) taken.add(f);
+  // Cruise first: "speed up to", a top speed's cue, also stands in "cruising speed up to 400 km/h".
+  measureCue(raw, add, {
+    cue: cue("cruiseSpeed"),
+    units: SPEED_UNITS,
+    key: "cruise_speed",
+    label: "Cruise speed",
+    gap: 16,
+    notAfter: TARGET_SPEED,
+    notBetween: new RegExp(cue("maxSpeed"), "iu"),
+    taken,
+    yields: true,
+  });
   // A stated top speed, in whatever unit the report used; normalization converts it.
   measureCue(raw, add, {
     cue: cue("maxSpeed"),
@@ -68,16 +80,6 @@ export function extractUav(raw: string, add: AddSpec, taken: Taken) {
     notAfter: TARGET_SPEED,
     notBefore: NOT_THE_SYSTEMS,
     notInSentence: struckFlies,
-    taken,
-    yields: true,
-  });
-  measureCue(raw, add, {
-    cue: cue("cruiseSpeed"),
-    units: SPEED_UNITS,
-    key: "cruise_speed",
-    label: "Cruise speed",
-    gap: 16,
-    notAfter: TARGET_SPEED,
     taken,
     yields: true,
   });

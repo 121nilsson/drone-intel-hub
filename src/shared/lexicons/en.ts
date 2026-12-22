@@ -174,10 +174,8 @@ export const en: Lexicon = {
     speed: ["speed", "flies at"],
     // Not "cruise missile": a weapon class, not a speed.
     cruiseSpeed: ["cruis(?:e|es|ed|ing)(?! missiles?)(?: speed)?(?: at| of)?"],
-    maxSpeedAfter: [
-      "(?:max(?:imum)?|top|peak) speed(?!\\s*(?:of|is|was|:|[-–—]|до|up to)?\\s*\\d)",
-    ],
-    cruiseSpeedAfter: ["cruis(?:e|ing) speed(?!\\s*(?:of|is|was|:|[-–—]|до|up to)?\\s*\\d)"],
+    maxSpeedAfter: ["(?:max(?:imum)?|top|peak) speed"],
+    cruiseSpeedAfter: ["cruis(?:e|ing) speed"],
     maxSpeed: [
       "max(?:imum)? speed",
       "(?:top|peak) speeds?",
@@ -292,12 +290,8 @@ export const en: Lexicon = {
       "threshold",
       "stop(?:s|ped)? working",
     ],
-    own: [
-      "its",
-      "their",
-      "(?:top|max(?:imum)?) speed",
-      "(?:the )?(?:engine|motor|airframe|battery)",
-    ],
+    own: ["its", "their", "top", "max(?:imum)?"],
+    ownParts: ["engines?", "motors?", "airframe", "battery"],
     links: [
       "connect(?:ion|ions|ivity)",
       "(?:data ?)?links?",

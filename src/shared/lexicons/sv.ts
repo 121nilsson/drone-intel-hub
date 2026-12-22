@@ -113,7 +113,7 @@ export const sv: Lexicon = {
     weightLaunch: ["startvikt", "startmassa", "väger"],
     weightTotal: ["(?<!\\p{L})(?:total)?vikt(?!\\p{L})"],
   },
-  speedLimits: { limits: [], own: [], links: [], lost: [], moves: [], when: [] },
+  speedLimits: { limits: [], own: [], ownParts: [], links: [], lost: [], moves: [], when: [] },
   nicknames: ["shahed", "lancet", "geran"],
   observations: {
     counted: {

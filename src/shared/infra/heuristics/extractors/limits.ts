@@ -14,6 +14,7 @@ const LIMIT = word(list("limits"));
 const LINK = word(list("links"));
 const LOST = word(list("lost"));
 const OWN = word(list("own"));
+const OWN_PART = word(list("ownParts"));
 
 /** A new item with a speed of its own after the limit: "a limit of 5 km and a speed of 90 km/h". */
 const NEXT_SPEED = String.raw`(?:,|(?<!\p{L})(?:and|with|та|і|й|и|з|із|с|со)(?!\p{L}))[^\d]*(?:speed|швидк|скорост)`;
@@ -24,9 +25,20 @@ const LIMIT_BEFORE = new RegExp(
 );
 /** "161 km/h speed limit", "450 kph Starlink limit". */
 const LIMIT_AFTER = new RegExp(String.raw`^\)?(?:[\s-]\p{L}+){0,2}[\s-]${LIMIT}`, "iu");
-/** Whose limit it is, by a word before it ("its top speed") or after ("by its engine"). */
-const OWN_LIMIT = new RegExp(String.raw`${OWN}[^\d]*$`, "iu");
-const OWN_AFTER = new RegExp(String.raw`^\)?\s(?:(?:speed\s)?limit\s)?(?:by |of )?${OWN}`, "iu");
+/**
+ * A limit of the system's own: "its top speed is limited to", "limited by the engine to", and after
+ * the figure "by its engine". Not any "their" near it: "the terminals to 160 km/h did not stop their
+ * work". And not where a link is what has the speed.
+ */
+const OWN_LIMIT = new RegExp(
+  String.raw`${OWN}\s+(?:\p{L}+\s+){0,2}(?:speed|швидк|скорост)|${OWN_PART}`,
+  "iu",
+);
+const OWN_AFTER = new RegExp(
+  String.raw`^\)?\s(?:(?:speed\s)?limit\s)?(?:(?:by|of)\s${OWN}|(?:(?:by|of|the|${OWN})\s)*${OWN_PART})`,
+  "iu",
+);
+const ABOUT_LINK = new RegExp(LINK, "iu");
 
 /** "Terminals moving at speeds above": the link itself is what has the speed. */
 const LINK_AT = new RegExp(
@@ -44,7 +56,7 @@ const WHEN = new RegExp(word(list("when")), "iu");
 const CLAUSE = /[,;:]|(?<!\p{L})(?:and|while|but|та|але|но)(?!\p{L})/iu;
 
 function limits(before: string, after: string): boolean {
-  const own = OWN_LIMIT.test(before) || OWN_AFTER.test(after);
+  const own = OWN_AFTER.test(after) || (OWN_LIMIT.test(before) && !ABOUT_LINK.test(before));
   if ((LIMIT_BEFORE.test(before) || LIMIT_AFTER.test(after)) && !own) return true;
   // "The drone reached 161 km/h before the link dropped" is the drone's speed; "the link drops
   // when the drone reaches 161 km/h" is the link's limit.

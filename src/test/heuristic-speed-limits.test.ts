@@ -24,6 +24,10 @@ describe("a speed that is a limit or a link's is no system's", () => {
     "Связь пропадала на скорости свыше 160 км/ч.",
     "Перебои интернета при движении терминалов со скоростью свыше 160 км/ч.",
     "Ввели ограничение скорости 160 км/ч.",
+    // "Their" is the terminals' work, not whose limit it is.
+    "The speed limit of the terminals up to 160 km/h did not stop their work.",
+    "Обмеження швидкості терміналів до 160 км/год їхню роботу не припиняло.",
+    "Ограничение скорости терминалов до 160 км/ч их работу не прекращало.",
   ])("does not read %j", (raw) => expect(speeds(raw)).toEqual([]));
 
   it.each([
@@ -82,5 +86,90 @@ describe("a range put at a figure", () => {
     expect(ranges("It can detect drones at ranges exceeding 3 kilometers.")).toEqual([
       "detection_range=3km",
     ]);
+  });
+});
+
+describe("two measures in one list, each with its own figure", () => {
+  it.each([
+    [
+      "maximum speed up to 500 km/h, cruising speed up to 400 km/h, or in economy mode up to 200 km/h",
+      ["cruise_speed=400km/h", "max_speed=500km/h", "speed=200km/h"],
+    ],
+    [
+      "a maximum speed of 200 kilometers per hour (124 mph), and a cruising speed of up to 180 kilometers per hour",
+      ["cruise_speed=180km/h", "max_speed=200km/h"],
+    ],
+    ["cruise at a top speed of 500 km/h", ["max_speed=500km/h"]],
+  ])("%s", (raw, expected) => expect(speeds(raw).sort()).toEqual(expected));
+
+  // "Speed up to" is a top speed's cue and stands inside the cruise speed's words.
+  it.each([
+    ["cruising speed up to 400 km/h", "cruise_speed=400km/h"],
+    ["крейсерська швидкість до 120 км/год", "cruise_speed=120km/h"],
+    ["крейсерская скорость до 120 км/ч", "cruise_speed=120km/h"],
+    ["maximum speed up to 400 km/h", "max_speed=400km/h"],
+    ["максимальна швидкість до 120 км/год", "max_speed=120km/h"],
+    ["максимальная скорость до 120 км/ч", "max_speed=120km/h"],
+  ])("files %j once", (raw, expected) => expect(speeds(raw)).toEqual([expected]));
+
+  // A cue read after its figure must not take the figure of the item before it.
+  const LISTS = {
+    en: {
+      joins: [", ", " and a ", " "],
+      of: [" of up to ", " up to ", " of "],
+      items: {
+        max_speed: "maximum speed|500 km/h",
+        cruise_speed: "cruising speed|400 km/h",
+        range: "range|750 km",
+        endurance: "endurance|9 hours",
+        payload: "payload|33 kg",
+        warhead: "warhead|12 kg",
+        wingspan: "wingspan|7 m",
+        length: "length|4 m",
+      },
+    },
+    uk: {
+      joins: [", ", " та ", " "],
+      of: [" до ", " — ", " становить "],
+      items: {
+        max_speed: "максимальна швидкість|500 км/год",
+        cruise_speed: "крейсерська швидкість|400 км/год",
+        range: "дальність польоту|750 км",
+        endurance: "тривалість польоту|9 годин",
+        payload: "корисне навантаження|33 кг",
+        warhead: "бойова частина|12 кг",
+        wingspan: "розмах крила|7 м",
+        length: "довжина|4 м",
+      },
+    },
+    ru: {
+      joins: [", ", " и ", " "],
+      of: [" до ", " — ", " составляет "],
+      items: {
+        max_speed: "максимальная скорость|500 км/ч",
+        cruise_speed: "крейсерская скорость|400 км/ч",
+        range: "дальность полета|750 км",
+        endurance: "продолжительность полета|9 часов",
+        payload: "полезная нагрузка|33 кг",
+        warhead: "боевая часть|12 кг",
+        wingspan: "размах крыла|7 м",
+        length: "длина|4 м",
+      },
+    },
+  };
+  it.each(Object.entries(LISTS))("%s: every pair of measures, in both orders", (_, list) => {
+    const items = Object.entries(list.items).map(([key, x]) => [key, ...x.split("|")] as string[]);
+    const wrong: string[] = [];
+    for (const [k1, name1, n1] of items)
+      for (const [k2, name2, n2] of items)
+        for (const join of list.joins)
+          for (const of of list.of) {
+            if (k1 === k2) continue;
+            const raw = `${name1}${of}${n1}${join}${name2}${of}${n2}`;
+            const read = extractFacts(raw).specs.map((s) => `${s.key}=${s.value}`);
+            const due = [`${k1}=${parseInt(n1!)}`, `${k2}=${parseInt(n2!)}`];
+            if (read.sort().join() !== due.sort().join()) wrong.push(`${raw} => ${read.join()}`);
+          }
+    expect(wrong).toEqual([]);
   });
 });

@@ -212,8 +212,10 @@ export interface Lexicon {
   speedLimits: {
     /** What sets a speed ("limit", "обмеження", "порог"), with the verbs of setting it. */
     limits: string[];
-    /** Words that make the limit the system's own: "its", "engine". */
+    /** Whose speed it is ("its speed is limited"). */
     own: string[];
+    /** What of a system limits it ("limited by the engine"). */
+    ownParts: string[];
     /** What stops working at a speed: a connection, a terminal. */
     links: string[];
     lost: string[];
