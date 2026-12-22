@@ -34,7 +34,10 @@ export default tseslint.config(
       "@repo": repoRules,
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // The two classic rules. The rest of the plugin's recommended set checks code for the React
+      // Compiler, which this app does not run.
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
       "@repo/no-cross-feature-import": "error",
       "@repo/no-lower-layer-feature-import": "error",
       "@repo/no-server-import-from-client": "error",
@@ -63,6 +66,12 @@ export default tseslint.config(
     // badgeVariants, useSidebar). That is the library's own layout and `shadcn add` writes it back,
     // so splitting it here would be undone on the next update. Same policy as src/integrations.
     files: ["src/components/ui/**/*.{ts,tsx}"],
+    rules: { "react-refresh/only-export-components": "off" },
+  },
+  {
+    // A route file exports `Route` next to its component; the TanStack Router plugin splits the
+    // component out and refreshes it, so the rule has nothing to protect here.
+    files: ["src/routes/**/*.tsx"],
     rules: { "react-refresh/only-export-components": "off" },
   },
   eslintPluginPrettier,

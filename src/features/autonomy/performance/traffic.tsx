@@ -16,7 +16,7 @@ import { Panel, Segmented } from "@/shared/ui/primitives";
 import { Select } from "@/shared/ui/fields";
 import { breakDown, amount, label, type Flow, type Unit } from "./traffic-data";
 import { pctPrecise } from "@/shared/ui/format";
-import { axis, color, compact, duration, exact, tip } from "./format";
+import { axis, color, compact, duration, drawnOrder, exact, tip } from "./format";
 
 function ModelBars({
   models,
@@ -160,7 +160,12 @@ export function Traffic({ report }: { report: PerformanceReport }) {
               <Panel title="Daily tokens by model">
                 <div className="h-60">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.days} margin={{ left: 0, right: 6, top: 10 }}>
+                    {/* Recharts 3 stacks in mount order, so a new series order needs a new chart. */}
+                    <BarChart
+                      key={data.series.join("|")}
+                      data={data.days}
+                      margin={{ left: 0, right: 6, top: 10 }}
+                    >
                       <CartesianGrid
                         vertical={false}
                         stroke="var(--border)"
@@ -177,7 +182,8 @@ export function Traffic({ report }: { report: PerformanceReport }) {
                       <Tooltip
                         cursor={{ fill: "var(--muted)" }}
                         contentStyle={tip}
-                        formatter={(v: number) => exact(v)}
+                        itemSorter={drawnOrder}
+                        formatter={(v) => exact(Number(v))}
                       />
                       {data.series.map((s, i) => (
                         <Bar
@@ -228,7 +234,7 @@ export function Traffic({ report }: { report: PerformanceReport }) {
                       <Tooltip
                         contentStyle={tip}
                         itemStyle={{ color: "var(--foreground)" }}
-                        formatter={(n: number) => exact(n)}
+                        formatter={(n) => exact(Number(n))}
                       />
                     </PieChart>
                   </ResponsiveContainer>

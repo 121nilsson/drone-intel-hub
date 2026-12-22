@@ -98,6 +98,7 @@ export class LocalStorageStore implements DocumentStore {
           `browser storage could not back up unreadable ${c} data (${
             backupError instanceof Error ? backupError.message : String(backupError)
           })`,
+          { cause: backupError },
         );
       }
       console.error(
