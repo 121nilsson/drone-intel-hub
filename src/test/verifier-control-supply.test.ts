@@ -49,6 +49,7 @@ import type {
 } from "@/shared/contracts/verification-repo";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { runVerifierControls } from "@/shared/infra/verification/controls.server";
+import { CEILING } from "@/shared/infra/verification/entailment.server";
 
 const claim = (over: Record<string, unknown> = {}): SpecClaim =>
   ({
@@ -552,11 +553,12 @@ describe("the hourly job, with a claim that was already an altered control", () 
         controls
           .filter((c) => c.entailmentVersion === v && c.kind !== "challenger_true")
           .map(({ kind, verdict, family, language }) => ({
-            kind: kind as Exclude<typeof kind, "challenger_true">,
+            kind: kind as ControlKind,
             verdict,
             family,
             language,
           })),
+      realErrorVerdicts: async () => [],
       challengerVerdicts: async () => [],
       usedToday: async () => ({ input: 0, output: 0 }),
       recordUsage: async () => {},
@@ -629,8 +631,71 @@ describe("the hourly job, with a claim that was already an altered control", () 
     expect(second).toMatchObject({ ran: true, asked: 1 });
     expect(fake.controls.map((c) => c.kind).sort()).toEqual(["altered", "true", "wrong_system"]);
 
+    // With the vote's controls all asked, the post is free for one shaped like a real error. It is
+    // stored as its own kind and counted apart: nothing a vote is made of moves.
     const third = await runVerifierControls();
-    expect(third).toMatchObject({ ran: true, asked: 0, reason: "no claim to control" });
-    expect(fake.controls).toHaveLength(3);
+    expect(third).toMatchObject({
+      ran: true,
+      asked: 0,
+      falseSupports: 0,
+      byKind: { altered: 0, true: 0, wrong_system: 0 },
+      realErrors: { asked: 1, supported: 1 },
+    });
+    expect(fake.controls[3]).toMatchObject({
+      kind: "wrong_attribute",
+      claimId: "c1",
+      alteredValue: "40 km",
+      askedAttribute: "Detection range",
+      askedDroneId: null,
+    });
+
+    const fourth = await runVerifierControls();
+    expect(fourth).toMatchObject({ ran: true, asked: 0, reason: "no claim to control" });
+    expect(fake.controls).toHaveLength(4);
+  });
+
+  const allThree = () => [asked("altered"), asked("wrong_system"), asked("true")];
+
+  it("loads no post for a real-error control until the vote's controls are asked", async () => {
+    // The vote's order reads the languages of the posts at hand, so one loaded early would move it.
+    const fake = repo(allThree());
+    const loaded: string[][] = [];
+    const events: string[] = [];
+    const postTexts = fake.r.postTexts;
+    fake.r.postTexts = async (ids) => {
+      loaded.push([...ids]);
+      events.push("load");
+      return (await postTexts(["p1"])).flatMap((p) => ids.map((id) => ({ ...p, id })));
+    };
+    const record = fake.r.recordControl;
+    fake.r.recordControl = async (c) => {
+      events.push(c.kind);
+      return record(c);
+    };
+    const other = claim({ id: "c2", sourceId: "p2" });
+    setServerServices({
+      backend: backend([system("lancet-3", "Lancet-3", [claim(), other]), ...drones().slice(1)]),
+      verification: fake.r,
+    });
+    expect(await runVerifierControls()).toMatchObject({ asked: 1, realErrors: { asked: 1 } });
+    expect(loaded[0]).toEqual(["p2"]);
+    expect(events).toEqual([
+      "load",
+      expect.stringMatching(/altered|true|wrong_system/),
+      "load",
+      "wrong_attribute",
+    ]);
+  });
+
+  it("leaves the second half of the day's tokens to the vote's controls", async () => {
+    const fake = repo(allThree());
+    fake.r.usedToday = async () => ({ input: CEILING.input * 0.6, output: 0 });
+    setServerServices({ backend: backend(drones()), verification: fake.r });
+    expect(await runVerifierControls()).toMatchObject({ asked: 0, realErrors: { asked: 0 } });
+
+    const fresh = repo([]);
+    fresh.r.usedToday = fake.r.usedToday;
+    setServerServices({ backend: backend(drones()), verification: fresh.r });
+    expect(await runVerifierControls()).toMatchObject({ asked: 1, realErrors: { asked: 0 } });
   });
 });

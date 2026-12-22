@@ -123,8 +123,9 @@ votes and new sources move the number; reading the whole archive again does not.
    reason as 4.
 7. **The second reader's controls are easier than its real errors**: it supports none of 389
    wrong-system controls, and 9 of 25 real claims that are wrong (another attribute, a variant, a
-   one-off event). Controls of those kinds are to be measured before they decide a vote: as a gate
-   today they would take every vote away. The vote rule also looks after every answer, so a reader
+   one-off event). Controls of those kinds are asked and shown on the Autonomy page
+   (`src/entities/drone/real-error-controls.ts`) and move no vote. What they should decide waits for
+   their rates: as a gate they may take every vote away. The vote rule also looks after every answer, so a reader
    at exactly 5 % passes at some point in 14.8 % of strata by 300 answers; holding that to 5 %
    takes 81 clean answers instead of 59. The owner decides.
 8. **Database writes without an integration test** (`startProbation`, `replayRule`,

@@ -136,10 +136,10 @@ export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => ({
  * right on a true claim, so the errors are counted by kind and not read off the verdicts.
  */
 export const controlsOutcome = (r: VerifierControlRun): TaskOutcome => ({
-  status: r.ran && r.asked > 0 ? "ok" : "skipped",
+  status: r.ran && r.asked + r.realErrors.asked > 0 ? "ok" : "skipped",
   summary:
-    r.ran && r.asked > 0
-      ? `${r.asked} control(s): ${r.byKind.altered} altered, ${r.byKind.true} true, ${r.byKind.wrong_system} wrong system; ${r.falseSupports} false support(s), ${r.falseObjections} false objection(s); answers: ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`
+    r.ran && r.asked + r.realErrors.asked > 0
+      ? `${r.asked} control(s): ${r.byKind.altered} altered, ${r.byKind.true} true, ${r.byKind.wrong_system} wrong system; ${r.falseSupports} false support(s), ${r.falseObjections} false objection(s); ${r.realErrors.supported} of ${r.realErrors.asked} real-error control(s) supported; answers: ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`
       : r.reason,
 });
 
