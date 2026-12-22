@@ -46,8 +46,11 @@ export function duplicateReadOf(a: Drone, b: Drone): DuplicateJuryRead | undefin
     .sort((x, y) => y.at.localeCompare(x.at))[0];
 }
 
-/** How long a pair a reader did not answer about waits, behind the pairs not read at all. */
-export const UNANSWERED_RETRY_MS = 24 * 3_600_000;
+/**
+ * How long a pair a reader did not answer about waits, behind the pairs not read at all. Under a
+ * day, so the next daily run asks again whatever second it starts on.
+ */
+export const UNANSWERED_RETRY_MS = 20 * 3_600_000;
 
 /** Whether a reading still answers for the pair: recent, and read against the same reports. */
 export function readIsFresh(

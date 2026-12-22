@@ -295,15 +295,16 @@ describe("runDuplicateJury", () => {
     });
   });
 
-  it("does not count a pair as read when no reader answered", async () => {
+  it("does not count a pair as read when no reader answered, and asks it the next day", async () => {
     const env = await setup([lancet(), lanset()]);
     vi.mocked(ask).mockResolvedValue({ ok: false, outage: true });
     const r = await runDuplicateJury({ now: NOW });
-    expect(r).toMatchObject({ read: 0, rested: 0, reason: "no reader answered" });
-    expect((await env.stored("lancet-3"))?.duplicateReads).toBeUndefined();
-    // The next run reads it.
+    expect(r).toMatchObject({ read: 0, reason: "no reader answered about 1 pair(s)" });
+    // Noted, so the pairs never read go before it.
+    expect((await env.stored("lancet-3"))?.duplicateReads).toMatchObject([{ answers: {} }]);
+    // The daily run may start a second earlier than the day before.
     answering(bothSay("same", SAME));
-    const next = await runDuplicateJury({ now: new Date(NOW.getTime() + DAY) });
+    const next = await runDuplicateJury({ now: new Date(NOW.getTime() + DAY - 1000) });
     expect(next.merged).toEqual(["lanset-3->lancet-3"]);
   });
 

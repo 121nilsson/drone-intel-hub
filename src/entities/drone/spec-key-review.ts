@@ -35,14 +35,12 @@ export interface ReviewKey {
 /**
  * The next keys to ask about: no rule and no spelling match maps them, at least the minimum of
  * their claims carry a parsed unit (the gate needs it), and they were not asked about at this many
- * claims already. `asked` maps a key to the claim count when it was last asked; `mayReturn` says
- * whether a key whose mapping was withdrawn may be mapped again at its claim count.
+ * claims already. `asked` maps a key to the claim count when it was last asked.
  */
 export function nextReviewKeys(
   drones: readonly Drone[],
   asked: ReadonlyMap<string, number>,
   limit = KEYS_PER_REVIEW,
-  mayReturn: (key: string, claims: number) => boolean = () => true,
 ): ReviewKey[] {
   const { byKey } = unmappedKeyRows(drones);
   const out: ReviewKey[] = [];
@@ -51,7 +49,6 @@ export function nextReviewKeys(
     if (claims.length < MIN_KEY_CLAIMS) continue;
     if (claims.filter((c) => c.normalized?.canonicalUnit).length < MIN_KEY_CLAIMS) continue;
     if ((asked.get(key) ?? 0) >= claims.length) continue;
-    if (!mayReturn(key, claims.length)) continue;
     if (matchesKnownKey(key, drones)) continue;
     out.push({
       key,
@@ -180,7 +177,9 @@ export interface SynonymVote {
 /**
  * Model-mapped keys one reader called the measurement itself, that no second reader has answered
  * about, and that still stand as scoped mappings. `votes` are the first readers' answers,
- * `answered` the keys a second reader already ruled on (either way).
+ * `answered` the keys a second reader already ruled on (either way). A key whose fold its own
+ * recheck would take back is not put to the second reader yet: that answer is final, and the key
+ * may still gain the claims it lacks.
  */
 export function pendingSynonyms(
   drones: readonly Drone[],
@@ -192,7 +191,13 @@ export function pendingSynonyms(
     for (const s of d.specs)
       if (s.semanticAuto?.by && !s.semanticAuto.plain && s.semantic)
         standing.set(s.key, s.semantic);
-  return votes.filter((v) => !answered.has(v.key) && standing.get(v.key) === v.semantic);
+  const vocabulary = measurementVocabulary(drones);
+  return votes.filter(
+    (v) =>
+      !answered.has(v.key) &&
+      standing.get(v.key) === v.semantic &&
+      !foldLosesSupport(drones, v.key, v.semantic, vocabulary),
+  );
 }
 
 export function confirmPrompt(
@@ -232,23 +237,20 @@ export function readConfirmReply(raw: unknown): Map<string, boolean> {
   return out;
 }
 
-/** Of the keys two readers agreed on, those no entry contradicts and the recheck would keep. */
+/** Of the keys two readers agreed on, those no entry contradicts, ready to fold. */
 export function foldable(
   agreed: readonly SynonymVote[],
   drones: readonly Drone[],
 ): { fold: SynonymVote[]; refused: { key: string; reason: string }[] } {
   const fold: SynonymVote[] = [];
   const refused: { key: string; reason: string }[] = [];
-  const vocabulary = measurementVocabulary(drones);
   for (const v of agreed) {
-    const lost = foldLosesSupport(drones, v.key, v.semantic, vocabulary);
     const n = foldConflicts(drones, v.key, v.semantic);
     if (n > 0)
       refused.push({
         key: v.key,
         reason: `${n} entr${n === 1 ? "y holds" : "ies hold"} it and the plain measurement with different figures`,
       });
-    else if (lost) refused.push({ key: v.key, reason: lost });
     else fold.push(v);
   }
   return { fold, refused };

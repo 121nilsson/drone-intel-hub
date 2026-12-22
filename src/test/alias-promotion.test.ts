@@ -227,7 +227,7 @@ describe("runAliasPromotion", () => {
     expect((await same.stored("shahed-136")).aliasClaims?.[0]?.status).toBe("candidate");
   });
 
-  it("does not approve a name another entry holds, until that entry loses it", async () => {
+  it("does not approve a name an entry it may be one with holds, until that entry loses it", async () => {
     // FP-5 and FP-5 Flamingo: approved beside "Фламинго" twice, and taken back by the invariants
     // the same night both times.
     const holder = (over: Partial<AliasClaim> = {}) =>
@@ -243,6 +243,18 @@ describe("runAliasPromotion", () => {
       autoCheckedAt: NOW.toISOString(),
     });
     await setup([wants, holder({ status: "candidate" })], supportive);
+    expect((await runAliasPromotion({ now: NOW })).applied).toEqual(["shahed-136/alias-geran-2"]);
+  });
+
+  it("approves a name held by an entry the merge gate holds apart, so the demotion can settle it", async () => {
+    // PAC-3 stores "PAC-3 Missile Segment Enhancement", which three sources tie to PAC-3 MSE: only
+    // once both store it is the wrong one demoted, so waiting would leave it there for good.
+    const wrong = drone("shahed", "Shahed-136M", {
+      aliasClaims: [claim("Герань-2", { status: "verified" })],
+      distinctFrom: ["shahed-136"],
+    });
+    const wants = drone("shahed-136", "Shahed-136", { aliasClaims: [claim("Geran-2")] });
+    await setup([wants, wrong], supportive);
     expect((await runAliasPromotion({ now: NOW })).applied).toEqual(["shahed-136/alias-geran-2"]);
   });
 

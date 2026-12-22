@@ -580,18 +580,18 @@ export async function runAliasPromotion(
         )
       : [];
     /**
-     * Another entry holds the name as a verified alias, or was given it this run. An approval beside
-     * it breaks `alias_one_group` and is taken back the same night, whatever the reports say, so the
-     * claim waits until the other entry loses the name or the two become one.
+     * Another entry holds the name and the merge gate holds nothing against the two being one: the
+     * merge loop's question. An approval beside it breaks `alias_one_group` and is taken back the
+     * same night, whatever the reports say, so the claim waits. Where the two are held apart it does
+     * not: the demotion above takes the name off the wrong entry only once both store it.
      */
-    const given = new Map<string, string>();
     const heldElsewhere = (drone: Drone, alias: string): boolean => {
       const self = groupOf(drone.id) ?? drone;
-      const to = given.get(aliasFold(alias));
-      if (to && to !== self.id) return true;
       return (
         aliasNamesEntry(alias, self) &&
-        sharers(self, alias).some((other) => aliasNamesEntry(alias, other))
+        sharers(self, alias).some(
+          (other) => aliasNamesEntry(alias, other) && !apartOf(self, other).length,
+        )
       );
     };
     candidates.sort((a, b) =>
@@ -622,7 +622,6 @@ export async function runAliasPromotion(
       const flaps = next.aliasClaims?.find((c) => c.id === claim.id)?.auto?.flaps;
       drones.upsert(next);
       report.applied.push(`${drone.id}/${claim.id}`);
-      given.set(aliasFold(claim.alias), (groupOf(drone.id) ?? drone).id);
       events.push({
         action: "alias_auto_applied",
         actor: "identity:aliases",

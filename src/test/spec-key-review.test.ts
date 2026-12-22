@@ -5,6 +5,7 @@ import {
   checkKeyProposals,
   keyReviewPrompt,
   nextReviewKeys,
+  pendingSynonyms,
   readKeyReply,
 } from "@/entities/drone/spec-key-review";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
@@ -205,20 +206,13 @@ describe("runSpecKeyReview", () => {
     expect(model.calls).toBe(0);
   });
 
-  it("asks once more about a key whose mapping was withdrawn for a reason that was not its data", async () => {
+  it("asks once more about a key whose mapping was withdrawn after it was asked", async () => {
     const reviewed = {
       action: "spec_keys_reviewed",
       targetId: "catalogue",
       after: { asked: { service_mass: 2 } },
     };
-    // The breaker takes back a whole day's mappings, whatever the key.
-    const withdrawn = {
-      action: "spec_key_unmapped",
-      targetId: "service_mass",
-      actor: "identity:invariants",
-      before: { semantic: "weight.total" },
-      at: "2026-12-13T02:30:00Z",
-    };
+    const withdrawn = { action: "spec_key_unmapped", targetId: "service_mass" };
     // Newest first: the withdrawal came after the review that asked.
     await setup([known, odd()], [withdrawn, reviewed]);
     expect(await runSpecKeyReview()).toMatchObject({ ran: true, mapped: ["service_mass"] });
@@ -229,41 +223,6 @@ describe("runSpecKeyReview", () => {
     await setup([known, odd()], [reviewed, withdrawn, reviewed]);
     expect(await runSpecKeyReview()).toMatchObject({ ran: true, reason: "nothing due" });
     expect(model.calls).toBe(0);
-  });
-
-  it("leaves a key its own data took back until it has more claims than it rested on", async () => {
-    const history = [
-      {
-        action: "spec_key_unmapped",
-        targetId: "service_mass",
-        actor: "identity:aliases",
-        before: { semantic: "weight.total" },
-        at: "2026-12-12T00:20:00Z",
-      },
-      {
-        action: "spec_keys_reviewed",
-        targetId: "catalogue",
-        after: { asked: { service_mass: 2 } },
-      },
-      {
-        action: "spec_key_mapped",
-        targetId: "service_mass",
-        after: { semantic: "weight.total", support: { claims: 2, entries: 1 } },
-        at: "2026-12-11T23:12:00Z",
-      },
-    ];
-    const now = new Date("2026-12-20T00:00:00Z");
-    await setup([known, odd()], history);
-    expect(await runSpecKeyReview({ now })).toMatchObject({ reason: "nothing due" });
-    expect(model.calls).toBe(0);
-
-    const more = drone("c", [spec("service_mass", [claim("kg", "the gross weight is 60 kg")])]);
-    await setup([known, odd(), more], history);
-    // The third claim is there, the cool-down is not over.
-    expect(await runSpecKeyReview({ now: new Date("2026-12-12T12:00:00Z") })).toMatchObject({
-      reason: "nothing due",
-    });
-    expect(await runSpecKeyReview({ now })).toMatchObject({ mapped: ["service_mass"] });
   });
 
   describe("its own record of withdrawals", () => {
@@ -366,14 +325,16 @@ describe("runSpecKeyReview", () => {
         ]),
         spec("weight_gross", [claim("kg", "gross weight 5 kg", 5)]),
       ]);
-      const env = await setup([known, both]);
+      // The key also stands alone on another entry, so the claims left would carry the fold.
+      const env = await setup([known, both, { ...odd(), id: "c", name: "c" }]);
       await runSpecKeyReview();
       model.replies = { b: yes };
       expect((await runSpecKeyReview()).folded).toEqual([]);
+      expect(env.events.at(-1)!.after).toMatchObject({ confirmed: { service_mass: true } });
       expect((await env.stored("b")).specs[0]).toMatchObject({ scope: "service mass" });
     });
 
-    it("refuses to fold when the claims left after the fold would not carry the mapping", async () => {
+    it("waits to ask while the claims left after the fold would not carry the mapping", async () => {
       // The entry that also holds the plain measurement gives its claim to that row, so the recheck
       // would find one claim under the key and take the mapping back (combat_weight, 22 December).
       const figure = () => claim("kg", "the gross weight is 60 kg", 60);
@@ -381,14 +342,22 @@ describe("runSpecKeyReview", () => {
         spec("service_mass", [figure()]),
         spec("weight_gross", [claim("kg", "gross weight 60 kg", 60)]),
       ]);
-      const alone = drone("c", [spec("service_mass", [figure()])]);
-      const env = await setup([known, both, alone]);
+      const env = await setup([known, both, drone("c", [spec("service_mass", [figure()])])]);
       await runSpecKeyReview();
       model.replies = { b: yes };
+      const calls = model.calls;
       expect((await runSpecKeyReview()).folded).toEqual([]);
-      expect((await env.stored("c")).specs[0]).toMatchObject({ scope: "service mass" });
-      const reviewed = env.events.at(-1)!.after as { rejected: string[] };
-      expect(reviewed.rejected[0]).toMatch(/would keep 1 claim/);
+      expect(model.calls).toBe(calls);
+      const alone = await env.stored("c");
+      expect(alone.specs[0]).toMatchObject({ scope: "service mass" });
+
+      // Not a final answer: with one more claim of its own the key is asked about.
+      const more = { ...alone.specs[0]!, claims: [figure(), figure()] };
+      const votes = [{ key: "service_mass", semantic: "weight.total", by: "a/ma" }];
+      const mapped = await env.stored("b");
+      expect(pendingSynonyms([known, mapped, alone], votes, new Set())).toEqual([]);
+      const grown = [known, mapped, { ...alone, specs: [more] }];
+      expect(pendingSynonyms(grown, votes, new Set())).toEqual(votes);
     });
 
     it("withdraws a folded mapping when the figures turn out to differ", async () => {

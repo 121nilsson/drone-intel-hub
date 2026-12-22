@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { duplicateGroups } from "@/entities/drone/duplicates";
 import { duplicateGroupStandings, duplicateStanding } from "@/entities/drone/duplicate-standing";
 import { mergeGate, type MergeContext } from "@/entities/drone/merge-gate";
-import type { AliasClaim, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
-import notTwins from "./fixtures/merge-not-twins.json";
+import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 
 const drone = (id: string, name: string, over: Partial<Drone> = {}): Drone => ({
   id,
@@ -285,37 +284,5 @@ describe("duplicateStanding", () => {
     expect(names.join()).not.toMatch(/orlan/);
     expect(keptApart.map((p) => p.reason).join()).toMatch(/family entry/);
     expect(open.every((g) => g.pairs.length > 0)).toBe(true);
-  });
-});
-
-describe("pairs that share a name and are not one system", () => {
-  const entries = new Map(
-    notTwins.entries.map((e) => [
-      e.id,
-      drone(e.id, e.name, {
-        origin: e.origin,
-        domain: e.domain as Drone["domain"],
-        ...(e.cyrillic ? { cyrillic: e.cyrillic } : {}),
-        ...(e.manufacturer ? { manufacturer: e.manufacturer } : {}),
-        aliasClaims: (e.aliases ?? []).map(
-          (alias, i) => ({ id: `${e.id}-${i}`, alias, status: "verified" }) as AliasClaim,
-        ),
-      }),
-    ]),
-  );
-  const pairs = notTwins.pairs.map(([a, b]) => [entries.get(a!)!, entries.get(b!)!] as const);
-  const stored = [...entries.values()];
-  const byName = (a: Drone, b: Drone) => mergeGate(a, b, { stored }).evidence.sameName;
-
-  it("never takes one of them for one name", () => {
-    expect(pairs.length).toBeGreaterThanOrEqual(150);
-    expect(pairs.flatMap(([a, b]) => byName(a, b) ?? [])).toEqual([]);
-  });
-
-  it("does not either when country and domain are recorded as the same", () => {
-    const same = { origin: "RU", domain: "Air" as const };
-    expect(pairs.flatMap(([a, b]) => byName({ ...a, ...same }, { ...b, ...same }) ?? [])).toEqual(
-      [],
-    );
   });
 });

@@ -2,8 +2,6 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
-  keyMayReturn,
-  keyWithdrawals,
   recentKeyVetoes,
   revokeKeyMapping,
   specKeyCap,
@@ -108,16 +106,8 @@ export async function runSpecKeyHealing(
     // 2. Map what the gate passes, within the cap.
     const { cap, reason } = specKeyCap(loop, recentKeyVetoes(drones.list(), now));
     if (cap === 0) report.reason = `mapping paused: ${reason}`;
-    const candidates = cap === 0 ? [] : keyMappingCandidates(drones.list()).filter((c) => c.pass);
-    const withdrawals = keyWithdrawals(
-      candidates.length
-        ? await services.ledger.byActions(["spec_key_mapped", "spec_key_unmapped"], 2000)
-        : [],
-    );
-    for (const c of candidates) {
-      // Taken back on its own data, this run or earlier: it waits until the key has gained claims.
-      if (report.revoked.includes(c.key)) continue;
-      if (!keyMayReturn(withdrawals, c.key, c.support.claims, now)) continue;
+    for (const c of cap === 0 ? [] : keyMappingCandidates(drones.list())) {
+      if (!c.pass) continue;
       if (report.mapped.length >= cap) break;
       let touched = 0;
       for (const d of drones.list()) {
