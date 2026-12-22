@@ -258,6 +258,36 @@ describe("runJury", () => {
     expect((await env.stored("lancet"))?.aliasClaims?.[0]?.auto?.revokedAt).toBeUndefined();
   });
 
+  it("does not count a decision as checked when no reader answered", async () => {
+    const env = await identityLoopSetup([lancet()], { reports, at: AT, history: [earned()] });
+    vi.mocked(ask).mockResolvedValue({ ok: false, outage: true });
+    expect(await runJury({ now: NOW })).toMatchObject({
+      checked: 0,
+      reason: "no reader answered about 1 decision(s)",
+    });
+    expect(env.events.at(-1)!.after).toMatchObject({ checked: [] });
+  });
+
+  it("reads the next decision when no reader answers about one", async () => {
+    // One that never gets an answer is drawn again every day: it must not keep the brake off the rest.
+    const two = drone("lancet", "Lancet", {
+      aliases: ["Kub", "Buk"],
+      aliasClaims: [autoAlias("Kub"), autoAlias("Buk")],
+    });
+    await identityLoopSetup([two], {
+      reports: { ...reports, Buk: [post("p2", SENTENCE)] },
+      at: AT,
+      history: [earned()],
+    });
+    answering(bothDifferent);
+    vi.mocked(ask)
+      .mockResolvedValueOnce({ ok: false, outage: false })
+      .mockResolvedValueOnce({ ok: false, outage: false });
+    const r = await runJury({ now: NOW });
+    expect(r.checked).toBe(1);
+    expect(r.withdrawn).toHaveLength(1);
+  });
+
   it("does not ask again about a decision checked in the window", async () => {
     const past = {
       ...earned(),

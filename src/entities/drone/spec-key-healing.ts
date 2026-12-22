@@ -365,6 +365,28 @@ export function modelMappingFit(
   };
 }
 
+/**
+ * Why a mapping without a scope would be taken back by its own recheck, or "". On an entry that
+ * already holds the plain measurement the two rows become one under the other key, so those claims
+ * no longer count for this key: the mapping has to fit on the claims that are left.
+ */
+export function foldLosesSupport(
+  drones: readonly Drone[],
+  key: string,
+  semantic: string,
+  vocabulary: ReadonlyMap<string, ReadonlySet<string>>,
+): string {
+  const left = drones
+    .filter(
+      (d) => !d.specs.some((s) => s.key !== key && !s.scope && attributeSemantic(s) === semantic),
+    )
+    .flatMap((d) => d.specs.filter((s) => s.key === key).flatMap((s) => s.claims));
+  const fit = modelMappingFit(key, semantic, left, vocabulary);
+  return fit.fits
+    ? ""
+    : `folded in, it would keep ${left.length} claim(s) of its own: ${fit.reasons.join("; ")}`;
+}
+
 const FOLD_TOLERANCE = 0.05;
 
 /**

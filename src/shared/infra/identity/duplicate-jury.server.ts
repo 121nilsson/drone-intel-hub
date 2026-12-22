@@ -186,6 +186,7 @@ export async function runDuplicateJury(
     ) as Record<string, ReaderStanding>;
   const thisRun: Record<string, { decided: number; errors: number }> = {};
   let stop = "";
+  let unanswered = 0;
   let standing = standingOf();
   if (!readerKeys.every((k) => standing[k]!.votes)) {
     const deficit = Math.max(...readerKeys.map((k) => JURY_MIN_CONTROLS - standing[k]!.decided));
@@ -218,7 +219,7 @@ export async function runDuplicateJury(
       "measuring only: a reader has not yet earned a vote on the controls, so nothing was decided";
   } else if (!stop) {
     await decidePairs();
-    report.reason = stop || "ok";
+    report.reason = stop || (unanswered ? `no reader answered about ${unanswered} pair(s)` : "ok");
   } else report.reason = stop;
 
   await recordAutonomyEvent({
@@ -280,7 +281,10 @@ export async function runDuplicateJury(
         stop = asked.stop;
         break;
       }
-      report.read++;
+      // A pair no reader answered about is noted all the same: `readIsFresh` lets it be asked the
+      // next day, behind the pairs never read, so one that never gets an answer holds up no other.
+      if (asked.answers.size) report.read++;
+      else unanswered++;
       const verdict = duplicateVerdict(asked.answers, voters, pair.posts, pair.keep, pair.donor);
       const key = duplicatePairKey(pair.keep.id, pair.donor.id);
       let outcome: DuplicateJuryRead["outcome"] = "rested";

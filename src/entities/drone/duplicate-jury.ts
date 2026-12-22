@@ -46,6 +46,12 @@ export function duplicateReadOf(a: Drone, b: Drone): DuplicateJuryRead | undefin
     .sort((x, y) => y.at.localeCompare(x.at))[0];
 }
 
+/**
+ * How long a pair a reader did not answer about waits, behind the pairs not read at all. Under a
+ * day, so the next daily run asks again whatever second it starts on.
+ */
+export const UNANSWERED_RETRY_MS = 20 * 3_600_000;
+
 /** Whether a reading still answers for the pair: recent, and read against the same reports. */
 export function readIsFresh(
   read: DuplicateJuryRead | undefined,
@@ -54,7 +60,12 @@ export function readIsFresh(
 ): boolean {
   if (!read || read.signature !== signature) return false;
   const at = Date.parse(read.at);
-  return !Number.isNaN(at) && now - at < DUPLICATE_READ_WINDOW_MS;
+  // Left as it was because a reader failed: nobody has read the pair yet. ("no_reports" asks no
+  // reader, and a new report changes the signature.)
+  const unanswered = read.outcome === "rested" && Object.keys(read.answers).length < 2;
+  return (
+    !Number.isNaN(at) && now - at < (unanswered ? UNANSWERED_RETRY_MS : DUPLICATE_READ_WINDOW_MS)
+  );
 }
 
 /** The pairs to look at, never-read first, then the longest since read; the pair key breaks ties. */

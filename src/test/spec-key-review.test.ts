@@ -5,6 +5,7 @@ import {
   checkKeyProposals,
   keyReviewPrompt,
   nextReviewKeys,
+  pendingSynonyms,
   readKeyReply,
 } from "@/entities/drone/spec-key-review";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
@@ -324,11 +325,39 @@ describe("runSpecKeyReview", () => {
         ]),
         spec("weight_gross", [claim("kg", "gross weight 5 kg", 5)]),
       ]);
-      const env = await setup([known, both]);
+      // The key also stands alone on another entry, so the claims left would carry the fold.
+      const env = await setup([known, both, { ...odd(), id: "c", name: "c" }]);
       await runSpecKeyReview();
       model.replies = { b: yes };
       expect((await runSpecKeyReview()).folded).toEqual([]);
+      expect(env.events.at(-1)!.after).toMatchObject({ confirmed: { service_mass: true } });
       expect((await env.stored("b")).specs[0]).toMatchObject({ scope: "service mass" });
+    });
+
+    it("waits to ask while the claims left after the fold would not carry the mapping", async () => {
+      // The entry that also holds the plain measurement gives its claim to that row, so the recheck
+      // would find one claim under the key and take the mapping back (combat_weight, 22 December).
+      const figure = () => claim("kg", "the gross weight is 60 kg", 60);
+      const both = drone("b", [
+        spec("service_mass", [figure()]),
+        spec("weight_gross", [claim("kg", "gross weight 60 kg", 60)]),
+      ]);
+      const env = await setup([known, both, drone("c", [spec("service_mass", [figure()])])]);
+      await runSpecKeyReview();
+      model.replies = { b: yes };
+      const calls = model.calls;
+      expect((await runSpecKeyReview()).folded).toEqual([]);
+      expect(model.calls).toBe(calls);
+      const alone = await env.stored("c");
+      expect(alone.specs[0]).toMatchObject({ scope: "service mass" });
+
+      // Not a final answer: with one more claim of its own the key is asked about.
+      const more = { ...alone.specs[0]!, claims: [figure(), figure()] };
+      const votes = [{ key: "service_mass", semantic: "weight.total", by: "a/ma" }];
+      const mapped = await env.stored("b");
+      expect(pendingSynonyms([known, mapped, alone], votes, new Set())).toEqual([]);
+      const grown = [known, mapped, { ...alone, specs: [more] }];
+      expect(pendingSynonyms(grown, votes, new Set())).toEqual(votes);
     });
 
     it("withdraws a folded mapping when the figures turn out to differ", async () => {

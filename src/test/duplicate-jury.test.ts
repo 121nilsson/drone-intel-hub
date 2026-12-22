@@ -214,11 +214,22 @@ describe("what two readers decide", () => {
 
   it("asks a pair again only after 30 days or when its reports change", () => {
     const sig = reportsSignature(["p1", "p2"]);
-    const read = { pair: "a|b", at: AT, signature: sig, answers: {}, outcome: "rested" as const };
+    const answers = { r1: "same", r2: "unclear" };
+    const read = { pair: "a|b", at: AT, signature: sig, answers, outcome: "rested" as const };
     expect(readIsFresh(read, sig, NOW.getTime() + 29 * DAY)).toBe(true);
     expect(readIsFresh(read, sig, NOW.getTime() + 31 * DAY)).toBe(false);
     expect(readIsFresh(read, reportsSignature(["p1", "p2", "p3"]), NOW.getTime())).toBe(false);
     expect(reportsSignature(["p2", "p1"])).toBe(sig);
+  });
+
+  it("asks again after a day when a reader did not answer, and not when there was nothing to read", () => {
+    const sig = reportsSignature(["p1"]);
+    const read = { pair: "a|b", at: AT, signature: sig, answers: {}, outcome: "rested" as const };
+    const at = Date.parse(AT);
+    expect(readIsFresh(read, sig, at + DAY / 2)).toBe(true);
+    expect(readIsFresh(read, sig, at + 2 * DAY)).toBe(false);
+    expect(readIsFresh({ ...read, answers: { r1: "same" } }, sig, at + 2 * DAY)).toBe(false);
+    expect(readIsFresh({ ...read, outcome: "no_reports" }, sig, at + 2 * DAY)).toBe(true);
   });
 });
 
@@ -282,6 +293,19 @@ describe("runDuplicateJury", () => {
     expect(duplicateReadOf((await env.stored("lancet-3")) as Drone, donor as Drone)).toMatchObject({
       outcome: "merged",
     });
+  });
+
+  it("does not count a pair as read when no reader answered, and asks it the next day", async () => {
+    const env = await setup([lancet(), lanset()]);
+    vi.mocked(ask).mockResolvedValue({ ok: false, outage: true });
+    const r = await runDuplicateJury({ now: NOW });
+    expect(r).toMatchObject({ read: 0, reason: "no reader answered about 1 pair(s)" });
+    // Noted, so the pairs never read go before it.
+    expect((await env.stored("lancet-3"))?.duplicateReads).toMatchObject([{ answers: {} }]);
+    // The daily run may start a second earlier than the day before.
+    answering(bothSay("same", SAME));
+    const next = await runDuplicateJury({ now: new Date(NOW.getTime() + DAY - 1000) });
+    expect(next.merged).toEqual(["lanset-3->lancet-3"]);
   });
 
   it("still refuses a merge a hard block forbids, whatever the readers say", async () => {

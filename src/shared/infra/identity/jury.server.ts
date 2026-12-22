@@ -234,11 +234,18 @@ export async function runJury(opts: { now?: Date } = {}): Promise<JuryReport> {
   // 2. The decisions: cautioned first, then a daily draw.
   const withdrawer = decisionWithdrawal(documents, rows, at, JURY_ACTOR);
   const outcomes: { key: string; answers: Record<string, string>; withdrawn: boolean }[] = [];
+  let unanswered = 0;
   for (const item of juryDraw(juryItems(stored), checkedBefore, day, JURY_ITEMS_PER_RUN)) {
     if (stop) break;
     const posts = await postsFor(item.a, item.b, item.postIds);
     const answers = await read(item.a, item.b, posts);
     if (!answers) break;
+    // Both calls failed: the decision was not read, and must not count as checked for the window.
+    // The run goes on, or one decision no reader can answer would keep the brake off the others.
+    if (!answers.size) {
+      unanswered++;
+      continue;
+    }
     report.checked++;
     thisRun.checked.push(item.key);
     const voting = voters.flatMap((r) => answers.get(readerKey(r)) ?? []);
@@ -257,7 +264,9 @@ export async function runJury(opts: { now?: Date } = {}): Promise<JuryReport> {
     stop ||
     (voters.length < 2
       ? "measuring only: a reader has not yet earned a vote on the controls"
-      : "ok");
+      : unanswered
+        ? `no reader answered about ${unanswered} decision(s)`
+        : "ok");
   await recordAutonomyEvent({
     action: "identity_jury_run",
     actor: JURY_ACTOR,

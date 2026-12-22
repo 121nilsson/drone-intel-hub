@@ -4,6 +4,7 @@ import {
   MIN_KEY_CLAIMS,
   matchesKnownKey,
   foldConflicts,
+  foldLosesSupport,
   measurementVocabulary,
   modelMappingFit,
   unmappedKeyRows,
@@ -149,6 +150,11 @@ export function checkKeyProposals(
       rejected.push({ key: r.key, reason: fit.reasons.join("; ") });
       continue;
     }
+    const lost = fit.scope ? "" : foldLosesSupport(drones, r.key, r.semantic, vocabulary);
+    if (lost) {
+      rejected.push({ key: r.key, reason: lost });
+      continue;
+    }
     accepted.push({
       key: r.key,
       synonym: !r.narrower,
@@ -171,7 +177,9 @@ export interface SynonymVote {
 /**
  * Model-mapped keys one reader called the measurement itself, that no second reader has answered
  * about, and that still stand as scoped mappings. `votes` are the first readers' answers,
- * `answered` the keys a second reader already ruled on (either way).
+ * `answered` the keys a second reader already ruled on (either way). A key whose fold its own
+ * recheck would take back is not put to the second reader yet: that answer is final, and the key
+ * may still gain the claims it lacks.
  */
 export function pendingSynonyms(
   drones: readonly Drone[],
@@ -183,7 +191,13 @@ export function pendingSynonyms(
     for (const s of d.specs)
       if (s.semanticAuto?.by && !s.semanticAuto.plain && s.semantic)
         standing.set(s.key, s.semantic);
-  return votes.filter((v) => !answered.has(v.key) && standing.get(v.key) === v.semantic);
+  const vocabulary = measurementVocabulary(drones);
+  return votes.filter(
+    (v) =>
+      !answered.has(v.key) &&
+      standing.get(v.key) === v.semantic &&
+      !foldLosesSupport(drones, v.key, v.semantic, vocabulary),
+  );
 }
 
 export function confirmPrompt(
