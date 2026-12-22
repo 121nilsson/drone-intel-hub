@@ -58,9 +58,6 @@ import {
   type CatalogSort,
 } from "@/features/catalog/catalog-state";
 
-/** Operators on a card before the rest is a count: cards in a row share the tallest one's height. */
-const OPERATORS_SHOWN = 4;
-
 const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
   // The two best-known figures, never a price or a programme number.
   const top = groupSpecs(d.specs)
@@ -100,16 +97,11 @@ const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone |
           <p className="mt-2 break-words font-mono text-xs text-foreground/80">{top.join(" · ")}</p>
         )}
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {d.operators.slice(0, OPERATORS_SHOWN).map((o) => (
+          {d.operators.map((o) => (
             <Tag key={o} tone="accent" caps={false} mono={false}>
               Op <CountryBadge code={o} />
             </Tag>
           ))}
-          {d.operators.length > OPERATORS_SHOWN && (
-            <Tag tone="muted" title={d.operators.slice(OPERATORS_SHOWN).join(", ")}>
-              +{d.operators.length - OPERATORS_SHOWN} operators
-            </Tag>
-          )}
           {d.rf.slice(0, 3).map((r, i) => (
             <Tag key={i}>
               {linkIsFiber(r)

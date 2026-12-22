@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * One contract as the dossier's contracts panel shows it. The procurement page draws its own row
- * and table; every field comes from the same presentation helpers, so the views cannot disagree
- * about a date or a system link.
+ * and table. Both take the date and the system links from the same helpers; the amount and the
+ * supplier's country are as stored here, where that page tidies the one and weighs the other.
  */
 export function ContractRow({
   contract,

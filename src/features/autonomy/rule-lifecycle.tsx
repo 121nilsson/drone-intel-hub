@@ -93,15 +93,18 @@ export function RuleLifecycle({
                 },
                 {
                   id: "track",
-                  header: (
-                    <span className="relative block h-4 min-w-48 normal-case tracking-normal">
-                      <span className="absolute left-0">{shortDate(from)}</span>
-                      <span className="absolute left-1/2 -translate-x-1/2">{shortDate(mid)}</span>
-                      <span className="absolute right-0">Now</span>
-                    </span>
-                  ),
+                  header: <Axis from={from} mid={mid} />,
                   inCard: "line",
                   cell: (t) => <Track t={t} at={at} nowIso={nowIso} />,
+                  // A card has no header, and a bar without its dates says nothing.
+                  cardCell: (t) => (
+                    <>
+                      <Track t={t} at={at} nowIso={nowIso} />
+                      <span className="mt-1 block font-mono text-2xs text-muted-foreground">
+                        <Axis from={from} mid={mid} />
+                      </span>
+                    </>
+                  ),
                 },
                 {
                   id: "state",
@@ -160,6 +163,17 @@ export function RuleLifecycle({
         </div>
       )}
     </Panel>
+  );
+}
+
+/** The dates the track runs between. */
+function Axis({ from, mid }: { from: string; mid: string }) {
+  return (
+    <span className="relative block h-4 min-w-48 normal-case tracking-normal">
+      <span className="absolute left-0">{shortDate(from)}</span>
+      <span className="absolute left-1/2 -translate-x-1/2">{shortDate(mid)}</span>
+      <span className="absolute right-0">Now</span>
+    </span>
   );
 }
 

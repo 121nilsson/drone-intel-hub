@@ -244,6 +244,60 @@ describe("DataTable without a card of its own", () => {
     expect(onSort).toHaveBeenCalledOnce();
   });
 
+  it("says which way the cards are sorted, since no header does", () => {
+    frameWidth(NARROW);
+    const sorted = [
+      { ...columns[0]!, sort: { direction: "desc" as const, onSort: () => {} } },
+      { ...columns[1]!, sort: { direction: null, onSort: () => {} } },
+    ];
+    render(<DataTable label="Providers" columns={sorted} rows={rows} rowKey={(r) => r.name} />);
+    const group = within(screen.getByRole("group", { name: "Sort Providers" }));
+    expect(group.getByRole("button", { name: /Provider.*descending/ })).toBeInTheDocument();
+    expect(group.getByRole("button", { name: "Model" })).toBeInTheDocument();
+  });
+
+  it("keeps the group headings over the cards", () => {
+    frameWidth(NARROW);
+    render(
+      <DataTable
+        label="Providers"
+        columns={columns}
+        rows={[]}
+        sections={[
+          { id: "a", label: "Hosted", rows },
+          { id: "b", label: "Local", rows: [{ name: "home", model: "small" }] },
+        ]}
+        rowKey={(r) => r.name}
+      />,
+    );
+    const items = within(screen.getByRole("list", { name: "Providers" })).getAllByRole("listitem");
+    expect(items.map((i) => i.textContent?.slice(0, 6))).toEqual([
+      "Hosted",
+      "groqMo",
+      "Local",
+      "homeMo",
+    ]);
+  });
+
+  it("keeps the first column in place in a pinned grid", () => {
+    frameWidth(NARROW);
+    render(
+      <DataTable
+        label="Providers"
+        cards={false}
+        pinned
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.name}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Providers" });
+    const pinned = [...table.querySelectorAll("tr")].map((tr) =>
+      [...tr.children].map((c) => /sticky/.test(`${c.className} ${tr.className}`)),
+    );
+    expect(pinned.every((row) => row[0])).toBe(true);
+  });
+
   it("draws what belongs under a row across the whole width, in both layouts", () => {
     const { resize } = frameWidth(WIDE);
     render(

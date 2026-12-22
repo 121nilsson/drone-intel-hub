@@ -57,10 +57,17 @@ function useDossierTab(id: string, loaded: boolean) {
   useEffect(() => {
     if (!loaded || !target) return;
     if (DOSSIER_SECTIONS.some((s) => s.id === target && s.id !== "overview")) {
-      document.getElementById(target)?.scrollIntoView({ block: "start" });
-    } else if (DOSSIER_TABS.some((tab) => tab.id === target)) {
+      // A table measures its frame before it draws a row, and that second render comes after this
+      // effect: scrolling now would stop short by the height of every table above the section.
+      const frame = requestAnimationFrame(() =>
+        document.getElementById(target)?.scrollIntoView({ block: "start" }),
+      );
+      return () => cancelAnimationFrame(frame);
+    }
+    if (DOSSIER_TABS.some((tab) => tab.id === target)) {
       window.scrollTo(0, 0);
     }
+    return undefined;
   }, [target, loaded, id]);
   return dossierTab(target);
 }

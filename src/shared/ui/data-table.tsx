@@ -43,7 +43,8 @@ function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
-function SortButton<T>({ c }: { c: Column<T> }) {
+/** `spoken` says the direction in words, for the buttons over cards: no header carries aria-sort. */
+function SortButton<T>({ c, spoken = false }: { c: Column<T>; spoken?: boolean }) {
   const dir = c.sort?.direction;
   return (
     <button
@@ -53,6 +54,9 @@ function SortButton<T>({ c }: { c: Column<T> }) {
     >
       {c.header}
       {dir && <span aria-hidden>{dir === "asc" ? "↑" : "↓"}</span>}
+      {dir && spoken && (
+        <span className="sr-only">, {dir === "asc" ? "ascending" : "descending"}</span>
+      )}
     </button>
   );
 }
@@ -235,6 +239,9 @@ function useLayout(frame: RefObject<HTMLDivElement | null>, from: number | null)
  * `cards={false}` keeps the table at every width, for the rare table that is only meaningful as a
  * grid; add `pinned` so its first column stays in sight. The layout, header style and row rules
  * live here once.
+ *
+ * Crossing `tableFrom` draws the rows anew, so state kept inside a cell (an open part, a half-typed
+ * field) and the focus are lost there: keep what must survive a turned tablet in the page.
  */
 export function DataTable<T>({
   columns,
@@ -309,7 +316,7 @@ export function DataTable<T>({
               <span>Sort by</span>
               {sortable.map((c) => (
                 <span key={c.id} className={cn(c.sort?.direction && "text-primary")}>
-                  <SortButton c={c} />
+                  <SortButton c={c} spoken />
                 </span>
               ))}
             </div>

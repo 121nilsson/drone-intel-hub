@@ -142,7 +142,7 @@ export function SourceRow({
           variant="quiet"
           className="sm:hidden"
           aria-expanded={editing}
-          aria-label={`${editing ? "Close the settings of" : "Edit"} ${s.name}`}
+          aria-label={`${editing ? "Done editing" : "Edit"} ${s.name}`}
           onClick={() => setEditing((e) => !e)}
         >
           {editing ? "Done" : "Edit"}

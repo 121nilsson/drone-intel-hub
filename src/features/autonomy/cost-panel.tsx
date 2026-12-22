@@ -85,8 +85,15 @@ const modelColumns: readonly Column<CostModelRow>[] = [
 ];
 
 /** The model split of one purpose, opened under its row so it has the table's whole width. */
-function ModelSplit({ row }: { row: CostRow }) {
-  const [open, setOpen] = useState(false);
+function ModelSplit({
+  row,
+  open,
+  onToggle,
+}: {
+  row: CostRow;
+  open: boolean;
+  onToggle: () => void;
+}) {
   return (
     <DisclosureRow
       as="div"
@@ -94,7 +101,7 @@ function ModelSplit({ row }: { row: CostRow }) {
       title={row.models.length === 1 ? "Model" : "Models"}
       count={row.models.length}
       open={open}
-      onToggle={() => setOpen((o) => !o)}
+      onToggle={onToggle}
     >
       <DataTable
         bare
@@ -346,6 +353,8 @@ function DailyTable({ report }: { report: CostReport }) {
 export function CostPanel({ id }: { id?: string }) {
   const { data: report, error } = useCostReport();
   const [days, setDays] = useState<(typeof COST_WINDOWS)[number]>(1);
+  // Kept here, not in the row: a row is drawn anew when the table turns into cards.
+  const [splits, setSplits] = useState<string[]>([]);
 
   const rows = report?.windows[days] ?? [];
   const tokens = rows.reduce((n, r) => n + r.input + r.output, 0);
@@ -473,7 +482,19 @@ export function CostPanel({ id }: { id?: string }) {
                 columns={columns}
                 rows={rows}
                 rowKey={(r) => r.purpose}
-                below={(r) => <ModelSplit row={r} />}
+                below={(r) => (
+                  <ModelSplit
+                    row={r}
+                    open={splits.includes(r.purpose)}
+                    onToggle={() =>
+                      setSplits((o) =>
+                        o.includes(r.purpose)
+                          ? o.filter((p) => p !== r.purpose)
+                          : [...o, r.purpose],
+                      )
+                    }
+                  />
+                )}
               />
             )}
           </div>

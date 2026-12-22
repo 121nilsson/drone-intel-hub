@@ -3,8 +3,8 @@ import { DataTable, type Column } from "@/shared/ui/data-table";
 import { Btn, Segmented, StandingTag, Tag } from "@/shared/ui/primitives";
 
 /**
- * The row types a list of records can take. A page picks one by what its rows hold; all of them are
- * one DataTable with roles on its columns, so none of them needs a layout of its own.
+ * The row types a list of records can take, each drawn from the roles of its columns. A page picks
+ * one by what its rows hold, and passes a `card` only where the roles are not enough.
  */
 
 const WIDTHS = [

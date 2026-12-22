@@ -393,7 +393,7 @@ export function TaxonomyPage() {
                     variant="quiet"
                     className="sm:hidden"
                     aria-expanded={!folded}
-                    aria-label={`${folded ? "Change where to map" : "Close the choices for"} ${c.rawTerm}`}
+                    aria-label={`${folded ? "Edit where to map" : "Done choosing for"} ${c.rawTerm}`}
                     onClick={() => setEditing(folded ? c.id : null)}
                   >
                     {folded ? "Edit" : "Done"}

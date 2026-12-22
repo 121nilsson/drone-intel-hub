@@ -18,7 +18,7 @@ const STEPS: { from: TableFrom; rem: number; for: string }[] = [
 export const grids: Example[] = [
   [
     "Which row to use",
-    "Pick by what the row holds. All are one DataTable: the columns say their role, and the table's own width decides between columns and cards.",
+    "Pick by what the row holds. All go through DataTable: the columns say their role, or the page passes its own card, and the table's own width decides between columns and cards.",
     <ul className="space-y-1.5">
       <li>
         <b>Folded row</b>: a name, a few short facts and a figure. Systems, Spec engine, Backup
@@ -35,7 +35,7 @@ export const grids: Example[] = [
         day.
       </li>
       <li>
-        <b>Setting row</b>: a name, a sentence and a state or control. Switches, sources.
+        <b>Setting row</b>: a name, a sentence and a state or control. Switches, thresholds.
       </li>
       <li>
         <b>Row with chips</b>: a name and many links. Supply chain.

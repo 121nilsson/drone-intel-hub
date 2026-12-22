@@ -15,6 +15,7 @@ import {
 } from "@/entities/procurement/display";
 import { organisationIndex, type OrganisationIndex } from "@/entities/drone/organisation-country";
 import type { Drone } from "@/entities/drone/types";
+import { cn } from "@/lib/utils";
 import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
 import { useProcurements } from "@/shared/infra/use-procurements";
 import { CountryBadge } from "@/shared/ui/country-badge";
@@ -106,9 +107,14 @@ function contractParts(
         )}
       </>
     ),
-    notes: (c: Procurement) =>
+    // Cut only in the table's column. Its title is out of reach of a finger, so a row that has the
+    // whole width shows the whole text.
+    notes: (c: Procurement, cut = false) =>
       c.notes ? (
-        <p className="line-clamp-3 text-xs text-muted-foreground" title={c.notes}>
+        <p
+          className={cn("text-xs text-muted-foreground", cut && "line-clamp-3")}
+          title={cut ? c.notes : undefined}
+        >
           {c.notes}
         </p>
       ) : null,
@@ -116,19 +122,11 @@ function contractParts(
       const buyer = splitBuyer(c.customer);
       return (
         <>
-          <p className="line-clamp-3" title={c.customer}>
-            {isUnknown(c.customer) ? <Unstated>Buyer not stated</Unstated> : buyer.name}
-          </p>
+          <p>{isUnknown(c.customer) ? <Unstated>Buyer not stated</Unstated> : buyer.name}</p>
           {buyer.rest && !isUnknown(c.customer) && (
-            <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={c.customer}>
-              {buyer.rest}
-            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{buyer.rest}</p>
           )}
-          {c.program && (
-            <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={c.program}>
-              {c.program}
-            </p>
-          )}
+          {c.program && <p className="mt-0.5 text-xs text-muted-foreground">{c.program}</p>}
         </>
       );
     },
@@ -179,7 +177,7 @@ function columns(parts: ContractParts): Column<Procurement>[] {
       cell: (c) => (
         <>
           {parts.company(c)}
-          <div className="mt-1">{parts.notes(c)}</div>
+          <div className="mt-1">{parts.notes(c, true)}</div>
         </>
       ),
     },

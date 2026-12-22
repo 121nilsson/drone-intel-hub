@@ -19,13 +19,12 @@ function Rate({ r, atLeast = false }: { r: Ratio; atLeast?: boolean }) {
   );
 }
 
-/** A count: a zero is a cell in the table, but no line of its own in a card. */
+/** A count. A zero is a measurement, so a card shows it too. */
 const count = (id: string, header: string, n: (r: RecallRow) => number): Column<RecallRow> => ({
   id,
   header,
   align: "right",
   cell: n,
-  cardCell: (r) => n(r) || null,
 });
 
 function columns(first: string): Column<RecallRow>[] {
