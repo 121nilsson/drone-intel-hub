@@ -8,6 +8,7 @@ import type {
 import { retractEventSources } from "@/entities/drone/reported-events";
 import { keepsItsPlace } from "@/entities/drone/candidate-repeats";
 import { heldReviews, restoreReviews } from "@/entities/drone/claim-review";
+import { keepRuled } from "@/entities/drone/reread-keep";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { CandidateRepository, DroneRepository } from "@/shared/contracts/repository";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
@@ -98,7 +99,7 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
         fresh === baseline.get(id)
           ? entry.doc
           : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
-      return restoreReviews(updated, reviews, mine);
+      return keepRuled(fresh, restoreReviews(updated, reviews, mine), mine);
     };
     if (original.confirmed) {
       await original.confirmed.edit(id, apply);

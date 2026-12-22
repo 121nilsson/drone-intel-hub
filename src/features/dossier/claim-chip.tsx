@@ -104,6 +104,14 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
         </span>
       )}
       {verificationMark(claim.verification, Boolean(claim.review))}
+      {claim.restored && (
+        <span
+          className="shrink-0 opacity-70"
+          title={`A re-reading of this post did not mention this figure and it was dropped. The post still states it and today's checks verified it, so the catalogue repair put it back on ${claim.restored.at.slice(0, 10)}.`}
+        >
+          put back
+        </span>
+      )}
       {fromImage(claim) && (
         <span
           className="shrink-0 opacity-70"

@@ -170,6 +170,11 @@ export interface SpecClaim {
    * figure (starting-data.ts): the repair leaves it from then on.
    */
   kept?: { by: "analyst"; at: string };
+  /**
+   * A re-read of the post had removed this claim, and the catalogue repair put it back at `at` from
+   * the stored reading `candidateId` (reread-restore.ts).
+   */
+  restored?: { at: string; candidateId: string };
 }
 
 /**

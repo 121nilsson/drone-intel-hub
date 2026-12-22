@@ -624,8 +624,8 @@ export function heldReviews(drone: Drone, mine: (c: SpecClaim) => boolean): Held
 /**
  * Put held verdicts back on the claims a re-analysis produced: same entry, same measurement,
  * same value, from the same post. Without this a re-run would bring a rejected figure back as
- * fresh, unreviewed evidence. A verdict whose claim the re-run did not reproduce is dropped
- * with it. Returns the entry unchanged (same object) when nothing matched.
+ * fresh, unreviewed evidence. A ruled claim the re-run did not reproduce is kept by `keepRuled`
+ * (reread-keep.ts). Returns the entry unchanged (same object) when nothing matched.
  */
 export function restoreReviews(
   drone: Drone,

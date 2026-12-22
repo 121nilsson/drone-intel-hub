@@ -34,7 +34,18 @@ export function undoMerges(
     o.candidateId && ids.has(o.candidateId) ? [`origin|${o.candidateId}`] : [],
   );
   if (!mine.length) return origins.length ? withoutFacts(entry, new Set(origins)) : undefined;
-  const bare = withoutFacts(entry, new Set([...origins, ...mine.flatMap((r) => r.added)]));
+  // A figure the repair put back from an earlier reading of the same post goes too: the report is
+  // taken off this entry, not only what its latest reading added.
+  const posts = new Set(candidates.flatMap((c) => (ids.has(c.id) ? [c.dispatchId] : [])));
+  const putBack = entry.specs.flatMap((s) =>
+    s.claims.flatMap((c) =>
+      c.restored && c.sourceId && posts.has(c.sourceId) ? [`claim|${c.id}`] : [],
+    ),
+  );
+  const bare = withoutFacts(
+    entry,
+    new Set([...origins, ...putBack, ...mine.flatMap((r) => r.added)]),
+  );
   const first = entry.evolution.findIndex((e) => e.intake && ids.has(e.intake.candidateId));
   const since = Date.parse(entry.evolution[first]!.date) - READ_TO_MERGED_MS;
   const later = new Set(entry.evolution.slice(first).map((e) => e.intake?.candidateId));

@@ -95,7 +95,6 @@ describe("processPending error handling", () => {
       sourceId: dispatch.id,
       date: dispatch.createdAt,
       evidence: "First passage",
-      review: { verdict: "confirmed", by: "analyst", at: dispatch.createdAt },
     };
     const first: Drone = {
       id: "first",

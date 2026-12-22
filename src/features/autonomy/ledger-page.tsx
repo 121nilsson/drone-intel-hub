@@ -30,7 +30,8 @@ import { TakeBack } from "./take-back";
 import { TakeBackExternalAnswer } from "./take-back-external-answer";
 import { PutBackRelation } from "./put-back-relation";
 import { RepairRemoved } from "./repair-removed";
-import { repairRemovals } from "./repair-removals";
+import { RepairRestored } from "./repair-restored";
+import { repairRemovals, repairRestored } from "./repair-removals";
 
 /**
  * Every decision the system made on its own. The filter is a URL state (`kind`, `target`) so a
@@ -485,6 +486,9 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
         {coverage && <CoverageBar {...coverage} />}
         {e.action === "catalog_repaired" && repairRemovals(e.before).length > 0 && (
           <RepairRemoved event={e} />
+        )}
+        {e.action === "catalog_repaired" && repairRestored(e.after).length > 0 && (
+          <RepairRestored event={e} />
         )}
         {e.action === "verifier_path_held" && !e.reversedBy && (
           <ReleasePathHold rule={e.targetId} onDone={onReleased} />

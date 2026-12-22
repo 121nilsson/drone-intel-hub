@@ -1,3 +1,4 @@
+import type { RawDispatch } from "@/entities/dispatch/types";
 import { repairDrone, type RepairKind } from "@/entities/drone/repair";
 import type { TaxonomyTerm } from "@/entities/normalization/taxonomy";
 import { legacyRelationsToMigrate } from "@/entities/drone/system-hierarchy";
@@ -33,6 +34,7 @@ import type {
   DroneRepository,
   ProcurementRepository,
 } from "@/shared/contracts/repository";
+import { restoreLostFigures, type RestoredFigure } from "./reread-restore";
 
 /**
  * Applies today's reading rules to the stored catalog (entities/drone/repair.ts), so a fix at
@@ -47,7 +49,7 @@ import type {
 export interface RepairEntry {
   droneId: string;
   name: string;
-  kind: RepairKind | "procurement" | "links" | "relations";
+  kind: RepairKind | "procurement" | "links" | "relations" | "reread";
   detail: string;
 }
 
@@ -70,6 +72,8 @@ export interface CatalogRepairReport {
     payloads: Array<{ droneId: string; name: string; observations: PayloadObservation[] }>;
     startingLabels: Array<{ droneId: string; name: string; labels: StartingLabels }>;
   };
+  /** Figures put back that a re-read of their post had taken away (reread-restore.ts). */
+  restored: RestoredFigure[];
   entries: RepairEntry[];
   /** Entries a writing run left for a later one because it had reached `maxEntries`. */
   deferred: number;
@@ -118,6 +122,11 @@ export function repairCatalog(
      * origin claims (identity/origin-evidence.ts). Unset: an outlet is what counts.
      */
     originEvidence?: OriginEvidence;
+    /**
+     * The posts whose earlier readings may have lost figures to a re-read, and the held verifier
+     * paths. Needs `candidates`. Unset: nothing is put back.
+     */
+    reread?: { posts: readonly RawDispatch[]; held?: ReadonlySet<string> };
   } = {},
 ): CatalogRepairReport {
   const apply = opts.apply !== false;
@@ -129,6 +138,7 @@ export function repairCatalog(
     linksNarrowed: 0,
     counterpartsRemoved: 0,
     removed: { counterparts: [], payloads: [], startingLabels: [] },
+    restored: [],
     entries: [],
     deferred: 0,
     originFills: [],
@@ -248,6 +258,27 @@ export function repairCatalog(
     }
   }
 
+  if (opts.reread && opts.candidates) {
+    rep.restored = restoreLostFigures({ drones, candidates: opts.candidates }, opts.reread.posts, {
+      apply,
+      take: (id) => {
+        if (waits(id)) return false;
+        changed.add(id);
+        return true;
+      },
+      held: opts.reread.held,
+      ...(opts.terms ? { terms: opts.terms } : {}),
+      at,
+    });
+    for (const r of rep.restored)
+      rep.entries.push({
+        droneId: r.droneId,
+        name: r.name,
+        kind: "reread",
+        detail: `${r.specKey} ${r.value} from ${r.source}`,
+      });
+  }
+
   // A counterpart that is the entry's own variant, parent or sibling is no counterpart: the pipeline
   // wrote one for every system a post named. Taken out before the legacy links are copied into
   // typed relations, or the copy would carry the stale ones over; a link an analyst confirmed stays.
@@ -349,6 +380,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
   procurement: "deal(s) filed as procurement",
   links: "deal link set(s) narrowed",
   relations: "relation link(s) copied or counterpart link(s) removed",
+  reread: "figure(s) put back that a re-read had dropped",
 };
 
 /**
@@ -366,6 +398,8 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
         counterpartsRemoved: number;
         payloadsDropped: number;
         touched: Array<{ droneId: string; name: string; kinds: RepairEntry["kind"][] }>;
+        /** The figures put back, each with what a person needs to reject it. */
+        restored?: RestoredFigure[];
         /** Entries left for a later run because this one was full. */
         deferred?: number;
       };
@@ -403,6 +437,7 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
       counterpartsRemoved: rep.counterpartsRemoved,
       payloadsDropped,
       touched: [...touched.values()],
+      ...(rep.restored.length ? { restored: rep.restored } : {}),
       ...(rep.deferred ? { deferred: rep.deferred } : {}),
     },
     reason: `Catalogue repair on ${rep.drones} entr${rep.drones === 1 ? "y" : "ies"}: ${parts.join(", ")}${taken.length ? `. Taken out: ${taken.join(", ")}` : ""}${rep.deferred ? `. ${rep.deferred} more entr${rep.deferred === 1 ? "y" : "ies"} left for the next sync` : ""}`,

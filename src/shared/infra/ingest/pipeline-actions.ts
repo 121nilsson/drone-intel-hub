@@ -50,7 +50,7 @@ export const claimIdsOf = (drone: Drone): Set<string> =>
  * and merge used to drop all three, so a claim from the queue could not be checked against its
  * post, nor read by a second model guaranteed to be a different one.
  */
-const provenanceOf = (c: Candidate) => ({
+export const provenanceOf = (c: Candidate) => ({
   ...(c.dispatchId ? { sourceId: c.dispatchId } : {}),
   ...(c.publishedAt ? { publishedAt: c.publishedAt } : {}),
   ...readBy(c.extraction),

@@ -13,6 +13,16 @@ export type RepairRemoval =
     }
   | { kind: "labels"; key: string; droneId: string; name: string; labels: StartingLabels };
 
+/** A figure a catalogue repair put back, as its ledger event names it. */
+export interface RepairRestoredFigure {
+  droneId: string;
+  name: string;
+  claimId: string;
+  specKey: string;
+  value: string;
+  source: string;
+}
+
 /** An object read as the named fields, each still unknown; anything else is undefined. */
 const fields = <K extends string>(v: unknown): Partial<Record<K, unknown>> | undefined =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Partial<Record<K, unknown>>) : undefined;
@@ -131,4 +141,25 @@ export function repairRemovals(before: unknown): RepairRemoval[] {
       });
   }
   return out;
+}
+
+/** The figures a `catalog_repaired` event's `after` says were put back, read as data too. */
+export function repairRestored(after: unknown): RepairRestoredFigure[] {
+  const list = fields<"restored">(after)?.restored;
+  return (Array.isArray(list) ? list : []).flatMap((x) => {
+    const f = fields<keyof RepairRestoredFigure>(x);
+    const droneId = text(f?.droneId);
+    const claimId = text(f?.claimId);
+    if (!f || !droneId || !claimId) return [];
+    return [
+      {
+        droneId,
+        claimId,
+        name: text(f.name) ?? droneId,
+        specKey: text(f.specKey) ?? "",
+        value: text(f.value) ?? "",
+        source: text(f.source) ?? "",
+      },
+    ];
+  });
 }
