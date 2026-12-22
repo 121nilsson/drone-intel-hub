@@ -236,24 +236,103 @@ describe("which controls a run draws", () => {
     expect(settled.map((p) => p.candidate.family)).toEqual(Array(5).fill("empty"));
   });
 
-  it("counts the uncertain claims of a stratum, and none an analyst owns", () => {
-    const uncertain = (id: string, over: Partial<SpecClaim> = {}) =>
+  it("counts the claims a vote would confirm, and no other uncertain one", () => {
+    const read = { verdict: "supported", independence: "checked", version: ENTAILMENT_VERSION };
+    const uncertain = (id: string, over: Record<string, unknown> = {}) =>
       claim({
         id,
         sourceId: `p-${id}`,
         verification: { state: "uncertain", checks: [] },
+        entailment: read,
         ...over,
-      } as never);
+      });
     const d = system("d", "D", [
       uncertain("u1"),
       uncertain("u2"),
-      uncertain("u3", {
-        review: { verdict: "confirmed", at: "2026-11-02", by: "analyst" },
-      } as never),
-      uncertain("u4", { source: "Analyst" } as never),
-      claim({ id: "v1" }),
+      uncertain("reviewed", { review: { verdict: "confirmed", at: "2026-11-02", by: "analyst" } }),
+      uncertain("unread", { entailment: undefined }),
+      uncertain("opposed", { entailment: { ...read, verdict: "not_found" } }),
+      uncertain("extractor unknown", { entailment: { ...read, independence: "unknown" } }),
+      uncertain("already voted", { entailment: { ...read, vote: true } }),
+      claim({ id: "v1", entailment: read }),
     ]);
     expect(waitingByStratum([d])).toEqual(new Map([["range|en", 2]]));
+  });
+
+  it("asks a stratum with claims waiting only what its vote lacks: the guard, then altered figures", () => {
+    const clean = [
+      ...rows(47, "contradicted", "altered", "near"),
+      ...rows(15, "contradicted", "wrong_system", "near"),
+    ];
+    const picks = planControls(
+      input(many("near", 60), { needs: controlNeeds(clean), waiting: new Map([["near|en", 9]]) }),
+    ).map((p) => p.kind);
+    expect(picks.slice(0, STRATUM_MIN - 15)).toEqual(Array(5).fill("wrong_system"));
+    const toVote = decidedStillNeeded(47, 0);
+    expect(picks.slice(5, 5 + toVote)).toEqual(Array(toVote).fill("altered"));
+    // What is asked in full is what the vote rule reads: the last of these answers earns it.
+    const after = (n: number) =>
+      controlStrata([
+        ...clean,
+        ...picks.slice(0, n).map((kind) => ({ ...rows(1, "contradicted", kind, "near")[0]! })),
+      ])[0]!;
+    expect(after(5 + toVote - 1).votes.support).toBe(false);
+    expect(after(5 + toVote).votes.support).toBe(true);
+    expect(after(5 + toVote).wrongSystem.status).not.toBe("too_few");
+  });
+
+  it("goes first where a vote confirms the most claims per missing answer, never where it cannot be reached", () => {
+    const picks = planControls(
+      input([...many("near", 60), ...many("far", 90), ...many("dust", 3)], {
+        limit: 20,
+        needs: controlNeeds([
+          ...rows(50, "contradicted", "altered", "near"),
+          ...rows(20, "contradicted", "wrong_system", "near"),
+        ]),
+        waiting: new Map([
+          ["near|en", 10],
+          ["far|en", 40],
+          ["dust|en", 500],
+        ]),
+      }),
+    ).map((p) => p.candidate.family);
+    expect(picks.slice(0, 9)).toEqual(Array(9).fill("near"));
+    expect(picks.slice(9)).toEqual(Array(11).fill("far"));
+  });
+
+  it("asks the same claims of a stratum in the same sequence, however many claims wait there", () => {
+    // The order between strata may follow what waits; the answers a stratum's rate is made of may not.
+    const pool = [...many("a", 70), ...many("b", 70)];
+    const at = (post: string) => Number(post.split("-").pop());
+    const sequence = (waiting: Map<string, number>) =>
+      planControls(input(pool, { limit: 140, waiting, postAt: at }))
+        .filter((p) => p.candidate.family === "a" && p.kind === "altered")
+        .map((p) => p.candidate.claim.id);
+    const first = sequence(
+      new Map([
+        ["a|en", 90],
+        ["b|en", 1],
+      ]),
+    );
+    const last = sequence(
+      new Map([
+        ["a|en", 1],
+        ["b|en", 90],
+      ]),
+    );
+    expect(first.length).toBeGreaterThan(20);
+    expect(last.slice(0, 40)).toEqual(first.slice(0, 40));
+  });
+
+  it("does not hold a stratum at a guard no claim can be asked for", () => {
+    const picks = planControls(
+      input(many("a", 60), {
+        limit: 5,
+        waiting: new Map([["a|en", 9]]),
+        feasible: (_c: unknown, kind: ControlKind) => kind !== "wrong_system",
+      }),
+    );
+    expect(picks.map((p) => p.kind)).toEqual(Array(5).fill("altered"));
   });
 
   it("counts what the run has drawn, so two equally distant strata share the slots", () => {

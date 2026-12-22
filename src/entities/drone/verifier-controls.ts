@@ -14,7 +14,8 @@ import { qualifierBeforeFigure } from "@/entities/normalization/numeric";
 import { alteredReading, AUDIT_BUDGET, errorRateUpperBound, type AuditLanguage } from "./audit";
 import { catalogNames } from "./catalog-names";
 import { cleanReading } from "./claim-reading";
-import { ANALYST_SOURCE } from "./claim-review";
+import { ANALYST_SOURCE, claimGrade } from "./claim-review";
+import { suspectVoice } from "@/entities/dispatch/injection-scan";
 import { ENTAILMENT_VERSION, textHash } from "./entailment";
 import { readerOpposes } from "./entailment-verdict";
 import { mentionsName } from "./name-key";
@@ -139,9 +140,9 @@ function candidatesWhere(
 }
 
 /**
- * Uncertain claims per stratum (`needKey`): what a vote there would let the second reader
- * confirm. The planner draws controls where most wait, among the strata a run can still decide.
- * An analyst's entry and a claim an analyst ruled on wait for nobody.
+ * Claims per stratum (`needKey`) that a support vote there would confirm on the next run: the
+ * reader has already found them in their post, independently, and only the vote is missing. An
+ * uncertain claim it has not read, or did not support, gains nothing from a vote.
  */
 export function waitingByStratum(
   drones: readonly Drone[],
@@ -151,10 +152,16 @@ export function waitingByStratum(
   for (const drone of drones)
     for (const spec of drone.specs)
       for (const claim of spec.claims) {
-        if (!claim.id || !claim.sourceId || claim.review) continue;
-        if (claim.source === ANALYST_SOURCE || claim.extractionEngine === "analyst") continue;
-        if (claim.verification?.state !== "uncertain") continue;
-        const { family, language } = claimStratum(spec, claim, postTexts.get(claim.sourceId));
+        const e = claim.entailment;
+        if (e?.verdict !== "supported" || e.independence !== "checked" || suspectVoice(claim))
+          continue;
+        const wouldConfirm =
+          claimGrade(claim) === "unconfirmed" &&
+          claimGrade({ ...claim, entailment: { ...e, vote: true } }) === "confirmed";
+        if (!wouldConfirm) continue;
+        // Counted where the vote is: the stratum the reading was stamped with (reader-vote.ts).
+        const { family, language } =
+          e.stratum ?? claimStratum(spec, claim, postTexts.get(claim.sourceId ?? ""));
         const key = needKey(family, language);
         out.set(key, (out.get(key) ?? 0) + 1);
       }
@@ -488,8 +495,15 @@ export function decidedStillNeeded(decided: number, errors: number): number {
   return hi;
 }
 
-/** Decided answers still lacking per kind, for each stratum that has any control. */
-export type ControlNeeds = ReadonlyMap<string, Record<ControlKind, number>>;
+/**
+ * Decided answers still lacking per kind, for each stratum that has any control. `guard`: clean
+ * wrong-system answers before that record can take a support vote away, or stops doing so
+ * (`votesOf`): STRATUM_MIN decided, and its own error rate not over the budget.
+ */
+export type ControlNeeds = ReadonlyMap<string, Record<ControlKind, number> & { guard: number }>;
+
+const guardStillNeeded = (decided: number, errors: number): number =>
+  Math.max(0, Math.max(STRATUM_MIN, Math.ceil(errors / AUDIT_BUDGET)) - decided);
 
 /** The key a stratum has in ControlNeeds. */
 export const needKey = (family: string, language: string) => `${family}|${language}`;
@@ -514,6 +528,10 @@ export function controlNeeds(rows: readonly ControlAnswer[]): ControlNeeds {
           s.trueControls.supported + s.trueControls.falseObjections,
           s.trueControls.falseObjections,
         ),
+        guard: guardStillNeeded(
+          s.wrongSystem.supported + s.wrongSystem.unsupported,
+          s.wrongSystem.supported,
+        ),
       },
     ]),
   );
@@ -535,10 +553,26 @@ export interface ControlDraw<C extends ControlCandidate = ControlCandidate> {
  * decision on the kind they would be asked come first, provided the claims it has left can carry
  * it there (a stratum with 3 verified claims cannot reach 59 answers and is drawn after one that
  * can), and a stratum that already holds a decision (need 0) comes after every one that does not,
- * so a run's slots go where an answer can still move a vote. Among strata equally able to reach
- * a decision, the one with the most uncertain claims waiting (`waiting`) comes first: its vote
- * confirms the most. The vote rule itself is not this function's and does not change.
- * `feasible` is asked lazily, in that order, because it reads the whole catalogue.
+ * so a run's slots go where an answer can still move a vote.
+ *
+ * Before all of that come the strata where a support vote would confirm claims now (`waiting`)
+ * and which their remaining claims can still carry to one, the most claims per missing answer
+ * first. Such a stratum is asked exactly what its vote lacks: the wrong-system answers that can
+ * take the vote away (`guard`), then altered figures. The guard comes first so that a vote is
+ * never earned sooner by leaving out the test that could withhold it.
+ *
+ * This order does not bias a stratum's error rate. It decides how soon a stratum is asked. Which of
+ * its claims is asked is still the newest post's, and never depends on an answer or on what the
+ * reader is likely to say. An error makes a stratum's vote further off and so moves it back in the
+ * order, which delays a vote and never grants one.
+ *
+ * What does bias the rate, in any order, is that the vote rule looks after every answer. A reader
+ * that supports exactly 5 % of the altered figures passes at some point in 7.5 % of strata of 100
+ * answers and 14.8 % of 300, against 4.8 % at the first look (59 answers); one that supports 8 %,
+ * in 1.0 % and 1.1 %. Every answer counts at every look, so later errors take a lucky vote back.
+ *
+ * The vote rule itself is not this function's and does not change. `feasible` is asked lazily, in
+ * order, because it reads the whole catalogue.
  */
 export function planControls<C extends ControlCandidate>(input: {
   candidates: readonly C[];
@@ -547,7 +581,7 @@ export function planControls<C extends ControlCandidate>(input: {
   /** Answers per `family|language|kind` already stored. */
   answered: ReadonlyMap<string, number>;
   needs: ControlNeeds;
-  /** Uncertain claims waiting per stratum (`waitingByStratum`); absent means none is preferred. */
+  /** Claims a vote would confirm, per stratum (`waitingByStratum`); absent means none waits. */
   waiting?: ReadonlyMap<string, number>;
   postAt: (sourceId: string) => number;
   feasible: (c: C, kind: ControlKind) => boolean;
@@ -583,6 +617,13 @@ export function planControls<C extends ControlCandidate>(input: {
   const drawn = new Map<string, number>();
   const picks: ControlDraw<C>[] = [];
   const slot = (c: C, kind: ControlKind) => `${c.family}|${c.language}|${kind}`;
+  const take = (post: string, c: C, kind: ControlKind) => {
+    used.add(post);
+    picks.push({ candidate: c, kind });
+    asked[kind].add(c.claim.id);
+    answered.set(slot(c, kind), count(c, kind) + 1);
+    drawn.set(slot(c, kind), (drawn.get(slot(c, kind)) ?? 0) + 1);
+  };
   while (picks.length < limit) {
     // How many claims each stratum has left to draw as each kind, this run's posts included:
     // a post drawn now is drawn again, as another kind, in a later run.
@@ -590,6 +631,44 @@ export function planControls<C extends ControlCandidate>(input: {
     for (const list of byPost.values())
       for (const c of list)
         for (const k of lacking(c)) supply.set(slot(c, k), (supply.get(slot(c, k)) ?? 0) + 1);
+    // What each stratum with claims waiting for a vote lacks, with this run's draws counted.
+    const gaps = new Map<string, { kinds: ControlKind[]; worth: number }>();
+    for (const [stratum, claims] of input.waiting ?? []) {
+      const lack = needs.get(stratum);
+      const left = (kind: ControlKind, need: number) =>
+        Math.max(0, need - (drawn.get(`${stratum}|${kind}`) ?? 0));
+      const altered = left("altered", lack?.altered ?? nothing);
+      if (!claims || !altered || (supply.get(`${stratum}|altered`) ?? 0) < altered) continue;
+      const guard = Math.min(
+        left("wrong_system", lack?.guard ?? STRATUM_MIN),
+        supply.get(`${stratum}|wrong_system`) ?? 0,
+      );
+      gaps.set(stratum, {
+        kinds: guard ? ["wrong_system", "altered"] : ["altered"],
+        worth: claims / (altered + guard),
+      });
+    }
+    const forVote = [...byPost.entries()]
+      .filter(([post]) => !used.has(post))
+      .flatMap(([post, list]) =>
+        list.flatMap((c) => {
+          const gap = gaps.get(needKey(c.family, c.language));
+          return (gap?.kinds ?? [])
+            .filter((kind) => lacking(c).includes(kind))
+            .map((kind) => ({ post, c, kind, worth: gap!.worth }));
+        }),
+      )
+      .sort(
+        (a, b) =>
+          b.worth - a.worth ||
+          Number(b.kind === "wrong_system") - Number(a.kind === "wrong_system") ||
+          postAt(b.post) - postAt(a.post),
+      )
+      .find(({ c, kind }) => can(c, kind));
+    if (forVote) {
+      take(forVote.post, forVote.c, forVote.kind);
+      continue;
+    }
     // Every unused post's best claim by what it would be asked now; no catalogue reads yet. A
     // stratum with nothing left to decide comes last; among the rest, one whose remaining claims
     // can still carry it to a decision comes before one they cannot reach, and then the furthest
@@ -618,11 +697,7 @@ export function planControls<C extends ControlCandidate>(input: {
         .sort((a, b) => count(c, a) - count(c, b))
         .find((k) => k === "true" || can(c, k));
       if (!kind) continue;
-      used.add(post);
-      picks.push({ candidate: c, kind });
-      asked[kind].add(c.claim.id);
-      answered.set(slot(c, kind), count(c, kind) + 1);
-      drawn.set(slot(c, kind), (drawn.get(slot(c, kind)) ?? 0) + 1);
+      take(post, c, kind);
       picked = true;
       break;
     }

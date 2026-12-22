@@ -50,8 +50,9 @@ import {
  *  - true: a verified claim as it is; "contradicted" is a false objection;
  *  - wrong system: a verified claim asked about another system the post does not name;
  *    "supported" is a false support of the identity kind.
- * Each pick takes the kind with the fewest answers in its own family and language, so the strata
- * fill evenly, and the posts whose stratum is furthest from a decision come first. A claim has at
+ * Strata where a support vote would confirm claims now come first and are asked what that vote lacks;
+ * after them each pick takes the kind with the fewest answers in its own family and language, the
+ * strata furthest from a decision first (`planControls`). A claim has at
  * most one control of each kind per entailment version (migration 037): the same claim may be an
  * altered, a true and a wrong-system control, never the same kind twice.
  *
@@ -132,8 +133,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   const texts = new Map([...posts].map(([id, p]) => [id, p.text]));
   const candidates = drawable(texts).filter((c) => posts.has(c.claim.sourceId));
 
-  // At most one control per post, of the kind its stratum has the fewest answers for among the
-  // kinds the claim has not been asked as, the strata furthest from a decision first.
+  // At most one control per post, in the order planControls explains.
   const rows = await verification.controlVerdicts(ENTAILMENT_VERSION);
   const answered = new Map<string, number>();
   for (const r of rows) {
