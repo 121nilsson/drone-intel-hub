@@ -14,3 +14,5 @@ export const tip = {
   maxWidth: "min(310px,75vw)",
   overflowWrap: "anywhere" as const,
 };
+/** Recharts 3 sorts a tooltip by name; a constant keeps the order the series are drawn in. */
+export const drawnOrder = () => 0;
