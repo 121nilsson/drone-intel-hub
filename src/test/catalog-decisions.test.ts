@@ -99,6 +99,7 @@ const noRepair: CatalogRepairReport = {
   linksNarrowed: 0,
   counterpartsRemoved: 0,
   removed: { counterparts: [], payloads: [], startingLabels: [] },
+  restored: [],
   entries: [],
   deferred: 0,
   originFills: [],

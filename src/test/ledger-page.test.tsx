@@ -24,8 +24,13 @@ vi.mock("@/shared/infra/verification/verifier-paths.functions", () => ({
 const restoreCounterpart = vi.fn();
 const restorePayload = vi.fn();
 const restoreStartingLabels = vi.fn();
+const reviewClaim = vi.fn();
+const getDrone = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
-  useServices: () => ({ catalog: { restoreCounterpart, restorePayload, restoreStartingLabels } }),
+  useServices: () => ({
+    catalog: { restoreCounterpart, restorePayload, restoreStartingLabels, reviewClaim },
+    drones: { get: getDrone },
+  }),
   useAttached: () => true,
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -98,6 +103,42 @@ describe("LedgerPage", () => {
     fireEvent.click(buttons[2]!);
     expect(restoreStartingLabels).toHaveBeenCalledWith("geran-2", labels);
     expect(screen.getByText(/Geran-2: outlet and date .*ISW/)).toBeInTheDocument();
+  });
+
+  it("rejects a figure a catalogue repair put back, as the analyst's verdict", async () => {
+    const claim = { id: "c9", value: 40, source: "Feed", date: "2026-10-06" };
+    const spec = { key: "range", label: "Range", discoveredBy: "ai", claims: [claim] };
+    counts.mockResolvedValue({ catalog_repaired: 1 });
+    page.mockResolvedValue({
+      events: [
+        {
+          ...event,
+          action: "catalog_repaired",
+          targetId: "catalogue",
+          before: {},
+          after: {
+            restored: [
+              { droneId: "z", name: "Zorka-9", specKey: "range", claimId: "c9", value: "40" },
+              { droneId: "z", name: "no claim id" },
+            ],
+          },
+        },
+      ],
+      nextCursor: null,
+    });
+    getDrone.mockReturnValue({ id: "z", name: "Zorka-9", specs: [spec] });
+    reviewClaim.mockResolvedValue({});
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Put back by this run 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Rejected" })).toBeDisabled());
+    expect(reviewClaim).toHaveBeenCalledWith(
+      "z",
+      "range",
+      claim,
+      { verdict: "rejected", issue: "value" },
+      expect.any(String),
+    );
   });
 
   it("takes a merged report back in two steps, only where the row says it can", async () => {

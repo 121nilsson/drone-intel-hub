@@ -30,6 +30,7 @@ import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-r
 import { catalogueOf } from "@/shared/infra/catalog-view";
 import { mediaSummary, storePendingMedia } from "@/shared/infra/media/store-media.server";
 import type { MediaPhase } from "@/entities/media/media-step";
+import { postsWithLostFigures } from "@/shared/infra/ingest/reread-posts.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
 import {
   expireIrrelevantText,
@@ -487,6 +488,14 @@ export async function fetchAllSources(
         dispatches,
         candidates,
         maxEntries: CATALOG_REPAIR_MAX_ENTRIES,
+        reread: {
+          posts: await postsWithLostFigures(
+            { drones, candidates },
+            store,
+            serverServices().verification,
+          ),
+          held,
+        },
         ...(independence
           ? { originEvidence: originEvidence(independence.ctx, dispatches.list()) }
           : {}),
