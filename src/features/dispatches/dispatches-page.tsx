@@ -391,9 +391,20 @@ export function DispatchesPage({
           d.url.toLowerCase().includes(needle) ||
           d.externalId.toLowerCase().includes(needle) ||
           d.id.toLowerCase().includes(needle) ||
-          (d.droneIds ?? []).some((id) => systemNames.get(id)?.includes(needle))),
+          linkedSystems(d.droneIds, systems).some((s) => systemNames.get(s.id)?.includes(needle))),
     );
-  }, [dispatches, status, sourceId, flagged, events, ofPost, needle, systemNames, state.day]);
+  }, [
+    dispatches,
+    status,
+    sourceId,
+    flagged,
+    events,
+    ofPost,
+    needle,
+    systemNames,
+    systems,
+    state.day,
+  ]);
   const shown = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
   const [blur] = useImageBlur();
   const byId = useMemo(() => new Map(dispatches.map((d) => [d.id, d])), [dispatches]);

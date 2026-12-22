@@ -3,6 +3,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { allSpecKeys } from "@/entities/drone/spec-engine";
 import { buildBriefing } from "@/features/briefing/briefing-data";
+import { cardFigures } from "@/features/catalog/card-figures";
 import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
 import { yieldBySourceOf, yieldFromCounts } from "@/features/sources/sources-yield";
 import { computeRelatedIntel } from "@/shared/ui/intel-graph/intel-graph.service";
@@ -83,6 +84,54 @@ describe("range across systems", () => {
     expect(k.span).toMatchObject({ max: 30, systems: 3, confirmed: 2 });
   });
 
+  const attribute = (key: string, value: string, over: Partial<SpecAttribute> = {}) => ({
+    key,
+    label: key,
+    discoveredBy: "ai" as const,
+    claims: [claim(value)],
+    ...over,
+  });
+
+  it("writes a range in the unit it is measured in", () => {
+    const [k] = allSpecKeys([
+      drone("a", { specs: [attribute("engine_thrust", "5-7 kN", { unit: "kN" })] }),
+    ]);
+    expect(k!.value).toBe("6000 N");
+  });
+
+  it("reads each system in its own unit", () => {
+    const own = (id: string, value: string, unit: string) =>
+      drone(id, { specs: [attribute("load", value, { unit })] });
+    const [k] = allSpecKeys([
+      own("a", "300 km", "km"),
+      own("b", "20 kg", "kg"),
+      own("c", "40 kg", "kg"),
+    ]);
+    expect(k!.value).toBe("20 kg to 40 kg");
+    expect(k!.span).toMatchObject({ min: 20, max: 40, systems: 2 });
+  });
+
+  it("puts the median between two systems, not on the higher one", () => {
+    const k = key([
+      drone("a", { specs: [range(claim(15))] }),
+      drone("b", { specs: [range(claim(900))] }),
+    ]);
+    expect(k.span!.text.median).toBe("457.5 km");
+  });
+
+  it("counts a system with two rows of one key as one system", () => {
+    const k = key([
+      drone("a", { specs: [range(claim(100)), { ...range(claim(700)), scope: "operational" }] }),
+      drone("b", { specs: [range(claim(300))] }),
+    ]);
+    expect(k.count).toBe(2);
+    expect(k.span).toMatchObject({ min: 100, max: 300, systems: 2 });
+  });
+
+  it("does not call a figure nothing has checked confirmed", () => {
+    expect(key([drone("a", { specs: [range(claim(100))] })]).span!.confirmed).toBe(0);
+  });
+
   it("says how many values a text attribute holds instead of picking one", () => {
     const guidance = (value: string): SpecAttribute => ({
       key: "guidance",
@@ -95,6 +144,17 @@ describe("range across systems", () => {
     expect(of("inertial", "optical").value).toBe("2 different values");
     expect(of("inertial", "inertial").value).toBe("inertial");
     expect(of("inertial").span).toBeUndefined();
+  });
+});
+
+describe("figures on a catalogue card", () => {
+  it("carry their sources and standing, as in the list", () => {
+    expect(cardFigures(drone("a", { specs: [range(claim(2000, verdict("uncertain")))] }))).toEqual([
+      { figure: "Range 2000 km", state: "1 source · unconfirmed" },
+    ]);
+    expect(cardFigures(drone("a", { specs: [range(claim(450, verdict("verified")))] }))).toEqual([
+      { figure: "Range 450 km", state: "1 source" },
+    ]);
   });
 });
 

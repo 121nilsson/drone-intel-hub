@@ -95,6 +95,8 @@ export interface Consensus {
   max?: number;
   /** Median of the observations' central values: a point, or the midpoint of a range. */
   median?: number;
+  /** The unit `min`, `max` and `median` are in; a currency code for money. */
+  unit?: string;
   /**
    * (max − min) / |median| across point values. Ranges and bounds are not part of this ratio. Zero
    * when the median is zero.
@@ -366,26 +368,31 @@ export interface FigureSpan {
   confirmed: number;
 }
 
-/**
- * The span of one attribute across systems: every system counts once, with its own consensus, so
- * a system reported a hundred times weighs no more than one reported once. `spec` names the
- * attribute and its unit; `perSystem` holds each system's claims on it. Undefined when no system
- * has a central figure in a unit the others share (text, or bounds only).
- */
-export function figureSpan(
-  spec: Omit<SpecAttribute, "claims">,
-  perSystem: readonly SpecClaim[][],
-): FigureSpan | undefined {
-  const byUnit = new Map<string, { value: number; confirmed: boolean }[]>();
-  for (const claims of perSystem) {
-    const one = { ...spec, claims };
-    const c = consensus(one);
+/** One system's figure for an attribute: its consensus on the first of its rows that has one. */
+function systemFigure(rows: readonly SpecAttribute[]) {
+  for (const spec of rows) {
+    const c = consensus(spec);
     if (c.median === undefined) continue;
-    const point = claims.map((claim) => rawPoint(one, claim)).find((p) => p?.unit);
-    const unit = c.currency ?? targetUnit(one) ?? point?.unit ?? spec.unit ?? "";
-    const list = byUnit.get(unit) ?? [];
-    list.push({ value: c.median, confirmed: !c.unconfirmed && c.sources > 0 });
-    byUnit.set(unit, list);
+    const vouched = spec.claims.some((x) => claimCounts(x) && claimGrade(x) === "confirmed");
+    return { value: c.median, unit: c.unit ?? "", confirmed: vouched && c.sources > 0 };
+  }
+  return undefined;
+}
+
+/**
+ * The span of one attribute across systems. Each entry of `systems` is one system's rows for it,
+ * and every system counts once, with its own consensus in its own unit: a system reported a
+ * hundred times weighs no more than one reported once. Undefined when no system has a central
+ * figure (text, or bounds only).
+ */
+export function figureSpan(systems: readonly (readonly SpecAttribute[])[]): FigureSpan | undefined {
+  const byUnit = new Map<string, { value: number; confirmed: boolean }[]>();
+  for (const rows of systems) {
+    const f = systemFigure(rows);
+    if (!f) continue;
+    const list = byUnit.get(f.unit) ?? [];
+    list.push(f);
+    byUnit.set(f.unit, list);
   }
   // Two currencies, or two units nothing converts between, have no common scale: the one most
   // systems use speaks, and `systems` says how many that is.
@@ -395,7 +402,9 @@ export function figureSpan(
   const values = figures.map((f) => f.value).sort((a, b) => a - b);
   const min = values[0]!;
   const max = values[values.length - 1]!;
-  const median = values[Math.floor(values.length / 2)]!;
+  // Halfway between the two middle systems when their number is even: with two systems the upper
+  // one alone would be the highest figure again.
+  const median = (values[(values.length - 1) >> 1]! + values[values.length >> 1]!) / 2;
   const write = (n: number) => writer(unit || undefined, n).one(n);
   return {
     min,
@@ -848,6 +857,7 @@ function aggregate(
       ...(lo !== undefined ? { min: lo } : {}),
       ...(hi !== undefined ? { max: hi } : {}),
       ...(mids.length ? { median: central } : {}),
+      ...(unit ? { unit } : {}),
       sources,
       disputed,
       confidence: "low",
@@ -882,6 +892,7 @@ function aggregate(
     min: envMin!,
     max: envMax!,
     median: central,
+    ...(unit ? { unit } : {}),
     spreadPct: spread,
     ...(outliers.length ? { outliers } : {}),
     ...(observedSpread ? { observedSpread } : {}),

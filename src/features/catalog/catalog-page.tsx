@@ -2,8 +2,6 @@ import { Link } from "@tanstack/react-router";
 import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { useServerFn } from "@tanstack/react-start";
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
-import { consensus } from "@/entities/drone/consensus";
-import { groupSpecs } from "@/entities/drone/spec-groups";
 import { headlineFigure, type HeadlineFigure } from "@/entities/drone/headline-figure";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
@@ -43,6 +41,7 @@ import {
 } from "@/shared/ui/primitives";
 import { duplicateGroupStandings } from "@/entities/drone/duplicate-standing";
 import { applyReference } from "@/features/catalog/reference-import";
+import { cardFigures, figureState } from "@/features/catalog/card-figures";
 import { bandChoices } from "@/features/catalog/band-choices";
 import { lastReports } from "@/features/catalog/last-report";
 import { DuplicatesPanel } from "@/features/catalog/duplicates-panel";
@@ -58,24 +57,8 @@ import {
   type CatalogSort,
 } from "@/features/catalog/catalog-state";
 
-/** How firmly a figure stands, in words: the same on a card as in the list. */
-const figureState = (f: { sources: number; disputed: boolean; unconfirmed: boolean }) =>
-  [
-    `${f.sources} source${f.sources === 1 ? "" : "s"}`,
-    ...(f.disputed ? ["disputed"] : []),
-    ...(f.unconfirmed ? ["unconfirmed"] : []),
-  ].join(" · ");
-
 const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
-  // The two best-known figures, never a price or a programme number.
-  const top = groupSpecs(d.specs)
-    .filter((g) => g.id !== "cost" && g.id !== "other")
-    .flatMap((g) => g.specs)
-    .slice(0, 2)
-    .map((x) => {
-      const c = consensus(x);
-      return { key: x.key, label: x.label, ...c, unconfirmed: !!c.unconfirmed };
-    });
+  const top = cardFigures(d);
   // The catalogue is not paged, and each card's related intel is a scan of the whole catalogue:
   // compute it for the cards that have come into view, not for all of them up front.
   const [ref, seen] = useSeen<HTMLAnchorElement>();
@@ -106,10 +89,10 @@ const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone |
         </div>
         {top.length > 0 && (
           <ul className="mt-2 space-y-0.5 break-words font-mono text-xs text-foreground/80">
-            {top.map((x) => (
-              <li key={x.key}>
-                {x.label} {x.display}
-                <span className="ml-1.5 text-muted-foreground">{figureState(x)}</span>
+            {top.map((x, i) => (
+              <li key={i}>
+                {x.figure}
+                <span className="ml-1.5 text-muted-foreground">{x.state}</span>
               </li>
             ))}
           </ul>

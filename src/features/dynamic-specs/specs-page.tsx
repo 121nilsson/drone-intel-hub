@@ -30,10 +30,11 @@ function OriginTag({ k }: { k: SpecKeySummary }) {
 function SpanBasis({ k }: { k: SpecKeySummary }) {
   if (!k.span) return null;
   const { systems, confirmed, text } = k.span;
-  const basis = `median ${text.median} · ${confirmed} of ${systems} confirmed`;
+  const middle = systems > 1 ? `median ${text.median} · ` : "";
   return (
-    <div className="truncate text-muted-foreground" title={basis}>
-      {basis}
+    <div className="text-muted-foreground">
+      {middle}
+      {confirmed} of {systems} confirmed
     </div>
   );
 }
@@ -206,7 +207,7 @@ export function SpecsPage() {
     {
       id: "key",
       header: "Key",
-      width: "15%",
+      width: "13%",
       sort: sort("key"),
       cell: (k) => (
         <div className="truncate font-mono text-xs text-muted-foreground" title={k.key}>
@@ -219,7 +220,7 @@ export function SpecsPage() {
       // an end that cannot be right is a claim to look at.
       id: "value",
       header: "Range across systems",
-      width: "17%",
+      width: "21%",
       sort: sort("value"),
       cell: (k) => (
         <div className="min-w-0 font-mono text-xs">
@@ -242,7 +243,7 @@ export function SpecsPage() {
     {
       id: "source",
       header: "Source",
-      width: "18%",
+      width: "16%",
       sort: sort("source"),
       cell: (k) => (
         <div className="truncate font-mono text-xs text-muted-foreground" title={sourceText(k)}>
