@@ -47,7 +47,7 @@ const MONTH_DAY = new RegExp(
 const WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day";
 /** What makes the number before it a time of day: "10 a.m.", "18 часов", "5 to 7 p.m.", ".30". */
 const CLOCK =
-  "(?:[:.]\\d|(?:\\s*(?:-|–|to|до)\\s*\\d{1,2})?\\s*(?:[ap]\\.?\\s?m(?!\\p{L})|hours|hrs|noon|o.clock|годин|ранку|вечора|ночі|дня|час|утра|вечера|ночи))";
+  "(?:[:.h]\\d|(?:\\s*(?:-|–|to|до)\\s*\\d{1,2})?\\s*(?:[ap]\\.?\\s?m(?!\\p{L})|hours|hrs|noon|o.clock|in the (?:morning|afternoon|evening)|(?:kyiv|kiev|moscow|local) time|годин|год(?!\\p{L})|ранку|вечора|ночі|дня|час|утра|вечера|ночи))";
 const SPAN =
   "(?:[-‐‑–—−/&]+|,|(?:to|and|or|through|thru|into|until|till|по|до|на|и|і|й|та|или|або)(?=\\s))";
 /** Another day number before the date, not a time: "10-" in "10-13 December", "8 на ". */
@@ -57,7 +57,7 @@ const SPAN_BEFORE = new RegExp(
 );
 /** Another day number after the date, not a time: "/21" in "Dec. 20/21", " and 10". */
 const SPAN_AFTER = new RegExp(
-  `^\\s*${SPAN}\\s*(?:(?:the|early|late|morning|evening|night|of|${WEEKDAY}),?\\s+){0,5}\\d{1,2}(?:st|nd|rd|th)?(?!\\d|${CLOCK})`,
+  `^\\s*${SPAN}\\s*(?:(?:the|on|early|late|morning|evening|night|of|${WEEKDAY}),?\\s+){0,5}\\d{1,2}(?:st|nd|rd|th)?(?!\\d|${CLOCK})`,
   "iu",
 );
 /** Two digits that can be a year or a count: "9 Dec 25", "Dec. 9 '25". */
@@ -67,12 +67,14 @@ const BESIDE_THE_DAY = new RegExp(
   `(?:^|[^\\p{L}])(?:before|until|till|by|after|prior to|ahead of|week (?:of|beginning|starting|ending)|до|після|после|перед)\\s+(?:on\\s+)?(?:the\\s+)?(?:${WEEKDAY},?\\s+)?$`,
   "iu",
 );
+/** With "yesterday" or "today" in the wording, the day a count began: "the first since Dec. 5". */
+const SINCE_THE_DAY = new RegExp(`(?<!\\p{L})since\\s+(?:${WEEKDAY},?\\s+)?$`, "iu");
 /** A year told by its distance from the report's, which the latest such day is not. */
 const OTHER_YEAR =
   /(?:last|next|previous) year|years? (?:earlier|ago|before)|прошлого года|минулого року/iu;
 /** "may" in lower case where it can only be the month: "on may 5", "may 2025". */
 const LOWER_MAY =
-  /(?<=(?:^|\s)(?:in|on|of|early|late|mid)[\s-])may(?!\p{L})|(?<!\p{L})may(?=,?\s+(?:of\s+)?(?:19|20)\d\d)/gu;
+  /(?<=(?:^|\s)(?:[Ii]n|[Oo]n|[Oo]f|[Ff]rom|[Ss]ince|[Ee]arly|[Ll]ate|[Mm]id)[\s-])may(?!\p{L})|(?<!\p{L})may(?=,?\s+(?:of\s+)?(?:19|20)\d\d)/gu;
 /** A wording is a few words; a longer text is no date, and is not searched for one. */
 const LONGEST_WORDING = 200;
 
@@ -84,6 +86,8 @@ interface StatedDay {
   span: boolean;
   /** A day the event is only placed beside. */
   beside: boolean;
+  /** The day something has gone on since. */
+  since: boolean;
   /** Followed by two digits that may be its year. */
   unclearYear: boolean;
 }
@@ -107,6 +111,7 @@ function statedDays(text: string): StatedDay[] {
         span: spanBefore || SPAN_AFTER.test(after),
         // "від 5 до 7 грудня": the word joins two days, it does not lead up to one.
         beside: !spanBefore && BESIDE_THE_DAY.test(before),
+        since: SINCE_THE_DAY.test(before),
         unclearYear: !m[3] && SHORT_YEAR.test(after),
       });
       // Taken: "December 10" is not read out of "9 December 10 a.m.".
@@ -147,20 +152,20 @@ export function resolveEventDate(
   const pm = published.getUTCMonth() + 1;
   const pd = published.getUTCDate();
   /** "yesterday" and "today", read against the post. */
-  const relative = () => {
+  const relative = ((): string | undefined => {
     if (!known) return undefined;
     if (YESTERDAY.test(text)) {
       const t = new Date(Date.UTC(py, pm - 1, pd - 1));
       return isoDay(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
     }
     return TODAY.test(text) ? isoDay(py, pm, pd) : undefined;
-  };
+  })();
 
   // A stated day outranks "overnight" and "yesterday": the post can be days younger than either.
   const days = daysOf(text);
   const first = days[0];
   if (first) {
-    if (days.some((d) => d.beside)) return relative();
+    if (days.some((d) => d.beside || (d.since && relative))) return relative;
     if (days.some((d) => d.unclearYear || d.month !== first.month)) return undefined;
     if (days.every((d) => !d.span && d.day === first.day)) {
       const year = days.find((d) => d.year)?.year;
@@ -171,10 +176,7 @@ export function resolveEventDate(
       const y = [py + 1, py].find((v) => Date.UTC(v, first.month - 1, first.day) <= latest);
       return isoDay(y ?? py - 1, first.month, first.day);
     }
-  } else {
-    const day = relative();
-    if (day) return day;
-  }
+  } else if (relative) return relative;
 
   // A month or a year alone is read the way an activity figure's period is.
   const capped = text.replace(/\p{L}+/gu, (w) => (w === "may" ? w : cap(w)));
@@ -306,9 +308,22 @@ export function withReportedEvents(
   return out;
 }
 
-/** Whether an analyst took back the date read from this report (`Drone.undatedReports`). */
-export const dateTakenBack = (drone: Pick<Drone, "undatedReports">, s: ReportedEventSource) =>
-  !!drone.undatedReports?.some((r) => r.key === sourceKey(s));
+/**
+ * One report's word on when one event happened: the post, the quote, the wording of the date and
+ * the event it is about. One quote can tell of several events and give each its own day.
+ */
+export const dateReadingKey = (
+  e: Pick<ReportedEvent, "kind" | "country" | "place">,
+  s: ReportedEventSource,
+): string => [sourceKey(s), fold(s.wording), e.kind, e.country ?? "", fold(e.place)].join("|");
+
+/** Whether an analyst took back a date read from one of the event's reports. */
+export const dateTakenBack = (
+  drone: Pick<Drone, "undatedReports">,
+  e: Pick<ReportedEvent, "kind" | "country" | "place" | "sources">,
+): boolean =>
+  !!drone.undatedReports?.length &&
+  e.sources.some((s) => drone.undatedReports!.some((r) => r.key === dateReadingKey(e, s)));
 
 /** The entry with this reading's events filed under it; the entry itself when there are none. */
 export function addReportedEvents(
@@ -323,9 +338,7 @@ export function addReportedEvents(
       drone.reportedEvents,
       events.map((e) => {
         const { date, ...undated } = toReportedEvent(e, ctx);
-        return !date || undated.sources.some((s) => dateTakenBack(drone, s))
-          ? undated
-          : { ...undated, date };
+        return !date || dateTakenBack(drone, undated) ? undated : { ...undated, date };
       }),
     ),
   };

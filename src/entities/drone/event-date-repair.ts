@@ -1,4 +1,5 @@
 import {
+  dateReadingKey,
   dateTakenBack,
   joinSources,
   resolveEventDate,
@@ -32,7 +33,7 @@ export interface DatedEvent {
  * "Dec. 1" may tell of something else.
  */
 function missingDate(e: ReportedEvent, drone: EventsOf): string | undefined {
-  if (e.date || e.sources.some((s) => dateTakenBack(drone, s))) return undefined;
+  if (e.date || dateTakenBack(drone, e)) return undefined;
   const dates = new Set(e.sources.map((s) => resolveEventDate(s.wording, s.publishedAt)));
   return dates.size === 1 ? [...dates][0] : undefined;
 }
@@ -69,20 +70,31 @@ export function withMissingDates(
  * One dated event put back as it was, as an analyst's call: the reports of the events that had no
  * date are marked on the entry, so neither the repair nor a re-read of the post dates them again.
  * A report filed on it since stays on it, and one taken away since does not come back. Undefined
- * when the event is gone or no longer has that date.
+ * when the event is gone or no longer has that date, or was put back already.
  */
 export function withoutFilledDate(drone: Drone, dated: DatedEvent, at: string): Drone | undefined {
   const events = drone.reportedEvents ?? [];
-  const undated = new Set(dated.was.flatMap((e) => (e.date ? [] : e.sources.map(sourceKey))));
+  const filled = dated.was.filter((e) => !e.date);
+  const readings = new Set(filled.flatMap((e) => e.sources.map((s) => dateReadingKey(e, s))));
+  const taken = new Set((drone.undatedReports ?? []).map((r) => r.key));
+  if ([...readings].every((k) => taken.has(k))) return undefined;
   // By its reports where the id is gone: putting back an earlier run's event gave it a new one.
   const now =
     events.find((e) => e.id === dated.id && e.date === dated.date) ??
-    events.find((e) => e.date === dated.date && e.sources.some((s) => undated.has(sourceKey(s))));
+    events.find((e) =>
+      filled.some(
+        (w) =>
+          sameEvent(e, { ...w, date: dated.date }) &&
+          w.sources.some((s) => e.sources.some((o) => sourceKey(o) === sourceKey(s))),
+      ),
+    );
   if (!now) return undefined;
   const held = new Set(now.sources.map(sourceKey));
   const known = new Set(dated.was.flatMap((e) => e.sources.map(sourceKey)));
   const later = now.sources.filter((s) => !known.has(sourceKey(s)));
   const back = dated.was.flatMap((e): ReportedEvent[] => {
+    // Put back by another run's undo already.
+    if (events.some((o) => o !== now && o.id === e.id)) return [];
     const sources = e.sources.filter((s) => held.has(sourceKey(s)));
     return sources.length ? [{ ...e, sources }] : [];
   });
@@ -96,8 +108,8 @@ export function withoutFilledDate(drone: Drone, dated: DatedEvent, at: string): 
     ...drone,
     reportedEvents: events.flatMap((e) => (e === now ? back : [e])),
     undatedReports: [
-      ...(drone.undatedReports ?? []).filter((r) => !undated.has(r.key)),
-      ...[...undated].map((key) => ({ key, by: "analyst" as const, at })),
+      ...(drone.undatedReports ?? []).filter((r) => !readings.has(r.key)),
+      ...[...readings].map((key) => ({ key, by: "analyst" as const, at })),
     ],
     updatedAt: at,
   };

@@ -79,7 +79,8 @@ export function restoreEventDate(
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  const drone = storedEntry(d.drones, droneId);
+  // The document itself, also of an entry merged into another: the repair dated its own events.
+  const drone = d.drones.get(droneId);
   const next = drone && withoutFilledDate(drone, dated, at);
   if (!next) return undefined;
   d.drones.upsert(next, (fresh) => withoutFilledDate(fresh, dated, at) ?? fresh);

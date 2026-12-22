@@ -191,6 +191,35 @@ describe("the catalogue repair", () => {
       ]);
   });
 
+  it("leaves the other events of the same quote alone, also when asked twice", () => {
+    // One sentence, told of two places: stored live for the strikes on the Crimean Bridge.
+    const quote = source("a", "Nov. 17");
+    const two = [
+      event("x", "Nov. 17", { sources: [quote] }),
+      event("y", "Nov. 17", { sources: [quote], country: "UA" }),
+    ];
+    const drones = stored(two);
+    const [x, y] = rowsOf(drones);
+    const once = restoreEventDate("patriot", x!.dated, { drones }, AT)!;
+    expect(once.reportedEvents).toEqual([two[0], { ...two[1], date: "2026-11-17" }]);
+    expect(restoreEventDate("patriot", x!.dated, { drones }, AT)).toBeUndefined();
+    expect(drones.get("patriot")!.reportedEvents).toEqual(once.reportedEvents);
+    // The next repair run does not date the one put back, and the other can still be put back.
+    expect(repairCatalog(drones, noDeals).entries).toEqual([]);
+    expect(restoreEventDate("patriot", y!.dated, { drones }, AT)!.reportedEvents).toEqual(two);
+  });
+
+  it("puts back an event of an entry that is merged into another", () => {
+    const drones = stored([event("c", "Dec. 5")]);
+    drones.upsert({ ...drones.get("patriot")!, id: "keeper", reportedEvents: [] });
+    drones.upsert({ ...drones.get("patriot")!, mergedInto: "keeper" });
+    const [row] = rowsOf(drones);
+    expect(row!.droneId).toBe("patriot");
+    restoreEventDate("patriot", row!.dated, { drones }, AT);
+    expect(drones.get("patriot")!.reportedEvents).toEqual([event("c", "Dec. 5")]);
+    expect(drones.get("keeper")!.reportedEvents).toEqual([]);
+  });
+
   it("takes two runs back in either order", () => {
     const drones = stored([event("a", "Dec. 7")]);
     const [first] = rowsOf(drones);

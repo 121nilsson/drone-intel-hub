@@ -1040,7 +1040,7 @@ export interface Drone {
    */
   reportedEvents?: ReportedEvent[];
   /**
-   * Reports (post and quote, `sourceKey`) whose date an analyst took back. Kept on the entry, not
+   * Dates an analyst took back, by the report and event they were read for (`dateReadingKey`). Kept on the entry, not
    * on the event: a re-read of the post takes its events out and files them anew.
    */
   undatedReports?: Array<{ key: string; by: "analyst"; at: string }>;
