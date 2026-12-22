@@ -18,6 +18,23 @@ import { specMatches } from "./fixture-check";
  * A miss loses a fact; a wrong check files a false one, which is what the bound is set on.
  */
 
+/**
+ * The rules a reading is graded by: gradeProbe, specMatches and what they call. Raise it with any
+ * change that can grade the same reading differently. It opens every stored check digest, so loops
+ * compare only readings graded alike: a grader change starts a new baseline instead of passing for
+ * a better or worse chain. 1: the figure's point only (digests with no prefix). 2: a figure read
+ * with its bound.
+ */
+export const PROBE_GRADER_VERSION = 2;
+const GRADER_PREFIX = `g${PROBE_GRADER_VERSION}:`;
+
+/** The stored digest of a check, from the digest of its post and expected answer. */
+export const gradedDigest = (digest: string) => GRADER_PREFIX + digest;
+
+/** Whether a stored check was graded by the rules in force. False for one with no digest. */
+export const gradedAlike = (r: { checkDigest?: string }) =>
+  !!r.checkDigest?.startsWith(GRADER_PREFIX);
+
 /** What the pipeline would have stored: the primary candidate first, then the related ones. */
 export interface ProbeOutcome {
   candidates: readonly Candidate[];

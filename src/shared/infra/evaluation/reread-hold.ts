@@ -56,12 +56,25 @@ export function rereadDecision(input: {
   now: number;
   events: readonly HoldEvent[];
   shift: ProbeShift | undefined;
+  /**
+   * The archive is still in the version the hold compares with, so what went away is the
+   * comparison: that version's probes were graded by other rules (PROBE_GRADER_VERSION).
+   */
+  regraded?: boolean;
 }): RereadDecision {
   const { now, events, shift } = input;
   // Let through once is let through for the version: a later probe run does not stop a re-read
   // that is under way, it would only leave the archive half in one version and half in the other.
   if (released(events)) return { run: true };
   const since = heldSince(events);
+  const calledWorse = events.some(
+    (e) => e.action === "pipeline_reread_held" && e.verdict === "regressed",
+  );
+  // A grader change says nothing about the version it was held for: the hold runs its time out.
+  if (!shift && input.regraded && calledWorse && since !== undefined)
+    return now - since >= REREAD_MAX_HOLD_MS
+      ? { run: true, release: "max_age" }
+      : { run: false, hold: "regressed", record: false, startProbes: false };
   // Nothing to compare with: the re-read runs. A hold that was in force is ended in the ledger,
   // so the alert and the probes' reading order do not outlive it.
   if (!shift) return since === undefined ? { run: true } : { run: true, release: "no_baseline" };
@@ -80,7 +93,7 @@ export function rereadDecision(input: {
   return {
     run: false,
     hold: "regressed",
-    record: !events.some((e) => e.action === "pipeline_reread_held" && e.verdict === "regressed"),
+    record: !calledWorse,
     startProbes: false,
   };
 }

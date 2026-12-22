@@ -7,6 +7,7 @@ import type {
 import { semanticKeyFor } from "@/entities/normalization/semantic";
 import { isFinancialSpec } from "@/entities/procurement/routing";
 import { isActivitySpec } from "@/entities/drone/activity";
+import type { QuantityRange } from "@/entities/normalization/numeric";
 
 /**
  * Turns specs into comparable values and pairs a heuristic's claims with the reference's. Pure:
@@ -37,6 +38,8 @@ export interface Norm {
   canonicalUnit?: string | undefined;
   min?: number | undefined;
   max?: number | undefined;
+  /** The bound or span as read, with its qualifier, in the canonical unit. */
+  range?: QuantityRange | undefined;
   evidence: string;
   provenance?: SpecProvenance | undefined;
   /** An analyst's verdict on the catalog claim this spec became (verifiedReference). */
@@ -74,6 +77,7 @@ function norm(s: ExtractedSpec): Norm {
     canonicalUnit: n?.canonicalUnit ?? s.unit,
     min: n?.range?.min,
     max: n?.range?.max,
+    range: n?.range,
     evidence: s.evidence ?? s.raw ?? "",
     provenance: s.provenance,
   };

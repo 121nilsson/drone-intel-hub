@@ -22,6 +22,7 @@ import { concurrency, infrastructure } from "@/shared/infra/analytics/infrastruc
 import { models, traces } from "@/shared/infra/analytics/models";
 import { fields } from "@/entities/analytics/catalog";
 import { evaluation, pairedChecks } from "@/shared/infra/analytics/evaluation";
+import { gradedDigest } from "@/shared/infra/evaluation/probe-grade";
 import { reporting } from "@/shared/infra/analytics/reporting";
 import { quotaPace } from "@/shared/infra/analytics/resources.server";
 import { gradesOf, sampleAnalytics } from "@/shared/infra/analytics/sampler.server";
@@ -194,6 +195,23 @@ describe("Analytics contracts", () => {
       [50, 2],
     ]);
     expect(result.basis).toContain("294 undecided");
+  });
+  it("sets pipeline versions beside each other on checks graded alike only", () => {
+    const check = { at: 1, family: "range", result: "ok", score: null };
+    const entry = { asked: 0, supported: 0, unsupported: 0, uncertain: 0 };
+    const matrix = evaluation(
+      [],
+      [
+        { ...check, version: "one", digest: "a" },
+        { ...check, version: "two", digest: gradedDigest("a") },
+      ],
+      {
+        summary: entry,
+        wrongSystem: entry,
+        trueControls: { asked: 0, supported: 0, falseObjections: 0, missed: 0 },
+      } as unknown as Parameters<typeof evaluation>[2],
+    )[3]!;
+    expect(matrix.points.map((p) => p.label)).toEqual(["two"]);
   });
   it("treats missing country codes as unknown", () => {
     expect(

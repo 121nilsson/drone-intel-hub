@@ -80,7 +80,7 @@ export function createPostgresProbeRepo(): ProbeRepo {
     async since(days) {
       const rows = await db()<Row[]>`
         select run_id, probed_at, fixture_id, fixture_kind, language, route, outcome, check_kind,
-               family, semantic, expected, got, result, detail
+               family, semantic, expected, got, result, detail, check_digest
           from probe_results
          where probed_at >= now() - make_interval(days => ${days})
          order by probed_at desc, id desc`;
