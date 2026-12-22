@@ -82,9 +82,15 @@ field `does`) and in the switch descriptions. The Autonomy and Ledger pages show
 
 When a principle stops making sense, change it here, with its reason. Do not work around it.
 
-## Open toward the goal (2026-12-19)
+## Open toward the goal (2026-12-22)
 
 Ordered by what removes the most human dependence. Done means built, acting, and shown in the UI.
+
+What limits the catalogue, measured 2026-12-22: 252 of 1,404 systems have a confirmed headline
+figure. Of the 936 with none, about half (53 %, 44 to 61, sample of 120) are only mentioned in our
+posts, 22 % are not systems of their own, and about 9 % have a figure that was not read or was lost.
+Of the 216 with only unconfirmed ones, 70 wait for the second reader's vote in their stratum. So
+votes and new sources move the number; reading the whole archive again does not.
 
 1. **Verifier paths, known gaps**: the loop `verification:paths` (switch `verifier_path_brake`)
    measures each pass path of the identity check on constructed errors and holds one that is proven
@@ -109,12 +115,18 @@ Ordered by what removes the most human dependence. Done means built, acting, and
 3. **External finder**: the finder of a withdrawal is read from its actor
    (`src/shared/infra/autonomy/finders.ts`) and only independent finders count towards an error
    rate, but `external` (an outside reference contradicting a decision) is not wired.
-4. **Error rate steers**: a category over budget pauses its autonomous steps and notifies.
+4. **Error rate steers**: a category over budget pauses its autonomous steps and notifies. Waits
+   for evidence: there are almost no independent withdrawals to count yet.
 5. **Probes judge more than model routes**: generated rules, extraction hints and correction
    kinds judged on the same posts before and after (`shiftSince`). Alias variants of probe posts.
-6. **Canary and the 30-day escape-rate window** (autonomy Phase 3) are not built.
-7. **Extraction quality**: re-benchmark the configured models on the probe corpus; the last
-   benchmark (2026-11-06) had none above 2 of 4.
+6. **Canary and the 30-day escape-rate window** (autonomy Phase 3) are not built, for the same
+   reason as 4.
+7. **The second reader's controls are easier than its real errors**: it supports none of 389
+   wrong-system controls, and 9 of 25 real claims that are wrong (another attribute, a variant, a
+   one-off event). Controls of those kinds are to be measured before they decide a vote: as a gate
+   today they would take every vote away. The vote rule also looks after every answer, so a reader
+   at exactly 5 % passes at some point in 14.8 % of strata by 300 answers; holding that to 5 %
+   takes 81 clean answers instead of 59. The owner decides.
 8. **Database writes without an integration test** (`startProbation`, `replayRule`,
    `runVerifierControls`).
 
