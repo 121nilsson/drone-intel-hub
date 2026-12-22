@@ -8,9 +8,15 @@ import { foldName } from "./place-name";
  */
 const LAUNCH_PLACE =
   /launch (?:positions?|sites?|areas?|points?)|airspace|воздушн\p{L}* пространств|повітрян\p{L}* прост|пускова|пусков/iu;
-const FROM = /(?:^|[^\p{L}])(?:from|out of|из|со|с|із|зі|з|звідки|откуда)(?=[^\p{L}])/giu;
+const FROM = /(?:^|[^\p{L}])(?:from|out of|из|із|звідки|откуда)(?=[^\p{L}])/giu;
+/** These also mean "with" and "since": they are "from" only beside a word for a launch. */
+const FROM_OR_WITH = /(?:^|[^\p{L}])(?:from|out of|из|із|со|с|зі|з)(?=[^\p{L}])/giu;
+const LAUNCHED = /launch|fired|запус|запущ|випус|выпус|выпущ|випущ|пуск/iu;
+/** A launch site that was itself the target. */
+const HIT =
+  /(?:^|\P{L})(?:hit|struck|destroy\p{L}*|damag\p{L}*|attacked|уничтож\p{L}*|пораз\p{L}*|пораж\p{L}*|знищ\p{L}*|ураз\p{L}*|ураж\p{L}*|атаковал\p{L}*|атакувал\p{L}*)(?=\P{L})/iu;
 const TOWARDS =
-  /(?:^|[^\p{L}])(?:at|on|in|into|against|hit|struck|toward|towards|по|на|в|у)(?=[^\p{L}])/iu;
+  /(?:^|[^\p{L}])(?:at|on|in|into|against|hit|struck|toward|towards|damag\p{L}*|attack(?:ed|s)?|атак\p{L}*|пораз\p{L}*|ураз\p{L}*|по|на|в|у)(?=[^\p{L}])/iu;
 const FIRED =
   /launch|attack|fired|firing|missile|drone|strike|запус|запущ|випус|выпус|выпущ|випущ|атак|примен|застосув|удар|ракет|дрон|бпла|шахед/iu;
 
@@ -25,8 +31,8 @@ export function namesLaunchSite(quote: string, placeText: string): boolean {
     .find((w) => text.includes(w));
   if (!word) return false;
   const before = text.slice(Math.max(0, text.indexOf(word) - 60), text.indexOf(word));
-  if (LAUNCH_PLACE.test(before)) return true;
-  const last = [...before.matchAll(FROM)].at(-1);
+  if (LAUNCH_PLACE.test(before)) return !HIT.test(before);
+  const last = [...before.matchAll(LAUNCHED.test(quote) ? FROM_OR_WITH : FROM)].at(-1);
   if (!last) return false;
   return !TOWARDS.test(before.slice(last.index + last[0].length));
 }

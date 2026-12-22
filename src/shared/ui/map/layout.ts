@@ -17,6 +17,12 @@ const dotRadius = (n: number) => 5.5 + Math.min(3.5, Math.log2(n) * 1.2);
 
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
+const extent = ({ box }: MapMark) => (box[2] - box[0]) * (box[3] - box[1]);
+
+/** The areas in the order to draw them: a district inside a region lies on top of it. */
+export const areasOf = (placed: readonly PlacedMark[]): PlacedMark[] =>
+  placed.filter((p) => isArea(p.mark)).sort((a, b) => extent(b.mark) - extent(a.mark));
+
 const TAG_H = 18;
 const ASIDE = [
   [0, 0],

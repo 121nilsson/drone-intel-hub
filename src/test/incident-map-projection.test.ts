@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { projectRing, readGeometry } from "@/shared/ui/map/geometry";
 import { kindCounts, markName, marksOf, openingBox, UKRAINE_BOX } from "@/shared/ui/map/marks";
-import { layOut } from "@/shared/ui/map/layout";
+import { areasOf, layOut } from "@/shared/ui/map/layout";
 import {
   MAX_K,
   WORLD,
@@ -181,6 +181,27 @@ describe("the opening view", () => {
       expect(m.at[0]).toBeGreaterThanOrEqual(box[0]);
       expect(m.at[0]).toBeLessThanOrEqual(box[2]);
     }
+  });
+});
+
+describe("areas that lie in each other", () => {
+  it("are drawn largest first, whatever number of events they have", () => {
+    const district = place({ id: "district", precision: "district", lat: 48, lon: 37 });
+    const region = place({ id: "region", precision: "region", lat: 48, lon: 37 });
+    const sea = place({ id: "sea", precision: "region", radiusKm: 260, lat: 48, lon: 37 });
+    const marks = marksOf([
+      incident({ id: "a", place: district }),
+      incident({ id: "b", place: district }),
+      incident({ id: "c", place: region }),
+      incident({ id: "d", place: sea }),
+      incident({ id: "e", place: place({ id: "town" }) }),
+    ]);
+    expect(marks[0]!.id).toBe("district");
+    expect(areasOf(layOut(marks, 10).placed).map((p) => p.mark.id)).toEqual([
+      "sea",
+      "region",
+      "district",
+    ]);
   });
 });
 

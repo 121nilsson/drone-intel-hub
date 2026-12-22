@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { postTime } from "@/entities/dispatch/post-time";
 import {
   CONTROL_FOUND_SHARE,
@@ -20,10 +21,11 @@ import type {
   IncidentBudget,
   IncidentReader,
   IncidentReaderStatus,
+  ReadingRef,
 } from "@/shared/contracts/incidents";
-import type { AutonomyEvent } from "@/shared/contracts/verification";
 import { getAvailableProviders, getProviderModel } from "@/shared/infra/ai-providers";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
+import { transportError } from "@/shared/infra/ai-provider-errors.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
 import { parseModelJson } from "@/shared/infra/model-json";
@@ -53,6 +55,13 @@ const BACKFILL_DAYS = 30;
 const MAX_QUEUED = 30;
 /** A post whose reply could not be read is asked about this many times in all. */
 const MAX_ATTEMPTS = 3;
+/**
+ * A post that timed out waits this long before it is asked about again. It costs the post no
+ * attempt, because the provider may be the slow one, and it must not head every run until then.
+ */
+const SLOW_POST_MS = 3 * 3_600_000;
+/** Unreadable control replies in one run after which the reader is not worth asking further. */
+const MAX_UNREADABLE_CONTROLS = 3;
 /** The checked readings: far more than the reader adds in the longest period the page shows. */
 const MAX_CHECKED = 10_000;
 /** Close to the longest reply seen, thinking included (4,414 tokens over 92 calls). */
@@ -102,7 +111,10 @@ type Answer =
   /** The reply could not be read, or the call failed for this post alone. */
   | { unreadable: string }
   /** The next call would fail the same way: nothing is counted against the post. */
-  | { stop: string };
+  | { stop: string; timedOut?: boolean };
+
+/** A timeout is reported as no outage (one oversized post can cause it), or thrown mid-reply. */
+const isTimeout = (error: string) => error.startsWith("Provider timeout");
 
 async function ask(
   reader: IncidentReader,
@@ -115,6 +127,10 @@ async function ask(
     purpose === PURPOSE ? await incidentBudget() : await incidentBackfillBudget();
   if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output)
     return { stop: `daily token ceiling reached (${purpose})` };
+  const { verification } = serverServices();
+  // The provider may have billed a reply nobody could read, and says nothing of its length.
+  const recordFailed = () =>
+    verification.recordUsage(purpose, { input: estimate, output: OUTPUT_RESERVE });
   const res = await chatCompletionOnce({
     provider: reader.provider,
     model: reader.model,
@@ -123,12 +139,16 @@ async function ask(
     json: true,
     tier: "tier1",
     purpose,
+  }).catch(async (e: unknown) => {
+    if (!isTimeout(transportError(e))) throw e;
+    return { ok: false as const, error: transportError(e), outage: false };
   });
-  const { verification } = serverServices();
   if (!res.ok) {
     if (res.outage) return { stop: `model unavailable: ${res.error}`.slice(0, 200) };
-    await verification.recordUsage(purpose, { input: estimate, output: 0 });
-    return { unreadable: res.error };
+    await recordFailed();
+    return isTimeout(res.error)
+      ? { stop: "the model did not answer in time", timedOut: true }
+      : { unreadable: res.error };
   }
   await verification.recordUsage(
     purpose,
@@ -139,14 +159,23 @@ async function ask(
 }
 
 /** Asks the controls that are due. Returns why the run must stop, if it must. */
-async function askControls(reader: IncidentReader, now: number): Promise<string | undefined> {
+async function askControls(
+  reader: IncidentReader,
+  now: number,
+  started: number,
+): Promise<string | undefined> {
   const { incidentReads } = serverServices();
+  let unreadable = 0;
   for (const control of controlsDue(await incidentReads.controlAnswers(reader), now)) {
+    if (Date.now() - started > MAX_RUN_MS) return "time limit reached";
     const askedAt = new Date(now).toISOString();
     const answer = await ask(reader, { text: control.text, createdAt: askedAt }, PURPOSE);
     if ("stop" in answer) return answer.stop;
     // No answer decides nothing; the control stays due.
-    if ("unreadable" in answer) continue;
+    if ("unreadable" in answer) {
+      if (++unreadable < MAX_UNREADABLE_CONTROLS) continue;
+      return `${unreadable} control replies could not be read: ${answer.unreadable}`.slice(0, 200);
+    }
     await incidentReads.saveControlAnswer(
       reader,
       { controlId: control.id, right: controlRight(control, answer.items), askedAt },
@@ -179,6 +208,9 @@ async function unreadPosts(
   const isFresh = (p: IncidentPost) => p.createdAt >= daysAgo(now, NEW_DAYS);
   return { fresh: wanted.filter(isFresh), older: wanted.filter((p) => !isFresh(p)) };
 }
+
+/** When each post that timed out may be asked about again. Lost on a restart, which is harmless. */
+const slowUntil = new Map<string, number>();
 
 export interface IncidentReadingReport {
   ran: boolean;
@@ -213,29 +245,45 @@ export async function runIncidentReading(
   const started = Date.now();
   report.ran = true;
 
-  let stop = await askControls(reader, now);
+  let stop = await askControls(reader, now, started);
   const standing = incidentReaderStanding(await incidentReads.controlAnswers(reader));
   if (!stop && !standing.passed) stop = standingText(standing);
 
-  const added: { id: string; incidents: number }[] = [];
+  const at = new Date(now).toISOString();
+  const run = `run:${at}`;
+  const changed: ReadingRef[] = [];
+  /** Earlier answers this run replaced with another, for the ledger. */
+  const replaced: { postId: string; items: ReadIncident[] }[] = [];
   const read = async (posts: IncidentPost[], purpose: typeof PURPOSE | typeof BACKFILL_PURPOSE) => {
     for (const post of posts) {
       if (stop || report.read + report.backfilled + report.unreadable >= MAX_POSTS_PER_RUN) return;
+      if ((slowUntil.get(post.id) ?? 0) > now) continue;
       if (Date.now() - started > MAX_RUN_MS) {
         stop = "time limit reached";
         return;
       }
       const answer = await ask(reader, post, purpose);
-      const at = new Date(now).toISOString();
       if ("stop" in answer) {
         stop = answer.stop;
+        if (answer.timedOut) slowUntil.set(post.id, now + SLOW_POST_MS);
       } else if ("unreadable" in answer) {
         await incidentReads.noteUnreadable(post.id, reader, at);
         report.unreadable++;
       } else {
-        await incidentReads.save({ ...reader, postId: post.id, readAt: at, items: answer.items });
+        const { items } = answer;
+        const before = await incidentReads.save({
+          ...reader,
+          postId: post.id,
+          run,
+          readAt: at,
+          items,
+        });
+        slowUntil.delete(post.id);
         report[purpose === PURPOSE ? "read" : "backfilled"]++;
-        if (answer.items.length) added.push({ id: post.id, incidents: answer.items.length });
+        report.incidents += items.length;
+        if (items.length || before.length) changed.push({ postId: post.id, run });
+        if (before.length && !isDeepStrictEqual(before, items))
+          replaced.push({ postId: post.id, items: before });
       }
     }
   };
@@ -250,24 +298,26 @@ export async function runIncidentReading(
     }
   } finally {
     // Whatever stopped the run, what it stored is on the record and can be undone.
-    report.incidents = added.reduce((n, a) => n + a.incidents, 0);
-    if (added.length) {
+    if (changed.length) {
       incidentsChanged();
       await recordAutonomyEvent({
         action: "incidents_read",
         actor: ACTOR,
         actorKind: "ai",
         targetCollection: "incident_reads",
-        targetId: `run:${new Date(now).toISOString()}`,
-        after: { ...reader, postIds: added.map((a) => a.id), incidents: report.incidents },
-        reason: `${report.incidents} incident(s) read in ${added.length} of ${report.read + report.backfilled} post(s)`,
+        targetId: run,
+        ...(replaced.length ? { before: { replaced } } : {}),
+        after: { ...reader, readings: changed, incidents: report.incidents },
+        reason:
+          `${report.incidents} incident(s) read in ${report.read + report.backfilled} post(s)` +
+          (replaced.length ? `, ${replaced.length} earlier reading(s) changed` : ""),
       });
     }
   }
   report.withdrawn = await withdrawFaulty(now);
   report.reason = stop || "read every post it had room for";
 
-  if (!added.length && !report.withdrawn)
+  if (!changed.length && !report.withdrawn)
     await recordAutonomyEvent({
       action: "incident_reading_run",
       actor: ACTOR,
@@ -287,15 +337,11 @@ async function withdrawFaulty(now: number): Promise<number> {
   const gaz = gazetteer();
   const faults = (await incidentReads.inForce(MAX_CHECKED)).flatMap(({ reading, post }) => {
     const fault = reading.putBackAt ? undefined : readingFault(post, reading.items, gaz);
-    return fault ? [{ postId: reading.postId, fault }] : [];
+    return fault ? [{ postId: reading.postId, run: reading.run, fault }] : [];
   });
   if (!faults.length) return 0;
   const at = new Date(now).toISOString();
-  const ids = await incidentReads.withdraw(
-    faults.map((f) => f.postId),
-    "the check after each run",
-    at,
-  );
+  const readings = await incidentReads.withdraw(faults, "the check after each run", at);
   incidentsChanged();
   await recordAutonomyEvent({
     action: "incidents_withdrawn",
@@ -304,21 +350,17 @@ async function withdrawFaulty(now: number): Promise<number> {
     targetCollection: "incident_reads",
     targetId: `check:${at}`,
     before: { inForce: true },
-    after: { inForce: false, postIds: ids, faults },
-    reason: `${ids.length} reading(s) withdrawn: ${faults.map((f) => f.fault).join("; ")}`,
+    after: { inForce: false, readings, faults },
+    reason: `${readings.length} reading(s) withdrawn: ${faults.map((f) => f.fault).join("; ")}`,
   });
-  return ids.length;
+  return readings.length;
 }
 
-const postIdsOf = (e: AutonomyEvent | undefined): string[] => {
-  const ids = (e?.after as { postIds?: unknown } | null | undefined)?.postIds;
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-};
-
-/** The newest ledger row of these kinds for a run, which holds the posts it changed. */
-async function postsOf(targetId: string, actions: readonly string[]): Promise<string[]> {
+/** The readings the newest ledger row of these kinds names for this target. */
+async function readingsOf(targetId: string, actions: readonly string[]): Promise<ReadingRef[]> {
   const page = await serverServices().ledger.page({ actions, target: targetId, limit: 1 });
-  return postIdsOf(page.events[0]);
+  const after = page.events[0]?.after as { readings?: ReadingRef[] } | null | undefined;
+  return after?.readings ?? [];
 }
 
 /** The owner takes back what one run read: its incidents leave the page and are not read again. */
@@ -326,12 +368,12 @@ export async function takeBackIncidents(
   targetId: string,
 ): Promise<{ withdrawn: boolean; reason: string }> {
   const { incidentReads, ledger } = serverServices();
-  const ids = await incidentReads.withdraw(
-    await postsOf(targetId, ["incidents_read", "incidents_put_back"]),
+  const readings = await incidentReads.withdraw(
+    await readingsOf(targetId, ["incidents_read", "incidents_put_back"]),
     "taken back by the owner",
     new Date().toISOString(),
   );
-  if (!ids.length) return { withdrawn: false, reason: "none of its readings is in force" };
+  if (!readings.length) return { withdrawn: false, reason: "none of its readings is in force" };
   incidentsChanged();
   await recordAutonomyEvent({
     action: "incidents_withdrawn",
@@ -340,8 +382,8 @@ export async function takeBackIncidents(
     targetCollection: "incident_reads",
     targetId,
     before: { inForce: true },
-    after: { inForce: false, postIds: ids },
-    reason: `${ids.length} reading(s) taken back`,
+    after: { inForce: false, readings },
+    reason: `${readings.length} reading(s) taken back`,
   });
   await ledger.markReversed(
     "incidents_withdrawn",
@@ -357,11 +399,11 @@ export async function putBackIncidents(
   targetId: string,
 ): Promise<{ withdrawn: boolean; reason: string }> {
   const { incidentReads, ledger } = serverServices();
-  const ids = await incidentReads.restore(
-    await postsOf(targetId, ["incidents_withdrawn"]),
+  const readings = await incidentReads.restore(
+    await readingsOf(targetId, ["incidents_withdrawn"]),
     new Date().toISOString(),
   );
-  if (!ids.length) return { withdrawn: false, reason: "none of its readings is withdrawn" };
+  if (!readings.length) return { withdrawn: false, reason: "none of its readings is withdrawn" };
   incidentsChanged();
   await recordAutonomyEvent({
     action: "incidents_put_back",
@@ -370,8 +412,8 @@ export async function putBackIncidents(
     targetCollection: "incident_reads",
     targetId,
     before: { inForce: false },
-    after: { inForce: true, postIds: ids },
-    reason: `${ids.length} reading(s) put back`,
+    after: { inForce: true, readings },
+    reason: `${readings.length} reading(s) put back`,
   });
   // Not a withdrawal of the kind WITHDRAWAL_OF counts: it restores the reader's own work.
   await ledger.markReversed(

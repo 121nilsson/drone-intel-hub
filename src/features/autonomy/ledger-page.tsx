@@ -10,6 +10,7 @@ import {
   undoMergedReport,
 } from "@/shared/infra/autonomy/autonomy.functions";
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
+import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { AutonomyStatus } from "@/shared/infra/evaluation/rule-sandbox.server";
@@ -41,6 +42,16 @@ import { repairRemovals, repairRestored } from "./repair-removals";
  */
 
 const PAGE_SIZE = 50;
+
+/** Incidents this browser already holds are from before the change, so they are read again. */
+async function changeIncidents<T extends { withdrawn: boolean }>(
+  run: () => Promise<T>,
+): Promise<T> {
+  const r = await run();
+  if (r.withdrawn) forgetIncidents();
+  return r;
+}
+
 const OTHER = "Other";
 
 export interface LedgerFilter {
@@ -503,8 +514,8 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
         {(e.action === "incidents_read" || e.action === "incidents_put_back") && !e.reversedBy && (
           <TakeBack
             question="Take back everything this run read? Its incidents leave the Events page and these posts are not read for incidents again."
-            taken="Taken back. The incidents are off the Events page."
-            run={() => undoIncidentRun({ data: { target: e.targetId } })}
+            taken="Taken back. The incidents leave the Events page within a minute."
+            run={() => changeIncidents(() => undoIncidentRun({ data: { target: e.targetId } }))}
             onDone={onReleased}
           />
         )}
@@ -513,8 +524,8 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
             label="Put back"
             failed="Not put back"
             question="Put these readings back? Their incidents return to the Events page and the check after each run leaves them alone."
-            taken="Put back. The incidents are on the Events page again."
-            run={() => restoreIncidentRun({ data: { target: e.targetId } })}
+            taken="Put back. The incidents return to the Events page within a minute."
+            run={() => changeIncidents(() => restoreIncidentRun({ data: { target: e.targetId } }))}
             onDone={onReleased}
           />
         )}

@@ -19,6 +19,12 @@ const n = (v: number) => v.toLocaleString("en-US");
 function stateOf(s: SwitchState, status: IncidentReaderStatus | null) {
   if (s.button?.offBecause === "environment")
     return { tag: "off", tone: "warning", why: `${s.env}=off in the environment overrides this.` };
+  if (s.button?.offBecause === "unreadable")
+    return {
+      tag: "unknown",
+      tone: "warning",
+      why: "Its setting could not be read from the database. Nothing is read until it can be.",
+    };
   if (!s.on) return { tag: "off", tone: "muted", why: "It has not been switched on." };
   if (status?.stopped)
     return { tag: "on, not reading", tone: "warning", why: `Not reading: ${status.stopped}.` };
@@ -100,7 +106,10 @@ export function IncidentReaderPanel({ id }: { id?: string }) {
           <Switch
             aria-label="Read incidents"
             checked={setting.on}
-            disabled={busy || setting.button?.offBecause === "environment"}
+            disabled={
+              busy ||
+              (!!setting.button?.offBecause && setting.button.offBecause !== "not_switched_on")
+            }
             onCheckedChange={change}
           />
           <Tag tone={state.tone as "success" | "warning" | "muted"} mono>

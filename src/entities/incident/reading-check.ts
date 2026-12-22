@@ -26,7 +26,9 @@ export function readingFault(
     // A day of slack: a post late in the evening is dated tomorrow further east.
     if (date && Date.parse(date) > posted + DAY_MS) return `dated ${date}, after the post itself`;
     // A longer wording can meet the register on a common word: "southeast of the Sulina Canal".
-    if (!i.place || !i.country || i.place.split(/\s+/).length > 2) continue;
+    // Elsewhere the register holds only the larger towns, so a missing one proves nothing.
+    if (!i.place || (i.country !== "UA" && i.country !== "RU") || i.place.split(/\s+/).length > 2)
+      continue;
     if (placeOf(i.place, i.country, gaz).unplaced !== "unknown") continue;
     const elsewhere = placeOf(i.place, undefined, gaz).place;
     if (elsewhere?.country && elsewhere.country !== i.country)

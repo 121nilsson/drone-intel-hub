@@ -22,6 +22,46 @@ describe("a place's key", () => {
   });
 });
 
+/** Wordings an independent review found placed wrongly on 2026-12-22, with where they are. */
+describe("wordings that were once placed wrongly", () => {
+  it.each([
+    ["порту Черноморск Одесской области", "UA", "Chornomorsk [town]"],
+    ["Black Sea port of Novorossiysk", "RU", "Novorossiysk [town]"],
+    ["Черном море северо-восточнее Одессы", "UA", "Odesa [near]"],
+    ["Приазовский район", "UA", "unknown"],
+    ["Покровское направление", "UA", "Pokrovsk [near]"],
+    ["на Покровском направлении", "RU", "Pokrovsk [near]"],
+    ["Курском направлении", "RU", "Kursk [near]"],
+    ["Сумском направлении", "RU", "Sumy [near]"],
+    ["Константиновском направлении", "RU", "Kostiantynivka sector [near]"],
+    ["Республики Крым", "RU", "Crimea [region]"],
+    ["Чечня", "RU", "Chechen Republic [region]"],
+    ["Мордовия", "RU", "Republic of Mordovia [region]"],
+    ["Шевченковский район Харькова", "UA", "Kharkiv [town]"],
+    ["Shevchenkivskyi district", "UA", "ambiguous"],
+    ["Ростове", "RU", "Rostov-on-Don [town]"],
+    ["Рязанский НПЗ", "RU", "Ryazan [town]"],
+    ["Севастопольская бухта", "RU", "Sevastopol [town]"],
+    ["port of Pivdennyi", "UA", "Pivdennyi port [facility]"],
+    ["Курская АЭС", "RU", "Kursk Nuclear Power Plant [facility]"],
+    ["Кировское аэродром", "RU", "Kirovske airfield [facility]"],
+    ["левый берег Днепра", "UA", "unknown"],
+    ["over the Dnipro river", "UA", "unknown"],
+    ["Волга", "RU", "unknown"],
+    ["Kyiv region", "UA", "Kyiv [region]"],
+    ["Київщина", "UA", "Kyiv [region]"],
+    ["Moscow region", "RU", "Moscow [region]"],
+    ["a village, Mykolaiv rural community, Sumy region", "UA", "Sumy [region]"],
+  ])("%s (%s) -> %s", (text, country, want) => {
+    expect(at(text, country)).toBe(want);
+  });
+
+  it("the regions around Kyiv and Moscow are not the cities", () => {
+    expect(placeOf("Kyiv region", "UA", gazetteer()).place?.id).toBe("r:UA.13");
+    expect(placeOf("Moscow region", "RU", gazetteer()).place?.id).toBe("r:RU.47");
+  });
+});
+
 describe("placeOf", () => {
   it.each([
     ["Kyiv", "UA", "Kyiv [town]"],

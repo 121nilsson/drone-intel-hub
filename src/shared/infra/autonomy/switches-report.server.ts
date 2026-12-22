@@ -1,5 +1,10 @@
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
-import type { SettingState, SwitchesReport, SwitchState } from "@/shared/contracts/switches-report";
+import type {
+  ButtonState,
+  SettingState,
+  SwitchesReport,
+  SwitchState,
+} from "@/shared/contracts/switches-report";
 import {
   AUTONOMY_SWITCHES,
   AUTONOMY_SWITCH_NAMES,
@@ -8,6 +13,7 @@ import {
   dispatchCaptureEnabled,
   dispatchClaimLineageEnabled,
   isButtonSwitch,
+  type ButtonSwitchName,
 } from "./switches.server";
 import { storedSwitch } from "./stored-switches.server";
 
@@ -16,13 +22,23 @@ const isSet = (env: string) => (process.env[env] ?? "").trim() !== "";
 const jobsFor = (name: string) =>
   SCHEDULED_TASKS.filter((t) => t.switch === name).map((t) => t.label);
 
+/** A setting that cannot be read is shown as off, as its loop treats it, and hides no other switch. */
+async function buttonState(name: ButtonSwitchName): Promise<{ on: boolean } & ButtonState> {
+  try {
+    return await storedSwitch(name);
+  } catch (e) {
+    console.error(`[switches] could not read the setting of ${name}`, e);
+    return { on: false, offBecause: "unreadable" };
+  }
+}
+
 /** Every switch's state now, read at call time. Only the switches' own variables are consulted. */
 export async function switchesReport(): Promise<SwitchesReport> {
   const switches = await Promise.all(
     AUTONOMY_SWITCH_NAMES.map(async (name): Promise<SwitchState> => {
       const def = AUTONOMY_SWITCHES[name];
       const { on, ...button } = isButtonSwitch(name)
-        ? await storedSwitch(name)
+        ? await buttonState(name)
         : { on: autonomySwitchEnabled(name) };
       return {
         kind: "switch",

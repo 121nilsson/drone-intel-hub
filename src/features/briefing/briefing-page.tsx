@@ -109,9 +109,10 @@ function Briefing() {
     () => buildBriefing(drones, dispatches, now, incidents),
     [drones, dispatches, now, incidents],
   );
-  // The summary is cached by its context. Written before the incidents are in, it would be written
-  // twice; if they cannot be read it is written without them.
-  const contextReady = attached && week.status !== "loading";
+  // A summary is reused until it is too old, whatever has changed since, so it must not be written
+  // from half the week: it waits for the incidents, also for an answer at hand to be refreshed. If
+  // they cannot be read it is written without them.
+  const contextReady = attached && week.status !== "loading" && !week.refreshing;
   const { context } = brief;
   const headlineOutlets = new Set(brief.headlines.map((h) => h.outlet)).size;
   const [summary, setSummary] = useState<string | null>(
@@ -448,8 +449,8 @@ function Briefing() {
       <EventsMapPanel week={week} />
       <EventsPanel
         events={brief.events}
-        unnamed={brief.unnamed}
-        incomplete={week.status === "failed"}
+        unlinked={brief.unlinked}
+        incomplete={week.status === "failed" && !week.data}
       />
 
       <div className={columns}>

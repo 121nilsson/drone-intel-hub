@@ -24,8 +24,8 @@ import { placeWords } from "@/shared/ui/event-labels";
  * claims arrived and whether they are disputed, plus a few report excerpts so the summary can
  * speak about events and not just counts.
  *
- * Pure, so it is tested without a page and the context string is reproducible: the shared summary
- * cache is keyed by its fingerprint.
+ * Pure, so it is tested without a page and the context string is reproducible. The shared summary
+ * is reused by age, not by context: a changed context alone never writes a new one.
  */
 
 export const WEEK_MS = 7 * 86_400_000;
@@ -67,8 +67,8 @@ export interface BriefingData {
   newClaims: NewClaim[];
   drift: (EvolutionEvent & { drone: Drone })[];
   events: WeekEvent[];
-  /** The week's incidents that name no catalogued system; `events` holds the others. */
-  unnamed: Incident[];
+  /** The week's incidents not linked to a system; `events` holds the others. */
+  unlinked: Incident[];
   headlines: Headline[];
   context: string;
 }
@@ -100,7 +100,7 @@ const flat = (s: string, max: number) => {
  * Where, for the summary's prompt. A launch site must not be told as the place that was hit, and a
  * place the register could not settle is the report's own wording, cut short.
  */
-function whereUnnamed(i: Incident): string {
+function whereUnlinked(i: Incident): string {
   const country = i.country ? ` (${i.country})` : "";
   if (i.unplaced === "launch_site") return `only the launch site is stated${country}`;
   if (i.place) return `${placeWords(i.place)}${country}`;
@@ -194,14 +194,15 @@ export function buildBriefing(
         )
         .join("; ")}.`
     : "";
-  const unnamed = incidents.filter((i) => !i.systems.length);
+  // One of these can still name a system: the event reader does not link what it finds.
+  const unlinked = incidents.filter((i) => !i.systems.length);
   // The server lists them in a fixed order, so the same week gives the same line.
-  const unnamedLine = unnamed.length
-    ? `Events the week's reports state without naming a catalogued system (kind, weapon, place, date as stated, outlets): ${unnamed
+  const unlinkedLine = unlinked.length
+    ? `Further events the week's reports state, not linked to a catalogued system here (kind, weapon, place, date as stated, outlets): ${unlinked
         .slice(0, 25)
         .map(
           (i) =>
-            `${i.kind} - ${i.weapons.map((w) => (w === "not_stated" ? "weapon not stated" : w)).join(" and ")}, ${whereUnnamed(i)}, ${i.date ?? "date not stated"}, ${i.outlets} ${i.outlets === 1 ? "outlet" : "outlets"}`,
+            `${i.kind} - ${i.weapons.map((w) => (w === "not_stated" ? "weapon not stated" : w)).join(" and ")}, ${whereUnlinked(i)}, ${i.date ?? "date not stated"}, ${i.outlets} ${i.outlets === 1 ? "outlet" : "outlets"}`,
         )
         .join("; ")}.`
     : "";
@@ -234,7 +235,7 @@ export function buildBriefing(
         .join("\n") || "none"
     }`,
     ...(eventsLine ? [eventsLine] : []),
-    ...(unnamedLine ? [unnamedLine] : []),
+    ...(unlinkedLine ? [unlinkedLine] : []),
   ].join("\n");
 
   return {
@@ -245,7 +246,7 @@ export function buildBriefing(
     newClaims,
     drift,
     events,
-    unnamed,
+    unlinked,
     headlines,
     context,
   };

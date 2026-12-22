@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import type { Incident } from "@/entities/incident/types";
@@ -18,7 +19,7 @@ import type { MapGeometry } from "./geometry";
 import { KindShape } from "./kind-symbol";
 import { KIND_COLOUR } from "./kind-style";
 import { cityDots, placeLabels } from "./labels";
-import { layOut, type PlacedMark } from "./layout";
+import { areasOf, layOut, type PlacedMark } from "./layout";
 import { MapLegend } from "./map-legend";
 import {
   isArea,
@@ -31,7 +32,12 @@ import {
 } from "./marks";
 import { inView, joinBoxes, toScreen } from "./projection";
 import { useGeometry } from "./use-geometry";
-import { useMapView } from "./use-map-view";
+import { useMapView, type MapHint } from "./use-map-view";
+
+const HINTS: Record<MapHint, string> = {
+  wheel: "Hold Ctrl or ⌘ and scroll to zoom",
+  touch: "Use two fingers to move the map",
+};
 
 /** Region borders help from here on; further out they only thicken the coast. */
 const REGIONS_FROM = 6;
@@ -126,25 +132,38 @@ function MapFrame({
   const hatchId = `hatch-${useId()}`;
   const opening = useMemo(() => openingBox(marks), [marks]);
   const all = useMemo(() => joinBoxes(marks.map((m) => m.box)) ?? UKRAINE_BOX, [marks]);
-  const { view, size, now, wheelHint, zoomIn, zoomOut, showAll, centre, handlers } = useMapView(
-    frame,
-    opening,
-    all,
-  );
+  const { view, size, measured, now, hint, zoomIn, zoomOut, showAll, centre, handlers } =
+    useMapView(frame, opening, all);
   const [pointed, setPointed] = useState<string>();
 
-  // A place chosen in the list is brought on screen; one that is there already stays put.
+  const bringIntoView = useCallback(
+    (m: MapMark) => {
+      if (!inView(now.current.view, m.at, now.current.size, 30)) centre(m.at);
+    },
+    [now, centre],
+  );
+  // A chosen place is brought on screen; one that is there already stays put. The outlines can load
+  // before the events, so a place in a link is waited for.
+  const chosen = marks.find((m) => m.id === selected);
+  const exists = !!chosen;
   useEffect(() => {
-    const m = marks.find((x) => x.id === selected);
-    if (m && !inView(now.current.view, m.at, now.current.size, 30)) centre(m.at);
+    if (chosen) bringIntoView(chosen);
     // Not on every new set of marks: a filter must not move the map under the reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, centre]);
+  }, [selected, exists, measured, bringIntoView]);
+
+  // One stop in the tab order, on screen when a mark is; the arrows step to the others from there.
+  const [stop, setStop] = useState<string>();
+  const onScreen = (m: MapMark | undefined) => m && inView(view, m.at, size, 0);
+  const lastStop = marks.find((m) => m.id === stop);
+  const tabStop = (
+    onScreen(lastStop) ? lastStop : onScreen(chosen) ? chosen : (marks.find(onScreen) ?? marks[0])
+  )?.id;
 
   const outside = marks
     .filter((m) => !inView(view, m.at, size, 0))
     .reduce((n, m) => n + m.incidents.length, 0);
-  const active = marks.find((m) => m.id === pointed) ?? marks.find((m) => m.id === selected);
+  const active = marks.find((m) => m.id === pointed) ?? chosen;
 
   return (
     <>
@@ -155,7 +174,7 @@ function MapFrame({
         aria-describedby={helpId}
         // The map takes keys once it has focus: arrows move it, + and - zoom.
         tabIndex={0}
-        className="size-full cursor-grab touch-pan-y select-none focus-visible:-outline-offset-2 focus-within:touch-none active:cursor-grabbing"
+        className="size-full cursor-grab touch-pan-y select-none focus-visible:-outline-offset-2 active:cursor-grabbing"
         {...handlers}
         onClick={() => selected && onSelect(undefined)}
         onKeyDown={(e) => {
@@ -187,8 +206,11 @@ function MapFrame({
               marks={marks}
               k={view.k}
               selected={selected}
+              tabStop={tabStop}
               onSelect={onSelect}
               onPoint={setPointed}
+              onStop={setStop}
+              onReach={bringIntoView}
             />
           </g>
         </svg>
@@ -212,9 +234,9 @@ function MapFrame({
           {eventsText(outside)} outside this view
         </Btn>
       )}
-      {wheelHint && (
+      {hint && (
         <p className="pointer-events-none absolute inset-x-0 bottom-9 mx-auto w-fit rounded-md bg-foreground px-2.5 py-1 text-xs text-background">
-          Hold Ctrl or ⌘ and scroll to zoom
+          {HINTS[hint]}
         </p>
       )}
       <p className="absolute right-0 bottom-0 max-w-full rounded-tl-md bg-card/85 px-1.5 py-0.5 text-[10px] leading-4 text-muted-foreground [&>a]:underline-offset-2 [&>a:hover]:underline">
@@ -305,8 +327,11 @@ const Marks = memo(function Marks({
   marks,
   k,
   selected,
+  tabStop,
   onSelect,
   onPoint,
+  onStop,
+  onReach,
 }: {
   geometry: MapGeometry;
   marks: readonly MapMark[];
@@ -314,14 +339,16 @@ const Marks = memo(function Marks({
   selected: string | undefined;
   onSelect: (placeId: string | undefined) => void;
   onPoint: (placeId: string | undefined) => void;
+  /** The mark the Tab key leads to. */
+  tabStop: string | undefined;
+  onStop: (placeId: string) => void;
+  /** A mark was reached with the arrow keys. */
+  onReach: (mark: MapMark) => void;
 }) {
   const { placed, taken } = useMemo(() => layOut(marks, k), [marks, k]);
   const labels = useMemo(() => placeLabels(geometry, k, taken), [geometry, k, taken]);
   const dots = useMemo(() => cityDots(k), [k]);
-  // One stop in the tab order; the arrows step between the marks from there.
-  const [stop, setStop] = useState<string>();
   const elements = useRef(new Map<string, SVGGElement>());
-  const current = marks.some((m) => m.id === stop) ? stop : (selected ?? marks[0]?.id);
   const step = useCallback(
     (e: KeyboardEvent, id: string) => {
       const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -331,12 +358,24 @@ const Marks = memo(function Marks({
       } else if (by) {
         e.preventDefault();
         const at = marks.findIndex((m) => m.id === id);
-        elements.current.get(marks[(at + by + marks.length) % marks.length]!.id)?.focus();
+        const next = marks[(at + by + marks.length) % marks.length]!;
+        // The browser would scroll the page to a mark that lies outside the map's frame.
+        elements.current.get(next.id)?.focus({ preventScroll: true });
+        onReach(next);
       }
     },
-    [marks, onSelect],
+    [marks, onSelect, onReach],
   );
 
+  /** For every part of a mark that a pointer can hit. */
+  const pointer = (id: string) => ({
+    onClick: (e: MouseEvent) => {
+      e.stopPropagation();
+      onSelect(id);
+    },
+    onPointerEnter: () => onPoint(id),
+    onPointerLeave: () => onPoint(undefined),
+  });
   const button = ({ mark }: PlacedMark, children: ReactNode) => (
     <g
       key={mark.id}
@@ -347,28 +386,23 @@ const Marks = memo(function Marks({
       role="button"
       aria-label={markName(mark)}
       aria-pressed={mark.id === selected}
-      tabIndex={mark.id === current ? 0 : -1}
+      tabIndex={mark.id === tabStop ? 0 : -1}
       data-form={mark.form}
       // Its own focus ring is drawn below: an outline follows the box, not the shape.
       className={cn("group/mark cursor-pointer outline-none", KIND_COLOUR[mark.kind])}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect(mark.id);
-      }}
+      {...pointer(mark.id)}
       onKeyDown={(e) => step(e, mark.id)}
       onFocus={() => {
-        setStop(mark.id);
+        onStop(mark.id);
         onPoint(mark.id);
       }}
       onBlur={() => onPoint(undefined)}
-      onPointerEnter={() => onPoint(mark.id)}
-      onPointerLeave={() => onPoint(undefined)}
     >
       {children}
     </g>
   );
   const ring = "opacity-0 group-focus-visible/mark:opacity-100 group-aria-pressed/mark:opacity-100";
-  const areas = placed.filter((p) => isArea(p.mark));
+  const areas = useMemo(() => areasOf(placed), [placed]);
   const points = placed.filter((p) => !isArea(p.mark));
 
   return (
@@ -423,14 +457,17 @@ const Marks = memo(function Marks({
             {l.text}
           </text>
         ))}
-        {/* An area's kind and count, as a tag: a pin would claim a spot nobody stated. */}
+        {/* An area's kind and count, as a tag: a pin would claim a spot nobody stated. It lies over
+            every area, and a click on it is a click on its own. */}
         {areas.map(
           ({ mark, tag }) =>
             tag && (
               <g
                 key={mark.id}
+                data-tag={mark.id}
                 transform={`translate(${tag.x} ${tag.y})`}
-                className={KIND_COLOUR[mark.kind]}
+                className={cn("pointer-events-auto cursor-pointer", KIND_COLOUR[mark.kind])}
+                {...pointer(mark.id)}
               >
                 <rect
                   x={-tag.w / 2}
@@ -467,13 +504,24 @@ const Marks = memo(function Marks({
               className={cn("[fill-opacity:.22]", KIND_COLOUR[p.mark.kind])}
             />
           ))}
+        {/* Room for a finger around each mark. Under all of them: a dot that shows can be hit. */}
+        {points.map((p) => (
+          <circle
+            key={p.mark.id}
+            cx={p.x}
+            cy={p.y}
+            r={13}
+            fill="transparent"
+            className="pointer-events-auto cursor-pointer pointer-coarse:[r:18px]"
+            {...pointer(p.mark.id)}
+          />
+        ))}
       </g>
       {/* The smallest last, so a large mark never hides one. */}
       {points.map((p) =>
         button(
           p,
           <g transform={`translate(${p.x} ${p.y})`}>
-            <circle r={13} fill="transparent" className="pointer-coarse:[r:18px]" />
             <circle
               r={p.r + 5}
               fill="none"

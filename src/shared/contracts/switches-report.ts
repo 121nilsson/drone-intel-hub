@@ -15,8 +15,8 @@ export interface SwitchState {
 }
 
 export interface ButtonState {
-  /** Why it is off: the environment forbids it, or nobody has switched it on. */
-  offBecause?: "environment" | "not_switched_on";
+  /** Why it is off: the environment forbids it, nobody has switched it on, or nobody can tell. */
+  offBecause?: "environment" | "not_switched_on" | "unreadable";
   /** When it was last switched, as an ISO time. */
   changedAt?: string;
 }

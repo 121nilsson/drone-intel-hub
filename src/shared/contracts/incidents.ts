@@ -25,6 +25,8 @@ export interface IncidentReader {
 /** One post the incident reader (AI) has read, with what it found. No incident is an empty list. */
 export interface IncidentReading extends IncidentReader {
   postId: string;
+  /** The run that wrote it, as its ledger row names it. */
+  run: string;
   readAt: string;
   items: ReadIncident[];
   /** Set when the reading was taken back (the owner's undo, or the check after each run). */
@@ -33,6 +35,9 @@ export interface IncidentReading extends IncidentReader {
   /** The owner put it back: the check after each run leaves it alone. */
   putBackAt?: string;
 }
+
+/** One reading: what a run wrote for a post. A later run's reading of the same post is another. */
+export type ReadingRef = Pick<IncidentReading, "postId" | "run">;
 
 /** What an incident shows of the post it came from. */
 export type ReadPost = Pick<RawDispatch, "id" | "sourceName" | "url" | "publishedAt" | "createdAt">;
@@ -57,13 +62,14 @@ export interface IncidentReadRepo {
    * gone, flagged, or no longer in a status the reader is shown takes its reading with it.
    */
   inForce(limit: number): Promise<{ reading: IncidentReading; post: ReadPost }[]>;
-  save(reading: IncidentReading): Promise<void>;
-  /** A reply that could not be read: counts one attempt and stores no answer. */
+  /** Stores a reading and returns what the one it replaces had found; empty when there was none. */
+  save(reading: IncidentReading): Promise<ReadIncident[]>;
+  /** A reply that could not be read: counts one attempt of this prompt version, stores no answer. */
   noteUnreadable(postId: string, reader: IncidentReader, at: string): Promise<void>;
-  /** Takes readings back; returns the ids that were in force. */
-  withdraw(postIds: readonly string[], reason: string, at: string): Promise<string[]>;
-  /** Puts withdrawn readings back in force; returns the ids it changed. */
-  restore(postIds: readonly string[], at: string): Promise<string[]>;
+  /** Takes readings back; returns those that were in force. One since replaced is left alone. */
+  withdraw(readings: readonly ReadingRef[], reason: string, at: string): Promise<ReadingRef[]>;
+  /** Puts withdrawn readings back in force; returns those it changed. */
+  restore(readings: readonly ReadingRef[], at: string): Promise<ReadingRef[]>;
   /** This reader's newest answer to each control. */
   controlAnswers(reader: IncidentReader): Promise<ControlAnswer[]>;
   saveControlAnswer(

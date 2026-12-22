@@ -19,6 +19,7 @@ import {
   runIncidentReading,
   takeBackIncidents,
 } from "@/shared/infra/incidents/reader.server";
+import { switchesReport } from "@/shared/infra/autonomy/switches-report.server";
 import { setStoredSwitch, storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
 
 const NOW = Date.parse("2026-12-22T12:00:00.000Z");
@@ -41,13 +42,15 @@ function world() {
   const events: AutonomyEvent[] = [];
   const slots = new Map<string, unknown>();
   const usage: Record<string, { input: number; output: number }> = {};
-  const state = { queued: 0, failSave: false };
+  const state = { queued: 0, failSave: false, reread: false };
   const incidentReads: IncidentReadRepo = {
     available: true,
     unread: async (_v, since, { maxAttempts }) =>
       posts.filter(
         (p) =>
-          p.createdAt >= since && !readings.has(p.id) && (attempts.get(p.id) ?? 0) < maxAttempts,
+          p.createdAt >= since &&
+          (state.reread || !readings.has(p.id)) &&
+          (attempts.get(p.id) ?? 0) < maxAttempts,
       ),
     queued: async () => state.queued,
     inForce: async () =>
@@ -59,22 +62,25 @@ function world() {
         })),
     save: async (r) => {
       if (state.failSave) throw new Error("disk full");
+      const before = readings.get(r.postId)?.items ?? [];
       readings.set(r.postId, r);
+      state.reread = false;
+      return before;
     },
     noteUnreadable: async (id) => void attempts.set(id, (attempts.get(id) ?? 0) + 1),
-    withdraw: async (ids, reason, at) =>
-      ids.filter((id) => {
-        const r = readings.get(id);
-        if (!r || r.withdrawnAt) return false;
-        readings.set(id, { ...r, withdrawnAt: at, withdrawnReason: reason });
+    withdraw: async (refs, reason, at) =>
+      refs.filter(({ postId, run }) => {
+        const r = readings.get(postId);
+        if (!r || r.run !== run || r.withdrawnAt) return false;
+        readings.set(postId, { ...r, withdrawnAt: at, withdrawnReason: reason });
         return true;
       }),
-    restore: async (ids, at) =>
-      ids.filter((id) => {
-        const r = readings.get(id);
-        if (!r?.withdrawnAt) return false;
+    restore: async (refs, at) =>
+      refs.filter(({ postId, run }) => {
+        const r = readings.get(postId);
+        if (!r?.withdrawnAt || r.run !== run) return false;
         const { withdrawnAt: _a, withdrawnReason: _r, ...rest } = r;
-        readings.set(id, { ...rest, putBackAt: at });
+        readings.set(postId, { ...rest, putBackAt: at });
         return true;
       }),
     controlAnswers: async () => [...answers.values()],
@@ -188,6 +194,29 @@ describe("the switch", () => {
   });
 });
 
+describe("a setting that cannot be read", () => {
+  it("runs nothing, and hides no other switch", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setServerServices({
+      incidentReads: { available: true } as never,
+      syncState: {
+        readSlots: async () => Promise.reject(new Error("connection refused")),
+        writeSlot: async () => false,
+      },
+    });
+    await expect(run()).rejects.toThrow("connection refused");
+    expect(chat).not.toHaveBeenCalled();
+    const { switches } = await switchesReport();
+    expect(switches.length).toBeGreaterThan(40);
+    expect(switches.find((s) => s.name === "autocorrect")!.on).toBe(true);
+    expect(switches.find((s) => s.name === "incident_reading")).toMatchObject({
+      on: false,
+      button: { offBecause: "unreadable" },
+    });
+    vi.restoreAllMocks();
+  });
+});
+
 describe("the gate", () => {
   it("asks every control first and then reads", async () => {
     w.posts.push(ODESA);
@@ -218,6 +247,33 @@ describe("the gate", () => {
     expect(kinds()[0]).toBe("incident_reading_run");
   });
 
+  it("gives up after three control replies it cannot read, each counted as output", async () => {
+    chat.mockResolvedValue({ ok: false, error: "Invalid provider response", outage: false });
+    const r = await run();
+    expect(r.reason).toContain("3 control replies could not be read");
+    expect(chat).toHaveBeenCalledTimes(3);
+    expect(w.usage["incident_read"]!.output).toBe(15_000);
+  });
+
+  it("asks no more controls once the run's time is up", async () => {
+    const clock = vi.spyOn(Date, "now");
+    let calls = 0;
+    model();
+    const answer = chat.getMockImplementation()!;
+    chat.mockImplementation(async (d) => {
+      clock.mockReturnValue(NOW + ++calls * 5 * 60_000);
+      return answer(d);
+    });
+    clock.mockReturnValue(NOW);
+    try {
+      expect((await run()).reason).toBe("time limit reached");
+    } finally {
+      clock.mockRestore();
+    }
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(w.answers.size).toBe(2);
+  });
+
   it("stops at an outage without spending an attempt", async () => {
     w.posts.push(ODESA);
     chat.mockResolvedValue({ ok: false, error: "503", outage: true });
@@ -246,7 +302,12 @@ describe("reading", () => {
     expect(w.events[0]).toMatchObject({
       action: "incidents_read",
       reversible: true,
-      after: { postIds: ["a", "old"], incidents: 2, provider: "relay", model: "small-1" },
+      after: {
+        readings: [{ postId: "a" }, { postId: "old" }],
+        incidents: 2,
+        provider: "relay",
+        model: "small-1",
+      },
     });
     await run();
     expect(chat).toHaveBeenCalledTimes(2);
@@ -265,6 +326,34 @@ describe("reading", () => {
     vi.stubEnv("INCIDENT_DAILY_OUTPUT_TOKENS", "4000");
     expect((await run()).reason).toContain("ceiling");
     expect(chat).not.toHaveBeenCalled();
+  });
+
+  it("counts a failed reply as output, so garbage cannot pass the ceiling", async () => {
+    vi.stubEnv("INCIDENT_DAILY_OUTPUT_TOKENS", "12000");
+    for (let i = 0; i < 9; i++) w.posts.push(post(`g${i}`, "Drones attacked Odesa."));
+    chat.mockResolvedValue({ ok: false, error: "Invalid provider response", outage: false });
+    const r = await run();
+    expect(r).toMatchObject({ unreadable: 2 });
+    expect(r.reason).toContain("ceiling");
+    expect(w.usage["incident_read"]!.output).toBe(10_000);
+  });
+
+  it.each([
+    ["reported", async () => ({ ok: false, error: "Provider timeout", outage: false })],
+    ["a 408", async () => ({ ok: false, error: "Provider timeout (408)", outage: false })],
+    ["thrown", async () => Promise.reject(new DOMException("late", "TimeoutError"))],
+  ])("stops at a timeout (%s), spends no attempt, and lets others go first", async (how, late) => {
+    const slow = post(`slow ${how}`, "Drones attacked Kharkiv.");
+    w.posts.push(slow, post("next", "Drones attacked Odesa.", 1));
+    model((p) => (p.includes("Kharkiv") ? late() : reply([strike("Odesa")])));
+    expect(await run()).toMatchObject({ read: 0, reason: "the model did not answer in time" });
+    expect(w.attempts.size).toBe(0);
+    expect(await run()).toMatchObject({ read: 1 });
+    expect([...w.readings.keys()]).toEqual(["next"]);
+    // The post itself is asked about again later, not given up.
+    model(() => reply([strike("Kharkiv")]));
+    await runIncidentReading({ now: NOW + 4 * 3_600_000 });
+    expect(w.readings.has(slow.id)).toBe(true);
   });
 
   it("asks three times about a post whose reply cannot be read, then no more", async () => {
@@ -292,6 +381,26 @@ describe("reading", () => {
     expect(row.reversedBy).toBe("incidents_put_back");
     expect((await run()).withdrawn).toBe(0);
     expect(w.readings.get("late")!.withdrawnAt).toBeUndefined();
+  });
+
+  it("undoes a run without touching what a later run read in the same post", async () => {
+    w.posts.push(ODESA);
+    await run();
+    const first = w.events[0]!.targetId;
+    w.state.reread = true;
+    model(() => reply([]));
+    await runIncidentReading({ now: NOW + 900_000 });
+    const second = w.events[0]!;
+    // An answer that became empty is a change like any other.
+    expect(second).toMatchObject({
+      action: "incidents_read",
+      before: { replaced: [{ postId: "a", items: [{ place: "Odesa" }] }] },
+      after: { incidents: 0, readings: [{ postId: "a", run: second.targetId }] },
+    });
+    expect((await takeBackIncidents(first)).withdrawn).toBe(false);
+    expect(w.readings.get("a")!.withdrawnAt).toBeUndefined();
+    expect((await takeBackIncidents(second.targetId)).withdrawn).toBe(true);
+    expect((await putBackIncidents(first)).withdrawn).toBe(false);
   });
 
   it("takes a run back, puts it back, and takes it back again", async () => {

@@ -48,7 +48,10 @@ function regionNoun(word: string): string | undefined {
 
 /** Words that name the kind of region and not the region. */
 const REGION_WORD =
-  /^(?:обл|oblasts?|regions?|provinces?|krai|kray|governorates?|raions?|districts?|област\p{L}*|кра[йяюе]\p{L}*|регион\p{L}*|рег[іи]он\p{L}*|провинц\p{L}*|пров[іи]нц\p{L}*|район\p{L}*)$/u;
+  /^(?:обл|республ[иі]к\p{L}*|respublika|republics?|oblasts?|regions?|provinces?|krai|kray|governorates?|raions?|districts?|област\p{L}*|кра[йяюе]\p{L}*|регион\p{L}*|рег[іи]он\p{L}*|провинц\p{L}*|пров[іи]нц\p{L}*|район\p{L}*)$/u;
+
+/** A district of a region or of a city, not a region. */
+export const isDistrictWord = (word: string): boolean => /^(?:raion|district|район)/u.test(word);
 
 export const isRegionWord = (word: string): boolean => REGION_WORD.test(word);
 

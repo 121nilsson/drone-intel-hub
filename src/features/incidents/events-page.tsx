@@ -23,9 +23,10 @@ import {
   filterOptions,
   inDayRange,
   isFiltered,
+  rangeOf,
   rowId,
   systemNames,
-  type DayRange as Range,
+  type Filters,
   type Option,
 } from "./filter";
 import { IncidentList, UnplacedList } from "./incident-list";
@@ -56,11 +57,13 @@ export function EventsPage({
     [kind, weapon, country, system],
   );
   const matching = useMemo(() => filterIncidents(all, filters), [all, filters]);
+  const names = useMemo(() => systemNames(all), [all]);
 
-  // The days stand for a period, so another period starts with all of its own.
-  const [chosenDays, setChosenDays] = useState<{ days: IncidentPeriod; range: Range }>();
-  const range = chosenDays?.days === days ? chosenDays.range : undefined;
   const dayList = useMemo(() => (data ? daysOf(days, data.generatedAt) : []), [data, days]);
+  const { from, to } = search;
+  const asked = useMemo(() => rangeOf(dayList, from, to), [dayList, from, to]);
+  const range = asked === "outside" ? undefined : asked;
+  const inDays = useMemo(() => inDayRange(all, dayList, range), [all, dayList, range]);
   const perDay = useMemo(() => countPerDay(matching, dayList), [matching, dayList]);
   const shown = useMemo(() => inDayRange(matching, dayList, range), [matching, dayList, range]);
 
@@ -85,21 +88,52 @@ export function EventsPage({
     if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
   };
   const openIncident = (id: string | undefined) => change({ incident: id });
+  const listed = here.length ? here : shown;
 
   // A link to one incident opens the page at it, once its row exists.
   const linked = useRef(search.incident);
   useEffect(() => {
     if (!linked.current || !opened) return;
-    if (linked.current === opened.id)
-      document.getElementById(rowId(opened.id))?.scrollIntoView({ block: "center" });
+    if (linked.current !== opened.id) linked.current = undefined;
+    const row = document.getElementById(rowId(opened.id));
+    if (!linked.current || !row) return;
+    row.scrollIntoView({ block: "center" });
     linked.current = undefined;
-  }, [opened]);
+  }, [opened, listed]);
 
-  const clear = () => {
-    setChosenDays(undefined);
-    onSearch(withSearch({}, { days }));
-  };
-  const filtered = isFiltered(filters) || !!range || !!place;
+  const filtered = isFiltered(filters) || !!from || !!place;
+  const missing = data && missingOf();
+  /** What the address asks for and the list does not show, and whether a filter is why. */
+  function missingOf(): { text: string; hidden: boolean; keep: EventsSearch } | undefined {
+    const period = `the last ${days} days`;
+    if (search.incident && !opened)
+      return {
+        text: `The chosen event is not among those of ${period}.`,
+        hidden: false,
+        keep: {},
+      };
+    if (opened && !listed.includes(opened))
+      return {
+        text: "The filters hide the chosen event.",
+        hidden: true,
+        keep: { incident: opened.id },
+      };
+    if (place && !here.length) {
+      const hidden = all.some((i) => i.place?.id === place);
+      return {
+        text: hidden
+          ? "The filters hide the events of the chosen place."
+          : `The chosen place has no event in ${period}.`,
+        hidden,
+        keep: hidden ? { place } : {},
+      };
+    }
+    if (asked === "outside")
+      return { text: `The chosen days are not in ${period}.`, hidden: false, keep: {} };
+    return undefined;
+  }
+  // What a filter hid is what the reader came for, so clearing the filters brings it out.
+  const clear = () => onSearch(withSearch(missing?.keep ?? {}, { days }));
   const places = new Set(placed.map((i) => i.place!.id)).size;
 
   return (
@@ -111,7 +145,8 @@ export function EventsPage({
       <Panel contentClassName="grid grid-cols-[minmax(0,1fr)] items-end gap-x-8 gap-y-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <FilterBar
           days={days}
-          all={data && all}
+          all={data && inDays}
+          names={names}
           filters={filters}
           onChange={change}
           onClear={filtered ? clear : undefined}
@@ -121,7 +156,7 @@ export function EventsPage({
             days={dayList}
             counts={perDay}
             range={range}
-            onChange={(r) => setChosenDays(r && { days, range: r })}
+            onChange={(r) => change({ from: r && dayList[r[0]], to: r && dayList[r[1]] })}
           />
         ) : (
           // Its height, so the page below stays where it is when the days arrive.
@@ -202,15 +237,22 @@ export function EventsPage({
                   : `${eventsText(shown.length)}: ${placed.length} on the map at ${places} ${places === 1 ? "place" : "places"}, ${unplaced} not placed.`}
               </p>
             )}
-            {search.incident && data && !opened && (
-              <div className="flex flex-wrap items-center gap-3 border-b border-border px-(--panel-pad) py-2.5 text-sm">
-                <p className="min-w-0 flex-1">
-                  The event you followed a link to is not among those of the last {days} days.
-                </p>
-                {days !== 90 && (
-                  <Btn variant="ghost" size="sm" onClick={() => change({ days: 90 })}>
-                    Look in 90 days
+            {missing && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center gap-3 border-b border-border px-(--panel-pad) py-2.5 text-sm"
+              >
+                <p className="min-w-0 flex-1">{missing.text}</p>
+                {missing.hidden ? (
+                  <Btn variant="ghost" size="sm" onClick={clear}>
+                    Clear filters
                   </Btn>
+                ) : (
+                  days !== 90 && (
+                    <Btn variant="ghost" size="sm" onClick={() => change({ days: 90 })}>
+                      Look in 90 days
+                    </Btn>
+                  )
                 )}
               </div>
             )}
@@ -233,17 +275,18 @@ export function EventsPage({
               <EmptyState
                 className="m-(--panel-pad)"
                 action={
-                  filtered ? (
-                    <Btn variant="ghost" onClick={clear}>
-                      Clear filters
-                    </Btn>
-                  ) : (
-                    days !== 90 && (
-                      <Btn variant="ghost" onClick={() => change({ days: 90 })}>
-                        Show 90 days
-                      </Btn>
-                    )
-                  )
+                  filtered
+                    ? // The notice above has the button when it is about the filters.
+                      !missing?.hidden && (
+                        <Btn variant="ghost" onClick={clear}>
+                          Clear filters
+                        </Btn>
+                      )
+                    : days !== 90 && (
+                        <Btn variant="ghost" onClick={() => change({ days: 90 })}>
+                          Show 90 days
+                        </Btn>
+                      )
                 }
               >
                 {filtered
@@ -275,14 +318,17 @@ const withChosen = (list: readonly Option[], chosen: string | undefined): readon
 function FilterBar({
   days,
   all,
+  names,
   filters,
   onChange,
   onClear,
 }: {
   days: IncidentPeriod;
-  /** Undefined until they are loaded: nothing is counted then. */
+  /** Those of the chosen days. Undefined until they are loaded: nothing is counted then. */
   all: readonly Incident[] | undefined;
-  filters: Pick<EventsSearch, "kind" | "weapon" | "country" | "system">;
+  /** A system's name by its id, also of one the chosen days do not have. */
+  names: ReadonlyMap<string, string>;
+  filters: Filters;
   onChange: (c: Parameters<typeof withSearch>[1]) => void;
   onClear: (() => void) | undefined;
 }) {
@@ -290,7 +336,6 @@ function FilterBar({
     () => filterOptions(all ?? NONE, filters),
     [all, filters],
   );
-  const names = useMemo(() => systemNames(all ?? NONE), [all]);
   const count = (list: readonly Option[], v: string) => list.find((o) => o.value === v)?.n ?? 0;
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -298,7 +343,15 @@ function FilterBar({
         <Segmented
           label="Period"
           value={String(days)}
-          onChange={(v) => onChange({ days: Number(v) as IncidentPeriod, incident: undefined })}
+          onChange={(v) =>
+            onChange({
+              days: Number(v) as IncidentPeriod,
+              incident: undefined,
+              // The days stand for a period, so another period starts with all of its own.
+              from: undefined,
+              to: undefined,
+            })
+          }
           options={INCIDENT_PERIODS.map((p) => ({ value: String(p), label: `${p} days` }))}
         />
         <div role="group" aria-label="Kind of event" className="flex flex-wrap gap-1.5">
@@ -310,7 +363,7 @@ function FilterBar({
             >
               <span className="inline-flex items-center gap-1.5">
                 <KindSymbol kind={k} />
-                {EVENT_KIND_LABEL[k]}
+                {EVENT_KIND_LABEL[k]}{" "}
                 {all && <span className="tabular-nums">{count(kinds, k)}</span>}
               </span>
             </FilterChip>
@@ -348,7 +401,7 @@ function FilterBar({
           value={filters.system ?? ""}
           onChange={(e) => onChange({ system: e.target.value })}
         >
-          <option value="">Any system, or none named</option>
+          <option value="">Any system, or none linked</option>
           {withChosen(systems, filters.system).map((o) => (
             <option key={o.value} value={o.value}>
               {names.get(o.value) ?? o.value} ({o.n})

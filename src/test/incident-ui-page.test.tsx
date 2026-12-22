@@ -9,6 +9,8 @@ import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { incident, place } from "./incident-ui-fixtures";
 
 const fetchIncidents = vi.hoisted(() => vi.fn());
+const posts = vi.hoisted((): { id: string }[] => []);
+vi.mock("@/shared/infra/use-services", () => ({ useDispatches: () => posts }));
 vi.mock("@/shared/infra/incidents/incidents.functions", () => ({ fetchIncidents }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, params, search, children, ...rest }: Record<string, unknown>) => (
@@ -62,6 +64,7 @@ function Page({ start = {}, seen }: { start?: EventsSearch; seen?: (s: EventsSea
 }
 
 beforeEach(() => {
+  posts.splice(0, posts.length, { id: "p3" });
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
     "ResizeObserver",
@@ -99,8 +102,17 @@ describe("the Events page", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Strike, Kharkiv region/ }));
     expect(screen.getByText(/<img src=x onerror=alert\(1\)> hit/)).toBeTruthy();
     expect(document.querySelector('a[href^="javascript"]')).toBeNull();
-    expect(screen.getByText("found by the AI event reader")).toBeTruthy();
+    expect(screen.getByText("found by the event reader")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/read by AI/i);
     expect(screen.getByRole("link", { name: "Open in feed" }).getAttribute("href")).toContain("p3");
+  });
+
+  it("does not link to the feed for a post it has not loaded", async () => {
+    posts.length = 0;
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Strike, Kharkiv region/ }));
+    expect(screen.getByText(/onerror/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open in feed" })).toBeNull();
   });
 
   it("lists the unplaced by reason and filters them", async () => {
@@ -125,7 +137,9 @@ describe("the Events page", () => {
     // One stop in the tab order, and the arrows go on from there.
     expect(marks.filter((m) => m.getAttribute("tabindex") === "0")).toHaveLength(1);
     act(() => mark.focus());
+    const focus = vi.spyOn(SVGElement.prototype, "focus");
     fireEvent.keyDown(mark, { key: "ArrowRight" });
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     expect(document.activeElement?.getAttribute("aria-label")).toBe(
       "Kharkiv region. Strike. Only the area is stated.",
     );
@@ -138,6 +152,33 @@ describe("the Events page", () => {
     expect(seen).toHaveBeenLastCalledWith({});
   });
 
+  it("chooses an area by the count on it", async () => {
+    const seen = vi.fn();
+    render(<Page seen={seen} />);
+    await screen.findByRole("button", { name: /^Kharkiv region\. Strike/ });
+    fireEvent.click(document.querySelector('[data-tag="r:UA.07"]')!);
+    expect(seen).toHaveBeenLastCalledWith({ place: "r:UA.07", incident: "c" });
+  });
+
+  it("brings the place of a link into view when the outlines load before the events", async () => {
+    let answer = (_: unknown) => {};
+    fetchIncidents.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    // Ten more in Ukraine keep the opening view there; the place in the link is far away.
+    const far = incident({
+      id: "far",
+      place: place({ id: "9", name: "Zhuhai", lat: 22, lon: 113 }),
+    });
+    const near = Array.from({ length: 10 }, (_, n) => incident({ id: `n${n}`, place: kyiv }));
+    render(<Page start={{ place: "9" }} />);
+    await screen.findByRole("button", { name: "Zoom in" });
+    await act(async () =>
+      answer({ days: 7, incidents: [...near, far], generatedAt: "2026-12-22T12:00:00Z" }),
+    );
+    // Its callout is drawn only while the mark is on screen.
+    const map = screen.getByRole("group", { name: /^Map of the events/ });
+    await waitFor(() => expect(within(map).getByText("Zhuhai", { selector: "p" })).toBeTruthy());
+  });
+
   it("marks the place of the row that is opened", async () => {
     render(<Page />);
     fireEvent.click(await screen.findByRole("button", { name: /^Strike, Kharkiv region/ }));
@@ -147,7 +188,8 @@ describe("the Events page", () => {
   });
 
   it("narrows to some days with the keyboard", async () => {
-    render(<Page />);
+    const seen = vi.fn();
+    render(<Page seen={seen} />);
     const last = await screen.findByRole("slider", { name: "Last day" });
     expect(last.getAttribute("aria-valuetext")).toBe("22 Dec 2026");
     act(() => last.focus());
@@ -155,6 +197,40 @@ describe("the Events page", () => {
     fireEvent.keyDown(last, { key: "ArrowLeft" });
     expect(last.getAttribute("aria-valuetext")).toBe("20 Dec 2026");
     expect(screen.getByText(/^1 event: 1 on the map/)).toBeTruthy();
+    expect(seen).toHaveBeenLastCalledWith({ from: "2026-12-15", to: "2026-12-20" });
+    // The chips and the choices count the same days as the list.
+    expect(toggle(/^Strike 0$/)).toBeTruthy();
+    expect(toggle(/^Shot down 1$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show all days" }));
+    expect(last.getAttribute("aria-valuetext")).toBe("22 Dec 2026");
+    expect(seen).toHaveBeenLastCalledWith({});
+    expect(toggle(/^Strike 4$/)).toBeTruthy();
+  });
+
+  it("opens on the days of its address, and says when the period has none of them", async () => {
+    render(<Page start={{ from: "2026-12-21", to: "2026-12-21" }} />);
+    await screen.findByText(/^4 events:/);
+    cleanup();
+    render(<Page start={{ from: "2026-11-01", to: "2026-11-03" }} />);
+    await screen.findByText("The chosen days are not in the last 7 days.");
+    expect(screen.getByText(/^5 events:/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Look in 90 days" })).toBeTruthy();
+  });
+
+  it.each<[EventsSearch, string, EventsSearch]>([
+    [{ incident: "a", kind: "shootdown" }, "The filters hide the chosen event.", { incident: "a" }],
+    [
+      { place: "r:UA.07", kind: "shootdown", from: "2026-12-20", to: "2026-12-21" },
+      "The filters hide the events of the chosen place.",
+      { place: "r:UA.07" },
+    ],
+  ])("says that a filter hides what the link is about: %o", async (start, text, after) => {
+    const seen = vi.fn();
+    render(<Page start={start} seen={seen} />);
+    const notice = (await screen.findByText(text)).closest<HTMLElement>("[role=status]")!;
+    fireEvent.click(within(notice).getByRole("button", { name: "Clear filters" }));
+    expect(seen).toHaveBeenLastCalledWith(after);
+    expect(screen.queryByText(text)).toBeNull();
   });
 
   it("says so when the linked event is not in the period, and offers the longest", async () => {

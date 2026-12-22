@@ -162,7 +162,7 @@ describe("what cannot be right in a stored reading", () => {
     expect(fault({ ...item, place: "Odesa", dateLabel: "20 December 2026" })).toContain(
       "2026-12-20",
     );
-    expect(fault({ ...item, place: "Kharkiv", country: "PT" })).toContain("UA");
+    expect(fault({ ...item, place: "Туапсе", country: "UA" })).toContain("RU");
     const many = Array.from({ length: 9 }, () => ({ ...item, place: "Odesa" }));
     expect(fault(...many)).toContain("9 incidents");
   });

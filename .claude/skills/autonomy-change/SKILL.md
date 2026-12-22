@@ -13,8 +13,9 @@ still see what the system did and undo it.
 1. Add it to `SCHEDULED_TASKS` (`src/shared/contracts/scheduled-tasks.ts`); `vite.config.ts` and the
    Evaluation page read that one list.
 2. If it can change data on its own, give it a switch in `AUTONOMY_SWITCHES`
-   (`shared/infra/autonomy/switches.server.ts`), read with `autonomySwitchEnabled(name)` at call
-   time, and put the name in the job's `switch` field. Never read `process.env` in the loop.
+   (`shared/infra/autonomy/switches.server.ts`), read at call time with
+   `autonomySwitchEnabled(name)`, or `switchOn(name)` for one with `button: true`, and put the name
+   in the job's `switch` field. Never read `process.env` in the loop.
 3. Run it through `recordTaskRun` so a failure and a skip are visible.
 4. Test: switch off means no change, and the job names a defined switch.
 

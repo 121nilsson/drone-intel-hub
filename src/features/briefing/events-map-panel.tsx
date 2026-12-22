@@ -1,12 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { MapPinned } from "lucide-react";
-import type { IncidentsState } from "@/shared/infra/incidents/use-incidents";
-import { eventsText } from "@/shared/ui/event-labels";
+import type { IncidentsResult } from "@/shared/infra/incidents/use-incidents";
+import { cn } from "@/lib/utils";
 import { SituationMap } from "@/shared/ui/map/situation-map";
 import { Btn, Panel } from "@/shared/ui/primitives";
 
 /** Where the week's events were reported; a mark opens its place on the Events page. */
-export function EventsMapPanel({ week }: { week: IncidentsState & { retry: () => void } }) {
+export function EventsMapPanel({ week }: { week: IncidentsResult }) {
   const navigate = useNavigate();
   const all = week.data?.incidents ?? [];
   const placed = all.filter((i) => i.place).length;
@@ -23,16 +23,22 @@ export function EventsMapPanel({ week }: { week: IncidentsState & { retry: () =>
         </Link>
       }
     >
-      {week.status === "failed" ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+      {week.status === "failed" && (
+        <div
+          role="alert"
+          className={cn("flex flex-wrap items-center gap-3 text-sm", week.data && "mb-3")}
+        >
           <p className="min-w-0 flex-1 text-muted-foreground">
-            The week's events could not be loaded: {week.error}
+            {week.data
+              ? `The week's events could not be refreshed. Shown is what was read ${new Date(week.data.generatedAt).toLocaleString()}.`
+              : `The week's events could not be loaded: ${week.error}`}
           </p>
           <Btn variant="ghost" size="sm" onClick={week.retry}>
             Try again
           </Btn>
         </div>
-      ) : (
+      )}
+      {(week.data || week.status === "loading") && (
         <>
           <SituationMap
             incidents={all}
@@ -49,8 +55,9 @@ export function EventsMapPanel({ week }: { week: IncidentsState & { retry: () =>
           />
           {week.data && (
             <p className="mt-2 text-[13px] text-muted-foreground">
-              {placed} of {eventsText(all.length)} this week on the map; the others state no place
-              we could find. It shows where our sources report, not where most happens.
+              On the map are {placed} of the {all.length} strikes, shootdowns, sightings and
+              captures reported this week; the others state no place we could find. It shows where
+              our sources report, not where most happens.
             </p>
           )}
         </>

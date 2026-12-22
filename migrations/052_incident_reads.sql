@@ -1,9 +1,11 @@
--- What the incident reader (src/shared/infra/incidents/reader.server.ts) found in posts that name no
--- catalogued system: one row per post. An empty list is an answer, so no post is read twice. The
+-- What the incident reader (src/shared/infra/incidents/reader.server.ts) found in posts
+-- worded like an attack: one row per post. An empty list is an answer, so no post is read twice. The
 -- incidents on the Events page are computed from these rows and never stored.
 --
--- items is null until a reply could be read; attempts counts the unreadable ones and bounds how
--- often a post is asked about again.
+-- items is null until a reply could be read; attempts counts the unreadable replies under
+-- attempts_version, so a new prompt version tries a post again that an older one gave up on.
+-- run_id is the run that wrote the reading, as its ledger row names it: an undo touches only the
+-- readings its run wrote, never what a later run read in the same post.
 -- withdrawn_at takes a reading out of the page (the owner's undo, or the check after each run) and
 -- put_back_at is the owner returning it, after which that check leaves it alone.
 --
@@ -18,7 +20,9 @@ create table if not exists incident_reads (
   provider         text not null,
   model            text not null,
   read_at          timestamptz not null default now(),
+  run_id           text,
   attempts         int not null default 0,
+  attempts_version text,
   items            jsonb,
   withdrawn_at     timestamptz,
   withdrawn_reason text,

@@ -7,6 +7,7 @@ import {
 } from "@/entities/incident/build";
 import { namesLaunchSite } from "@/entities/incident/launch-site";
 import type { IncidentDraft } from "@/entities/incident/types";
+import { weekdayBefore } from "@/entities/incident/stated-day";
 import { weaponsIn } from "@/entities/incident/weapon";
 import type { Drone, ReportedEvent } from "@/entities/drone/types";
 import { gazetteer } from "@/shared/infra/incidents/gazetteer.server";
@@ -79,6 +80,25 @@ describe("buildIncidents", () => {
   it("two undated reports of different days are two incidents, of one day one", () => {
     expect(build(draft({ on: "2026-12-09" }), draft({ on: "2026-12-10" }))).toHaveLength(2);
     expect(build(draft({ on: "2026-12-10" }), draft({ on: "2026-12-10" }))).toHaveLength(1);
+  });
+
+  it("a report about another day does not join this day's strike", () => {
+    const later = draft({ on: "2026-12-10", dateLabel: "two days ago" });
+    expect(build(draft({ date: "2026-12-10" }), later)).toHaveLength(2);
+    // A time of day says nothing against it.
+    const evening = draft({ on: "2026-12-10", dateLabel: "in the evening" });
+    expect(build(draft({ date: "2026-12-10" }), evening)).toHaveLength(1);
+  });
+
+  it("gives every incident its own id", () => {
+    const quote = "Kyiv and its outskirts were hit twice";
+    const got = build(
+      draft({ quote, outlet: "O", date: "2026-12-08" }),
+      draft({ quote, outlet: "O", placeText: "outskirts of Kyiv", date: "2026-12-08" }),
+      draft({ quote, outlet: "O", placeText: "city of Kyiv", date: "2026-12-09" }),
+    );
+    expect(got).toHaveLength(3);
+    expect(new Set(got.map((i) => i.id)).size).toBe(3);
   });
 
   it("a year alone joins nothing", () => {
@@ -169,6 +189,10 @@ describe("a launch site is not where it hit", () => {
     ["Drones launched from Ukraine struck a plant in Bryansk", "Bryansk"],
     ["Дрони атакували завод у Брянську", "Брянськ"],
     ["A drone attack on Bryansk", "Bryansk"],
+    ["Ukrainian forces hit a Shahed launch site near Tsymbulova", "Tsymbulova"],
+    ["15 дронов с усиленной боевой частью атаковали Киев", "Киев"],
+    ["С вечера дроны атакуют Саратов", "Саратов"],
+    ["Уничтожена пусковая установка в Харькове", "Харькове"],
   ])("stays a target: %s", (quote, placeText) => {
     expect(namesLaunchSite(quote, placeText)).toBe(false);
   });
@@ -222,6 +246,22 @@ describe("the drafts", () => {
     ]);
     expect(d).toMatchObject({ date: "2026-12-09", launchOnly: true });
     expect(build(d!)[0]!.unplaced).toBe("launch_site");
+  });
+});
+
+describe("weekdayBefore", () => {
+  // 2026-12-10 is a Thursday.
+  it.each([
+    ["on Monday", "2026-12-07"],
+    ["в понедельник", "2026-12-07"],
+    ["у середу ввечері", "2026-12-09"],
+    ["Thursday morning", "2026-12-10"],
+    ["last Friday", undefined],
+    ["Friday", undefined],
+    ["from Monday to Wednesday", undefined],
+    ["на прошлой неделе", undefined],
+  ])("%s", (wording, want) => {
+    expect(weekdayBefore(wording, "2026-12-10")).toBe(want);
   });
 });
 

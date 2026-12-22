@@ -20,6 +20,8 @@ import { nullSyncStateRepo } from "@/shared/infra/null-repos/syncState";
 import { nullSourceLogRepo } from "@/shared/infra/null-repos/sourceLog";
 import { nullSourceSyncRepo } from "@/shared/infra/null-repos/sourceSync";
 import { nullBriefingRepo } from "@/shared/infra/null-repos/briefing";
+import * as aiProxy from "@/shared/infra/ai-proxy.server";
+import * as providerEnv from "@/shared/infra/provider-env.server";
 import { listAutonomyEvents, recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { invariantsOutcome, listTaskStatus, recordTaskRun } from "@/shared/infra/task-runs.server";
 import { readSyncState } from "@/shared/infra/sync-state-read.server";
@@ -464,6 +466,35 @@ describe("briefing summary over its port", () => {
     expect(writeSummary).toHaveBeenCalledWith(
       expect.objectContaining({ summary: "y".repeat(30), generatedAt: 5 }),
     );
+  });
+
+  it("writes one summary for all who ask while it is written, and tries again after a failure", async () => {
+    vi.spyOn(providerEnv, "readProviderEnvConfig").mockResolvedValue({ hasKey: true } as never);
+    let finish = (_: unknown) => {};
+    const chat = vi
+      .spyOn(aiProxy, "chatCompletionOnce")
+      .mockImplementation(() => new Promise((r) => (finish = r as typeof finish)));
+    let value: unknown;
+    const repo: BriefingRepo = {
+      readSummary: async () => value,
+      writeSummary: async (s) => void (value = s),
+    };
+    setServerServices({ backend: backend(true), briefing: repo });
+
+    const failed = [resolveSharedBriefingSummary("a"), resolveSharedBriefingSummary("b")];
+    await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+    finish({ ok: false, error: "down" });
+    for (const r of await Promise.allSettled(failed)) expect(r.status).toBe("rejected");
+
+    // The second has another context: the incidents arrived meanwhile.
+    const both = [resolveSharedBriefingSummary("a"), resolveSharedBriefingSummary("a, and more")];
+    await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(2));
+    finish({ ok: true, content: "The week in short." });
+    const [one, two] = await Promise.all(both);
+    expect(one?.summary).toBe("The week in short.");
+    expect(two).toEqual(one);
+    expect(await resolveSharedBriefingSummary("later")).toEqual(one);
+    expect(chat).toHaveBeenCalledTimes(2);
   });
 
   it("resolves to null without a SQL backend and never generates", async () => {

@@ -52,6 +52,14 @@ const DISPLAY = {
   519336: "Veliky Novgorod",
 };
 
+/** Names reports use and neither source has. */
+const EXTRA = {
+  "UA.11": ["Крым", "Крим"],
+  "UA.13": ["Киевская область", "Київська область", "Kyiv Oblast"],
+  "RU.47": ["Подмосковье", "Підмосков'я", "Moscow Oblast"],
+  501175: ["Rostov", "Ростов"],
+};
+
 const rows = [];
 /** id, country, region code, type, lat, lon, population, names. */
 const add = (r) => rows.push(r.join("\t"));
@@ -168,7 +176,13 @@ function geonames(text, keep) {
       num(lat, 3),
       num(lon, 3),
       pop,
-      clean([DISPLAY[id], name, ascii, ...(all ? alts : alts.filter((a) => CYRILLIC.test(a)))]),
+      clean([
+        DISPLAY[id],
+        name,
+        ascii,
+        ...(EXTRA[id] ?? []),
+        ...(all ? alts : alts.filter((a) => CYRILLIC.test(a))),
+      ]),
     ]);
   }
 }
@@ -204,7 +218,7 @@ for (const { properties: p } of states) {
     p.gn_name,
     p.woe_name,
   ];
-  names.push(...(p.name_alt ?? "").split("|"));
+  names.push(...(p.name_alt ?? "").split("|"), ...(EXTRA[p.gn_a1_code] ?? []));
   add([
     `r:${p.gn_a1_code}`,
     country,

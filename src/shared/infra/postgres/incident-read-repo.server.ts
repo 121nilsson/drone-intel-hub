@@ -1,7 +1,7 @@
 import type { JSONValue } from "postgres";
 import { READ_SCOPE, type IncidentPost } from "@/entities/incident/reading";
 import type { ReadIncident } from "@/entities/incident/types";
-import type { IncidentReadRepo, ReadPost } from "@/shared/contracts/incidents";
+import type { IncidentReadRepo, ReadingRef, ReadPost } from "@/shared/contracts/incidents";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
 import { db } from "@/shared/infra/postgres/db.server";
 
@@ -13,6 +13,7 @@ const withoutNulls = <T extends object>(row: object): T =>
 
 interface InForceRow {
   post_id: string;
+  run_id: string;
   prompt_version: string;
   provider: string;
   model: string;
@@ -22,12 +23,19 @@ interface InForceRow {
   post: object;
 }
 
+const refs = (rows: readonly { post_id: string; run_id: string }[]): ReadingRef[] =>
+  rows.map((r) => ({ postId: r.post_id, run: r.run_id }));
+
 /** PostgreSQL adapter for IncidentReadRepo (migrations/052). */
 export function createPostgresIncidentReadRepo(): IncidentReadRepo {
   /** Not flagged as aimed at a model, or cleared by an analyst (isSuspectPost). */
   const notSuspect = () => db()`
     (jsonb_typeof(d.data->'injectionSuspect') is distinct from 'object'
       or d.data->'injectionReview'->>'verdict' = 'cleared')`;
+
+  const among = (readings: readonly ReadingRef[]) => db()`
+    (post_id, run_id) in (select * from unnest(
+      ${readings.map((r) => r.postId)}::text[], ${readings.map((r) => r.run)}::text[]))`;
 
   return {
     available: true,
@@ -48,8 +56,10 @@ export function createPostgresIncidentReadRepo(): IncidentReadRepo {
                  case when jsonb_typeof(d.data->'droneIds') = 'array' then d.data->'droneIds' end), 0) = 0)
            and ${notSuspect()}
            and (r.post_id is null
-                or (r.withdrawn_at is null and r.attempts < ${maxAttempts}
-                    and (r.items is null or r.prompt_version <> ${promptVersion})))`;
+                or (r.withdrawn_at is null
+                    and (r.items is null or r.prompt_version <> ${promptVersion})
+                    and (r.attempts < ${maxAttempts}
+                         or r.attempts_version is distinct from ${promptVersion})))`;
       return rows.map((r) => withoutNulls<IncidentPost>(r.post));
     },
 
@@ -61,7 +71,7 @@ export function createPostgresIncidentReadRepo(): IncidentReadRepo {
 
     async inForce(limit) {
       const rows = await db()<InForceRow[]>`
-        select r.post_id, r.prompt_version, r.provider, r.model, r.read_at, r.put_back_at, r.items,
+        select r.post_id, r.run_id, r.prompt_version, r.provider, r.model, r.read_at, r.put_back_at, r.items,
                jsonb_build_object(
                  'id', d.id, 'sourceName', d.data->'sourceName', 'url', d.data->'url',
                  'publishedAt', d.data->'publishedAt', 'createdAt', d.data->'createdAt') as post
@@ -75,6 +85,7 @@ export function createPostgresIncidentReadRepo(): IncidentReadRepo {
       return rows.map((r) => ({
         reading: {
           postId: r.post_id,
+          run: r.run_id,
           promptVersion: r.prompt_version,
           provider: r.provider,
           model: r.model,
@@ -87,43 +98,54 @@ export function createPostgresIncidentReadRepo(): IncidentReadRepo {
     },
 
     async save(r) {
-      await db()`
-        insert into incident_reads (post_id, prompt_version, provider, model, read_at, items)
-        values (${r.postId}, ${r.promptVersion}, ${r.provider}, ${r.model},
+      const [row] = await db()<{ before: ReadIncident[] | null }[]>`
+        with old as (
+          select items from incident_reads where post_id = ${r.postId} and withdrawn_at is null)
+        insert into incident_reads
+          (post_id, run_id, prompt_version, provider, model, read_at, items)
+        values (${r.postId}, ${r.run}, ${r.promptVersion}, ${r.provider}, ${r.model},
                 ${r.readAt}::timestamptz, ${json(r.items)})
         on conflict (post_id) do update
-          set prompt_version = excluded.prompt_version, provider = excluded.provider,
+          set run_id = excluded.run_id, prompt_version = excluded.prompt_version, provider = excluded.provider,
               model = excluded.model, read_at = excluded.read_at, items = excluded.items,
-              attempts = 0
-        where incident_reads.withdrawn_at is null`;
+              attempts = 0, put_back_at = null
+        where incident_reads.withdrawn_at is null
+        returning (select items from old) as before`;
+      return row?.before ?? [];
     },
 
     async noteUnreadable(postId, reader, at) {
-      // An older version's answer stands until this version has one: only the attempts move.
+      // An older version's answer stands until this version has one: only the attempts move, and
+      // those of an older version are not held against this one.
       await db()`
-        insert into incident_reads (post_id, prompt_version, provider, model, read_at, attempts)
+        insert into incident_reads 
+          (post_id, prompt_version, provider, model, read_at, attempts, attempts_version)
         values (${postId}, ${reader.promptVersion}, ${reader.provider}, ${reader.model},
-                ${at}::timestamptz, 1)
-        on conflict (post_id) do update set attempts = incident_reads.attempts + 1`;
+                ${at}::timestamptz, 1, ${reader.promptVersion})
+        on conflict (post_id) do update
+          set attempts_version = excluded.attempts_version,
+              attempts = case
+                when incident_reads.attempts_version = excluded.attempts_version
+                then incident_reads.attempts + 1 else 1 end`;
     },
 
-    async withdraw(postIds, reason, at) {
-      if (!postIds.length) return [];
-      const rows = await db()<{ post_id: string }[]>`
+    async withdraw(readings, reason, at) {
+      if (!readings.length) return [];
+      const rows = await db()<{ post_id: string; run_id: string }[]>`
         update incident_reads set withdrawn_at = ${at}::timestamptz, withdrawn_reason = ${reason}
-         where post_id = any(${[...postIds]}) and withdrawn_at is null
-        returning post_id`;
-      return rows.map((r) => r.post_id);
+         where ${among(readings)} and withdrawn_at is null
+        returning post_id, run_id`;
+      return refs(rows);
     },
 
-    async restore(postIds, at) {
-      if (!postIds.length) return [];
-      const rows = await db()<{ post_id: string }[]>`
+    async restore(readings, at) {
+      if (!readings.length) return [];
+      const rows = await db()<{ post_id: string; run_id: string }[]>`
         update incident_reads
            set withdrawn_at = null, withdrawn_reason = null, put_back_at = ${at}::timestamptz
-         where post_id = any(${[...postIds]}) and withdrawn_at is not null
-        returning post_id`;
-      return rows.map((r) => r.post_id);
+         where ${among(readings)} and withdrawn_at is not null
+        returning post_id, run_id`;
+      return refs(rows);
     },
 
     async controlAnswers(reader) {

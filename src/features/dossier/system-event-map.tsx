@@ -34,7 +34,8 @@ export function SystemEventMap({ systemId }: { systemId: string }) {
         className="h-64 lg:h-80"
       />
       <p className="mt-2 text-[13px] text-muted-foreground">
-        {eventsText(placed.length)} with a place in the last {DAYS} days.{" "}
+        {eventsText(placed.length)} with a place in the last {DAYS} days
+        {status === "failed" && " (could not be refreshed)"}.{" "}
         <Link
           to="/events"
           search={{ days: DAYS, system: systemId }}

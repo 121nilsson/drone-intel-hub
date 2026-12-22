@@ -77,11 +77,24 @@ async function summarizeOnServer(context: string): Promise<string> {
   return r.content;
 }
 
-/** Read cache, or generate once on the server when a provider key is configured. */
-export async function resolveSharedBriefingSummary(
+let resolving: Promise<BriefingSummaryStored | null> | undefined;
+
+/**
+ * Read cache, or generate once on the server when a provider key is configured. There is one shared
+ * summary, so whoever asks while it is looked up or written waits for that one, also with a context
+ * that has changed since: once it is stored they would get it anyway.
+ */
+export function resolveSharedBriefingSummary(
   context: string,
   now = Date.now(),
 ): Promise<BriefingSummaryStored | null> {
+  resolving ??= resolveOnce(context, now).finally(() => {
+    resolving = undefined;
+  });
+  return resolving;
+}
+
+async function resolveOnce(context: string, now: number): Promise<BriefingSummaryStored | null> {
   const hit = await getSharedBriefingSummary(context, now);
   if (hit) return hit;
   // Without a database there is nowhere to share a summary, so do not spend a tier-2 call on one.

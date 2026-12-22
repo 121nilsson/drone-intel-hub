@@ -12,6 +12,7 @@ import {
   filterIncidents,
   filterOptions,
   inDayRange,
+  rangeOf,
   unplacedGroups,
 } from "@/features/incidents/filter";
 import { parseEventsSearch, withSearch } from "@/features/incidents/search";
@@ -72,6 +73,38 @@ const list = [
   incident({ id: "d", weapons: ["not_stated"], place: place({ country: "" }), country: "UA" }),
 ];
 const ids = (l: readonly { id: string }[]) => l.map((i) => i.id).join("");
+
+describe("the days in the address", () => {
+  it("are two real days in order, or none", () => {
+    const days = (from: unknown, to: unknown) => parseEventsSearch({ from, to });
+    expect(days("2026-12-16", "2026-12-18")).toEqual({ from: "2026-12-16", to: "2026-12-18" });
+    expect(days("2026-12-16", "2026-12-16")).toEqual({ from: "2026-12-16", to: "2026-12-16" });
+    for (const [from, to] of [
+      ["2026-12-18", "2026-12-16"],
+      ["2026-02-30", "2026-12-16"],
+      ["2026-12-16", undefined],
+      ["yesterday", "2026-12-16"],
+      [20261216, 20261218],
+    ])
+      expect(days(from, to)).toEqual({});
+  });
+
+  it("become positions in the period, cut to it", () => {
+    const days = daysOf(7, "2026-12-22T14:00:00Z");
+    expect(rangeOf(days, "2026-12-16", "2026-12-18")).toEqual([1, 3]);
+    expect(rangeOf(days, "2026-12-01", "2026-12-18")).toEqual([0, 3]);
+    expect(rangeOf(days, "2026-12-20", "2027-01-02")).toEqual([5, 7]);
+    expect(rangeOf(days, "2026-12-15", "2026-12-22")).toBeUndefined();
+    expect(rangeOf(days, undefined, undefined)).toBeUndefined();
+    expect(rangeOf([], "2026-12-16", "2026-12-18")).toBeUndefined();
+  });
+
+  it("are said to be outside when a link has grown too old", () => {
+    const days = daysOf(7, "2026-12-22T14:00:00Z");
+    expect(rangeOf(days, "2026-12-01", "2026-12-14")).toBe("outside");
+    expect(rangeOf(days, "2026-12-23", "2026-12-24")).toBe("outside");
+  });
+});
 
 describe("filters", () => {
   it("combine, and a weapon matches any of those stated", () => {
@@ -191,7 +224,7 @@ describe("the feed", () => {
 describe("the briefing", () => {
   const now = Date.parse("2026-12-22T12:00:00Z");
   const named = incident({ id: "n", systems: [{ id: "g", name: "Geran" }] });
-  const unnamed = incident({
+  const unlinked = incident({
     id: "u",
     date: "2026-12-20",
     country: "UA",
@@ -199,9 +232,12 @@ describe("the briefing", () => {
     place: place({ name: "Robotyne", precision: "near" }),
   });
 
-  it("tells the summary of incidents that name no system, and only of those", () => {
-    const b = buildBriefing([], [], now, [named, unnamed]);
-    expect(ids(b.unnamed)).toBe("u");
+  it("tells the summary of incidents not linked to a system, and only of those", () => {
+    const b = buildBriefing([], [], now, [named, unlinked]);
+    expect(ids(b.unlinked)).toBe("u");
+    // Such a report can name a system all the same.
+    expect(b.context).toContain("not linked to a catalogued system");
+    expect(b.context).not.toMatch(/without naming/);
     expect(b.context).toContain(
       "strike - weapon not stated, near Robotyne (UA), 2026-12-20, 1 outlet",
     );

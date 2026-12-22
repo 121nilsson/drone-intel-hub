@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import type { ReadScope } from "@/entities/incident/reading";
 import type { IncidentReader } from "@/shared/contracts/incidents";
-import { READ_SCOPE } from "@/entities/incident/reading";
 import { db } from "@/shared/infra/postgres/db.server";
 import { createPostgresIncidentReadRepo } from "@/shared/infra/postgres/incident-read-repo.server";
 import { createPostgresSyncStateRepo } from "@/shared/infra/postgres/sync-state-repo.server";
@@ -32,7 +32,11 @@ async function dispatch(id: string, status: string, data: object = {}) {
 
 describe.skipIf(!configured)("incident reads in PostgreSQL", () => {
   const repo = createPostgresIncidentReadRepo();
-  const opts = { scope: READ_SCOPE, maxAttempts: 2 };
+  const opts = {
+    scope: { statuses: ["processed"], namedToo: false } as ReadScope,
+    maxAttempts: 2,
+  };
+  const ref = (id: string, run = "run:1") => ({ postId: ID + id, run });
   const own = (ids: string[]) =>
     ids
       .filter((id) => id.startsWith(ID))
@@ -41,8 +45,8 @@ describe.skipIf(!configured)("incident reads in PostgreSQL", () => {
   const unread = async (version: string, o = opts) =>
     own((await repo.unread(version, SINCE, o)).map((p) => p.id));
   const inForce = async () => own((await repo.inForce(10_000)).map((r) => r.reading.postId));
-  const save = (id: string, reader = v1, found: readonly unknown[] = items) =>
-    repo.save({ ...reader, postId: ID + id, readAt: AT, items: found as never });
+  const save = (id: string, reader = v1, found: readonly unknown[] = items, run = "run:1") =>
+    repo.save({ ...reader, ...ref(id, run), readAt: AT, items: found as never });
 
   afterEach(async () => {
     const sql = db();
@@ -87,6 +91,32 @@ describe.skipIf(!configured)("incident reads in PostgreSQL", () => {
     expect(await inForce()).toEqual(["a"]);
   });
 
+  it("tries a post an older version gave up on again, as often as the first time", async () => {
+    await dispatch("a", "processed");
+    for (const version of [v1, v2])
+      for (let i = 0; i < 2; i++) {
+        expect(await unread(version.promptVersion)).toEqual(["a"]);
+        await repo.noteUnreadable(ID + "a", version, AT);
+      }
+    expect(await unread(v2.promptVersion)).toEqual([]);
+  });
+
+  it("withdraws and restores a run's own readings, never a later run's", async () => {
+    await dispatch("a", "processed");
+    expect(await save("a")).toEqual([]);
+    await repo.withdraw([ref("a")], "test", AT);
+    await repo.restore([ref("a")], AT);
+    expect(await save("a", v2, items, "run:2")).toEqual(items);
+    const [row] = (await repo.inForce(10_000)).filter((r) => r.reading.postId === ID + "a");
+    expect(row!.reading.run).toBe("run:2");
+    expect(row!.reading).not.toHaveProperty("putBackAt");
+    expect(await repo.withdraw([ref("a")], "test", AT)).toEqual([]);
+    expect(await inForce()).toEqual(["a"]);
+    expect(await repo.withdraw([ref("a", "run:2")], "test", AT)).toEqual([ref("a", "run:2")]);
+    expect(await repo.restore([ref("a")], AT)).toEqual([]);
+    expect(await inForce()).toEqual([]);
+  });
+
   it("shows a reading while its post stands and it is not withdrawn", async () => {
     await dispatch("a", "processed");
     await dispatch("none", "processed");
@@ -100,14 +130,14 @@ describe.skipIf(!configured)("incident reads in PostgreSQL", () => {
     expect(row!.reading.items).toEqual(items);
     expect(row!.post).toEqual({ id: ID + "a", sourceName: "S", url: "u", createdAt: AT });
 
-    expect(own(await repo.withdraw([ID + "a"], "test", AT))).toEqual(["a"]);
-    expect(await repo.withdraw([ID + "a"], "test", AT)).toEqual([]);
+    expect(await repo.withdraw([ref("a")], "test", AT)).toEqual([ref("a")]);
+    expect(await repo.withdraw([ref("a")], "test", AT)).toEqual([]);
     expect(await inForce()).toEqual([]);
     // Withdrawn is final: neither a later version nor a late write brings it back.
     expect(await unread(v2.promptVersion)).toEqual(["none"]);
     await save("a", v2);
     expect(await inForce()).toEqual([]);
-    expect(own(await repo.restore([ID + "a"], AT))).toEqual(["a"]);
+    expect(await repo.restore([ref("a")], AT)).toEqual([ref("a")]);
     const [back] = (await repo.inForce(10_000)).filter((r) => r.reading.postId === ID + "a");
     expect(back!.reading.putBackAt).toBe(AT);
   });

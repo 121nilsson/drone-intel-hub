@@ -28,7 +28,7 @@ function toRows(report: SwitchesReport) {
     key: s.name,
     name: s.name,
     env: s.env,
-    tag: s.on ? "on" : "off",
+    tag: s.button?.offBecause === "unreadable" ? "could not be read" : s.on ? "on" : "off",
     tone: s.on ? "success" : "warning",
     off: !s.on,
     set: s.setExplicitly,

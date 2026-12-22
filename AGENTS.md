@@ -27,7 +27,9 @@ why.
 
 A loop may change data on its own when it has all of these:
 
-1. **A switch** in `src/shared/infra/autonomy/switches.server.ts`, read at call time.
+1. **A switch** in `src/shared/infra/autonomy/switches.server.ts`, read at call time. One with
+   `button: true` is set on the Operations page (`stored-switches.server.ts` beside it); the
+   environment's `off` wins over it.
 2. **A gate on machine evidence**: injected controls, known answers, independent sources, the
    ledger's record of what survived. Never a person's sample, never a model's say-so alone.
 3. **A record and a way back**: a marker on what it changed, one `autonomy_events` row with before
@@ -128,7 +130,11 @@ votes and new sources move the number; reading the whole archive again does not.
    their rates: as a gate they may take every vote away. The vote rule also looks after every answer, so a reader
    at exactly 5 % passes at some point in 14.8 % of strata by 300 answers; holding that to 5 %
    takes 81 clean answers instead of 59. The owner decides.
-8. **Database writes without an integration test** (`startProbation`, `replayRule`,
+8. **Incidents: placement is not measured.** The reader (`incidents:read`, switch
+   `incident_reading`, off until switched on) is gated on constructed posts, and what it extracts was
+   judged by hand once (100 posts, 2026-12-22: 72 incidents, none invented). Nothing measures how
+   often a real report is placed wrongly; a second register or Wikidata's coordinates could.
+9. **Database writes without an integration test** (`startProbation`, `replayRule`,
    `runVerifierControls`).
 
 ## Rules that fail the build or corrupt data
@@ -149,6 +155,9 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
 - **The analyst's verdict** on a claim outranks every automated one.
 - **Ledger**: every autonomous decision writes one `autonomy_events` row; a new event kind is added
   in the same change as the code that writes it.
+- **Incidents** (the Events page) are computed when read (`src/entities/incident/build.ts`) and never
+  stored; only the reader's answers are. A coordinate comes from the place register
+  (`scripts/build-gazetteer.mjs`) or `src/entities/incident/known-places.ts`, never from a model.
 - **Proposals**: a kind needs a registered applier; risk is set by code, never by the proposer;
   `AUTO_APPLY_TIERS` is opened only by the owner.
 - **Pages hydrate from the server**: a page that renders from the store uses `useAttached` and the

@@ -21,12 +21,12 @@ import {
 import { EmptyNote, Panel } from "@/shared/ui/primitives";
 
 const SHOWN = 12;
-/** Of those that name no system, so a busy week of named ones does not push them all out. */
-const SHOWN_UNNAMED = 6;
+/** Of those not linked to a system, so a busy week of the others does not push them all out. */
+const SHOWN_UNLINKED = 6;
 
 const KINDS = Object.keys(EVENT_KIND_ICON) as ReportedEventKind[];
 
-/** One line of the panel: an event filed under a system, or an incident that names none. */
+/** One line of the panel: an event filed under a system, or an incident linked to none. */
 interface Row {
   key: string;
   kind: ReportedEventKind;
@@ -49,7 +49,7 @@ const ofSystem = (w: WeekEvent): Row => ({
   outlets: w.outlets,
 });
 
-/** Named by its weapon, since the report names no system; it opens on the Events page. */
+/** Named by its weapon, since it is linked to no system; it opens on the Events page. */
 const ofIncident = (i: Incident): Row => ({
   key: i.id,
   kind: i.kind,
@@ -60,7 +60,7 @@ const ofIncident = (i: Incident): Row => ({
       search={{ incident: i.id }}
       className="text-muted-foreground underline-offset-[3px] hover:underline"
     >
-      {i.weapons.map((w) => WEAPON_LABEL[w]).join(", ")}, no system named
+      {i.weapons.map((w) => WEAPON_LABEL[w]).join(", ")}, not linked to a system
     </Link>
   ),
   country: i.country,
@@ -75,19 +75,19 @@ const ofIncident = (i: Incident): Row => ({
  */
 export function EventsPanel({
   events,
-  unnamed = [],
+  unlinked = [],
   incomplete = false,
 }: {
   events: readonly WeekEvent[];
-  /** The week's incidents that name no system. */
-  unnamed?: readonly Incident[];
+  /** The week's incidents not linked to a system. */
+  unlinked?: readonly Incident[];
   /** Those could not be read. */
   incomplete?: boolean;
 }) {
-  const total = events.length + unnamed.length;
+  const total = events.length + unlinked.length;
   const shown = [
     ...events.slice(0, SHOWN).map(ofSystem),
-    ...unnamed.slice(0, SHOWN_UNNAMED).map(ofIncident),
+    ...unlinked.slice(0, SHOWN_UNLINKED).map(ofIncident),
   ].sort((a, b) => b.day.localeCompare(a.day));
   return (
     <Panel
@@ -149,7 +149,7 @@ export function EventsPanel({
             shown.length ? "px-(--panel-pad) pb-3" : "mt-2",
           )}
         >
-          Events that name no system could not be loaded, so they are missing here.
+          Events not linked to a system could not be loaded, so they are missing here.
         </p>
       )}
     </Panel>

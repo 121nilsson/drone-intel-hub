@@ -22,6 +22,8 @@ import {
 
 /** A press that moves less than this is a click. */
 const CLICK_PX = 4;
+/** One finger moved this far sideways was meant to move the map. */
+const HINT_PX = 16;
 const STEP = 1.6;
 const ARROW_PX = 60;
 
@@ -31,14 +33,25 @@ const UNMEASURED: MapSize = { w: 640, h: 400 };
 /** What the view follows until the reader moves the map: the opening part, or everything. */
 type Mode = "opening" | "all" | MapView;
 
+/** What to tell a reader whose gesture the page keeps. */
+export type MapHint = "wheel" | "touch";
+
 /**
  * Pan and zoom of one map. The page keeps its scrolling: the wheel zooms only with Ctrl or Cmd, or
- * once the map has focus, and the same goes for a finger moving up or down.
+ * once the map has focus, and one finger never moves the map, two do.
  */
 export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, all: Box) {
   const [size, setSize] = useState<MapSize>(UNMEASURED);
+  const measured = size !== UNMEASURED;
   const [mode, setMode] = useState<Mode>("opening");
-  const [wheelHint, setWheelHint] = useState(false);
+  const [hint, setHint] = useState<MapHint>();
+  const hintEnds = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const showHint = useCallback((h: MapHint) => {
+    setHint(h);
+    clearTimeout(hintEnds.current);
+    hintEnds.current = setTimeout(() => setHint(undefined), 1200);
+  }, []);
+  useEffect(() => () => clearTimeout(hintEnds.current), []);
 
   const view = useMemo(
     () =>
@@ -79,36 +92,47 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
     [move],
   );
 
-  // React listens to the wheel passively, and a passive listener cannot stop the page scrolling.
+  // React listens to these passively, and a passive listener cannot stop the page scrolling.
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
-    let hint: ReturnType<typeof setTimeout> | undefined;
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey || el.contains(document.activeElement))) {
-        setWheelHint(true);
-        clearTimeout(hint);
-        hint = setTimeout(() => setWheelHint(false), 1200);
+        showHint("wheel");
         return;
       }
       e.preventDefault();
-      setWheelHint(false);
+      setHint(undefined);
       const box = el.getBoundingClientRect();
       const dy = Math.max(-50, Math.min(50, e.deltaY * (e.deltaMode ? 16 : 1)));
       zoomBy(Math.exp(-dy * 0.008), [e.clientX - box.left, e.clientY - box.top]);
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      clearTimeout(hint);
-      el.removeEventListener("wheel", onWheel);
+    // One finger scrolls the page (touch-action); with two the browser would do so as well.
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches.length > 1 && e.cancelable) e.preventDefault();
     };
-  }, [frame, zoomBy]);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("touchstart", onTouch, { passive: false });
+    el.addEventListener("touchmove", onTouch, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouch);
+      el.removeEventListener("touchmove", onTouch);
+    };
+  }, [frame, zoomBy, showHint]);
 
   const pointers = useRef(new Map<number, Point>());
   const dragged = useRef(false);
+  /** Where the first finger went down. */
+  const startX = useRef(0);
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    // The first finger down: one whose end was missed must not count as a second.
+    if (e.isPrimary) {
+      pointers.current.clear();
+      startX.current = e.clientX;
+    }
     if (!pointers.current.size) dragged.current = false;
     pointers.current.set(e.pointerId, [e.clientX, e.clientY]);
   };
@@ -117,6 +141,12 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
     if (!from) return;
     const to: Point = [e.clientX, e.clientY];
     const others = [...pointers.current].filter(([id]) => id !== e.pointerId);
+    if (!others.length && e.pointerType === "touch") {
+      // Up and down the browser has taken over as scrolling. Sideways the page does nothing.
+      if (Math.abs(to[0] - startX.current) > HINT_PX) showHint("touch");
+      pointers.current.set(e.pointerId, to);
+      return;
+    }
     if (!others.length) {
       if (!dragged.current && Math.hypot(to[0] - from[0], to[1] - from[1]) < CLICK_PX) return;
       dragged.current = true;
@@ -169,7 +199,9 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
   return {
     view,
     size,
-    wheelHint,
+    /** False until the frame's own size is known. */
+    measured,
+    hint,
     /** The view before this render's paint, for an effect that asks what is on screen. */
     now,
     zoomIn: useCallback(() => zoomBy(STEP), [zoomBy]),

@@ -94,6 +94,25 @@ export function countPerDay(incidents: readonly Incident[], days: readonly strin
 /** First and last day, both included, as positions in the period's days. */
 export type DayRange = readonly [first: number, last: number];
 
+/**
+ * The days of a link as positions in the period: undefined when they are all of it or none are
+ * given, "outside" when the period has none of them any more.
+ */
+export function rangeOf(
+  days: readonly string[],
+  from: string | undefined,
+  to: string | undefined,
+): DayRange | "outside" | undefined {
+  if (!from || !to || !days.length) return undefined;
+  const last = days.length - 1;
+  if (to < days[0]! || from > days[last]!) return "outside";
+  const range: DayRange = [
+    Math.max(days.indexOf(from), 0),
+    to > days[last]! ? last : days.indexOf(to),
+  ];
+  return range[0] === 0 && range[1] === last ? undefined : range;
+}
+
 export function inDayRange(
   incidents: readonly Incident[],
   days: readonly string[],

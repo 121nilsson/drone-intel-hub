@@ -3,6 +3,7 @@ import { useId } from "react";
 import { sourceUrl } from "@/entities/drone/reported-events";
 import type { Incident, IncidentReport } from "@/entities/incident/types";
 import { cn } from "@/lib/utils";
+import { useDispatches } from "@/shared/infra/use-services";
 import { CountryFlag } from "@/shared/ui/country-badge";
 import {
   EVENT_KIND_LABEL,
@@ -21,7 +22,8 @@ import { Tag } from "@/shared/ui/primitives";
 import { RowToggle } from "@/shared/ui/row-toggle";
 import { countryOf, rowId } from "./filter";
 
-const READ_BY_AI = "found by the AI event reader";
+/** The extraction is a model too, so this says which reader it was, not that a model read it. */
+const EVENT_READER = "Found by the event reader, a model pass that looks only for events";
 
 /** One incident; it opens to what each source wrote. */
 export function IncidentRow({
@@ -46,7 +48,7 @@ export function IncidentRow({
       ? regionWords(i.place.regionName)
       : "";
   const wording = eventWording(i);
-  const byAi = i.reports.every((r) => r.readBy === "incident_reader");
+  const byReader = i.reports.every((r) => r.readBy === "incident_reader");
   return (
     <li
       id={rowId(i.id)}
@@ -85,9 +87,9 @@ export function IncidentRow({
             {i.systems.map((s) => (
               <SystemChip key={s.id} id={s.id} name={s.name} className="relative z-10" />
             ))}
-            {byAi && (
-              <Tag tone="info" title={READ_BY_AI}>
-                read by AI
+            {byReader && (
+              <Tag tone="info" title={EVENT_READER}>
+                event reader
               </Tag>
             )}
             {reason && i.unplaced && (
@@ -126,6 +128,8 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 function Report({ r }: { r: IncidentReport }) {
   const url = sourceUrl(r.source);
+  // The feed holds the newest posts only; an older one is not there to open.
+  const inFeed = useDispatches().some((d) => d.id === r.postId);
   const outlet = r.source.split(" · ")[0] || "Unnamed source";
   return (
     <li className="min-w-0 border-l-2 border-input pl-3 text-sm">
@@ -137,7 +141,7 @@ function Report({ r }: { r: IncidentReport }) {
           <span className="min-w-0 truncate">{outlet}</span>
         )}
         {r.reportedOn && <span>{dayText(r.reportedOn)}</span>}
-        {r.postId && (
+        {r.postId && inFeed && (
           <Link
             to="/dispatches"
             search={{ q: r.postId }}
@@ -146,7 +150,9 @@ function Report({ r }: { r: IncidentReport }) {
             Open in feed
           </Link>
         )}
-        {r.readBy === "incident_reader" && <span>{READ_BY_AI}</span>}
+        {r.readBy === "incident_reader" && (
+          <span title={EVENT_READER}>found by the event reader</span>
+        )}
       </p>
     </li>
   );

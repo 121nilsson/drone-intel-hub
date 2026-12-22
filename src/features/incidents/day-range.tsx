@@ -1,4 +1,5 @@
 import * as Slider from "@radix-ui/react-slider";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { dayText, eventsText } from "@/shared/ui/event-labels";
 import { Btn } from "@/shared/ui/primitives";
@@ -22,7 +23,11 @@ export function DayRange({
   onChange: (range: Range | undefined) => void;
 }) {
   const last = days.length - 1;
-  const [from, to] = range ?? [0, last];
+  const [start, end] = range ?? [0, last];
+  // The page follows when a handle is let go; the bars and the dates follow while it moves.
+  const [moving, setMoving] = useState<Range>();
+  useEffect(() => setMoving(undefined), [start, end, last]);
+  const [from, to] = moving ?? [start, end];
   const most = Math.max(...counts, 1);
   const shown = counts.slice(from, to + 1).reduce((a, b) => a + b, 0);
   const set = (a: number, b: number) => onChange(a === 0 && b === last ? undefined : [a, b]);
@@ -56,7 +61,11 @@ export function DayRange({
         step={1}
         minStepsBetweenThumbs={1}
         value={[from, to + 1]}
-        onValueChange={([a, b]) => set(a!, b! - 1)}
+        onValueChange={([a, b]) => setMoving([a!, b! - 1])}
+        onValueCommit={([a, b]) => {
+          if (a === start && b === end + 1) setMoving(undefined);
+          else set(a!, b! - 1);
+        }}
       >
         <Slider.Track className="relative h-1 grow rounded-full bg-input/45">
           <Slider.Range className="absolute h-full rounded-full bg-primary" />

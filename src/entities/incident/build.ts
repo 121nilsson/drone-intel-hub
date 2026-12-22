@@ -17,6 +17,7 @@ import {
   type PlaceResult,
   type ReadIncident,
 } from "./types";
+import { statesAnotherDay, weekdayBefore } from "./stated-day";
 import { weaponsIn } from "./weapon";
 
 /** The incidents, computed from what the extraction and the incident reader filed. Pure. */
@@ -58,9 +59,10 @@ export function draftsFromReading(
 ): IncidentDraft[] {
   return items.map((i) => {
     // "since 10 December" is when a count began.
+    const day = postedAt(post).slice(0, 10);
     const date = SINCE.test(i.dateLabel ?? "")
       ? undefined
-      : resolveEventDate(i.dateLabel, post.publishedAt);
+      : (resolveEventDate(i.dateLabel, post.publishedAt) ?? weekdayBefore(i.dateLabel, day));
     return {
       kind: i.kind,
       weapons: [i.weapon],
@@ -75,7 +77,7 @@ export function draftsFromReading(
           postId: post.id,
           source: `${post.sourceName} · ${post.url}`,
           quote: i.quote,
-          reportedOn: postedAt(post).slice(0, 10),
+          reportedOn: day,
           readBy: "incident_reader" as const,
         },
       ],
@@ -145,7 +147,11 @@ function toIncident(group: readonly Placed[]): Incident {
   const country = at.place?.country || group.find((g) => g.country)?.country;
   const dateLabel = dated?.dateLabel ?? group.find((g) => g.dateLabel)?.dateLabel;
   return {
-    id: idOf(first.kind, at.place?.id ?? foldName(placeText ?? ""), reports),
+    id: idOf(
+      first.kind,
+      at.place ? `${at.place.id}|${at.place.precision}` : foldName(placeText ?? ""),
+      reports,
+    ),
     kind: first.kind,
     weapons: joinWeapons(group.map((g) => g.weapons)),
     ...(placeText ? { placeText } : {}),
@@ -170,7 +176,7 @@ function toIncident(group: readonly Placed[]): Incident {
  * - The extraction and the incident reader can both read a post. When one of them has the place and
  *   the other does not, and their quotes overlap, they are one incident.
  * - A draft without a date joins the one dated incident of its kind and place at most a day before
- *   it was reported. With two such incidents it stays apart, and two undated drafts of different
+ *   it was reported, unless its wording says it was some other day. With two such incidents it stays apart, and two undated drafts of different
  *   days are never joined: Kyiv is attacked on consecutive days.
  */
 export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer): Incident[] {
@@ -212,14 +218,17 @@ export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer)
   );
   for (const { p, where } of undated) {
     const prefix = `${p.kind}|${where}|`;
-    const fits = p.day
-      ? dated.filter(({ key, date }) => {
-          if (!key.startsWith(prefix)) return false;
-          const age = daysBetween(date, p.day);
-          return age >= 0 && age <= 1;
-        })
-      : [];
-    put(fits.length === 1 ? fits[0]!.key : `${prefix}reported ${p.day}`, p);
+    const apart = statesAnotherDay(p.dateLabel);
+    const fits =
+      p.day && !apart
+        ? dated.filter(({ key, date }) => {
+            if (!key.startsWith(prefix)) return false;
+            const age = daysBetween(date, p.day);
+            return age >= 0 && age <= 1;
+          })
+        : [];
+    const other = apart ? ` for ${foldName(p.dateLabel!)}` : "";
+    put(fits.length === 1 ? fits[0]!.key : `${prefix}reported ${p.day}${other}`, p);
   }
 
   // One sentence filed under several systems is one incident, also when nothing else joined it.
@@ -264,7 +273,14 @@ export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer)
     const r = root(key);
     joined.set(r, [...(joined.get(r) ?? []), ...g]);
   }
-  return [...joined.values()].map(toIncident).sort((a, b) => {
+  const incidents = [...joined.values()].map(toIncident);
+  // One sentence can hold two strikes at one place: the later one is told apart by its date.
+  const ids = new Set<string>();
+  for (const i of [...incidents].sort((a, b) => incidentDay(a).localeCompare(incidentDay(b)))) {
+    for (let n = 2, id = i.id; ids.has(i.id); n++) i.id = `${id}_${n}`;
+    ids.add(i.id);
+  }
+  return incidents.sort((a, b) => {
     const byDay = incidentDay(b).localeCompare(incidentDay(a));
     return byDay || b.outlets - a.outlets || a.id.localeCompare(b.id);
   });

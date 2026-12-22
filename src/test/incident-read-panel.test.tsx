@@ -73,6 +73,13 @@ describe("Incident reading on the Operations page", () => {
     expect(screen.getByText(/INCIDENT_READING=off in the environment/)).toBeInTheDocument();
   });
 
+  it("says when the setting cannot be read", async () => {
+    button = { offBecause: "unreadable" };
+    render(<IncidentReaderPanel />);
+    expect(await screen.findByRole("switch")).toBeDisabled();
+    expect(screen.getByText(/setting could not be read from the database/)).toBeInTheDocument();
+  });
+
   it("says why a reader that is on does not read, and what it got wrong", async () => {
     on = true;
     button = {};
