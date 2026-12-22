@@ -1,4 +1,5 @@
 import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalization/semantic";
+import { reapplyCheck, withdrawal, type WithdrawalHistory } from "./reapply";
 import { attributeSemantic } from "./spec-engine";
 import type { Drone, SpecAttribute, SpecKeyAuto } from "./types";
 
@@ -363,6 +364,82 @@ export function modelMappingFit(
     reasons,
     ...(rest.length ? { scope: rest.join(" ") } : {}),
   };
+}
+
+/** What a mapping event of the ledger says, as far as the re-apply rule reads it. */
+export interface KeyMappingEvent {
+  action: string;
+  targetId: string;
+  at: string;
+  actor?: string;
+  before?: unknown;
+}
+
+/**
+ * Whether a mapping was taken back because of what the data said about the key. Two kinds were not:
+ * the breaker withdraws everything the category did in a day, whatever the key; and until
+ * 2026-12-17 the catalogue repair reset a mapped row to its own key, so the recheck took back a
+ * mapping "to" the key itself.
+ */
+export function withdrawnOnItsData(e: KeyMappingEvent): boolean {
+  const semantic = (e.before as { semantic?: unknown } | null | undefined)?.semantic;
+  return e.actor !== "identity:invariants" && semantic !== e.targetId;
+}
+
+/**
+ * The keys whose mapping was taken back on their own data, with the most claims a mapping of the
+ * key had rested on by then. A revoked row carries no marker, so the ledger is the memory.
+ * `events` are the mapping events, newest first.
+ */
+export function keyWithdrawals(
+  events: readonly (KeyMappingEvent & { after?: unknown })[],
+): Map<string, WithdrawalHistory> {
+  const out = new Map<string, WithdrawalHistory>();
+  const stood = new Map<string, number>();
+  for (const e of [...events].reverse()) {
+    if (e.action === "spec_key_mapped") {
+      const after = e.after as { support?: { claims?: unknown } } | null | undefined;
+      const claims = after?.support?.claims;
+      if (typeof claims === "number")
+        stood.set(e.targetId, Math.max(stood.get(e.targetId) ?? 0, claims));
+    } else if (e.action === "spec_key_unmapped" && withdrawnOnItsData(e))
+      out.set(
+        e.targetId,
+        withdrawal(out.get(e.targetId) ?? {}, stood.get(e.targetId) ?? MIN_KEY_CLAIMS, e.at),
+      );
+  }
+  return out;
+}
+
+/** Whether a key may be mapped again: more claims than it ever rested on, and its cool-down over. */
+export const keyMayReturn = (
+  withdrawals: ReadonlyMap<string, WithdrawalHistory>,
+  key: string,
+  claims: number,
+  now: Date,
+): boolean =>
+  reapplyCheck(withdrawals.get(key), { evidence: claims, stoodOn: 0, at: now.getTime() }).ok;
+
+/**
+ * Why a mapping without a scope would be taken back by its own recheck, or "". On an entry that
+ * already holds the plain measurement the two rows become one under the other key, so those claims
+ * no longer count for this key: the mapping has to fit on the claims that are left.
+ */
+export function foldLosesSupport(
+  drones: readonly Drone[],
+  key: string,
+  semantic: string,
+  vocabulary: ReadonlyMap<string, ReadonlySet<string>>,
+): string {
+  const left = drones
+    .filter(
+      (d) => !d.specs.some((s) => s.key !== key && !s.scope && attributeSemantic(s) === semantic),
+    )
+    .flatMap((d) => d.specs.filter((s) => s.key === key).flatMap((s) => s.claims));
+  const fit = modelMappingFit(key, semantic, left, vocabulary);
+  return fit.fits
+    ? ""
+    : `folded in, it would keep ${left.length} claim(s) of its own: ${fit.reasons.join("; ")}`;
 }
 
 const FOLD_TOLERANCE = 0.05;

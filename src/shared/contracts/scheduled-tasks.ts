@@ -164,7 +164,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "12,42 * * * *",
     label: "Spec key review",
     every: "every 30 min",
-    does: "A model reads twenty spec keys nothing maps yet and says which measurement each is. A reading is applied only when the data bears it out (the claims carry the measurement's unit, the key or the quotes name it), at most five a run, and the identity job's re-check takes it back when the data stops saying so. A key a reader calls the measurement itself is put to a different reader on a later run and folded into the plain figure when both agree and no entry shows two figures. Counts against the daily token ceiling.",
+    does: "A model reads twenty spec keys nothing maps yet and says which measurement each is. A reading is applied only when the data bears it out (the claims carry the measurement's unit, the key or the quotes name it), at most five a run, and the identity job's re-check takes it back when the data stops saying so. A key a reader calls the measurement itself is put to a different reader on a later run and folded into the plain figure when both agree, no entry shows two figures, and enough claims stay under the key for the re-check to keep it. A key whose mapping its own data took back is asked about again only with more claims than the mapping ever rested on, and after a cool-down. Counts against the daily token ceiling.",
     switch: "spec_key_review",
   },
   {

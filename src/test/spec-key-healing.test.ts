@@ -4,7 +4,9 @@ import {
   applyKeyMapping,
   failingKeyMappings,
   keyMappingCandidates,
+  keyMayReturn,
   keySignature,
+  keyWithdrawals,
   modelMappingFit,
   keyWords,
   preferredKeys,
@@ -316,6 +318,42 @@ describe("an analyst's undo", () => {
   });
 });
 
+describe("a mapping taken back", () => {
+  const mapped = (at: string, claims: number) => ({
+    action: "spec_key_mapped",
+    targetId: "combat_weight",
+    at,
+    after: { semantic: "weight.total", support: { claims } },
+  });
+  const unmapped = (at: string, over: Record<string, unknown> = {}) => ({
+    action: "spec_key_unmapped",
+    targetId: "combat_weight",
+    at,
+    actor: "identity:aliases",
+    before: { semantic: "weight.total" },
+    ...over,
+  });
+  const later = new Date("2027-01-20T00:00:00Z");
+
+  it("needs more claims than it ever rested on, and its cool-down", () => {
+    const w = keyWithdrawals([unmapped("2026-12-22T00:20:00Z"), mapped("2026-12-21T23:12:00Z", 2)]);
+    expect(w.get("combat_weight")).toMatchObject({ flaps: 1, peakEvidence: 2 });
+    expect(keyMayReturn(w, "combat_weight", 2, later)).toBe(false);
+    expect(keyMayReturn(w, "combat_weight", 3, later)).toBe(true);
+    expect(keyMayReturn(w, "combat_weight", 3, new Date("2026-12-22T12:00:00Z"))).toBe(false);
+    expect(keyMayReturn(w, "another_key", 2, later)).toBe(true);
+  });
+
+  it("is not held for the breaker's sweep or the repair's old mistake", () => {
+    const w = keyWithdrawals([
+      unmapped("2026-12-13T02:30:00Z", { actor: "identity:invariants" }),
+      unmapped("2026-12-12T01:20:00Z", { before: { semantic: "combat_weight" } }),
+      mapped("2026-12-11T01:20:00Z", 7),
+    ]);
+    expect(w.size).toBe(0);
+  });
+});
+
 describe("key hints", () => {
   it("offers one key per measurement, for measurements on at least three entries", () => {
     const mk = (id: string, key: string) => drone(id, [spec(key, [claim("kg")])]);
@@ -405,6 +443,31 @@ describe("runSpecKeyHealing", () => {
     const env = await setup([known, variant], withdrawnHistory(now, 8 * 86_400_000));
     expect((await runSpecKeyHealing({ now })).mapped).toEqual(["gross_weight"]);
     expect(env.events.map((e) => e.action)).toEqual(["spec_key_mapped"]);
+  });
+
+  it("does not map a key again on the claims its mapping was taken back on", async () => {
+    const taken = [
+      {
+        id: "w",
+        action: "spec_key_unmapped",
+        targetId: "gross_weight",
+        actor: "identity:aliases",
+        before: { semantic: "weight.total" },
+        at: "2026-12-07T00:00:00Z",
+      },
+      {
+        id: "m",
+        action: "spec_key_mapped",
+        targetId: "gross_weight",
+        after: { semantic: "weight.total", support: { claims: 2 } },
+        at: "2026-12-06T00:00:00Z",
+      },
+    ] as unknown as LedgerRecord[];
+    const now = new Date("2026-12-20T00:00:00Z");
+    await setup([known, variant], taken);
+    expect((await runSpecKeyHealing({ now })).mapped).toEqual([]);
+    await setup([known, variant, drone("c", [spec("gross_weight", [claim("kg")])])], taken);
+    expect((await runSpecKeyHealing({ now })).mapped).toEqual(["gross_weight"]);
   });
 
   it("does not map a key an analyst took back", async () => {

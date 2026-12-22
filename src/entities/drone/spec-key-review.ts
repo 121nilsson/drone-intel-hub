@@ -4,6 +4,7 @@ import {
   MIN_KEY_CLAIMS,
   matchesKnownKey,
   foldConflicts,
+  foldLosesSupport,
   measurementVocabulary,
   modelMappingFit,
   unmappedKeyRows,
@@ -34,12 +35,14 @@ export interface ReviewKey {
 /**
  * The next keys to ask about: no rule and no spelling match maps them, at least the minimum of
  * their claims carry a parsed unit (the gate needs it), and they were not asked about at this many
- * claims already. `asked` maps a key to the claim count when it was last asked.
+ * claims already. `asked` maps a key to the claim count when it was last asked; `mayReturn` says
+ * whether a key whose mapping was withdrawn may be mapped again at its claim count.
  */
 export function nextReviewKeys(
   drones: readonly Drone[],
   asked: ReadonlyMap<string, number>,
   limit = KEYS_PER_REVIEW,
+  mayReturn: (key: string, claims: number) => boolean = () => true,
 ): ReviewKey[] {
   const { byKey } = unmappedKeyRows(drones);
   const out: ReviewKey[] = [];
@@ -48,6 +51,7 @@ export function nextReviewKeys(
     if (claims.length < MIN_KEY_CLAIMS) continue;
     if (claims.filter((c) => c.normalized?.canonicalUnit).length < MIN_KEY_CLAIMS) continue;
     if ((asked.get(key) ?? 0) >= claims.length) continue;
+    if (!mayReturn(key, claims.length)) continue;
     if (matchesKnownKey(key, drones)) continue;
     out.push({
       key,
@@ -149,6 +153,11 @@ export function checkKeyProposals(
       rejected.push({ key: r.key, reason: fit.reasons.join("; ") });
       continue;
     }
+    const lost = fit.scope ? "" : foldLosesSupport(drones, r.key, r.semantic, vocabulary);
+    if (lost) {
+      rejected.push({ key: r.key, reason: lost });
+      continue;
+    }
     accepted.push({
       key: r.key,
       synonym: !r.narrower,
@@ -223,20 +232,23 @@ export function readConfirmReply(raw: unknown): Map<string, boolean> {
   return out;
 }
 
-/** Of the keys two readers agreed on, those no entry contradicts, ready to fold. */
+/** Of the keys two readers agreed on, those no entry contradicts and the recheck would keep. */
 export function foldable(
   agreed: readonly SynonymVote[],
   drones: readonly Drone[],
 ): { fold: SynonymVote[]; refused: { key: string; reason: string }[] } {
   const fold: SynonymVote[] = [];
   const refused: { key: string; reason: string }[] = [];
+  const vocabulary = measurementVocabulary(drones);
   for (const v of agreed) {
+    const lost = foldLosesSupport(drones, v.key, v.semantic, vocabulary);
     const n = foldConflicts(drones, v.key, v.semantic);
     if (n > 0)
       refused.push({
         key: v.key,
         reason: `${n} entr${n === 1 ? "y holds" : "ies hold"} it and the plain measurement with different figures`,
       });
+    else if (lost) refused.push({ key: v.key, reason: lost });
     else fold.push(v);
   }
   return { fold, refused };

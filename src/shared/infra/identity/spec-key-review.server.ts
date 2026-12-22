@@ -1,10 +1,14 @@
 import {
   applyKeyMapping,
   foldKeyMapping,
+  keyMayReturn,
+  keyWithdrawals,
   recentKeyVetoes,
   specKeyCap,
+  withdrawnOnItsData,
 } from "@/entities/drone/spec-key-healing";
 import {
+  KEYS_PER_REVIEW,
   MAX_MAPPED_PER_REVIEW,
   checkKeyProposals,
   choosableMeasurements,
@@ -76,6 +80,7 @@ interface Ledgered {
   asked: Map<string, number>;
   votes: SynonymVote[];
   answered: Set<string>;
+  withdrawals: ReturnType<typeof keyWithdrawals>;
 }
 
 /** What earlier runs recorded: keys asked (with claim count), first readers' synonym votes, keys a second reader ruled on. Read by kind, newest first. */
@@ -85,10 +90,15 @@ async function readLedger(): Promise<Ledgered> {
     ["spec_keys_reviewed", "spec_key_mapped", "spec_key_unmapped"],
     2000,
   );
-  const out: Ledgered = { asked: new Map(), votes: [], answered: new Set() };
-  // A key whose newest mapping event is a withdrawal, with no review since, is asked again: the
-  // reading was taken back on the data of its day (or, before the repair kept loop mappings, by
-  // mistake), and is otherwise only asked again when the key gains claims.
+  const out: Ledgered = {
+    asked: new Map(),
+    votes: [],
+    answered: new Set(),
+    withdrawals: keyWithdrawals(events),
+  };
+  // A key whose newest mapping event is a withdrawal its own data did not cause, with no review
+  // since, is asked again at the same size. One taken back on its data waits for more claims than
+  // it ever rested on (`withdrawals`): on the same data it would be mapped and taken back again.
   const askedSince = new Set<string>();
   const settled = new Set<string>();
   const reask = new Set<string>();
@@ -100,7 +110,8 @@ async function readLedger(): Promise<Ledgered> {
     }
     if (settled.has(e.targetId)) continue;
     settled.add(e.targetId);
-    if (e.action === "spec_key_unmapped" && !askedSince.has(e.targetId)) reask.add(e.targetId);
+    if (e.action === "spec_key_unmapped" && !withdrawnOnItsData(e) && !askedSince.has(e.targetId))
+      reask.add(e.targetId);
   }
   for (const e of events) {
     if (e.action !== "spec_keys_reviewed") continue;
@@ -243,7 +254,9 @@ export async function runSpecKeyReview(opts: { now?: Date } = {}): Promise<SpecK
     }
 
     // 2. A model reads the next unmapped keys; the data gate decides.
-    const keys = nextReviewKeys(catalog, ledger.asked);
+    const keys = nextReviewKeys(catalog, ledger.asked, KEYS_PER_REVIEW, (key, claims) =>
+      keyMayReturn(ledger.withdrawals, key, claims, now),
+    );
     if (keys.length) {
       const q = keyReviewPrompt(keys, choosableMeasurements(catalog));
       const r = await callReader(options, q.system, q.prompt);
