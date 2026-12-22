@@ -304,9 +304,11 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   // Picks every reader failed on: nothing is stored for them, and the run says how many.
   let noAnswer = 0;
   let stop = "";
+  // Real-error controls that were due and left for a later run, with the reason.
+  let held = "";
   /** Asks and stores the controls in order, until `share` of the day's ceiling is used. */
   const askAll = async (list: readonly ControlPick[], share = 1) => {
-    for (const pick of list) {
+    for (const [i, pick] of list.entries()) {
       const { claim, drone, spec, language } = pick.candidate;
       const { system, prompt, truncated } = entailmentPrompt(pick.text, [pick.question]);
       const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
@@ -316,8 +318,10 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
         used.output + OUTPUT_RESERVE > CEILING.output * share
       ) {
         // The vote's controls were cut short, or the real-error ones have had their share.
-        if (share === 1)
-          stop = `daily token ceiling reached (${used.input} input, ${used.output} output today)`;
+        const today = `(${used.input} input, ${used.output} output today)`;
+        if (share === 1) stop = `daily token ceiling reached ${today}`;
+        else
+          held = `${list.length - i} real-error control(s) left for later: they stop at ${share * 100} % of the daily token ceiling ${today}`;
         return;
       }
       // A failed reader moves the control to the next independent one, never to a model that
@@ -401,7 +405,8 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       });
   }
 
-  const base = stop || (asking ? "asked every control due" : "no claim to control");
+  const done = held ? `asked every control for the votes; ${held}` : "asked every control due";
+  const base = stop || (asking ? done : "no claim to control");
   return {
     ran: true,
     reason: asking
