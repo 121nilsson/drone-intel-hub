@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { numeralKey, phoneticKey, trailingNumeral } from "@/entities/drone/name-key";
+import { mentionsName, numeralKey, phoneticKey, trailingNumeral } from "@/entities/drone/name-key";
 import { designationRelation } from "@/entities/drone/designation";
 import { nameMatchOf, ownNameIndex } from "@/entities/drone/queue-standing";
 import { resolveSystemId } from "@/entities/drone/relations";
@@ -165,5 +165,26 @@ describe("Geran IV is the catalogue's Geran-4", () => {
 
   it("the designation parser is untouched: it still reads no number in 'Geran IV'", () => {
     expect(designationRelation("Geran IV", "Geran-4")).toBe("unrelated");
+  });
+});
+
+describe("the strokes of a Roman numeral are its number", () => {
+  it.each([
+    ["The Wing Loong III's wingspan is 24 meters.", "Wing Loong II"],
+    ["The Wing Loong I is smaller.", "Wing Loong II"],
+    ["The SM-3 IA was retired.", "SM-3 IIA"],
+    ["Розмах крил Wing Loong III — 24 метри.", "Wing Loong II"],
+    ["Размах крыльев Wing Loong III — 24 метра.", "Wing Loong II"],
+  ])("%s does not name %s", (text, name) => {
+    expect(mentionsName(text, name)).toBe(false);
+  });
+
+  it.each([
+    ["The Wing Loong II carries 480 kg.", "Wing Loong II"],
+    ["Wing Loong-II несе 480 кг.", "Wing Loong II"],
+    ["An SM-3 IIA was launched.", "SM-3 IIA"],
+    ["The Lyutyy drone", "Lyuty"],
+  ])("%s names %s", (text, name) => {
+    expect(mentionsName(text, name)).toBe(true);
   });
 });
