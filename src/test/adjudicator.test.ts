@@ -306,6 +306,18 @@ describe("a reading refused as the entry of its name", () => {
     ]);
   });
 
+  it("is not put to the second model about that entry, whose no it would overturn", async () => {
+    const d = deps([entry()], [namesake("Alpha")]);
+    for (const c of d.candidates.list())
+      d.candidates.update(c.id, { extraction: { ...c.extraction, matchId: "geran-5" } });
+    let second = 0;
+    const adjudicateSecond: Adjudicator = async () => (second++, { same: true, confidence: 0.95 });
+    for (const _ of [1, 2, 3])
+      await autoTriage(d, { now: NOW, drain: true, adjudicate: no, adjudicateSecond });
+    expect(second).toBe(0);
+    expect(d.candidates.list()[0]).toMatchObject({ status: "pending", refusedEntryId: "geran-5" });
+  });
+
   it("is still a new name when the refused entry is called something else", async () => {
     const other = entry({ id: "geran-2", name: "Geran-2" });
     const matched = (id: string) =>

@@ -11,6 +11,8 @@ import {
   takeBackMerge,
 } from "@/shared/infra/autonomy/catalog-decisions.server";
 import { autoTriage } from "@/shared/infra/ingest/auto-triage";
+import { recordMention } from "@/shared/infra/ingest/pipeline";
+import { mergeFacts } from "@/shared/infra/ingest/pipeline-actions";
 import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -107,6 +109,7 @@ async function world(candidates: Candidate[]) {
       ((await store.load(c)) ?? []).filter((v) => ids.includes(v.doc.id)),
   });
   const events: AutonomyEvent[] = [];
+  let failing = 0;
   setServerServices({
     backend: {
       kind: "postgres",
@@ -118,6 +121,7 @@ async function world(candidates: Candidate[]) {
     ledger: {
       ...nullLedgerRepo,
       append: async (e: LedgerRecord) => {
+        if (failing-- > 0) throw new Error("ledger down");
         const id = `e${events.length + 1}`;
         events.push({ ...e, id, at: iso(NOW) } as unknown as AutonomyEvent);
         return id;
@@ -155,7 +159,8 @@ async function world(candidates: Candidate[]) {
     return report;
   };
   const add = (c: Candidate) => store.put("candidates", c, null);
-  return { store, events, drone, candidate, edit, sync, add };
+  const failLedger = (times: number) => void (failing = times);
+  return { store, events, drone, candidate, edit, sync, add, failLedger };
 }
 
 function memory(ds: Drone[], cs: Candidate[]) {
@@ -344,6 +349,86 @@ describe("taking a merged report back", () => {
     expect(await w.drone()).toMatchObject({ summary: "edited", operators: ["RU"] });
   });
 
+  it("keeps what a report the pipeline read just before states, when its write landed after", async () => {
+    const w = await world([reading("a", full)]);
+    await w.sync();
+    // Read while the merge ran, met a conflict and was written on top of it: no line of its own.
+    const read = new Date(Date.now() - 60_000).toISOString();
+    const c = reading(
+      "p",
+      { operators: ["IR"] },
+      { createdAt: read, status: "merged", resolvedInto: "geran-5", resolvedBy: "auto" },
+    );
+    await w.add(c);
+    await w.edit((d) => mergeFacts(d, c, c.extraction));
+    await takeBackMerge("geran-5/a");
+    expect((await w.drone()).operators).toEqual(["RU", "IR"]);
+    expect((await w.drone()).manufacturer).toBeUndefined();
+  });
+
+  it("keeps nothing for a report that was only recorded as a mention", async () => {
+    const w = await world([reading("a", full)]);
+    await w.sync();
+    const c = reading("m", full, { createdAt: new Date(Date.now() + 1000).toISOString() });
+    const d = memory([await w.drone()], [c]);
+    recordMention(c, "geran-5", d as unknown as PipelineDeps);
+    await w.edit(() => d.drones.get("geran-5")!);
+    await w.add(d.candidates.list()[0]!);
+    await takeBackMerge("geran-5/a");
+    expect(await w.drone()).toMatchObject({ operators: ["RU"], components: [], payloads: [] });
+  });
+
+  it("takes out an origin the catalogue repair recorded for it after the merge", async () => {
+    const w = await world([reading("a", { operators: ["IR"] })]);
+    await w.sync();
+    const claim = { country: "IR", source: "x", candidateId: "a", at: iso(NOW) };
+    const other = { ...claim, candidateId: "z" };
+    await w.edit((d) => ({ ...d, originClaims: [claim, other] }));
+    await takeBackMerge("geran-5/a");
+    expect((await w.drone()).originClaims).toEqual([other]);
+  });
+
+  it("finishes on a second call when the reading could not be written after the entry", async () => {
+    const w = await world([reading("a", full)]);
+    await w.sync();
+    const put = w.store.put.bind(w.store);
+    w.store.put = (async (c: "drones", ...rest: [Drone, number]) => {
+      if ((c as string) === "candidates") throw new Error("connection lost");
+      return put(c, ...rest);
+    }) as typeof put;
+    await expect(takeBackMerge("geran-5/a")).rejects.toThrow("connection lost");
+    w.store.put = put;
+    expect((await w.drone()).operators).toEqual(["RU"]);
+    expect(await w.candidate("a")).toMatchObject({ status: "merged" });
+    expect(await takeBackMerge("geran-5/a")).toMatchObject({ withdrawn: true });
+    expect(await w.candidate("a")).toMatchObject({ status: "pending", refusedBy: "analyst" });
+    expect(w.events.filter((e) => e.action === "candidate_merge_withdrawn")).toHaveLength(1);
+  });
+
+  it("says when the ledger did not record it, and records it on a second call", async () => {
+    const w = await world([reading("a", full)]);
+    await w.sync();
+    w.failLedger(1);
+    expect(await takeBackMerge("geran-5/a")).toMatchObject({ withdrawn: false });
+    expect(await w.candidate("a")).toMatchObject({ status: "pending" });
+    expect(await takeBackMerge("geran-5/a")).toMatchObject({ withdrawn: true });
+    expect(w.events.at(-1)).toMatchObject({
+      action: "candidate_merge_withdrawn",
+      after: { returnedToQueue: ["a"] },
+    });
+    expect(w.events[0]!.reversedBy).toBe(w.events.at(-1)!.id);
+  });
+
+  it("changes the entry and the ledger once on a double click", async () => {
+    const w = await world([earlier(), reading("a", full)]);
+    await w.sync();
+    const both = await Promise.all([takeBackMerge("geran-5/a"), takeBackMerge("geran-5/a")]);
+    expect(both.filter((r) => r.withdrawn)).toHaveLength(1);
+    expect(w.events.filter((e) => e.action === "candidate_merge_withdrawn")).toHaveLength(1);
+    expect((await w.drone()).evolution.map((e) => e.intake?.candidateId)).toEqual(["first"]);
+    expect(await w.candidate("first")).toMatchObject({ status: "merged" });
+  });
+
   it("takes every report of a corroborated group out in one step", async () => {
     const unmatched = (id: string) => {
       const c = reading(id, { ...full, aliases: [] });
@@ -391,6 +476,24 @@ describe("a report taken back is not filed there again", () => {
     for (const hours of [0, 1, 2]) await w.sync(count, NOW + hours * HOUR);
     expect(asked).toBe(0);
     expect(await w.candidate("a")).toMatchObject({ status: "pending", refusedBy: "analyst" });
+  });
+
+  it("but may be asked about another entry of its name, whose refusal does not replace the first", async () => {
+    // A deep model asked about it before the merge; that answer was about the entry it left.
+    const w = await world([reading("a", { name: "Izdeliye 30" })]);
+    await w.sync();
+    await takeBackMerge("geran-5/a");
+    const y = { ...entry(), id: "izdeliye-30", name: "Izdeliye 30" };
+    await w.store.put("drones", y, null);
+    const asked: string[] = [];
+    await w.sync(async (_c, target) => {
+      asked.push(target.id);
+      return { same: false, confidence: 0.95 };
+    });
+    expect(asked).toEqual(["izdeliye-30"]);
+    const c = await w.candidate("a");
+    expect(c.extraction.matchId).toBeUndefined();
+    expect(c).toMatchObject({ refusedEntryId: "geran-5", refusedBy: "analyst" });
   });
 
   it("by a later reading of the same post, which a sure match would merge at once", async () => {

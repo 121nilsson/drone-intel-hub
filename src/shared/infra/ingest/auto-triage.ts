@@ -303,7 +303,8 @@ export async function autoTriage(
       );
       release(c, `${who}: not ${target.name}${verdict.reason ? ` (${verdict.reason})` : ""}`, {
         ...asked,
-        ...(namesake ? { refusedEntryId: target.id } : {}),
+        // A person's refusal of another entry is not replaced: re-readings of the post look it up.
+        ...(namesake && !c.refusedBy ? { refusedEntryId: target.id } : {}),
       });
       report[count.released]++;
     } else {
