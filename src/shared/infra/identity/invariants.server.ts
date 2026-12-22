@@ -3,6 +3,7 @@ import {
   INVARIANT_NAMES,
   type InvariantName,
   type Owner,
+  type Violation,
 } from "@/entities/drone/catalog-invariants";
 import { catalogueView } from "@/entities/drone/identity-group";
 import type { OriginEvidence } from "@/entities/drone/origin-audit";
@@ -61,6 +62,8 @@ export const MAX_WITHDRAWALS = 20;
 export const MAX_BREAKER_WITHDRAWALS = 50;
 /** The breaker reverts what was applied since this long ago: what the paused category did last. */
 export const BREAKER_WINDOW_MS = 24 * 3_600_000;
+/** Report-only violations the run's ledger event lists in full. */
+const OPEN_LISTED = 25;
 export const INVARIANTS_ACTOR = "identity:invariants";
 
 interface Category {
@@ -272,10 +275,13 @@ export async function runInvariantsAndBreaker(
     origin: await originEvidenceFor(documents, stored(), now),
     ...(held ? { held } : {}),
   });
+  const open: Pick<Violation, "invariant" | "targets" | "detail">[] = [];
   for (const v of violations) {
     report.violations[v.invariant]++;
     if (!v.owner) {
       report.reportOnly++;
+      if (open.length < OPEN_LISTED)
+        open.push({ invariant: v.invariant, targets: v.targets, detail: v.detail });
       continue;
     }
     const ref = ownerRef(v.owner);
@@ -340,11 +346,14 @@ export async function runInvariantsAndBreaker(
       byInvariants,
       byBreaker,
       reportOnly: report.reportOnly,
+      // Which ones stay, and why: a count alone tells the reader of the ledger nothing to act on.
+      open,
       paused: report.paused,
     },
     reason:
       `${violations.length} violation(s), ${report.withdrawn.length} decision(s) withdrawn, ` +
-      `${report.reportOnly} report-only, ${report.paused.length} categor${report.paused.length === 1 ? "y" : "ies"} paused`,
+      `${report.reportOnly} report-only, ${report.paused.length} categor${report.paused.length === 1 ? "y" : "ies"} paused` +
+      (open.length ? `. Open: ${open.map((v) => v.detail).join("; ")}` : ""),
     reversible: false,
   });
   return report;

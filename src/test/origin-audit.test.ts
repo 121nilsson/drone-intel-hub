@@ -4,12 +4,15 @@ import {
   fillStoodOn,
   reportFillHolds,
   withdrawOriginFill,
+  originFillReason,
   originFor,
   originProposal,
   originStanding,
   originTally,
+  withholdOrigin,
   withOriginClaim,
 } from "@/entities/drone/origin-audit";
+import { organisationIndex } from "@/entities/drone/organisation-country";
 import { outletKey } from "@/entities/source/outlet-record";
 import { repairDrone } from "@/entities/drone/repair";
 import type { Drone, Extraction } from "@/entities/drone/types";
@@ -302,6 +305,46 @@ describe("origin rules (step 8)", () => {
     expect(originProposal(kept)).toBeUndefined();
     expect(repairDrone(kept, undefined, AT).drone.origin).toBe("IR");
     expect(originStanding(kept)).toMatchObject({ state: "analyst", origin: "IR" });
+  });
+
+  it("never changes the origin an entry was imported with", () => {
+    const d = {
+      ...drone("RU", ["US", "US"]),
+      reference: { importedAt: AT } as Drone["reference"],
+    } as Drone;
+    // Still proposed to the analyst: two reports that disagree are worth a look.
+    expect(originProposal(d)).toMatchObject({ kind: "change", country: "US" });
+    expect(originProposal(d)?.auto).toBeUndefined();
+  });
+
+  it("withholds an origin nothing on record gives, until two sources agree", () => {
+    const index = organisationIndex([]);
+    const d = drone("RU", ["UA"]);
+    expect(withholdOrigin(d, index)).toBe(true);
+    const held = repairDrone(d, undefined, AT, true, undefined, undefined, undefined, true).drone;
+    expect(held).toMatchObject({ origin: "??", originAuto: { previous: "RU", origin: "??" } });
+    expect(originFillReason("X", held.originAuto!)).toMatch(/origin RU withheld/);
+    // The loop's cap holds it back like any other origin decision.
+    expect(
+      repairDrone(d, undefined, AT, false, undefined, undefined, undefined, true).drone.origin,
+    ).toBe("RU");
+    const back = withdrawOriginFill(held, "undone", AT)!;
+    expect(back.origin).toBe("RU");
+    expect(withholdOrigin(back, index)).toBe(false);
+    const second = withOriginClaim(held, {
+      country: "UA",
+      source: "another",
+      candidateId: "c9",
+      at: AT,
+    });
+    expect(repairDrone(second, undefined, AT).drone.origin).toBe("UA");
+  });
+
+  it("withholds no origin a report gives, no analyst's, and none without a report", () => {
+    const index = organisationIndex([]);
+    expect(withholdOrigin(drone("RU", ["UA", "RU"]), index)).toBe(false);
+    expect(withholdOrigin(drone("RU"), index)).toBe(false);
+    expect(withholdOrigin(decideOrigin(drone("RU", ["UA"]), "RU", AT), index)).toBe(false);
   });
 
   it("does not change an origin while the loop's cap is spent", () => {

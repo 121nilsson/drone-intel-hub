@@ -167,9 +167,7 @@ export function sharedNameOwner(
     ].find((n) => buildsOn(alias, n));
     if (theirs) return [{ id, name, because: `it is built on "${theirs}", which only it has` }];
     const variant = variantNamedAfter(other);
-    return variant
-      ? [{ id, name, because: `its variant ${variant.name} is named after it` }]
-      : [];
+    return variant ? [{ id, name, because: `its variant ${variant.name} is named after it` }] : [];
   });
   return found.length === 1 ? found[0] : undefined;
 }
@@ -185,10 +183,11 @@ export function distinctiveNames(
   index: ReadonlyMap<string, NameOwner[]>,
   holders: AliasHolders,
 ): string[] {
-  const own = new Set(ownNames(entry).map(aliasFold));
+  // As it is written: the fold drops a Roman numeral, and "APKWS" is not what APKWS-II is called.
+  const own = new Set(ownNames(entry).map((n) => n.toLowerCase()));
   return names.filter(
     (n) =>
-      own.has(aliasFold(n)) ||
+      own.has(n.toLowerCase()) ||
       (!nameOwner(n, entry, index) &&
         (holders.get(aliasFold(n)) ?? []).every((h) => h.id === entry.id)),
   );

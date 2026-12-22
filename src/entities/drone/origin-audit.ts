@@ -151,8 +151,7 @@ const SEED_IDS: ReadonlySet<string> = new Set(SEED_DRONES.map((d) => d.id));
  * Wikidata or Wikipedia card. That card is a source of its own, and no report has to repeat it.
  */
 export const importedWithOrigin = (drone: Drone): boolean =>
-  SEED_IDS.has(drone.id) ||
-  (!!drone.reference && drone.reference.importedAt === drone.createdAt);
+  SEED_IDS.has(drone.id) || (!!drone.reference && drone.reference.importedAt === drone.createdAt);
 
 /**
  * Whether the stored origin is known, reports give the entry a country, and nothing on record

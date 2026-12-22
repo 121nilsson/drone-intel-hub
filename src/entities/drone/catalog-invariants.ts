@@ -141,6 +141,18 @@ export function catalogInvariants(
     return [...mergesBelow(a, shared), ...mergesBelow(b, shared)];
   };
 
+  /** Where the alias loop stands on a shared name (alias-demotion.ts), for one nobody owns. */
+  const undecidedAlias = (holders: readonly { drone: Drone; claimId: string }[]): string => {
+    const names = [...new Set(holders.map((h) => h.drone.name))].join(", ");
+    const read = holders
+      .flatMap((h) => h.drone.aliasClaims!.find((c) => c.id === h.claimId)?.nameCheckedAt ?? [])
+      .sort()
+      .at(-1);
+    return read
+      ? `${names}; read on ${read.slice(0, 10)}, and neither the catalogue nor two independent sources settle whose it is`
+      : `${names}; the alias loop has not read it yet`;
+  };
+
   // (a) A verified alias belongs to one identity group only. One that names nothing where it is
   // stored (a month, a class word, the bare family name) files no report there, so it is no clash.
   const aliasHolders = new Map<string, { group: string; drone: Drone; claimId: string }[]>();
@@ -171,7 +183,9 @@ export function catalogInvariants(
     out.push({
       invariant: "alias_one_group",
       targets: sorted(holders.map((h) => h.drone.id)),
-      detail: `"${fold}" is a verified alias in ${new Set(holders.map((h) => h.group)).size} identity groups`,
+      detail:
+        `"${fold}" is a verified alias in ${new Set(holders.map((h) => h.group)).size} identity groups` +
+        (owner ? "" : `: ${undecidedAlias(holders)}`),
       ...(owner ? { owner } : {}),
     });
   }

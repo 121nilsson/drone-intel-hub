@@ -236,3 +236,71 @@ describe("runRelationPromotion", () => {
     expect((await env.stored("geran-3")).variantOfId).toBeUndefined();
   });
 });
+
+describe("a stored relation the catalogue's own links contradict", () => {
+  const copy = (parent: string, over = {}) => ({
+    id: `rel-${parent}-variant_of`,
+    targetSystemId: parent,
+    kind: "variant_of" as const,
+    status: "verified" as const,
+    date: "2026-11-02T00:00:00Z",
+    notes: "carried over from the catalogue's earlier links",
+    ...over,
+  });
+
+  it("goes back to candidate, clears the parent's list, and is not restated", async () => {
+    const env = await setup(
+      [
+        drone("f-35a", "F-35A", { variantOfId: "f-35", relations: [copy("f-16")] }),
+        drone("f-35", "F-35"),
+        drone("f-16", "F-16", { variantIds: ["f-35a", "f-16v"] }),
+        drone("f-16v", "F-16V", { variantOfId: "f-16", relations: [copy("f-16")] }),
+      ],
+      [],
+    );
+    const r = await runRelationPromotion({ now: NOW });
+    expect(r.revoked).toEqual(["f-35a/rel-f-16-variant_of"]);
+    const child = await env.stored("f-35a");
+    expect(child).toMatchObject({ variantOfId: "f-35", relations: [{ status: "candidate" }] });
+    expect((await env.stored("f-16")).variantIds).toEqual(["f-16v"]);
+    expect((await env.stored("f-16v")).relations![0]!.status).toBe("verified");
+    expect(env.events).toMatchObject([
+      {
+        action: "relation_auto_unapplied",
+        before: { status: "verified", parent: "f-16", variantOfId: "f-35", listedByParent: true },
+      },
+    ]);
+    expect((await runRelationPromotion({ now: NOW })).revoked).toEqual([]);
+  });
+
+  it("of two entries that name each other, keeps the modification as the variant", async () => {
+    const env = await setup(
+      [
+        drone("f-35", "F-35", { variantOfId: "f-35a", relations: [copy("f-35a")] }),
+        drone("f-35a", "F-35A", { variantOfId: "f-35", relations: [copy("f-35")] }),
+      ],
+      [],
+    );
+    expect((await runRelationPromotion({ now: NOW })).revoked).toEqual([
+      "f-35/rel-f-35a-variant_of",
+    ]);
+    expect((await env.stored("f-35")).variantOfId).toBeUndefined();
+    expect((await env.stored("f-35a")).variantOfId).toBe("f-35");
+  });
+
+  it("leaves an analyst's relation, one the loop approved, and one nothing contradicts", async () => {
+    const review = { verdict: "confirmed" as const, by: "analyst" as const, at: "2026-11-03" };
+    const auto = { at: NOW.toISOString(), reports: 2, sources: 2, conflictSources: 0, quotes: [] };
+    await setup(
+      [
+        drone("a1", "A-1", { variantOfId: "b", relations: [copy("c", { review })] }),
+        drone("a2", "A-2", { variantOfId: "b", relations: [copy("c", { auto })] }),
+        drone("a3", "A-3", { relations: [copy("c")] }),
+        drone("b", "Bravo"),
+        drone("c", "Charlie"),
+      ],
+      [],
+    );
+    expect((await runRelationPromotion({ now: NOW })).revoked).toEqual([]);
+  });
+});

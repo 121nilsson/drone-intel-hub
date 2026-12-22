@@ -294,7 +294,7 @@ export async function runRelationPromotion(
           child,
           claim,
           actor: "identity:aliases",
-          reason: `${child.name} is not a variant of ${parent.name}: ${why}`,
+          reason: `${child.name}: the stored link "variant of ${parent.name}" is a candidate again - ${why}`,
         });
         events.push({
           ...event,
@@ -325,7 +325,7 @@ export async function runRelationPromotion(
           return olderThan(past?.autoCheckedAt, now.getTime());
         });
       for (const { child, parent, quote, postId } of pairs) {
-        if (report.checked >= maxChecks || report.applied.length >= maxApply) break;
+        if (report.checked >= maxChecks || report.applied.length + contradicted >= maxApply) break;
         report.checked++;
         const { support, gate } = await supportFor(child, parent);
         const current = drones.get(child.id) ?? child;

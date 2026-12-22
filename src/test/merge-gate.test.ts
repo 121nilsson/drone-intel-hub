@@ -483,3 +483,34 @@ describe("designations (step 8)", () => {
     expect(gate(a, b, [a, b], twoSources).blocks).toEqual([]);
   });
 });
+
+describe("a designation and the same with its nickname", () => {
+  const alias = (name: string): AliasClaim => ({
+    id: `alias-${name.toLowerCase()}`,
+    alias: name,
+    status: "verified",
+    kind: "legacy",
+    firstSeen: "2026-01-01T00:00:00.000Z",
+  });
+  const flamingo = drone("fp-5-flamingo", "FP-5 Flamingo");
+
+  it("are one name when the nickname is a verified alias of the plain one", () => {
+    for (const nickname of ["Flamingo", "Фламинго"]) {
+      const plain = drone("fp-5", "FP-5", { aliasClaims: [alias(nickname)] });
+      const d = gate(plain, flamingo, [plain, flamingo]);
+      expect(d.pass).toBe(true);
+      expect(d.evidence.sameName).toContain("FP-5 Flamingo");
+    }
+  });
+
+  it("are a modification when no alias says otherwise, or the countries differ", () => {
+    const bare = drone("fp-5", "FP-5");
+    expect(gate(bare, flamingo, [bare, flamingo]).pass).toBe(false);
+    const other = drone("fp-5", "FP-5", { origin: "UA", aliasClaims: [alias("Flamingo")] });
+    expect(gate(other, flamingo, [other, flamingo]).pass).toBe(false);
+    // A system and its missile: the plain name has no number.
+    const patriot = drone("patriot", "Patriot", { aliasClaims: [alias("PAC-3")] });
+    const missile = drone("pac-3", "Patriot PAC-3");
+    expect(gate(patriot, missile, [patriot, missile]).pass).toBe(false);
+  });
+});

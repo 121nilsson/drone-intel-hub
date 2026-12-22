@@ -507,6 +507,8 @@ export async function runAliasPromotion(
         (await ownerByReports(entry, claim.alias));
       const current = drones.get(drone.id) ?? drone;
       const leave = () => {
+        // A demotion this run changed which names tell the two entries apart: asked again next run.
+        if (report.demoted.some((id) => id.startsWith(`${drone.id}/`))) return;
         const marked = markNameChecked(current, claim.id, at);
         if (marked && marked !== current) drones.upsert(marked);
       };
