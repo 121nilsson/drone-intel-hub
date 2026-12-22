@@ -143,9 +143,12 @@ function mergeSystems(
  * The prompt asks for the primary system's figures in both places, and a model sometimes gives
  * them only at the top. When the post is then split by system, only slices are read, so those
  * figures were lost. Only what no other slice states is taken: a model that also lists another
- * system's figure at the top must not file it under the primary. The slice carries the reading's
- * own identity and confidence and meets the same evidence brake, thresholds and verifier as any
- * other. A primary that does have a slice is left as the model filed it.
+ * system's figure at the top must not file it under the primary, and withoutContested takes back
+ * what the other reading files elsewhere. The slice carries the reading's own identity and
+ * confidence and meets the same evidence brake, thresholds and verifier as any other. It carries no
+ * aliases: they would confirm the heuristic's "Saronic Corsair" as a system beside "Corsair", and a
+ * generic one ("ASV") would join two systems. A primary that does have a slice is left as the model
+ * filed it.
  */
 function withPrimarySlice(e: Extraction): Extraction {
   if (e.metadata?.engine !== "ai" || !e.name || !e.specs.length) return e;
@@ -166,7 +169,7 @@ function withPrimarySlice(e: Extraction): Extraction {
   const variantOf = e.systems?.find((s) => nameKey(s.name) === nameKey(e.name!))?.variantOf;
   const primary: SystemExtraction = {
     name: e.name,
-    aliases: e.aliases,
+    topLevel: true,
     ...(e.matchId ? { matchId: e.matchId } : {}),
     ...(variantOf ? { variantOf } : {}),
     ...(e.domain ? { domain: e.domain } : {}),
@@ -188,6 +191,42 @@ function withPrimarySlice(e: Extraction): Extraction {
   return { ...e, systemExtractions: [primary, ...slices] };
 }
 
+/** Whether a model stands behind a figure, in a reading that may hold the heuristic's as well. */
+const readByModel = (s: ExtractedSpec) =>
+  !!s.producer || s.provenance === "ai" || s.provenance === "both";
+
+/**
+ * A reading's slices, where one made from the top level gives up the figures the other reading
+ * files under another system: the top level says only that the post states them, a slice says whose
+ * they are. The heuristic's attribution is a guess and takes nothing, and what it filed here itself
+ * stays, as in every union.
+ */
+function withoutContested(e: Extraction, other: Extraction): SystemExtraction[] {
+  const slices = e.systemExtractions ?? [];
+  return slices.map((s) => {
+    if (!s.topLevel) return s;
+    const own = new Set(keysOf(s));
+    const contested = new Set(
+      (other.systemExtractions ?? [])
+        .filter(
+          (o) =>
+            !o.topLevel &&
+            !(s.matchId && o.matchId === s.matchId) &&
+            !keysOf(o).some((k) => own.has(k)),
+        )
+        .flatMap((o) => o.specs)
+        .filter((x) => other.metadata?.engine === "ai" || readByModel(x))
+        .map(restateKey),
+    );
+    const deterministic = (x: ExtractedSpec) =>
+      x.provenance === "heuristic" || x.provenance === "both";
+    return {
+      ...s,
+      specs: s.specs.filter((x) => deterministic(x) || !contested.has(restateKey(x))),
+    };
+  });
+}
+
 /**
  * AI refines deterministic output. Deterministic FACTS (specs, RF bands, payloads...) are never
  * silently removed, but IDENTITY is the AI's call: the heuristic proposes every capitalised term
@@ -206,8 +245,8 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
     !aiJudged || !!s.matchId || keysOf(s).some((k) => confirmed.has(k));
   const baseSystems = (base.systems ?? []).filter(kept);
   const systemExtractions = mergeSystems(
-    (base.systemExtractions ?? []).filter(kept),
-    refinement.systemExtractions ?? [],
+    withoutContested(base, refinement).filter(kept),
+    withoutContested(refinement, base),
     aiJudged,
   );
   const systems = [
