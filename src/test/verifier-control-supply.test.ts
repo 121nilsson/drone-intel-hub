@@ -707,11 +707,12 @@ describe("the hourly job, with a claim that was already an altered control", () 
   });
 
   it("counts only the real-error controls still left when the limit comes between two", async () => {
-    const claims = ["c1", "c2", "c3"].map((id) => claim({ id, sourceId: `p-${id}` }));
-    const fake = repo(claims.flatMap((c) => allThree().map((a) => ({ ...a, claimId: c.id }))));
+    const ids = ["c1", "c2", "c3"];
+    const claims = ids.map((id) => claim({ id, sourceId: `p-${id}` }));
+    const fake = repo(ids.flatMap((claimId) => allThree().map((a) => ({ ...a, claimId }))));
     const postTexts = fake.r.postTexts;
-    fake.r.postTexts = async (ids) =>
-      (await postTexts(["p1"])).flatMap((p) => ids.map((id) => ({ ...p, id })));
+    fake.r.postTexts = async (wanted) =>
+      (await postTexts(["p1"])).flatMap((p) => wanted.map((id) => ({ ...p, id })));
     const record = fake.r.recordControl;
     let answered = 0;
     fake.r.recordControl = async (c) => {
