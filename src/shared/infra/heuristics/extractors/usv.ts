@@ -1,5 +1,5 @@
-import { cue, unit } from "@/shared/lexicons";
-import { NOT_PLAIN_SPEED, type AddSpec, lengthUnits, measureCue } from "./common";
+import { cue } from "@/shared/lexicons";
+import { LENGTH_UNITS, NOT_PLAIN_SPEED, type AddSpec, type Taken, measureCue } from "./common";
 
 /**
  * Surface vessels: a plain speed in knots and hull draft, the sea figures the airframe extractors
@@ -7,19 +7,21 @@ import { NOT_PLAIN_SPEED, type AddSpec, lengthUnits, measureCue } from "./common
  * the UAV matchers, whose units include them; reading them here again only made duplicates the
  * sink dropped. Endurance rides the shared uav/ugv matchers.
  */
-export function extractUsv(raw: string, add: AddSpec) {
+export function extractUsv(raw: string, add: AddSpec, taken: Taken) {
   measureCue(raw, add, {
     cue: cue("speed"),
-    units: [[unit("knots"), "kn"]],
+    units: ["kn"],
     key: "speed",
     label: "Speed",
     gap: 16,
     notAfter: NOT_PLAIN_SPEED,
+    taken,
   });
   measureCue(raw, add, {
     cue: cue("usvDraft"),
-    units: lengthUnits(),
+    units: LENGTH_UNITS,
     key: "draft",
     label: "Draft",
+    taken,
   });
 }

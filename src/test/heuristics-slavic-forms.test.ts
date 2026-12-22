@@ -162,8 +162,6 @@ describe("Russian and Ukrainian units and case forms", () => {
   });
 
   it.each([
-    ["where a target is hit", "поражать цели на дальности 50 км и высоте 5 км"],
-    ["the target's height", "уражає цілі висотою до 35 км"],
     ["a change of the figure", "маса бойової частини зменшилася лише на 15 кг"],
     ["a gun's calibre", "пушка калибра 30 мм"],
     ["a calibre before an adjective", "120 mm high-explosive shells"],
@@ -195,26 +193,40 @@ describe("Russian and Ukrainian units and case forms", () => {
   );
 
   it.each([
-    ["a ceiling a missile strikes at", "Ракета поражает цели, потолок 3500 м"],
-    ["one more", "The SAM can destroy drones up to a maximum altitude of 3,500 m"],
     ["a focal length", "thermal camera with a focal length of 75 mm"],
     ["a wavelength", "Длина волны 3 см, radar wavelength of 3 cm"],
     ["a barrel", "barrel length 650 mm, длина ствола 650 мм"],
     ["a propeller", "propeller diameter 380 mm"],
     ["a hole", "отверстие диаметром 2,5 метра"],
-    ["an English one", "The SAM can hit targets up to a maximum altitude of 3,500 m"],
-    [
-      "a target's height after a comma",
-      "уражає балістичні цілі на дальності до 150 км, висотою до 35 км",
-    ],
     ["letters inside a word", "Swedish media 12 m"],
     ["a target's range", "перехоплювати навіть балістичні ракети з дальністю польоту до 1500 км"],
   ])("does not read %s", (_, raw) => expect(read(raw)).toEqual([]));
 
-  it("reads the kill range and not the height beside it", () => {
-    const raw = "ракети із дальністю ураження до 70 кілометрів та висотою до 35 кілометрів";
-    expect(read(raw)).toEqual(["engagement_range=70km"]);
-  });
+  // Never the system's own range or ceiling: what a strike reaches has keys of its own.
+  it.each([
+    ["поражать цели на дальности 50 км и высоте 5 км", ["target_altitude_max=5km"]],
+    [
+      "способен поражать цели на дальности 50 км и высоте 5 км",
+      ["engagement_range=50km", "target_altitude_max=5km"],
+    ],
+    ["уражає цілі висотою до 35 км", ["target_altitude_max=35km"]],
+    ["Ракета поражает цели, потолок 3500 м", ["target_altitude_max=3500m"]],
+    [
+      "The SAM can destroy drones up to a maximum altitude of 3,500 m",
+      ["target_altitude_max=3500m"],
+    ],
+    ["The SAM can hit targets up to a maximum altitude of 3,500 m", ["target_altitude_max=3500m"]],
+    [
+      "уражає балістичні цілі на дальності до 150 км, висотою до 35 км",
+      ["engagement_range=150km", "target_altitude_max=35km"],
+    ],
+    [
+      "ракети із дальністю ураження до 70 кілометрів та висотою до 35 кілометрів",
+      ["engagement_range=70km", "target_altitude_max=35km"],
+    ],
+  ])("files what a strike reaches under the target's keys: %s", (raw, figures) =>
+    expect(read(raw).sort()).toEqual(figures),
+  );
 
   it("keeps the warhead's weight out of the launch weight", () => {
     expect(read("Вес боевой части — до 105 кг")).toEqual(["warhead=105kg"]);

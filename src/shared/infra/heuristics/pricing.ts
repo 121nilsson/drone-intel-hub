@@ -30,7 +30,7 @@ const END = "(?![\\p{L}])";
 export function extractPrice(raw: string, extra: ExtraScales = []): string | undefined {
   const MAG = extra.length ? magnitudeAlt(extra.map((x) => x.pattern)) : STATIC_MAG;
   raw = raw.replace(/[\p{Zs}]/gu, " ");
-  const AMT = `(\\d[\\d,. ]*\\d|\\d)\\s*(${MAG})?`;
+  const AMT = `(\\d[\\d,. ]{0,24}\\d|\\d)\\s*(${MAG})?`;
   const re = getRe(
     `(${CUR})\\s?${AMT}${END}(?:\\s*(?:-|–|—|to)\\s*(?:${CUR})?\\s?${AMT}${END})?`,
     "u",
@@ -54,9 +54,11 @@ export function extractPrice(raw: string, extra: ExtraScales = []): string | und
     return m[4] ? `${fmt(m[2]!, m[3])} - ${fmt(m[4], m[5])}` : fmt(m[2]!, m[3]);
   }
   // Compounds first: "50 mkr" must not read as magnitude "m" + currency "kr".
-  const c = raw.match(getRe(`(\\d[\\d,. ]*\\d|\\d)\\s*(${COMPOUND})${END}`, "iu"));
+  const c = raw.match(getRe(`(\\d[\\d,. ]{0,24}\\d|\\d)\\s*(${COMPOUND})${END}`, "iu"));
   if (c) return `${c[1]} ${c[2]!.toUpperCase()}`;
-  const w = raw.match(getRe(`(\\d[\\d,. ]*\\d|\\d)\\s*(${MAG})?\\s*(${CUR_WORD})${END}`, "iu"));
+  const w = raw.match(
+    getRe(`(\\d[\\d,. ]{0,24}\\d|\\d)\\s*(${MAG})?\\s*(${CUR_WORD})${END}`, "iu"),
+  );
   if (w) return `${w[1]}${w[2] ? ` ${w[2]}` : ""} ${w[3]!.toUpperCase()}`;
 
   return undefined;
@@ -80,7 +82,11 @@ export function extractPriceNumeric(
  */
 const PRICE_CUE = new RegExp(
   alt((l) => l.money.unitPriceCues),
-  "iu",
+  "giu",
+);
+const PER_UNIT_CUE = new RegExp(
+  alt((l) => l.money.perUnitCues),
+  "giu",
 );
 const TOTAL_CUE = new RegExp(
   alt((l) => l.money.totalCues),
@@ -120,12 +126,42 @@ function pricePhrase(clause: string, value: string): string {
   return value;
 }
 
+/** How far a price stands from the word that makes it one. */
+const PRICE_REACH = 90;
+/** "$0.70 per share", "$27,000 per flight hour": the amount buys something other than a system. */
+const PER_OTHER = new RegExp(
+  `^[\\d., ]+(?:\\p{L}+ ){0,3}?${alt((l) => l.money.perOtherCues)}(?!\\p{L})`,
+  "iu",
+);
+
+/** The first amount after a price word ("costs about $4 million"), or right before "apiece". */
+function priceByCue(clause: string, extra: ExtraScales): string | undefined {
+  const text = clause.replace(/[\p{Zs}]/gu, " ");
+  /** The price stated between `from` and `to`, when it is a system's and stands near enough. */
+  const priceIn = (from: number, to = text.length): string | undefined => {
+    const value = extractPrice(text.slice(from, to), extra);
+    const digits = value?.match(/\d[\d,. ]*/)?.[0].trim();
+    if (!value || !digits) return undefined;
+    const at = text.indexOf(digits, from);
+    return at - from <= PRICE_REACH && !PER_OTHER.test(text.slice(at, at + 60)) ? value : undefined;
+  };
+  for (const m of text.matchAll(PRICE_CUE)) {
+    const value = priceIn(m.index + m[0].length);
+    if (value) return value;
+  }
+  for (const m of text.matchAll(PER_UNIT_CUE)) {
+    const value = priceIn(Math.max(0, m.index - 40), m.index);
+    if (value) return value;
+  }
+  return undefined;
+}
+
 export function extractUnitPrice(raw: string, extra: ExtraScales = []): FoundPrice | undefined {
   for (const clause of raw.split(/(?<=[.!?;\n])\s+/)) {
-    const value = extractPrice(clause, extra);
-    if (!value) continue;
-    if (!PRICE_CUE.test(clause) || TOTAL_CUE.test(clause)) continue;
-    return { value, evidence: clause.trim().slice(0, 300), phrase: pricePhrase(clause, value) };
+    if (TOTAL_CUE.test(clause)) continue;
+    const value = priceByCue(clause, extra);
+    if (value)
+      return { value, evidence: clause.trim().slice(0, 300), phrase: pricePhrase(clause, value) };
   }
   return undefined;
 }

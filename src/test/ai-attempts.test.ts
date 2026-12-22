@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.stubEnv("AI_SKIP_PROVIDERS", "");
   vi.stubEnv("DEEPRELAY_MAX_OUTPUT_TOKENS", "");
   vi.stubEnv("GROQ_MAX_OUTPUT_TOKENS", "");
+  vi.stubEnv("DEEPRELAY_TIER2_REASONING_EFFORT", "");
   vi.stubEnv("DEEPRELAY_API_KEY", "synthetic");
   vi.stubEnv("NVIDIA_API_KEY", "synthetic");
   vi.stubEnv("DEEPRELAY_MODEL_MULTIPLIERS", JSON.stringify({ [model]: 12, standard: 1 }));
@@ -69,6 +70,7 @@ describe("physical AI attempt metering", () => {
         model,
         max_tokens: purpose === "extraction_tier2" ? 16384 : 8192,
         temperature: 0,
+        ...(purpose === "extraction_tier2" ? { reasoning_effort: "high" } : {}),
         messages: [
           { role: "system", content: data.system },
           { role: "user", content: data.prompt },
@@ -220,6 +222,48 @@ describe("physical AI attempt metering", () => {
     await chatCompletionOnce({ ...data, purpose: "entailment" });
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(body(2)).not.toHaveProperty("temperature");
+  });
+
+  it("bounds the thinking of a deep extraction and of the probe that stands in for one", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply());
+    vi.stubGlobal("fetch", fetch);
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    const deep = { ...data, purpose: "extraction_tier2" as const };
+    await chatCompletionOnce({ ...data, purpose: "probe", routeAs: "extraction_tier2" });
+    expect(body(0).reasoning_effort).toBe("high");
+    // Not measured for these, or on another provider's own scale: they keep their default.
+    await chatCompletionOnce({ ...data, purpose: "extraction_tier1" });
+    expect(body(1)).not.toHaveProperty("reasoning_effort");
+    vi.stubEnv("GROQ_API_KEY", "synthetic");
+    await chatCompletionOnce({ ...deep, provider: "groq" });
+    expect(body(2)).not.toHaveProperty("reasoning_effort");
+    await chatCompletionOnce({ ...deep, apiKey: "test", baseUrl: "https://example.invalid" });
+    expect(body(3)).not.toHaveProperty("reasoning_effort");
+    vi.stubEnv("DEEPRELAY_TIER2_REASONING_EFFORT", "default");
+    await chatCompletionOnce(deep);
+    expect(body(4)).not.toHaveProperty("reasoning_effort");
+    vi.stubEnv("DEEPRELAY_TIER2_REASONING_EFFORT", "medium");
+    await chatCompletionOnce(deep);
+    expect(body(5).reasoning_effort).toBe("medium");
+  });
+
+  it("drops a reasoning effort the model refuses and remembers it, keeping the rest", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const message = "`reasoning_effort` is not supported with this model";
+    const refusal = new Response(JSON.stringify({ error: { message } }), { status: 400 });
+    const fetch = vi
+      .fn(async (_url: string, _init: RequestInit) => reply())
+      .mockResolvedValueOnce(refusal);
+    vi.stubGlobal("fetch", fetch);
+    const deep = { ...data, purpose: "extraction_tier2" as const };
+    expect(await chatCompletionOnce(deep)).toMatchObject({ ok: true, provider: "deeprelay" });
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    expect(body(0).reasoning_effort).toBe("high");
+    expect(body(1)).not.toHaveProperty("reasoning_effort");
+    expect(body(1)).toMatchObject({ max_tokens: 16384, temperature: 0 });
+    await chatCompletionOnce(deep);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(body(2)).not.toHaveProperty("reasoning_effort");
   });
 
   it("gives up on a 400 that has nothing to do with the output limit", async () => {

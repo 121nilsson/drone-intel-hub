@@ -467,7 +467,7 @@ export async function fetchAllSources(
   // Before those: posts read while a model they were owed did not answer (degraded-reread.server.ts).
   let rereadCount = 0;
   if (!p.stopReason && p.remaining === 0) {
-    rereadCount = await rereadDegraded(dispatches, REANALYSIS_BATCH);
+    rereadCount = await rereadDegraded(dispatches, candidates, REANALYSIS_BATCH);
     if (rereadCount)
       console.log(
         `[sources:sync] queued ${rereadCount} post(s) read without a model to be read again`,
