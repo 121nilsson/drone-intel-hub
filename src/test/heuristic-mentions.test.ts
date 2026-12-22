@@ -121,6 +121,52 @@ describe("whose sentence it is", () => {
     expect(clausesOf(`The Hornet flew. ${next}`, [sure("Hornet")])[0]).not.toContain("100");
   });
 
+  it("gives a numbered variant's sentence to the variant, not to the family inside its name", () => {
+    const [family, variant] = clausesOf("The Geran-5 can fly at up to 600 km/h.", [
+      sure("Geran"),
+      sure("Geran-5"),
+    ]);
+    expect(family).toBe("");
+    expect(variant).toContain("600");
+    expect(clausesOf("The Geran flies at 180 km/h.", [sure("Geran"), sure("Geran-5")])).toEqual([
+      "The Geran flies at 180 km/h.",
+      "",
+    ]);
+  });
+
+  it("does not take a mention from a system for a phrase that may be no name", () => {
+    const [own] = clausesOf("The Skyhammer Interceptor flew. It has a range of 30 km.", [
+      sure("Skyhammer"),
+      unsure("Skyhammer Interceptor"),
+    ]);
+    expect(own).toContain("30 km");
+  });
+
+  it.each([
+    ["In addition to the Hornet, the firm makes the Viper."],
+    ["На відміну від Hornet, ракета Viper велика."],
+    ["В отличие от Hornet, ракета Viper велика."],
+  ])("does not carry on a system only compared with: %s", (first) => {
+    const [hornet, viper] = clausesOf(`${first} It reached 90 km/h.`, [
+      sure("Hornet"),
+      sure("Viper"),
+    ]);
+    expect(hornet).not.toContain("90");
+    expect(viper).toContain("90");
+  });
+
+  it("does not take the subject from what a pronoun's sentence compares with", () => {
+    const [hornet] = clausesOf("It was developed from the Hornet. It reached 90 km/h.", [
+      sure("Hornet"),
+    ]);
+    expect(hornet).not.toContain("90");
+    const [viper] = clausesOf(
+      "The Viper flew. It was developed from the Hornet. It reached 90 km/h.",
+      [sure("Viper"), sure("Hornet")],
+    );
+    expect(viper).toContain("90");
+  });
+
   it("does not let a capitalised phrase take the subject", () => {
     const [hornet] = clausesOf("The Hornet flew. Key Points: it reached 90 km/h.", [
       sure("Hornet"),

@@ -74,7 +74,7 @@ function scan(raw: string, catalog: Drone[], deep: boolean, rules?: RuleSnapshot
     systems.map((x) => {
       const entry = x.matchId ? byId.get(x.matchId) : undefined;
       return entry
-        ? { names: [x.name, ...catalogNames(entry)], sure: true }
+        ? { names: [x.name, ...catalogNames(entry)], entry, sure: true }
         : { names: [x.name], sure: /\d/.test(x.name) };
     }),
   );

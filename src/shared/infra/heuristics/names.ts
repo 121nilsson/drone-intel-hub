@@ -145,9 +145,16 @@ interface Span {
   text: string;
 }
 
-interface Hit {
-  d: Drone;
-  /** The first of the entry's names the text holds. */
+/** A system to look for in a text, by every name it goes by. */
+export interface Named {
+  names: readonly string[];
+  /** Its catalogue entry; without one the first of the names is its own. */
+  entry?: Pick<Drone, "name" | "cyrillic">;
+}
+
+interface Hit<T extends Named> {
+  system: T;
+  /** The first of the system's names the text holds. */
   name: string;
   spans: Span[];
 }
@@ -193,7 +200,8 @@ function isPlainWord(raw: string, { start, text }: Span, name: string): boolean 
 }
 
 /** How surely a mention means this entry: its whole name, one of its names, a family's alias. */
-function claimOn(d: Drone, text: string): number {
+function claimOn({ names, entry }: Named, text: string): number {
+  const d = entry ?? { name: names[0]!, cyrillic: undefined };
   const key = phoneticKey(text);
   if (phoneticKey(d.name) === key) return 3;
   if ([d.cyrillic ?? "", ...d.name.split(/\s*\/\s*/)].some((n) => phoneticKey(n) === key)) return 2;
@@ -202,20 +210,34 @@ function claimOn(d: Drone, text: string): number {
 }
 
 /**
- * One mention, one system. The matcher asks of each name alone whether the text holds it, so on
- * its own it also finds "power" for POWER, IRIS in "IRIS-T", and three entries for one "Shahed".
- * On 1,534 posts scored against the AI reading, those were right 42 times of 511, 54 of 601 and
- * 83 of 360. A mention is therefore dropped when it
+ * The systems a text names, in the order given: one mention, one system. The matcher asks of each
+ * name alone whether the text holds it, so on its own it also finds "power" for POWER, IRIS in
+ * "IRIS-T", and three entries for one "Shahed". On 1,534 posts scored against the AI reading,
+ * those were right 42 times of 511, 54 of 601 and 83 of 360. A mention is therefore dropped when it
  *  - is written as an ordinary word (isPlainWord), unless the entry's name is;
  *  - stands inside a longer mention of another entry;
  *  - is the same words as another entry's mention that names it more surely (claimOn).
  */
-function oneSystemPerMention(raw: string, hits: Hit[]): Hit[] {
+export function namedIn<T extends Named>(raw: string, systems: readonly T[]): Hit<T>[] {
+  const found = systems.flatMap((system) => {
+    const held = system.names.filter((n) => mentionsName(raw, n));
+    return held.length ? [{ system, held }] : [];
+  });
+  if (!found.length) return [];
+  // After the search: the matcher remembers one text, and this asks it about many short ones.
+  const spansOf = spanFinder(raw);
+  const hits: Hit<T>[] = found.map(({ system, held }) => ({
+    system,
+    name: held[0]!,
+    spans: held.flatMap(spansOf),
+  }));
   const known = hits.filter((h) => h.spans.length);
   for (const h of known)
     h.spans = h.spans.filter((span) => h.name === span.text || !isPlainWord(raw, span, h.name));
   const all = known
-    .flatMap((h) => h.spans.map((span) => ({ d: h.d, span, claim: claimOn(h.d, span.text) })))
+    .flatMap(({ system, spans }) =>
+      spans.map((span) => ({ system, span, claim: claimOn(system, span.text) })),
+    )
     .sort((a, b) => a.span.start - b.span.start || b.span.end - a.span.end);
   const lost = new Set<Span>();
   // Sorted by start, the longest first: what covers a mention stands before it, and near.
@@ -223,7 +245,7 @@ function oneSystemPerMention(raw: string, hits: Hit[]): Hit[] {
   for (const x of all) {
     open = open.filter((o) => o.span.end >= x.span.end);
     for (const o of open) {
-      if (o.d === x.d) continue;
+      if (o.system === x.system) continue;
       const same = o.span.start === x.span.start && o.span.end === x.span.end;
       if (!same || o.claim > x.claim) lost.add(x.span);
       else if (x.claim > o.claim) lost.add(o.span);
@@ -244,16 +266,12 @@ export function resolveSystems(
   const systems: DetectedSystem[] = [];
   const seen = new Set<string>();
   // The catalogue's names, read once: step 2 compares every detected name against all of them.
-  const entries = catalog.map((d) => ({ d, names: catalogNames(d) }));
+  const entries = catalog.map((entry) => ({ entry, names: catalogNames(entry) }));
   // 1. Catalog mentions, in any script or romanisation ("Ланцет" finds Lancet)
-  const found = entries.flatMap(({ d, names }) => {
-    const held = names.filter((n) => mentionsName(raw, n));
-    return held.length ? [{ d, held }] : [];
-  });
-  // After the search: the matcher remembers one text, and this asks it about many short ones.
-  const spansOf = spanFinder(raw);
-  const hits = found.map(({ d, held }) => ({ d, name: held[0]!, spans: held.flatMap(spansOf) }));
-  for (const { d, name: hit } of oneSystemPerMention(raw, hits)) {
+  for (const {
+    system: { entry: d },
+    name: hit,
+  } of namedIn(raw, entries)) {
     if (seen.has(d.id)) continue;
     seen.add(d.id);
     const nameForms = [d.name, d.cyrillic, ...d.name.split(/\s*\/\s*/)];
@@ -280,12 +298,12 @@ export function resolveSystems(
     // Nor is a matched system in another case: «Герани-5» is Geran-5, «Герани-5 Сикер» is not.
     if (
       entries.some(
-        (e) => seen.has(e.d.id) && e.names.some((o) => inflectedNumbered(n, o).includes(n)),
+        (e) => seen.has(e.entry.id) && e.names.some((o) => inflectedNumbered(n, o).includes(n)),
       )
     )
       continue;
     // Two names are variants when any of their splits share a stem and differ in the variant.
-    splits ??= entries.map((e) => ({ id: e.d.id, splits: e.names.flatMap(keyedBases) }));
+    splits ??= entries.map((e) => ({ id: e.entry.id, splits: e.names.flatMap(keyedBases) }));
     const own = keyedBases(n);
     const parent = splits.find((e) =>
       e.splits.some((y) => own.some((x) => x.stem === y.stem && x.variant !== y.variant)),
