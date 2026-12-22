@@ -69,6 +69,12 @@ describe("EventsPanel", () => {
     expect(document.body.textContent).not.toMatch(/Wed, 16/);
   });
 
+  it("does not pass the day a post was read off as the day it was published", () => {
+    const { publishedAt: _none, ...unpublished } = src("Sentence x");
+    render(<EventsPanel events={[event("x", { sources: [unpublished] })]} />);
+    expect(screen.getByText("read 22 Dec 2026")).toBeVisible();
+  });
+
   it("opens the reports behind an event that has several, and says how many outlets", () => {
     render(
       <EventsPanel
@@ -121,6 +127,8 @@ describe("EventsPanel", () => {
     ).toBeVisible();
     expect(screen.getByText("16 December 2026")).toBeVisible();
     expect(screen.queryByText("Date not stated")).toBeNull();
+    // The group is cut at 11 of its 13; its heading counts them all.
+    expect(screen.getByText("10 December 2026").parentElement).toHaveTextContent(/13/);
     expect(screen.getAllByText(/^“Sentence/)).toHaveLength(12);
     fireEvent.click(screen.getByRole("button", { name: "Show 3 more events" }));
     expect(screen.getAllByText(/^“Sentence/)).toHaveLength(15);

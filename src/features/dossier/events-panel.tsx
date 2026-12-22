@@ -7,13 +7,14 @@ import { isNotASighting } from "@/entities/media/gallery";
 import { isEvidence, type MediaAsset } from "@/entities/media/types";
 import {
   eventRows,
+  firstRows,
   groupEventRows,
   isAhead,
   postCount,
   type EventGroup,
   type EventRow,
 } from "@/entities/drone/event-rows";
-import { reportedOn, sourceUrl } from "@/entities/drone/reported-events";
+import { publishedOn, reportedOn, sourceUrl } from "@/entities/drone/reported-events";
 import type { ReportedEvent, ReportedEventKind, ReportedEventSource } from "@/entities/drone/types";
 import { useDispatches } from "@/shared/infra/use-services";
 import { CompactGroup, CompactList } from "@/shared/ui/compact-list";
@@ -77,10 +78,11 @@ export function EventsPanel({
       // "Recent" is what has happened; what lies ahead only fills up a short list.
       const past = matching.filter((r) => !isAhead(r.event, today));
       const ahead = matching.filter((r) => isAhead(r.event, today));
-      return [{ kind: "period", period: "", rows: [...past, ...ahead].slice(0, PREVIEW) }];
+      const shown = [...past, ...ahead].slice(0, PREVIEW);
+      return [{ kind: "period", period: "", rows: shown, total: shown.length }];
     }
-    const shown = long && !showAll ? matching.slice(0, SHOWN) : matching;
-    return groupEventRows(shown, today, long ? "day" : "month");
+    const all = groupEventRows(matching, today, long ? "day" : "month");
+    return long && !showAll ? firstRows(all, SHOWN) : all;
   }, [matching, preview, long, showAll, today]);
   const hiddenRows = preview ? 0 : matching.length - groups.reduce((n, g) => n + g.rows.length, 0);
 
@@ -220,7 +222,7 @@ export function EventsPanel({
                         ? "Date not stated"
                         : periodText(g.period)
                   }
-                  count={g.rows.length}
+                  count={g.total}
                   meta={g.kind === "ahead" ? `after today, ${dayText(today)}` : undefined}
                 >
                   <li>{items}</li>
@@ -306,11 +308,12 @@ function EventPicture({
   );
 }
 
-/** The outlet, linked to the post, and the day it was published. */
+/** The outlet, linked to the post, and the day it was published, or read when it states none. */
 function PassageSource({ s }: { s: ReportedEventSource }) {
   const url = sourceUrl(s.source);
   const outlet = s.source.split(" · ")[0];
-  const day = reportedOn(s);
+  const published = publishedOn(s);
+  const day = published || reportedOn(s);
   return (
     <>
       {url ? (
@@ -318,7 +321,12 @@ function PassageSource({ s }: { s: ReportedEventSource }) {
       ) : (
         <span className="min-w-0 truncate">{outlet}</span>
       )}
-      {day && <span className="text-muted-foreground">{dayText(day)}</span>}
+      {day && (
+        <span className="text-muted-foreground">
+          {published ? "" : "read "}
+          {dayText(day)}
+        </span>
+      )}
     </>
   );
 }
@@ -354,11 +362,7 @@ function EventItem({
         >
           {event.date ? dayText(event.date) : "Not dated"}
         </p>
-        {wording && (
-          <p className="line-clamp-3 text-xs text-muted-foreground" title={wording}>
-            {wording}
-          </p>
-        )}
+        {wording && <p className="text-xs wrap-anywhere text-muted-foreground">{wording}</p>}
       </div>
       <TimelineNode
         icon={EVENT_KIND_ICON[event.kind]}

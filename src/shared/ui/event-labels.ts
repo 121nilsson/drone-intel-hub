@@ -10,6 +10,7 @@ import {
   Truck,
   type LucideIcon,
 } from "lucide-react";
+import { normalizeDate } from "@/entities/normalization/dates";
 import type { ReportedEvent, ReportedEventKind } from "@/entities/drone/types";
 
 /** How a reported event reads on the dossier and in the briefing. */
@@ -71,14 +72,20 @@ export function periodText(period: string): string {
 
 /**
  * The report's own wording of the date, where it says something the resolved date does not: "first
- * quarter of 2030" beside 2030, "over the past 24 hours" beside no date at all. Not "16 December"
- * beside 16 Dec 2026, nor "in December 2026" beside Dec 2026.
+ * quarter of 2030" beside 2030, "14-16 December" or "by 16 December" beside 16 Dec 2026, "over the
+ * past 24 hours" beside no date at all. Not "16 December" beside 16 Dec 2026, nor "in December 2026"
+ * beside Dec 2026. "Today" is the report's today, so beside its day it only misleads.
  */
 export function eventWording(e: Pick<ReportedEvent, "date" | "dateLabel">): string | undefined {
   const wording = e.dateLabel?.trim();
   if (!wording || !e.date) return wording || undefined;
-  if (e.date.length === 10) return undefined;
-  const said = wording.toLowerCase().replace(/^(?:in|during)\s+/, "");
+  const said = wording.toLowerCase().replace(/^(?:in|during|on)\s+/, "");
+  if (e.date.length === 10) {
+    if (/^(?:today|yesterday)$/.test(said)) return undefined;
+    const day = said.replace(/(\d)(?:st|nd|rd|th)\b/, "$1");
+    const read = normalizeDate(day) ?? normalizeDate(`${day} ${e.date.slice(0, 4)}`);
+    return read === e.date ? undefined : wording;
+  }
   const same = [e.date, dayText(e.date), periodText(e.date)].map((t) => t.toLowerCase());
   return same.includes(said) ? undefined : wording;
 }

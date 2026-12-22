@@ -130,15 +130,23 @@ export function toReportedEvent(e: ExtractedEvent, ctx: EventContext): ReportedE
   };
 }
 
-/** The UTC day of a stored time. An RSS post keeps its feed's "Tue, 22 Dec 2026 08:26:27 +0000". */
+/**
+ * The UTC day of a stored time. An RSS post keeps its feed's "Tue, 22 Dec 2026 08:26:27 +0000". A
+ * time without a zone is read as UTC: read as local, its day would depend on the machine.
+ */
 const utcDay = (at: string | undefined): string => {
-  const t = Date.parse(at ?? "");
+  if (!at) return "";
+  const zoned = /(?:[A-Z]{1,5}|[+-]\d\d:?\d\d)$/.test(at);
+  if (!zoned && /^\d{4}-\d\d-\d\d/.test(at)) return at.slice(0, 10);
+  const t = Date.parse(zoned ? at : `${at} UTC`);
   return Number.isNaN(t) ? "" : new Date(t).toISOString().slice(0, 10);
 };
 
+/** The day a report was published, where its post says so. */
+export const publishedOn = (s: ReportedEventSource): string => utcDay(s.publishedAt);
+
 /** The day a report was published, or was read when its post carries no date. */
-export const reportedOn = (s: ReportedEventSource): string =>
-  utcDay(s.publishedAt) || utcDay(s.date);
+export const reportedOn = (s: ReportedEventSource): string => publishedOn(s) || utcDay(s.date);
 
 /** The day a report was published, standing in for the day of an event it dates no further. */
 const reportDay = (e: ReportedEvent) => (e.sources[0] ? reportedOn(e.sources[0]) : "");

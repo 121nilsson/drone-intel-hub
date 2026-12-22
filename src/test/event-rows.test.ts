@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { eventRows, groupEventRows, isAhead, postCount } from "@/entities/drone/event-rows";
-import { eventTime, firstSeen, sameEvent, timeline } from "@/entities/drone/reported-events";
+import {
+  eventRows,
+  firstRows,
+  groupEventRows,
+  isAhead,
+  postCount,
+} from "@/entities/drone/event-rows";
+import {
+  eventTime,
+  firstSeen,
+  publishedOn,
+  sameEvent,
+  timeline,
+} from "@/entities/drone/reported-events";
 import type { ReportedEvent, ReportedEventSource } from "@/entities/drone/types";
 import { eventWording, periodText } from "@/shared/ui/event-labels";
 
@@ -35,6 +47,16 @@ describe("the day of a report from an RSS feed", () => {
     expect(sameEvent(event({}, [src("a")]), older)).toBe(false);
   });
 
+  it.each([
+    ["2026-12-22 00:30:00", "2026-12-22"],
+    ["2026-12-22", "2026-12-22"],
+    ["22 Dec 2026 00:30", "2026-12-22"],
+    ["2026-12-22T00:30:00+02:00", "2026-12-21"],
+    ["Tue, 22 Dec 2026 00:30:00 GMT", "2026-12-22"],
+  ])("%s is the UTC day %s on any machine", (publishedAt, day) => {
+    expect(publishedOn(src("a", { publishedAt }))).toBe(day);
+  });
+
   it("can be the earliest a system is seen, and falls back to when the post was read", () => {
     const e = event({}, [src("a", { publishedAt: "Mon, 01 Dec 2025 08:00:00 +0000" })]);
     expect(firstSeen({ reportedEvents: [event({ date: "2026-12-16" }), e] })).toMatchObject({
@@ -48,13 +70,13 @@ describe("the day of a report from an RSS feed", () => {
 describe("rows of the timeline", () => {
   const bern = { date: "2026-12-16", place: "Bern", country: "CH" };
 
-  it("shows a sentence the reader filed under two kinds once, under neither", () => {
+  it("shows a sentence filed with and without a kind once, under the kind that was read", () => {
     const rows = eventRows([
       event({ ...bern, kind: "delivery" }),
       event(bern, [src("the contract was signed in Bern on 16 December")]),
     ]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.event.kind).toBe("other");
+    expect(rows[0]!.event.kind).toBe("delivery");
     expect(rows[0]!.passages.map((p) => p.evidence)).toEqual([
       "The contract was signed in Bern on 16 December.",
     ]);
@@ -65,6 +87,12 @@ describe("rows of the timeline", () => {
     ["places", { place: "Kyiv" }, { place: "Odesa" }],
     ["countries", { country: "UA" }, { country: "PL" }],
     ["kinds", { kind: "strike" as const }, { kind: "shootdown" as const }],
+    ["days in words", { place: "Samara", dateLabel: "on Monday" }, { dateLabel: "on Friday" }],
+    [
+      "halves of a year",
+      { date: "2030", dateLabel: "early 2030" },
+      { date: "2030", dateLabel: "late 2030" },
+    ],
   ])("keeps two events of one sentence apart when it states two %s", (_what, a, b) => {
     expect(eventRows([event(a), event(b)])).toHaveLength(2);
   });
@@ -95,6 +123,25 @@ describe("rows of the timeline", () => {
     const rows = eventRows([event({}, [src("hit 10")]), event({}, [src("hit 100")])]);
     expect(rows).toHaveLength(2);
     expect(eventRows([event({}, [src("Kyiv, hit")]), event({}, [src("Kyiv")])])).toHaveLength(1);
+  });
+
+  it("finds a passage at its second mention, and drops every passage a longer one holds", () => {
+    expect(
+      eventRows([event({}, [src("hit 100, then hit 10")]), event({}, [src("hit 10")])]),
+    ).toHaveLength(1);
+    const [row] = eventRows([
+      event({}, [
+        src("The contract"),
+        src("signed in Bern"),
+        src("The contract was signed in Bern"),
+      ]),
+    ]);
+    expect(row!.passages.map((p) => p.evidence)).toEqual(["The contract was signed in Bern"]);
+  });
+
+  it("keeps the wording of the date whichever reading has it", () => {
+    const rows = eventRows([event(), event({ dateLabel: "over the past 24 hours" })]);
+    expect(rows.map((r) => r.event.dateLabel)).toEqual(["over the past 24 hours"]);
   });
 
   it("does not change what is stored", () => {
@@ -139,6 +186,19 @@ describe("groups of the timeline", () => {
     ]);
   });
 
+  it("puts a month after the days that start with it", () => {
+    const dates = ["2026-12", "2026-12-01", "2026"].map((date) => event({ date }));
+    expect(timeline(dates).map((e) => e.date)).toEqual(["2026-12-01", "2026-12", "2026"]);
+  });
+
+  it("cut to the first rows, still says how many each group has", () => {
+    const cut = firstRows(groupEventRows(rows, TODAY, "month"), 3);
+    expect(cut.map((g) => [g.kind, g.rows.length, g.total])).toEqual([
+      ["ahead", 2, 2],
+      ["period", 1, 2],
+    ]);
+  });
+
   it("does not call today, this month or this year ahead", () => {
     for (const date of [TODAY, "2026-12", "2026"])
       expect(isAhead(event({ date }), TODAY)).toBe(false);
@@ -162,6 +222,16 @@ describe("dates in words", () => {
     ["2026-12", "early December 2026", "early December 2026"],
     ["2026-12", "in December 2026", undefined],
     ["2026-12-16", "16 December", undefined],
+    ["2026-12-16", "on December 16, 2026", undefined],
+    ["2025-12-10", "10th December", undefined],
+    ["2026-12-04", "Dec. 4, 2026", undefined],
+    ["2026-12-21", "21 грудня 2026", undefined],
+    ["2026-12-12", "12 декабря", undefined],
+    ["2026-12-11", "today", undefined],
+    ["2026-12-16", "14-16 December", "14-16 December"],
+    ["2027-12-31", "by 31 December 2027", "by 31 December 2027"],
+    ["2026-12-09", "since 9 December", "since 9 December"],
+    ["2026-03-12", "12 March 2025", "12 March 2025"],
     ["2027", "2027", undefined],
     ["2027", undefined, undefined],
   ])("%s with the wording %s shows %s", (date, dateLabel, shown) => {

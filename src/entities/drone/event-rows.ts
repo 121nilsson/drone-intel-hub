@@ -29,8 +29,9 @@ const postOf = (s: ReportedEventSource) => s.sourceId ?? s.source;
 const WORD = /[\p{L}\p{N}]/u;
 /** Whether a quote holds another, at whole words: "hit 10" is not a part of "hit 100". */
 function holds(long: string, short: string): boolean {
-  const i = long.indexOf(short);
-  return i >= 0 && !WORD.test(long[i - 1] ?? "") && !WORD.test(long[i + short.length] ?? "");
+  for (let i = long.indexOf(short); i >= 0; i = long.indexOf(short, i + 1))
+    if (!WORD.test(long[i - 1] ?? "") && !WORD.test(long[i + short.length] ?? "")) return true;
+  return false;
 }
 
 /** The same post in the same words, or in words of which one holds the other. */
@@ -44,16 +45,18 @@ const agree = (a: string | undefined, b: string | undefined) => !a || !b || fold
 
 /**
  * Whether two events can be one. A sentence may well state two ("struck Kyiv and Odesa", "the first
- * in 2028 and the last in 2030"), so a different date, place, country or kind keeps them apart.
+ * in 2028 and the last in 2030"), so a different date, place, country or kind keeps them apart, and
+ * so does a different wording of a date that is not a whole day ("on Monday", "on Friday").
  * `other` is no kind of its own: it says the reader found none.
  */
 const compatible = (a: ReportedEvent, b: ReportedEvent) =>
   a.date === b.date &&
+  (a.date?.length === 10 || agree(a.dateLabel, b.dateLabel)) &&
   agree(a.place, b.place) &&
   agree(a.country, b.country) &&
   (a.kind === b.kind || a.kind === "other" || b.kind === "other");
 
-/** One row for each event, newest first. Where the reader gave one sentence two kinds, neither is shown. */
+/** One row for each event, newest first, with what any reading of its sentence stated. */
 export function eventRows(events: readonly ReportedEvent[]): EventRow[] {
   const held: ReportedEvent[][] = [];
   for (const e of timeline(events)) {
@@ -68,15 +71,20 @@ export function eventRows(events: readonly ReportedEvent[]): EventRow[] {
   return held.map((row) => {
     const passages: ReportedEventSource[] = [];
     for (const s of row.flatMap((e) => e.sources)) {
-      const i = passages.findIndex((p) => samePassage(p, s));
-      if (i < 0) passages.push(s);
-      else if (s.evidence.length > passages[i]!.evidence.length) passages[i] = s;
+      const same = passages.filter((p) => samePassage(p, s));
+      if (same.some((p) => p.evidence.length >= s.evidence.length)) continue;
+      // The longer passage takes the place of the first it holds; the others it holds go too.
+      if (same.length) passages[passages.indexOf(same[0]!)] = s;
+      else passages.push(s);
+      for (const p of same.slice(1)) passages.splice(passages.indexOf(p), 1);
     }
     const place = row.find((e) => e.place)?.place;
     const country = row.find((e) => e.country)?.country;
+    const dateLabel = row.find((e) => e.dateLabel)?.dateLabel;
     const event: ReportedEvent = {
       ...row[0]!,
-      kind: row.every((e) => e.kind === row[0]!.kind) ? row[0]!.kind : "other",
+      kind: row.find((e) => e.kind !== "other")?.kind ?? "other",
+      ...(dateLabel ? { dateLabel } : {}),
       ...(place ? { place } : {}),
       ...(country ? { country } : {}),
       sources: passages,
@@ -100,6 +108,8 @@ export interface EventGroup {
   /** "2026-12-21", "2026-12" or "2026"; empty unless `kind` is `period`. */
   period: string;
   rows: EventRow[];
+  /** How many rows belong here, also when `rows` is cut (`firstRows`). */
+  total: number;
 }
 
 /** An event dated after `today` (an ISO day). One dated only by the current year is not ahead. */
@@ -132,9 +142,19 @@ export function groupEventRows(
           : event.date!.slice(0, 7);
     const key = `${kind}|${period}`;
     const group = groups.get(key);
-    if (group) group.rows.push(row);
-    else groups.set(key, { kind, period, rows: [row] });
+    if (group) group.total = group.rows.push(row);
+    else groups.set(key, { kind, period, rows: [row], total: 1 });
   }
   const all = [...groups.values()];
   return [...all.filter((g) => g.kind !== "undated"), ...all.filter((g) => g.kind === "undated")];
+}
+
+/** The groups down to the first `n` rows. Each still says how many it has in all. */
+export function firstRows(groups: readonly EventGroup[], n: number): EventGroup[] {
+  let left = n;
+  return groups.flatMap((g) => {
+    const rows = g.rows.slice(0, left);
+    left -= rows.length;
+    return rows.length ? [{ ...g, rows }] : [];
+  });
 }
