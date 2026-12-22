@@ -108,8 +108,7 @@ function FigureRow({
           {c.observedSpread ? c.observedSpread.min + "–" + c.observedSpread.max : "—"}
         </span>
         <span className="col-start-2 row-start-2 font-mono text-xs sm:col-auto sm:row-auto">
-          {c.sources}
-          <span className="sm:sr-only"> source{c.sources === 1 ? "" : "s"}</span>
+          {c.sources} <span className="sm:sr-only">source{c.sources === 1 ? "" : "s"}</span>
         </span>
         <span className="col-start-2 row-start-1 sm:col-auto sm:row-auto">
           <span className="sr-only">Confidence </span>
