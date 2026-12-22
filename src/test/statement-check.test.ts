@@ -304,6 +304,9 @@ describe("statementVerdict", () => {
     ["on_water", spec("range_land", "km"), "8 km", "It covers 8 km on water.", "en"],
     ["on_water", spec("range_land", "km"), "8 км", "Запас ходу на воді — 8 км.", "uk"],
     ["on_water", spec("range_land", "km"), "8 км", "Запас хода на воде — 8 км.", "ru"],
+    ["one_flight", spec("speed", "Mach"), "0.8", "It completed maneuvers at up to Mach 0.8.", "en"],
+    ["one_flight", spec("speed", "Mach"), "0,8", "Апарат розігнався до швидкості 0,8 Маха.", "uk"],
+    ["one_flight", spec("speed", "Mach"), "0,8", "Аппарат разогнался до скорости 0,8 Маха.", "ru"],
   ])("doubts a figure of another kind (%s): %s %s in %s", (rule, attribute, value, passage) => {
     expect(statementVerdict(attribute, value, passage.toLowerCase(), passage)).toMatchObject({
       applicable: true,

@@ -59,6 +59,9 @@ const TRADE =
  */
 const ONE_FLIGHT =
   /(?<!\p{L})(?:flew|travel(?:l)?ed|covered|completed|landed|logged|stayed (?:aloft|airborne)|remained (?:aloft|airborne)|was flown|trip|подола(?:в|ла|ло|ли)|пролет[іе](?:в|л|ла|ло|ли)|преодолел\p{L}*|долетел\p{L}*|долет[іи]\p{L}+|пройшо?в|прошел|прошёл|протрима\p{L}+|продержал\p{L}*)(?!\p{L})/iu;
+/** A speed reached in one test: "розігнався до швидкості 0,8 Маха", "maneuvers at speeds up to Mach 0.8". */
+const ONE_TEST =
+  /(?<!\p{L})(?:(?:test|first|maiden) flight|maneuvers?|manoeuvres?|розігна(?:в|ла|ли)\p{L}*|разогна(?:л|ла|ли)\p{L}*|під час (?:[\p{L}-]+\s+){0,2}(?:польоту|набору|випробуван\p{L}*)|во время (?:[\p{L}-]+\s+){0,2}(?:пол[её]та|набора|испытани\p{L}*))(?!\p{L})/iu;
 /** Words that say the event was a capability shown, or that the sentence states one. */
 const CAPABILITY =
   /(?<!\p{L})(?:can|could|capable|able to|up to|maximum|max|range of|endurance of|здатн\p{L}*|способн\p{L}*|мож(?:е|уть|ет)|могут|максимальн\p{L}*|до(?=\s*\d))(?!\p{L})/iu;
@@ -221,6 +224,12 @@ export function statementVerdict(
       return uncertain(
         "attribute_words.speed_limit",
         `the speed is a limit someone set ("${limit[0].trim()}"), not the system's own`,
+      );
+    const test = ONE_TEST.exec(passage);
+    if (test)
+      return uncertain(
+        "attribute_words.one_flight",
+        `the speed is one test's ("${test[0].trim()}"), not what the system can do`,
       );
   }
   if (/range.*(?:land|ground|road)|(?:land|ground|road).*range/.test(key)) {
