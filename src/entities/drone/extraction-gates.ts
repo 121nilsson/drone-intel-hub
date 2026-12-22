@@ -138,12 +138,65 @@ function mergeSystems(
 }
 
 /**
+ * An AI reading whose primary system has no slice of its own, with one made from its top level.
+ *
+ * The prompt asks for the primary system's figures in both places, and a model sometimes gives
+ * them only at the top. When the post is then split by system, only slices are read, so those
+ * figures were lost. Only what no other slice states is taken: a model that also lists another
+ * system's figure at the top must not file it under the primary. The slice carries the reading's
+ * own identity and confidence and meets the same evidence brake, thresholds and verifier as any
+ * other. A primary that does have a slice is left as the model filed it.
+ */
+function withPrimarySlice(e: Extraction): Extraction {
+  if (e.metadata?.engine !== "ai" || !e.name || !e.specs.length) return e;
+  const slices = e.systemExtractions ?? [];
+  const own = new Set(keysOf({ name: e.name, aliases: e.aliases }));
+  if (
+    slices.some((s) => (e.matchId && s.matchId === e.matchId) || keysOf(s).some((k) => own.has(k)))
+  )
+    return e;
+  const elsewhere = new Set(slices.flatMap((s) => s.specs.map(restateKey)));
+  const specs = e.specs.filter((s) => !elsewhere.has(restateKey(s)));
+  if (!specs.length) return e;
+  /** The top level's items that no other system's slice holds too. */
+  const unstated = <T>(top: T[] = [], of: (s: SystemExtraction) => T[] | undefined): T[] => {
+    const held = new Set(slices.flatMap((s) => (of(s) ?? []).map((x) => JSON.stringify(x))));
+    return top.filter((x) => !held.has(JSON.stringify(x)));
+  };
+  const variantOf = e.systems?.find((s) => nameKey(s.name) === nameKey(e.name!))?.variantOf;
+  const primary: SystemExtraction = {
+    name: e.name,
+    aliases: e.aliases,
+    ...(e.matchId ? { matchId: e.matchId } : {}),
+    ...(variantOf ? { variantOf } : {}),
+    ...(e.domain ? { domain: e.domain } : {}),
+    ...(e.origin ? { origin: e.origin } : {}),
+    ...(e.manufacturer ? { manufacturer: e.manufacturer } : {}),
+    operators: e.operators,
+    ...(e.propulsion ? { propulsion: e.propulsion } : {}),
+    ...(e.installation ? { installation: e.installation } : {}),
+    specs,
+    // With this slice the post may be split where it was not before, and then only slices are read.
+    rfBands: unstated(e.rfBands, (s) => s.rfBands),
+    guidance: unstated(e.guidance, (s) => s.guidance),
+    components: unstated(e.components, (s) => s.components),
+    payloads: unstated(e.payloads, (s) => s.payloads),
+    sensors: unstated(e.sensors, (s) => s.sensors),
+    ...(e.events?.length ? { events: e.events } : {}),
+    confidence: e.confidence,
+  };
+  return { ...e, systemExtractions: [primary, ...slices] };
+}
+
+/**
  * AI refines deterministic output. Deterministic FACTS (specs, RF bands, payloads...) are never
  * silently removed, but IDENTITY is the AI's call: the heuristic proposes every capitalised term
  * near a drone keyword ("National", "Ukrinform"), so an unconfirmed heuristic system is dropped
  * unless it is a catalog match - a name the catalog already knows is not noise.
  */
-export function combineExtractions(base: Extraction, refinement: Extraction): Extraction {
+export function combineExtractions(first: Extraction, second: Extraction): Extraction {
+  const base = withPrimarySlice(first);
+  const refinement = withPrimarySlice(second);
   const aiJudged = refinement.metadata?.engine === "ai";
   const models = [...new Set([...modelsOf(base), ...modelsOf(refinement)])];
   const confirmed = new Set(
