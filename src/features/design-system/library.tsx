@@ -131,6 +131,7 @@ import { toast } from "sonner";
 import type { Example } from "./examples";
 import { SampleForm, Pages, Range } from "./library-controls";
 
+// eslint-disable-next-line react-refresh/only-export-components -- the file exports example data
 const SampleChart = lazy(() => import("./sample-chart"));
 const wrap = "flex flex-wrap items-center gap-3";
 const action = () => toast("Example selected");

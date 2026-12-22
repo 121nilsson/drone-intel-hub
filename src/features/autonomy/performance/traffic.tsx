@@ -177,7 +177,7 @@ export function Traffic({ report }: { report: PerformanceReport }) {
                       <Tooltip
                         cursor={{ fill: "var(--muted)" }}
                         contentStyle={tip}
-                        formatter={(v: number) => exact(v)}
+                        formatter={(v) => exact(Number(v))}
                       />
                       {data.series.map((s, i) => (
                         <Bar
@@ -228,7 +228,7 @@ export function Traffic({ report }: { report: PerformanceReport }) {
                       <Tooltip
                         contentStyle={tip}
                         itemStyle={{ color: "var(--foreground)" }}
-                        formatter={(n: number) => exact(n)}
+                        formatter={(n) => exact(Number(n))}
                       />
                     </PieChart>
                   </ResponsiveContainer>

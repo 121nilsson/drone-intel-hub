@@ -39,7 +39,7 @@ export async function requeueForReanalysis(
   const failures: string[] = [];
   await dispatches.attach(documents);
   const off = dispatches.onStorageError((message) => failures.push(message));
-  let requeued: string[] = [];
+  let requeued: string[];
   try {
     await dispatches.preload([...ids]);
     const byId = new Map(dispatches.list().map((d) => [d.id, d]));

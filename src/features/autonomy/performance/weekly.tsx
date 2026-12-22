@@ -167,7 +167,7 @@ function BudgetChart({ report, row }: { report: PerformanceReport; row: FleetRow
             <Tooltip
               contentStyle={tip}
               labelFormatter={(v) => "Day " + Number(v).toFixed(2)}
-              formatter={(v: number) => exact(v)}
+              formatter={(v) => exact(Number(v))}
             />
             <ReferenceLine
               y={series.limit}

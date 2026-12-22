@@ -189,9 +189,9 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       // this browser. A status call that fails is not evidence that there is no server storage,
       // so it must not fall back silently - the error path asks the analyst to retry.
       let store: DocumentStore;
-      let server = false;
-      let revisions = true;
-      let briefJob = false;
+      let server: boolean;
+      let revisions: boolean;
+      let briefJob: boolean;
       try {
         const status = await getStoreStatus();
         if (cancelled) return;

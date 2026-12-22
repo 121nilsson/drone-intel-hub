@@ -79,6 +79,7 @@ async function getJson(params: Record<string, string>, attempt = 0): Promise<unk
   } catch (e) {
     throw new Error(
       `Wikidata request failed: ${e instanceof BlockedFetchError ? e.reason : String(e)}`,
+      { cause: e },
     );
   }
   if ((res.status === 429 || res.status === 503) && attempt < RETRIES) {
