@@ -6,7 +6,7 @@ import type { Incident } from "@/entities/incident/types";
 import { EventsPage } from "@/features/incidents/events-page";
 import type { EventsSearch } from "@/features/incidents/search";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
-import { incident, place } from "./incident-ui-fixtures";
+import { incident, overview, place } from "./incident-ui-fixtures";
 
 const fetchIncidents = vi.hoisted(() => vi.fn());
 const posts = vi.hoisted((): { id: string }[] => []);
@@ -74,11 +74,9 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  fetchIncidents.mockImplementation(async ({ data }: { data: { days: number } }) => ({
-    days: data.days,
-    incidents: list,
-    generatedAt: "2026-12-22T12:00:00Z",
-  }));
+  fetchIncidents.mockImplementation(async ({ data }: { data: { days: 7 | 30 | 90 } }) =>
+    overview({ days: data.days, incidents: list }),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -171,9 +169,7 @@ describe("the Events page", () => {
     const near = Array.from({ length: 10 }, (_, n) => incident({ id: `n${n}`, place: kyiv }));
     render(<Page start={{ place: "9" }} />);
     await screen.findByRole("button", { name: "Zoom in" });
-    await act(async () =>
-      answer({ days: 7, incidents: [...near, far], generatedAt: "2026-12-22T12:00:00Z" }),
-    );
+    await act(async () => answer(overview({ incidents: [...near, far] })));
     // Its callout is drawn only while the mark is on screen.
     const map = screen.getByRole("group", { name: /^Map of the events/ });
     await waitFor(() => expect(within(map).getByText("Zhuhai", { selector: "p" })).toBeTruthy());
@@ -249,6 +245,86 @@ describe("the Events page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText(/^5 events:/);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows what was hit, a line of the source, and its words for a place that is only a region", async () => {
+    fetchIncidents.mockResolvedValue(
+      overview({
+        incidents: [
+          incident({
+            place: place({ id: "r:UA.11", name: "Crimea", precision: "region" }),
+            placeText: "near Mysove in occupied Crimea",
+            systems: [
+              { id: "fp", name: "FP-1" },
+              { id: "p18", name: "P-18", role: "hit" },
+            ],
+            readerFoundNone: true,
+          }),
+        ],
+      }),
+    );
+    render(<Page />);
+    const row = (await screen.findByText(/A drone hit the depot/)).closest("li")!;
+    expect(row.textContent).toContain("(“near Mysove in occupied Crimea”)");
+    expect(row.textContent).toMatch(/Hit:P-18.*FP-1/);
+    expect(row.textContent).toContain("not found by the event reader");
+    // Opened, the quote stands with its source and not twice.
+    fireEvent.click(within(row).getByRole("button", { name: /^Strike, Crimea/ }));
+    expect(within(row).getAllByText(/A drone hit the depot/)).toHaveLength(1);
+  });
+
+  it("says which days nobody read, and what is not listed", async () => {
+    fetchIncidents.mockResolvedValue(
+      overview({ incidents: list, unreadDays: ["2026-12-16"], yearOnly: 2 }),
+    );
+    render(<Page />);
+    await screen.findByText(/1 grey day: posts not read for\s+events/);
+    expect(screen.getByTitle("16 Dec 2026: 0 events, posts not read for events")).toBeTruthy();
+    expect(screen.getByText(/Not listed: 2 events dated only to a year/)).toBeTruthy();
+  });
+
+  describe("the nights", () => {
+    const night = (over: object) => ({
+      night: "2026-12-20",
+      outlets: 1,
+      reports: [],
+      systems: [],
+      ...over,
+    });
+    beforeEach(() =>
+      fetchIncidents.mockResolvedValue(
+        overview({
+          incidents: list,
+          nights: [
+            night({ launched: 311, stopped: 230 }),
+            night({ night: "2026-12-22", stopped: 114 }),
+          ],
+        }),
+      ),
+    );
+
+    it("reads the latest, and the others with the keyboard; a night without a report is no zero", async () => {
+      render(<Page />);
+      const night = await screen.findByRole("slider", { name: "Night" });
+      const read = () => night.getAttribute("aria-valuetext");
+      expect(read()).toBe(
+        "Night to 22 Dec 2026: 114 shot down or suppressed, number launched not reported",
+      );
+      fireEvent.change(night, { target: { value: "1" } });
+      expect(read()).toBe("Night to 21 Dec 2026: no count read from our sources");
+      expect(screen.getByText(/no count read from our sources/)).toBeTruthy();
+      fireEvent.change(night, { target: { value: "0" } });
+      expect(read()).toBe("Night to 20 Dec 2026: 311 launched, 230 shot down or suppressed (74 %)");
+      expect(screen.getByText("2 of 3 nights with a count")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
+      expect(screen.getAllByText("311").length).toBeGreaterThan(0);
+    });
+
+    it("goes away with a filter it cannot match", async () => {
+      render(<Page start={{ kind: "capture" }} />);
+      await screen.findByText("No event matches these filters.");
+      expect(screen.queryByRole("slider", { name: "Night" })).toBeNull();
+    });
   });
 
   it("asks once for panels that show the same period", async () => {

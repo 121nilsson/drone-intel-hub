@@ -31,7 +31,7 @@ import { storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { gazetteer } from "./gazetteer.server";
-import { incidentsChanged } from "./incidents.server";
+import { computedIncidents, incidentsChanged } from "./incidents.server";
 
 /**
  * The incident reader: a model reads posts worded like an attack and copies out the
@@ -62,8 +62,8 @@ const MAX_ATTEMPTS = 3;
 const SLOW_POST_MS = 3 * 3_600_000;
 /** Unreadable control replies in one run after which the reader is not worth asking further. */
 const MAX_UNREADABLE_CONTROLS = 3;
-/** The checked readings: far more than the reader adds in the longest period the page shows. */
-const MAX_CHECKED = 10_000;
+/** The checked readings: more than the reader can add in the longest period the page shows. */
+const MAX_CHECKED = 200_000;
 /** Close to the longest reply seen, thinking included (4,414 tokens over 92 calls). */
 const OUTPUT_RESERVE = 5_000;
 /** Cyrillic runs to about three characters a token. */
@@ -111,7 +111,9 @@ type Answer =
   /** The reply could not be read, or the call failed for this post alone. */
   | { unreadable: string }
   /** The next call would fail the same way: nothing is counted against the post. */
-  | { stop: string; timedOut?: boolean };
+  | { stop: string; timedOut?: boolean }
+  /** This purpose has used its tokens for the day; the other one may have some left. */
+  | { spent: string };
 
 /** A timeout is reported as no outage (one oversized post can cause it), or thrown mid-reply. */
 const isTimeout = (error: string) => error.startsWith("Provider timeout");
@@ -126,7 +128,7 @@ async function ask(
   const { used, ceiling } =
     purpose === PURPOSE ? await incidentBudget() : await incidentBackfillBudget();
   if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output)
-    return { stop: `daily token ceiling reached (${purpose})` };
+    return { spent: `daily token ceiling reached (${purpose})` };
   const { verification } = serverServices();
   // The provider may have billed a reply nobody could read, and says nothing of its length.
   const recordFailed = () =>
@@ -171,6 +173,8 @@ async function askControls(
     const askedAt = new Date(now).toISOString();
     const answer = await ask(reader, { text: control.text, createdAt: askedAt }, PURPOSE);
     if ("stop" in answer) return answer.stop;
+    // Those already answered decide whether it may read; the due ones are asked tomorrow.
+    if ("spent" in answer) return undefined;
     // No answer decides nothing; the control stays due.
     if ("unreadable" in answer) {
       if (++unreadable < MAX_UNREADABLE_CONTROLS) continue;
@@ -191,6 +195,19 @@ const standingText = (s: ReturnType<typeof incidentReaderStanding>) =>
     : `its controls are below the bar: ${s.found} of ${s.incidentPosts} incidents found, ${s.invented} invented on ${s.traps} traps`;
 
 const daysAgo = (now: number, days: number) => new Date(now - days * DAY_MS).toISOString();
+
+/**
+ * The archive, the posts behind the events of the main extraction first: they tell how many of
+ * those the reader finds.
+ */
+async function behindEventsFirst(posts: IncidentPost[]): Promise<IncidentPost[]> {
+  if (!posts.length) return posts;
+  const { incidents } = await computedIncidents();
+  const behind = new Set(
+    incidents.flatMap((i) => i.reports.map((r) => (r.readBy === "extraction" ? r.postId : ""))),
+  );
+  return [...posts.filter((p) => behind.has(p.id)), ...posts.filter((p) => !behind.has(p.id))];
+}
 
 /** Unread posts of the last two days, and older ones back to the backfill window, newest first. */
 async function unreadPosts(
@@ -254,6 +271,7 @@ export async function runIncidentReading(
   const changed: ReadingRef[] = [];
   /** Earlier answers this run replaced with another, for the ledger. */
   const replaced: { postId: string; items: ReadIncident[] }[] = [];
+  let spent: string | undefined;
   const read = async (posts: IncidentPost[], purpose: typeof PURPOSE | typeof BACKFILL_PURPOSE) => {
     for (const post of posts) {
       if (stop || report.read + report.backfilled + report.unreadable >= MAX_POSTS_PER_RUN) return;
@@ -263,6 +281,10 @@ export async function runIncidentReading(
         return;
       }
       const answer = await ask(reader, post, purpose);
+      if ("spent" in answer) {
+        spent = answer.spent;
+        return;
+      }
       if ("stop" in answer) {
         stop = answer.stop;
         if (answer.timedOut) slowUntil.set(post.id, now + SLOW_POST_MS);
@@ -281,7 +303,8 @@ export async function runIncidentReading(
         slowUntil.delete(post.id);
         report[purpose === PURPOSE ? "read" : "backfilled"]++;
         report.incidents += items.length;
-        if (items.length || before.length) changed.push({ postId: post.id, run });
+        // Also one that found nothing: it marks an event the main extraction filed on the post.
+        changed.push({ postId: post.id, run });
         if (before.length && !isDeepStrictEqual(before, items))
           replaced.push({ postId: post.id, items: before });
       }
@@ -294,7 +317,10 @@ export async function runIncidentReading(
       const queued = stop ? 0 : await incidentReads.queued();
       if (queued > MAX_QUEUED) stop = `the archive waits for ${queued} queued post(s)`;
       if (!stop && report.read + report.unreadable < MAX_POSTS_PER_RUN)
-        await read((await unreadPosts(now, BACKFILL_DAYS)).older, BACKFILL_PURPOSE);
+        await read(
+          await behindEventsFirst((await unreadPosts(now, BACKFILL_DAYS)).older),
+          BACKFILL_PURPOSE,
+        );
     }
   } finally {
     // Whatever stopped the run, what it stored is on the record and can be undone.
@@ -315,7 +341,7 @@ export async function runIncidentReading(
     }
   }
   report.withdrawn = await withdrawFaulty(now);
-  report.reason = stop || "read every post it had room for";
+  report.reason = stop || spent || "read every post it had room for";
 
   if (!changed.length && !report.withdrawn)
     await recordAutonomyEvent({
@@ -432,13 +458,14 @@ const overCeiling = ({ used, ceiling }: IncidentBudget) =>
 export async function incidentReaderStatus(now = Date.now()): Promise<IncidentReaderStatus> {
   const { incidentReads } = serverServices();
   const reader = currentReader();
-  const [answers, today, backfill, posts, queued, setting] = await Promise.all([
+  const [answers, today, backfill, posts, queued, setting, { agreement }] = await Promise.all([
     reader ? incidentReads.controlAnswers(reader) : [],
     incidentBudget(),
     incidentBackfillBudget(),
     unreadPosts(now, BACKFILL_DAYS),
     incidentReads.queued(),
     storedSwitch(INCIDENT_SWITCH),
+    computedIncidents(),
   ]);
   const standing = incidentReaderStanding(answers);
   const stopped = !incidentReads.available
@@ -449,7 +476,7 @@ export async function incidentReaderStatus(now = Date.now()): Promise<IncidentRe
         ? undefined
         : !standing.passed
           ? standingText(standing)
-          : overCeiling(today)
+          : overCeiling(today) && overCeiling(backfill)
             ? "daily token ceiling reached"
             : undefined;
   return {
@@ -464,5 +491,6 @@ export async function incidentReaderStatus(now = Date.now()): Promise<IncidentRe
     backfillDays: BACKFILL_DAYS,
     queued,
     queueLimit: MAX_QUEUED,
+    agreement,
   };
 }

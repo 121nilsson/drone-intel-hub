@@ -67,9 +67,14 @@ export interface IncidentReport {
   readBy: "extraction" | "incident_reader";
 }
 
+/** What the reports say was done to a system: it was what was hit, or what was shot down. */
+export type SystemRole = "hit" | "shot_down";
+
 export interface IncidentSystem {
   id: string;
   name: string;
+  /** Only where a report's sentence says so; most say nothing either way. */
+  role?: SystemRole;
 }
 
 /**
@@ -100,6 +105,8 @@ export interface IncidentDraft {
   /** The report names where it was launched and not where it hit. */
   launchOnly?: boolean;
   systems: IncidentSystem[];
+  /** Those of its systems that are one system and not a family: a Buk-M3, not a "Shahed". */
+  single?: string[];
   reports: IncidentReport[];
 }
 
@@ -122,4 +129,10 @@ export interface Incident {
   reports: IncidentReport[];
   /** Different outlets, not independent origins: three can quote one general staff. */
   outlets: number;
+  /**
+   * It has a place, and the incident reader has read every post behind it in full without filing
+   * anything on the sentences it rests on. Not said of one without a place: the reader is told not
+   * to list those, so its silence says nothing about them.
+   */
+  readerFoundNone?: true;
 }

@@ -20,7 +20,12 @@ const WORDS: readonly [IncidentWeapon, RegExp][] = [
   ],
 ];
 
+/** "a Buk-M3 surface-to-air missile system" is what was hit, not what hit it. */
+const A_SYSTEM =
+  /\b(?:(?:surface-to-air|anti-aircraft|air[- ]defen[cs]e|ballistic|operational-tactical) )?missile (?:systems?|launchers?|carriers?|complex(?:es)?)\b|(?:зенітн|зенитн)\p{L}*[- ]ракетн\p{L}* (?:комплекс|систем)\p{L}*|ракетн\p{L}* комплекс\p{L}*/giu;
+
 export function weaponsIn(text: string): IncidentWeapon[] {
-  const found = WORDS.filter(([, words]) => words.test(text)).map(([w]) => w);
+  const said = text.replace(A_SYSTEM, " ");
+  const found = WORDS.filter(([, words]) => words.test(said)).map(([w]) => w);
   return found.length ? found : ["not_stated"];
 }

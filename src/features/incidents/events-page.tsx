@@ -30,6 +30,7 @@ import {
   type Option,
 } from "./filter";
 import { IncidentList, UnplacedList } from "./incident-list";
+import { RaidNights } from "./raid-nights";
 import { DEFAULT_DAYS, withSearch, type EventsSearch } from "./search";
 
 const NONE: readonly Incident[] = [];
@@ -66,6 +67,14 @@ export function EventsPage({
   const inDays = useMemo(() => inDayRange(all, dayList, range), [all, dayList, range]);
   const perDay = useMemo(() => countPerDay(matching, dayList), [matching, dayList]);
   const shown = useMemo(() => inDayRange(matching, dayList, range), [matching, dayList, range]);
+
+  const unread = useMemo(() => new Set(data?.unreadDays), [data]);
+  /** The nights are strikes on Ukraine with drones, shot down in part: a filter can rule them out. */
+  const nightsFit =
+    (!kind || kind === "strike" || kind === "shootdown") &&
+    (!weapon || weapon === "drone") &&
+    (!country || country === "UA") &&
+    !system;
 
   const placed = useMemo(() => shown.filter((i) => i.place), [shown]);
   const unplaced = shown.length - placed.length;
@@ -155,6 +164,7 @@ export function EventsPage({
           <DayRange
             days={dayList}
             counts={perDay}
+            unread={unread}
             range={range}
             onChange={(r) => change({ from: r && dayList[r[0]], to: r && dayList[r[1]] })}
           />
@@ -180,6 +190,13 @@ export function EventsPage({
             Try again
           </Btn>
         </div>
+      )}
+
+      {data && nightsFit && (
+        <RaidNights
+          nights={data.nights}
+          days={range ? dayList.slice(range[0], range[1] + 1) : dayList}
+        />
       )}
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
@@ -303,6 +320,11 @@ export function EventsPage({
               )
             ) : (
               <IncidentList incidents={shown} open={search.incident} onOpen={openIncident} />
+            )}
+            {data && !here.length && data.yearOnly > 0 && (
+              <p className="border-t border-border px-(--panel-pad) py-2.5 text-xs text-muted-foreground">
+                Not listed: {eventsText(data.yearOnly)} dated only to a year.
+              </p>
             )}
           </Panel>
         </div>

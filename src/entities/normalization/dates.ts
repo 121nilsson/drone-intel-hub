@@ -151,6 +151,13 @@ export function inflectedMonth(word: string): number | undefined {
   return m && (/[ая]$/.test(w) || w === "лютого") ? m : undefined;
 }
 
+/**
+ * The month a word names in any form, the nominative among them ("червень", "май"). Only for a
+ * wording that is a month and a year and nothing else, where the word can be nothing but a month.
+ */
+export const monthNamed = (word: string): number | undefined =>
+  inflectedMonth(word) ?? MONTHS[word.toLowerCase()];
+
 const ENGLISH_ABBREVIATED: ReadonlySet<string> = new Set(
   "jan feb mar apr jun jul aug sep sept oct nov dec".split(" "),
 );

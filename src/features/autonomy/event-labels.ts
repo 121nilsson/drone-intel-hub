@@ -76,7 +76,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   incidents_read: "Incidents read in posts by a model",
   incidents_withdrawn: "Incident readings withdrawn",
   incidents_put_back: "Withdrawn incident readings put back",
-  incident_reading_run: "Incident reader run that added nothing",
+  incident_reading_run: "Incident reader run that read no post",
   switch_changed: "Loop switched on or off on the Operations page",
   extraction_hint_trial_started: "Extraction hint put on trial",
   extraction_hint_applied: "Extraction hint applied",

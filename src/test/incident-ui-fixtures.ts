@@ -1,4 +1,5 @@
 import type { Incident, IncidentPlace } from "@/entities/incident/types";
+import type { IncidentOverview } from "@/shared/contracts/incidents";
 
 /** Incidents for the tests of the map and the Events page. */
 
@@ -9,6 +10,16 @@ export const place = (over: Partial<IncidentPlace> = {}): IncidentPlace => ({
   lat: 48.72,
   lon: 37.56,
   precision: "town",
+  ...over,
+});
+
+export const overview = (over: Partial<IncidentOverview> = {}): IncidentOverview => ({
+  days: 7,
+  incidents: [],
+  nights: [],
+  unreadDays: [],
+  yearOnly: 0,
+  generatedAt: "2026-12-22T12:00:00Z",
   ...over,
 });
 

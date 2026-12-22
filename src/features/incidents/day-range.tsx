@@ -13,11 +13,14 @@ import type { DayRange as Range } from "./filter";
 export function DayRange({
   days,
   counts,
+  unread,
   range,
   onChange,
 }: {
   days: readonly string[];
   counts: readonly number[];
+  /** Days that are empty because nobody looked: their posts were not read for events. */
+  unread: ReadonlySet<string>;
   /** Undefined: the whole period. */
   range: Range | undefined;
   onChange: (range: Range | undefined) => void;
@@ -39,8 +42,11 @@ export function DayRange({
         {counts.map((n, i) => (
           <div
             key={days[i]}
-            title={`${dayText(days[i]!)}: ${eventsText(n)}`}
-            className="flex h-full min-w-0 flex-1 cursor-pointer items-end px-px"
+            title={`${dayText(days[i]!)}: ${eventsText(n)}${unread.has(days[i]!) ? ", posts not read for events" : ""}`}
+            className={cn(
+              "flex h-full min-w-0 flex-1 cursor-pointer items-end px-px",
+              unread.has(days[i]!) && "bg-input/20",
+            )}
             // A shortcut for the mouse; the handles reach the same with the keyboard.
             onClick={() => set(i, i)}
           >
@@ -89,6 +95,13 @@ export function DayRange({
           <Btn variant="link" size="sm" onClick={() => onChange(undefined)}>
             Show all days
           </Btn>
+        )}
+        {unread.size > 0 && (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="h-3 w-2 bg-input/20" />
+            {unread.size === 1 ? "1 grey day" : `${unread.size} grey days`}: posts not read for
+            events
+          </span>
         )}
       </p>
     </div>

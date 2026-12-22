@@ -7,7 +7,7 @@ import {
   useIncidents,
   type IncidentsResult,
 } from "@/shared/infra/incidents/use-incidents";
-import { incident, place } from "./incident-ui-fixtures";
+import { incident, overview, place } from "./incident-ui-fixtures";
 
 const fetchIncidents = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/infra/incidents/incidents.functions", () => ({ fetchIncidents }));
@@ -17,11 +17,13 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const START = Date.parse("2026-12-22T12:00:00Z");
-const answer = (id: string) => ({
-  days: 7,
-  incidents: [incident({ id, place: place() }), incident({ id: `${id}-2`, unplaced: "no_place" })],
-  generatedAt: "2026-12-22T12:00:00Z",
-});
+const answer = (id: string) =>
+  overview({
+    incidents: [
+      incident({ id, place: place() }),
+      incident({ id: `${id}-2`, unplaced: "no_place" }),
+    ],
+  });
 
 /** What each render was told, as the briefing's summary would see it. */
 let renders: IncidentsResult[] = [];

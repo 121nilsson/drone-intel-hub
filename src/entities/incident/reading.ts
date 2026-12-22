@@ -17,7 +17,7 @@ export const INCIDENT_PROMPT_VERSION = "incident-2";
 /** The most incidents one post may give. A daily digest names more; one post is one outlet's word. */
 export const MAX_INCIDENTS_PER_POST = 8;
 /** Nine in ten posts are under 4,000 characters; the rest are digests and transcripts. */
-const MAX_POST_CHARS = 8_000;
+export const MAX_POST_CHARS = 8_000;
 const MAX_PLACE_CHARS = 160;
 const MAX_DATE_CHARS = 80;
 

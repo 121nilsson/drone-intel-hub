@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import { sourceUrl } from "@/entities/drone/reported-events";
-import type { Incident, IncidentReport } from "@/entities/incident/types";
+import type { Incident, IncidentReport, IncidentSystem } from "@/entities/incident/types";
 import { cn } from "@/lib/utils";
 import { useDispatches } from "@/shared/infra/use-services";
 import { CountryFlag } from "@/shared/ui/country-badge";
@@ -13,6 +13,7 @@ import {
   eventWording,
   incidentDateText,
   incidentPlaceText,
+  incidentPlaceWording,
   outletsText,
   regionWords,
 } from "@/shared/ui/event-labels";
@@ -24,6 +25,14 @@ import { countryOf, rowId } from "./filter";
 
 /** The extraction is a model too, so this says which reader it was, not that a model read it. */
 const EVENT_READER = "Found by the event reader, a model pass that looks only for events";
+
+const NOT_FOUND =
+  "The event reader has read these posts and found no such event there. It is kept because it has a place and the reader can miss one.";
+
+const ROLE_LABEL = { hit: "Hit:", shot_down: "Shot down:" } as const;
+/** What was hit or shot down first; the others were used, or only named. */
+const targetsFirst = (systems: readonly IncidentSystem[]) =>
+  [...systems].sort((a, b) => Number(!!b.role) - Number(!!a.role));
 
 /** One incident; it opens to what each source wrote. */
 export function IncidentRow({
@@ -48,6 +57,7 @@ export function IncidentRow({
       ? regionWords(i.place.regionName)
       : "";
   const wording = eventWording(i);
+  const placeWording = incidentPlaceWording(i);
   const byReader = i.reports.every((r) => r.readBy === "incident_reader");
   return (
     <li
@@ -60,7 +70,7 @@ export function IncidentRow({
       <div className="relative flex min-w-0 gap-3 px-(--panel-pad) py-2.5 transition-colors hover:bg-secondary/40">
         <KindSymbol kind={i.kind} className="mt-[5px]" />
         <div className="min-w-0 flex-1 text-sm">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 sm:flex-nowrap">
             <p className="min-w-0 leading-6">
               <span className="font-semibold">{kind}</span>
               <span className="text-muted-foreground"> · </span>
@@ -71,6 +81,7 @@ export function IncidentRow({
               )}
               <span className={i.place ? undefined : "text-muted-foreground"}>{place}</span>
               {region && <span className="text-muted-foreground">, {region}</span>}
+              {placeWording && <span className="text-muted-foreground"> (“{placeWording}”)</span>}
             </p>
             <p
               className={cn(
@@ -84,18 +95,38 @@ export function IncidentRow({
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span>{i.weapons.map((w) => WEAPON_LABEL[w]).join(", ")}</span>
             <span>{outletsText(i.outlets)}</span>
-            {i.systems.map((s) => (
-              <SystemChip key={s.id} id={s.id} name={s.name} className="relative z-10" />
-            ))}
+            {targetsFirst(i.systems).map((s) => {
+              const chip = (
+                <SystemChip key={s.id} id={s.id} name={s.name} className="relative z-10" />
+              );
+              return s.role ? (
+                <span key={s.id} className="inline-flex min-w-0 items-center gap-1.5">
+                  <span className="shrink-0 text-foreground">{ROLE_LABEL[s.role]}</span>
+                  {chip}
+                </span>
+              ) : (
+                chip
+              );
+            })}
             {byReader && (
               <Tag tone="info" title={EVENT_READER}>
                 event reader
+              </Tag>
+            )}
+            {i.readerFoundNone && (
+              <Tag tone="warning" title={NOT_FOUND}>
+                not found by the event reader
               </Tag>
             )}
             {reason && i.unplaced && (
               <span>Not on the map: {lower(UNPLACED_LABEL[i.unplaced])}</span>
             )}
           </div>
+          {!open && i.reports[0] && (
+            <p className="mt-1 line-clamp-1 text-[13px] text-muted-foreground">
+              “{i.reports[0].quote}”
+            </p>
+          )}
         </div>
         <RowToggle
           open={open}

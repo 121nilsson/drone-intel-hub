@@ -143,6 +143,23 @@ export function incidentPlaceText(
   return i.placeText ?? (i.country ? countryName(i.country) : "Place not stated");
 }
 
+/**
+ * The report's own words for the place, where the mark on the map stands for a whole region or
+ * district: "near Mysove in occupied Crimea" beside Crimea. Nothing when they only repeat its name.
+ */
+export function incidentPlaceWording(i: Pick<Incident, "place" | "placeText">): string | undefined {
+  const { place, placeText } = i;
+  if (!place || !placeText || (place.precision !== "region" && place.precision !== "district"))
+    return undefined;
+  const bare = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\b(?:the|region|oblast|district|occupied|temporarily|of|in)\b|[^\p{L}\d]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  return bare(placeText) === bare(place.name) ? undefined : placeText;
+}
+
 /** "20 Dec 2026" as a report dates it, "reported 21 Dec 2026" when none does. */
 export function incidentDateText(i: Pick<Incident, "date" | "reportedOn">): string {
   if (i.date) return dayText(i.date);

@@ -1,6 +1,8 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { ControlAnswer, IncidentReaderStanding } from "@/entities/incident/reader-controls";
 import type { IncidentPost, ReadScope } from "@/entities/incident/reading";
+import type { CoveragePost } from "@/entities/incident/coverage";
+import type { RaidNight, RaidPost } from "@/entities/incident/raid-report";
 import type { Incident, ReadIncident } from "@/entities/incident/types";
 
 /** The periods the Events page offers, in days. */
@@ -10,8 +12,14 @@ export type IncidentPeriod = (typeof INCIDENT_PERIODS)[number];
 /** What the incident server function answers. */
 export interface IncidentOverview {
   days: IncidentPeriod;
-  /** Newest first. */
+  /** Newest first. One dated to a year alone is in no period. */
   incidents: Incident[];
+  /** Ukraine's own nightly count of drones against it, oldest first; a night without one is not here. */
+  nights: RaidNight[];
+  /** Days of the period whose posts were not read for events, or hardly collected. */
+  unreadDays: string[];
+  /** Reported in the period and dated only to a year. */
+  yearOnly: number;
   generatedAt: string;
 }
 
@@ -42,6 +50,13 @@ export type ReadingRef = Pick<IncidentReading, "postId" | "run">;
 /** What an incident shows of the post it came from. */
 export type ReadPost = Pick<RawDispatch, "id" | "sourceName" | "url" | "publishedAt" | "createdAt">;
 
+export interface ReadingInForce {
+  reading: IncidentReading;
+  post: ReadPost;
+  /** The post was longer than the reader is shown: what it did not find may be in the rest. */
+  cut?: true;
+}
+
 /** Storage of the incident reader's answers (migration 052). Methods throw on a storage failure. */
 export interface IncidentReadRepo {
   /** False without a database: nothing is read then. */
@@ -55,13 +70,21 @@ export interface IncidentReadRepo {
     since: string,
     opts: { scope: ReadScope; maxAttempts: number },
   ): Promise<IncidentPost[]>;
-  /** Posts waiting for the ordinary pipeline. */
+  /** Posts the ordinary pipeline has not read once; one sent back to it does not count. */
   queued(): Promise<number>;
   /**
-   * Readings in force that found something, newest first, each with the post it read. A post that is
-   * gone, flagged, or no longer in a status the reader is shown takes its reading with it.
+   * Readings in force, newest first, each with the post it read; one that found nothing is among
+   * them. A post that is gone, flagged, or no longer in a status the reader is shown takes its
+   * reading with it.
    */
-  inForce(limit: number): Promise<{ reading: IncidentReading; post: ReadPost }[]>;
+  inForce(limit: number): Promise<ReadingInForce[]>;
+  /** Posts collected at or after `since` that may hold the air force's count of a night. */
+  raidPosts(since: string): Promise<RaidPost[]>;
+  /**
+   * Every processed post collected at or after `since`, with its text when neither the main
+   * extraction (from `firstVersion` on) nor the incident reader was asked what happened in it.
+   */
+  coverage(since: string, firstVersion: number): Promise<CoveragePost[]>;
   /** Stores a reading and returns what the one it replaces had found; empty when there was none. */
   save(reading: IncidentReading): Promise<ReadIncident[]>;
   /** A reply that could not be read: counts one attempt of this prompt version, stores no answer. */
@@ -85,6 +108,13 @@ export interface IncidentBudget {
   ceiling: { input: number; output: number };
 }
 
+/** The incident reader against the main extraction, over the events whose posts it has all read. */
+export interface ReaderAgreement {
+  /** Events with a place, and how many of them the reader found too. The others stay, marked. */
+  placed: number;
+  placedFound: number;
+}
+
 /** What the Operations page shows of the incident reader. */
 export interface IncidentReaderStatus {
   /** The provider and model it reads with; absent when no provider has a key. */
@@ -104,4 +134,5 @@ export interface IncidentReaderStatus {
   queued: number;
   /** The older posts wait while more than this many are queued. */
   queueLimit: number;
+  agreement: ReaderAgreement;
 }
