@@ -126,7 +126,7 @@ export function repairCatalog(
      * The posts whose earlier readings may have lost figures to a re-read, and the held verifier
      * paths. Needs `candidates`. Unset: nothing is put back.
      */
-    reread?: { posts: readonly RawDispatch[]; held?: ReadonlySet<string> | undefined };
+    reread?: { posts: readonly RawDispatch[]; held?: ReadonlySet<string> };
   } = {},
 ): CatalogRepairReport {
   const apply = opts.apply !== false;

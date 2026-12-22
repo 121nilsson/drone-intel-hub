@@ -8,26 +8,17 @@ import type {
 import { retractEventSources } from "@/entities/drone/reported-events";
 import { keepsItsPlace } from "@/entities/drone/candidate-repeats";
 import { heldReviews, restoreReviews } from "@/entities/drone/claim-review";
-import { keepUnrepeated, type ReadingPart, type Reread } from "@/entities/drone/reread-keep";
-import { imageTextOf } from "@/entities/dispatch/post-text";
+import { keepRuled } from "@/entities/drone/reread-keep";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { CandidateRepository, DroneRepository } from "@/shared/contracts/repository";
-import { canonicalIdOf, catalogueOf } from "@/shared/infra/catalog-view";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
 
 /**
  * Let extraction see the catalog without this post's prior contribution. Publish each
  * retraction with its replacement so a failed extraction keeps the original placements and reviews
  * in storage throughout.
- *
- * The extraction sees none of the earlier figures, so it cannot agree with itself. What it left out
- * is judged at commit, against what it did state (reread-keep.ts).
  */
-export function stageReanalysis(
-  d: RawDispatch,
-  original: DroneRepository,
-  held?: ReadonlySet<string>,
-) {
+export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
   const source = d.sourceName + " · " + d.url;
   const at = new Date().toISOString();
   const mine = (c: SpecClaim) =>
@@ -92,7 +83,7 @@ export function stageReanalysis(
     search: original.search.bind(original),
   };
 
-  async function publish(id: string, entry: Staged, now: Reread | undefined) {
+  async function publish(id: string, entry: Staged) {
     if (entry.isNew) {
       if (original.confirmed) await original.confirmed.create(entry.doc);
       else {
@@ -108,7 +99,7 @@ export function stageReanalysis(
         fresh === baseline.get(id)
           ? entry.doc
           : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
-      return keepUnrepeated(fresh, restoreReviews(updated, reviews, mine), mine, now);
+      return keepRuled(fresh, restoreReviews(updated, reviews, mine), mine);
     };
     if (original.confirmed) {
       await original.confirmed.edit(id, apply);
@@ -130,23 +121,9 @@ export function stageReanalysis(
 
   return {
     drones,
-    /**
-     * `reading`: every part of the new reading, filed or not. Without one (the post is no longer
-     * relevant: its text is on its way out, and no reader will see it again) nothing machine-read
-     * is kept.
-     */
-    async commit(reading?: readonly ReadingPart[]) {
-      const now: Reread | undefined = reading && {
-        reading,
-        text: d.text,
-        imageText: imageTextOf(d) || undefined,
-        catalog: catalogueOf(drones),
-        canonical: (id) => canonicalIdOf(drones, id),
-        held,
-        at,
-      };
+    async commit() {
       const order = [...staged.entries()].sort(([, a], [, b]) => rank(a) - rank(b));
-      for (const [id, entry] of order) await publish(id, entry, now);
+      for (const [id, entry] of order) await publish(id, entry);
     },
   };
 }

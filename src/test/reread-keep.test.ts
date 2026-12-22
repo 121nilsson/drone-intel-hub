@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
-import { afterReread, type ReadingPart, type Reread } from "@/entities/drone/reread-keep";
+import { stillStands, type ReadingPart, type Reread } from "@/entities/drone/reread-keep";
 import { claimGrade } from "@/entities/drone/claim-review";
 import type { Candidate, Drone, ExtractedSpec, SpecClaim } from "@/entities/drone/types";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
@@ -9,7 +9,7 @@ import { normalizeExtraction } from "@/entities/normalization/apply";
 import type { ProcurementRepository } from "@/shared/contracts/repository";
 import { repairCatalog, repairLedgerEntry } from "@/shared/infra/ingest/repair-catalog";
 import { stageReanalysis } from "@/shared/infra/ingest/retraction";
-import { withoutUnrepeated } from "@/entities/drone/reread-keep";
+import { undoMerges } from "@/shared/infra/ingest/undo-merge";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
 const AT = "2026-12-22T00:00:00.000Z";
@@ -87,7 +87,7 @@ const post = {
 const claimsOf = (d: Drone | undefined) =>
   (d?.specs ?? []).flatMap((s) => s.claims.map((c) => ({ key: s.key, claim: c })));
 
-describe("afterReread", () => {
+describe("stillStands", () => {
   const entry = filed(drone("zorka-9", "Zorka-9"), [RANGE]);
   const other = drone("bober-3", "Bober-3");
   const judge = (
@@ -96,7 +96,7 @@ describe("afterReread", () => {
   ) => {
     const d = over.entry ?? entry;
     const spec = d.specs[0]!;
-    return afterReread(
+    return stillStands(
       d,
       spec,
       { ...spec.claims[0]!, ...over.claim },
@@ -104,144 +104,94 @@ describe("afterReread", () => {
         reading,
         text: over.text ?? TEXT,
         catalog: [d, other],
-        canonical: (id) => id,
+        canonical: (id: string) => id,
         at: AT,
         ...over.now,
       },
-    ).verdict;
+    )?.state;
   };
 
-  it("keeps a verified figure the new reading does not mention", () => {
-    expect(judge([part("Zorka-9", [SPEED], { resolvedInto: "zorka-9" })])).toBe("stands");
-    expect(judge([])).toBe("stands");
+  it("verifies a figure the latest reading does not mention", () => {
+    expect(judge([part("Zorka-9", [SPEED], { resolvedInto: "zorka-9" })])).toBe("verified");
+    expect(judge([])).toBe("verified");
   });
 
-  it("gives way to the new reading's figure for the attribute, and to the figure elsewhere", () => {
+  it("gives way to the latest reading's figure for the attribute, and to the figure elsewhere", () => {
     const mine = { resolvedInto: "zorka-9" };
-    expect(judge([part("Zorka-9", [{ ...RANGE, value: 400, raw: "400" }], mine)])).toBe("restated");
+    expect(judge([part("Zorka-9", [{ ...RANGE, value: 400, raw: "400" }], mine)])).toBeUndefined();
     const operational = { ...RANGE, key: "combat_radius", label: "Combat radius" };
-    expect(judge([part("Zorka-9", [operational], mine)])).toBe("restated");
+    expect(judge([part("Zorka-9", [operational], mine)])).toBeUndefined();
     // A figure of this system whose quote is a paraphrase is taken as the same one.
-    expect(judge([part("Zorka-9", [{ ...operational, evidence: "forty-ish" }], mine)])).toBe(
-      "restated",
-    );
-  });
-
-  it("goes when the new reading files the sentence's figure under another system", () => {
-    expect(judge([part("Bober-3", [RANGE], { resolvedInto: "bober-3" })])).toBe("other_system");
-    // A part an analyst refused as this entry says the post is not about it.
     expect(
-      judge([part("Zorka-9", [RANGE], { status: "pending", refusedEntryId: "zorka-9" })]),
-    ).toBe("other_system");
+      judge([part("Zorka-9", [{ ...operational, evidence: "forty-ish" }], mine)]),
+    ).toBeUndefined();
+    // Also when that reading waits in the Queue: the extractor saying it twice is no evidence.
+    expect(judge([part("Zorka-9", [RANGE], { status: "pending" })])).toBeUndefined();
   });
 
-  it("does not take a name that only sounds like this one as support", () => {
-    const text = "Raaven is a kit. It has a range of 40 km.";
-    const e = drone("raven", "Raven");
-    const spec = { ...RANGE, evidence: "range of 40 km" };
-    const d = filed(e, [spec]);
-    const parked = part("Raaven", [spec], { status: "pending" });
-    expect(judge([parked], { entry: d, text })).toBe("restated");
+  it("gives way when the sentence's figure is filed under another system or the post was refused", () => {
+    expect(judge([part("Bober-3", [RANGE], { resolvedInto: "bober-3" })])).toBeUndefined();
+    expect(
+      judge([part("Else", [SPEED], { status: "pending", refusedEntryId: "zorka-9" })]),
+    ).toBeUndefined();
   });
 
-  it("goes when the quote has left the post or today's checks reject it", () => {
-    expect(judge([], { text: "The Zorka-9 was shown on Monday." })).toBe("no_quote");
-    // The quote stands, and it is about another catalogued system.
-    const text = "The Bober-3 has a range of 40 km.";
-    const spec = { ...RANGE, evidence: "The Bober-3 has a range of 40 km" };
-    expect(judge([], { entry: filed(drone("zorka-9", "Zorka-9"), [spec]), text })).toBe("rejected");
+  it("needs the quote in the post and every check passed", () => {
+    expect(judge([], { text: "The Zorka-9 was shown on Monday." })).toBeUndefined();
+    expect(judge([], { claim: { evidence: undefined as never } })).toBeUndefined();
+    // About another catalogued system, and about either of two.
+    for (const text of [
+      "The Bober-3 has a range of 40 km.",
+      "The Zorka-9 and the Bober-3 were shown. A range of 40 km is claimed.",
+    ]) {
+      const evidence = text.split(". ").at(-1)!.replace(/\.$/, "");
+      const d = filed(drone("zorka-9", "Zorka-9"), [{ ...RANGE, evidence }]);
+      expect(judge([], { entry: d, text })).toBeUndefined();
+    }
   });
 
-  it("goes when the checks are not sure, unless the new reading reads the same and is waiting", () => {
-    const text = "The Zorka-9 and the Bober-3 were shown. A range of 40 km is claimed.";
-    const spec = { ...RANGE, evidence: "A range of 40 km is claimed" };
-    const d = filed(drone("zorka-9", "Zorka-9"), [spec]);
-    expect(judge([], { entry: d, text })).toBe("unsupported");
-    const parked = part("Zorka-9", [spec], { status: "pending" });
-    expect(judge([parked], { entry: d, text })).toBe("stands");
-    const unsure = { ...parked, extraction: { ...parked.extraction, confidence: 0.4 } };
-    expect(judge([unsure], { entry: d, text })).not.toBe("stands");
-  });
-
-  it("leaves a fact that is no measurement to the new reading", () => {
-    expect(judge([], { claim: { normalized: undefined as never } })).toBe("no_figure");
+  it("does not take a held verifier path as a pass", () => {
+    const rule = stillStands(entry, entry.specs[0]!, entry.specs[0]!.claims[0]!, {
+      reading: [],
+      text: TEXT,
+      catalog: [entry, other],
+      canonical: (id) => id,
+      at: AT,
+    })!.checks.find((c) => c.kind === "identity")!.rule!;
+    expect(judge([], { now: { held: new Set([rule]) } })).toBeUndefined();
   });
 });
 
-describe("a re-read", () => {
-  beforeEach(() => localStorage.clear());
+const REJECTED = { verdict: "rejected", issue: "value", by: "analyst", at: AT } as const;
 
-  /** One more reading of the post, filed the way the pipeline files it. */
-  async function reread(drones: LocalDroneRepository, specs: ExtractedSpec[]) {
-    const staged = stageReanalysis(post, drones);
-    const apply = (d: Drone) => filed(d, specs);
-    if (specs.length) staged.drones.upsert(apply(staged.drones.get("zorka-9")!), apply);
-    await staged.commit([part("Zorka-9", specs, { resolvedInto: "zorka-9" })]);
-  }
-  const setup = (d: Drone) => {
-    const drones = new LocalDroneRepository();
-    for (const old of drones.list()) drones.remove(old.id);
-    drones.upsert(d);
-    return drones;
-  };
+/** One more reading of the post, filed the way the pipeline files it. */
+async function reread(drones: LocalDroneRepository, specs: ExtractedSpec[]) {
+  const staged = stageReanalysis(post, drones);
+  const apply = (d: Drone) => filed(d, specs);
+  if (specs.length) staged.drones.upsert(apply(staged.drones.get("zorka-9")!), apply);
+  await staged.commit();
+}
+const setup = (d: Drone) => {
+  localStorage.clear();
+  const drones = new LocalDroneRepository();
+  for (const old of drones.list()) drones.remove(old.id);
+  drones.upsert(d);
+  return drones;
+};
 
-  it("keeps what it does not repeat, says so, and drops the mark once it is stated again", async () => {
-    const drones = setup(filed(drone("zorka-9", "Zorka-9"), [RANGE, SPEED]));
-    const id = claimsOf(drones.get("zorka-9")).find((c) => c.key === "range")!.claim.id;
-    await reread(drones, [SPEED]);
-    let range = claimsOf(drones.get("zorka-9")).filter((c) => c.key === "range");
-    expect(range).toHaveLength(1);
-    // The same claim, so what the second reader said of it still belongs to it.
-    expect(range[0]!.claim.id).toBe(id);
-    expect(range[0]!.claim.unrepeated).toMatchObject({ readings: 1 });
-    expect(claimGrade(range[0]!.claim)).toBe("confirmed");
-    await reread(drones, [SPEED]);
-    range = claimsOf(drones.get("zorka-9")).filter((c) => c.key === "range");
-    expect(range[0]!.claim.unrepeated).toMatchObject({ readings: 2 });
-    await reread(drones, [RANGE]);
-    range = claimsOf(drones.get("zorka-9")).filter((c) => c.key === "range");
-    expect(range).toHaveLength(1);
-    expect(range[0]!.claim.unrepeated).toBeUndefined();
-  });
-
-  it("holds one claim a figure after ten readings that differ", async () => {
-    const drones = setup(filed(drone("zorka-9", "Zorka-9"), [RANGE, SPEED]));
-    const worded = { ...RANGE, label: "Operational range", evidence: "a range of 40 km" };
-    const variants = [[SPEED], [RANGE], [], [worded], [SPEED, worded]];
-    for (let i = 0; i < 10; i++) await reread(drones, variants[i % variants.length]!);
-    const all = claimsOf(drones.get("zorka-9")).map((c) => String(c.claim.raw ?? c.claim.value));
-    expect(all.sort()).toEqual(["180", "40"]);
-  });
-
-  it("collapses the copies earlier readings left of one figure", async () => {
-    const twice = filed(filed(drone("zorka-9", "Zorka-9"), [RANGE]), [RANGE]);
-    const drones = setup(twice);
-    await reread(drones, [SPEED]);
-    expect(claimsOf(drones.get("zorka-9")).filter((c) => c.key === "range")).toHaveLength(1);
-  });
-
-  it("never takes away a claim an analyst ruled on", async () => {
-    const review = { verdict: "rejected", issue: "value", by: "analyst", at: AT } as const;
-    const d = filed(drone("zorka-9", "Zorka-9"), [RANGE]);
-    d.specs[0]!.claims[0] = { ...d.specs[0]!.claims[0]!, review };
+describe("a re-read and a claim an analyst ruled on", () => {
+  it("keeps the claim it does not reproduce, once however often the post is read", async () => {
+    const d = filed(drone("zorka-9", "Zorka-9"), [RANGE, SPEED]);
+    d.specs[0]!.claims[0] = { ...d.specs[0]!.claims[0]!, review: REJECTED };
     const drones = setup(d);
-    await reread(drones, [{ ...RANGE, value: 400, raw: "400" }]);
-    const reviewed = claimsOf(drones.get("zorka-9")).filter((c) => c.claim.review);
-    expect(reviewed.map((c) => c.claim.review)).toEqual([review]);
-    // Also when the post turns out to be irrelevant and nothing machine-read is kept.
-    await stageReanalysis(post, drones).commit();
-    expect(claimsOf(drones.get("zorka-9")).map((c) => c.claim.review)).toEqual([review]);
-  });
-
-  it("gives way when the reading that waited is filed or taken back", async () => {
-    const drones = setup(filed(drone("zorka-9", "Zorka-9"), [RANGE, SPEED]));
-    await reread(drones, []);
-    const kept = drones.get("zorka-9")!;
-    expect(claimsOf(kept)).toHaveLength(2);
-    const range = part("Zorka-9", [RANGE]).extraction.specs;
-    expect(claimsOf(withoutUnrepeated(kept, "post", range)).map((c) => c.key)).toEqual(["speed"]);
-    expect(claimsOf(withoutUnrepeated(kept, "post"))).toEqual([]);
-    expect(withoutUnrepeated(kept, "another post")).toBe(kept);
+    const variants = [[{ ...RANGE, value: 400, raw: "400" }], [RANGE], [], [SPEED]];
+    for (let i = 0; i < 10; i++) {
+      await reread(drones, variants[i % variants.length]!);
+      const ruled = claimsOf(drones.get("zorka-9")).filter((c) => c.claim.review);
+      expect(ruled.map((c) => c.claim.review)).toEqual([REJECTED]);
+    }
+    // What nobody ruled on is the new reading's to state.
+    expect(claimsOf(drones.get("zorka-9")).map((c) => c.key)).toEqual(["range"]);
   });
 });
 
@@ -277,21 +227,19 @@ describe("the repair of what re-reads dropped", () => {
   const first = part("Zorka-9", [RANGE], { status: "promoted", resolvedInto: "zorka-9" });
   let drones: LocalDroneRepository;
   beforeEach(() => {
-    localStorage.clear();
-    drones = new LocalDroneRepository();
-    for (const old of drones.list()) drones.remove(old.id);
-    drones.upsert(drone("zorka-9", "Zorka-9"));
+    drones = setup(drone("zorka-9", "Zorka-9"));
   });
 
   it("puts a figure back once, marked, and lists it in the ledger event", () => {
     const rep = run(drones, [first]);
     expect(rep.restored).toHaveLength(1);
     const [back] = claimsOf(drones.get("zorka-9"));
+    expect(claimGrade(back!.claim)).toBe("confirmed");
     expect(back!.claim).toMatchObject({
       id: rep.restored[0]!.claimId,
       sourceId: "post",
       date: first.createdAt,
-      unrepeated: { restoredFrom: first.id },
+      restored: { candidateId: first.id },
     });
     const event = repairLedgerEntry(rep)!;
     expect(event.after.restored).toEqual(rep.restored);
@@ -300,16 +248,59 @@ describe("the repair of what re-reads dropped", () => {
     expect(claimsOf(drones.get("zorka-9"))).toHaveLength(1);
   });
 
-  it("does not put back what an analyst rejected", () => {
+  it("does not put back what an analyst rejected, also after the post is read again", async () => {
     run(drones, [first]);
     const d = drones.get("zorka-9")!;
-    const review = { verdict: "rejected", issue: "value", by: "analyst", at: AT } as const;
     drones.upsert({
       ...d,
-      specs: d.specs.map((s) => ({ ...s, claims: s.claims.map((c) => ({ ...c, review })) })),
+      specs: d.specs.map((s) => ({
+        ...s,
+        claims: s.claims.map((c) => ({ ...c, review: REJECTED })),
+      })),
     });
     expect(run(drones, [first]).restored).toEqual([]);
+    await reread(drones, [SPEED]);
+    expect(run(drones, [first]).restored).toEqual([]);
+    const range = claimsOf(drones.get("zorka-9")).filter((c) => c.key === "range");
+    expect(range.map((c) => c.claim.review)).toEqual([REJECTED]);
+  });
+
+  it("holds one claim a figure when a re-read drops a restored figure or states it", async () => {
+    for (const specs of [[SPEED], [RANGE], [], [SPEED]]) {
+      run(drones, [first]);
+      await reread(drones, specs);
+      const latest = [part("Zorka-9", specs, { id: "latest", resolvedInto: "zorka-9" })];
+      run(drones, [first], { latest });
+      expect(claimsOf(drones.get("zorka-9")).filter((c) => c.key === "range")).toHaveLength(1);
+    }
+  });
+
+  it("puts nothing back twice when another writer already did", () => {
+    const racing = {
+      list: () => [drone("zorka-9", "Zorka-9")],
+      get: () => drone("zorka-9", "Zorka-9"),
+      upsert: (_d: Drone, replay: (fresh: Drone) => Drone) => {
+        run(drones, [first]);
+        const stored = drones.get("zorka-9")!;
+        expect(replay(stored)).toBe(stored);
+      },
+    } as unknown as LocalDroneRepository;
+    run(racing, [first]);
     expect(claimsOf(drones.get("zorka-9"))).toHaveLength(1);
+  });
+
+  it("takes a restored figure out with the report when its merge is undone", () => {
+    run(drones, [first]);
+    const latest = part("Zorka-9", [SPEED], { id: "latest", resolvedInto: "zorka-9" });
+    const d = drones.get("zorka-9")!;
+    const line = { date: AT, kind: "other", description: "", source: latest.source } as const;
+    const merged: Drone = {
+      ...d,
+      evolution: [{ ...line, intake: { candidateId: "latest", added: [] } }],
+    };
+    expect(undoMerges(merged, new Set(["latest"]), [first, latest])?.specs).toEqual([]);
+    const elsewhere = { ...latest, dispatchId: "another" };
+    expect(undoMerges(merged, new Set(["latest"]), [first, elsewhere])?.specs).toHaveLength(1);
   });
 
   it("writes nothing in a preview and leaves a full run's rest for later", () => {

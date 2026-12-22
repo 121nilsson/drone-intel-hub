@@ -129,7 +129,7 @@ export async function processPending(
       if (stamp) dispatches.update(d.id, { injectionSuspect: stamp });
       const suspect = stamp !== undefined || isSuspectPost(d);
       const processingAttempt = beginProcessingLineage(d, opts.claimLineage);
-      const reanalysis = d.reanalyze ? stageReanalysis(d, deps.drones, deps.held) : undefined;
+      const reanalysis = d.reanalyze ? stageReanalysis(d, deps.drones) : undefined;
       // A post the relevance recovery sent back (a reader named a system in it) is analysed
       // whatever the gate says: the gate is what it is correcting, and the pipeline's own verdict
       // on it stands.
@@ -194,7 +194,7 @@ export async function processPending(
               : {}),
           },
         );
-        await reanalysis?.commit([r.candidate, ...(r.relatedCandidates ?? [])]);
+        await reanalysis?.commit();
         outputs?.commit();
         if (d.reanalyze)
           supersedeCandidates(

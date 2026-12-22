@@ -488,14 +488,19 @@ export async function fetchAllSources(
         dispatches,
         candidates,
         maxEntries: CATALOG_REPAIR_MAX_ENTRIES,
-        reread: {
-          posts: await postsWithLostFigures(
-            { drones, candidates },
-            store,
-            serverServices().verification,
-          ),
-          held,
-        },
+        // Without the held verifier paths a figure on one would look verified: none is put back.
+        ...(held
+          ? {
+              reread: {
+                posts: await postsWithLostFigures(
+                  { drones, candidates },
+                  store,
+                  serverServices().verification,
+                ),
+                held,
+              },
+            }
+          : {}),
         ...(independence
           ? { originEvidence: originEvidence(independence.ctx, dispatches.list()) }
           : {}),
