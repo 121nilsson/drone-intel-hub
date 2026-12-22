@@ -1,7 +1,12 @@
 import type { Placed } from "./build";
 import { foldName } from "./place-name";
 import { statesAnotherDay } from "./stated-day";
-import { PLACE_PRECISIONS, type IncidentPlace, type PlaceResult } from "./types";
+import {
+  PLACE_PRECISIONS,
+  type IncidentPlace,
+  type IncidentReport,
+  type PlaceResult,
+} from "./types";
 
 /**
  * Joins what the day and the place's wording leave apart: one strike that one outlet puts in a
@@ -73,8 +78,10 @@ function sameSentence(a: Group, b: Group): boolean {
   return false;
 }
 
-const byReader = (g: Group, postId: string) =>
-  g.some((p) => p.reports.some((r) => r.postId === postId && r.readBy === "incident_reader"));
+const readBy = (who: IncidentReport["readBy"]) => (g: Group, postId: string) =>
+  g.some((p) => p.reports.some((r) => r.postId === postId && r.readBy === who));
+const byReader = readBy("incident_reader");
+const byExtraction = readBy("extraction");
 
 export function joinKindred(groups: readonly Group[]): Placed[][] {
   const parent = groups.map((_, i) => i);
@@ -123,17 +130,21 @@ export function joinKindred(groups: readonly Group[]): Placed[][] {
   });
   for (const [key, list] of byPost) {
     const postId = key.slice(key.indexOf("|") + 1);
-    // The reader lists every incident of a post: its only one of a kind is the extraction's too.
-    const onlyOne = list.filter((i) => byReader(groups[i]!, postId)).length === 1;
+    // Each found one of the kind there, and not yet the same: it is one incident.
+    const placedHere = list.filter((i) => placesOf(groups[i]!).length);
+    const readHere = placedHere.filter((i) => byReader(groups[i]!, postId));
+    const oneEach =
+      placedHere.length === 2 &&
+      readHere.length === 1 &&
+      !byExtraction(groups[readHere[0]!]!, postId);
     for (const [n, i] of list.entries())
       for (const j of list.slice(n + 1)) {
         const [a, b] = [groups[i]!, groups[j]!];
-        const twoReaders = byReader(a, postId) !== byReader(b, postId);
         if (
           sameDay(i, j) &&
-          placesFit([a, b]) && // Without a place only the sentence tells (build.ts joins such a one to a placed one).
-          ((onlyOne && twoReaders && placesOf(a).length && placesOf(b).length) ||
-            sameSentence(a, b))
+          placesFit([a, b]) &&
+          // Without a place only the sentence tells (build.ts joins such a one to a placed one).
+          ((oneEach && placedHere.includes(i) && placedHere.includes(j)) || sameSentence(a, b))
         )
           pair(i, j);
       }

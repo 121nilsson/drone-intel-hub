@@ -74,10 +74,7 @@ const OF_THE = re(
 const PART_OF = re(`${N}\\s+of\\s+the\\s+${N}\\s+${KIND}${DRONES}`);
 const LAUNCHED = [
   re(
-    `(?<![\\p{L}-])(?:launched|fired|attacked|attacks?|using|used|involv(?:ed|ing)|alongside|as well as)\\s+(?:a total of\\s+)?${N}\\s+${KIND}${DRONES}`,
-  ),
-  re(
-    `(?<!\\p{L})(?:attack|assault|strike|struck|raid|pound|hit)\\p{L}*\\s+[^.\\d]{0,60}?with\\s+(?:a total of\\s+)?${N}\\s+${KIND}${DRONES}`,
+    `(?<![\\p{L}-])(?:launched|fired|attacked|attacks?|using|used|involv(?:ed|ing)|alongside|along with|as well as)\\s+(?:a total of\\s+)?${N}\\s+${KIND}${DRONES}`,
   ),
   re(`launched\\s+${N}\\s+attacks\\s+using`),
   re(
@@ -87,6 +84,11 @@ const LAUNCHED = [
     `(?:выпу(?:щен|ст)\\p{L}*|запу(?:щен|ст)\\p{L}*|випу(?:щен|ст)\\p{L}*|атак\\p{L}*)\\s+${N}\\s+${KIND}${DRONES}`,
   ),
 ];
+/** "Attacked … with 154 drones": anybody attacks, so the sentence has to say that Russia did. */
+const ATTACKED_WITH = re(
+  `(?<!\\p{L})(?:attack|assault|strike|struck|raid|pound|hit|target)\\p{L}*\\s+[^.\\d]{0,60}?with\\s+(?:a total of\\s+)?${N}\\s+${KIND}${DRONES}`,
+);
+const RUSSIA_ACTS = /Russia|Moscow|Kremlin|enemy|invaders?|occupiers?/iu;
 /** What else was shot down, counted before the drones: "three Kh-59/69 missiles and". */
 const OTHERS = "(?:(?!including|(?<![\\p{L}-])launched)[^.\\d])";
 const STOPPED = [
@@ -103,7 +105,11 @@ const ROUGH =
 const OTHER_COUNT =
   /(?<!\p{L})(?:weeks?|months?|per day|a day|a night|per night|averag\p{L}*|since (?:January|February|March|April|May|June|July|August|September)|недел\p{L}*|тиж\p{L}*|мес[яі]ц\p{L}*|between \p{L}+ \d|24 hours|(?:in|throughout|during) (?:January|February|March|April|May|June|July|August|September|October|November|December)(?!\.? \d))(?!\p{L})|\d\s*[–-]\s*\d+ (?:November|December|January|February|March|April|May|June|July|August|September|October)[^.]*(?:said|reported)/iu;
 const RUSSIAN_SIDE =
-  /Russia (?:said|says|claimed|claims)|its (?:own )?air defen[cs]|(?:Ukraine|Kyiv|Kiev|Ukrainian (?:forces|troops|military))(?: ha[sd])? (?:launched|attacked|fired|sent|struck|targeted)|(?:at|against|on|over) (?:Russia(?!['’\p{L}-])|Russian (?!forces|drones)|Moscow|Crimea)|Ukrainian (?:[\p{L}-]+ ){0,3}(?:drones?|UAVs?)|Russia(?:n|['’]s)? (?:air defen[cs]es?|defen[cs]e ministry|ministry of defen[cs]e)|Moscow (?:says|said|claim)|(?:дронов|БПЛА|беспилотников) противника|вражеских (?:БПЛА|беспилотник)/iu;
+  /Russia (?:said|says|claimed|claims)|its (?:own )?air defen[cs]|(?<!(?:on|against|at|across|over) )(?:Ukraine|Kyiv|Kiev|Ukrainian (?:forces|troops|military))(?: ha[sd])? (?:launched|attacked|fired|sent|struck|targeted)|(?:at|against|on|over) (?:Russia(?!['’\p{L}-])|Russian (?!forces|drones)|Moscow|Crimea)|Ukrainian (?:[\p{L}-]+ ){0,3}(?:drones?|UAVs?)|Russia(?:n|['’]s)? (?:air defen[cs]es?|defen[cs]e ministry|ministry of defen[cs]e)|Moscow (?:says|said|claim)|(?:дронов|БПЛА|беспилотников) противника|вражеских (?:БПЛА|беспилотник)|(?:украинск|українськ)\p{L}*\s+(?:БПЛА|БпЛА|беспилот|безпілот|дрон)|Минобороны|Міноборони Росії|(?:над|в)\s+(?:регион\p{L}*|территори\p{L}*)\s+(?:РФ|Росси)/iu;
+/** Such a claim goes on into the sentences after it that name nobody else. */
+const RUSSIAN_CLAIM =
+  /Russia(?:n|['’]s)? (?:said|says|claimed|claims|(?:defen[cs]e ministry|ministry of defen[cs]e))|Moscow (?:says|said|claim)|Минобороны/iu;
+const NAMES_A_SIDE = /Ukrain|Russia|Kyiv|Air Force|enemy|Украин|Україн|Повітрян|ворог|против/iu;
 /** Straight after the count, a part of the country: "24 drones over the Dnipropetrovsk region". */
 const IN_ONE_PART =
   /^[^.,;]{0,40}?(?<!\p{L})(?:(?:over|in|at|against|on|toward|towards|targeting)\s+(?:the\s+)?(?:region|oblast|city|(?!Ukrain|Russia|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\p{L}*\.?\s+\d)\p{Lu})|над\s+(?!Укра)\p{Lu})/u;
@@ -114,12 +120,16 @@ const ON_ONE_PART =
 const FROM_ONE_PART =
   /^(?:In|Over|Across)\s+(?:the\s+)?(?!Ukrain)(?:\p{Lu}[\p{L}'’-]+\s+){1,2}(?:region|oblast|district|city)|^(?:У|В|На|Над)\s+\p{Lu}\p{L}+\s+(?:област|обл|районі|районе)/u;
 /** A raid by day, which the air force counts for itself. */
-const BY_DAY =
-  /from\s+(?:0?[6-9]|1[0-2])[:.]\d\d\s*(?:a\.?m\.?)?\s+(?:to|until|till)\s|from\s+\d{1,2}(?::\d\d)?\s*a\.?m\.?\s+(?:to|until|till)\s|(?<!\p{L})(?:during the day|daytime|daylight|this afternoon|протягом дня|впродовж дня|удень|вдень|в течение дня|дн[её]м)(?!\p{L})/iu;
+const DAY_HOURS =
+  /(?<!\p{L})(?:from|between|з|із|с)\s+(?:(?:0?[6-9]|1[0-2])[:.]\d\d(?:\s*a\.?m\.?)?|\d{1,2}(?::\d\d)?\s*a\.?m\.?)\s+(?:to|until|till|and|до|по)\s/iu;
+const DAYTIME =
+  /(?<!\p{L})(?:during the day|daytime|daylight|this afternoon|протягом дня|впродовж дня|удень|вдень|в течение дня|дн[её]м)(?!\p{L})/iu;
 const THEN_DOWN = re(`^\\s*(?:were\\s+|had been\\s+)?${DOWN}`);
 /** Whose report it is. Without it a count is anybody's. */
 const AIR_FORCE =
-  /Ukrain[^.]{0,40}(?:air force|air defen[cs]e)|air force[^.]{0,40}Ukrain|air defen[cs]e forces|the Air Force (?:reported|said|counted)|UAF|повітрян\p{L}* сил|воздушн\p{L}* сил|ВВС/iu;
+  /Ukrain[^.]{0,40}(?:air force|air defen[cs]e)|air force[^.]{0,40}Ukrain|air defen[cs]e forces|UAF|повітрян\p{L}* сил|воздушн\p{L}* сил|ВВС/iu;
+/** Any country has one: Ukraine's only in a post that is about Ukraine. */
+const AN_AIR_FORCE = /the Air Force (?:reported|said|counted)/iu;
 const AGAINST_UKRAINE =
   /Russia|Moscow|enemy|invaders?|росі|росси|ворог|враг|противник|украин|україн/iu;
 
@@ -213,7 +223,11 @@ const figuresIn = (s: string): Omit<Sentence, "text"> => {
   const part = PART_OF.exec(s);
   const launched = part
     ? Number(part[2]!.replace(/,/g, ""))
-    : figure(s, LAUNCHED, (rest) => inOnePart(rest) || THEN_DOWN.test(rest));
+    : figure(
+        s,
+        RUSSIA_ACTS.test(s) ? [...LAUNCHED, ATTACKED_WITH] : LAUNCHED,
+        (rest) => inOnePart(rest) || THEN_DOWN.test(rest),
+      );
   const stopped = part ? undefined : figure(s, STOPPED, inOnePart);
   // "neutralized 101 drones launched by Russian forces" and "80 drones used by" are one count.
   return {
@@ -247,14 +261,19 @@ const EVERY_DATE = new RegExp(DATE, "giu");
 export function parseRaidPost(post: RaidPost): ParsedRaidPost {
   const text = post.text.slice(0, MAX_CHARS).replace(/\s+/g, " ").trim().replace(BYLINE, "");
   const posted = postedAt(post).slice(0, 10);
-  if (!posted || !AIR_FORCE.test(text) || !AGAINST_UKRAINE.test(text))
-    return { reports: [], talk: [] };
+  const isOurs = AIR_FORCE.test(text) || (AN_AIR_FORCE.test(text) && /Ukrain/iu.test(text));
+  if (!posted || !isOurs || !AGAINST_UKRAINE.test(text)) return { reports: [], talk: [] };
   const byNight = new Map<string, Sentence[]>();
   const talk: RaidTalk[] = [];
   let night: string | undefined;
+  let claimed = false;
   for (const s of text.split(SENTENCE_END)) {
     const stated = nightOf(s, post.publishedAt, posted);
-    if (stated) night = stated;
+    if (RUSSIAN_CLAIM.test(s)) claimed = true;
+    else if (NAMES_A_SIDE.test(s)) claimed = false;
+    if (DAY_HOURS.test(s)) night = undefined;
+    else if (stated) night = stated;
+    else if (DAYTIME.test(s)) night = undefined;
     else if (night) {
       // "On 5 December they struck again": the sentences after it are of that day.
       const days = [...s.matchAll(EVERY_DATE)].flatMap(([d]) => {
@@ -264,9 +283,8 @@ export function parseRaidPost(post: RaidPost): ParsedRaidPost {
       if (days.length && !days.some((d) => d === night || addDays(d, 1) === night))
         night = undefined;
     }
-    if (BY_DAY.test(s)) night = undefined;
     // A review of older nights: the air force reports the night that has just been.
-    if (!night || night > posted || night < addDays(posted, -3)) continue;
+    if (!night || night > posted || night < addDays(posted, -3) || claimed) continue;
     if (RAID_TALK.test(s) && COUNTED.test(s) && !RUSSIAN_SIDE.test(s) && !OTHER_COUNT.test(s))
       talk.push({ night, text: foldName(s) });
     const found = figuresIn(s);
@@ -307,16 +325,19 @@ function agreed(reports: readonly RaidReport[], field: "launched" | "stopped"): 
   return best;
 }
 
+const LAUNCHED_FROM =
+  /(?<!\p{L})(?:(?:launched|fired|flying|came) from|from (?:the )?(?:following )?directions?|from russia\S*|from (?:the )?(?:occupied )?$|з напрямк\p{L}*|с направлени\p{L}*)(?!\p{L})/giu;
+const STRUCK =
+  /(?<!\p{L})(?:struck|strik|hit|fell|attack|damag|влуч|ураз|уражен|пораз|поражен|удар|атак)\p{L}*/iu;
+
 /** The sentence names these places as where the drones came from: "from the directions of Oryol". */
 function launchedFrom(sentence: string, placeText: string): boolean {
   const first = foldName(placeText.split(/[^\p{L}'’]+/u).find((w) => /^\p{Lu}/u.test(w)) ?? "");
   const at = first ? sentence.indexOf(first.slice(0, 5)) : -1;
-  return (
-    at > 0 &&
-    /(?<!\p{L})(?:from|directions?|из|із|з напрямк\p{L}*|с направлени\p{L}*)(?!\p{L})/iu.test(
-      sentence.slice(Math.max(0, at - 80), at),
-    )
-  );
+  if (at <= 0) return false;
+  const before = sentence.slice(Math.max(0, at - 80), at);
+  const from = [...before.matchAll(LAUNCHED_FROM)].at(-1);
+  return !!from && !STRUCK.test(before.slice(from.index + from[0].length));
 }
 
 export interface Raids {

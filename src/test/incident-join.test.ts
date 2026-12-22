@@ -91,11 +91,31 @@ describe("one post", () => {
   });
 });
 
+describe("one post, continued", () => {
+  it("does not join the town the reader left out to the one it found", () => {
+    const found = places([
+      extracted("Shahed hit Kyiv", "Kyiv"),
+      extracted("Shahed hit Brovary", "Brovary"),
+      ...readBy("a", { place: "Kyiv", quote: "hit Kyiv" }),
+    ]);
+    expect(found.sort()).toEqual(["Brovary", "Kyiv"]);
+  });
+});
+
 describe("one system on one day", () => {
   it("joins a strike without a place to the one with", () => {
     expect(places([strike("Taganrog", [NEPTUNE]), strike(undefined, [NEPTUNE])])).toEqual([
       "Taganrog",
     ]);
+  });
+
+  it("joins two objects nobody can draw to the region they are said to lie in", () => {
+    const ua = { country: "UA" };
+    const found = places([
+      strike("Kherson region", [NEPTUNE], ua),
+      strike("Poseidon and Tavria recreation centers, Kherson region", [NEPTUNE], ua),
+    ]);
+    expect(found).toHaveLength(1);
   });
 
   it("does not join two towns through a report that names both systems", () => {
@@ -123,6 +143,11 @@ describe("systemRole", () => {
     ["a strike on Kyiv involving Kinzhal", "Kinzhal"],
     ["The refinery was struck when FP-1 drones flew over", "FP-1"],
     ["Ukraine struck a Shahed launch site", "Shahed"],
+    ["Танк уничтожен дроном «Ланцет»", "Ланцет"],
+    ["Склад уничтожен комплексом «Искандер»", "Искандер"],
+    ["Танк уничтожен «Ланцетом»", "Ланцет"],
+    ["Russian strike drone Geran-2 crashed into a house in Kyiv", "Geran-2"],
+    ["Ukraine used long-range strike drones FP-1 against the refinery", "FP-1"],
     ["Neptune missiles flew in and the depot was hit", "Neptune"],
   ])("does not say a system was hit: %s", (quote, name) => {
     expect(systemRole("strike", quote, [name])).toBeUndefined();
@@ -130,6 +155,8 @@ describe("systemRole", () => {
   it.each([
     ["Перехваты с помощью БпЛА «Молния-ПВО»", "Молния-ПВО"],
     ["Ukraine shot down a drone the Patriot crew tracked", "Patriot"],
+    ["Шахед перехоплено дроном «Стінг»", "Стінг"],
+    ["Дрон сбит ЗРК «Бук-М3»", "Бук-М3"],
     ["Дрон збито розрахунком «Гепарда»", "Гепарда"],
   ])("does not say a system was shot down: %s", (quote, name) => {
     expect(systemRole("shootdown", quote, [name])).toBeUndefined();

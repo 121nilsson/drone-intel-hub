@@ -225,6 +225,25 @@ function knownPlace(known: KnownPlace, gaz: Gazetteer): IncidentPlace {
   };
 }
 
+/**
+ * "Poseidon and Tavria recreation centers, Kherson region": the region both lie in, when nothing
+ * known before it lies elsewhere.
+ */
+function sharedRegion(
+  raw: string,
+  groups: readonly Hit[][],
+  statedCountry: string | undefined,
+  gaz: Gazetteer,
+): PlaceResult | undefined {
+  const last = raw.split(",").at(-1)!;
+  if (last === raw || JOINED.test(last)) return undefined;
+  const at = byRegister(last, statedCountry, gaz);
+  const elsewhere = groups.some((g) =>
+    g.every(({ place: p }) => `r:${regionKey(p)}` !== at.place?.id && p.population >= SMALL),
+  );
+  return at.place?.precision === "region" && !elsewhere ? at : undefined;
+}
+
 function byRegister(raw: string, statedCountry: string | undefined, gaz: Gazetteer): PlaceResult {
   const adjective = DIRECTION.exec(raw)?.[1];
   if (adjective) return sector(adjective, gaz);
@@ -233,7 +252,8 @@ function byRegister(raw: string, statedCountry: string | undefined, gaz: Gazette
   const groups = hitsOf(tokens, gaz);
   if (!groups.length) return no("unknown");
   const whole = groups.length === 1 && groups[0]![0]!.to - groups[0]![0]!.from === tokens.length;
-  if (JOINED.test(raw) && !whole) return no("several_places");
+  if (JOINED.test(raw) && !whole)
+    return sharedRegion(raw, groups, statedCountry, gaz) ?? no("several_places");
 
   // A country the text names outranks the one filed beside it.
   const countryOf = (g: Hit[]) => g.find((h) => h.place.type === "country")?.place;

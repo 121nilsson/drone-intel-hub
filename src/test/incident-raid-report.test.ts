@@ -132,11 +132,30 @@ describe("what is not the night's count", () => {
     ["Overnight Kyiv launched 150 drones at Russian refineries."],
     ["From 07:00 to 18:30 on 19 December, Russia launched 139 attack drones; 120 were shot down."],
     ["In September Russia launched 810 drones in a single attack."],
+    ["Overnight between 08:00 and 18:00 on 19 December the enemy attacked with 139 strike drones."],
+    ["Overnight the SBU hit an oil refinery in Ryazan with 40 drones."],
     ["Overnight, volunteers equipped units with 300 drones."],
     ["Overnight 34 of the 52 jet drones among 57 stopped were the fast kind."],
   ])("%s", (s) => {
     expect(read(AF + s).filter(([, launched]) => launched !== undefined)).toEqual([]);
     expect(read(AF + s).filter(([, , stopped]) => stopped === 141 || stopped === 120)).toEqual([]);
+  });
+
+  it.each([
+    "Минувшей ночью над регионами РФ сбито 132 украинских БПЛА, сообщило Минобороны. ВВС Украины молчат.",
+    "Overnight Russia's Defense Ministry said it was attacked. Air defenses destroyed 141 drones, it said. The Ukrainian Air Force is silent.",
+    "Overnight Iran attacked Kuwait with 97 drones and the Air Force said it intercepted 90 drones. Russia condemned the strikes.",
+    "Повітряні Сили: з 07:00 до 18:30 19 грудня противник атакував 139 ударними БпЛА. Збито 120 дронів.",
+  ])("does not take another side's or a day's count: %s", (text) => {
+    expect(read(text)).toEqual([]);
+  });
+
+  it("reads the overnight count in a post about a daytime attack", () => {
+    expect(
+      read(
+        "The daytime attack followed a separate overnight Russian assault across Ukraine involving Oniks missiles and 98 drones, according to the Ukrainian Air Force.",
+      ),
+    ).toEqual([["2026-12-20", 98, undefined]]);
   });
 
   it("reads one region's count as nobody's", () => {
@@ -204,6 +223,18 @@ describe("raidsFrom", () => {
       placeText: "Oryol and Kursk",
     });
     expect(raidsFrom([post(text)], [hit, launch], several).rest).toEqual([hit]);
+  });
+
+  it.each([
+    "From 18:00 on 19 December, drones struck 12 facilities in the Odesa and Mykolaiv regions",
+    "Overnight debris from 11 downed drones hit homes in the Odesa and Mykolaiv regions",
+    "Overnight drones launched from Kursk struck 12 facilities in the Odesa and Mykolaiv regions",
+  ])("keeps what was struck: %s", (quote) => {
+    const text = `Ukraine's Air Force: overnight on 20 December Russia launched 154 drones. ${quote}.`;
+    const hit = draft(quote, { placeText: "Odesa and Mykolaiv regions" });
+    expect(raidsFrom([post(text)], [hit], () => ({ unplaced: "several_places" })).rest).toEqual([
+      hit,
+    ]);
   });
 
   it("takes the figure most outlets give, and of a tie the higher one", () => {

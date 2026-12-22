@@ -23,7 +23,7 @@ function nameIn(names: readonly string[]): string | undefined {
 }
 
 const HIT =
-  "(?:hit|hits|struck|strikes?|strike on|destroy(?:ed|s|ing)?|destruction|damaged?|attacked|targeted|taken out|took out|knocked out|loss|eliminated|(?:враз|ураз|уражен|знищ|знищен|пораз|поражен|уничтож)\\p{L}*|удар\\p{L}* по)";
+  "(?:hit|hits|struck|strikes? on|strikes?(?!\\s+(?:drones?|UAVs?|missiles?|aircraft|groups?))|destroy(?:ed|s|ing)?|destruction|damaged?|attacked|targeted|taken out|took out|knocked out|loss|eliminated|(?:враз|ураз|уражен|знищ|знищен|пораз|поражен|уничтож)\\p{L}*|удар\\p{L}* по)";
 const DOWN =
   "(?:shot down|shoots? down|shooting down|downed|downing|downs|intercepted|interception|brought down|bringing down|(?:збив|збил|збит|сбил|сбив|сбит|перехоп|перехват|уничтож|знищ)\\p{L}*)";
 /**
@@ -39,6 +39,26 @@ const AFTER_NAME =
 /** After the name, what makes it a thing or the crew of the system and not the system. */
 const THING_OF =
   "(?!\\s+(?:drone\\s+|missile\\s+|UAV\\s+)?(?:plants?|factor(?:y|ies)|depots?|facilit(?:y|ies)|sites?|bases?|storage|warehouses?|workshops?|production|assembly|components?|parts?|launch|crews?|operators?|units?|brigades?|battalions?|drones? (?:hit|struck)|missiles? hit|hit|struck)(?!\\p{L}))";
+
+/** "Сбит", "збито", "уничтожены": what follows can be who did it, "сбит ЗРК «Бук»". */
+const WAS_DONE =
+  /^(?:уражен|знищен|збит|перехоплен|поражен|уничтожен|сбит|перехвачен)(?:о|а|ы|и|і)?$/iu;
+/** An adjective in the case of the thing itself: "знищено російський ЗРК «Бук»". */
+const THING_ITSELF = /\p{L}(?:ий|ый|і|ые|их|ых|ую)(?!\p{L})/iu;
+/** The case of the means: "дроном «Ланцет»", "ракетами", "системой". */
+const BY_MEANS = /[а-яіїєґ]{2}(?:ом|ем|єм|ою|ею|єю|ой|ами|ями|им|ым|ими|ыми)(?!\p{L})/iu;
+
+/** The name after a Russian or Ukrainian verb is what did it, or could be. */
+function isDoer(
+  [, verb = "", between = "", name = ""]: RegExpExecArray,
+  names: readonly string[],
+): boolean {
+  if (WAS_DONE.test(verb) && !THING_ITSELF.test(between)) return true;
+  const isForm = names.some(
+    (n) => n.replace(QUOTES, "").trim().toLowerCase() === name.toLowerCase(),
+  );
+  return BY_MEANS.test(between) || (!isForm && BY_MEANS.test(name));
+}
 
 export function systemRole(
   kind: IncidentKind,
@@ -56,6 +76,8 @@ export function systemRole(
     `${name}\\s+${AFTER_NAME}(?:was|were|has been|have been|had been)\\s+(?:\\p{L}+\\s+){0,2}(?:hit|struck|destroyed|damaged|taken out|shot down|downed|intercepted)${END}`,
     "iu",
   );
-  const object = new RegExp(`${START}${verb}\\s+${BEFORE_NAME}${name}${THING_OF}`, "iu");
-  return passive.test(q) || object.test(q) ? role : undefined;
+  const object = new RegExp(`${START}(${verb})\\s+(${BEFORE_NAME})(${name})${THING_OF}`, "iu").exec(
+    q,
+  );
+  return passive.test(q) || (object && !isDoer(object, names)) ? role : undefined;
 }
