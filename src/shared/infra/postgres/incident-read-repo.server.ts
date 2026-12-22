@@ -1,5 +1,7 @@
 import type { JSONValue } from "postgres";
-import { READ_SCOPE, type IncidentPost } from "@/entities/incident/reading";
+import type { CoveragePost } from "@/entities/incident/coverage";
+import type { RaidPost } from "@/entities/incident/raid-report";
+import { MAX_POST_CHARS, READ_SCOPE, type IncidentPost } from "@/entities/incident/reading";
 import type { ReadIncident } from "@/entities/incident/types";
 import type { IncidentReadRepo, ReadingRef, ReadPost } from "@/shared/contracts/incidents";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
@@ -21,6 +23,7 @@ interface InForceRow {
   put_back_at: Date | null;
   items: ReadIncident[];
   post: object;
+  cut: boolean;
 }
 
 const refs = (rows: readonly { post_id: string; run_id: string }[]): ReadingRef[] =>
@@ -65,7 +68,8 @@ export function createPostgresIncidentReadRepo(): IncidentReadRepo {
 
     async queued() {
       const [row] = await db()<{ n: number }[]>`
-        select count(*)::int as n from dispatches where status = 'pending'`;
+        select count(*)::int as n from dispatches
+         where status = 'pending' and jsonb_typeof(data->'analysis') is distinct from 'object'`;
       return row?.n ?? 0;
     },
 
@@ -74,11 +78,12 @@ export function createPostgresIncidentReadRepo(): IncidentReadRepo {
         select r.post_id, r.run_id, r.prompt_version, r.provider, r.model, r.read_at, r.put_back_at, r.items,
                jsonb_build_object(
                  'id', d.id, 'sourceName', d.data->'sourceName', 'url', d.data->'url',
-                 'publishedAt', d.data->'publishedAt', 'createdAt', d.data->'createdAt') as post
+                 'publishedAt', d.data->'publishedAt', 'createdAt', d.data->'createdAt') as post,
+               length(coalesce(d.data->>'text', '')) > ${MAX_POST_CHARS} as cut
           from incident_reads r
           join dispatches d on d.id = r.post_id
          where r.withdrawn_at is null
-           and jsonb_typeof(r.items) = 'array' and r.items <> '[]'::jsonb
+           and jsonb_typeof(r.items) = 'array'
            and d.status = any(${[...READ_SCOPE.statuses]}) and ${notSuspect()}
          order by r.read_at desc, r.post_id
          limit ${limit}`;
@@ -94,7 +99,39 @@ export function createPostgresIncidentReadRepo(): IncidentReadRepo {
           ...(r.put_back_at ? { putBackAt: r.put_back_at.toISOString() } : {}),
         },
         post: withoutNulls<ReadPost>(r.post),
+        ...(r.cut ? { cut: true as const } : {}),
       }));
+    },
+
+    async raidPosts(since) {
+      // Only a prefilter, wider than what parseRaidPost takes.
+      const rows = await db()<{ post: object }[]>`
+        select jsonb_build_object(
+                 'id', d.id, 'sourceName', d.data->'sourceName', 'url', d.data->'url',
+                 'text', d.data->'text', 'publishedAt', d.data->'publishedAt',
+                 'createdAt', d.data->'createdAt') as post
+          from dispatches d
+         where d.status = any(${[...READ_SCOPE.statuses]}) and d.created_at >= ${since}::timestamptz
+           and d.data->>'text' ~* '(air force|air defen[cs]e|UAF|повітрян|воздушн|ВВС)'
+           and d.data->>'text' ~* '(drone|UAV|unmanned|БПЛА|дрон|беспилотник|безпілотник)'
+           and d.data->>'text' ~* '(night|evening|1[789][:.][0-9]{2}|p[.]?m|ніч|ночі|ночь|ночью)'
+           and ${notSuspect()}`;
+      return rows.map((r) => withoutNulls<RaidPost>(r.post));
+    },
+
+    async coverage(since, firstVersion) {
+      const rows = await db()<{ post: object }[]>`
+        select jsonb_build_object(
+                 'publishedAt', d.data->'publishedAt', 'createdAt', d.data->'createdAt',
+                 'unaskedText', case
+                   when r.items is null and coalesce(substring(
+                     d.data->'analysis'->>'promptVersion' from 'drone-osint-v([0-9]{1,6})')::int, 0)
+                       < ${firstVersion}
+                   then d.data->'text' end) as post
+          from dispatches d
+          left join incident_reads r on r.post_id = d.id
+         where d.status = 'processed' and d.created_at >= ${since}::timestamptz`;
+      return rows.map((r) => withoutNulls<CoveragePost>(r.post));
     },
 
     async save(r) {

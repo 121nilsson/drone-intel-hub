@@ -249,6 +249,67 @@ describe("the drafts", () => {
   });
 });
 
+describe("one incident under several wordings of its place", () => {
+  const system = (role?: "hit") => ({
+    systems: [{ id: "fp-7", name: "FP-7", ...(role ? { role } : {}) }],
+    single: ["fp-7"],
+  });
+  const kherson = { placeText: "Kherson region", date: "2026-12-22" };
+
+  it("joins the strikes of one single system on one day when their places fit", () => {
+    const got = build(
+      draft({ ...kherson, ...system() }),
+      draft({ placeText: "Skadovsk", date: "2026-12-22", ...system() }),
+      draft({ placeText: "", country: "UA", date: "2026-12-22", ...system() }),
+    );
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ outlets: 3, place: { name: "Skadovsk" } });
+  });
+
+  it.each([
+    ["two towns", { placeText: "Odesa", date: "2026-12-22", ...system() }],
+    ["another day", { ...kherson, date: "2026-12-21", ...system() }],
+    ["a family", { placeText: "Skadovsk", date: "2026-12-22", systems: system().systems }],
+    [
+      "a shootdown",
+      { placeText: "Skadovsk", date: "2026-12-22", kind: "shootdown" as const, ...system() },
+    ],
+  ])("keeps %s apart", (_, over) => {
+    const town = { placeText: "Skadovsk", date: "2026-12-22" };
+    const first =
+      over.placeText === "Odesa" ? { ...town, ...system() } : { ...kherson, ...system() };
+    const kind = "kind" in over ? { kind: over.kind } : {};
+    expect(build(draft({ ...first, ...kind }), draft(over))).toHaveLength(2);
+  });
+
+  it("joins strikes nobody places only when the system is what was hit", () => {
+    const nowhere = { placeText: "inside Russia", country: "RU", date: "2026-12-14" };
+    const elsewhere = { ...nowhere, placeText: "on Russian territory" };
+    expect(
+      build(draft({ ...nowhere, ...system("hit") }), draft({ ...elsewhere, ...system("hit") })),
+    ).toHaveLength(1);
+    expect(
+      build(draft({ ...nowhere, ...system() }), draft({ ...elsewhere, ...system() })),
+    ).toHaveLength(2);
+  });
+
+  it("joins a post's region and town where their sentences overlap, not two of its towns", () => {
+    const said = (quote: string, placeText: string) => {
+      const d = draft({ placeText, date: "2026-12-22", quote });
+      return { ...d, reports: d.reports.map((r) => ({ ...r, postId: "same", source: "S · u" })) };
+    };
+    expect(
+      build(
+        said("hit Skadovsk in the Kherson region", "Skadovsk"),
+        said("hit Skadovsk in the Kherson region yesterday", "Kherson region"),
+      ),
+    ).toHaveLength(1);
+    expect(
+      build(said("hit Odesa and Skadovsk", "Odesa"), said("hit Odesa and Skadovsk", "Skadovsk")),
+    ).toHaveLength(2);
+  });
+});
+
 describe("weekdayBefore", () => {
   // 2026-12-10 is a Thursday.
   it.each([

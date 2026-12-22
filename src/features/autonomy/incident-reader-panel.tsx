@@ -137,6 +137,13 @@ export function IncidentReaderPanel({ id }: { id?: string }) {
               </>
             )}
           </Row>
+          <Row label="Against the main extraction">
+            {status.agreement.placed
+              ? `${n(status.agreement.placedFound)} of ${n(status.agreement.placed)} events with a place found again; the others stay, marked`
+              : "No event with a place has had all its posts read yet"}
+            {status.agreement.setAside > 0 &&
+              `. ${n(status.agreement.setAside)} without a place left out, because it did not find them`}
+          </Row>
           <Spend label="Used today, new posts" budget={status.today} />
           <Spend label="Used today, older posts" budget={status.backfill} />
         </dl>

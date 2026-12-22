@@ -1,7 +1,7 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { postedAt } from "@/entities/dispatch/post-time";
-import { reportedOn, resolveEventDate } from "@/entities/drone/reported-events";
-import type { Drone } from "@/entities/drone/types";
+import { dateTakenBack, reportedOn } from "@/entities/drone/reported-events";
+import type { Drone, ReportedEvent } from "@/entities/drone/types";
 import { outletKey } from "@/entities/source/outlet-record";
 import type { Gazetteer } from "./gazetteer";
 import { namesLaunchSite } from "./launch-site";
@@ -17,40 +17,55 @@ import {
   type PlaceResult,
   type ReadIncident,
 } from "./types";
-import { statesAnotherDay, weekdayBefore } from "./stated-day";
+import { joinKindred, precisionRank } from "./join";
+import { statedDate, statesAnotherDay } from "./stated-day";
+import { systemRole } from "./system-role";
 import { weaponsIn } from "./weapon";
 
 /** The incidents, computed from what the extraction and the incident reader filed. Pure. */
 
-/** The events the main extraction filed under a system. Pass the catalogue's view (merged entries). */
-export function draftsFromSystems(drones: readonly Drone[]): IncidentDraft[] {
-  return drones.flatMap((d) =>
-    (d.reportedEvents ?? []).flatMap((e): IncidentDraft[] =>
-      !isIncidentKind(e.kind) || !e.sources.length
-        ? []
-        : [
-            {
-              kind: e.kind,
-              weapons: weaponsIn(e.sources.map((s) => s.evidence).join("\n")),
-              ...(e.place ? { placeText: e.place } : {}),
-              ...(e.country ? { country: e.country } : {}),
-              ...(e.date ? { date: e.date } : {}),
-              ...(e.dateLabel ? { dateLabel: e.dateLabel } : {}),
-              systems: [{ id: d.id, name: d.name }],
-              reports: e.sources.map((s) => ({
-                ...(s.sourceId ? { postId: s.sourceId } : {}),
-                source: s.source,
-                quote: s.evidence,
-                reportedOn: reportedOn(s),
-                readBy: "extraction" as const,
-              })),
-            },
-          ],
-    ),
-  );
+/**
+ * The event's date, else what its wording says that the stored date leaves out: a weekday, "a day
+ * earlier", or a day in a post that carries no date of its own. Not where the analyst took a date
+ * back.
+ */
+function dateOf(d: Drone, e: ReportedEvent): string | undefined {
+  if (e.date || !e.dateLabel || dateTakenBack(d, e)) return e.date;
+  const s = e.sources.find((o) => o.wording === e.dateLabel) ?? e.sources[0]!;
+  return statedDate(e.dateLabel, s.publishedAt, reportedOn(s));
 }
 
-const SINCE = /^(?:since|з|із|с|со|від|от)\s/iu;
+/** The events the main extraction filed under a system. Pass the catalogue's view (merged entries). */
+export function draftsFromSystems(drones: readonly Drone[]): IncidentDraft[] {
+  return drones.flatMap((d) => {
+    const names = [d.name, ...(d.aliases ?? [])];
+    return (d.reportedEvents ?? []).flatMap((e): IncidentDraft[] => {
+      const { kind } = e;
+      if (!isIncidentKind(kind) || !e.sources.length) return [];
+      const date = dateOf(d, e);
+      const role = e.sources.map((s) => systemRole(kind, s.evidence, names)).find(Boolean);
+      return [
+        {
+          kind,
+          weapons: weaponsIn(e.sources.map((s) => s.evidence).join("\n")),
+          ...(e.place ? { placeText: e.place } : {}),
+          ...(e.country ? { country: e.country } : {}),
+          ...(date ? { date } : {}),
+          ...(e.dateLabel ? { dateLabel: e.dateLabel } : {}),
+          systems: [{ id: d.id, name: d.name, ...(role ? { role } : {}) }],
+          ...(d.systemClass === "family" ? {} : { single: [d.id] }),
+          reports: e.sources.map((s) => ({
+            ...(s.sourceId ? { postId: s.sourceId } : {}),
+            source: s.source,
+            quote: s.evidence,
+            reportedOn: reportedOn(s),
+            readBy: "extraction" as const,
+          })),
+        },
+      ];
+    });
+  });
+}
 
 /** What the incident reader found in one post. */
 export function draftsFromReading(
@@ -58,11 +73,8 @@ export function draftsFromReading(
   items: readonly ReadIncident[],
 ): IncidentDraft[] {
   return items.map((i) => {
-    // "since 10 December" is when a count began.
     const day = postedAt(post).slice(0, 10);
-    const date = SINCE.test(i.dateLabel ?? "")
-      ? undefined
-      : (resolveEventDate(i.dateLabel, post.publishedAt) ?? weekdayBefore(i.dateLabel, day));
+    const date = statedDate(i.dateLabel, post.publishedAt, day);
     return {
       kind: i.kind,
       weapons: [i.weapon],
@@ -92,13 +104,14 @@ export function draftsFromReading(
 const isOccasion = (d: IncidentDraft): boolean =>
   !!(d.placeText || d.country || d.date || d.launchOnly);
 
-interface Placed extends IncidentDraft {
+export interface Placed extends IncidentDraft {
   at: PlaceResult;
   /** First day it was reported. */
   day: string;
 }
 
-function place(d: IncidentDraft, gaz: Gazetteer): PlaceResult {
+/** Where a draft is, or why it is nowhere. */
+export function placeDraft(d: IncidentDraft, gaz: Gazetteer): PlaceResult {
   if (d.launchOnly) return { unplaced: "launch_site" };
   const text = d.placeText;
   if (d.kind === "strike" && text && d.reports.every((r) => namesLaunchSite(r.quote, text)))
@@ -108,7 +121,7 @@ function place(d: IncidentDraft, gaz: Gazetteer): PlaceResult {
 
 const DAY = 86_400_000;
 const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY;
-const isDay = (d: string | undefined): d is string => d?.length === 10;
+export const isDay = (d: string | undefined): d is string => d?.length === 10;
 
 const reportKey = (r: IncidentReport) => `${r.postId ?? r.source}|${foldName(r.quote)}`;
 
@@ -131,16 +144,24 @@ function idOf(kind: string, where: string, reports: readonly IncidentReport[]): 
   return `inc_${h.toString(36)}`;
 }
 
-function toIncident(group: readonly Placed[]): Incident {
+/** Every system once, with what a report says was done to it when one does. */
+function joinSystems(group: readonly Placed[]): IncidentSystem[] {
+  const by = new Map<string, IncidentSystem>();
+  for (const s of group.flatMap((g) => g.systems)) if (!by.get(s.id)?.role) by.set(s.id, s);
+  return [...by.values()];
+}
+
+function toIncident(joined: readonly Placed[], read: ReadonlySet<string>): Incident {
+  // The most exact place first: "Prymorske" says more than the region another outlet gives.
+  const group = [...joined].sort((a, b) => precisionRank(a.at) - precisionRank(b.at));
   const reports = union(
     group.map((g) => g.reports),
     reportKey,
   ).sort((a, b) => a.reportedOn.localeCompare(b.reportedOn));
   const dated = group.find((g) => isDay(g.date)) ?? group.find((g) => g.date);
   const first = group[0]!;
-  const systems = union(
-    group.map((g) => g.systems),
-    (s: IncidentSystem) => s.id,
+  const unfound = reports.every(
+    (r) => r.readBy === "extraction" && !!r.postId && read.has(r.postId),
   );
   const at = (group.find((g) => g.at.place) ?? first).at;
   const placeText = (group.find((g) => g.at.place) ?? group.find((g) => g.placeText))?.placeText;
@@ -160,9 +181,10 @@ function toIncident(group: readonly Placed[]): Incident {
     ...(dated?.date ? { date: dated.date } : {}),
     ...(dateLabel ? { dateLabel } : {}),
     reportedOn: reports.find((r) => r.reportedOn)?.reportedOn ?? "",
-    systems,
+    systems: joinSystems(group),
     reports,
     outlets: new Set(reports.map((r) => outletKey(r.source) || r.source)).size,
+    ...(unfound ? { readerFoundNone: true as const } : {}),
   };
 }
 
@@ -174,15 +196,23 @@ function toIncident(group: readonly Placed[]): Incident {
  *   on the same wording of the place, and only when both state the same date. Two reports of one
  *   month ("in July") join as well; two of one year do not.
  * - The extraction and the incident reader can both read a post. When one of them has the place and
- *   the other does not, and their quotes overlap, they are one incident.
+ *   the other does not, and their quotes overlap, they are one incident. So they are when the
+ *   reader has the place and found one incident of the kind in the post.
  * - A draft without a date joins the one dated incident of its kind and place at most a day before
  *   it was reported, unless its wording says it was some other day. With two such incidents it stays apart, and two undated drafts of different
  *   days are never joined: Kyiv is attacked on consecutive days.
+ * - What the place's wording keeps apart is joined last (join.ts).
+ *
+ * `read` holds the posts the incident reader has read in full, also those it found nothing in.
  */
-export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer): Incident[] {
+export function buildIncidents(
+  drafts: readonly IncidentDraft[],
+  gaz: Gazetteer,
+  read: ReadonlySet<string> = new Set(),
+): Incident[] {
   const placed: Placed[] = drafts.filter(isOccasion).map((d) => ({
     ...d,
-    at: place(d, gaz),
+    at: placeDraft(d, gaz),
     day:
       d.reports
         .map((r) => r.reportedOn)
@@ -248,24 +278,42 @@ export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer)
         if (seen) parent.set(root(key), root(seen));
         else bySentence.set(sentence, key);
       }
-  const placedIn = new Map<string, { key: string; quote: string }[]>();
-  const each = (visit: (key: string, p: Placed, post: string, quote: string) => void) => {
+  const placedIn = new Map<
+    string,
+    { key: string; quote: string; p: Placed; byReader: boolean }[]
+  >();
+  type Visit = (key: string, p: Placed, post: string, quote: string, byReader: boolean) => void;
+  const each = (visit: Visit) => {
     for (const [key, g] of groups)
       for (const p of g)
         for (const r of p.reports)
-          if (r.postId) visit(key, p, `${p.kind}|${r.postId}`, foldName(r.quote));
+          if (r.postId)
+            visit(
+              key,
+              p,
+              `${p.kind}|${r.postId}`,
+              foldName(r.quote),
+              r.readBy === "incident_reader",
+            );
   };
-  each((key, p, post, quote) => {
-    if (p.at.place) placedIn.set(post, [...(placedIn.get(post) ?? []), { key, quote }]);
+  each((key, p, post, quote, byReader) => {
+    if (p.at.place)
+      placedIn.set(post, [...(placedIn.get(post) ?? []), { key, quote, p, byReader }]);
   });
-  each((key, p, post, quote) => {
+  each((key, p, post, quote, byReader) => {
     if (p.at.place) return;
-    const same = new Set(
-      (placedIn.get(post) ?? [])
-        .filter((o) => o.quote.includes(quote) || quote.includes(o.quote))
-        .map((o) => root(o.key)),
-    );
-    if (same.size === 1) parent.set(root(key), [...same][0]!);
+    const inPost = placedIn.get(post) ?? [];
+    const roots = (list: typeof inPost) => [...new Set(list.map((o) => root(o.key)))];
+    let same = roots(inPost.filter((o) => o.quote.includes(quote) || quote.includes(o.quote)));
+    // The reader lists every incident of a post: when it has one of the kind, that is the one the
+    // extraction filed under a system, unless the two are dated apart.
+    if (!same.length && !byReader)
+      same = roots(
+        inPost.filter(
+          (o) => o.byReader && !(isDay(o.p.date) && isDay(p.date) && o.p.date !== p.date),
+        ),
+      );
+    if (same.length === 1) parent.set(root(key), same[0]!);
   });
 
   const joined = new Map<string, Placed[]>();
@@ -273,7 +321,7 @@ export function buildIncidents(drafts: readonly IncidentDraft[], gaz: Gazetteer)
     const r = root(key);
     joined.set(r, [...(joined.get(r) ?? []), ...g]);
   }
-  const incidents = [...joined.values()].map(toIncident);
+  const incidents = joinKindred([...joined.values()]).map((g) => toIncident(g, read));
   // One sentence can hold two strikes at one place: the later one is told apart by its date.
   const ids = new Set<string>();
   for (const i of [...incidents].sort((a, b) => incidentDay(a).localeCompare(incidentDay(b)))) {

@@ -47,6 +47,7 @@
   --color-ring-offset-background: var(--background);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
+  --color-chart-2-fill: var(--chart-2-fill);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
@@ -106,6 +107,8 @@
   --destructive-foreground: var(--background);
   --chart-1: var(--primary);
   --chart-2: var(--warning);
+  /* A bar in the warning hue beside chart-3: --warning itself is too light for a dark surface. */
+  --chart-2-fill: oklch(0.66 0.13 62);
   --chart-3: var(--info);
   --chart-4: var(--destructive);
   --sidebar: var(--card);
@@ -136,6 +139,7 @@
   --ring: #225f87;
   --success: #12634e;
   --warning: #884708;
+  --chart-2-fill: var(--warning);
   --destructive: #a22b3d;
   --info: #205b94;
   --chart-5: oklch(0.493 0.163 303);

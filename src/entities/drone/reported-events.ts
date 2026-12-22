@@ -1,4 +1,9 @@
-import { abbreviatedMonth, inflectedMonth, normalizeDate } from "@/entities/normalization/dates";
+import {
+  abbreviatedMonth,
+  inflectedMonth,
+  monthNamed,
+  normalizeDate,
+} from "@/entities/normalization/dates";
 import { readTime } from "@/entities/dispatch/post-time";
 import { outletKey } from "@/entities/source/outlet-record";
 import { activityPeriod } from "./activity";
@@ -30,7 +35,7 @@ function isoDay(y: number, m: number, d: number): string | undefined {
   return `${y}-${pad(m)}-${pad(d)}`;
 }
 
-const YESTERDAY = /(?:^|[^\p{L}])(?:yesterday|вчора|вчера)(?![\p{L}])/iu;
+const YESTERDAY = /(?:^|[^\p{L}])(?<!day before )(?:yesterday|вчора|вчера)(?![\p{L}])/iu;
 const TODAY =
   /(?:^|[^\p{L}])(?:today|tonight|overnight|this (?:morning|afternoon|evening)|last night|сьогодні|сегодня|вночі|сегодня)(?![\p{L}])/iu;
 const YEAR = "(?:(?:,\\s*|\\s+)((?:19|20)\\d\\d)(?!\\d))?";
@@ -76,6 +81,8 @@ const OTHER_YEAR =
 /** "may" in lower case where it can only be the month: "on may 5", "may 2025". */
 const LOWER_MAY =
   /(?<=(?:^|\s)(?:[Ii]n|[Oo]n|[Oo]f|[Ff]rom|[Ss]ince|[Ee]arly|[Ll]ate|[Mm]id)[\s-])may(?!\p{L})|(?<!\p{L})may(?=,?\s+(?:of\s+)?(?:19|20)\d\d)/gu;
+/** A month and a year and nothing else: "Червень 2026 року", "June 2026". */
+const MONTH_YEAR = /^(\p{L}+)\.?,?\s+((?:19|20)\d\d)(?:\s*(?:року|рік|р|года?|г)\.?)?$/iu;
 /** A wording is a few words; a longer text is no date, and is not searched for one. */
 const LONGEST_WORDING = 200;
 
@@ -146,6 +153,9 @@ export function resolveEventDate(
   const ym = /^(20\d\d)-(\d{2})$/.exec(text);
   if (ym) return +ym[2]! >= 1 && +ym[2]! <= 12 ? text : undefined;
   if (/^20\d\d$/.test(text)) return text;
+  const monthYear = MONTH_YEAR.exec(text);
+  const month = monthYear && monthNamed(monthYear[1]!);
+  if (month) return `${monthYear[2]}-${pad(month)}`;
 
   const published = new Date(readTime(publishedAt) ?? NaN);
   const known = !Number.isNaN(published.getTime());

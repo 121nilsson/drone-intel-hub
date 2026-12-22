@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ReadScope } from "@/entities/incident/reading";
+import { MAX_POST_CHARS, type ReadScope } from "@/entities/incident/reading";
 import type { IncidentReader } from "@/shared/contracts/incidents";
 import { db } from "@/shared/infra/postgres/db.server";
 import { createPostgresIncidentReadRepo } from "@/shared/infra/postgres/incident-read-repo.server";
@@ -125,21 +125,53 @@ describe.skipIf(!configured)("incident reads in PostgreSQL", () => {
     await save("none", v1, []);
     await save("flagged");
     await save("gone");
-    expect(await inForce()).toEqual(["a"]);
+    expect(await inForce()).toEqual(["a", "none"]);
     const [row] = (await repo.inForce(10_000)).filter((r) => r.reading.postId === ID + "a");
     expect(row!.reading.items).toEqual(items);
     expect(row!.post).toEqual({ id: ID + "a", sourceName: "S", url: "u", createdAt: AT });
 
     expect(await repo.withdraw([ref("a")], "test", AT)).toEqual([ref("a")]);
     expect(await repo.withdraw([ref("a")], "test", AT)).toEqual([]);
-    expect(await inForce()).toEqual([]);
+    expect(await inForce()).toEqual(["none"]);
     // Withdrawn is final: neither a later version nor a late write brings it back.
     expect(await unread(v2.promptVersion)).toEqual(["none"]);
     await save("a", v2);
-    expect(await inForce()).toEqual([]);
+    expect(await inForce()).toEqual(["none"]);
     expect(await repo.restore([ref("a")], AT)).toEqual([ref("a")]);
     const [back] = (await repo.inForce(10_000)).filter((r) => r.reading.postId === ID + "a");
     expect(back!.reading.putBackAt).toBe(AT);
+  });
+
+  it("says when a post was longer than the reader is shown", async () => {
+    await dispatch("a", "processed", { text: "x".repeat(MAX_POST_CHARS + 1) });
+    await save("a", v1, []);
+    const [row] = (await repo.inForce(10_000)).filter((r) => r.reading.postId === ID + "a");
+    expect(row!.cut).toBe(true);
+  });
+
+  it("counts a post in the queue only until the pipeline has read it once", async () => {
+    const before = await repo.queued();
+    await dispatch("new", "pending");
+    await dispatch("again", "pending", { analysis: { promptVersion: "drone-osint-v9/1" } });
+    expect(await repo.queued()).toBe(before + 1);
+  });
+
+  it("finds the posts that may hold the air force's count of a night", async () => {
+    const text = "Ukraine's Air Force: overnight Russia launched 120 drones.";
+    await dispatch("raid", "irrelevant", { text });
+    await dispatch("other", "processed");
+    await dispatch("flagged", "processed", { text, injectionSuspect: suspect });
+    expect(own((await repo.raidPosts(SINCE)).map((p) => p.id))).toEqual(["raid"]);
+  });
+
+  it("gives the text of a post only when nobody was asked what happened in it", async () => {
+    const by = (v: string) => ({ analysis: { promptVersion: v }, text: `${ID} ${v}` });
+    await dispatch("old", "processed", by("drone-osint-v8/2"));
+    await dispatch("new", "processed", by("drone-osint-v12/1"));
+    await dispatch("read", "processed", by("drone-osint-v8/3"));
+    await save("read", v1, []);
+    const texts = (await repo.coverage(SINCE, 9)).flatMap((p) => p.unaskedText ?? []);
+    expect(texts.filter((t) => t.startsWith(ID))).toEqual([`${ID} drone-osint-v8/2`]);
   });
 
   it("keeps the newest answer to a control per reader, and a stored switch", async () => {

@@ -19,6 +19,7 @@ import {
   runIncidentReading,
   takeBackIncidents,
 } from "@/shared/infra/incidents/reader.server";
+import { incidentsChanged } from "@/shared/infra/incidents/incidents.server";
 import { switchesReport } from "@/shared/infra/autonomy/switches-report.server";
 import { setStoredSwitch, storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
 
@@ -55,11 +56,13 @@ function world() {
     queued: async () => state.queued,
     inForce: async () =>
       [...readings.values()]
-        .filter((r) => !r.withdrawnAt && r.items.length)
+        .filter((r) => !r.withdrawnAt)
         .map((reading) => ({
           reading,
           post: { ...posts.find((p) => p.id === reading.postId)!, sourceName: "s", url: "u" },
         })),
+    raidPosts: async () => [],
+    coverage: async () => [],
     save: async (r) => {
       if (state.failSave) throw new Error("disk full");
       const before = readings.get(r.postId)?.items ?? [];
@@ -86,8 +89,30 @@ function world() {
     controlAnswers: async () => [...answers.values()],
     saveControlAnswer: async (_r, a) => void answers.set(a.controlId, a),
   };
+  /** What the main extraction has filed: a system with one event per post id. */
+  const extracted: string[] = [];
   setServerServices({
     incidentReads,
+    backend: {
+      documents: async () => ({
+        load: async () => [
+          {
+            doc: {
+              id: "geran",
+              name: "Geran",
+              aliases: [],
+              reportedEvents: extracted.map((sourceId) => ({
+                kind: "strike",
+                country: "UA",
+                sources: [
+                  { sourceId, source: "S · u", evidence: "Geran hit", publishedAt: day(0) },
+                ],
+              })),
+            },
+          },
+        ],
+      }),
+    } as never,
     syncState: {
       readSlots: async (names) =>
         names
@@ -124,7 +149,7 @@ function world() {
       }),
     } as never,
   });
-  return { posts, readings, attempts, answers, events, usage, state };
+  return { posts, readings, attempts, answers, events, usage, state, extracted };
 }
 
 const reply = (incidents: unknown[]) => ({
@@ -313,6 +338,29 @@ describe("reading", () => {
     expect(chat).toHaveBeenCalledTimes(2);
   });
 
+  it("reads the posts behind the main extraction's events before the rest of the archive", async () => {
+    incidentsChanged();
+    w.extracted.push("behind");
+    w.posts.push(
+      post("newer", "Drones attacked Odesa again.", 5),
+      post("behind", "Drones attacked Kharkiv.", 10),
+    );
+    await run();
+    expect(chat.mock.calls.map(([d]) => d.prompt.includes("Kharkiv"))).toEqual([true, false]);
+  });
+
+  it("puts a post it found nothing in on the record, so that can be undone too", async () => {
+    w.posts.push(post("empty", "Drones attacked, said the minister."));
+    expect(await run()).toMatchObject({ read: 1, incidents: 0 });
+    const row = w.events[0]!;
+    expect(row).toMatchObject({
+      action: "incidents_read",
+      after: { readings: [{ postId: "empty" }] },
+    });
+    expect(await takeBackIncidents(row.targetId)).toMatchObject({ withdrawn: true });
+    expect(w.readings.get("empty")!.withdrawnAt).toBeTruthy();
+  });
+
   it("leaves the archive while the ordinary queue is long", async () => {
     w.posts.push(post("old", "Drones attacked Odesa again.", 10));
     w.state.queued = 31;
@@ -326,6 +374,13 @@ describe("reading", () => {
     vi.stubEnv("INCIDENT_DAILY_OUTPUT_TOKENS", "4000");
     expect((await run()).reason).toContain("ceiling");
     expect(chat).not.toHaveBeenCalled();
+  });
+
+  it("goes on with the archive when new posts have used their tokens", async () => {
+    w.posts.push(ODESA, post("old", "Drones attacked Odesa again.", 10));
+    vi.stubEnv("INCIDENT_DAILY_OUTPUT_TOKENS", "4000");
+    expect(await run()).toMatchObject({ read: 0, backfilled: 1 });
+    expect([...w.readings.keys()]).toEqual(["old"]);
   });
 
   it("counts a failed reply as output, so garbage cannot pass the ceiling", async () => {

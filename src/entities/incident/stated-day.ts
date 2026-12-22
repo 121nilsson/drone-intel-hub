@@ -1,6 +1,9 @@
+import { readTime } from "@/entities/dispatch/post-time";
+import { resolveEventDate } from "@/entities/drone/reported-events";
+
 /**
- * What a date wording says about the day when `resolveEventDate` gets no date out of it: a weekday
- * ("on Monday", "у понеділок"), or that it was some other day than the report's.
+ * The day an incident's date wording states, beyond what `resolveEventDate` reads: a weekday
+ * ("on Monday", "у понеділок"), "a day earlier", or that it was some other day than the report's.
  */
 
 const DAY_MS = 86_400_000;
@@ -36,3 +39,37 @@ const ANOTHER_DAY =
 
 export const statesAnotherDay = (wording: string | undefined): boolean =>
   !!wording && (ANOTHER_DAY.test(wording) || WEEKDAYS.some((w) => w.test(wording)));
+
+/** The day before the report's. Not "the day before yesterday", nor "the day before the attack". */
+const DAY_EARLIER =
+  /(?<!\p{L})(?:(?:a|one) day (?:earlier|before)|(?:the )?(?:previous day|day before))(?!\s+\p{L})|(?<!\p{L})(?:накануне|напередодні|дн[её]м (?:ранее|раніше))(?!\p{L})/iu;
+const YEAR_EARLIER =
+  /(?<!\p{L})(?:(?:a|one) year (?:earlier|ago|before)|last year|рік тому|роком раніше|минулого року|год(?:ом)? (?:назад|ранее)|в прошлом году|прошлого года)(?!\p{L})/iu;
+/** "since 10 December" is when a count began. */
+const SINCE = /^(?:since|з|із|с|со|від|от)\s/iu;
+
+/**
+ * The date of an incident by its wording: an ISO day, a month or a year. A post without a date of
+ * its own is known only by the day it was read, which can be days later: against that day a
+ * wording is read only where three days more would not change it, so "December 5" and not "today".
+ */
+export function statedDate(
+  wording: string | undefined,
+  publishedAt: string | undefined,
+  reportedOn: string,
+): string | undefined {
+  if (!wording || SINCE.test(wording)) return undefined;
+  const reported = Date.parse(reportedOn);
+  if (readTime(publishedAt) === undefined) {
+    if (Number.isNaN(reported)) return undefined;
+    const [now, later] = [0, 3].map((days) =>
+      resolveEventDate(wording, new Date(reported + days * DAY_MS).toISOString()),
+    );
+    return now === later ? now : undefined;
+  }
+  const date = resolveEventDate(wording, publishedAt) ?? weekdayBefore(wording, reportedOn);
+  if (date || Number.isNaN(reported)) return date;
+  if (DAY_EARLIER.test(wording)) return new Date(reported - DAY_MS).toISOString().slice(0, 10);
+  if (YEAR_EARLIER.test(wording)) return String(new Date(reported).getUTCFullYear() - 1);
+  return undefined;
+}

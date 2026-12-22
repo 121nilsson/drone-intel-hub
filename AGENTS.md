@@ -134,6 +134,10 @@ votes and new sources move the number; reading the whole archive again does not.
    `incident_reading`, off until switched on) is gated on constructed posts, and what it extracts was
    judged by hand once (100 posts, 2026-12-22: 72 incidents, none invented). Nothing measures how
    often a real report is placed wrongly; a second register or Wikidata's coordinates could.
+   Where the reader finds nothing in the posts behind an event of the main extraction, only an event
+   without a place gives way (`givesWay`, `src/shared/infra/incidents/incidents.server.ts`). One
+   with a place gives way too when the reader finds at least 61 of the 64 such events judged right by
+   hand on 2026-12-22; the Operations page counts how many it finds.
 9. **Database writes without an integration test** (`startProbation`, `replayRule`,
    `runVerifierControls`).
 
@@ -156,7 +160,8 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
 - **Ledger**: every autonomous decision writes one `autonomy_events` row; a new event kind is added
   in the same change as the code that writes it.
 - **Incidents** (the Events page) are computed when read (`src/entities/incident/build.ts`) and never
-  stored; only the reader's answers are. A coordinate comes from the place register
+  stored; only the reader's answers are. So are the nightly counts of drones against Ukraine
+  (`src/entities/incident/raid-report.ts`, rules, no model). A coordinate comes from the place register
   (`scripts/build-gazetteer.mjs`) or `src/entities/incident/known-places.ts`, never from a model.
 - **Proposals**: a kind needs a registered applier; risk is set by code, never by the proposer;
   `AUTO_APPLY_TIERS` is opened only by the owner.

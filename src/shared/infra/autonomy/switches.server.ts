@@ -261,7 +261,7 @@ export const AUTONOMY_SWITCHES = {
     default: false,
     button: true,
     description:
-      "Lets a model read posts that report a strike, a shootdown, a sighting or a capture, for the Events page. It copies the place, the date and a quote, each kept only when it stands in the post; the place register gives the coordinates. It writes only while its answers to constructed posts hold the bar. Each run that added something is one Ledger row with an undo. Off until it is switched on here; off reads nothing and leaves what was read on the page.",
+      "Lets a model read posts that report a strike, a shootdown, a sighting or a capture, for the Events page. It copies the place, the date and a quote, each kept only when it stands in the post; the place register gives the coordinates. It writes only while its answers to constructed posts hold the bar. Where it has read every post behind an event of the main extraction and found none there, an event without a place leaves the Events page and one with a place is marked. Each run that read a post is one Ledger row with an undo. Off until it is switched on here; off reads nothing and leaves what was read on the page.",
   },
 } as const;
 
