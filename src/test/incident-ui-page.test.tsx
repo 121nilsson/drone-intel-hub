@@ -275,14 +275,12 @@ describe("the Events page", () => {
 
   it("says which days nobody read, and what is not listed", async () => {
     fetchIncidents.mockResolvedValue(
-      overview({ incidents: list, unreadDays: ["2026-12-16"], yearOnly: 2, setAside: 1 }),
+      overview({ incidents: list, unreadDays: ["2026-12-16"], yearOnly: 2 }),
     );
     render(<Page />);
     await screen.findByText(/1 grey day: posts not read for\s+events/);
     expect(screen.getByTitle("16 Dec 2026: 0 events, posts not read for events")).toBeTruthy();
-    expect(
-      screen.getByText(/Not listed: 2 events dated only to a year, and 1 event without a place/),
-    ).toBeTruthy();
+    expect(screen.getByText(/Not listed: 2 events dated only to a year/)).toBeTruthy();
   });
 
   describe("the nights", () => {
@@ -307,20 +305,17 @@ describe("the Events page", () => {
 
     it("reads the latest, and the others with the keyboard; a night without a report is no zero", async () => {
       render(<Page />);
-      const bars = within(await screen.findByRole("group", { name: "Nights" })).getAllByRole(
-        "button",
-      );
-      expect(bars.map((b) => b.getAttribute("aria-label"))).toEqual([
-        "Night to 20 Dec 2026: 311 launched, 230 shot down or suppressed (74 %)",
-        "Night to 21 Dec 2026: no report",
+      const night = await screen.findByRole("slider", { name: "Night" });
+      const read = () => night.getAttribute("aria-valuetext");
+      expect(read()).toBe(
         "Night to 22 Dec 2026: 114 shot down or suppressed, number launched not reported",
-      ]);
-      expect(bars[2]!.getAttribute("aria-pressed")).toBe("true");
-      fireEvent.keyDown(bars[2]!, { key: "ArrowLeft" });
-      expect(bars[1]!.getAttribute("aria-pressed")).toBe("true");
-      expect(document.activeElement).toBe(bars[1]);
-      expect(screen.getByText(/no report in our sources/)).toBeTruthy();
-      expect(screen.getByText("2 of 3 nights reported")).toBeTruthy();
+      );
+      fireEvent.change(night, { target: { value: "1" } });
+      expect(read()).toBe("Night to 21 Dec 2026: no count read from our sources");
+      expect(screen.getByText(/no count read from our sources/)).toBeTruthy();
+      fireEvent.change(night, { target: { value: "0" } });
+      expect(read()).toBe("Night to 20 Dec 2026: 311 launched, 230 shot down or suppressed (74 %)");
+      expect(screen.getByText("2 of 3 nights with a count")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
       expect(screen.getAllByText("311").length).toBeGreaterThan(0);
     });
@@ -328,7 +323,7 @@ describe("the Events page", () => {
     it("goes away with a filter it cannot match", async () => {
       render(<Page start={{ kind: "capture" }} />);
       await screen.findByText("No event matches these filters.");
-      expect(screen.queryByRole("group", { name: "Nights" })).toBeNull();
+      expect(screen.queryByRole("slider", { name: "Night" })).toBeNull();
     });
   });
 

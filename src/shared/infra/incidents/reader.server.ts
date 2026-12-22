@@ -197,8 +197,8 @@ const standingText = (s: ReturnType<typeof incidentReaderStanding>) =>
 const daysAgo = (now: number, days: number) => new Date(now - days * DAY_MS).toISOString();
 
 /**
- * The archive, the posts behind the events of the main extraction first: once those are read, an
- * event the reader does not find can give way.
+ * The archive, the posts behind the events of the main extraction first: they tell how many of
+ * those the reader finds.
  */
 async function behindEventsFirst(posts: IncidentPost[]): Promise<IncidentPost[]> {
   if (!posts.length) return posts;
@@ -303,7 +303,7 @@ export async function runIncidentReading(
         slowUntil.delete(post.id);
         report[purpose === PURPOSE ? "read" : "backfilled"]++;
         report.incidents += items.length;
-        // Also one that found nothing: it can take an event of the main extraction off the page.
+        // Also one that found nothing: it marks an event the main extraction filed on the post.
         changed.push({ postId: post.id, run });
         if (before.length && !isDeepStrictEqual(before, items))
           replaced.push({ postId: post.id, items: before });
@@ -476,7 +476,7 @@ export async function incidentReaderStatus(now = Date.now()): Promise<IncidentRe
         ? undefined
         : !standing.passed
           ? standingText(standing)
-          : overCeiling(today)
+          : overCeiling(today) && overCeiling(backfill)
             ? "daily token ceiling reached"
             : undefined;
   return {

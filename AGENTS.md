@@ -134,10 +134,10 @@ votes and new sources move the number; reading the whole archive again does not.
    `incident_reading`, off until switched on) is gated on constructed posts, and what it extracts was
    judged by hand once (100 posts, 2026-12-22: 72 incidents, none invented). Nothing measures how
    often a real report is placed wrongly; a second register or Wikidata's coordinates could.
-   Where the reader finds nothing in the posts behind an event of the main extraction, only an event
-   without a place gives way (`givesWay`, `src/shared/infra/incidents/incidents.server.ts`). One
-   with a place gives way too when the reader finds at least 61 of the 64 such events judged right by
-   hand on 2026-12-22; the Operations page counts how many it finds.
+   An event of the main extraction with a place that the reader does not find in the same posts is
+   marked and stays; the Operations page counts how many it finds. Letting such an event go waits for
+   that number (at least 61 of the 64 judged right by hand on 2026-12-22). The reader's silence says
+   nothing about an event without a place: its prompt tells it not to list those.
 9. **Database writes without an integration test** (`startProbation`, `replayRule`,
    `runVerifierControls`).
 

@@ -1,5 +1,5 @@
 import { MoonStar } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import type { RaidNight } from "@/entities/incident/raid-report";
 import { sourceUrl } from "@/entities/drone/reported-events";
 import { cn } from "@/lib/utils";
@@ -10,8 +10,10 @@ import { Btn, Panel } from "@/shared/ui/primitives";
 
 /**
  * Drones launched at Ukraine a night, and how many were stopped, by its air force's own count. One
- * column per night of the period; a night nobody reported says so, because it is not a zero.
+ * column per night of the period; a night without a count says so, because it is not a zero, and not
+ * proof that nobody reported it: the rules can miss a wording.
  */
+const NO_COUNT = "no count read from our sources";
 
 /** Two reports of one night differ in what they leave out, so either figure can be missing. */
 function nightText(n: RaidNight): string {
@@ -50,7 +52,6 @@ export function RaidNights({
   const [chosen, setChosen] = useState<string>();
   const [hovered, setHovered] = useState<string>();
   const [table, setTable] = useState(false);
-  const columns = useRef<HTMLDivElement>(null);
 
   const byNight = new Map(nights.map((n) => [n.night, n]));
   // Before the first night on record there is nothing to say, not even that no report was found.
@@ -65,15 +66,11 @@ export function RaidNights({
   const top = axisTop(Math.max(...reported.map((n) => Math.max(n.launched ?? 0, n.stopped ?? 0))));
   const height = (n: number) => `${(n / top) * 100}%`;
 
-  const move = (e: KeyboardEvent) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    const to =
-      e.key === "Home" ? 0 : e.key === "End" ? shown.length - 1 : step && shown.indexOf(at) + step;
-    const day = to === undefined ? undefined : shown[to];
-    if (!day) return;
-    e.preventDefault();
-    setChosen(day);
-    columns.current?.querySelector<HTMLElement>(`[data-night="${day}"]`)?.focus();
+  /** The night under the pointer: a column is a few pixels wide on a phone, the plot is not. */
+  const nightAt = (e: MouseEvent<HTMLElement>) => {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    const n = Math.floor(((e.clientX - left) / (width || 1)) * shown.length);
+    return shown[Math.min(Math.max(n, 0), shown.length - 1)];
   };
 
   return (
@@ -81,7 +78,7 @@ export function RaidNights({
       icon={MoonStar}
       title="Nightly drone attacks on Ukraine"
       right={
-        <Btn variant="ghost" size="sm" aria-pressed={table} onClick={() => setTable(!table)}>
+        <Btn variant="ghost" size="sm" onClick={() => setTable(!table)}>
           {table ? "Show as chart" : "Show as table"}
         </Btn>
       }
@@ -101,7 +98,7 @@ export function RaidNights({
             <Key className="bg-chart-3" label="Shot down or suppressed" />
             <Key className="bg-chart-2-fill" label="Not reported stopped" />
             <span>
-              {reported.length} of {shown.length} nights reported
+              {reported.length} of {shown.length} nights with a count
             </span>
           </div>
           <div className="flex min-w-0 gap-2">
@@ -118,29 +115,36 @@ export function RaidNights({
               <div aria-hidden className="absolute inset-x-0 top-1/2 border-t border-border" />
               <div aria-hidden className="absolute inset-x-0 bottom-1 border-t border-input" />
               <div
-                ref={columns}
-                role="group"
-                aria-label="Nights"
-                className="absolute inset-x-0 top-1 bottom-1 flex"
+                className="absolute inset-x-0 top-1 bottom-1 flex cursor-pointer rounded-sm has-focus-visible:ring-2 has-focus-visible:ring-ring"
+                onMouseMove={(e) => setHovered(nightAt(e))}
                 onMouseLeave={() => setHovered(undefined)}
-                onKeyDown={move}
+                onClick={(e) => setChosen(nightAt(e))}
               >
+                {/* The keyboard and a screen reader step through the nights with it. */}
+                <input
+                  type="range"
+                  aria-label="Night"
+                  aria-valuetext={`Night to ${dayText(at)}: ${night ? nightText(night) : NO_COUNT}`}
+                  min={0}
+                  max={shown.length - 1}
+                  value={shown.indexOf(at)}
+                  onChange={(e) => {
+                    setHovered(undefined);
+                    setChosen(shown[Number(e.target.value)]);
+                  }}
+                  className="pointer-events-none absolute inset-0 size-full opacity-0"
+                />
                 {shown.map((day) => {
                   const n = byNight.get(day);
                   const stopped = n?.stopped ?? 0;
                   const rest = n?.launched === undefined ? 0 : n.launched - stopped;
                   return (
-                    <button
+                    <div
                       key={day}
-                      type="button"
+                      aria-hidden
                       data-night={day}
-                      tabIndex={day === at ? 0 : -1}
-                      aria-pressed={day === at}
-                      aria-label={`Night to ${dayText(day)}: ${n ? nightText(n) : "no report"}`}
-                      onClick={() => setChosen(day)}
-                      onMouseEnter={() => setHovered(day)}
                       className={cn(
-                        "flex h-full min-w-0 flex-1 cursor-pointer flex-col items-center justify-end px-px",
+                        "flex h-full min-w-0 flex-1 flex-col items-center justify-end px-px",
                         day === at && "bg-secondary",
                       )}
                     >
@@ -165,16 +169,16 @@ export function RaidNights({
                       ) : (
                         <span className="mb-1 block size-1 rounded-full bg-input" />
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>
             </div>
           </div>
-          <div aria-live="polite" className="mt-2 min-h-11 text-sm">
+          <div className="mt-2 min-h-11 text-sm">
             <p>
               <span className="text-muted-foreground">Night to {dayText(at)}: </span>
-              {night ? nightText(night) : "no report in our sources"}
+              {night ? nightText(night) : NO_COUNT}
             </p>
             {night && <NightSources night={night} />}
           </div>

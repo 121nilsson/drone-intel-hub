@@ -151,7 +151,10 @@ function joinSystems(group: readonly Placed[]): IncidentSystem[] {
   return [...by.values()];
 }
 
-function toIncident(joined: readonly Placed[], read: ReadonlySet<string>): Incident {
+/** What the incident reader filed on a post, as folded quotes; none is an answer too. */
+type ReaderSaid = ReadonlyMap<string, readonly string[]>;
+
+function toIncident(joined: readonly Placed[], read: ReaderSaid): Incident {
   // The most exact place first: "Prymorske" says more than the region another outlet gives.
   const group = [...joined].sort((a, b) => precisionRank(a.at) - precisionRank(b.at));
   const reports = union(
@@ -160,10 +163,14 @@ function toIncident(joined: readonly Placed[], read: ReadonlySet<string>): Incid
   ).sort((a, b) => a.reportedOn.localeCompare(b.reportedOn));
   const dated = group.find((g) => isDay(g.date)) ?? group.find((g) => g.date);
   const first = group[0]!;
-  const unfound = reports.every(
-    (r) => r.readBy === "extraction" && !!r.postId && read.has(r.postId),
-  );
   const at = (group.find((g) => g.at.place) ?? first).at;
+  const unfound =
+    !!at.place &&
+    reports.every((r) => {
+      const said = r.readBy === "extraction" ? read.get(r.postId ?? "") : undefined;
+      const quote = foldName(r.quote);
+      return !!said && !said.some((q) => q.includes(quote) || quote.includes(q));
+    });
   const placeText = (group.find((g) => g.at.place) ?? group.find((g) => g.placeText))?.placeText;
   const country = at.place?.country || group.find((g) => g.country)?.country;
   const dateLabel = dated?.dateLabel ?? group.find((g) => g.dateLabel)?.dateLabel;
@@ -321,7 +328,10 @@ export function buildIncidents(
     const r = root(key);
     joined.set(r, [...(joined.get(r) ?? []), ...g]);
   }
-  const incidents = joinKindred([...joined.values()]).map((g) => toIncident(g, read));
+  const said = new Map<string, string[]>([...read].map((postId) => [postId, []]));
+  for (const r of drafts.flatMap((d) => d.reports))
+    if (r.readBy === "incident_reader") said.get(r.postId ?? "")?.push(foldName(r.quote));
+  const incidents = joinKindred([...joined.values()]).map((g) => toIncident(g, said));
   // One sentence can hold two strikes at one place: the later one is told apart by its date.
   const ids = new Set<string>();
   for (const i of [...incidents].sort((a, b) => incidentDay(a).localeCompare(incidentDay(b)))) {

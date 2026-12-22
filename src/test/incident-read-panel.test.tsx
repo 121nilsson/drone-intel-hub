@@ -41,7 +41,7 @@ beforeEach(() => {
     backfillDays: 30,
     queued: 39,
     queueLimit: 30,
-    agreement: { placed: 0, placedFound: 0, setAside: 0 },
+    agreement: { placed: 0, placedFound: 0 },
   };
   setSwitch.mockReset();
 });

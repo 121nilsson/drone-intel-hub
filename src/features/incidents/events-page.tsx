@@ -321,17 +321,9 @@ export function EventsPage({
             ) : (
               <IncidentList incidents={shown} open={search.incident} onOpen={openIncident} />
             )}
-            {data && !here.length && (data.yearOnly > 0 || data.setAside > 0) && (
+            {data && !here.length && data.yearOnly > 0 && (
               <p className="border-t border-border px-(--panel-pad) py-2.5 text-xs text-muted-foreground">
-                Not listed:{" "}
-                {[
-                  data.yearOnly > 0 && `${eventsText(data.yearOnly)} dated only to a year`,
-                  data.setAside > 0 &&
-                    `${eventsText(data.setAside)} without a place that the event reader did not find in the same posts`,
-                ]
-                  .filter(Boolean)
-                  .join(", and ")}
-                . They stay on the systems' own pages.
+                Not listed: {eventsText(data.yearOnly)} dated only to a year.
               </p>
             )}
           </Panel>

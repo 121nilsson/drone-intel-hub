@@ -20,8 +20,6 @@ export interface IncidentOverview {
   unreadDays: string[];
   /** Reported in the period and dated only to a year. */
   yearOnly: number;
-  /** Without a place, and the incident reader read their posts and found no such incident. */
-  setAside: number;
   generatedAt: string;
 }
 
@@ -115,8 +113,6 @@ export interface ReaderAgreement {
   /** Events with a place, and how many of them the reader found too. The others stay, marked. */
   placed: number;
   placedFound: number;
-  /** Events without a place that it did not find: they are left out. */
-  setAside: number;
 }
 
 /** What the Operations page shows of the incident reader. */

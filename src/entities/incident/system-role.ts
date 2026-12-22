@@ -26,14 +26,19 @@ const HIT =
   "(?:hit|hits|struck|strikes?|strike on|destroy(?:ed|s|ing)?|destruction|damaged?|attacked|targeted|taken out|took out|knocked out|loss|eliminated|(?:враз|ураз|уражен|знищ|знищен|пораз|поражен|уничтож)\\p{L}*|удар\\p{L}* по)";
 const DOWN =
   "(?:shot down|shoots? down|shooting down|downed|downing|downs|intercepted|interception|brought down|bringing down|(?:збив|збил|збит|сбил|сбив|сбит|перехоп|перехват|уничтож|знищ)\\p{L}*)";
-/** Between the verb and the name, these make the name what did it, or only part of a longer name. */
-const NOT_OBJECT =
-  "(?:with|using|used|by|via|from|launched|fired|firing|for|which|that|in|engines?|plants?|maker|missiles?|за допомогою|из|з|із|(?:применив|використа|использ|застосув|ракет|дрон|безпілотник|беспилотник)\\p{L}*)";
-/** After the name, what makes it a thing of the system and not the system: "Shahed plant". */
+/**
+ * What may stand between the verb and the name: a count, an article, whose it is and what kind of
+ * thing. Any other word and the name may be what did it ("hit by a Lancet", "ударом расчета
+ * «Ланцет»") or beside the point ("struck when FP-1 drones flew over"), and nothing is said.
+ */
+const BEFORE_NAME =
+  "(?:of\\s+)?(?:(?:at least|up to|about|nearly)\\s+)?(?:(?:\\d+|one|two|three|four|five|several|some|all|another)\\s+(?:of\\s+)?)?(?:(?:the|an?|its|their|his|this|that)\\s+)?(?:(?:\\d+|first|second|rare|new|modern|expensive|valuable|entire|whole|\\p{L}+-made|russian?(?:['’]s)?|ukrain(?:e|ian)(?:['’]s)?|enemy|occupiers?['’]|north korean|iranian|american|soviet|air defen[cs]e|anti-aircraft|surface-to-air|self-propelled|multiple|long-range|short-range|medium-range|strategic|attack|strike|reconnaissance|kamikaze|jet-powered|radars?|stations?|systems?|complex|launchers?|vehicles?|aircraft|planes?|helicopters?|fighters?|jets?|bombers?|drones?|UAVs?|howitzers?|tanks?|missiles?|(?:рос|ворож|вражеск|враж|украинс|українс|зенит|зеніт|ракетн|пусков|разведыват|розвідув|ударн|реактивн|радиолокац|радіолокац|установк|комплекс|систем|станц|вертол|вертоліт|гелікоптер|самол|літак|беспилотн|безпілотн|дрон)\\p{L}*|ЗРК|ЗРПК|РЛС|РСЗО|РСЗВ|САУ|БпЛА|БПЛА|одн\\p{L}*|два|дві|две|три)\\s+){0,6}";
+/** The name's own thing and where it stood, before "was hit". */
+const AFTER_NAME =
+  "(?:(?:drones?|UAVs?|missiles?|radars?|stations?|systems?|complex|launchers?|vehicles?|aircraft|planes?|helicopters?|fighters?|jets?|bombers?|howitzers?|tanks?|air defen[cs]e|anti-aircraft|surface-to-air|missile)\\s+){0,4}(?:(?:in|near|at|over|on)\\s+(?:the\\s+)?(?:occupied\\s+)?(?:\\p{Lu}[\\p{L}'’-]+\\s+){1,3}(?:(?:region|oblast|district|airfield|airbase)\\s+)?)?";
+/** After the name, what makes it a thing or the crew of the system and not the system. */
 const THING_OF =
-  "(?!\\s+(?:plants?|factor(?:y|ies)|depots?|missiles? hit|drones? (?:hit|struck)|hit|struck))";
-
-const some = (n: number) => `(?:[^\\s.;,]+\\s+){0,${n}}?`;
+  "(?!\\s+(?:drone\\s+|missile\\s+|UAV\\s+)?(?:plants?|factor(?:y|ies)|depots?|facilit(?:y|ies)|sites?|bases?|storage|warehouses?|workshops?|production|assembly|components?|parts?|launch|crews?|operators?|units?|brigades?|battalions?|drones? (?:hit|struck)|missiles? hit|hit|struck)(?!\\p{L}))";
 
 export function systemRole(
   kind: IncidentKind,
@@ -48,12 +53,9 @@ export function systemRole(
   const verb = kind === "strike" ? HIT : DOWN;
   const role: SystemRole = kind === "strike" ? "hit" : "shot_down";
   const passive = new RegExp(
-    `${name}\\s+${some(7)}(?:was|were|been)\\s+(?:\\p{L}+\\s+){0,3}(?:hit|struck|destroyed|damaged|taken out|shot down|downed|intercepted)${END}`,
+    `${name}\\s+${AFTER_NAME}(?:was|were|has been|have been|had been)\\s+(?:\\p{L}+\\s+){0,2}(?:hit|struck|destroyed|damaged|taken out|shot down|downed|intercepted)${END}`,
     "iu",
   );
-  if (passive.test(q)) return role;
-  const object = new RegExp(`${START}${verb}\\s+(${some(9)})${name}${THING_OF}`, "iu").exec(q);
-  return object && !new RegExp(`${START}${NOT_OBJECT}${END}`, "iu").test(object[1]!)
-    ? role
-    : undefined;
+  const object = new RegExp(`${START}${verb}\\s+${BEFORE_NAME}${name}${THING_OF}`, "iu");
+  return passive.test(q) || object.test(q) ? role : undefined;
 }

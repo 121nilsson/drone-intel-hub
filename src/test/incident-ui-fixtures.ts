@@ -19,7 +19,6 @@ export const overview = (over: Partial<IncidentOverview> = {}): IncidentOverview
   nights: [],
   unreadDays: [],
   yearOnly: 0,
-  setAside: 0,
   generatedAt: "2026-12-22T12:00:00Z",
   ...over,
 });

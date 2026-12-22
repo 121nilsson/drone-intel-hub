@@ -22,6 +22,11 @@ const MAX_UNREAD_SHARE = 0.1;
 /** A day with under this share of an ordinary day's posts was hardly collected. */
 const MIN_POSTS_SHARE = 0.2;
 
+/** An ordinary day is told from this many days back. */
+const ORDINARY_DAYS = 90;
+const addDays = (day: string, n: number) =>
+  day ? new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10) : "";
+
 /** Posts per day of publication, and those of them that nobody was asked about. */
 export interface CoverageTally {
   all: ReadonlyMap<string, number>;
@@ -41,7 +46,9 @@ export function tallyCoverage(posts: readonly CoveragePost[]): CoverageTally {
 }
 
 export function unreadDays(days: readonly string[], { all, unread }: CoverageTally): string[] {
-  const counts = [...all.values()].sort((a, b) => a - b);
+  // An old article is published long before it is collected: such days say nothing of an ordinary one.
+  const since = addDays(days.at(-1) ?? "", -ORDINARY_DAYS);
+  const counts = [...all].flatMap(([d, n]) => (d >= since ? [n] : [])).sort((a, b) => a - b);
   const ordinary = counts[Math.floor(counts.length / 2)] ?? 0;
   // The last two days are still coming in: few posts yet is no gap.
   const settled = days.slice(0, -2);

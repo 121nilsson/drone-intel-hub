@@ -1,5 +1,6 @@
 import type { Placed } from "./build";
 import { foldName } from "./place-name";
+import { statesAnotherDay } from "./stated-day";
 import { PLACE_PRECISIONS, type IncidentPlace, type PlaceResult } from "./types";
 
 /**
@@ -32,78 +33,125 @@ export function compatible(a: IncidentPlace, b: IncidentPlace): boolean {
 type Group = readonly Placed[];
 
 const placesOf = (g: Group) => g.flatMap((p) => (p.at.place ? [p.at.place] : []));
-/** Every place of the one fits every place of the other; an unplaced one fits by itself. */
+/** Every place of the one fits every place of the other; one that names none fits any. */
 const placesFit = (groups: readonly Group[]) => {
   const all = groups.flatMap(placesOf);
   return all.every((a, i) => all.slice(i + 1).every((b) => compatible(a, b)));
 };
 
-/** The day a group stands for: the day it is dated to, else the day it was first reported. */
+/** "Inside Russia", "on Russian territory": the country and no place in it. */
+const COUNTRY_WORDS =
+  /(?<!\p{L})(?:deep|inside|within|in|on|the|and|of|occupied|temporarily|territor(?:y|ies)|areas?|russian?|ukrain(?:e|ian)|на|в|у|территори\p{L}*|територ\p{L}*|росс\p{L}*|росі\p{L}*|рф|украин\p{L}*|україн\p{L}*|(?:тимчасово|временно)?\s*окуп\p{L}*|оккуп\p{L}*)(?!\p{L})/giu;
+/** A place nobody can draw is still a place: it does not fit a town it does not name. */
+const namesNoPlace = (p: Placed): boolean =>
+  p.at.unplaced === "no_place" ||
+  p.at.unplaced === "country_only" ||
+  !(p.placeText ?? "").replace(COUNTRY_WORDS, "").match(/\p{L}/u);
+
+/**
+ * The day a group stands for: the day it is dated to, else the day it was first reported. None when
+ * its wording says it was some other day ("last week").
+ */
 function dayOf(g: Group): string | undefined {
   const dated = g.find((p) => p.date);
   if (dated) return dated.date!.length === 10 ? dated.date : undefined;
+  if (g.some((p) => statesAnotherDay(p.dateLabel))) return undefined;
   return g
     .map((p) => p.day)
     .filter(Boolean)
     .sort()[0];
 }
 
-/** Two reports of one post are of one incident: their sentences overlap, or two readers read it. */
-function onePost(a: Group, b: Group): boolean {
-  for (const p of a)
-    for (const q of b)
-      for (const r of p.reports)
-        for (const s of q.reports) {
-          if (!r.postId || r.postId !== s.postId) continue;
-          const [x, y] = [foldName(r.quote), foldName(s.quote)];
-          if (r.readBy !== s.readBy || x.includes(y) || y.includes(x)) return true;
-        }
+/** Sentences of one post overlap. */
+function sameSentence(a: Group, b: Group): boolean {
+  for (const r of a.flatMap((p) => p.reports))
+    for (const s of b.flatMap((p) => p.reports)) {
+      if (!r.postId || r.postId !== s.postId) continue;
+      const [x, y] = [foldName(r.quote), foldName(s.quote)];
+      if (x.includes(y) || y.includes(x)) return true;
+    }
   return false;
 }
+
+const byReader = (g: Group, postId: string) =>
+  g.some((p) => p.reports.some((r) => r.postId === postId && r.readBy === "incident_reader"));
 
 export function joinKindred(groups: readonly Group[]): Placed[][] {
   const parent = groups.map((_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : root(parent[i]!));
   const days = groups.map(dayOf);
+  /**
+   * Joins pairs that may be one incident. A pair is left apart when either of the two could as well
+   * be another's (a region beside two of its towns), or when what has been joined to them already
+   * does not fit.
+   */
+  const join = (pairs: ReadonlyMap<number, ReadonlySet<number>>) => {
+    const clear = (i: number) =>
+      placesFit([groups[i]!, ...[...pairs.get(i)!].map((j) => groups[j]!)]);
+    const joinedTo = (i: number) => groups.filter((_, j) => root(j) === root(i));
+    for (const [i, others] of pairs)
+      for (const j of others)
+        if (
+          i < j &&
+          root(i) !== root(j) &&
+          clear(i) &&
+          clear(j) &&
+          placesFit([...joinedTo(i), ...joinedTo(j)])
+        )
+          parent[root(j)] = root(i);
+  };
+  const pairs = new Map<number, Set<number>>();
+  const pair = (i: number, j: number) => {
+    for (const [a, b] of [
+      [i, j],
+      [j, i],
+    ] as const)
+      pairs.set(a, (pairs.get(a) ?? new Set()).add(b));
+  };
 
   // One reader copies the date and the other leaves it out: only two dates tell a post's apart.
-  const isDated = (g: Group) => g.some((p) => p.date);
+  const undated = (g: Group) => !g.some((p) => p.date || statesAnotherDay(p.dateLabel));
   const sameDay = (i: number, j: number) =>
-    days[i] === days[j] || !isDated(groups[i]!) || !isDated(groups[j]!);
+    (days[i] && days[i] === days[j]) || undated(groups[i]!) || undated(groups[j]!);
 
   // The same post, in places that fit.
   const byPost = new Map<string, number[]>();
   groups.forEach((g, i) => {
-    if (!placesOf(g).length) return;
+    if (!placesOf(g).length && !g.every(namesNoPlace)) return;
     for (const id of new Set(g.flatMap((p) => p.reports.map((r) => r.postId ?? ""))))
       if (id) byPost.set(`${g[0]!.kind}|${id}`, [...(byPost.get(`${g[0]!.kind}|${id}`) ?? []), i]);
   });
-  for (const list of byPost.values())
-    for (const i of list) {
-      const fits = list.filter(
-        (j) =>
-          j !== i &&
+  for (const [key, list] of byPost) {
+    const postId = key.slice(key.indexOf("|") + 1);
+    // The reader lists every incident of a post: its only one of a kind is the extraction's too.
+    const onlyOne = list.filter((i) => byReader(groups[i]!, postId)).length === 1;
+    for (const [n, i] of list.entries())
+      for (const j of list.slice(n + 1)) {
+        const [a, b] = [groups[i]!, groups[j]!];
+        const twoReaders = byReader(a, postId) !== byReader(b, postId);
+        if (
           sameDay(i, j) &&
-          placesFit([groups[i]!, groups[j]!]) &&
-          onePost(groups[i]!, groups[j]!),
-      );
-      // A region beside two of its towns could be either.
-      if (fits.length && placesFit([i, ...fits].map((j) => groups[j]!)))
-        for (const j of fits) parent[root(j)] = root(i);
-    }
+          placesFit([a, b]) && // Without a place only the sentence tells (build.ts joins such a one to a placed one).
+          ((onlyOne && twoReaders && placesOf(a).length && placesOf(b).length) ||
+            sameSentence(a, b))
+        )
+          pair(i, j);
+      }
+  }
+  join(pairs);
+  pairs.clear();
 
   // One system that is no family, struck or used on one day, and nothing puts it in two places.
   // Not shootdowns: a night downs many of one kind.
   const bySystem = new Map<string, number[]>();
   groups.forEach((g, i) => {
-    if (g[0]!.kind !== "strike" || !days[i] || g.some((p) => p.at.unplaced === "launch_site"))
-      return;
+    if (g[0]!.kind !== "strike" || !days[i]) return;
+    if (!placesOf(g).length && !g.every(namesNoPlace)) return;
     for (const id of new Set(g.flatMap((p) => p.single ?? [])))
       bySystem.set(`${days[i]}|${id}`, [...(bySystem.get(`${days[i]}|${id}`) ?? []), i]);
   });
   for (const [key, list] of bySystem) {
     const members = list.map((i) => groups[i]!);
-    if (list.length < 2 || !placesFit(members)) continue;
     const countries = new Set(
       members.flatMap((g) => g.flatMap((p) => p.at.place?.country || p.country || [])),
     );
@@ -114,8 +162,9 @@ export function joinKindred(groups: readonly Group[]): Placed[][] {
       g.some((p) => p.systems.some((s) => s.id === id && s.role === "hit")),
     );
     if (!isTarget && !members.some((g) => placesOf(g).length)) continue;
-    for (const i of list.slice(1)) parent[root(i)] = root(list[0]!);
+    for (const [n, i] of list.entries()) for (const j of list.slice(n + 1)) pair(i, j);
   }
+  join(pairs);
 
   const joined = new Map<number, Placed[]>();
   groups.forEach((g, i) => joined.set(root(i), [...(joined.get(root(i)) ?? []), ...g]));

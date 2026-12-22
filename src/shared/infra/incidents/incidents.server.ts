@@ -7,6 +7,7 @@ import {
 } from "@/entities/incident/build";
 import { FIRST_VERSION_WITH_EVENTS, tallyCoverage, unreadDays } from "@/entities/incident/coverage";
 import { raidsFrom, type RaidNight } from "@/entities/incident/raid-report";
+import { MAX_INCIDENTS_PER_POST } from "@/entities/incident/reading";
 import type { Incident } from "@/entities/incident/types";
 import { catalogueView } from "@/entities/drone/identity-group";
 import {
@@ -31,8 +32,6 @@ const dayAgo = (now: number, days: number) => new Date(now - days * DAY_MS).toIS
 export interface ComputedIncidents {
   /** Newest first. */
   incidents: Incident[];
-  /** Those the incident reader's answer takes off the list. */
-  setAside: Incident[];
   nights: RaidNight[];
   agreement: ReaderAgreement;
 }
@@ -56,14 +55,6 @@ function kept<T>(forMs: number, compute: (now: number) => Promise<T>) {
   };
 }
 
-/**
- * The incident reader's word stands against the main extraction's for an event without a place:
- * the extraction is asked about systems and files an event beside them, the reader is asked for
- * incidents alone. One with a place stays, marked, because one miss of the reader would take a real
- * event off the map; the Operations page shows how many of those it finds.
- */
-const givesWay = (i: Incident) => !!i.readerFoundNone && !i.place;
-
 async function compute(now: number): Promise<ComputedIncidents> {
   const { backend, incidentReads } = serverServices();
   const [stored, readings, raidPosts] = await Promise.all([
@@ -79,23 +70,25 @@ async function compute(now: number): Promise<ComputedIncidents> {
       ...draftsFromSystems(systems),
       ...readings.flatMap(({ reading, post }) => draftsFromReading(post, reading.items)),
     ],
-    (d) => !!placeDraft(d, gaz).place,
+    (d) => placeDraft(d, gaz),
   );
-  const read = new Set(readings.flatMap((r) => (r.cut ? [] : [r.reading.postId])));
-  const all = buildIncidents(rest, gaz, read);
-  const setAside = all.filter(givesWay);
-  const judged = all.filter((i) => {
+  // A full answer may have left some out, and so may one on the first part of a long post.
+  const read = new Set(
+    readings.flatMap(({ reading, cut }) =>
+      cut || reading.items.length >= MAX_INCIDENTS_PER_POST ? [] : [reading.postId],
+    ),
+  );
+  const incidents = buildIncidents(rest, gaz, read);
+  const judged = incidents.filter((i) => {
     const extracted = i.reports.filter((r) => r.readBy === "extraction");
     return i.place && extracted.length && extracted.every((r) => r.postId && read.has(r.postId));
   });
   return {
-    incidents: all.filter((i) => !givesWay(i)),
-    setAside,
+    incidents,
     nights,
     agreement: {
       placed: judged.length,
       placedFound: judged.filter((i) => !i.readerFoundNone).length,
-      setAside: setAside.length,
     },
   };
 }
@@ -130,7 +123,6 @@ export async function incidentOverview(
     nights: all.nights.filter((n) => n.night >= from),
     unreadDays: unreadDays(period, tally),
     yearOnly: reported.filter(isYearOnly).length,
-    setAside: inPeriod(all.setAside).length,
     generatedAt: new Date(now).toISOString(),
   };
 }

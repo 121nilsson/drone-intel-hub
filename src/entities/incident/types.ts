@@ -130,8 +130,9 @@ export interface Incident {
   /** Different outlets, not independent origins: three can quote one general staff. */
   outlets: number;
   /**
-   * The incident reader has read every post behind it and found no such incident there: only the
-   * main extraction, which looks for systems, says it happened.
+   * It has a place, and the incident reader has read every post behind it in full without filing
+   * anything on the sentences it rests on. Not said of one without a place: the reader is told not
+   * to list those, so its silence says nothing about them.
    */
   readerFoundNone?: true;
 }

@@ -141,22 +141,41 @@ describe("the reader's word against the main extraction's", () => {
     quote: "Odesa was hit",
   };
 
-  it("leaves out an event without a place that it did not find, once it read the whole post", async () => {
-    const usage = event("a", "Geran drones hit targets");
-    expect(await world([usage], [])).toMatchObject({ incidents: [{}], setAside: [] });
-    expect(await world([usage], [reading("a", [], true)])).toMatchObject({ incidents: [{}] });
-    expect(await world([usage], [reading("a", [])])).toMatchObject({
-      incidents: [],
-      setAside: [{ readerFoundNone: true }],
-      agreement: { placed: 0, setAside: 1 },
-    });
+  it("says nothing of an event without a place: the reader is told not to list those", async () => {
+    const { incidents, agreement } = await world(
+      [event("a", "Geran drones hit targets")],
+      [reading("a", [])],
+    );
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0]!.readerFoundNone).toBeUndefined();
+    expect(agreement).toEqual({ placed: 0, placedFound: 0 });
+  });
+
+  it("does not mark one it filed as another kind, nor one it may not have got to", async () => {
+    const placed = event("a", "Geran drones hit Kharkiv", { place: "Kharkiv" });
+    const other: ReadIncident = { ...ODESA, kind: "shootdown", quote: "Geran drones hit Kharkiv" };
+    const marked = async (...r: Parameters<typeof reading>) =>
+      (await world([placed], [reading(...r)])).incidents.some((i) => i.readerFoundNone);
+    expect(await marked("a", [ODESA])).toBe(true);
+    expect(await marked("a", [other])).toBe(false);
+    expect(await marked("a", [], true)).toBe(false);
+    expect(await marked("a", Array(8).fill(ODESA))).toBe(false);
+  });
+
+  it("joins the two readings of one sentence that neither gives a place to draw", async () => {
+    const quote = "Omega struck a Geran launcher inside Russia";
+    const { incidents } = await world(
+      [event("a", `${quote} in an operation`)],
+      [reading("a", [{ ...ODESA, place: "inside Russia", country: "RU", quote }])],
+    );
+    expect(incidents).toMatchObject([{ systems: [{ id: "geran" }] }]);
   });
 
   it("keeps one with a place and marks it", async () => {
     const placed = event("a", "Geran drones hit Kharkiv", { place: "Kharkiv" });
     const { incidents, agreement } = await world([placed], [reading("a", [])]);
     expect(incidents).toMatchObject([{ readerFoundNone: true, place: { name: "Kharkiv" } }]);
-    expect(agreement).toEqual({ placed: 1, placedFound: 0, setAside: 0 });
+    expect(agreement).toEqual({ placed: 1, placedFound: 0 });
   });
 
   it("joins an event without a place to the one incident it found in the post", async () => {
@@ -164,11 +183,10 @@ describe("the reader's word against the main extraction's", () => {
     const { incidents, agreement } = await world([usage], [reading("a", [ODESA])]);
     expect(incidents).toHaveLength(1);
     expect(incidents[0]).toMatchObject({ place: { name: "Odesa" }, systems: [{ id: "geran" }] });
-    expect(agreement).toEqual({ placed: 1, placedFound: 1, setAside: 0 });
+    expect(agreement).toEqual({ placed: 1, placedFound: 1 });
     const kherson = { ...ODESA, place: "Kherson", quote: "Kherson was hit" };
     const two = await world([usage], [reading("a", [ODESA, kherson])]);
-    expect(two.incidents.flatMap((i) => i.systems)).toEqual([]);
-    expect(two.setAside).toHaveLength(1);
+    expect(two.incidents).toHaveLength(3);
   });
 
   it("counts what the period leaves out", async () => {
@@ -179,10 +197,6 @@ describe("the reader's word against the main extraction's", () => {
       ],
       [reading("a", [])],
     );
-    expect(await incidentOverview(7, NOW)).toMatchObject({
-      incidents: [],
-      yearOnly: 1,
-      setAside: 1,
-    });
+    expect(await incidentOverview(7, NOW)).toMatchObject({ incidents: [{}], yearOnly: 1 });
   });
 });
