@@ -86,6 +86,9 @@ When a principle stops making sense, change it here, with its reason. Do not wor
 
 ## Open toward the goal (2026-12-22)
 
+The active plan is [docs/plans/lift-plan.md](docs/plans/lift-plan.md) (2026-12-23): five steps with
+their order, first proofs and stop rules, and what only the owner can do.
+
 Ordered by what removes the most human dependence. Done means built, acting, and shown in the UI.
 
 What limits the catalogue, measured 2026-12-22: 252 of 1,404 systems have a confirmed headline
