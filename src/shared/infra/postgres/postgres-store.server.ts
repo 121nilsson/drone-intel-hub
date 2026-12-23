@@ -3,6 +3,7 @@ import {
   type Collection,
   type CollectionMap,
   type DispatchCounts,
+  type PostTimes,
   type SourcePostCount,
   type DocumentStore,
   type GuardedDroneChange,
@@ -240,6 +241,16 @@ export class PostgresStore implements DocumentStore {
                count(*) filter (where data->>'outcome' = 'queued')::int as queued
           from dispatches
          group by source_id, status`),
+    ];
+  }
+
+  async postTimes(ids: string[]): Promise<PostTimes[]> {
+    if (!ids.length) return [];
+    return [
+      ...(await this.connection()<PostTimes[]>`
+        select id, data->>'publishedAt' as "publishedAt", data->>'createdAt' as "createdAt"
+          from dispatches
+         where id = any(${ids}::text[])`),
     ];
   }
 

@@ -10,6 +10,7 @@ import {
   type SourcePostCount,
   type StoreCursor,
 } from "@/shared/contracts/store";
+import { postedAt } from "@/entities/dispatch/post-time";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
 
@@ -239,6 +240,33 @@ export const fetchPostsBySource = createServerFn({ method: "POST" }).handler(
     return s.countPostsBySource ? s.countPostsBySource() : null;
   },
 );
+
+const MAX_DATED = 2000;
+
+/**
+ * When the given posts were published (else collected), by id, over the whole archive: the browser
+ * holds only the latest. Null when the storage cannot say.
+ */
+export const fetchPostTimes = createServerFn({ method: "POST" })
+  .validator((d: { ids: string[] }) => {
+    if (!Array.isArray(d?.ids) || d.ids.some((id) => typeof id !== "string" || id.length > 2000))
+      throw new Error("Invalid post ids");
+    return { ids: [...new Set(d.ids)].slice(0, MAX_DATED) };
+  })
+  .handler(async ({ data }): Promise<Record<string, string> | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    if (!s.postTimes) return null;
+    const rows = await s.postTimes(data.ids);
+    return Object.fromEntries(
+      rows.map((r) => [
+        r.id,
+        postedAt({ publishedAt: r.publishedAt ?? undefined, createdAt: r.createdAt ?? "" }),
+      ]),
+    );
+  });
 
 const MAX_CLAIM = 200;
 

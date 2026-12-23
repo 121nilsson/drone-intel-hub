@@ -3,9 +3,12 @@ import type { Drone } from "@/entities/drone/types";
 import type { Procurement } from "@/entities/procurement/types";
 import { byNewestContract, contractsForDrone } from "@/entities/procurement/match";
 import { procurementDay, procurementSystemRefs } from "@/entities/procurement/presentation";
+import { buyerKey } from "@/entities/procurement/buyer-key";
+import { deals } from "@/entities/procurement/deals";
 import {
-  filterProcurements,
+  buyerNames,
   fromProcurementSearchParams,
+  matchesDeal,
   parseProcurementSearchParams,
   procurementFacets,
   toProcurementSearchParams,
@@ -70,39 +73,49 @@ describe("procurement search state", () => {
     expect(toProcurementSearchParams(fromProcurementSearchParams({}))).toEqual({});
   });
 
+  it("keeps old links working: production figures, and a buyer written as its name", () => {
+    expect(parseProcurementSearchParams({ production: 1 })).toEqual({ type: "other" });
+    expect(parseProcurementSearchParams({ type: "contract" })).toEqual({});
+    expect(parseProcurementSearchParams({ type: "bribe", from: "7", status: "maybe" })).toEqual({});
+    const state = fromProcurementSearchParams({ buyer: "German MoD" });
+    expect(matchesDeal(deals([contract()])[0]!, state)).toBe(true);
+  });
+
   it("derives sorted facets and filters by every facet", () => {
-    const rows = [
+    const all = deals([
       contract(),
       contract({
         id: "p2",
         company: "Anduril",
         country: "US",
+        amount: "$2 billion",
         currency: "USD",
-        customer: "US DoD",
+        customer: "U.S. Navy",
+        announcedAt: "2025-03-01T10:00:00.000Z",
         systemIds: ["ghost-x"],
         systemNames: ["Ghost X"],
+        notes: "Contract value: The Navy signed a $2 billion contract",
       }),
-    ];
-    expect(procurementFacets(rows)).toEqual({
-      countries: ["DE", "US"],
-      currencies: ["EUR", "USD"],
-      buyers: ["German MoD", "US DoD"],
-    });
-    expect(filterProcurements(rows, fromProcurementSearchParams({ country: "US" }))).toHaveLength(
-      1,
-    );
-    expect(filterProcurements(rows, fromProcurementSearchParams({ currency: "EUR" }))[0]!.id).toBe(
-      "p1",
-    );
-    expect(filterProcurements(rows, fromProcurementSearchParams({ buyer: "US DoD" }))[0]!.id).toBe(
-      "p2",
-    );
-    expect(
-      filterProcurements(rows, fromProcurementSearchParams({ system: "ghost-x" }))[0]!.id,
-    ).toBe("p2");
-    expect(filterProcurements(rows, fromProcurementSearchParams({ q: "framework" }))[0]!.id).toBe(
-      "p1",
-    );
+    ]);
+    const navy = buyerKey("US Navy");
+    const facets = procurementFacets(all);
+    expect(facets.countries.sort()).toEqual(["DE", "US"]);
+    expect(facets.currencies.sort()).toEqual(["EUR", "USD"]);
+    expect(facets.buyers).toContain(navy);
+    expect(facets.years).toEqual(["2026", "2025"]);
+    expect(buyerNames(all).get(navy)).toBe("U.S. Navy");
+    const found = (params: Record<string, string>) =>
+      all
+        .filter((d) => matchesDeal(d, fromProcurementSearchParams(params)))
+        .map((d) => d.contract.id);
+    expect(found({ country: "US" })).toEqual(["p2"]);
+    expect(found({ currency: "EUR" })).toEqual(["p1"]);
+    expect(found({ buyer: navy })).toEqual(["p2"]);
+    expect(found({ system: "ghost-x" })).toEqual(["p2"]);
+    expect(found({ year: "2025" })).toEqual(["p2"]);
+    expect(found({ from: "1000000000" })).toEqual(["p2"]);
+    expect(found({ status: "signed" })).toEqual(["p2"]);
+    expect(found({ q: "framework" })).toEqual(["p1"]);
   });
 });
 

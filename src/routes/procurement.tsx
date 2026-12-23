@@ -10,12 +10,14 @@ export const Route = createFileRoute("/procurement")({
       { title: "Procurement — DRONE//INT" },
       {
         name: "description",
-        content: "Contracts, grants and production deals linked to drone systems.",
+        content:
+          "Contracts, budgets and donations for drone and counter-drone systems, from open reports.",
       },
       { property: "og:title", content: "Procurement — DRONE//INT" },
       {
         property: "og:description",
-        content: "Contracts, grants and production deals linked to drone systems.",
+        content:
+          "Contracts, budgets and donations for drone and counter-drone systems, from open reports.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
