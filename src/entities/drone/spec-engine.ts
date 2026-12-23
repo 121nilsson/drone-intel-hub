@@ -5,7 +5,6 @@ import type {
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
-import { consensus, figureSpan, type FigureSpan } from "@/entities/drone/consensus";
 import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalization/semantic";
 import { isActivitySpec, toActivity, withActivity } from "./activity";
 import type { ClaimProcessingV1 } from "../dispatch/processing-lineage";
@@ -195,63 +194,4 @@ export function mergeSpecs(
     ...(activity.length ? { activity: withActivity(drone.activity, activity) } : {}),
     updatedAt: date,
   };
-}
-
-export interface SpecKeySummary {
-  key: string;
-  label: string;
-  count: number;
-  discoveredBy: SpecAttribute["discoveredBy"];
-  /** From the lowest system's figure to the highest; undefined when the values are not figures. */
-  span?: FigureSpan;
-  /** The span in words, or what a text attribute holds instead. */
-  value: string;
-  /** Distinct sources that stated a value for this attribute. */
-  sources: number;
-  /** Dominant source (most claims), for grouping/provenance. */
-  source: string;
-}
-
-const spanWords = ({ text }: FigureSpan) =>
-  text.min === text.max ? text.min : `${text.min} to ${text.max}`;
-
-/** A text attribute has no span: the one value its systems share, or how many there are. */
-function textValues(systems: readonly (readonly SpecAttribute[])[]): string {
-  const values = new Set(systems.map((rows) => consensus(rows[0]!).display));
-  return values.size === 1 ? [...values][0]! : `${values.size} different values`;
-}
-
-export function allSpecKeys(drones: Drone[]): SpecKeySummary[] {
-  // Each system's rows are kept apart: a consensus over all of them pooled is one system's figure
-  // at best, and says nothing about how the attribute varies. A system can hold a key twice (two
-  // scopes), and is still one system.
-  const m = new Map<
-    string,
-    { first: SpecAttribute; seeded: boolean; systems: Map<string, SpecAttribute[]> }
-  >();
-  for (const d of drones)
-    for (const s of d.specs) {
-      const cur = m.get(s.key) ?? { first: s, seeded: false, systems: new Map() };
-      cur.seeded ||= s.discoveredBy === "seed";
-      cur.systems.set(d.id, [...(cur.systems.get(d.id) ?? []), s]);
-      m.set(s.key, cur);
-    }
-  return [...m.entries()].map(([key, v]) => {
-    const systems = [...v.systems.values()];
-    const claims = systems.flat().flatMap((s) => s.claims);
-    const span = figureSpan(systems);
-    const srcCounts = new Map<string, number>();
-    for (const cl of claims) srcCounts.set(cl.source, (srcCounts.get(cl.source) ?? 0) + 1);
-    const dominant = [...srcCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
-    return {
-      key,
-      label: v.first.label,
-      count: systems.length,
-      discoveredBy: v.seeded ? "seed" : v.first.discoveredBy,
-      ...(span ? { span } : {}),
-      value: span ? spanWords(span) : textValues(systems),
-      sources: consensus({ ...v.first, claims }).sources,
-      source: dominant,
-    };
-  });
 }
