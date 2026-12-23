@@ -1,44 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { chart, point } from "@/entities/analytics/charts";
-import { headlineStanding } from "@/entities/analytics/confirmed-headline";
-import type { Drone, SpecClaim } from "@/entities/drone/types";
 import { unfinishedShare, overviewAnswers } from "@/features/analytics/overview-answers";
 
 const activity = (...points: ReturnType<typeof point>[]) =>
   chart(0, "Activity explorer", "line", "count", "", points, true);
 const D1 = "2026-12-21";
 const D2 = "2026-12-22";
-
-describe("systems with a confirmed headline figure", () => {
-  const claim = (state?: "verified" | "uncertain" | "rejected"): SpecClaim =>
-    ({
-      value: 40,
-      raw: "40 km",
-      sourceUnit: "km",
-      sourceUnitBasis: "value_text",
-      source: "Outlet A · https://a.example/1",
-      date: "2026-12-19T08:00:00.000Z",
-      ...(state ? { verification: { state, checks: [] } } : {}),
-    }) as unknown as SpecClaim;
-  const drone = (id: string, key: string, c?: SpecClaim) =>
-    ({
-      id,
-      name: id,
-      domain: "Air",
-      specs: c ? [{ key, label: key, unit: "km", discoveredBy: "ai", claims: [c] }] : [],
-    }) as unknown as Drone;
-
-  it("counts the leading figure only, and a rejected or missing one is neither", () => {
-    expect(
-      headlineStanding([
-        drone("a", "range_max", claim("verified")),
-        drone("b", "range_max", claim("uncertain")),
-        drone("c", "range_max", claim("rejected")),
-        drone("d", "range_max"),
-      ]),
-    ).toEqual({ entries: 4, confirmed: 1, unconfirmed: 1 });
-  });
-});
 
 describe("the share of job runs that did not finish", () => {
   it("is zero, not a gap, for a period with runs and no failure", () => {

@@ -93,7 +93,7 @@ export const data: Example[] = [
     true,
   ],
   [
-    "JobStatusPanel · JobStatusView",
+    "JobStatusView",
     "Operations when the latest status read failed.",
     <JobStatusView status={{ jobs: null, unavailable: true }} />,
   ],

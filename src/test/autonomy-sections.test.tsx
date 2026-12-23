@@ -60,8 +60,12 @@ it("opens the section the address names, so the Briefing's link lands on the pat
 });
 
 it("says it is loading the rates, never that there are none, and puts the extra panel last", () => {
-  render(<AutonomyPage extra={<p>names filed wrong</p>} />);
+  render(
+    <AutonomyPage
+      extra={{ id: "extra", label: "Extra checks", content: <p>checks from another page</p> }}
+    />,
+  );
   expect(screen.getByText("Loading the measurements…")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/none audited|none probed|Nothing measured/);
-  expect(screen.getByText("names filed wrong")).toBeInTheDocument();
+  expect(screen.getByText("checks from another page")).toBeInTheDocument();
 });

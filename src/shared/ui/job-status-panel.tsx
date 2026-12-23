@@ -4,7 +4,7 @@ import type { TaskRun, TaskStatus } from "@/shared/infra/task-runs.server";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { dateTime } from "@/shared/ui/format";
 import { Panel, Sparkline, Tag } from "@/shared/ui/primitives";
-import { jobBroken, needsAttention, useJobStatus, type JobStatus } from "./use-job-status";
+import { jobBroken, needsAttention, type JobStatus } from "./use-job-status";
 
 const TONE: Record<TaskRun["status"], "success" | "warning" | "danger" | "info" | "muted"> = {
   ok: "success",
@@ -228,9 +228,4 @@ export function JobStatusView({ status, id }: { status: JobStatus; id?: string |
         ))}
     </Panel>
   );
-}
-
-/** The jobs panel with its own reading, for a page that does not show the jobs elsewhere. */
-export function JobStatusPanel() {
-  return <JobStatusView status={useJobStatus()} />;
 }

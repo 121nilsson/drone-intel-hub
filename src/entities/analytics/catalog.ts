@@ -1,5 +1,6 @@
 import { UNKNOWN_ORIGIN } from "../drone/origin-audit";
 import { consensus } from "../drone/consensus";
+import { headlineCount } from "../drone/headline-count";
 import type { Drone } from "../drone/types";
 import { ratio, sum } from "./charts";
 export const metadata = [
@@ -25,7 +26,10 @@ export const completeness = (d: Drone) => ratio(fields(d).filter(Boolean).length
 export function catalogueMetrics(view: Drone[]) {
   const specs = view.flatMap((d) => d.specs);
   const claims = specs.flatMap((s) => s.claims);
+  const headline = headlineCount(view);
   return {
+    headlineConfirmed: headline.confirmed,
+    headlineSystems: headline.systems,
     entries: view.length,
     claims: claims.length,
     verified: claims.filter((c) => c.verification?.state === "verified").length,

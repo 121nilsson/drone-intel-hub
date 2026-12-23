@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LedgerPage, type LedgerFilter } from "@/features/autonomy/ledger-page";
+import { MisfiledNames } from "@/features/families/misfiled-names";
 import { LEDGER_STATES } from "@/shared/contracts/ledger-repo";
 
 const title = "Ledger — DRONE//INT";
@@ -43,6 +44,7 @@ function LedgerRoute() {
   return (
     <LedgerPage
       {...search}
+      extra={<MisfiledNames />}
       onChange={(next) =>
         navigate({
           search: {

@@ -1,17 +1,16 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, type ReactNode } from "react";
 import type { Chart } from "@/entities/analytics/charts";
-import { headlineStanding } from "@/entities/analytics/confirmed-headline";
-import { useAttached, useDrones } from "@/shared/infra/use-services";
+import { useHeadline } from "@/shared/infra/analytics/use-headline";
+import { useAttached } from "@/shared/infra/use-services";
 import { pct } from "@/shared/ui/format";
 import { Loading, Panel } from "@/shared/ui/primitives";
 import { overviewAnswers } from "./overview-answers";
 
-/** The number the project is steered by. Only today's: no sample holds it, so there is no curve. */
+/** The number the project is steered by; Engine health shows the same one. */
 export function ConfirmedToday() {
-  const drones = useDrones();
   const attached = useAttached();
-  const s = useMemo(() => headlineStanding(drones), [drones]);
+  const { count: s, trend } = useHeadline();
   if (!attached) return <Loading label="Loading the catalogue…" />;
   const n = (v: number) => v.toLocaleString("en-US");
   return (
@@ -19,14 +18,15 @@ export function ConfirmedToday() {
       <p className="text-3xl font-semibold tabular-nums">
         {n(s.confirmed)}{" "}
         <span className="text-base font-normal text-muted-foreground">
-          of {n(s.entries)}
-          {s.entries > 0 && `, ${pct(s.confirmed / s.entries)}`}
+          of {n(s.systems)}
+          {s.systems > 0 && `, ${pct(s.confirmed / s.systems)}`}
         </span>
       </p>
       <p className="mt-1 max-w-prose text-sm text-muted-foreground">
-        The headline figure is the first one a system is listed with. For {n(s.unconfirmed)} it is
-        unconfirmed, and {n(s.entries - s.confirmed - s.unconfirmed)} have none. This is today's
-        count; it is not recorded over time.{" "}
+        {trend} {n(s.withFigure - s.confirmed)} more have one that is not confirmed, and{" "}
+        {n(s.systems - s.withFigure)} have none. A headline figure is range, speed, endurance,
+        payload, weight, size or altitude; systems that are neither unmanned nor counter-drone are
+        left out.{" "}
         <Link to="/catalog" search={{ ev: "confirmed" }} className="text-primary hover:underline">
           Systems with any confirmed figure
         </Link>

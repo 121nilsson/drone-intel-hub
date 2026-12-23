@@ -1,7 +1,7 @@
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { headlineCount } from "@/entities/drone/headline-count";
-import { useAttached, useDrones, useSources } from "@/shared/infra/use-services";
+import { useHeadline } from "@/shared/infra/analytics/use-headline";
+import { useAttached, useSources } from "@/shared/infra/use-services";
 import { BoundMeter } from "@/shared/ui/bound-meter";
 import { dateTime, pct, pctPrecise, shortCount } from "@/shared/ui/format";
 import { Loading, PageTitle, Panel } from "@/shared/ui/primitives";
@@ -208,9 +208,7 @@ function Share({ value, over }: { value: number; over?: boolean }) {
 }
 
 function IsItImproving() {
-  const drones = useDrones();
-  const n = useMemo(() => headlineCount(drones), [drones]);
-  const today = new Date().toISOString().slice(0, 10);
+  const { count: n, trend } = useHeadline();
   const num = (v: number) => v.toLocaleString("en-US");
   return (
     <Panel
@@ -233,9 +231,7 @@ function IsItImproving() {
           {num(n.systems - n.withFigure)} have none. A headline figure is range, speed, endurance,
           payload, weight, size or altitude.
         </p>
-        <p className="text-xs text-muted-foreground">
-          Counted now ({today}). No earlier counts are stored, so a trend cannot be shown.
-        </p>
+        <p className="text-xs text-muted-foreground">{trend}</p>
       </div>
     </Panel>
   );

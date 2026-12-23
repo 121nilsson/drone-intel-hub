@@ -85,13 +85,18 @@ function RateFigure({
 }
 
 /** `extra` is a last section another feature supplies from the route. */
-export function AutonomyPage({ extra }: { extra?: ReactNode } = {}) {
+export function AutonomyPage({
+  extra,
+}: {
+  extra?: { id: string; label: string; content: ReactNode };
+} = {}) {
   const svc = useServices();
   const drones = useDrones();
   const attached = useAttached();
   const [report, setReport] = useState<VerificationRunReport | null>(null);
   const [busy, setBusy] = useState(false);
   const sections = useOpenSections();
+  const navigation = useMemo(() => (extra ? [...SECTIONS, extra] : SECTIONS), [extra]);
 
   // The stored coverage, computed without a run, so the page is honest the moment it opens.
   const stored = useMemo(
@@ -202,7 +207,7 @@ export function AutonomyPage({ extra }: { extra?: ReactNode } = {}) {
       >
         Autonomy
       </PageTitle>
-      <SectionNav sections={SECTIONS} label="Sections of the Autonomy page" />
+      <SectionNav sections={navigation} label="Sections of the Autonomy page" />
 
       <ErrorBudgets onOpen={sections.show} />
       <ContextChart id={35} label="Decision survival" />
@@ -310,7 +315,11 @@ export function AutonomyPage({ extra }: { extra?: ReactNode } = {}) {
       </div>
 
       <OpenClaims total={view.exceptionCount} />
-      {extra}
+      {extra && (
+        <div id={extra.id} className="scroll-mt-(--panel-scroll-offset) space-y-6">
+          {extra.content}
+        </div>
+      )}
     </div>
   );
 }

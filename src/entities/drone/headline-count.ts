@@ -67,3 +67,27 @@ export function headlineCount(drones: readonly Drone[]): HeadlineCount {
   }
   return n;
 }
+
+/** The count as it stood at an earlier sample. */
+export interface HeadlinePoint {
+  at: number;
+  confirmed: number;
+  systems: number;
+}
+
+const DAY = 86_400_000;
+/** What today is held against: a week back, or the oldest sample while there is less. */
+const COMPARE_DAYS = 7;
+
+/** Today's count against an earlier one, in a sentence; says so while there is nothing to compare. */
+export function headlineTrend(now: HeadlineCount, points: readonly HeadlinePoint[], at: number) {
+  const old = [...points].sort((a, b) => a.at - b.at).filter((p) => p.at <= at - DAY);
+  const before = old.filter((p) => p.at <= at - COMPARE_DAYS * DAY).at(-1) ?? old[0];
+  if (!before)
+    return "The count is stored every hour from now on; the first comparison shows after a day.";
+  const day = new Date(before.at).toISOString().slice(0, 10);
+  const then = `${before.confirmed.toLocaleString("en-US")} of ${before.systems.toLocaleString("en-US")}`;
+  const change = now.confirmed - before.confirmed;
+  if (!change) return `The same as on ${day}, when it was ${then}.`;
+  return `${Math.abs(change).toLocaleString("en-US")} ${change > 0 ? "more" : "fewer"} than on ${day}, when it was ${then}.`;
+}

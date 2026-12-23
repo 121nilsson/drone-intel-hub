@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headlineCount } from "@/entities/drone/headline-count";
+import { headlineCount, headlineTrend } from "@/entities/drone/headline-count";
 import type { Drone, SpecClaim } from "@/entities/drone/types";
 import { ceilingSentence, ceilingUses, nearCeilings } from "@/features/autonomy/ceilings";
 import { thingsToLookAt, type EngineReadings } from "@/features/autonomy/engine-view";
@@ -37,6 +37,31 @@ describe("systems with a confirmed headline figure", () => {
         system("e", [claim("verified")], { mergedInto: "a" }),
       ]),
     ).toEqual({ systems: 3, withFigure: 2, confirmed: 1 });
+  });
+});
+
+describe("the count against an earlier one", () => {
+  const at = Date.parse("2026-12-22T12:00:00Z");
+  const point = (daysAgo: number, confirmed: number) => ({
+    at: at - daysAgo * 86_400_000,
+    confirmed,
+    systems: 300,
+  });
+  const now = { systems: 310, withFigure: 60, confirmed: 40 };
+
+  it("holds today against the last count a week old, not the newest or the oldest", () => {
+    expect(headlineTrend(now, [point(20, 5), point(8, 30), point(1, 39)], at)).toBe(
+      "10 more than on 2026-12-14, when it was 30 of 300.",
+    );
+  });
+
+  it("takes the oldest while there is no week, and says so when there is not a day", () => {
+    expect(headlineTrend(now, [point(3, 42), point(2, 41)], at)).toContain(
+      "2 fewer than on 2026-12-19",
+    );
+    expect(headlineTrend(now, [point(0.1, 40)], at)).toContain(
+      "first comparison shows after a day",
+    );
   });
 });
 
