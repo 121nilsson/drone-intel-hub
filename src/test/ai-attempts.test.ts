@@ -169,6 +169,42 @@ describe("physical AI attempt metering", () => {
     expect(body(2).max_tokens).toBe(8192);
   });
 
+  it("remembers a timeout when the retry is then refused", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+      const fetch = vi
+        .fn(async () => new Response("down", { status: 401 }))
+        .mockRejectedValueOnce(timeout);
+      vi.stubGlobal("fetch", fetch);
+      const call = chatCompletionOnce(data);
+      await vi.runAllTimersAsync();
+      expect(await call).toMatchObject({ ok: false, outage: true, unanswered: true });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const refused = await chatCompletionOnce(data);
+      expect(refused).toMatchObject({ ok: false, outage: true });
+      expect(refused).not.toHaveProperty("unanswered");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not send a system review's cut reply again: the loop asks its next reader", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const cut = { choices: [{ finish_reason: "length", message: { content: "" } }] };
+    const fetch = vi.fn(async () => new Response(JSON.stringify(cut)));
+    vi.stubGlobal("fetch", fetch);
+    // Not an outage: the reader took the question, and the loop marks the system by that.
+    expect(await chatCompletionOnce({ ...data, purpose: "identity" })).toMatchObject({
+      ok: false,
+      outage: false,
+      unanswered: true,
+      error: expect.stringContaining("truncated"),
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     "This model's maximum context length is 8192 tokens. However, you requested 20000 tokens (3616 in the messages, 16384 in the completion).",
     "`max_completion_tokens` must be less than or equal to `8192`, the maximum value for `max_completion_tokens` is less than the `context_window` for this model",
@@ -231,6 +267,11 @@ describe("physical AI attempt metering", () => {
     const deep = { ...data, purpose: "extraction_tier2" as const };
     await chatCompletionOnce({ ...data, purpose: "probe", routeAs: "extraction_tier2" });
     expect(body(0).reasoning_effort).toBe("high");
+    await chatCompletionOnce({ ...data, purpose: "identity" });
+    expect(body(1)).toMatchObject({ reasoning_effort: "high", max_tokens: 8192 });
+    fetch.mockClear();
+    await chatCompletionOnce({ ...data, purpose: "entailment" });
+    expect(body(0)).not.toHaveProperty("reasoning_effort");
     // Not measured for these, or on another provider's own scale: they keep their default.
     await chatCompletionOnce({ ...data, purpose: "extraction_tier1" });
     expect(body(1)).not.toHaveProperty("reasoning_effort");

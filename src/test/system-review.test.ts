@@ -6,6 +6,7 @@ import {
   nextReviewTarget,
   readReviewReply,
 } from "@/entities/drone/system-review";
+import { catalogueView } from "@/entities/drone/identity-group";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
@@ -22,6 +23,8 @@ const model = vi.hoisted(() => ({
   stop: undefined as string | undefined,
   readers: [{ provider: "test", model: "reader-model" }],
   failing: new Set<string>(),
+  refusing: new Set<string>(),
+  rejecting: new Set<string>(),
   asked: [] as string[],
 }));
 vi.mock("@/shared/infra/verification/entailment.server", () => ({
@@ -30,8 +33,17 @@ vi.mock("@/shared/infra/verification/entailment.server", () => ({
   ask: async (reader: { provider: string }) => {
     model.calls++;
     model.asked.push(reader.provider);
+    if (model.refusing.has(reader.provider))
+      return { ok: false, outage: true, error: "Provider rate limit (429)" };
     if (model.failing.has(reader.provider))
-      return { ok: false, outage: false, error: "The operation was aborted due to timeout" };
+      return {
+        ok: false,
+        outage: false,
+        unanswered: true,
+        error: "The operation was aborted due to timeout",
+      };
+    if (model.rejecting.has(reader.provider))
+      return { ok: false, outage: false, error: "Provider model not found (404)" };
     return { ok: true, content: model.reply, usage: { input: 100, output: 20 } };
   },
   recordUsage: async () => {},
@@ -171,6 +183,8 @@ describe("runSystemReview", () => {
     model.calls = 0;
     model.readers = [{ provider: "test", model: "reader-model" }];
     model.failing = new Set();
+    model.refusing = new Set();
+    model.rejecting = new Set();
     model.asked = [];
   });
   afterEach(() => setServerServices(null));
@@ -197,6 +211,63 @@ describe("runSystemReview", () => {
     const r = await runSystemReview({ now: NOW });
     expect(r.ran).toBe(false);
     expect(r.reason).toContain("no reader answered: The operation was aborted");
+  });
+
+  it("lets a system no reader answered about wait a day, then clears the mark", async () => {
+    model.readers = [
+      { provider: "slow", model: "m1" },
+      { provider: "full", model: "m2" },
+    ];
+    model.failing = new Set(["slow"]);
+    // The last reader's refusal must not hide that the first one took the question and failed.
+    model.refusing = new Set(["full"]);
+    model.reply = "{}";
+    const env = await setup(posts);
+    const later = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
+    expect(await runSystemReview({ now: NOW })).toMatchObject({
+      ran: false,
+      droneId: "shahed-136",
+    });
+    expect((await env.stored()).identityReviewFailedAt).toBe(NOW.toISOString());
+    expect((await env.stored()).identityReview).toBeUndefined();
+
+    model.asked = [];
+    expect((await runSystemReview({ now: later(23) })).reason).toBe("nothing due");
+    expect(model.asked).toEqual([]);
+
+    model.failing = new Set();
+    expect(await runSystemReview({ now: later(25) })).toMatchObject({ ran: true });
+    expect((await env.stored()).identityReviewFailedAt).toBeUndefined();
+    expect((await env.stored()).identityReview).toBeDefined();
+  });
+
+  it.each([
+    ["refused", "provider outage"],
+    ["rejected", "no reader took it"],
+  ])("does not hold a system back when the call was only %s", async (how, said) => {
+    if (how === "refused") model.refusing = new Set(["test"]);
+    else model.rejecting = new Set(["test"]);
+    const env = await setup(posts);
+    expect((await runSystemReview({ now: NOW })).reason).toContain(said);
+    expect((await env.stored()).identityReviewFailedAt).toBeUndefined();
+  });
+
+  it("passes over a mark from before the last review", () => {
+    const review = { at: NOW.toISOString(), claims: 0, posts: 1, aliases: 0, relations: [] };
+    const at = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
+    const entry = (failed: string) =>
+      drone("a", "A", { identityReview: review, identityReviewFailedAt: failed });
+    expect(nextReviewTarget([entry(at(-1000))], NOW.getTime() + 5000)?.id).toBe("a");
+    expect(nextReviewTarget([entry(at(1000))], NOW.getTime() + 5000)).toBeUndefined();
+  });
+
+  it("keeps the mark of an entry that is then merged into another", () => {
+    const other = drone("geran-2", "Geran-2", {
+      mergedInto: "shahed-136",
+      identityReviewFailedAt: NOW.toISOString(),
+    });
+    const view = catalogueView([shahed, other]).find((d) => d.id === "shahed-136")!;
+    expect(view.identityReviewFailedAt).toBe(NOW.toISOString());
   });
 
   it("turns a quoted alias into a candidate and drops an invented one", async () => {

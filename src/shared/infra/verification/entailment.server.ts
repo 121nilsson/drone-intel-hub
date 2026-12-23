@@ -22,6 +22,7 @@ import type { ClaimEntailment, Drone, SpecAttribute, SpecClaim } from "@/entitie
 import { cleanReading } from "@/entities/drone/claim-reading";
 import type { SecondReaderRun } from "@/shared/contracts/verification";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
+import { transportError } from "@/shared/infra/ai-provider-errors.server";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
 import { getAvailableProviders, getProviderModel } from "@/shared/infra/ai-providers";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -124,7 +125,7 @@ const isMachineClaim = (c: SpecClaim) =>
 /** What one call to one reader came to: an answer, or a reason it gave none. */
 type Attempt =
   | { ok: true; content: string; usage?: { input: number; output: number } }
-  | { ok: false; outage: boolean; error?: string; loopSpent?: boolean };
+  | { ok: false; outage: boolean; error?: string; loopSpent?: boolean; unanswered?: boolean };
 
 /**
  * One call, never throwing. A pinned provider is called directly, and that path throws on a bad
@@ -154,10 +155,17 @@ export async function ask(
           outage: res.outage === true,
           error: res.error,
           ...(res.loopSpent ? { loopSpent: true } : {}),
+          ...(res.unanswered ? { unanswered: true } : {}),
         };
   } catch (e) {
     console.warn(`[verification:ai] ${reader.provider} threw`, e);
-    return { ok: false, outage: false, error: String((e as Error)?.message ?? e) };
+    return {
+      ok: false,
+      outage: false,
+      error: String((e as Error)?.message ?? e),
+      // The reply's body stalled until the timeout.
+      ...(transportError(e) === "Provider timeout" ? { unanswered: true } : {}),
+    };
   }
 }
 

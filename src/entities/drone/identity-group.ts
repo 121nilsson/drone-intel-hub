@@ -222,6 +222,10 @@ export function virtualEntry(
     members.flatMap((m) => m.originClaims ?? []),
     json,
   );
+  const reviewFailedAt = members
+    .flatMap((m) => m.identityReviewFailedAt ?? [])
+    .sort()
+    .at(-1);
   const identityReview = members
     .map((m) => m.identityReview)
     .filter((r): r is NonNullable<Drone["identityReview"]> => !!r)
@@ -367,6 +371,7 @@ export function virtualEntry(
     ...(originClaims.length ? { originClaims } : {}),
     ...(originReview ? { originReview } : {}),
     ...(identityReview ? { identityReview } : {}),
+    ...(reviewFailedAt ? { identityReviewFailedAt: reviewFailedAt } : {}),
     ...(links.length ? { organizationLinks: links } : {}),
     createdAt: created.length ? new Date(Math.min(...created)).toISOString() : head.createdAt,
     updatedAt: updated.length ? new Date(Math.max(...updated)).toISOString() : head.updatedAt,

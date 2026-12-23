@@ -5,8 +5,8 @@ import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 // output measured for its purpose (ai_attempts, December 2026: 2,590 for procurement,
 // 11,138 for tier 2 extraction on GLM), so a ceiling stops a runaway reply without cutting
 // an ordinary one. A reply cut at the ceiling, or a request a provider rejects because of
-// it, is sent once more without it (ai-proxy.server.ts): a low ceiling costs an attempt,
-// never the answer.
+// it, is sent once more without it (ai-single-provider.server.ts): a low ceiling costs an attempt,
+// never the answer. A system review cut there is the exception, see `resendsUncut`.
 function outputLimit(purpose: AiPurpose | undefined, promptChars: number) {
   switch (purpose) {
     case "requote":
@@ -31,6 +31,13 @@ function outputLimit(purpose: AiPurpose | undefined, promptChars: number) {
       return 8192;
   }
 }
+
+/**
+ * Whether a reply cut at the ceiling is worth sending again without one. Not for a system review:
+ * of the 50 sent again in the four days to 2026-12-23, 44 then ran into the timeout twice, and the
+ * loop has its next reader to ask instead (system-review.server.ts).
+ */
+export const resendsUncut = (purpose: AiPurpose | undefined) => purpose !== "identity";
 
 export function outputOptions(provider: string, purpose?: AiPurpose, promptChars = 0) {
   const override = process.env[provider.toUpperCase() + "_MAX_OUTPUT_TOKENS"]?.trim();
@@ -58,21 +65,26 @@ export function samplingOptions(
 }
 
 /**
- * How long a deep extraction may think, for the providers whose default does not end in time. Left
+ * How long a deep reading may think, for the providers whose default does not end in time. Left
  * to itself GLM 5.3 Flash on DeepRelay spent 90% of its output on reasoning on the long posts it
  * finished (December 2026), and on more than half of them it reasoned until the timeout or the
- * output ceiling without an answer; "high" is well under that default. Only the deep extraction,
- * the one purpose measured. Not a default for every provider: on Groq's gpt-oss, whose own default
- * is "medium", the same word asks for more thinking. `<PROVIDER>_TIER2_REASONING_EFFORT` sets
- * another level; `default` sends none.
+ * output ceiling without an answer; "high" is well under that default. A system review failed the
+ * same way: of eight long ones asked both ways on 2026-12-23, all eight were answered at "high", in
+ * 10 to 19 s, and four at the default, the rest cut at 8,192 tokens. The other purposes get no
+ * level: the second reader earned its votes on controls asked without one, so a change there has to
+ * be measured first.
+ * Not a default for every provider: on Groq's gpt-oss, whose own default is "medium", the same word
+ * asks for more thinking. `<PROVIDER>_TIER2_REASONING_EFFORT` sets another level; `default` sends
+ * none.
  */
 const DEEP_EFFORT: Readonly<Record<string, string>> = { deeprelay: "high" };
+const DEEP_PURPOSES: ReadonlySet<AiPurpose | undefined> = new Set(["extraction_tier2", "identity"]);
 
 export function reasoningOptions(
   provider: string,
   purpose: AiPurpose | undefined,
 ): { reasoning_effort?: string } {
-  if (purpose !== "extraction_tier2") return {};
+  if (!DEEP_PURPOSES.has(purpose)) return {};
   const setting = process.env[provider.toUpperCase() + "_TIER2_REASONING_EFFORT"]
     ?.trim()
     .toLowerCase();

@@ -20,6 +20,8 @@ import type { Drone, IdentityReview } from "./types";
 export const REVIEW_BUDGET_CHARS = 14_000;
 /** How long a review stands before the system is read again, unless it gained reports. */
 export const REVIEW_AGAIN_MS = 14 * 86_400_000;
+/** How long a system waits after no reader could answer about it, so the others get their turn. */
+export const REVIEW_RETRY_MS = 86_400_000;
 
 export type ReviewRelation = IdentityReview["relations"][number];
 
@@ -35,10 +37,11 @@ export const claimCount = (d: Drone) => d.specs.reduce((n, s) => n + s.claims.le
 /**
  * The next system to read. Due means never read, or read and since gained claims, or read longer
  * ago than `REVIEW_AGAIN_MS`; an entry that is not due is never picked, however much tension it has,
- * so the budget does not go to the same entry each run. Among the due, the one with the most
- * tension (tension.ts: `scores` by entry id) goes first. When no due entry has any, the old order:
- * one never read first (the best-documented, so the first reads are the most useful), then the one
- * read longest ago.
+ * so the budget does not go to the same entry each run. An entry no reader could answer about is
+ * not due for `REVIEW_RETRY_MS`: one prompt failed 22 times in a day before that. Among the due,
+ * the one with the most tension (tension.ts: `scores` by entry id) goes first. When no due entry
+ * has any, the old order: one never read first (the best-documented, so the first reads are the
+ * most useful), then the one read longest ago.
  */
 export function nextReviewTarget(
   drones: readonly Drone[],
@@ -46,7 +49,12 @@ export function nextReviewTarget(
   scores: ReadonlyMap<string, number> = new Map(),
 ): Drone | undefined {
   const size = claimCount;
-  const eligible = drones.filter((d) => size(d) > 0);
+  // A merged-away entry keeps its own mark, so one from before the last review is passed over.
+  const waits = (d: Drone) => {
+    const failed = Date.parse(d.identityReviewFailedAt ?? "");
+    return now - failed < REVIEW_RETRY_MS && !(Date.parse(d.identityReview?.at ?? "") >= failed);
+  };
+  const eligible = drones.filter((d) => size(d) > 0 && !waits(d));
   const never = eligible.filter((d) => !d.identityReview).sort((a, b) => size(b) - size(a));
   const again = eligible
     .filter((d) => {

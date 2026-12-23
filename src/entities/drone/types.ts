@@ -990,6 +990,8 @@ export interface Drone {
   aliasClaims?: AliasClaim[];
   /** The last time a model read this system through its reports (system-review.ts). */
   identityReview?: IdentityReview;
+  /** When the models last gave no usable answer about this entry; a review after it outweighs it. */
+  identityReviewFailedAt?: string | undefined;
   domain: Domain;
   origin: string; // country of origin code
   /**

@@ -12,7 +12,7 @@ import {
   type ReviewPost,
 } from "@/entities/drone/system-review";
 import { tensionQueue, tensionScores } from "@/entities/drone/tension";
-import type { IdentityReview } from "@/entities/drone/types";
+import type { Drone, IdentityReview } from "@/entities/drone/types";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -37,7 +37,8 @@ import { outputStop } from "@/shared/infra/loop-budget.server";
  *
  * Bounded: one call per run, the report text capped (REVIEW_BUDGET_CHARS), the daily token ceiling
  * shared with the second reader, and a system is not read again for two weeks unless it gained
- * claims. The reader is a model that extracted none of the system's claims.
+ * claims. A system no reader could answer about waits a day. The reader is a model that extracted
+ * none of the system's claims.
  */
 
 /** Names whose posts are read: the entry's own, its verified aliases, at most this many. */
@@ -96,13 +97,17 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
     const posts = [...rows.values()];
     const excerpts = excerptsFor(posts, names);
 
-    const stamp = (review: IdentityReview) => {
-      const current = drones.get(target.id) ?? target;
-      drones.upsert({ ...current, identityReview: review, updatedAt: current.updatedAt });
+    const stamp = (review: Pick<Drone, "identityReview" | "identityReviewFailedAt">) => {
+      const edit = (d: Drone): Drone => ({ ...d, ...review });
+      // The catalogue was read before the calls, which take minutes: another loop may have written.
+      drones.upsert(edit(drones.get(target.id) ?? target), edit);
     };
     // Nothing to read is an answer too: the system is not picked again until it gains something.
     if (!excerpts.length) {
-      stamp({ at, claims: claimCount(target), posts: 0, aliases: 0, relations: [] });
+      stamp({
+        identityReview: { at, claims: claimCount(target), posts: 0, aliases: 0, relations: [] },
+        identityReviewFailedAt: undefined,
+      });
       await drones.flush();
       return { ...none(true, `${target.name}: no report names it`), droneId: target.id };
     }
@@ -124,17 +129,32 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
     ];
     let reader: (typeof ordered)[number] | undefined;
     let res: Awaited<ReturnType<typeof ask>> = { ok: false, outage: false };
+    /**
+     * Why a reader that took the question gave no answer. A refused or rejected call (rate limit,
+     * budget, unknown model, too large for that provider) says nothing about the system.
+     */
+    let failed: string | undefined;
     for (const option of ordered) {
       reader = option;
       res = await ask(option, system, prompt, "identity");
       if (res.ok) break;
+      if (res.unanswered) failed = res.error ?? "no reason given";
     }
     if (!reader) return none(false, "no reader configured");
-    if (!res.ok)
-      return none(
-        false,
-        `${res.outage ? "provider outage" : "no reader answered"}${res.error ? `: ${res.error.slice(0, 160)}` : ""}`,
-      );
+    if (!res.ok) {
+      if (failed === undefined)
+        return none(
+          false,
+          `${res.outage ? "provider outage" : "no reader took it"}${res.error ? `: ${res.error.slice(0, 160)}` : ""}`,
+        );
+      stamp({ identityReviewFailedAt: at });
+      await drones.flush();
+      const reason = `${target.name} waits a day, no reader answered: ${failed.slice(0, 160)}`;
+      return {
+        ...none(false, failures.length ? `write failed: ${failures[0]}` : reason),
+        droneId: target.id,
+      };
+    }
     const spent = res.usage ?? {
       input: estimate,
       output: Math.ceil(res.content.length / CHARS_PER_TOKEN),
@@ -148,15 +168,19 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
       catalog,
     );
     const conflicts = buildConflictMap(catalog, target.id);
-    let next = drones.get(target.id) ?? target;
-    for (const a of checked.aliases)
-      next = intakeAliasClaims(next, [a.alias], {
-        at,
-        source: `AI review · ${reader.provider} · ${rows.get(a.postId)?.outlet ?? a.postId}`,
-        sourceId: a.postId,
-        evidence: a.quote,
-        conflicts,
-      });
+    const source = `AI review · ${reader.provider} · `;
+    const withAliases = (d: Drone) =>
+      checked.aliases.reduce(
+        (next, a) =>
+          intakeAliasClaims(next, [a.alias], {
+            at,
+            source: source + (rows.get(a.postId)?.outlet ?? a.postId),
+            sourceId: a.postId,
+            evidence: a.quote,
+            conflicts,
+          }),
+        d,
+      );
     const review: IdentityReview = {
       at,
       claims: claimCount(target),
@@ -164,7 +188,13 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
       aliases: checked.aliases.length,
       relations: checked.relations,
     };
-    drones.upsert({ ...next, identityReview: review, updatedAt: at });
+    const edit = (d: Drone): Drone => ({
+      ...withAliases(d),
+      identityReview: review,
+      identityReviewFailedAt: undefined,
+      updatedAt: at,
+    });
+    drones.upsert(edit(drones.get(target.id) ?? target), edit);
     await drones.flush();
     if (failures.length)
       return { ...none(false, `write failed: ${failures[0]}`), droneId: target.id, tokens: spent };

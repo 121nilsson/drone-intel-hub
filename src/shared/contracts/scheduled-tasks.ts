@@ -65,7 +65,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "7,22,37,52 * * * *",
     label: "System review",
     every: "every 15 min",
-    does: "A model reads one system through every report that mentions it and proposes its aliases and relations, each with a verbatim quote that is checked against the post. Proposals only: an alias still needs the evidence gate. Counts against the daily output ceiling.",
+    does: "A model reads one system through every report that mentions it and proposes its aliases and relations, each with a verbatim quote that is checked against the post. Proposals only: an alias still needs the evidence gate. A system no model could answer about waits a day. Counts against the daily output ceiling.",
     switch: "identity_review",
   },
   {

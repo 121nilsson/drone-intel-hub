@@ -12,6 +12,7 @@ import { startAttempt } from "./ai-usage.server";
 import {
   outputOptions,
   reasoningOptions,
+  resendsUncut,
   rejectsOutputLimit,
   rejectsReasoning,
   rejectsTemperature,
@@ -157,8 +158,9 @@ export async function callSingleProvider(
   let body = bodyWith(limit);
   const limited = () => Object.keys(limit).length > 0;
   /**
-   * The limit is ours, not the model's: a reply cut at it, or a request refused because of it,
-   * is sent once more without it rather than failing a document that fit before limits existed.
+   * The limit is ours, not the model's: a reply cut at it (`resendsUncut`), or a request refused
+   * because of it, is sent once more without it rather than failing a document that fit before
+   * limits existed.
    */
   const dropLimit = (why: string) => {
     console.warn(`[ai-proxy] ${why}; sending once more without an output limit — ${label}`);
@@ -169,8 +171,11 @@ export async function callSingleProvider(
   /** A reply that arrived but cannot be used. Not retried here: the next provider may do better. */
   const unusable = (error: string): ChatResult => {
     console.warn(`[ai-proxy] unusable reply — ${label} — ${error}`);
-    return { ok: false, error, provider: name, outage: false };
+    return { ok: false, error, provider: name, outage: false, unanswered: true };
   };
+  /** Some attempt timed out, whatever became of the ones after it. */
+  let timedOut = false;
+  const unanswered = () => (timedOut ? { unanswered: true } : {});
 
   let error = "Provider request failed";
   /** What actually happened on the last attempt, for the log line. See attemptLabel. */
@@ -201,6 +206,7 @@ export async function callSingleProvider(
         outage: true,
         ...(meter.oversized ? { oversized: true } : {}),
         ...(meter.loopSpent ? { loopSpent: true } : {}),
+        ...unanswered(),
         ...(meter.retryAt ? { budgetRetryAt: meter.retryAt } : {}),
         error: meter.reason,
       };
@@ -222,6 +228,7 @@ export async function callSingleProvider(
       lastFailure = `transport: ${error}`;
       unreachable = error !== "Provider timeout";
       if (error === "Provider timeout") {
+        timedOut = true;
         const streak = (consecutiveTimeouts.get(mk) ?? 0) + 1;
         consecutiveTimeouts.set(mk, streak);
         if (streak >= TIMEOUTS_BEFORE_COOLDOWN) {
@@ -271,7 +278,7 @@ export async function callSingleProvider(
         // Settle its actual usage before letting the normal provider chain continue.
         if (reply.choices?.[0]?.finish_reason === "length") {
           await finish(false);
-          if (limited() && attempt < ATTEMPTS - 1) {
+          if (limited() && resendsUncut(d.purpose) && attempt < ATTEMPTS - 1) {
             lastFailure = "truncated at the output limit";
             dropLimit("reply hit the output limit");
             owed = 0;
@@ -399,7 +406,8 @@ export async function callSingleProvider(
             : ""
         }`,
       );
-      return { ok: false as const, error, provider: name, outage: OUTAGE_STATUS.has(res.status) };
+      const outage = OUTAGE_STATUS.has(res.status);
+      return { ok: false as const, error, provider: name, outage, ...unanswered() };
     }
     const wait = backoffMs(attempt, retryAfter);
     if (res.status === 429) {
@@ -414,5 +422,5 @@ export async function callSingleProvider(
   console.warn(`[ai-proxy] gave up — ${label} — ${lastFailure}`);
   // Without this a network outage on this host reads as a failure of each post: the queue then
   // files the heuristic result as final instead of keeping the post pending (deferOnOutage).
-  return { ok: false as const, error, provider: name, outage: unreachable };
+  return { ok: false as const, error, provider: name, outage: unreachable, ...unanswered() };
 }

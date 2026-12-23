@@ -81,6 +81,11 @@ export type ChatResult =
        * no other provider answered. It says nothing about the other loops.
        */
       loopSpent?: boolean;
+      /**
+       * One provider took the call and gave no usable answer: a timeout, or a reply cut or without
+       * content. Kept when a later attempt was refused, unlike `outage`, which is the last one's.
+       */
+      unanswered?: boolean;
     };
 
 /** Injectable transport so callers choose the RPC bridge (browser) or direct (server task). */
