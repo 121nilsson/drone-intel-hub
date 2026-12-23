@@ -34,6 +34,20 @@ export function pairedChecks(probes: Probe[]) {
       b.size,
   };
 }
+/** The rule-based reader's F1 per stored evaluation: on the Evaluation section and the overview. */
+export const f1Chart = (
+  runs: readonly Pick<EvalReport, "generatedAt" | "summary" | "totalItems">[],
+) =>
+  chart(
+    66,
+    "F1 over time",
+    "line",
+    "%",
+    "Retained sampled evaluations · sample composition may vary",
+    runs.map((r) => point(r.generatedAt, 100 * r.summary.f1, "", { n: r.totalItems })),
+    true,
+  );
+
 export function evaluation(runs: EvalReport[], stored: Probe[], controls: VerifierControlsStatus) {
   // Versions are set beside each other here, so only checks graded by the rules in force.
   const probes = stored.filter((p) => gradedAlike({ checkDigest: p.digest }));
@@ -58,15 +72,7 @@ export function evaluation(runs: EvalReport[], stored: Probe[], controls: Verifi
         point(k, ratio(v.tp, v.tp + v.fp), "", { x: ratio(v.tp, v.tp + v.fn), n: v.tp + v.fn }),
       ),
     ),
-    chart(
-      66,
-      "F1 over time",
-      "line",
-      "%",
-      "Retained sampled evaluations · sample composition may vary",
-      runs.map((r) => point(r.generatedAt, 100 * r.summary.f1, "", { n: r.totalItems })),
-      true,
-    ),
+    f1Chart(runs),
     chart(
       67,
       "Error composition",

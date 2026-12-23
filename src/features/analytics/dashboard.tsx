@@ -4,6 +4,7 @@ import { useReport } from "@/shared/ui/charts/use-report";
 import { Select } from "@/shared/ui/fields";
 import { Btn, EmptyState } from "@/shared/ui/primitives";
 import type { Widget, useDashboards } from "./use-dashboards";
+import { Correlations } from "./correlations";
 import { inputClass, periods, range } from "./ranges";
 
 function WidgetView({ w, q, now }: { w: Widget; q: Query; now: number }) {
@@ -138,6 +139,7 @@ export function Dashboard({
           );
         })}
       </div>
+      {!wall && !!now && <Correlations q={q} />}
     </>
   );
 }

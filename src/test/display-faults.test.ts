@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
-import { allSpecKeys } from "@/entities/drone/spec-engine";
+import { measures } from "@/entities/drone/measure-summary";
 import { buildBriefing } from "@/features/briefing/briefing-data";
 import { cardFigures } from "@/features/catalog/card-figures";
 import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
@@ -49,7 +49,7 @@ const drone = (id: string, over: Partial<Drone> = {}): Drone =>
   }) as Drone;
 
 describe("range across systems", () => {
-  const key = (drones: Drone[]) => allSpecKeys(drones).find((k) => k.key === "range_max")!;
+  const key = (drones: Drone[]) => measures(drones).find((m) => m.semantic === "range.max")!;
 
   it("runs from the lowest system's figure to the highest, with the middle one", () => {
     const k = key([
@@ -93,7 +93,7 @@ describe("range across systems", () => {
   });
 
   it("writes a range in the unit it is measured in", () => {
-    const [k] = allSpecKeys([
+    const [k] = measures([
       drone("a", { specs: [attribute("engine_thrust", "5-7 kN", { unit: "kN" })] }),
     ]);
     expect(k!.value).toBe("6000 N");
@@ -102,7 +102,7 @@ describe("range across systems", () => {
   it("reads each system in its own unit", () => {
     const own = (id: string, value: string, unit: string) =>
       drone(id, { specs: [attribute("load", value, { unit })] });
-    const [k] = allSpecKeys([
+    const [k] = measures([
       own("a", "300 km", "km"),
       own("b", "20 kg", "kg"),
       own("c", "40 kg", "kg"),
@@ -124,7 +124,7 @@ describe("range across systems", () => {
       drone("a", { specs: [range(claim(100)), { ...range(claim(700)), scope: "operational" }] }),
       drone("b", { specs: [range(claim(300))] }),
     ]);
-    expect(k.count).toBe(2);
+    expect(k.systems).toBe(2);
     expect(k.span).toMatchObject({ min: 100, max: 300, systems: 2 });
   });
 
@@ -140,7 +140,7 @@ describe("range across systems", () => {
       claims: [claim(value)],
     });
     const of = (...values: string[]) =>
-      allSpecKeys(values.map((v, i) => drone(`d${i}`, { specs: [guidance(v)] })))[0]!;
+      measures(values.map((v, i) => drone(`d${i}`, { specs: [guidance(v)] })))[0]!;
     expect(of("inertial", "optical").value).toBe("2 different values");
     expect(of("inertial", "inertial").value).toBe("inertial");
     expect(of("inertial").span).toBeUndefined();

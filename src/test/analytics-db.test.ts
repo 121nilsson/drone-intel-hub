@@ -105,10 +105,7 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
           resolution: "day",
           metric: "",
         });
-        if (!section)
-          expect(report.charts.map((c) => c.id)).toEqual(
-            expect.arrayContaining([1, 10, 25, 51, 57, 58]),
-          );
+        if (!section) expect(report.charts.map((c) => c.id)).toEqual([0, 2, 25, 66]);
         if (section)
           expect(report.charts.map((c) => c.id)).toEqual(
             Array.from({ length: 8 }, (_, i) => section * 8 - 7 + i),

@@ -15,13 +15,13 @@ import { ECHO_POST_LIMIT } from "../identity/independence.server";
 import { autonomySwitchEnabled } from "../autonomy/switches.server";
 import { serverServices } from "../server-services.server";
 import { verifierControlsStatus } from "../verification/controls.server";
-import { evaluation } from "./evaluation";
+import { evaluation, f1Chart } from "./evaluation";
 import { autonomy, catalog, evidence, observed } from "./evidence";
 import { infrastructure } from "./infrastructure";
 import { dimensions, models } from "./models";
 import { pipeline } from "./pipeline";
-import { collected, reporting, sources, yieldChart } from "./reporting";
-import { limits, mediaCharts, imageLimits } from "./resources.server";
+import { collected, reporting, sources } from "./reporting";
+import { limits, mediaCharts } from "./resources.server";
 
 export async function analyticsReport(q: Query): Promise<Report> {
   const { backend, analytics: repo, evaluation: evalRepo, echo } = serverServices();
@@ -41,6 +41,16 @@ export async function analyticsReport(q: Query): Promise<Report> {
           " rows. Totals may be partial.",
       );
     return a;
+  };
+  /** Stored evaluations in the window, oldest first. */
+  const evaluations = async () => {
+    const newest = await evalRepo.recentReports(100);
+    // The limit cuts the window short only when the oldest row read still lies inside it.
+    const cut = newest.length === 100 && inRange(newest.at(-1)!.generatedAt.getTime(), q);
+    return check(newest, "Evaluations", cut ? 100 : Infinity)
+      .filter((v) => inRange(v.generatedAt.getTime(), q))
+      .reverse()
+      .map((v) => v.report as unknown as EvalReport);
   };
   const samples = await repo.samples(q);
   const events = check(await repo.ledger(q), "Ledger");
@@ -116,6 +126,13 @@ export async function analyticsReport(q: Query): Promise<Report> {
           "Failed jobs",
         ),
         ...timeline(
+          jobs.filter((j) => j.status === "interrupted"),
+          q,
+          (a) => a.at,
+          (g) => g.length,
+          "Interrupted jobs",
+        ),
+        ...timeline(
           events,
           q,
           (a) => a.at,
@@ -124,6 +141,8 @@ export async function analyticsReport(q: Query): Promise<Report> {
         ),
         ...observed(samples, q, ["pending", "unread", "entries", "verified", "models", "sources"]),
       ];
+      // Chart 0 carries the series the overview's figures and the correlation explorer read; the
+      // other three are the overview's own, each also in its section, so a pinned one resolves.
       r.charts = [
         chart(
           0,
@@ -134,16 +153,10 @@ export async function analyticsReport(q: Query): Promise<Report> {
           series,
           true,
         ),
-        ...reporting(q, posts).filter((c) => [1, 2, 8].includes(c.id)),
-        ...pipeline(q, posts, [], [], now).slice(0, 2),
-        ...evidence(q, [], events, samples, now).slice(0, 1),
+        ...reporting(q, posts).filter((c) => c.id === 2),
+        ...evidence(q, [], events, samples, now).filter((c) => c.id === 25),
+        f1Chart(await evaluations()),
       ];
-      r.charts.push(yieldChart(posts));
-      try {
-        r.charts.push((await imageLimits(now)).chart);
-      } catch {
-        r.notices.push("Image budget could not be read.");
-      }
       r.choices = [];
     }
     if (s === 1) r.charts = reporting(q, posts);
@@ -227,11 +240,8 @@ export async function analyticsReport(q: Query): Promise<Report> {
     );
   }
   if (s === 9) {
-    const reports = check(await evalRepo.recentReports(100), "Evaluations", 100)
-      .filter((v) => inRange(v.generatedAt.getTime(), q))
-      .reverse();
     r.charts = evaluation(
-      reports.map((v) => v.report as unknown as EvalReport),
+      await evaluations(),
       check(await repo.probes(q), "Checks"),
       await verifierControlsStatus(),
     );
