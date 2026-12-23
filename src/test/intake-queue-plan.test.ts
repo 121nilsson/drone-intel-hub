@@ -140,28 +140,24 @@ describe("the standings, soonest first", () => {
 });
 
 describe("the compact row", () => {
-  it("shows name, outlet, confidence and the standing's date", () => {
-    const row = rowSummary(
-      candidate("Geran IV", {}, 0.62),
-      standing("awaiting_second_outlet", 29),
-      NOW,
-    );
-    expect(row).toEqual({
+  const row = (outlets: number, name = "Geran IV") =>
+    rowSummary(candidate("x"), { name }, outlets, standing("awaiting_second_outlet", 29), NOW);
+
+  it("shows the name, who reports it, how long it has waited and the standing's date", () => {
+    expect(row(1)).toEqual({
       name: "Geran IV",
-      outlet: "Outlet A",
-      confidencePct: 62,
+      reportedBy: "Outlet A",
+      age: "2 days",
       when: "2027-01-10",
     });
+    expect(row(3).reportedBy).toBe("3 outlets");
   });
 
-  it("shows the next sync, and the status once a candidate is not pending", () => {
-    expect(rowSummary(candidate("A"), standing("ready"), NOW).when).toBe("next sync");
-    expect(rowSummary(candidate("A", { status: "merged" }), undefined, NOW).when).toBe("merged");
-  });
-
-  it("names an unnamed candidate", () => {
-    const c = candidate("A");
-    delete (c.extraction as { name?: string }).name;
-    expect(rowSummary(c, undefined, NOW).name).toBe("Unnamed system");
+  it("shows the next sync, and the entry's own name when it matches one", () => {
+    const system = { name: "F16", entry: { id: "f-16", name: "F-16" } };
+    expect(rowSummary(candidate("F16"), system, 1, standing("ready"), NOW)).toMatchObject({
+      name: "F-16",
+      when: "next sync",
+    });
   });
 });

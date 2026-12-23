@@ -5,6 +5,8 @@ import {
   type QueueStandingKind,
 } from "@/entities/drone/queue-standing";
 import type { Candidate } from "@/entities/drone/types";
+import { outletsText } from "@/shared/ui/event-labels";
+import { RECENT_DAYS, ageInDays, ageText, type LikelySystem } from "./candidate-facts";
 
 /**
  * What the Queue page leads with: the pending candidates grouped by what the system is waiting
@@ -32,6 +34,8 @@ export interface StandingGroup {
   /** The sentence of the member that resolves first (the dates in it are that member's). */
   resolves: string;
   count: number;
+  /** Members that entered in the last RECENT_DAYS days: whether the group fills up or empties. */
+  recent: number;
   /** When the first of them resolves, and how many fall due on that day (or at that sync). */
   next: ResolvesAt;
   nextCount: number;
@@ -80,6 +84,7 @@ export function groupByStanding(
       label: STANDING_LABELS[standing],
       resolves: first.s.resolves,
       count: list.length,
+      recent: list.filter((m) => ageInDays(m.c, now) < RECENT_DAYS).length,
       next: first.at,
       nextCount: list.filter(sameWhen).length,
       candidates: list.map((m) => m.c),
@@ -115,19 +120,25 @@ export function nextLine(
 
 export interface RowSummary {
   name: string;
-  outlet: string;
-  confidencePct: number;
-  /** The standing's date, or the status of a candidate that is no longer pending. */
+  /** The outlet, or how many when several report the same. */
+  reportedBy: string;
+  age: string;
+  /** When the standing is settled. */
   when: string;
 }
 
 /** What a collapsed row shows. */
-export function rowSummary(c: Candidate, standing: QueueStanding | undefined, now: number) {
-  const row: RowSummary = {
-    name: c.extraction.name ?? "Unnamed system",
-    outlet: c.source.split(" · ")[0] || c.source,
-    confidencePct: Math.round(c.extraction.confidence * 100),
-    when: standing ? resolvesAtShort(resolvesAt(standing, now)) : c.status,
+export function rowSummary(
+  c: Candidate,
+  system: LikelySystem,
+  outlets: number,
+  standing: QueueStanding | undefined,
+  now: number,
+): RowSummary {
+  return {
+    name: system.entry?.name ?? system.name,
+    reportedBy: outlets > 1 ? outletsText(outlets) : c.source.split(" · ")[0] || c.source,
+    age: ageText(ageInDays(c, now)),
+    when: standing ? resolvesAtShort(resolvesAt(standing, now)) : "",
   };
-  return row;
 }

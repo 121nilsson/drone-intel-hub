@@ -13,15 +13,15 @@ export const Route = createFileRoute("/intake")({
   }),
   head: () => ({
     meta: [
-      { title: "Intake & Triage Queue — DRONE//INT" },
+      { title: "Queue — DRONE//INT" },
       {
         name: "description",
-        content: "Paste raw dispatches for two-tier AI extraction and analyst triage.",
+        content: "What the rules could not settle at once, what settles it, and what became of it.",
       },
-      { property: "og:title", content: "Intake & Triage Queue — DRONE//INT" },
+      { property: "og:title", content: "Queue — DRONE//INT" },
       {
         property: "og:description",
-        content: "Paste raw dispatches for two-tier AI extraction and analyst triage.",
+        content: "What the rules could not settle at once, what settles it, and what became of it.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

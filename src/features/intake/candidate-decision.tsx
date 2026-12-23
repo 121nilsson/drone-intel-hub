@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useDrones, useServices } from "@/shared/infra/use-services";
 import { Input, Select } from "@/shared/ui/fields";
@@ -6,7 +5,7 @@ import { Btn } from "@/shared/ui/primitives";
 import { mergeInto, promote, recordMention } from "@/shared/infra/ingest/pipeline";
 import type { Candidate } from "@/entities/drone/types";
 
-/** The analyst's controls for one candidate: promote, merge, mention or discard while pending, else the outcome. */
+/** The analyst's controls for one candidate: promote, merge, mention or discard. */
 export function CandidateDecision({
   c,
   name,
@@ -23,9 +22,8 @@ export function CandidateDecision({
   const svc = useServices();
   const drones = useDrones();
   const e = c.extraction;
-  const resolvedExists = !!c.resolvedInto && drones.some((x) => x.id === c.resolvedInto);
 
-  return c.status === "pending" ? (
+  return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Input
         value={name}
@@ -107,23 +105,5 @@ export function CandidateDecision({
         Discard
       </Btn>
     </div>
-  ) : (
-    <p className="mt-3 font-mono text-xs uppercase text-muted-foreground">
-      {c.status}
-      {c.resolvedInto && (
-        <>
-          {" "}
-          →{" "}
-          {resolvedExists ? (
-            <Link to="/systems/$id" params={{ id: c.resolvedInto }} className="text-primary">
-              {c.resolvedInto}
-            </Link>
-          ) : (
-            // The entry was deleted from its dossier; keep the history, drop the dead link.
-            <span className="line-through">{c.resolvedInto} (deleted)</span>
-          )}
-        </>
-      )}
-    </p>
   );
 }
