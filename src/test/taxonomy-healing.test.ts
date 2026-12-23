@@ -5,6 +5,7 @@ import {
   filledPropulsion,
   isGenericTerm,
   lexiconCovers,
+  mappingHolds,
   setAsideReason,
   taxonomyGate,
   termsWithout,
@@ -236,6 +237,83 @@ describe("the mapping's way back", () => {
   });
 });
 
+describe("what counts as evidence", () => {
+  const gate = (raw: string, posts: VerificationPostRow[], terms = stored()) =>
+    taxonomyGate(candidate({ rawTerm: raw }), termUse(raw, "propulsion", asSupport(posts), terms));
+
+  it("does not read an alias the loop added itself", () => {
+    const posts = [
+      post("p1", "The War Zone", "Criticism of ICBMs as the land leg of the nuclear triad."),
+      post("p2", "Defense One", "Minuteman III, the land arm of the nuclear triad, is aging."),
+    ];
+    const filed = (by: (t: StoredTaxonomyTerm) => StoredTaxonomyTerm) =>
+      stored().map((t) => (t.canonicalId === "piston" ? by(t) : t));
+    const byLoop = filed((t) => withAutoAlias(t, "nuclear"));
+    expect(gate("Land", posts, byLoop)).toMatchObject({ pass: false });
+    // The same name filed by a person is read.
+    const byPerson = filed((t) => ({ ...t, aliases: [...t.aliases, "nuclear"] }));
+    expect(gate("Land", posts, byPerson)).toMatchObject({ pass: true, target: "piston" });
+  });
+
+  it("does not map a word that only sometimes stands next to a power plant", () => {
+    const beside = [
+      post("p1", "Kyiv Independent", "The nuclear plant relies on emergency diesel generators."),
+      post("p2", "Kyiv Post", "Diesel generators keep the nuclear plant cooled."),
+    ];
+    const elsewhere = [
+      post("p3", "Reuters", "The nuclear talks resumed."),
+      post("p4", "AP", "A nuclear warhead was tested."),
+      post("p5", "BBC", "Nuclear inspectors left the site."),
+    ];
+    const blocked = gate("nuclear", [...beside, ...elsewhere]);
+    expect(blocked.pass).toBe(false);
+    expect(blocked.blocks.join()).toContain("only 40 %");
+    // At exactly half it passes.
+    expect(gate("nuclear", [...beside, ...elsewhere.slice(0, 2)]).pass).toBe(true);
+  });
+
+  it("counts each outlet once, and a flagged post as naming nothing", () => {
+    const share = (posts: ReturnType<typeof asSupport>) =>
+      termUse("nuclear", "propulsion", posts, stored()).share;
+    const diesel = "Diesel generators cool the nuclear plant.";
+    const one = [post("a", "Alpha", diesel), post("b", "Beta", "Nuclear talks resumed.")];
+    const repeated = [...one, post("a2", "Alpha", diesel), post("a3", "Alpha", diesel)];
+    expect(share(asSupport(one))).toBe(0.5);
+    expect(share(asSupport(repeated))).toBe(0.5);
+    const flagged = asSupport(one).map((p) => ({ ...p, injectionFlagged: true }));
+    expect(share(flagged)).toBe(0);
+    expect(share(flagged.map((p) => ({ ...p, injectionCleared: true })))).toBe(0.5);
+  });
+
+  it("keeps a mapping in force below the share that makes one, down to a quarter", () => {
+    const mapped = candidate({
+      rawTerm: "nuclear",
+      status: "mapped",
+      auto: { at: AT, target: "piston", sources: 2, quotes: [] },
+    });
+    const holds = (others: number) => {
+      const posts = [
+        post("a", "Alpha", "Diesel generators cool the nuclear plant."),
+        post("b", "Beta", "The nuclear plant runs on diesel."),
+        ...Array.from({ length: others }, (_, i) => post(`o${i}`, `Other${i}x`, "Nuclear talks.")),
+      ];
+      return mappingHolds(mapped, termUse("nuclear", "propulsion", asSupport(posts), stored()));
+    };
+    expect(holds(6).holds).toBe(true);
+    expect(holds(7)).toMatchObject({ holds: false });
+    expect(holds(7).why).toContain("25 % needed");
+  });
+
+  it("maps a string that names a power plant in most of its few reports", () => {
+    const posts = [
+      post("p1", "Unmanned Airspace", "It has six motors and a three-cell battery."),
+      post("p2", "sUAS News", "The systems include six motors and a three-cell battery."),
+      post("p3", "DroneDJ", "It flies on six motors."),
+    ];
+    expect(gate("six motors", posts)).toMatchObject({ pass: true, target: "electric" });
+  });
+});
+
 describe("a mapping the lexicon covers", () => {
   it("is not one that only another of the loop's aliases covers", () => {
     const mapped = candidate({
@@ -405,6 +483,108 @@ describe("runTaxonomyHealing", () => {
       ]);
     },
   );
+
+  it("takes back a mapping whose only evidence was the loop's own alias", async () => {
+    const auto = { at: "2026-12-01T00:00:00.000Z", target: "piston", sources: 2, quotes: [] };
+    const settled = (rawTerm: string) =>
+      candidate({ id: rawTerm, rawTerm, status: "mapped", resolvedCanonicalId: "piston" });
+    const env = await setup(
+      [
+        candidate({ id: "propulsion/nuclear", rawTerm: "nuclear", status: "mapped", auto }),
+        candidate({ id: "propulsion/land", rawTerm: "Land", status: "mapped", auto }),
+        settled("nuclear-powered"),
+        settled("nuclear diesel"),
+        candidate({ id: "propulsion/reactor", rawTerm: "small nuclear reactor" }),
+      ],
+      [drone("sub", "nuclear reactor", { propulsionId: "piston" })],
+    );
+    const nuclear = ["The nuclear triad has a land leg.", "Diesel backs up the nuclear plant."];
+    env.setReports({
+      nuclear: [...nuclear, "Nuclear talks resumed.", "A nuclear test."].map((t, i) =>
+        post(`n${i}`, `Outlet ${i}`, t),
+      ),
+      Land: [
+        post("l1", "The War Zone", "The land leg of the nuclear triad."),
+        post("l2", "Defense One", "The land arm of the nuclear triad."),
+      ],
+    });
+    await env.store.seed(
+      "taxonomies",
+      stored().map((t) =>
+        t.canonicalId === "piston" ? withAutoAlias(withAutoAlias(t, "nuclear"), "Land") : t,
+      ),
+    );
+    const r = await runTaxonomyHealing({ now: NOW, maxApply: 5 });
+    expect(r.withdrawn.sort()).toEqual(["propulsion/land", "propulsion/nuclear"]);
+    expect(r.mapped).toEqual([]);
+    // What was settled only through the alias is open again; what the lexicon names itself is not.
+    expect(r.settled).toEqual([]);
+    const status = Object.fromEntries(
+      (await env.read<TaxonomyCandidate>("taxonomy_candidates")).map((c) => [c.id, c.status]),
+    );
+    expect(status).toMatchObject({
+      "nuclear-powered": "candidate",
+      "nuclear diesel": "mapped",
+      "propulsion/reactor": "candidate",
+    });
+    expect(env.events.find((e) => e.targetId === "propulsion/nuclear")?.after).toMatchObject({
+      clearedEntries: ["sub"],
+      reopened: ["nuclear-powered"],
+    });
+    expect((await env.stored("sub"))?.propulsionId).toBeUndefined();
+    expect(env.events.map((e) => e.action)).toEqual([
+      "taxonomy_alias_withdrawn",
+      "taxonomy_alias_withdrawn",
+    ]);
+  });
+
+  it("settles no string through an alias the loop added", async () => {
+    const auto = { at: AT, target: "piston", sources: 2, quotes: [] };
+    const env = await setup([
+      candidate({ status: "mapped", auto }),
+      candidate({ id: "x", rawTerm: "twin Hirth 3503" }),
+    ]);
+    await env.store.seed(
+      "taxonomies",
+      stored().map((t) => (t.canonicalId === "piston" ? withAutoAlias(t, RAW) : t)),
+    );
+    const r = await runTaxonomyHealing({ now: NOW, maxApply: 5 });
+    expect(r.settled).toEqual([]);
+    const x = (await env.read<TaxonomyCandidate>("taxonomy_candidates")).find((c) => c.id === "x");
+    expect(x?.status).toBe("candidate");
+  });
+
+  it("opens what rested on the alias when the breaker takes a mapping back", async () => {
+    const auto = { at: AT, target: "piston", sources: 2, quotes: [] };
+    const env = await setup([
+      candidate({ status: "mapped", auto }),
+      candidate({
+        id: "x",
+        rawTerm: "twin Hirth 3503",
+        status: "mapped",
+        resolvedCanonicalId: "piston",
+      }),
+    ]);
+    await env.store.seed(
+      "taxonomies",
+      stored().map((t) => (t.canonicalId === "piston" ? withAutoAlias(t, RAW) : t)),
+    );
+    const documents = env.store as unknown as ServerDocumentStore;
+    const save = async () => true;
+    expect(
+      await withdrawTaxonomyMapping(
+        documents,
+        [],
+        save,
+        "propulsion/hirth-3503",
+        "paused",
+        AT,
+        "breaker",
+      ),
+    ).toBe(true);
+    const x = (await env.read<TaxonomyCandidate>("taxonomy_candidates")).find((c) => c.id === "x");
+    expect(x?.status).toBe("candidate");
+  });
 
   it("changes nothing when switched off", async () => {
     vi.stubEnv("TAXONOMY_HEALING", "off");

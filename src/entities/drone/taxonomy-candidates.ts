@@ -14,8 +14,10 @@ import type { SupportPost } from "./alias-support";
 import {
   setAsideReason,
   taxonomyGate,
+  TAXONOMY_MIN_SHARE,
   TAXONOMY_RECHECK_MS,
   TAXONOMY_SINGLE_SOURCE_MS,
+  withoutLoopAliases,
   type TermUse,
 } from "./taxonomy-healing";
 import { rawSentencesOf, sentencesOf } from "./verification-evidence";
@@ -158,7 +160,8 @@ export function candidateWaits(
 ): string[] {
   const label = (id: string) =>
     terms.find((t) => t.taxonomy === c.taxonomy && t.canonicalId === id)?.label ?? id;
-  const known = resolveTerm(c.rawTerm, c.taxonomy, terms).canonicalId;
+  // As the loop settles: a name the loop added itself files no other string.
+  const known = resolveTerm(c.rawTerm, c.taxonomy, withoutLoopAliases(terms)).canonicalId;
   if (known && c.vetoed?.includes(known))
     return [
       `The lexicon files it as ${label(known)}, but an analyst took it away from ${label(known)}, so the system never settles it there.`,
@@ -217,5 +220,7 @@ function missing(c: TaxonomyCandidate, use: TermUse, label: (id: string) => stri
     return `${said}, but others name ${rivals.map(([id, n]) => `${label(id)} (${n})`).join(", ")}. It maps only when no source names another.`;
   if (c.vetoed?.includes(top[0]))
     return `${said}, but an analyst took it away from ${label(top[0])}, so it is never mapped there.`;
+  if (use.share < TAXONOMY_MIN_SHARE)
+    return `${said}, but only ${Math.round(use.share * 100)} % of its use in the ${use.posts} newest posts, each outlet counted once, stands next to a known drive. It maps from ${TAXONOMY_MIN_SHARE * 100} %.`;
   return `${said}.`;
 }
