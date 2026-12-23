@@ -36,3 +36,12 @@ export const rfBandLabel = (raw: string) =>
     .replace(/(\d)\s*(hz|khz|mhz|ghz)(?![\p{L}\p{N}])/giu, (_, n: string, u: string) => {
       return `${n} ${RF_UNIT[u.toLowerCase()]}`;
     });
+
+/**
+ * A figure as a list shows it, with separators in its thousands: "10186 km" reads "10,186 km".
+ * Only a number with a unit after it, so a year stays a year.
+ */
+export const grouped = (figure: string): string =>
+  figure.replace(/(?<![\d.,\p{L}-])\d{4,}(?=(?:\.\d+)?(?:[–-]\d[\d.]*)?\s?[\p{L}%°])/gu, (n) =>
+    Number(n).toLocaleString("en-US"),
+  );

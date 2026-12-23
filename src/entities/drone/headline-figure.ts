@@ -130,6 +130,10 @@ const isHardware = (s: SpecAttribute) => !isActivitySpec(s) && !isFinancialSpec(
 /** Groups whose figures describe the hardware; cost and the programme leftovers never lead a row. */
 const HARDWARE_GROUPS = new Set(["performance", "physical", "payload"]);
 
+/** A figure of the hardware itself: not an event count, a deal, a price or a programme number. */
+export const isHardwareFigure = (s: SpecAttribute, semantic: string): boolean =>
+  isHardware(s) && !semantic.endsWith(".count") && HARDWARE_GROUPS.has(specGroupOf(semantic));
+
 function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undefined {
   const c = consensus(spec);
   if (/\d/.test(c.display)) {
@@ -173,20 +177,14 @@ export function headlineFigure(d: Drone): HeadlineFigure | undefined {
     .map((x) => ({ ...x, rank: order.indexOf(x.semantic) }))
     .filter((x) => x.rank !== -1)
     .sort((a, b) => a.rank - b.rank);
-  // Then any other measurement of the hardware, in the stored order: some figure is better than
-  // a dash, and the label says what it is.
-  const rest = hardware.filter(
-    (x) =>
-      !order.includes(x.semantic) &&
-      !x.semantic.endsWith(".count") &&
-      HARDWARE_GROUPS.has(specGroupOf(x.semantic)),
-  );
-  for (const { spec, semantic } of [...ranked, ...rest]) {
+  // Nothing outside the order leads a row: a fuel capacity or a calibre says little about what an
+  // aircraft can do, and reads as if it were the best that is known.
+  for (const { spec, semantic } of ranked) {
     const f = figureOf(spec, semantic);
     // A figure with a unit outranks one without, wherever it sits in the order.
     if (f && !f.unitNotEvidenced) return f;
   }
-  for (const { spec, semantic } of [...ranked, ...rest]) {
+  for (const { spec, semantic } of ranked) {
     const f = figureOf(spec, semantic);
     if (f) return f;
   }
