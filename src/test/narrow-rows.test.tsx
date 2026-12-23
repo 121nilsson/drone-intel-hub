@@ -67,8 +67,8 @@ describe("a contract where the table has no room", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(340);
   });
 
-  it("shows everything the table shows, and the whole note", () => {
-    const notes = `${"Three systems with spare parts and training. ".repeat(12)}The end.`;
+  it("shows everything the table shows, and the whole note once opened", () => {
+    const notes = `The ministry signed a contract. ${"Three systems with spare parts and training. ".repeat(12)}The end.`;
     const contract: Procurement = {
       id: "c1",
       company: "Example Works",
@@ -91,6 +91,8 @@ describe("a contract where the table has no room", () => {
     expect(row.getByText(/12 million/)).toBeInTheDocument();
     expect(row.getByText(/Sample ministry/)).toBeInTheDocument();
     expect(row.getByText("Programme nine")).toBeInTheDocument();
-    expect(row.getByText(/The end\.$/)).not.toHaveClass("line-clamp-3");
+    expect(screen.queryByText(/The end\.$/)).toBeNull();
+    fireEvent.click(row.getByRole("button", { name: /What the reports say about Example Works/ }));
+    expect(screen.getByText(/The end\.$/)).not.toHaveClass("line-clamp-3");
   });
 });
