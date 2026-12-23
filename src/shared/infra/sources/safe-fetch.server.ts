@@ -203,7 +203,14 @@ export async function safeGet(
   if (type && !/html|xml/i.test(type)) return { ok: false, reason: "not_html" };
   if (Number(r.headers.get("content-length") ?? 0) > MAX_BODY_BYTES)
     return { ok: false, reason: "too_large" };
-  const html = await readCapped(r);
+  let html: string | null;
+  try {
+    html = await readCapped(r);
+  } catch {
+    // The timeout also covers the body: a site that stalls or hangs up halfway is a page that could
+    // not be read. Thrown, it would end the caller's whole run on one page.
+    return { ok: false, reason: "fetch_failed" };
+  }
   return html === null ? { ok: false, reason: "too_large" } : { ok: true, html, url };
 }
 

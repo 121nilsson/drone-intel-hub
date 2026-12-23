@@ -32,10 +32,12 @@ met and write the number here.
 
 ## What only the owner can do
 
-1. **A search provider for plan 2.** A Brave key (`BRAVE_SEARCH_API_KEY`; about 1,200 searches a
-   month at the present cap, priced at $5 per 1,000 with a $5 monthly credit when read) or a
-   SearXNG container (`SEARXNG_URL`; free, but the engines behind it may block it, untested).
-   Recommended: Brave. Without one of them plan 2 stops after its code.
+1. **A search provider for plan 2: decided 2026-12-23.** Our own SearXNG container (service
+   `searxng` in `docker-compose.yml`, `SEARXNG_URL`), because it is free; the owner ruled out Brave's
+   paid API. Tried the same day on 25 targets, 13 the loop would pick and 12 systems without a
+   confirmed figure: every search was answered, and for 21 of them at least one of the first three
+   pages passed the loop's text, relevance and name checks (42 of 75 pages). Nobody read whether
+   those pages hold the figure. Three engines gave the answers: Keenable, Yahoo and Google's custom search.
 2. **Whether two model readers may set scope and retire an entry** (plan 4). Today a model's reading
    decides an identity question only in the duplicate jury (skill `autonomy-change`).
 3. **A contact for Wikidata** (`WIKIDATA_USER_AGENT`), an address the owner is willing to send.

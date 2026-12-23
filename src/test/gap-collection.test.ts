@@ -166,6 +166,73 @@ afterEach(() => {
   setServerServices(null);
 });
 
+/** A page whose headers arrive and whose body then breaks off, as on a timeout. */
+const breaksOff = () =>
+  new Response(
+    new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("<html>"));
+        c.error(new DOMException("The operation timed out", "TimeoutError"));
+      },
+    }),
+    { status: 200, headers: { "content-type": "text/html" } },
+  );
+
+describe("a search that fails", () => {
+  const systems = ["Zephyr Strike", "Morrow Lance", "Kestrel Vane", "Tundra Pike", "Onyx Heron"];
+  const missing = systems.map((name, i) => ({ ...NEVER_SEEN[0]!, name, qid: `Q${i + 1}` }));
+  const failing = (fails: (nth: number) => boolean) => {
+    let n = 0;
+    const search = vi.fn(async (_q: string) => {
+      if (fails(n++)) throw new Error("no engine answered");
+      return [] as WebSearchResult[];
+    });
+    return { search, web: { provider: "searxng", search } satisfies WebSearch };
+  };
+
+  it("is passed by, so the targets behind it are searched, and is not remembered", async () => {
+    const { search, web } = failing((nth) => nth === 0);
+    const h = await setup({ web, missing });
+    const report = await run();
+    expect(search).toHaveBeenCalledTimes(5);
+    expect(h.events).toHaveLength(4);
+    expect(report.reason).toBe("4 searched, 0 stored, 1 failed (no engine answered)");
+  });
+
+  it("ends the run when three fail in a row, and two in a row do not", async () => {
+    const down = failing(() => true);
+    const h = await setup({ web: down.web, missing });
+    expect((await run()).reason).toBe("stopped: no engine answered");
+    expect(down.search).toHaveBeenCalledTimes(3);
+    expect(h.events).toHaveLength(0);
+    const uneven = failing((nth) => nth !== 2);
+    await setup({ web: uneven.web, missing });
+    expect((await run()).searched).toBe(1);
+    expect(uneven.search).toHaveBeenCalledTimes(5);
+  });
+
+  it("is a stopped run when there was only that one", async () => {
+    await setup({ web: failing(() => true).web });
+    expect((await run()).reason).toBe("stopped: no engine answered");
+  });
+});
+
+describe("a page that breaks off halfway", () => {
+  it("is a failed fetch, and the search is remembered instead of ending the run", async () => {
+    stubFetch(() => breaksOff());
+    expect(await safeGet("https://droneinsider.net/slow", async () => true)).toEqual({
+      ok: false,
+      reason: "fetch_failed",
+    });
+    const h = await setup({ web: provider([hit("https://droneinsider.net/slow")]).p });
+    const report = await run();
+    expect(report.reason).not.toContain("stopped");
+    expect(report.searched).toBeGreaterThan(0);
+    expect(report.rejected).toEqual({ fetch_failed: report.searched });
+    expect(h.events).toHaveLength(report.searched);
+  });
+});
+
 describe("when nothing may be searched", () => {
   it("reports a visible skip with no search and no fetch when no provider is configured", async () => {
     const calls = stubFetch(() => html(ARTICLE("Zephyr Strike")));

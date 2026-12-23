@@ -173,6 +173,12 @@ cannot redirect the collector inward.
 Trusted on purpose, because they are often internal: a source URL whose host is not public (a feed
 container on the compose network), `X_BRIDGE_BASE`, `SEARXNG_URL` and the provider base URLs.
 Whoever can edit sources or the environment can point the server anywhere; see the last section.
+The SearXNG container is other people's code that reads the open web. It gets none of our keys,
+publishes no port and is not on the database's network, and every URL in its answers goes through the
+guard. That is not isolation: it reaches the app, whose server functions ask for no login, and on
+Docker Desktop also the ports published on the host's 127.0.0.1, the database's included (tried
+2026-12-23), so `POSTGRES_PASSWORD` should not be the default. On a volume that exists, change the role's password
+(`ALTER ROLE`) before the variable, or the app loses the database. The image is pinned to one version.
 
 Residual: the address check resolves the name separately from the fetch, so a DNS-rebinding race is
 possible. A post's own link is rendered as an anchor without a scheme check beyond what React

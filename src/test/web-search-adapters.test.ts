@@ -110,9 +110,75 @@ describe("SearXNG adapter", () => {
     expect(Object.keys(calls[0]!.init!.headers as object).sort()).toEqual(["Accept", "User-Agent"]);
   });
 
-  it("treats a non-JSON body as no results", async () => {
-    stubFetch("<html>json format disabled</html>");
-    expect(await createSearxngSearch("https://s.example").search("q", { limit: 2 })).toEqual([]);
+  const searx = () => createSearxngSearch("https://s.example");
+
+  it("fails on an answer that is not a search answer, so no target is rested for it", async () => {
+    for (const body of ["<html>Making sure you're not a bot!</html>", { error: "x" }, null]) {
+      stubFetch(body);
+      await expect(searx().search("q", { limit: 2 })).rejects.toThrow("not return a search answer");
+    }
+    stubFetch("forbidden", 403);
+    await expect(searx().search("q", { limit: 2 })).rejects.toThrow("HTTP 403");
+  });
+
+  /** An instance that answers the control query with `control` and any other with no results. */
+  function stubEmpty(control: unknown[], unresponsive: unknown[] = []) {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const q = new URL(String(url)).searchParams.get("q")!;
+        asked.push(q);
+        const results = q === "wikipedia" ? control : [];
+        return new Response(JSON.stringify({ results, unresponsive_engines: unresponsive }));
+      }),
+    );
+    return asked;
+  }
+
+  it("returns no results when the instance works, also with one engine blocked", async () => {
+    const asked = stubEmpty(
+      [{ url: "https://a.example", engine: "yahoo" }],
+      [["duckduckgo", "CAPTCHA"]],
+    );
+    expect(await searx().search("Qzx-9", { limit: 2 })).toEqual([]);
+    expect(asked).toEqual(["Qzx-9", "wikipedia"]);
+  });
+
+  it("fails when every engine that works now had failed on the query itself", async () => {
+    const control = [
+      { url: "https://a.example", engine: "yahoo" },
+      { url: "https://b.example", engine: "keenable" },
+    ];
+    const timedOut = ["yahoo", "keenable"].map((e) => [e, "timeout"]);
+    stubEmpty(control, timedOut);
+    await expect(searx().search("Qzx-9", { limit: 2 })).rejects.toThrow("yahoo: timeout");
+    stubEmpty(control, timedOut.slice(0, 1));
+    expect(await searx().search("Qzx-9", { limit: 2 })).toEqual([]);
+    const shared = { url: "https://a.example", engine: "yahoo", engines: ["yahoo", "keenable"] };
+    stubEmpty([shared], timedOut.slice(0, 1));
+    expect(await searx().search("Qzx-9", { limit: 2 })).toEqual([]);
+  });
+
+  it("fails when the instance finds nothing for the control either, and names who refused", async () => {
+    stubEmpty(
+      [],
+      [
+        ["duckduckgo", "CAPTCHA"],
+        ["bing", "access denied"],
+      ],
+    );
+    await expect(searx().search("Qzx-9", { limit: 2 })).rejects.toThrow(
+      "duckduckgo: CAPTCHA, bing: access denied",
+    );
+    stubEmpty([]);
+    await expect(searx().search("Qzx-9", { limit: 2 })).rejects.toThrow("no engine that answered");
+  });
+
+  it("asks no control question when there are results", async () => {
+    const calls = stubFetch(SEARX_BODY);
+    await searx().search("q", { limit: 2 });
+    expect(calls).toHaveLength(1);
   });
 });
 
