@@ -15,9 +15,6 @@ import {
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { NOW, daysAgo, post, setup } from "./relevance-helpers";
 
-const model = vi.hoisted(() => ({
-  ceiling: { input: 1_000_000, output: 100_000 },
-}));
 vi.mock("@/shared/infra/ai-proxy.server", () => ({
   chatCompletionOnce: async () => ({
     ok: true,
@@ -30,12 +27,10 @@ vi.mock("@/shared/infra/provider-env.server", () => ({
   readProviderEnvConfig: async () => ({ hasKey: true, tier1Model: "m" }),
 }));
 vi.mock("@/shared/infra/verification/entailment.server", () => ({
-  CEILING: model.ceiling,
   CHARS_PER_TOKEN: 3,
-  OUTPUT_RESERVE: 2500,
-  usedToday: async () => ({ input: 0, output: 0 }),
   recordUsage: async () => {},
 }));
+vi.mock("@/shared/infra/loop-budget.server", () => ({ outputStop: async () => undefined }));
 const { runRelevanceRecovery, removeLearnedHint } =
   await import("@/shared/infra/ingest/relevance-recovery.server");
 const { readHintState, refreshLearnedHints, resetRelevanceHints } =

@@ -20,6 +20,7 @@ import { serverServices } from "@/shared/infra/server-services.server";
 import { isRunning } from "@/shared/infra/task-run-status.server";
 import { parseSyncCooldown } from "@/shared/infra/sync-state-read.server";
 import { rereadHoldInForce } from "@/shared/infra/evaluation/reread-hold.server";
+import { isSpent } from "@/shared/infra/loop-budget.server";
 
 /**
  * Reads what `entities/ops/notable.ts` needs from the stores. Each reader fails on its own: a store
@@ -108,18 +109,15 @@ async function readTokenCeilings(): Promise<CeilingUse[]> {
   const sql = serverServices().backend.capabilities.sql;
   const out: CeilingUse[] = [];
   for (const c of await readCeilings(sql)) {
-    if (!c.tokens) continue;
+    if (!c.output) continue;
+    const { used, ceiling, kind, resets } = c.output;
+    // The last call is refused some thousand tokens short of the ceiling, never exactly at it.
     out.push({
-      name: `${c.name} (input)`,
-      used: c.tokens.used.input,
-      ceiling: c.tokens.ceiling.input,
-      unit: "input tokens",
-    });
-    out.push({
-      name: `${c.name} (output)`,
-      used: c.tokens.used.output,
-      ceiling: c.tokens.ceiling.output,
-      unit: "output tokens",
+      name: c.name,
+      used: isSpent(c.output) ? Math.max(used, ceiling) : used,
+      ceiling,
+      unit: kind === "share" ? "weighted output tokens" : "output tokens",
+      ...(resets ? { resets } : {}),
     });
   }
   return out;

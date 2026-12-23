@@ -11,9 +11,12 @@ import {
   type CostWindow,
   type PurposeOutcome,
 } from "@/shared/contracts/cost-report";
-import type { AutonomyEvent, TokenUsageToday } from "@/shared/contracts/verification";
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
+import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { Drone } from "@/entities/drone/types";
 import { stateWithoutHolds } from "@/entities/drone/verification-held";
+import { loopShare } from "@/entities/ops/loop-shares";
+import { outputBudget, outputBudgets } from "@/shared/infra/loop-budget.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /**
@@ -228,7 +231,7 @@ export function buildCostReport(args: {
   usage: readonly AiUsageRow[];
   prices: Readonly<Record<string, ModelPrice>>;
   inputs: OutcomeInputs;
-  today: TokenUsageToday | null;
+  today: OutputBudget | null;
   ceilings?: CostCeiling[];
 }): CostReport {
   const windows = {} as Record<CostWindow, CostRow[]>;
@@ -253,139 +256,65 @@ export function buildCostReport(args: {
   };
 }
 
-/**
- * One ceiling's use, or why it could not be read. Each is read on its own so one failing store
- * does not hide the others. The counting stays with the module that enforces the ceiling.
- */
-async function ceilingOf(
-  base: Pick<CostCeiling, "id" | "name" | "stops" | "counted">,
-  read: () => Promise<Pick<CostCeiling, "tokens" | "searches">>,
-): Promise<CostCeiling> {
-  try {
-    return { ...base, ...(await read()) };
-  } catch (e) {
-    return { ...base, unavailable: e instanceof Error ? e.message : String(e) };
-  }
-}
+const COUNTED = {
+  share:
+    "Weighted output on the provider account with the weekly quota, since its budget day began",
+  raw: "Output tokens over every provider (estimated where one reports none), UTC day",
+};
 
+/**
+ * Every daily ceiling there is: each loop's output (loop-budget.server.ts) and the web searches.
+ * The two are read on their own, so one failing store does not hide the other.
+ */
 export async function readCeilings(sql: boolean): Promise<CostCeiling[]> {
-  const noDb = async (): Promise<never> => {
-    throw new Error("no database configured");
+  const read = async <T>(get: () => Promise<T>): Promise<T | { unavailable: string }> => {
+    if (!sql) return { unavailable: "no database configured" };
+    try {
+      return await get();
+    } catch (e) {
+      return { unavailable: e instanceof Error ? e.message : String(e) };
+    }
   };
-  return await Promise.all([
-    ceilingOf(
-      {
-        id: "reader",
-        name: "Second reader and its checks",
-        stops:
-          "The second reader, its controls, the identity and spec-key reviews, the jury and the relevance reader stop for the day.",
-        counted:
-          "Tokens (estimated where a provider reports none), UTC day, one count for all of them",
-      },
-      sql
-        ? async () => {
-            const { tokenUsageToday } =
-              await import("@/shared/infra/verification/entailment.server");
-            const t = await tokenUsageToday();
-            return { tokens: { used: { input: t.input, output: t.output }, ceiling: t.ceiling } };
-          }
-        : noDb,
-    ),
-    ceilingOf(
-      {
-        id: "dossier_brief",
-        name: "Dossier briefs",
-        stops: "No new dossier brief is written until tomorrow; the readers are not affected.",
-        counted: "Tokens (estimated where a provider reports none), UTC day, briefs only",
-      },
-      sql
-        ? async () => {
-            const { briefCeiling, briefUsageToday } =
-              await import("@/shared/infra/catalog/brief-refresh.server");
-            return { tokens: { used: await briefUsageToday(), ceiling: briefCeiling() } };
-          }
-        : noDb,
-    ),
-    ceilingOf(
-      {
-        id: "gap_search",
-        name: "Gap searches",
-        stops: "The loop that searches the web for missing figures stops searching.",
-        counted: "Searches (not tokens), rolling last 24 hours",
-      },
-      sql
-        ? async () => {
-            const { gapSearchesToday } =
-              await import("@/shared/infra/sources/gap-collection.server");
-            const g = await gapSearchesToday();
-            return { searches: { used: g.used, ceiling: g.budget } };
-          }
-        : noDb,
-    ),
-    ceilingOf(
-      {
-        id: "probe",
-        name: "Known-answer probes",
-        stops:
-          "No further probe is run until tomorrow; the pipeline and the readers are not affected.",
-        counted: "Tokens (estimated where a provider reports none), UTC day, probes only",
-      },
-      sql
-        ? async () => {
-            const { probeCeiling, probeUsageToday } =
-              await import("@/shared/infra/evaluation/probes.server");
-            return { tokens: { used: await probeUsageToday(), ceiling: probeCeiling() } };
-          }
-        : noDb,
-    ),
-    ceilingOf(
-      {
-        id: "image_read",
-        name: "Image reading",
-        stops:
-          "No picture is read by a vision model until tomorrow; the stored pictures and the other readers are not affected.",
-        counted:
-          "Tokens (estimated where a provider reports none), UTC day, image reading and its controls",
-      },
-      sql
-        ? async () => {
-            const { imageTokenBudget } = await import("@/shared/infra/media/image-reading.server");
-            const b = await imageTokenBudget();
-            return { tokens: { used: b.used, ceiling: b.ceiling } };
-          }
-        : noDb,
-    ),
-    ceilingOf(
-      {
-        id: "incident_read",
-        name: "Incident reading",
-        stops: "No further new post is read for incidents until tomorrow.",
-        counted:
-          "Tokens (estimated where a provider reports none), UTC day, new posts and the reader's controls",
-      },
-      sql
-        ? async () => {
-            const { incidentBudget } = await import("@/shared/infra/incidents/reader.server");
-            return { tokens: await incidentBudget() };
-          }
-        : noDb,
-    ),
-    ceilingOf(
-      {
-        id: "incident_backfill",
-        name: "Incident reading, archive",
-        stops: "No further archived post is read for incidents until tomorrow.",
-        counted: "Tokens (estimated where a provider reports none), UTC day, posts of 2 to 30 days",
-      },
-      sql
-        ? async () => {
-            const { incidentBackfillBudget } =
-              await import("@/shared/infra/incidents/reader.server");
-            return { tokens: await incidentBackfillBudget() };
-          }
-        : noDb,
-    ),
+  const [loops, searches] = await Promise.all([
+    read(async () => ({ list: await outputBudgets() })),
+    read(async () => {
+      const { gapSearchesToday } = await import("@/shared/infra/sources/gap-collection.server");
+      const g = await gapSearchesToday();
+      return { searches: { used: g.used, ceiling: g.budget } };
+    }),
   ]);
+  return [
+    ...("list" in loops
+      ? loops.list.map(({ id, budget }): CostCeiling => {
+          const { name, stops } = loopShare(id);
+          return {
+            id,
+            name,
+            // A ceiling of the loop's own counts every provider, so no other one takes over.
+            stops: budget.kind === "share" ? stops : "It stops for the day.",
+            counted:
+              COUNTED[budget.kind] +
+              (budget.kind === "raw" && id === "readers" ? "; the system review included" : ""),
+            output: budget,
+          };
+        })
+      : [
+          {
+            id: "output" as const,
+            name: "Output per loop",
+            stops: "Each loop stops at its own.",
+            counted: COUNTED.raw,
+            ...loops,
+          },
+        ]),
+    {
+      id: "gap_search",
+      name: "Gap searches",
+      stops: "The loop that searches the web for missing figures stops searching.",
+      counted: "Searches (not tokens), rolling last 24 hours",
+      ...searches,
+    },
+  ];
 }
 
 /** Read the stores and build the report. Without a database the usage is empty and so is the report. */
@@ -397,13 +326,12 @@ export async function costReport(now = new Date()): Promise<CostReport> {
   const drones = sql
     ? ((await (await services.backend.documents()).load("drones")) ?? []).map((r) => r.doc as Drone)
     : [];
-  const { tokenUsageToday } = await import("@/shared/infra/verification/entailment.server");
   return buildCostReport({
     now,
     usage,
     prices: aiPrices(),
     inputs: { events, drones },
-    today: sql ? await tokenUsageToday() : null,
+    today: sql ? await outputBudget("readers") : null,
     ceilings: await readCeilings(sql),
   });
 }

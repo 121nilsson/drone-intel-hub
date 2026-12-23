@@ -259,38 +259,37 @@ describe("cost report ceilings", () => {
     const recent = new Date(Date.now() - 3_600_000).toISOString();
     const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
     services({ events: [{ at: recent }, { at: recent }, { at: old }] });
-    const [reader, brief, gap] = await readCeilings(true);
-    expect(reader!.id).toBe("reader");
-    expect(reader!.tokens!.used).toEqual({ input: 100, output: 10 });
-    expect(reader!.tokens!.ceiling.input).toBeGreaterThan(0);
-    expect(brief!.tokens!.used).toEqual({ input: 7, output: 3 });
-    expect(brief!.tokens!.ceiling.input).toBeGreaterThan(0);
-    expect(gap!.searches!.used).toBe(2);
-    expect(gap!.searches!.ceiling).toBeGreaterThanOrEqual(0);
-    for (const c of [reader!, brief!, gap!]) expect(c.unavailable).toBeUndefined();
+    const all = await readCeilings(true);
+    const by = (id: string) => all.find((c) => c.id === id)!;
+    expect(by("readers").output).toMatchObject({ used: 10, kind: "raw" });
+    expect(by("readers").output!.ceiling).toBeGreaterThan(0);
+    expect(by("briefs").output).toMatchObject({ used: 3, kind: "raw" });
+    expect(by("gap_search").searches!.used).toBe(2);
+    expect(by("gap_search").searches!.ceiling).toBeGreaterThanOrEqual(0);
+    for (const c of all) expect(c.unavailable).toBeUndefined();
+    // Without a quota account, extraction has no ceiling and is not listed as if it had one.
+    expect(by("extraction")).toBeUndefined();
   });
 
-  it("reports a failed read as unavailable with its reason and keeps the others", async () => {
+  it("reports a failed read as unavailable with its reason and keeps the searches", async () => {
     services({
-      usedToday: async (p) => {
-        if (p.includes("dossier_brief")) throw new Error("brief table down");
-        return { input: 1, output: 2 };
+      usedToday: async () => {
+        throw new Error("usage table down");
       },
     });
-    const [reader, brief, gap] = await readCeilings(true);
-    expect(brief!.unavailable).toBe("brief table down");
-    expect(brief!.tokens).toBeUndefined();
-    expect(reader!.tokens!.used).toEqual({ input: 1, output: 2 });
+    const [output, gap] = await readCeilings(true);
+    expect(output).toMatchObject({ id: "output", unavailable: "usage table down" });
+    expect(output!.output).toBeUndefined();
     expect(gap!.searches!.used).toBe(0);
   });
 
   it("says no database rather than showing zero use", async () => {
     const all = await readCeilings(false);
-    expect(all.map((c) => c.unavailable)).toEqual(Array(7).fill("no database configured"));
+    expect(all.map((c) => c.unavailable)).toEqual(Array(2).fill("no database configured"));
   });
 
   it("carries the ceilings into the report", () => {
-    const ceilings = [{ id: "reader", name: "n", stops: "s", counted: "c" } as const];
+    const ceilings = [{ id: "readers", name: "n", stops: "s", counted: "c" } as const];
     expect(buildCostReport({ ...baseArgs(), ceilings: [...ceilings] }).ceilings).toHaveLength(1);
     expect(build([]).ceilings).toEqual([]);
   });

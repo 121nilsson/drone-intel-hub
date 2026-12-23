@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { postTime } from "@/entities/dispatch/post-time";
 import {
   CONTROL_FOUND_SHARE,
@@ -18,7 +19,6 @@ import {
 import { readingFault } from "@/entities/incident/reading-check";
 import type { ReadIncident } from "@/entities/incident/types";
 import type {
-  IncidentBudget,
   IncidentReader,
   IncidentReaderStatus,
   ReadingRef,
@@ -28,6 +28,7 @@ import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
 import { transportError } from "@/shared/infra/ai-provider-errors.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
+import { isSpent, outputBudget, outputStop } from "@/shared/infra/loop-budget.server";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { gazetteer } from "./gazetteer.server";
@@ -69,31 +70,6 @@ const OUTPUT_RESERVE = 5_000;
 /** Cyrillic runs to about three characters a token. */
 const CHARS_PER_TOKEN = 3;
 
-function positiveFromEnv(name: string, fallback: number): number {
-  const n = Number(process.env[name]?.trim().replace(/_/g, "") || fallback);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
-}
-
-/** New posts and the controls share one ceiling. */
-export async function incidentBudget(): Promise<IncidentBudget> {
-  return {
-    used: await serverServices().verification.usedToday([PURPOSE]),
-    ceiling: {
-      input: positiveFromEnv("INCIDENT_DAILY_INPUT_TOKENS", 600_000),
-      output: positiveFromEnv("INCIDENT_DAILY_OUTPUT_TOKENS", 150_000),
-    },
-  };
-}
-
-/** The archive has its own, so it never takes from new posts. A post is mostly reply, hence 4. */
-export async function incidentBackfillBudget(): Promise<IncidentBudget> {
-  const output = positiveFromEnv("INCIDENT_BACKFILL_DAILY_OUTPUT_TOKENS", 500_000);
-  return {
-    used: await serverServices().verification.usedToday([BACKFILL_PURPOSE]),
-    ceiling: { input: 4 * output, output },
-  };
-}
-
 /** The first provider with a key and its tier 1 model: the same one that reads posts first. */
 function currentReader(): IncidentReader | undefined {
   const provider = getAvailableProviders()[0];
@@ -125,10 +101,14 @@ async function ask(
 ): Promise<Answer> {
   const { system, prompt } = incidentPrompt(post);
   const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-  const { used, ceiling } =
-    purpose === PURPOSE ? await incidentBudget() : await incidentBackfillBudget();
-  if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output)
-    return { spent: `daily token ceiling reached (${purpose})` };
+  // New posts and the controls share one budget; the archive has its own, so it never takes from
+  // new posts.
+  const fresh = purpose === PURPOSE;
+  const stop = await outputStop(fresh ? "incidents" : "incidents_archive", {
+    reserve: OUTPUT_RESERVE,
+  });
+  const who = fresh ? "new posts" : "the archive";
+  if (stop) return { spent: `${who}: ${stop}` };
   const { verification } = serverServices();
   // The provider may have billed a reply nobody could read, and says nothing of its length.
   const recordFailed = () =>
@@ -146,6 +126,7 @@ async function ask(
     return { ok: false as const, error: transportError(e), outage: false };
   });
   if (!res.ok) {
+    if ("loopSpent" in res && res.loopSpent) return { spent: `${who}: ${SHARE_SPENT}` };
     if (res.outage) return { stop: `model unavailable: ${res.error}`.slice(0, 200) };
     await recordFailed();
     return isTimeout(res.error)
@@ -271,7 +252,7 @@ export async function runIncidentReading(
   const changed: ReadingRef[] = [];
   /** Earlier answers this run replaced with another, for the ledger. */
   const replaced: { postId: string; items: ReadIncident[] }[] = [];
-  let spent: string | undefined;
+  const spent: string[] = [];
   const read = async (posts: IncidentPost[], purpose: typeof PURPOSE | typeof BACKFILL_PURPOSE) => {
     for (const post of posts) {
       if (stop || report.read + report.backfilled + report.unreadable >= MAX_POSTS_PER_RUN) return;
@@ -282,7 +263,7 @@ export async function runIncidentReading(
       }
       const answer = await ask(reader, post, purpose);
       if ("spent" in answer) {
-        spent = answer.spent;
+        spent.push(answer.spent);
         return;
       }
       if ("stop" in answer) {
@@ -341,7 +322,8 @@ export async function runIncidentReading(
     }
   }
   report.withdrawn = await withdrawFaulty(now);
-  report.reason = stop || spent || "read every post it had room for";
+  // Both, when both are used: the archive's must not hide that new posts have stopped.
+  report.reason = [stop, ...spent].filter(Boolean).join("; ") || "read every post it had room for";
 
   if (!changed.length && !report.withdrawn)
     await recordAutonomyEvent({
@@ -451,17 +433,14 @@ export async function putBackIncidents(
   return { withdrawn: true, reason: "" };
 }
 
-const overCeiling = ({ used, ceiling }: IncidentBudget) =>
-  used.input >= ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output;
-
 /** What the Operations page shows. Read-only. */
 export async function incidentReaderStatus(now = Date.now()): Promise<IncidentReaderStatus> {
   const { incidentReads } = serverServices();
   const reader = currentReader();
   const [answers, today, backfill, posts, queued, setting, { agreement }] = await Promise.all([
     reader ? incidentReads.controlAnswers(reader) : [],
-    incidentBudget(),
-    incidentBackfillBudget(),
+    outputBudget("incidents"),
+    outputBudget("incidents_archive"),
     unreadPosts(now, BACKFILL_DAYS),
     incidentReads.queued(),
     storedSwitch(INCIDENT_SWITCH),
@@ -476,12 +455,15 @@ export async function incidentReaderStatus(now = Date.now()): Promise<IncidentRe
         ? undefined
         : !standing.passed
           ? standingText(standing)
-          : overCeiling(today) && overCeiling(backfill)
-            ? "daily token ceiling reached"
+          : isSpent(today, OUTPUT_RESERVE) && isSpent(backfill, OUTPUT_RESERVE)
+            ? "today's output tokens are used"
             : undefined;
   return {
     ...(reader ? { reader } : {}),
     ...(stopped ? { stopped } : {}),
+    ...(!stopped && setting.on && isSpent(today, OUTPUT_RESERVE)
+      ? { newPostsWait: "New posts wait: their output tokens for today are used." }
+      : {}),
     standing,
     bar: { foundShare: CONTROL_FOUND_SHARE, maxInvented: CONTROL_MAX_INVENTED },
     today,

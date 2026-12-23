@@ -399,7 +399,7 @@ describe("server-funded budget checks", () => {
         recordAttempt: async (a) => {
           attempts.push(a);
         },
-        budget: { admit, correct: vi.fn(), status: vi.fn() },
+        budget: { admit, correct: vi.fn(), status: vi.fn(), outputToday: vi.fn() },
       },
     });
     const fetch = vi.fn(async () => reply());
@@ -410,6 +410,38 @@ describe("server-funded budget checks", () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(attempts[0]).toMatchObject({ provider: "nvidia", outputFactor: 0 });
   });
+  it.each([
+    ["loop", true],
+    ["account", undefined],
+  ] as const)(
+    "says whether the %s's day is used when nobody else answers",
+    async (scope, spent) => {
+      vi.stubEnv("AI_BUDGET_DEEPRELAY_WEEKLY_OUTPUT_TOKENS", "12500000");
+      vi.stubEnv("NVIDIA_TIER2_MODEL", model);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const admit = vi.fn(async () => ({
+        allowed: false as const,
+        oversized: false,
+        scope,
+        direction: "output" as const,
+        retryAt: "2026-12-21T00:00:00Z",
+      }));
+      setServerServices({
+        aiUsage: {
+          record: vi.fn(),
+          since: async () => [],
+          recordAttempt: async () => {},
+          budget: { admit, correct: vi.fn(), status: vi.fn(), outputToday: vi.fn() },
+        },
+      });
+      const fetch = vi.fn(async () => new Response("down", { status: 503 }));
+      vi.stubGlobal("fetch", fetch);
+      const r = await chatCompletionOnce(data);
+      expect(r).toMatchObject({ ok: false, outage: true });
+      expect("loopSpent" in r ? r.loopSpent : undefined).toBe(spent);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
   it("keeps pinned work retryable without a budget store and leaves caller keys alone", async () => {
     vi.stubEnv("AI_BUDGET_DEEPRELAY_WEEKLY_INPUT_TOKENS", "1000");
     const fetch = vi.fn(async () => reply());
@@ -438,7 +470,7 @@ describe("server-funded budget checks", () => {
         recordAttempt: async (a) => {
           attempts.push(a);
         },
-        budget: { admit, correct: vi.fn(), status: vi.fn() },
+        budget: { admit, correct: vi.fn(), status: vi.fn(), outputToday: vi.fn() },
       },
     });
     vi.stubGlobal(

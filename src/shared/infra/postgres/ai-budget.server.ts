@@ -1,6 +1,8 @@
 import {
   budgetBlock,
   budgetPeriod,
+  capDay,
+  cutToLoop,
   DAY_MS,
   dailyBalance,
   directions,
@@ -10,6 +12,7 @@ import {
   type BudgetStatus,
   type Direction,
 } from "@/entities/ops/ai-budget";
+import { loopOf } from "@/entities/ops/loop-shares";
 import type {
   Admission,
   BudgetCorrection,
@@ -89,7 +92,9 @@ async function balance(sql: Tx, p: BudgetPolicy, locked?: State, preview = false
     }
     const raw = p.daily[dir];
     return {
-      daily,
+      // Stored for the day; the fixed most is laid over it, so setting one acts at once.
+      paced: daily?.allowance ?? null,
+      daily: dir === "output" ? capDay(daily, p.dailyOutput, usage.today) : daily,
       correction: Number(row![dir]),
       rawRemaining: raw === null ? null : Math.max(0, raw - usage.raw),
     };
@@ -119,7 +124,7 @@ async function balance(sql: Tx, p: BudgetPolicy, locked?: State, preview = false
         State[]
       >`update ai_budget_state set tracking_since=${new Date(since)},day_start=${day},
     input_untracked=${limits.input.daily?.untracked ?? null},output_untracked=${limits.output.daily?.untracked ?? null},
-    input_allowance=${limits.input.daily?.allowance ?? null},output_allowance=${limits.output.daily?.allowance ?? null},
+    input_allowance=${limits.input.paced},output_allowance=${limits.output.paced},
     input_paused=${paused.input},output_paused=${paused.output} where account=${p.account} returning *`;
   if (!saved) throw new Error("Missing budget state");
   const status: BudgetStatus = {
@@ -152,6 +157,38 @@ async function unlabelledToday(sql: Tx, p: BudgetPolicy, status: BudgetStatus) {
   return { weighted: amounts("weighted"), raw: amounts("raw") };
 }
 
+/** Weighted output per purpose since the budget day began; no count yet: the reservation. */
+async function outputByPurpose(sql: Tx, p: BudgetPolicy, status: BudgetStatus) {
+  const day = new Date(Date.parse(status.nextDay) - DAY_MS);
+  const rows = await sql<{ purpose: string; output: string; reserve: string }[]>`select purpose,
+    coalesce(sum(coalesce(output,reserved_output)*output_factor),0) as output,
+    coalesce(max(reserved_output*output_factor),0) as reserve
+    from ai_attempts where account=${p.account} and sent_at>=${day} and not caller_funded
+    group by purpose`;
+  const by = (key: "output" | "reserve") =>
+    Object.fromEntries(rows.map((r) => [r.purpose, Number(r[key])]));
+  return { used: by("output"), reserve: by("reserve") };
+}
+
+/** The refusal a call earns by its loop's share; none while the loop has enough left. */
+async function loopBlock(
+  sql: Tx,
+  p: BudgetPolicy,
+  status: BudgetStatus,
+  a: ProposedAttempt,
+  raw: { input: number; output: number },
+) {
+  const loop = loopOf(a.purpose);
+  if (!loop || !status.limits.output.daily) return undefined;
+  const { used } = await outputByPurpose(sql, p, status);
+  const spent = loop.purposes.reduce((n, purpose) => n + (used[purpose] ?? 0), 0);
+  const block = budgetBlock(cutToLoop(status, loop.percent, spent), raw, {
+    input: a.inputFactor,
+    output: a.outputFactor,
+  });
+  return block && { ...block, scope: "loop" as const };
+}
+
 async function admit(
   sql: Tx,
   p: BudgetPolicy,
@@ -166,13 +203,14 @@ async function admit(
       and tier is not distinct from ${a.tier}::text and output is not null and not caller_funded
       and sent_at>=clock_timestamp()-interval '30 days'`;
   const output = reserveOutput(sample!.n, sample!.p95 === null ? null : Number(sample!.p95));
-  const block = budgetBlock(
-    a.purpose === UNLABELLED
-      ? unlabelledShare(current, p, await unlabelledToday(sql, p, current))
-      : current,
-    { input, output },
-    { input: a.inputFactor, output: a.outputFactor },
-  );
+  const block =
+    budgetBlock(
+      a.purpose === UNLABELLED
+        ? unlabelledShare(current, p, await unlabelledToday(sql, p, current))
+        : current,
+      { input, output },
+      { input: a.inputFactor, output: a.outputFactor },
+    ) ?? (await loopBlock(sql, p, current, a, { input, output }));
   if (block) return { allowed: false, ...block };
   const [inserted] = await sql<{ sent_at: Date }[]>`insert into ai_attempts
     (request_key,send_order,id,sent_at,provider,account,caller_funded,model,purpose,tier,band,kind,outcome,duration_ms,
@@ -241,29 +279,37 @@ async function correct(sql: Tx, p: BudgetPolicy, c: BudgetCorrection) {
   return result;
 }
 
+/** The balance as it stands, without locking the account or recording anything. */
+async function previewed(sql: Tx, policy: BudgetPolicy) {
+  const [state] = await sql<State[]>`select * from ai_budget_state where account=${policy.account}`;
+  const { status } = await balance(
+    sql,
+    policy,
+    state ?? {
+      input_untracked: null,
+      output_untracked: null,
+      tracking_since: new Date(),
+      day_start: null,
+      input_allowance: null,
+      output_allowance: null,
+      input_paused: false,
+      output_paused: false,
+    },
+    true,
+  );
+  return status;
+}
+
 export const postgresBudget: BudgetRepo = {
-  preview: async (policy) =>
+  preview: async (policy) => db().begin((sql) => previewed(sql, policy)),
+  outputToday: async (policy) =>
     db().begin(async (sql) => {
-      const [state] = await sql<
-        State[]
-      >`select * from ai_budget_state where account=${policy.account}`;
-      return (
-        await balance(
-          sql,
-          policy,
-          state ?? {
-            input_untracked: null,
-            output_untracked: null,
-            tracking_since: new Date(),
-            day_start: null,
-            input_allowance: null,
-            output_allowance: null,
-            input_paused: false,
-            output_paused: false,
-          },
-          true,
-        )
-      ).status;
+      const status = await previewed(sql, policy);
+      return {
+        allowance: status.limits.output.daily?.allowance ?? null,
+        ...(await outputByPurpose(sql, policy, status)),
+        nextDay: status.nextDay,
+      };
     }),
   correct: async (policy, change) => db().begin((sql) => correct(sql, policy, change)),
   status: async (policy) => db().begin(async (sql) => (await balance(sql, policy)).status),

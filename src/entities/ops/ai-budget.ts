@@ -1,3 +1,5 @@
+import { shareOf } from "./loop-shares";
+
 /** Balances are independent in each direction. UTC weeks start on the configured minute. */
 export const directions = ["input", "output"] as const;
 export type Direction = (typeof directions)[number];
@@ -55,6 +57,8 @@ export interface BudgetPolicy {
   weekly: Amounts<number | null>;
   daily: Amounts<number | null>;
   reservePercent: number;
+  /** The most weighted output one day may use, whatever the week has left; null: the week decides. */
+  dailyOutput: number | null;
   /** Share of the day's allowance that calls without a stated purpose may use together. */
   unlabelledPercent: number;
 }
@@ -87,7 +91,7 @@ export function unlabelledShare(
   used: Record<"weighted" | "raw", Amounts>,
 ): BudgetStatus {
   const left = (allowance: number, spent: number) =>
-    Math.max(0, Math.floor((allowance * policy.unlabelledPercent) / 100) - spent);
+    Math.max(0, shareOf(allowance, policy.unlabelledPercent) - spent);
   const cut = (dir: Direction): BudgetStatus["limits"][Direction] => {
     const { daily, rawRemaining, ...rest } = status.limits[dir];
     const cap = policy.daily[dir];
@@ -104,6 +108,34 @@ export function unlabelledShare(
     };
   };
   return { ...status, limits: { input: cut("input"), output: cut("output") } };
+}
+
+/** The day's balance held to a fixed most; the week's own is not touched. */
+export function capDay(daily: ReturnType<typeof dailyBalance>, cap: number | null, today: number) {
+  if (!daily || cap === null || daily.allowance <= cap) return daily;
+  return {
+    ...daily,
+    allowance: cap,
+    remaining: Math.min(daily.weeklyRemaining, Math.max(0, cap - today)),
+  };
+}
+
+/**
+ * The balance a loop's call is admitted against: the day's own, its output cut to the loop's share
+ * (loop-shares.ts). `used` is the weighted output the loop has spent today. An account without a
+ * weekly output quota has no day to share out and is returned as it is.
+ */
+export function cutToLoop(status: BudgetStatus, percent: number, used: number): BudgetStatus {
+  const { daily, ...rest } = status.limits.output;
+  if (!daily) return status;
+  const left = Math.max(0, shareOf(daily.allowance, percent) - used);
+  return {
+    ...status,
+    limits: {
+      ...status.limits,
+      output: { ...rest, daily: { ...daily, remaining: Math.min(daily.remaining, left) } },
+    },
+  };
 }
 
 /** Exhaustion takes precedence over an oversized request in the other direction. */

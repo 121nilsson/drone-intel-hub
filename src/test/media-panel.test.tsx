@@ -26,7 +26,7 @@ vi.mock("@/shared/infra/use-services", () => ({
 const reading: MediaStatus["reading"] = {
   enabled: true,
   readers: [{ provider: "openai", model: "gpt-vision" }],
-  tokens: { used: { input: 1200, output: 80 }, ceiling: { input: 2_000_000, output: 200_000 } },
+  output: { used: 1200, ceiling: 720_000, kind: "share", percent: 9 },
 };
 
 beforeEach(() => fetchMediaStatus.mockReset());
@@ -100,7 +100,7 @@ describe("MediaPanel", () => {
     });
     render(<MediaPanel />);
     expect(await screen.findByText(/openai \(gpt-vision\)/)).toBeTruthy();
-    expect(screen.getByText(/1,200 of 2,000,000 input tokens/)).toBeTruthy();
+    expect(screen.getByText(/1,200 of 720,000 output tokens/)).toBeTruthy();
   });
 
   it("says why nothing is read when no vision model is set", async () => {

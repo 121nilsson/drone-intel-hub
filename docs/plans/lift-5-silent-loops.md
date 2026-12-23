@@ -16,7 +16,7 @@ A system without a person in it must notice when a part of it has stopped. Seen 
 
 Two that look idle are not faults. `spec-keys:review` is paused because 14 of its last 20 mappings were
 taken back; that is the brake working, it starts again by itself 7 days after the newest reversal, and
-the pause raises an alert. `identity:review` stops at the daily token ceiling, which also has an alert.
+the pause raises an alert. `identity:review` waits when its share of the day's output is used, which also has an alert.
 
 **An `alert` run reaches nobody.** The alerts in `src/entities/ops/notable.ts` go to the Operations
 page, the feed at /feed.xml and the webhook, but `readJobs` in

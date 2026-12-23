@@ -1,5 +1,6 @@
 /** What the AI loops cost and what each bought (shared/infra/autonomy/cost-report.server.ts). */
-import type { TokenUsageToday } from "@/shared/contracts/verification";
+import type { LoopId } from "@/entities/ops/loop-shares";
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
 
 export const COST_WINDOWS = [1, 7, 30] as const;
 export type CostWindow = (typeof COST_WINDOWS)[number];
@@ -59,23 +60,13 @@ export const COST_SERIES_DAYS = 14;
 
 /** A daily ceiling and what is used against it; one that could not be read says why. */
 export interface CostCeiling {
-  id:
-    | "reader"
-    | "dossier_brief"
-    | "gap_search"
-    | "image_read"
-    | "probe"
-    | "incident_read"
-    | "incident_backfill";
+  id: LoopId | "gap_search" | "output";
   name: string;
   /** What stops when the ceiling is reached. */
   stops: string;
   /** How the use is counted, in words. */
   counted: string;
-  tokens?: {
-    used: { input: number; output: number };
-    ceiling: { input: number; output: number };
-  };
+  output?: OutputBudget;
   searches?: { used: number; ceiling: number };
   /** Set when the use could not be read; the other ceilings are unaffected. */
   unavailable?: string;
@@ -83,8 +74,8 @@ export interface CostCeiling {
 
 export interface CostReport {
   generatedAt: string;
-  /** Spend against the ceiling the second reader and its judges share; null without a database. */
-  today: TokenUsageToday | null;
+  /** The readers' output today; null without a database. */
+  today: OutputBudget | null;
   /** Every daily ceiling that exists in the code, each with its own use. */
   ceilings: CostCeiling[];
   /** How many prices AI_PRICES holds; 0 means the table shows tokens only. */

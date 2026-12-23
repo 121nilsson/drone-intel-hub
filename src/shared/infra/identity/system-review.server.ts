@@ -20,14 +20,12 @@ import { catalogueOf } from "@/shared/infra/catalog-view";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import {
-  CEILING,
   CHARS_PER_TOKEN,
-  OUTPUT_RESERVE,
   ask,
   readerOptions,
   recordUsage,
-  usedToday,
 } from "@/shared/infra/verification/entailment.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 
 /**
  * One system read through everything the archive says about it, by a model, every few minutes.
@@ -111,9 +109,8 @@ export async function runSystemReview(opts: { now?: Date } = {}): Promise<System
 
     const { system, prompt } = reviewPrompt(target, similarlyNamed(target, catalog), excerpts);
     const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-    const used = await usedToday();
-    if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output)
-      return none(false, "daily token ceiling reached");
+    const stop = await outputStop("identity", { others: true });
+    if (stop) return none(false, stop);
 
     const extractors = new Set(
       target.specs.flatMap((s) => s.claims.flatMap((c) => (c.model ? [c.model] : []))),

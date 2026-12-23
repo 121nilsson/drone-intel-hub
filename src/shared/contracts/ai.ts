@@ -117,6 +117,8 @@ export class ProviderOutageError extends Error {
     message: string,
     readonly budgetRetryAt?: string,
     readonly oversized = false,
+    /** Only the calling loop's share of the day is used; the other loops may still call. */
+    readonly loopSpent = false,
   ) {
     super(message);
     this.name = "ProviderOutageError";

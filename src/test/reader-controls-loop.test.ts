@@ -115,7 +115,7 @@ describe("runReaderControls", () => {
   });
 
   it("stops at the daily image token ceiling", async () => {
-    usedToday = { input: 5_000_000, output: 0 };
+    usedToday = { input: 0, output: 200_000 };
     const r = await runReaderControls();
     expect(r).toMatchObject({ ran: false });
     expect(r.reason).toMatch(/ceiling/);

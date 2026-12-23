@@ -65,30 +65,28 @@ describe("the count against an earlier one", () => {
   });
 });
 
-const ceiling = (id: string, input: number, output: number): CostCeiling =>
+const ceiling = (id: string, used: number, of = 100): CostCeiling =>
   ({
     id,
     name: id,
     stops: `${id} stops`,
     counted: "UTC day",
-    tokens: { used: { input, output }, ceiling: { input: 100, output: 100 } },
+    output: { used, ceiling: of, kind: "raw" },
   }) as unknown as CostCeiling;
 
 describe("daily ceilings", () => {
   it("calls 80 % and more near, most used first", () => {
-    const near = nearCeilings([ceiling("a", 79, 80), ceiling("b", 10, 120)]);
+    const near = nearCeilings([ceiling("a", 80), ceiling("b", 120), ceiling("c", 79)]);
     expect(near.map((u) => u.id)).toEqual(["b:output", "a:output"]);
     expect(ceilingSentence(near[0]!)).toBe("b has used all of today's output tokens");
   });
 
   it("never rounds a ceiling that still has room up to all of it", () => {
-    expect(ceilingSentence(ceilingUses([ceiling("a", 99.9, 0)])[0]!)).toContain("99%");
+    expect(ceilingSentence(ceilingUses([ceiling("a", 99.9)])[0]!)).toContain("99%");
   });
 
   it("leaves out a ceiling of 0, which is off", () => {
-    const off = { ...ceiling("a", 5, 5) } as CostCeiling;
-    off.tokens = { used: { input: 5, output: 5 }, ceiling: { input: 0, output: 0 } } as never;
-    expect(ceilingUses([off])).toEqual([]);
+    expect(ceilingUses([ceiling("a", 5, 0)])).toEqual([]);
   });
 });
 
@@ -121,7 +119,7 @@ describe("a job that is broken now", () => {
     const readings = {
       jobs: [job({ last: last("failed"), label: "Nightly backup" })],
       switches: { switches: [{ name: "probe", on: false }], settings: [] },
-      cost: { ceilings: [ceiling("Second reader", 0, 90)] },
+      cost: { ceilings: [ceiling("Second reader", 90)] },
       ops: null,
       notify: null,
       sources: sourceStanding([]),

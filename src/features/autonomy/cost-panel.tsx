@@ -408,8 +408,8 @@ export function CostPanel({ id }: { id?: string }) {
           <p>
             Every completed call through the server proxy, counted by purpose, next to what that
             purpose produced, taken from records the system already keeps. It measures only: the
-            numbers are for sizing the daily token ceilings, and for the model-route loop that reads
-            the same usage to choose a cheaper model that verifies as often.
+            numbers are for sizing the loops&apos; output shares, and for the model-route loop that
+            reads the same usage to choose a cheaper model that verifies as often.
           </p>
           <p>
             Outcomes are not comparable across purposes, so there is no combined score. Calls whose

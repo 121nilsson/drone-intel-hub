@@ -4,6 +4,7 @@ import {
   overBudgetReason,
   STRATUM_MIN,
 } from "@/entities/drone/verifier-controls";
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import { gradedAlike } from "./probe-grade";
 
@@ -183,8 +184,8 @@ export interface ProbeReport {
   summary: ProbeSummary;
   /** The latest reading of each check that did not come out ok, newest first. */
   problems: ProbeRow[];
-  /** The probes' own token ceiling today; absent without a database. */
-  tokens?: { used: { input: number; output: number }; ceiling: { input: number; output: number } };
+  /** The probes' own output today and its ceiling; absent without a database. */
+  output?: OutputBudget;
 }
 
 /** The checks to show under the table: wrong ones first, then failed probes, then misses, newest first. */

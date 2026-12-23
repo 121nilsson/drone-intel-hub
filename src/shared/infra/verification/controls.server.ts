@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { cleanReading } from "@/entities/drone/claim-reading";
 import type { Drone, StoredEntailmentVerdict } from "@/entities/drone/types";
 import { readerOpposes } from "@/entities/drone/entailment-verdict";
@@ -42,14 +43,12 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import {
-  CEILING,
   CHARS_PER_TOKEN,
-  OUTPUT_RESERVE,
   ask,
   readerOptions,
   recordUsage,
-  usedToday,
 } from "@/shared/infra/verification/entailment.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 
 /**
  * The verifier controls (migrations/025, 032): the second reader is shown claims whose answer is
@@ -88,9 +87,9 @@ const CONTROLS_PER_RUN = 20;
 const REAL_ERRORS_PER_RUN = 5;
 
 /**
- * The share of the day's ceiling after which no real-error control is asked. What they used until
- * then still counts, at the most about 420,000 input tokens a day, so on a day that reaches the
- * ceiling the vote's controls and the second reader have that much less.
+ * The part of the readers' output for the day after which no real-error control is asked. What
+ * they used until then still counts, so on a day that uses it all the vote's controls and the
+ * second reader have that much less.
  */
 const REAL_ERROR_CEILING_SHARE = 0.5;
 
@@ -192,7 +191,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       realErrors: { asked: 0, supported: 0 },
       tokens,
     };
-  const options = readerOptions();
+  let options = readerOptions();
   if (!options.length)
     return {
       ran: false,
@@ -306,22 +305,18 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   let stop = "";
   // Real-error controls that were due and left for a later run, with the reason.
   let held = "";
-  /** Asks and stores the controls in order, until `share` of the day's ceiling is used. */
+  /** Asks and stores the controls in order, until `share` of the readers' output is used. */
   const askAll = async (list: readonly ControlPick[], share = 1) => {
     for (const [i, pick] of list.entries()) {
       const { claim, drone, spec, language } = pick.candidate;
       const { system, prompt, truncated } = entailmentPrompt(pick.text, [pick.question]);
       const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-      const used = await usedToday();
-      if (
-        used.input + estimate > CEILING.input * share ||
-        used.output + OUTPUT_RESERVE > CEILING.output * share
-      ) {
-        // The vote's controls were cut short, or the real-error ones have had their share.
-        const today = `(${used.input} input, ${used.output} output today)`;
-        if (share === 1) stop = `daily token ceiling reached ${today}`;
+      const spentUp = await outputStop("readers", { part: share, others: share === 1 });
+      if (spentUp) {
+        // The vote's controls were cut short, or the real-error ones have had their part.
+        if (share === 1) stop = spentUp;
         else
-          held = `${list.length - i} real-error control(s) left for later: they stop at ${share * 100} % of the daily token ceiling ${today}`;
+          held = `${list.length - i} real-error control(s) left for later: they stop at ${share * 100} % of the readers' output; ${spentUp}`;
         return;
       }
       // A failed reader moves the control to the next independent one, never to a model that
@@ -335,6 +330,8 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
         remaining = remaining.filter((o) => o !== reader);
         const res = await ask(reader, system, prompt, "controls");
         if (!res.ok) {
+          // Not asked again in this run; the other readers go on.
+          if (res.loopSpent) options = options.filter((o) => o.provider !== reader.provider);
           if (!res.outage) {
             await recordUsage("controls", { input: estimate, output: 0 });
             tokens.input += estimate;
@@ -377,6 +374,10 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
         break;
       }
       if (!answered) noAnswer++;
+      if (!options.length) {
+        stop = SHARE_SPENT;
+        return;
+      }
     }
   };
   let asking = picks.length;

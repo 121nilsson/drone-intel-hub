@@ -33,7 +33,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "32 * * * *",
     label: "Relevance recovery",
     every: "hourly at :32",
-    does: "Checks the relevance gate against itself: a model reads up to 20 posts the gate dropped (spread across sources, still holding their text for 14 days) and a post that names a specific system verbatim goes back to the queue, where the ordinary pipeline decides. Measures the gate's miss rate with injected known-relevant controls, learns a literal hint term from true misses (three misses, two outlets, under 2 % of dropped posts) and withdraws one whose admitted posts rarely name a system. Counts against the daily token ceiling.",
+    does: "Checks the relevance gate against itself: a model reads up to 20 posts the gate dropped (spread across sources, still holding their text for 14 days) and a post that names a specific system verbatim goes back to the queue, where the ordinary pipeline decides. Measures the gate's miss rate with injected known-relevant controls, learns a literal hint term from true misses (three misses, two outlets, under 2 % of dropped posts) and withdraws one whose admitted posts rarely name a system. Counts against the daily output ceiling.",
     switch: "relevance_recovery",
   },
   {
@@ -65,7 +65,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "7,22,37,52 * * * *",
     label: "System review",
     every: "every 15 min",
-    does: "A model reads one system through every report that mentions it and proposes its aliases and relations, each with a verbatim quote that is checked against the post. Proposals only: an alias still needs the evidence gate. Counts against the daily token ceiling.",
+    does: "A model reads one system through every report that mentions it and proposes its aliases and relations, each with a verbatim quote that is checked against the post. Proposals only: an alias still needs the evidence gate. Counts against the daily output ceiling.",
     switch: "identity_review",
   },
   {
@@ -134,12 +134,13 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
   },
   {
     name: "identity:jury",
-    // Early in the UTC day on purpose: the readers' token ceiling is counted per UTC day, and by
-    // 05:40 the hourly readers had spent it, so the brake read nothing (2026-12-13).
+    // Early on purpose: the readers' output is counted per day, from the provider account's reset
+    // (21:55 UTC) or midnight UTC, and by 05:40 the hourly readers had spent it, so the brake read
+    // nothing (2026-12-13).
     cron: "40 0 * * *",
     label: "AI brake on identity decisions",
     every: "daily 00:40",
-    does: "Two AI readers from different model families each read, blind, up to ten applied identity decisions (cautioned merges first, then a daily draw) and ten hard controls whose answer is known (numbered siblings, entries an analyst marked different, aliases and merges an analyst confirmed). A reader votes only once its control error is under 10 % at 95 % confidence. When both voting readers say a decision was wrong, each quoting the reports, it is withdrawn through its loop's own withdrawal and counts as a reversal. It never lets a loop act. Spends from the verifier's daily token ceiling.",
+    does: "Two AI readers from different model families each read, blind, up to ten applied identity decisions (cautioned merges first, then a daily draw) and ten hard controls whose answer is known (numbered siblings, entries an analyst marked different, aliases and merges an analyst confirmed). A reader votes only once its control error is under 10 % at 95 % confidence. When both voting readers say a decision was wrong, each quoting the reports, it is withdrawn through its loop's own withdrawal and counts as a reversal. It never lets a loop act. Spends from the second reader's output tokens for the day.",
     switch: "identity_jury",
   },
   {
@@ -164,7 +165,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "12,42 * * * *",
     label: "Spec key review",
     every: "every 30 min",
-    does: "A model reads twenty spec keys nothing maps yet and says which measurement each is. A reading is applied only when the data bears it out (the claims carry the measurement's unit, the key or the quotes name it), at most five a run, and the identity job's re-check takes it back when the data stops saying so. A key a reader calls the measurement itself is put to a different reader on a later run and folded into the plain figure when both agree and no entry shows two figures; it is not asked about while too few claims would stay under the key for the re-check to keep it. Counts against the daily token ceiling.",
+    does: "A model reads twenty spec keys nothing maps yet and says which measurement each is. A reading is applied only when the data bears it out (the claims carry the measurement's unit, the key or the quotes name it), at most five a run, and the identity job's re-check takes it back when the data stops saying so. A key a reader calls the measurement itself is put to a different reader on a later run and folded into the plain figure when both agree and no entry shows two figures; it is not asked about while too few claims would stay under the key for the re-check to keep it. Counts against the daily output ceiling.",
     switch: "spec_key_review",
   },
   {
@@ -172,7 +173,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "10 * * * *",
     label: "Dossier briefs",
     every: "hourly at :10",
-    does: "Writes the AI brief of up to 20 entries a run, stopping after 8 minutes or at its daily token ceiling (600k output tokens, about 140 briefs a day), whichever comes first. It takes entries whose brief is missing or whose facts changed since it was written, entries with reports in the last week first. An entry with nothing to brief (no claims, organisations, components, activity or report on the timeline) is not due, and a stored brief that holds the text [object Object] counts as missing. An unchanged entry is never rewritten however old its brief is. A brief that does not parse is not stored and the previous one stays; an entry that changed while the model was reading is left for the next run. Derived text, not a decision about the catalogue: no ledger event, this task run is the record. Spends from its own daily token ceiling.",
+    does: "Writes the AI brief of up to 20 entries a run, stopping after 8 minutes or when the briefs' output tokens for the day are used, whichever comes first. It takes entries whose brief is missing or whose facts changed since it was written, entries with reports in the last week first. An entry with nothing to brief (no claims, organisations, components, activity or report on the timeline) is not due, and a stored brief that holds the text [object Object] counts as missing. An unchanged entry is never rewritten however old its brief is. A brief that does not parse is not stored and the previous one stays; an entry that changed while the model was reading is left for the next run. Derived text, not a decision about the catalogue: no ledger event, this task run is the record.",
     switch: "brief_refresh",
   },
   {
@@ -188,7 +189,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "17 * * * *",
     label: "Image reading",
     every: "hourly at :17",
-    does: "Has a vision model read up to twenty stored pictures of processed or media-led posts, newest posts first, inside a daily token ceiling. The reading is kept on the picture. The text read in it is copied to the posts that carry the picture, apart from the post's own text, unless it holds instruction-like text; a post whose text could now carry a figure goes back for analysis once. The model sees the picture and a list of catalogue names, never the post's text. Then it runs the image reader's controls. Needs a <PROVIDER>_VISION_MODEL for a provider that has a key; with none, the run says so and reads nothing. One ledger event per post that got text, one heartbeat per run.",
+    does: "Has a vision model read up to twenty stored pictures of processed or media-led posts, newest posts first, inside a daily output ceiling. The reading is kept on the picture. The text read in it is copied to the posts that carry the picture, apart from the post's own text, unless it holds instruction-like text; a post whose text could now carry a figure goes back for analysis once. The model sees the picture and a list of catalogue names, never the post's text. Then it runs the image reader's controls. Needs a <PROVIDER>_VISION_MODEL for a provider that has a key; with none, the run says so and reads nothing. One ledger event per post that got text, one heartbeat per run.",
     switch: "image_reading",
   },
   {
@@ -196,7 +197,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "4,19,34,49 * * * *",
     label: "Incident reading",
     every: "every 15 min at :04",
-    does: "Has a model read posts that are worded like an attack, also those that name a system and those the relevance gate turned away, and copy out each strike, shootdown, sighting or capture with its place, date and a quote. A part that is not in the post is dropped; the place register, never the model, gives the coordinates. At most 20 posts a run: the last two days first, then 30 days back while at most 30 posts wait to be read by the ordinary pipeline for the first time, those behind the events of the main extraction before the others, each under its own daily token ceiling. An event with a place whose posts it has read without finding it stays on the page, marked. It writes only while the provider, model and prompt it runs with hold the bar on constructed posts whose answer is known: at least 80 % of the incidents found and at most one invented; four are asked again a day, and below the bar it stops by itself. After each run a reading dated after its post, or whose place lies only outside the country it gives, is withdrawn. One ledger event per run that read a post, also when it found nothing there, with an undo. Off until it is switched on on the Operations page.",
+    does: "Has a model read posts that are worded like an attack, also those that name a system and those the relevance gate turned away, and copy out each strike, shootdown, sighting or capture with its place, date and a quote. A part that is not in the post is dropped; the place register, never the model, gives the coordinates. At most 20 posts a run: the last two days first, then 30 days back while at most 30 posts wait to be read by the ordinary pipeline for the first time, those behind the events of the main extraction before the others, each under its own daily output ceiling. An event with a place whose posts it has read without finding it stays on the page, marked. It writes only while the provider, model and prompt it runs with hold the bar on constructed posts whose answer is known: at least 80 % of the incidents found and at most one invented; four are asked again a day, and below the bar it stops by itself. After each run a reading dated after its post, or whose place lies only outside the country it gives, is withdrawn. One ledger event per run that read a post, also when it found nothing there, with an undo. Off until it is switched on on the Operations page.",
     switch: "incident_reading",
   },
   {
@@ -204,7 +205,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "20 4 * * *",
     label: "Image second reader",
     every: "daily 04:20",
-    does: 'A vision model from another provider looks at up to ten stored pictures whose reading says they resemble a catalogue entry, without the first reader\'s answer or the post, and names what it sees from the same short list. The same entry marks the note "second reader agrees"; another entry or none strikes the note and keeps it with the reason, with one ledger event. A resemblance is only a displayed say-so that no gate reads, so nothing in the catalogue changes. Needs a vision model for two providers; counts against the image token ceiling.',
+    does: 'A vision model from another provider looks at up to ten stored pictures whose reading says they resemble a catalogue entry, without the first reader\'s answer or the post, and names what it sees from the same short list. The same entry marks the note "second reader agrees"; another entry or none strikes the note and keeps it with the reason, with one ledger event. A resemblance is only a displayed say-so that no gate reads, so nothing in the catalogue changes. Needs a vision model for two providers; counts against the image output ceiling.',
     switch: "image_review",
   },
   {
@@ -219,7 +220,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "55 * * * *",
     label: "Second reader",
     every: "hourly at :55",
-    does: 'An independent model checks the claims the deterministic checks left uncertain, and every audited claim, within the daily token ceiling. An answer lost because the passage it quoted was not found in the post, and was not kept, is asked for once more, two posts an hour. It never changes a claim\'s deterministic state. Where its injected controls earn it, its "supported" confirms an uncertain claim and its "contradicted", with a passage from the post, takes an uncertain claim out of the count (shown, not hidden); both are re-stamped every run and taken back when a stratum drifts or AI_VERIFIER_VOTE is off.',
+    does: 'An independent model checks the claims the deterministic checks left uncertain, and every audited claim, within the daily output ceiling. An answer lost because the passage it quoted was not found in the post, and was not kept, is asked for once more, two posts an hour. It never changes a claim\'s deterministic state. Where its injected controls earn it, its "supported" confirms an uncertain claim and its "contradicted", with a passage from the post, takes an uncertain claim out of the count (shown, not hidden); both are re-stamped every run and taken back when a stratum drifts or AI_VERIFIER_VOTE is off.',
     switch: "ai_verifier",
   },
   {
@@ -227,7 +228,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "40 * * * *",
     label: "Challenger",
     every: "hourly at :40",
-    does: "Settles the second reader's contradictions its own controls do not back: up to 15 posts an hour where the reader contradicted an uncertain claim, quoting the post, without an objection of its own, are read blind by a model of another family than the reader and every extractor. When it contradicts too, quoting the post, and its own true controls in the stratum keep false objections within 5 %, the claim is taken out of the count (shown, not hidden); anything else changes nothing, and it never confirms a claim. Also answers up to 10 true controls of its own an hour. Under the readers' daily token ceiling.",
+    does: "Settles the second reader's contradictions its own controls do not back: up to 15 posts an hour where the reader contradicted an uncertain claim, quoting the post, without an objection of its own, are read blind by a model of another family than the reader and every extractor. When it contradicts too, quoting the post, and its own true controls in the stratum keep false objections within 5 %, the claim is taken out of the count (shown, not hidden); anything else changes nothing, and it never confirms a claim. Also answers up to 10 true controls of its own an hour. Under the readers' daily output ceiling.",
     switch: "ai_challenger",
   },
   {
@@ -235,7 +236,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "25 * * * *",
     label: "Verifier controls",
     every: "hourly at :25",
-    does: 'Shows the second reader verified claims of three kinds and records its answers, within the same daily token ceiling: a figure changed to one its post does not contain, a claim asked about another system the post does not name (a "supported" on either is a false support), and the claim unaltered (a "contradicted" is a false objection). These rates, per attribute family and language, decide which votes the reader holds. An uncertain claim the reader supported is also used, for the changed figure only: that answer is wrong whatever the claim is. Asks up to twenty an hour, one per post; a claim may be asked once as each kind, never twice as the same kind. First come the families and languages where a vote would confirm claims the reader has already supported, the most claims per missing answer first; then those furthest from a decision. After them it asks up to five controls shaped like the errors real claims have, until each kind has 100 answers or no more claims to ask, and only while under half of the day\'s ceiling is used: a figure asked about as another measure of the same system, a claim asked about another system the same post names, and a constructed sentence about one flight asked about as a specification. These are measured only and move no vote; letting them hold a vote back is the owner\'s decision, once the rates are known. Changes no claim itself.',
+    does: 'Shows the second reader verified claims of three kinds and records its answers, within the same daily output ceiling: a figure changed to one its post does not contain, a claim asked about another system the post does not name (a "supported" on either is a false support), and the claim unaltered (a "contradicted" is a false objection). These rates, per attribute family and language, decide which votes the reader holds. An uncertain claim the reader supported is also used, for the changed figure only: that answer is wrong whatever the claim is. Asks up to twenty an hour, one per post; a claim may be asked once as each kind, never twice as the same kind. First come the families and languages where a vote would confirm claims the reader has already supported, the most claims per missing answer first; then those furthest from a decision. After them it asks up to five controls shaped like the errors real claims have, until each kind has 100 answers or no more claims to ask, and only while under half of the day\'s ceiling is used: a figure asked about as another measure of the same system, a claim asked about another system the same post names, and a constructed sentence about one flight asked about as a specification. These are measured only and move no vote; letting them hold a vote back is the owner\'s decision, once the rates are known. Changes no claim itself.',
     switch: "ai_verifier",
   },
   {
@@ -280,7 +281,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "50 2 * * *",
     label: "Known answers",
     every: "daily 02:50",
-    does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names; the audit seed set's answered claims; and variants of the git posts made without a model: a figure in another unit, a figure's sentence cut, another system's figure added) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily token ceiling, apart from the readers'. It changes nothing itself. Two things read its graded results, never the seed-set posts (switch probe_brake): a model route is withdrawn when the posts probed before and after it read worse, and the re-read of the archive after a new pipeline version waits for the probes and is held while they read worse.",
+    does: "Runs up to 30 posts whose answer is known (the git corpus: figures each post states, figures it must not yield, the system it names; the audit seed set's answered claims; and variants of the git posts made without a model: a figure in another unit, a figure's sentence cut, another system's figure added) through the production chain - the same extractors, model route, prompt, normalization, evidence brake and catalogue matching - without writing anything, and grades what would have been stored: a figure found on the right system, missed, or wrong (a false figure, or a figure or post filed under another system). The posts probed longest ago go first. Its own daily output ceiling, apart from the readers'. It changes nothing itself. Two things read its graded results, never the seed-set posts (switch probe_brake): a model route is withdrawn when the posts probed before and after it read worse, and the re-read of the archive after a new pipeline version waits for the probes and is held while they read worse.",
   },
   {
     name: "verification:paths",
@@ -319,7 +320,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "2 * * * *",
     label: "Notifications",
     every: "hourly at :02",
-    does: "Tells the operator's webhook (NOTIFY_WEBHOOK_URL) what needs a person: a job that failed its last two runs or is overdue, a loop paused by its reversal rate, a daily token ceiling reached, a provider outage. Each alert is sent once, repeated at most once a day while it stands, and followed by a resolved message when it clears. At the first run after 06:00 UTC it also sends a digest of the last 24 hours: decisions counted per kind, every withdrawal, the alerts standing. Each send is a notification_sent ledger event, so a restart sends nothing twice; a failed send is retried next run. Changes no catalogue data. Without NOTIFY_WEBHOOK_URL the run is a skip; the Atom feed at /feed.xml works either way.",
+    does: "Tells the operator's webhook (NOTIFY_WEBHOOK_URL) what needs a person: a job that failed its last two runs or is overdue, a loop paused by its reversal rate, a daily output ceiling reached, a provider outage. Each alert is sent once, repeated at most once a day while it stands, and followed by a resolved message when it clears. At the first run after 06:00 UTC it also sends a digest of the last 24 hours: decisions counted per kind, every withdrawal, the alerts standing. Each send is a notification_sent ledger event, so a restart sends nothing twice; a failed send is retried next run. Changes no catalogue data. Without NOTIFY_WEBHOOK_URL the run is a skip; the Atom feed at /feed.xml works either way.",
     switch: "notify",
   },
   {

@@ -83,6 +83,7 @@ export async function startAttempt(
           return {
             blocked: true as const,
             oversized: decision.oversized,
+            loopSpent: decision.scope === "loop",
             retryAt: decision.retryAt,
             reason: `AI budget deferred: ${decision.scope} ${decision.direction}, retry at ${decision.retryAt}`,
           };

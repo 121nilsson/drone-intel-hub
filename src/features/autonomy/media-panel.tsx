@@ -146,10 +146,9 @@ export function MediaPanel({ id }: { id?: string }) {
               </>
             )}{" "}
             <span className="text-muted-foreground">
-              Read today: {tokens(status.reading.tokens.used.input)} of{" "}
-              {tokens(status.reading.tokens.ceiling.input)} input tokens,{" "}
-              {tokens(status.reading.tokens.used.output)} of{" "}
-              {tokens(status.reading.tokens.ceiling.output)} output tokens.
+              {status.reading.output
+                ? `Used today: ${tokens(status.reading.output.used)} of ${tokens(status.reading.output.ceiling)} output tokens.`
+                : "What it used today could not be read."}
             </span>
           </p>
           {status.unavailable && (

@@ -86,10 +86,19 @@ describe("alerts", () => {
   it("raises one for a daily token ceiling reached", () => {
     const [a] = notableAlerts(
       input({
-        ceilings: [{ name: "Reader (input)", used: 100, ceiling: 100, unit: "input tokens" }],
+        ceilings: [
+          {
+            name: "Reader",
+            used: 100,
+            ceiling: 100,
+            unit: "weighted output tokens",
+            resets: "2026-12-23T21:55:00.000Z",
+          },
+        ],
       }),
     );
     expect(a).toMatchObject({ link: "/operations#ceilings" });
+    expect(JSON.stringify(a)).toContain("2026-12-23 21:55 UTC");
   });
 
   it("raises one while the newest sync that ran found collection stalled, since the first such run", () => {

@@ -398,7 +398,8 @@ export async function fetchAllSources(
   // Work the Queue: corroborated names promoted, borderline matches adjudicated, stale
   // low-confidence candidates discarded. No model calls while the providers are out.
   const drain = autonomySwitchEnabled("queue_drain");
-  const modelAvailable = useRemote && !p.stopReason;
+  // Extraction's own share of the day being used stops extraction, not the loops with their own.
+  const modelAvailable = useRemote && (!p.stopReason || p.extractionSpent === true);
   // The queue drain's extras. The reference list is what the last recall run found missing; a
   // storage failure there only means no reference corroboration this run.
   let reference: Awaited<ReturnType<RecallRepo["missing"]>> = [];
@@ -432,7 +433,7 @@ export async function fetchAllSources(
           };
         },
         // Only with a model to read it: a heuristic-only re-reading would leave it unreviewed again.
-        ...(modelAvailable
+        ...(modelAvailable && !p.stopReason
           ? {
               handBack: (id: string, at: string) => {
                 dispatches.update(id, {
@@ -455,7 +456,7 @@ export async function fetchAllSources(
         dispatches.list(),
         weightInputs(drones.list(), sources.list(), dispatches.list()),
       ),
-      ...(useRemote && !p.stopReason
+      ...(modelAvailable
         ? { adjudicate: openAICompatibleAdjudicator(cfg, chatCompletionOnce) }
         : {}),
     },
@@ -593,9 +594,7 @@ export async function fetchAllSources(
   // disagreement is best supported. Provenance stays whole; the claims carry the verdict.
   const contradictions = await adjudicateContradictions(
     drones,
-    useRemote && !p.stopReason
-      ? { adjudicate: openAIContradictionAdjudicator(cfg, chatCompletionOnce) }
-      : {},
+    modelAvailable ? { adjudicate: openAIContradictionAdjudicator(cfg, chatCompletionOnce) } : {},
   );
   if (contradictions.checked)
     console.log(

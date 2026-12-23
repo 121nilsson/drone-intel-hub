@@ -376,6 +376,22 @@ describe("reading", () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
+  it("says that new posts have stopped also when the archive has", async () => {
+    w.posts.push(ODESA, post("old", "Drones attacked Odesa again.", 10));
+    vi.stubEnv("INCIDENT_DAILY_OUTPUT_TOKENS", "4000");
+    vi.stubEnv("INCIDENT_BACKFILL_DAILY_OUTPUT_TOKENS", "4000");
+    const { reason } = await run();
+    expect(reason).toMatch(/^new posts: daily .*; the archive: daily /);
+  });
+
+  it("reads the archive when a new post is refused for the day", async () => {
+    w.posts.push(ODESA, post("old", "Drones attacked Odesa again.", 10));
+    chat.mockResolvedValueOnce({ ok: false, error: "deferred", outage: true, loopSpent: true });
+    const r = await run();
+    expect(r).toMatchObject({ read: 0, backfilled: 1 });
+    expect(r.reason).toContain("new posts: its share");
+  });
+
   it("goes on with the archive when new posts have used their tokens", async () => {
     w.posts.push(ODESA, post("old", "Drones attacked Odesa again.", 10));
     vi.stubEnv("INCIDENT_DAILY_OUTPUT_TOKENS", "4000");

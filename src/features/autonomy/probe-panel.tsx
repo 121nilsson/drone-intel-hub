@@ -335,15 +335,17 @@ export function ProbePanel() {
                 />
                 <Stat
                   flat
-                  label="Probe tokens today, input"
+                  label="Probe output tokens today"
                   value={
-                    report.tokens
-                      ? `${report.tokens.used.input.toLocaleString("en-US")} of ${report.tokens.ceiling.input.toLocaleString("en-US")}`
+                    report.output
+                      ? `${report.output.used.toLocaleString("en-US")} of ${report.output.ceiling.toLocaleString("en-US")}`
                       : "—"
                   }
                   hint={
-                    report.tokens
-                      ? `output ${report.tokens.used.output.toLocaleString("en-US")} of ${report.tokens.ceiling.output.toLocaleString("en-US")}; a ceiling of their own`
+                    report.output
+                      ? report.output.percent === undefined
+                        ? "a ceiling of their own"
+                        : `${report.output.percent}% of the provider account's day, theirs alone`
                       : "no ceiling without a database"
                   }
                 />
@@ -449,8 +451,8 @@ export function ProbePanel() {
             while they read worse than under the version the archive is in (7 days at most). Both
             compare a post with its own earlier reading, a post and its variants counting once, and
             act at 1 % in a one-sided sign test over at least 20 posts. Not yet: a family over
-            budget pausing its own autonomous steps. The probes have their own daily token ceiling
-            (PROBE_DAILY_INPUT_TOKENS, PROBE_DAILY_OUTPUT_TOKENS) apart from the readers&apos;.
+            budget pausing its own autonomous steps. The probes have their own output tokens for the
+            day, apart from the readers&apos;.
           </p>
         </Explain>
       </div>

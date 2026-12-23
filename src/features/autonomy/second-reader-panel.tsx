@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useDrones, useServices } from "@/shared/infra/use-services";
 import { readerCounts } from "./reader-counts";
 import { SplitBar } from "./split-bar";
-import type { TokenUsageToday } from "@/shared/contracts/verification";
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
 import { shortCount } from "@/shared/ui/format";
 import { Btn, Panel } from "@/shared/ui/primitives";
 import { Figures, Stat } from "./stat";
@@ -19,7 +19,7 @@ import { Explain } from "./explain";
 export function SecondReaderPanel() {
   const svc = useServices();
   const drones = useDrones();
-  const [usage, setUsage] = useState<TokenUsageToday | null>(null);
+  const [usage, setUsage] = useState<OutputBudget | null>(null);
   const [busy, setBusy] = useState(false);
 
   const counts = useMemo(() => readerCounts(drones), [drones]);
@@ -77,7 +77,7 @@ export function SecondReaderPanel() {
           <p>
             It is not shown the extractor&apos;s quote, and it must point at the passage it relied
             on; a passage the post does not contain makes its answer uncertain. It runs hourly
-            within the daily token ceiling.
+            within the readers&apos; output tokens for the day.
           </p>
           <p>
             Where its injected controls keep false supports (altered figure, wrong system) within 5
@@ -104,7 +104,7 @@ export function SecondReaderPanel() {
           Runs on the server; this catalogue has no server database.
         </p>
       ) : (
-        <Figures cols={3}>
+        <Figures cols={2}>
           <Stat
             flat
             label="Readings of the catalogue"
@@ -125,19 +125,16 @@ export function SecondReaderPanel() {
               </>
             }
           />
-          <Stat
-            flat
-            label="Input today"
-            value={usage ? `${shortCount(usage.input)} of ${shortCount(usage.ceiling.input)}` : "—"}
-            hint="raw tokens, shared with verification, controls, identity, jury and relevance"
-          />
+
           <Stat
             flat
             label="Output today"
-            value={
-              usage ? `${shortCount(usage.output)} of ${shortCount(usage.ceiling.output)}` : "—"
+            value={usage ? `${shortCount(usage.used)} of ${shortCount(usage.ceiling)}` : "—"}
+            hint={
+              usage?.kind === "share"
+                ? "weighted tokens on the account with a weekly quota, shared with its controls, the challenger, the jury and the relevance reader; other providers go on when it is used"
+                : "raw tokens, shared with its controls, the challenger, the system review, the jury and the relevance reader"
             }
-            hint="a reasoning model's thinking counts here"
           />
         </Figures>
       )}

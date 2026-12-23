@@ -25,8 +25,7 @@ vi.mock("@/shared/infra/ai-proxy.server", () => ({
   },
 }));
 
-const { runImageReading, imageTokenBudget } =
-  await import("@/shared/infra/media/image-reading.server");
+const { runImageReading } = await import("@/shared/infra/media/image-reading.server");
 const { removeImageAsset } = await import("@/shared/infra/media/media-status.server");
 const { encodePng } = await import("@/shared/infra/media/image-kit.server");
 const { setMediaStore } = await import("@/shared/infra/media/select.server");
@@ -190,14 +189,16 @@ describe("preconditions", () => {
   });
 
   it("stops at the daily token ceiling", async () => {
-    vi.stubEnv("IMAGE_READ_DAILY_INPUT_TOKENS", "1000");
-    used = { input: 900, output: 0 };
+    vi.stubEnv("IMAGE_READ_DAILY_OUTPUT_TOKENS", "3000");
+    // Input has no ceiling: what it used must not matter.
+    used = { input: 90_000_000, output: 900 };
     await setup([post({}, ID[0]!)]);
     const r = await runImageReading({ now: NOW });
     expect(r.read).toBe(0);
     expect(r.reason).toContain("ceiling");
     expect(vision.calls).toHaveLength(0);
-    expect((await imageTokenBudget()).ceiling.input).toBe(1000);
+    vi.stubEnv("IMAGE_READ_DAILY_OUTPUT_TOKENS", "4000");
+    expect((await runImageReading({ now: NOW })).reason).not.toContain("ceiling");
   });
 });
 

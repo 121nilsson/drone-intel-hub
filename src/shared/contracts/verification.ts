@@ -1,3 +1,4 @@
+import type { OutputBudget } from "./ai-budget";
 import type { FormalGate } from "@/entities/drone/audit-design";
 import type { EntailmentAgreement } from "@/entities/drone/entailment";
 import type {
@@ -473,7 +474,7 @@ export interface VerificationRunner {
    */
   runSecondReader(): Promise<SecondReaderRun>;
   /** Today's spend against the daily ceiling; null where the reader cannot run. */
-  tokenUsageToday(): Promise<TokenUsageToday | null>;
+  tokenUsageToday(): Promise<OutputBudget | null>;
 }
 
 /** What one run of the second reader did (shared/infra/verification/entailment.server.ts). */
@@ -523,11 +524,4 @@ export interface VerifierControlsStatus {
   /** Controls shaped like the errors real claims have, per kind. Measured only. */
   realErrors: RealErrorSummary[];
   strata: ControlStratum[];
-}
-
-/** Tokens the verifier and its judges used today, against the daily ceiling (plan §14). */
-export interface TokenUsageToday {
-  input: number;
-  output: number;
-  ceiling: { input: number; output: number };
 }

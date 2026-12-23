@@ -140,7 +140,7 @@ export const AUTONOMY_SWITCHES = {
     env: "IMAGE_READING",
     default: true,
     description:
-      "Lets an hourly job have a vision model read the stored pictures of posts, at most twenty a run and within a daily token ceiling. The reading (what the picture is, the text written in it, which catalogue entry it resembles) is kept on the picture and shown as unconfirmed. The text is copied to the posts that carry the picture, apart from the post's own text, unless it holds instruction-like text; a post whose text could now carry a figure goes back for analysis once. The model sees the picture and a list of names, never the post. Removing an image takes its text off the posts. Off reads nothing and spends no tokens; with no <PROVIDER>_VISION_MODEL set nothing is read either, and the task says so.",
+      "Lets an hourly job have a vision model read the stored pictures of posts, at most twenty a run and within a daily output ceiling. The reading (what the picture is, the text written in it, which catalogue entry it resembles) is kept on the picture and shown as unconfirmed. The text is copied to the posts that carry the picture, apart from the post's own text, unless it holds instruction-like text; a post whose text could now carry a figure goes back for analysis once. The model sees the picture and a list of names, never the post. Removing an image takes its text off the posts. Off reads nothing and spends no tokens; with no <PROVIDER>_VISION_MODEL set nothing is read either, and the task says so.",
   },
   brief_refresh: {
     env: "BRIEF_REFRESH",
@@ -164,13 +164,13 @@ export const AUTONOMY_SWITCHES = {
     env: "AI_CHALLENGER",
     default: true,
     description:
-      "Lets a challenger settle the second reader's contradictions that its own controls do not back. When the reader contradicts a claim the checks left uncertain, quoting the post, but holds no objection in that stratum, a model of another family than the reader and every extractor reads the same question blind. Only when it contradicts the claim too, quoting the post, and its own true controls in the stratum keep false objections within 5 %, is the claim taken out of the count (it stays shown). It never confirms a claim. Re-stamped every verification:ai run; at most 15 posts and 10 of its own controls an hour, under the readers' daily token ceiling. Every objection it backs is written to the ledger. Off reads nothing, and the objections it backed are taken back on the next run; turning the second reader's vote (AI_VERIFIER_VOTE) off takes them back too.",
+      "Lets a challenger settle the second reader's contradictions that its own controls do not back. When the reader contradicts a claim the checks left uncertain, quoting the post, but holds no objection in that stratum, a model of another family than the reader and every extractor reads the same question blind. Only when it contradicts the claim too, quoting the post, and its own true controls in the stratum keep false objections within 5 %, is the claim taken out of the count (it stays shown). It never confirms a claim. Re-stamped every verification:ai run; at most 15 posts and 10 of its own controls an hour, under the readers' daily output ceiling. Every objection it backs is written to the ledger. Off reads nothing, and the objections it backed are taken back on the next run; turning the second reader's vote (AI_VERIFIER_VOTE) off takes them back too.",
   },
   image_review: {
     env: "IMAGE_REVIEW",
     default: true,
     description:
-      'Lets a second vision model from another provider look at a stored picture blind (without the first reader\'s answer or the post) and say which catalogue entry it resembles. If it names the same entry the note is marked "second reader agrees"; if it names another entry or none, the note "resembles X" is struck and kept with the reason. At most ten pictures a run, within the image token ceiling. A resemblance is only ever a displayed say-so: no gate, consensus rule or identity loop reads it, so nothing in the catalogue changes. Needs a vision model for two providers. Every withdrawal is written to the ledger. Off reads nothing and spends nothing.',
+      'Lets a second vision model from another provider look at a stored picture blind (without the first reader\'s answer or the post) and say which catalogue entry it resembles. If it names the same entry the note is marked "second reader agrees"; if it names another entry or none, the note "resembles X" is struck and kept with the reason. At most ten pictures a run, within the image output ceiling. A resemblance is only ever a displayed say-so: no gate, consensus rule or identity loop reads it, so nothing in the catalogue changes. Needs a vision model for two providers. Every withdrawal is written to the ledger. Off reads nothing and spends nothing.',
   },
   image_reader_vote: {
     env: "IMAGE_READER_VOTE",

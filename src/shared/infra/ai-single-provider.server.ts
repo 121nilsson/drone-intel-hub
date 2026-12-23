@@ -200,6 +200,7 @@ export async function callSingleProvider(
         provider: name,
         outage: true,
         ...(meter.oversized ? { oversized: true } : {}),
+        ...(meter.loopSpent ? { loopSpent: true } : {}),
         ...(meter.retryAt ? { budgetRetryAt: meter.retryAt } : {}),
         error: meter.reason,
       };

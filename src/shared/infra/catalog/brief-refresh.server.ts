@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { catalogueView } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
 import { DocumentConflictError } from "@/shared/contracts/store";
@@ -17,6 +18,7 @@ import {
   buildSystemEvidenceDigest,
   type SystemEvidenceDigest,
 } from "@/shared/infra/system-evidence-digest";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 
 /**
  * Dossier briefs written when the evidence changes, not when someone opens the page. Each run
@@ -42,30 +44,7 @@ export const BRIEF_RUN_MS = 8 * 60_000;
 export const RECENT_REPORT_MS = 7 * 24 * 3_600_000;
 /** The purpose its tokens are counted under: its own row, so briefs cannot starve the readers. */
 export const BRIEF_PURPOSE = "dossier_brief";
-const OUTPUT_RESERVE = 2500;
 const CHARS_PER_TOKEN = 3;
-
-/** A positive whole number from the environment, else the default; never 0 or NaN. */
-function positiveFromEnv(name: string, fallback: number): number {
-  const raw = process.env[name]?.trim();
-  if (!raw) return fallback;
-  const n = Number(raw.replace(/_/g, ""));
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
-}
-
-/**
- * The job's own daily ceiling, read at call time. A brief measured about 1.9k tokens in and 4.3k
- * out (2026-12-11), so the output side binds: 150k a day was about 34 briefs and a backlog of
- * ~1,000 took a month. 600k is about 139 a day, the backlog in about a week, then a steady state
- * of the few entries whose facts change each day.
- */
-export const briefCeiling = () => ({
-  input: positiveFromEnv("BRIEF_DAILY_INPUT_TOKENS", 1_000_000),
-  output: positiveFromEnv("BRIEF_DAILY_OUTPUT_TOKENS", 600_000),
-});
-
-/** What the briefs have used today (UTC day), the figure the ceiling above is checked against. */
-export const briefUsageToday = () => serverServices().verification.usedToday([BRIEF_PURPOSE]);
 
 export interface BriefRefreshReport {
   ran: boolean;
@@ -140,7 +119,6 @@ export async function runBriefRefresh(
     if (batch.length < max) batch.push({ entry, digest });
   }
   const report: BriefRefreshReport = { ...skipped("ok"), ran: true, due };
-  const ceiling = briefCeiling();
 
   for (const { entry, digest } of batch) {
     if (clock() - startedAt >= budgetMs) {
@@ -151,9 +129,10 @@ export async function runBriefRefresh(
     const { fingerprint } = digest;
     const { system, prompt } = briefRequest(entry, digest);
     const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-    const used = await briefUsageToday();
-    if (used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output) {
-      report.reason = "daily token ceiling reached";
+    // A brief wrote about 4,300 tokens (2026-12-11), so the day's output decides how many there are.
+    const stop = await outputStop("briefs");
+    if (stop) {
+      report.reason = stop;
       break;
     }
     let result: Awaited<ReturnType<typeof chatCompletionOnce>>;
@@ -174,7 +153,7 @@ export async function runBriefRefresh(
     if (!result.ok) {
       // A provider outage ends the run quietly; anything else costs this entry its turn.
       if (result.outage) {
-        report.reason = "provider outage";
+        report.reason = result.loopSpent ? SHARE_SPENT : "provider outage";
         break;
       }
       await services.verification.recordUsage(BRIEF_PURPOSE, { input: estimate, output: 0 });

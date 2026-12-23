@@ -24,14 +24,12 @@ import { parseModelJson } from "@/shared/infra/model-json";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import {
-  CEILING,
   CHARS_PER_TOKEN,
-  OUTPUT_RESERVE,
   ask,
   readerOptions,
   recordUsage,
-  usedToday,
 } from "@/shared/infra/verification/entailment.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 import { REVIEW_PURPOSE } from "./system-review.server";
 
 /**
@@ -131,9 +129,8 @@ async function callReader(
   | { ok: false; reason: string }
 > {
   const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-  const used = await usedToday();
-  if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output)
-    return { ok: false, reason: "daily token ceiling reached" };
+  const stop = await outputStop("readers", { others: true });
+  if (stop) return { ok: false, reason: stop };
   let reader: Option | undefined;
   let res: Awaited<ReturnType<typeof ask>> = { ok: false, outage: false };
   for (const option of options) {

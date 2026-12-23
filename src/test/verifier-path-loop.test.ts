@@ -340,7 +340,7 @@ describe("the nightly loop", () => {
     });
     expect(hold.cost).toMatchObject({ claims: 70, posts: 70 });
     expect(hold.cost!.inputTokens).toBeGreaterThan(0);
-    expect(hold.cost!.ceiling.input).toBeGreaterThan(0);
+    expect(hold.cost!.budget.ceiling).toBeGreaterThan(0);
     // The claim count leads the text, because the notification clips the rest.
     expect(h!.reason).toMatch(/held: 70 claim\(s\) turn uncertain/);
     expect(await readHeldSet()).toEqual(new Set([POST_RULE]));

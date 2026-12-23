@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import {
   IMAGE_READ_SYSTEM,
   imageReadPrompt,
@@ -12,7 +13,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { visionCompletion, visionReaders } from "@/shared/infra/ai-proxy.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
-import { imageTokenBudget } from "./image-reading.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 import { imageForModel } from "./image-kit.server";
 import { mediaStore } from "./select.server";
 
@@ -36,8 +37,7 @@ const SCAN = 200;
 /** What one picture costs a model as input, whatever its size: images are downscaled to one tile grid. */
 const IMAGE_INPUT_TOKENS = 1600;
 const CHARS_PER_TOKEN = 3;
-/** The reply is a short JSON object, but a reasoning model's thinking counts as output. */
-const OUTPUT_RESERVE = 2500;
+
 export interface ImageReviewReport {
   ran: boolean;
   reason: string;
@@ -95,12 +95,10 @@ export async function runImageReview(
       "a second opinion needs a second provider with a vision model: set <PROVIDER>_VISION_MODEL for another provider",
     );
 
-  // The one ceiling the image loops (reading, controls, this review) share.
-  const reached = async (estimate = 0) => {
-    const { used, ceiling } = await imageTokenBudget();
-    return used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output;
-  };
-  if (await reached()) return skipped("the daily image token ceiling is reached");
+  // The one budget the image loops share. The second opinion comes from another provider than the
+  // reading, so a share spent on the account that read does not stop it.
+  const spentUp = await outputStop("images", { others: true });
+  if (spentUp) return skipped(spentUp);
 
   const now = opts.now ?? Date.now();
   const at = new Date(now).toISOString();
@@ -140,8 +138,9 @@ export async function runImageReview(
     const prompt = imageReadPrompt(candidates);
     const estimate =
       Math.ceil((IMAGE_READ_SYSTEM.length + prompt.length) / CHARS_PER_TOKEN) + IMAGE_INPUT_TOKENS;
-    if (await reached(estimate)) {
-      stop = "the daily image token ceiling is reached";
+    const spentNow = await outputStop("images", { others: true });
+    if (spentNow) {
+      stop = spentNow;
       break;
     }
     attempted++;
@@ -155,7 +154,7 @@ export async function runImageReview(
     });
     if (!res.ok) {
       if (res.outage) {
-        stop = "the vision providers are unavailable";
+        stop = res.loopSpent ? SHARE_SPENT : "the vision providers are unavailable";
         break;
       }
       continue;

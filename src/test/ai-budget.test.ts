@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   budgetBlock,
   budgetPeriod,
+  capDay,
+  cutToLoop,
   dailyBalance,
   reserveOutput,
   unlabelledShare,
@@ -144,6 +146,55 @@ it("lets calls without a purpose use only their share of the day, and leaves the
       },
     ).limits.output.daily?.remaining,
   ).toBe(700);
+});
+it("holds a day to the fixed most without touching the week", () => {
+  const daily = dailyBalance(1000, 0, 1, { prior: 0, today: 300, raw: 0 }, false)!;
+  expect(capDay(daily, 400, 300)).toEqual({ ...daily, allowance: 400, remaining: 100 });
+  expect(capDay(daily, 200, 300)).toMatchObject({ allowance: 200, remaining: 0 });
+  // The week decides when it leaves less than the most, and when none is set.
+  expect(capDay(daily, 2000, 300)).toBe(daily);
+  expect(capDay(daily, null, 300)).toBe(daily);
+  expect(capDay(null, 400, 300)).toBeNull();
+});
+it("holds a loop to its share of the day's output and never adds to what is left", () => {
+  const daily = dailyBalance(1000, 0, 1, { prior: 0, today: 300, raw: 0 }, false);
+  const status = {
+    account: "relay",
+    provider: "deeprelay",
+    estimated: false,
+    incomplete: 0,
+    nextDay: "day",
+    nextWeek: "week",
+    limits: { input: { daily, rawRemaining: null }, output: { daily, rawRemaining: null } },
+  };
+  const factors = { input: 1, output: 2 };
+  const ask = (output: number, input = 1) => ({ input, output });
+  // 10 % of 1,000, 60 used: 40 weighted left, 20 raw at a factor of two.
+  const cut = cutToLoop(status, 10, 60);
+  expect(budgetBlock(cut, ask(20), factors)).toBeUndefined();
+  expect(budgetBlock(cut, ask(21), factors)).toMatchObject({ direction: "output" });
+  expect(budgetBlock(cutToLoop(status, 10, 100), ask(1), factors)).toMatchObject({
+    oversized: false,
+    retryAt: "day",
+  });
+  // Input is not shared out.
+  expect(budgetBlock(cut, ask(1, 700), factors)).toBeUndefined();
+  expect(cutToLoop(status, 90, 0).limits.output.daily!.remaining).toBe(700);
+  const free = {
+    ...status,
+    limits: { ...status.limits, output: { daily: null, rawRemaining: 5 } },
+  };
+  expect(cutToLoop(free, 10, 60)).toBe(free);
+});
+it("reads the day's most from the account's settings and refuses one without a week", () => {
+  vi.stubEnv("EXAMPLE_BUDGET_ACCOUNT", "sample");
+  vi.stubEnv("AI_BUDGET_SAMPLE_WEEKLY_OUTPUT_TOKENS", "1000");
+  expect(budgetPolicy("example")!.dailyOutput).toBeNull();
+  vi.stubEnv("AI_BUDGET_SAMPLE_DAILY_OUTPUT_TOKENS", "200");
+  expect(budgetPolicy("example")!.dailyOutput).toBe(200);
+  vi.stubEnv("AI_BUDGET_SAMPLE_WEEKLY_OUTPUT_TOKENS", "");
+  vi.stubEnv("AI_BUDGET_SAMPLE_WEEKLY_INPUT_TOKENS", "1000");
+  expect(() => budgetPolicy("example")).toThrow("needs a weekly output quota");
 });
 it("reads the unlabelled share from the account's settings, 10 % unless set", () => {
   vi.stubEnv("EXAMPLE_BUDGET_ACCOUNT", "sample");

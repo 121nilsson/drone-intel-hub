@@ -23,9 +23,7 @@ const model = vi.hoisted(() => ({
   readers: [{ provider: "test", model: "reader-model" }],
 }));
 vi.mock("@/shared/infra/verification/entailment.server", () => ({
-  CEILING: { input: 1_000_000, output: 100_000 },
   CHARS_PER_TOKEN: 3,
-  OUTPUT_RESERVE: 2500,
   readerOptions: () => model.readers,
   ask: async (reader: { provider: string }) => {
     model.calls++;
@@ -35,9 +33,9 @@ vi.mock("@/shared/infra/verification/entailment.server", () => ({
       usage: { input: 100, output: 20 },
     };
   },
-  usedToday: async () => ({ input: 0, output: 0 }),
   recordUsage: async () => {},
 }));
+vi.mock("@/shared/infra/loop-budget.server", () => ({ outputStop: async () => undefined }));
 const { runSpecKeyReview } = await import("@/shared/infra/identity/spec-key-review.server");
 
 const claim = (unit: string | undefined, evidence: string, canonical?: number): SpecClaim =>

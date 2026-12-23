@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import {
   IMAGE_READ_PROMPT_VERSION,
   IMAGE_READ_SYSTEM,
@@ -19,7 +20,7 @@ import { visionCompletion, visionReaders } from "@/shared/infra/ai-proxy.server"
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { serverServices } from "@/shared/infra/server-services.server";
-import { imageTokenBudget } from "./image-reading.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 import { encodePng } from "./image-kit.server";
 
 /**
@@ -124,11 +125,8 @@ export async function runReaderControls(
   const settled = CONTROL_SCRIPTS.every((s) => (past[s]?.decided ?? 0) >= SETTLED);
   if (settled) return skipped(`both scripts have at least ${SETTLED} decided controls`);
 
-  const overCeiling = async (estimate: number) => {
-    const { used, ceiling } = await imageTokenBudget();
-    return used.input + estimate > ceiling.input || used.output + OUTPUT_RESERVE > ceiling.output;
-  };
-  if (await overCeiling(CARD_INPUT_ESTIMATE)) return skipped("daily image token ceiling reached");
+  const spentUp = await outputStop("images", { reserve: OUTPUT_RESERVE });
+  if (spentUp) return skipped(spentUp);
 
   const seed = `${reader.provider}:${reader.model}:${new Date(now).toISOString().slice(0, 13)}`;
   const cards = drawControlCards(seed, Math.max(1, opts.count ?? DEFAULT_COUNT), past);
@@ -142,8 +140,9 @@ export async function runReaderControls(
 
   try {
     for (const card of cards) {
-      if (await overCeiling(CARD_INPUT_ESTIMATE)) {
-        stop = "daily image token ceiling reached";
+      const spentNow = await outputStop("images", { reserve: OUTPUT_RESERVE });
+      if (spentNow) {
+        stop = spentNow;
         break;
       }
       let text: string | undefined;
@@ -161,7 +160,9 @@ export async function runReaderControls(
         if (!res.ok) {
           // Every provider unavailable: the rest of the run would fail the same way.
           if (res.outage) {
-            stop = `vision provider unavailable: ${res.error}`.slice(0, 200);
+            stop = res.loopSpent
+              ? SHARE_SPENT
+              : `vision provider unavailable: ${res.error}`.slice(0, 200);
             break;
           }
           undecided++;

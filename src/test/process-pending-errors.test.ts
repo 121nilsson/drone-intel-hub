@@ -354,6 +354,26 @@ describe("processPending when every provider is out", () => {
     expect(kind && PROVIDER_OUTAGE_KINDS.has(kind)).toBe(true);
   });
 });
+it("stops extraction at its own share without a reason that cools the whole sync down", async () => {
+  const rows = [row("a", "Alpha drone post about a Lancet strike"), row("b", "Bravo drone post")];
+  const tier1 = extractor("never", "unused");
+  const retry = new Date(Date.now() + 3600000).toISOString();
+  tier1.extract = async () => {
+    throw new ProviderOutageError("All providers unavailable.", retry, false, true);
+  };
+  const rep = await processPending(
+    makeDispatches(rows),
+    { ...deps(tier1), deferOnOutage: true },
+    10,
+  );
+  expect(rep).toMatchObject({ processed: 0, failed: 1, extractionSpent: true });
+  expect(rep.stopReason).toContain("share of the day");
+  // source-sync writes a cooldown for these two, and a cooldown stops triage as well.
+  expect(providerErrorKind(rep.stopReason!)).toBeNull();
+  expect(rep.stopReason).not.toMatch(/^AI budget deferred until/);
+  expect(rows[0]).toMatchObject({ status: "pending" });
+  expect(rows[0]!.attempts).toBeUndefined();
+});
 it("defers just the oversized post and keeps the remaining batch moving", async () => {
   const rows = [row("a", "Alpha drone report"), row("b", "Bravo drone report")];
   const tier1 = extractor("never", "unused");

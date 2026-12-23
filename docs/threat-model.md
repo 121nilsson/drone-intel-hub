@@ -247,13 +247,15 @@ those limits, what the system searches for.
 
 ### Cost exhaustion
 
-The second reader, its controls, the system review, the jury and the relevance sampler share a
-daily token ceiling; dossier briefs have their own; gap collection has a daily search budget.
-Image reading, its controls and the second opinion have their own ceiling
-(`IMAGE_READ_DAILY_INPUT_TOKENS`, `IMAGE_READ_DAILY_OUTPUT_TOKENS`) and a cap of 20 images a run,
-and image storage has byte budgets, so a channel that floods pictures spends a bounded amount.
-Extraction itself has no daily token ceiling, only the batch cap, the run window and the provider
-pacer: a flood of distinct long posts raises extraction spend up to what the pacer allows.
+On a provider account with a weekly output quota every loop, extraction included, has a share of the
+day's output tokens (`src/entities/ops/loop-shares.ts`), enforced where each call is admitted: a
+flood of posts or pictures spends at most its own loop's share there and cannot starve the readers.
+A provider outside that account has no share, only the raw daily cap it is given
+(`<PROVIDER>_DAILY_OUTPUT_TOKENS`, unset by default). Image
+reading also has a cap of 20 images a run, image storage has byte budgets and gap collection has a
+daily search budget. Input tokens have only the account's weekly quota. On any other provider
+extraction has no daily ceiling, only the batch cap, the run window and the provider pacer: a flood
+of distinct long posts raises its spend up to what the pacer allows.
 Near-duplicates are suppressed; distinct text is not. Spend per purpose per day is now recorded
 (`src/shared/infra/ai-usage.server.ts`), so a flood is visible on the Operations page, but nothing
 stops it.

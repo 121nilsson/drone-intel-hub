@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { postText } from "@/entities/dispatch/post-text";
 import type { ImageText, RawDispatch } from "@/entities/dispatch/types";
 import {
@@ -18,6 +19,7 @@ import {
   LocalDispatchRepository,
   LocalDroneRepository,
 } from "@/shared/infra/storage/local-repository";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 import { mediaStore } from "./select.server";
 import { imageForModel } from "./image-kit.server";
 
@@ -37,9 +39,7 @@ import { imageForModel } from "./image-kit.server";
 const DEFAULT_MAX = 20;
 /** Stop after this many failed calls in a row: a provider that is down fails every picture. */
 const MAX_CONSECUTIVE_FAILURES = 3;
-/** The purposes the image ceiling counts, and the only ones. */
-export const IMAGE_PURPOSES = ["image_read", "image_controls", "image_review"] as const;
-export const OUTPUT_RESERVE = 2500;
+
 const CHARS_PER_TOKEN = 3;
 /** What one picture costs a vision model on the input side when the provider reports nothing. */
 const IMAGE_INPUT_ESTIMATE = 1500;
@@ -47,29 +47,6 @@ const IMAGE_INPUT_ESTIMATE = 1500;
 const MIN_HANDBACK_CHARS = 12;
 
 const ACTOR = "media:read";
-
-function positiveFromEnv(name: string, fallback: number): number {
-  const raw = process.env[name]?.trim();
-  if (!raw) return fallback;
-  const n = Number(raw.replace(/_/g, ""));
-  if (Number.isFinite(n) && n > 0) return Math.floor(n);
-  console.warn(`[media:read] ${name}=${raw} is not a positive number; using ${fallback}`);
-  return fallback;
-}
-
-export const imageCeiling = () => ({
-  input: positiveFromEnv("IMAGE_READ_DAILY_INPUT_TOKENS", 2_000_000),
-  output: positiveFromEnv("IMAGE_READ_DAILY_OUTPUT_TOKENS", 200_000),
-});
-
-/** What the image loops have used today (UTC day) against their one shared ceiling. */
-export async function imageTokenBudget(): Promise<{
-  used: { input: number; output: number };
-  ceiling: { input: number; output: number };
-}> {
-  const used = await serverServices().verification.usedToday(IMAGE_PURPOSES);
-  return { used, ceiling: imageCeiling() };
-}
 
 export interface ImageReadingReport {
   ran: boolean;
@@ -203,12 +180,9 @@ export async function runImageReading(
       const prompt = imageReadPrompt(candidates);
       const estimate =
         Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN) + IMAGE_INPUT_ESTIMATE;
-      const budget = await imageTokenBudget();
-      if (
-        budget.used.input + estimate > budget.ceiling.input ||
-        budget.used.output + OUTPUT_RESERVE > budget.ceiling.output
-      ) {
-        stop = `daily image token ceiling reached (${budget.used.input} input, ${budget.used.output} output today)`;
+      const spentUp = await outputStop("images");
+      if (spentUp) {
+        stop = spentUp;
         break;
       }
 
@@ -236,7 +210,11 @@ export async function runImageReading(
       if (!res || !res.ok) {
         // An outage or a missing model says nothing about this picture: do not spend its attempts.
         if (res && !res.ok && (res.outage || /No vision model configured/.test(res.error))) {
-          stop = res.outage ? `provider unavailable: ${res.error}` : res.error;
+          stop = res.loopSpent
+            ? SHARE_SPENT
+            : res.outage
+              ? `provider unavailable: ${res.error}`
+              : res.error;
           break;
         }
         await media.noteReadFailure(item.asset);

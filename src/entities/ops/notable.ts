@@ -46,6 +46,8 @@ export interface CeilingUse {
   used: number;
   ceiling: number;
   unit: string;
+  /** When it starts again, ISO; absent: at midnight UTC. */
+  resets?: string;
 }
 
 export interface NotableInput {
@@ -250,7 +252,7 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
         at: now,
         title: `Daily ceiling reached: ${c.name}`,
         summary: clip(
-          `${c.used} of ${c.ceiling} ${c.unit} used today; the work it pays for waits for the next UTC day.`,
+          `${c.used} of ${c.ceiling} ${c.unit} used today; the work it pays for waits until ${c.resets ? `${c.resets.slice(0, 16).replace("T", " ")} UTC` : "the next UTC day"}, or goes to another provider.`,
         ),
         link: "/operations#ceilings",
       });

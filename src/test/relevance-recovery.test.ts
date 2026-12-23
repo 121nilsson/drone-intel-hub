@@ -21,9 +21,9 @@ import { NOW, daysAgo, droneWithVerifiedClaimOn, post, setup } from "./relevance
 const model = vi.hoisted(() => ({
   calls: [] as { system: string; prompt: string; purpose?: string; tier?: string }[],
   answer: (_prompt: string): unknown => ({ named: false, name: "" }),
-  used: { input: 0, output: 0 },
+  used: 0,
   recorded: [] as [string, { input: number; output: number }][],
-  ceiling: { input: 1_000_000, output: 100_000 },
+  ceiling: 1000,
 }));
 vi.mock("@/shared/infra/ai-proxy.server", () => ({
   chatCompletionOnce: async (i: { system: string; prompt: string; purpose?: string }) => {
@@ -40,14 +40,14 @@ vi.mock("@/shared/infra/provider-env.server", () => ({
   readProviderEnvConfig: async () => ({ hasKey: true, tier1Model: "tier1-model" }),
 }));
 vi.mock("@/shared/infra/verification/entailment.server", () => ({
-  CEILING: model.ceiling,
   CHARS_PER_TOKEN: 3,
-  OUTPUT_RESERVE: 2500,
-  usedToday: async () => model.used,
   recordUsage: async (p: string, u: { input: number; output: number }) => {
     model.recorded.push([p, u]);
-    model.used = { input: model.used.input + u.input, output: model.used.output + u.output };
+    model.used += u.output;
   },
+}));
+vi.mock("@/shared/infra/loop-budget.server", () => ({
+  outputStop: async () => (model.used >= model.ceiling ? "daily token ceiling reached" : undefined),
 }));
 const { runRelevanceRecovery } = await import("@/shared/infra/ingest/relevance-recovery.server");
 const { refreshLearnedHints, resetRelevanceHints } =
@@ -60,8 +60,8 @@ beforeEach(() => {
   vi.unstubAllEnvs();
   model.calls = [];
   model.recorded = [];
-  model.used = { input: 0, output: 0 };
-  model.ceiling.input = 1_000_000;
+  model.used = 0;
+  model.ceiling = 1000;
   model.answer = () => ({ named: false, name: "" });
   resetRelevanceHints();
 });
@@ -429,7 +429,7 @@ describe("runRelevanceRecovery", () => {
       post({ sourceId: `s${i}`, text: `Weather ${i} today` }),
     );
     const env = await setup(posts);
-    model.ceiling.input = 350;
+    model.ceiling = 30;
     const r = await runRelevanceRecovery({ now: NOW });
     expect(r.reason).toContain("daily token ceiling reached");
     expect(model.calls.length).toBeGreaterThan(0);
@@ -444,7 +444,7 @@ describe("runRelevanceRecovery", () => {
 
   it("with the ceiling already reached it makes no call at all", async () => {
     await setup([post()]);
-    model.used = { input: model.ceiling.input, output: 0 };
+    model.used = model.ceiling;
     const r = await runRelevanceRecovery({ now: NOW });
     expect(model.calls).toHaveLength(0);
     expect(r.reason).toContain("daily token ceiling reached");

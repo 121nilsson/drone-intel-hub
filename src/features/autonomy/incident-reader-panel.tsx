@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Switch } from "@/components/ui/switch";
-import type { IncidentBudget, IncidentReaderStatus } from "@/shared/contracts/incidents";
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
+import type { IncidentReaderStatus } from "@/shared/contracts/incidents";
 import type { SwitchState } from "@/shared/contracts/switches-report";
 import { setSwitch } from "@/shared/infra/autonomy/switches.functions";
 import { fetchIncidentReader } from "@/shared/infra/incidents/reader.functions";
@@ -28,14 +29,16 @@ function stateOf(s: SwitchState, status: IncidentReaderStatus | null) {
   if (!s.on) return { tag: "off", tone: "muted", why: "It has not been switched on." };
   if (status?.stopped)
     return { tag: "on, not reading", tone: "warning", why: `Not reading: ${status.stopped}.` };
+  if (status?.newPostsWait)
+    return { tag: "on, archive only", tone: "warning", why: status.newPostsWait };
   return { tag: "on", tone: "success", why: "It reads every 15 minutes." };
 }
 
-function Spend({ label, budget }: { label: string; budget: IncidentBudget }) {
+function Spend({ label, budget }: { label: string; budget: OutputBudget }) {
   return (
     <Row label={label}>
-      {n(budget.used.input)} of {n(budget.ceiling.input)} tokens in, {n(budget.used.output)} of{" "}
-      {n(budget.ceiling.output)} out
+      {n(budget.used)} of {n(budget.ceiling)} output tokens
+      {budget.percent !== undefined && `, ${budget.percent}% of the account's day`}
     </Row>
   );
 }

@@ -43,11 +43,8 @@ import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
 import { summarizeRealErrors } from "@/entities/drone/real-error-controls";
 import type { ControlKind } from "@/entities/drone/verifier-controls";
 import { setServerServices } from "@/shared/infra/server-services.server";
-import {
-  CEILING,
-  runEntailment,
-  tokenUsageToday,
-} from "@/shared/infra/verification/entailment.server";
+import { outputBudget } from "@/shared/infra/loop-budget.server";
+import { runEntailment } from "@/shared/infra/verification/entailment.server";
 import {
   runVerifierControls,
   verifierControlsStatus,
@@ -198,7 +195,7 @@ describe("verifier controls over the VerificationRepo port", () => {
   });
 
   it("stops at the daily ceiling the ledger reports, before it calls a reader", async () => {
-    const fake = fakeVerification([post], { input: CEILING.input, output: 0 });
+    const fake = fakeVerification([post], { input: 0, output: 800_000 });
     setServerServices({ backend: backend(true), verification: fake.repo });
 
     const r = await runVerifierControls();
@@ -208,6 +205,21 @@ describe("verifier controls over the VerificationRepo port", () => {
     expect(hoisted.chatCompletionOnce).not.toHaveBeenCalled();
     expect(fake.controls).toEqual([]);
     expect(hoisted.recordAutonomyEvent).not.toHaveBeenCalled();
+  });
+
+  it("stops when its only reader has no tokens left for the readers today", async () => {
+    const fake = fakeVerification([post]);
+    setServerServices({ backend: backend(true), verification: fake.repo });
+    hoisted.chatCompletionOnce.mockResolvedValue({
+      ok: false,
+      error: "deferred",
+      outage: true,
+      loopSpent: true,
+    });
+    const r = await runVerifierControls();
+    expect(r.reason).toContain("share of the day's output tokens is used");
+    expect(hoisted.chatCompletionOnce).toHaveBeenCalledTimes(1);
+    expect(fake.usage).toEqual([]);
   });
 
   it("reports the controls' record from what the port stores for this entailment version", async () => {
@@ -235,7 +247,7 @@ describe("verifier controls over the VerificationRepo port", () => {
       verification: { ...fakeVerification([]).repo, usedToday },
     });
 
-    expect(await tokenUsageToday()).toEqual({ input: 7, output: 3, ceiling: CEILING });
+    expect(await outputBudget("readers")).toEqual({ used: 3, ceiling: 800_000, kind: "raw" });
     expect(usedToday).toHaveBeenCalledWith([
       "verifier",
       "challenger",
@@ -278,7 +290,7 @@ describe("the null adapter reproduces the old no-database behaviour", () => {
   });
 
   it("answers the status reads with nothing, as dbConfigured() === false did", async () => {
-    expect(await tokenUsageToday()).toEqual({ input: 0, output: 0, ceiling: CEILING });
+    expect(await outputBudget("readers")).toEqual({ used: 0, ceiling: 800_000, kind: "raw" });
     expect(await verifierControlsStatus()).toEqual({
       summary: summarizeControls([]),
       wrongSystem: summarizeWrongSystemControls([]),

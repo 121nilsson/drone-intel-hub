@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import {
   CHALLENGER_CONTROL_KIND,
   challengerFor,
@@ -25,15 +26,13 @@ import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import { claimFingerprint } from "@/shared/infra/verification/audit-freeze.server";
 import {
-  CEILING,
   CHARS_PER_TOKEN,
-  OUTPUT_RESERVE,
   ask,
   readerOptions,
   recordUsage,
   stampVotes,
-  usedToday,
 } from "@/shared/infra/verification/entailment.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 
 /**
  * The challenger's hourly run (entities/drone/challenger.ts): it reads, blind, the posts whose
@@ -119,7 +118,7 @@ export async function runChallenger(): Promise<ChallengerRun> {
   const { backend, verification } = serverServices();
   if (!backend.capabilities.sql) return empty("no database configured");
   if (!autonomySwitchEnabled("ai_challenger")) return empty("AI_CHALLENGER=off");
-  const options = challengerOptions();
+  let options = challengerOptions();
   if (!options.length) return empty("no AI provider configured");
 
   const drones = new LocalDroneRepository();
@@ -166,6 +165,10 @@ export async function runChallenger(): Promise<ChallengerRun> {
       break;
     }
     const excluded = new Set(post.due.flatMap((t) => [...excludedFamilies(t.claim)]));
+    if (!options.length) {
+      stop = SHARE_SPENT;
+      break;
+    }
     let remaining = options.filter((o) => !excluded.has(modelFamily(o.model)));
     if (!remaining.length) {
       report.noChallenger++;
@@ -176,12 +179,9 @@ export async function runChallenger(): Promise<ChallengerRun> {
     );
     const { system, prompt, truncated } = entailmentPrompt(post.text, questions);
     const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-    const spentToday = await usedToday();
-    if (
-      spentToday.input + estimate > CEILING.input ||
-      spentToday.output + OUTPUT_RESERVE > CEILING.output
-    ) {
-      stop = "daily token ceiling reached";
+    const spentUp = await outputStop("readers", { others: true });
+    if (spentUp) {
+      stop = spentUp;
       break;
     }
     report.posts++;
@@ -191,6 +191,8 @@ export async function runChallenger(): Promise<ChallengerRun> {
       remaining = remaining.filter((o) => o !== challenger);
       const res = await ask(challenger, system, prompt, "challenge");
       if (!res.ok) {
+        // Not asked again in this run; the other challengers go on.
+        if (res.loopSpent) options = options.filter((o) => o.provider !== challenger.provider);
         if (!res.outage) await recordUsage("challenger", { input: estimate, output: 0 });
         continue;
       }
@@ -335,14 +337,10 @@ async function askControls(
     const question = entailmentQuestion("1", c.drone, c.spec, c.claim);
     const { system, prompt, truncated } = entailmentPrompt(text, [question]);
     const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-    const spentToday = await usedToday();
-    if (
-      spentToday.input + estimate > CEILING.input ||
-      spentToday.output + OUTPUT_RESERVE > CEILING.output
-    )
-      break;
+    if (await outputStop("readers", { others: true })) break;
     const res = await ask(challenger, system, prompt, "challenge");
     if (!res.ok) {
+      if (res.loopSpent) break;
       if (!res.outage) await recordUsage("challenger", { input: estimate, output: 0 });
       continue;
     }

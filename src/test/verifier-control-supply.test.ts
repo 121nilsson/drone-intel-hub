@@ -49,7 +49,6 @@ import type {
 } from "@/shared/contracts/verification-repo";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { runVerifierControls } from "@/shared/infra/verification/controls.server";
-import { CEILING } from "@/shared/infra/verification/entailment.server";
 
 const claim = (over: Record<string, unknown> = {}): SpecClaim =>
   ({
@@ -689,7 +688,7 @@ describe("the hourly job, with a claim that was already an altered control", () 
 
   it("leaves the second half of the day's tokens to the vote's controls", async () => {
     const fake = repo(allThree());
-    fake.r.usedToday = async () => ({ input: CEILING.input * 0.6, output: 0 });
+    fake.r.usedToday = async () => ({ input: 0, output: 480_000 });
     setServerServices({ backend: backend(drones()), verification: fake.r });
     const held = await runVerifierControls();
     expect(held).toMatchObject({ asked: 0, realErrors: { asked: 0 } });
@@ -719,7 +718,7 @@ describe("the hourly job, with a claim that was already an altered control", () 
       answered++;
       return record(c);
     };
-    fake.r.usedToday = async () => ({ input: answered ? CEILING.input * 0.6 : 0, output: 0 });
+    fake.r.usedToday = async () => ({ input: 0, output: answered ? 480_000 : 0 });
     setServerServices({
       backend: backend([system("lancet-3", "Lancet-3", claims), ...drones().slice(1)]),
       verification: fake.r,

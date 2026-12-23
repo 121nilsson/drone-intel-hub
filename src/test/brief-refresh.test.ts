@@ -410,12 +410,12 @@ describe("the job", () => {
 
   it("stops at its own daily ceiling", async () => {
     await setup([drone("a"), drone("b")]);
-    model.used = { input: 1_000_000, output: 0 };
+    model.used = { input: 0, output: 600_000 };
     const r = await runBriefRefresh({ now: NOW });
     expect(model.calls).toBe(0);
-    expect(r.reason).toBe("daily token ceiling reached");
+    expect(r.reason).toContain("daily token ceiling reached");
 
-    vi.stubEnv("BRIEF_DAILY_INPUT_TOKENS", "10_000_000");
+    vi.stubEnv("BRIEF_DAILY_OUTPUT_TOKENS", "10_000_000");
     const r2 = await runBriefRefresh({ now: NOW });
     expect(r2.written).toHaveLength(2);
   });

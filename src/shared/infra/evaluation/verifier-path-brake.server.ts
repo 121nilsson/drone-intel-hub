@@ -16,6 +16,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { catalogueOf } from "@/shared/infra/catalog-view";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
+import { outputBudget, OUTPUT_RESERVE } from "@/shared/infra/loop-budget.server";
 import {
   PATH_BRAKE_ACTOR,
   PATH_EVENT_KINDS,
@@ -225,7 +226,7 @@ async function writeMeasured(m: PathMeasurement): Promise<string | null> {
 /** The held record's words: the claim count first, because the notification clips the rest. */
 function holdReason(r: PathHoldRecord): string {
   const cost = r.cost
-    ? ` The second reader would read ${r.cost.posts} post(s), about ${r.cost.inputTokens} input tokens (${pct(r.cost.shareOfCeiling)} of its ${r.cost.ceiling.input} a day)${r.overCeiling ? ", over today's ceiling: held anyway" : ""}.`
+    ? ` The second reader would read ${r.cost.posts} post(s), about ${r.cost.outputTokens} output tokens (${pct(r.cost.shareOfCeiling)} of the readers' ${r.cost.budget.ceiling} a day)${r.overCeiling ? ", more than is left today: held anyway" : ""}.`
     : " The second reader's cost could not be estimated; only the claim count is recorded.";
   return `Verifier path ${r.rule} (${PASS_PATH_INFO[r.rule].label}) held: ${r.claims} claim(s) turn uncertain until a later verifier version's measurement is within budget. Constructed errors passed on ${r.leaks} of ${r.posts} real posts (upper bound ${pct(r.bound)}, budget 5 %); kinds counted: ${r.counted.join(", ")}.${cost} Undo it from the Ledger.`;
 }
@@ -293,19 +294,18 @@ function turningUncertain(drones: readonly Drone[], rule: PassPathRule): HeldCla
 async function costOf(claims: readonly HeldClaim[]): Promise<PathHoldCost | null> {
   try {
     // Imported here: the reader's module reads its provider configuration at load.
-    const { CEILING, CHARS_PER_TOKEN, OUTPUT_RESERVE, usedToday } =
-      await import("@/shared/infra/verification/entailment.server");
+    const { CHARS_PER_TOKEN } = await import("@/shared/infra/verification/entailment.server");
     const ids = [...new Set(claims.flatMap((c) => (c.claim.sourceId ? [c.claim.sourceId] : [])))];
     const texts = new Map<string, string>();
     for (let i = 0; i < ids.length; i += COST_BATCH)
       for (const [id, text] of await postTexts(ids.slice(i, i + COST_BATCH))) texts.set(id, text);
+    const budget = await outputBudget("readers");
     return holdCost({
       claims,
       texts,
-      ceiling: CEILING,
-      usedToday: await usedToday(),
+      budget,
       charsPerToken: CHARS_PER_TOKEN,
-      outputReserve: OUTPUT_RESERVE,
+      outputReserve: budget.reserve ?? OUTPUT_RESERVE,
     });
   } catch (e) {
     console.error(`[${PATH_BRAKE_ACTOR}] could not estimate the second reader's cost`, e);

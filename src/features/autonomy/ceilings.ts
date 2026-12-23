@@ -1,7 +1,7 @@
 import type { CostCeiling } from "@/shared/contracts/cost-report";
 
 /**
- * The daily ceilings as single uses: a ceiling with input and output is two, a search budget one.
+ * The daily ceilings as single uses, a loop's output tokens or a search budget.
  * The Operations page puts the ones that are nearly used up first and Engine health names them;
  * both ask here, so "nearly" means the same. Pure.
  */
@@ -12,7 +12,7 @@ export const NEAR_CEILING = 0.8;
 export interface CeilingUse {
   id: string;
   name: string;
-  what: "input" | "output" | "searches";
+  what: "output" | "searches";
   used: number;
   ceiling: number;
   share: number;
@@ -38,10 +38,7 @@ export function ceilingUses(ceilings: readonly CostCeiling[]): CeilingUse[] {
         });
     };
     if (c.searches) add("searches", c.searches.used, c.searches.ceiling);
-    else if (c.tokens) {
-      add("input", c.tokens.used.input, c.tokens.ceiling.input);
-      add("output", c.tokens.used.output, c.tokens.ceiling.output);
-    }
+    else if (c.output) add("output", c.output.used, c.output.ceiling);
   }
   return uses.sort((a, b) => b.share - a.share);
 }

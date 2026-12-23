@@ -44,6 +44,7 @@ export async function callWithProviders(
   let lastError = "All providers failed";
   let allOutage = true;
   let oversized = false;
+  let loopSpent = false;
   let budgetRetryAt: string | undefined;
 
   // The configured model belongs to the highest-priority provider; every other provider is asked
@@ -94,6 +95,7 @@ export async function callWithProviders(
       });
       if (result.ok) return { ...result, provider: provider.name };
       if (result.oversized) oversized = true;
+      if (result.loopSpent) loopSpent = true;
       if (result.budgetRetryAt && (!budgetRetryAt || result.budgetRetryAt < budgetRetryAt))
         budgetRetryAt = result.budgetRetryAt;
       lastError = result.error;
@@ -127,6 +129,7 @@ export async function callWithProviders(
     provider: ready.map((p) => p.name).join(", "),
     outage: allOutage,
     ...(oversized && allOutage ? { oversized: true } : {}),
+    ...(loopSpent && allOutage ? { loopSpent: true } : {}),
     ...(budgetRetryAt && allOutage ? { budgetRetryAt } : {}),
   };
 }

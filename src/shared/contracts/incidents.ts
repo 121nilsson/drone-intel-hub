@@ -1,3 +1,4 @@
+import type { OutputBudget } from "./ai-budget";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { ControlAnswer, IncidentReaderStanding } from "@/entities/incident/reader-controls";
 import type { IncidentPost, ReadScope } from "@/entities/incident/reading";
@@ -102,12 +103,6 @@ export interface IncidentReadRepo {
   ): Promise<void>;
 }
 
-/** Tokens used today (UTC day) against a ceiling. */
-export interface IncidentBudget {
-  used: { input: number; output: number };
-  ceiling: { input: number; output: number };
-}
-
 /** The incident reader against the main extraction, over the events whose posts it has all read. */
 export interface ReaderAgreement {
   /** Events with a place, and how many of them the reader found too. The others stay, marked. */
@@ -121,11 +116,15 @@ export interface IncidentReaderStatus {
   reader?: IncidentReader;
   /** Why it writes nothing now; absent when it reads. */
   stopped?: string;
+  /** Set when only the new posts wait for more output tokens; the archive is still read. */
+  newPostsWait?: string;
   /** The reader's controls and the bar they are held to. */
   standing: IncidentReaderStanding;
   bar: { foundShare: number; maxInvented: number };
-  today: IncidentBudget;
-  backfill: IncidentBudget;
+  /** The day's output, new posts and the reader's controls. */
+  today: OutputBudget;
+  /** The day's output, the archive. */
+  backfill: OutputBudget;
   /** Posts of the last two days still to read. */
   waiting: number;
   /** Older posts within the backfill window still to read, and why they wait when they do. */

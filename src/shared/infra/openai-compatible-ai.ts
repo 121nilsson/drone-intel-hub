@@ -71,7 +71,7 @@ const REQUOTE_SYS =
 /** A failed call as an exception, typed so a queue can tell a provider outage from a bad post. */
 function failure(r: Extract<ChatResult, { ok: false }>): Error {
   return r.outage
-    ? new ProviderOutageError(r.error, r.budgetRetryAt, r.oversized)
+    ? new ProviderOutageError(r.error, r.budgetRetryAt, r.oversized, r.loopSpent)
     : new Error(r.error);
 }
 

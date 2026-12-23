@@ -1,4 +1,5 @@
 import type { ImageVerdict, MediaAsset } from "@/entities/media/types";
+import type { OutputBudget } from "./ai-budget";
 import type { MediaStats } from "./media-store";
 
 /** What the Operations page shows about stored images. Read by `fetchMediaStatus`. */
@@ -12,11 +13,12 @@ export interface MediaStatus {
   };
   /** Whether the `media_collection` switch is on. */
   collecting: boolean;
-  /** Image reading: the switch, the vision models set (names only) and today's token use. */
+  /** Image reading: the switch, the vision models set (names only) and today's output. */
   reading: {
     enabled: boolean;
     readers: { provider: string; model: string }[];
-    tokens: { used: { input: number; output: number }; ceiling: { input: number; output: number } };
+    /** Null when it could not be read. */
+    output: OutputBudget | null;
     /** Why nothing is read, when nothing is. */
     reason?: string;
   };

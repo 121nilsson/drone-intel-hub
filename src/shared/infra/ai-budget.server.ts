@@ -26,6 +26,9 @@ export function budgetPolicy(provider: string): BudgetPolicy | null {
     input: free ? null : limit(prefix + "WEEKLY_INPUT_TOKENS"),
     output: free ? null : limit(prefix + "WEEKLY_OUTPUT_TOKENS"),
   };
+  const dailyOutput = free ? null : limit(prefix + "DAILY_OUTPUT_TOKENS");
+  if (dailyOutput !== null && weekly.output === null)
+    throw new Error(prefix + "DAILY_OUTPUT_TOKENS needs a weekly output quota");
   const mapping = process.env[name + "_BUDGET_ACCOUNT"]?.trim();
   if (mapping && !/^\w+$/.test(mapping)) throw new Error("Invalid " + name + "_BUDGET_ACCOUNT");
   if ((mapping || type === "quota") && !free && weekly.input === null && weekly.output === null)
@@ -45,6 +48,7 @@ export function budgetPolicy(provider: string): BudgetPolicy | null {
     account,
     daily,
     weekly,
+    dailyOutput,
     reservePercent: percent("RESERVE_PERCENT", 5),
     unlabelledPercent: percent("UNLABELLED_PERCENT", 10),
     resetMinute: resetMinute(reset),

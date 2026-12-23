@@ -76,6 +76,11 @@ export type ChatResult =
       outage?: boolean;
       budgetRetryAt?: string;
       oversized?: boolean;
+      /**
+       * The calling loop has used its share of the account's day (entities/ops/loop-shares.ts) and
+       * no other provider answered. It says nothing about the other loops.
+       */
+      loopSpent?: boolean;
     };
 
 /** Injectable transport so callers choose the RPC bridge (browser) or direct (server task). */

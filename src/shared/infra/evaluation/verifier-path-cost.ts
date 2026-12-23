@@ -1,5 +1,6 @@
 import { entailmentPrompt, entailmentQuestion } from "@/entities/drone/entailment";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
 import type { PathHoldCost } from "@/shared/contracts/verifier-paths";
 
 /**
@@ -10,7 +11,7 @@ import type { PathHoldCost } from "@/shared/contracts/verifier-paths";
  * (verification/entailment.server.ts). That is an upper estimate: a claim the reader has already
  * read under an unchanged post and figure is not read again.
  *
- * Pure: the posts, the ceiling and what was spent today come in as arguments.
+ * Pure: the posts and the readers' output for the day come in as arguments.
  */
 
 export interface HeldClaim {
@@ -24,8 +25,7 @@ export function holdCost(input: {
   claims: readonly HeldClaim[];
   /** Post text by post id; a claim whose post is not here is counted in `withoutPost`. */
   texts: ReadonlyMap<string, string>;
-  ceiling: { input: number; output: number };
-  usedToday: { input: number; output: number };
+  budget: OutputBudget;
   charsPerToken: number;
   outputReserve: number;
 }): PathHoldCost {
@@ -55,14 +55,11 @@ export function holdCost(input: {
     posts: byPost.size,
     inputTokens,
     outputTokens,
-    ceiling: input.ceiling,
-    usedToday: input.usedToday,
-    shareOfCeiling: input.ceiling.input ? inputTokens / input.ceiling.input : 0,
+    budget: input.budget,
+    shareOfCeiling: input.budget.ceiling ? outputTokens / input.budget.ceiling : 0,
     withoutPost,
   };
 }
 
-/** Whether the second reader could not read the held claims within today's ceiling. */
-export const overCeiling = (c: PathHoldCost) =>
-  c.usedToday.input + c.inputTokens > c.ceiling.input ||
-  c.usedToday.output + c.outputTokens > c.ceiling.output;
+/** Whether the second reader could not read the held claims within the readers' output today. */
+export const overCeiling = (c: PathHoldCost) => c.budget.used + c.outputTokens > c.budget.ceiling;

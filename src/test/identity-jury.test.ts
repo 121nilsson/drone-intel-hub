@@ -268,6 +268,18 @@ describe("runJury", () => {
     expect(env.events.at(-1)!.after).toMatchObject({ checked: [] });
   });
 
+  it("does not count a decision as checked when the second of two calls is refused for the day", async () => {
+    await identityLoopSetup([lancet()], { reports, at: AT, history: [earned()] });
+    answering(bothDifferent);
+    vi.mocked(ask)
+      .mockResolvedValueOnce({ ok: true, content: "{}" })
+      .mockResolvedValueOnce({ ok: false, outage: true, loopSpent: true });
+    expect(await runJury({ now: NOW })).toMatchObject({
+      checked: 0,
+      reason: expect.stringContaining("share of the day"),
+    });
+  });
+
   it("reads the next decision when no reader answers about one", async () => {
     // One that never gets an answer is drawn again every day: it must not keep the brake off the rest.
     const two = drone("lancet", "Lancet", {

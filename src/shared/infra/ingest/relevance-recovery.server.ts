@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { NAME_STOPWORDS } from "@/entities/drone/catalog-names";
 import { isGenericAlias } from "@/entities/drone/alias-policy";
 import {
@@ -31,13 +32,8 @@ import {
   LocalDispatchRepository,
   LocalDroneRepository,
 } from "@/shared/infra/storage/local-repository";
-import {
-  CEILING,
-  CHARS_PER_TOKEN,
-  OUTPUT_RESERVE,
-  recordUsage,
-  usedToday,
-} from "@/shared/infra/verification/entailment.server";
+import { CHARS_PER_TOKEN, recordUsage } from "@/shared/infra/verification/entailment.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 
 /**
  * The relevance gate checked against itself (docs/architecture.md, "Relevance recovery").
@@ -174,9 +170,9 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
     for (const { d, control } of queue) {
       const { system, prompt } = relevancePrompt(d.text);
       const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-      const used = await usedToday();
-      if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output) {
-        report.reason = `daily token ceiling reached (${used.input} input, ${used.output} output today)`;
+      const stop = await outputStop("readers", { others: true });
+      if (stop) {
+        report.reason = stop;
         break;
       }
       const res = await chatCompletionOnce({
@@ -194,7 +190,7 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
           report.tokens.input += estimate;
         }
         if (res.outage) {
-          report.reason = "provider outage";
+          report.reason = "loopSpent" in res && res.loopSpent ? SHARE_SPENT : "provider outage";
           break;
         }
         continue;

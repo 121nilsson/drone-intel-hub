@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { PIPELINE_VERSION } from "../ingest/pipeline-version";
 import fs from "node:fs";
 import path from "node:path";
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { textLanguage } from "@/entities/drone/audit";
 import type { Candidate, Drone } from "@/entities/drone/types";
 import { lexiconOf, type StoredTaxonomyTerm } from "@/entities/normalization/taxonomy";
@@ -16,7 +17,8 @@ import {
   type ServerExtraction,
 } from "@/shared/infra/ingest/server-extraction.server";
 import { serverServices } from "@/shared/infra/server-services.server";
-import { CHARS_PER_TOKEN, OUTPUT_RESERVE } from "@/shared/infra/verification/entailment.server";
+import { CHARS_PER_TOKEN } from "@/shared/infra/verification/entailment.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 import type { EvalFixture } from "./evaluation-types";
 import { mutateFixtures, type ProbeVariant } from "./probe-mutations";
 import { gradedDigest, gradeProbe, probeRoute } from "./probe-grade";
@@ -50,9 +52,6 @@ import { snapshotCandidates, snapshotDrones } from "./probe-snapshot";
 export const PROBE_PURPOSE = "probe";
 /** A run stops starting new probes after this long; a reasoning model can take a minute a post. */
 export const PROBE_RUN_MS = 20 * 60_000;
-/** The catalogue shortlist and system prompt sent with every post, roughly, in tokens. */
-const PROMPT_OVERHEAD_TOKENS = 2_000;
-const PROMPT_CHARS = 30_000;
 
 function positiveFromEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
@@ -63,26 +62,6 @@ function positiveFromEnv(name: string, fallback: number): number {
 
 /** Posts probed per run, read at call time. */
 export const probesPerRun = () => positiveFromEnv("PROBES_PER_RUN", 30);
-
-/**
- * The probes' own daily ceiling, apart from the second reader's: probes late in the day are not
- * starved by the readers, and they cannot starve them. About 30 posts at ~3k tokens in fit the
- * input; the output is set for a reasoning model's thinking.
- */
-export const probeCeiling = () => ({
-  input: positiveFromEnv("PROBE_DAILY_INPUT_TOKENS", 150_000),
-  output: positiveFromEnv("PROBE_DAILY_OUTPUT_TOKENS", 80_000),
-});
-
-export const probeUsageToday = () => serverServices().verification.usedToday([PROBE_PURPOSE]);
-
-/** Whether one more reading of `text` fits under the probes' daily ceiling. */
-async function probeFits(text: string, ceiling = probeCeiling()): Promise<boolean> {
-  const used = await probeUsageToday();
-  const estimate =
-    Math.ceil(Math.min(text.length, PROMPT_CHARS) / CHARS_PER_TOKEN) + PROMPT_OVERHEAD_TOKENS;
-  return used.input + estimate <= ceiling.input && used.output + OUTPUT_RESERVE <= ceiling.output;
-}
 
 export interface ProbeFixture extends ProbeVariant {
   kind: "positive" | "negative" | "mutation" | "seed" | "external";
@@ -340,7 +319,7 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
   const taxonomies = readOnlyTerms((termDocs ?? []).map((r) => r.doc));
   const extraction =
     opts.extraction ?? (await serverExtraction(probeTransport(), undefined, { probe: true }));
-  const ceiling = probeCeiling();
+
   const runId = crypto.randomUUID();
   const rows: ProbeRow[] = [];
   const routes = new Set<string>();
@@ -352,8 +331,10 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
       report.reason = `stopped after ${Math.round(PROBE_RUN_MS / 60_000)} minutes`;
       break;
     }
-    if (!(await probeFits(fx.text, ceiling))) {
-      report.reason = "daily token ceiling reached";
+    // Their own part of the day: the readers cannot starve them, nor they the readers.
+    const stop = await outputStop("probes");
+    if (stop) {
+      report.reason = stop;
       break;
     }
     const drones = snapshotDrones(baseDrones);
@@ -367,7 +348,7 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
       result = await runTwoTier(fx.text, fx.source, deps);
     } catch (e) {
       if (e instanceof ProviderOutageError) {
-        report.reason = `provider outage: ${e.message}`;
+        report.reason = e.loopSpent ? SHARE_SPENT : `provider outage: ${e.message}`;
         break;
       }
       report.failed++;

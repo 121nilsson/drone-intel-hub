@@ -43,6 +43,8 @@ export interface ProcessReport {
   /** Documents leased exclusively by this run - 0 when another worker holds them all. */ leased: number;
   /** Why this batch stopped, when a provider or pipeline error aborted the rest. */
   stopReason?: string;
+  /** The batch stopped only because extraction used its share of the day; other loops may call. */
+  extractionSpent?: boolean;
   heuristicOnly?: number;
   tier1Calls?: number;
   tier2Calls?: number;

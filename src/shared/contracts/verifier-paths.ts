@@ -1,4 +1,5 @@
 import type { PassPathRule } from "@/entities/drone/verifier-paths";
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
 import type { AuditTally } from "@/shared/contracts/verification";
 
 /**
@@ -51,7 +52,7 @@ export interface PathMeasurement {
   counted: string[];
 }
 
-/** What a hold would do, set against the second reader's daily ceiling (null: not estimable). */
+/** What a hold would do, set against the readers' output for the day (null: not estimable). */
 export interface PathHoldCost {
   /** Claims whose state turns from verified to uncertain. */
   claims: number;
@@ -60,9 +61,8 @@ export interface PathHoldCost {
   inputTokens: number;
   /** Budgeted at the reader's per-call output reserve, as the reader budgets it before a call. */
   outputTokens: number;
-  ceiling: { input: number; output: number };
-  usedToday: { input: number; output: number };
-  /** The input estimate as a share of the daily ceiling. */
+  budget: OutputBudget;
+  /** The output estimate as a share of the readers' output for a day. */
   shareOfCeiling: number;
   /** Claims whose post text could not be read, left out of the token estimate. */
   withoutPost: number;
@@ -84,7 +84,7 @@ export interface PathHoldRecord {
   /** Claims turned uncertain by the hold. */
   claims: number;
   cost: PathHoldCost | null;
-  /** Over the second reader's ceiling: held anyway. */
+  /** Over what the readers have left today: held anyway. */
   overCeiling: boolean;
 }
 

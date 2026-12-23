@@ -29,11 +29,8 @@ vi.mock("@/shared/infra/ai-proxy.server", () => ({
 vi.mock("@/shared/infra/media/image-kit.server", () => ({
   imageForModel: () => ({ mime: "image/jpeg", bytes: new Uint8Array([1, 2, 3]) }),
 }));
-vi.mock("@/shared/infra/media/image-reading.server", () => ({
-  imageTokenBudget: async () => ({
-    used: { input: vision.ceilingReached ? 9_000_000 : 0, output: 0 },
-    ceiling: { input: 1_000_000, output: 100_000 },
-  }),
+vi.mock("@/shared/infra/loop-budget.server", () => ({
+  outputStop: async () => (vision.ceilingReached ? "daily token ceiling reached" : undefined),
 }));
 const { runImageReview, reviewCandidates } =
   await import("@/shared/infra/media/image-review.server");

@@ -1,6 +1,6 @@
+import type { OutputBudget } from "@/shared/contracts/ai-budget";
 import { createServerFn } from "@tanstack/react-start";
 import type {
-  TokenUsageToday,
   AuditAnswer,
   AuditDisagreement,
   AuditSecondLook,
@@ -127,8 +127,8 @@ export const fetchVerifierControls = createServerFn({ method: "GET" }).handler(
 );
 
 export const fetchTokenUsage = createServerFn({ method: "GET" }).handler(
-  async (): Promise<TokenUsageToday> => {
-    const { tokenUsageToday } = await import("./entailment.server");
-    return await tokenUsageToday();
+  async (): Promise<OutputBudget> => {
+    const { outputBudget } = await import("@/shared/infra/loop-budget.server");
+    return await outputBudget("readers");
   },
 );

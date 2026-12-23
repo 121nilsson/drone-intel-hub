@@ -12,7 +12,7 @@ import {
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { visionReaders } from "@/shared/infra/ai-proxy.server";
-import { imageCeiling, imageTokenBudget } from "@/shared/infra/media/image-reading.server";
+import { isSpent, outputBudget } from "@/shared/infra/loop-budget.server";
 import { mediaBudgets, mediaStore } from "@/shared/infra/media/select.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDispatchRepository } from "@/shared/infra/storage/local-repository";
@@ -24,19 +24,15 @@ const STATS_DAYS = 14;
 async function readingStatus(): Promise<MediaStatus["reading"]> {
   const enabled = autonomySwitchEnabled("image_reading");
   const readers = visionReaders();
-  const budget = await imageTokenBudget().catch(() => null);
-  const tokens = budget
-    ? { used: budget.used, ceiling: budget.ceiling }
-    : { used: { input: 0, output: 0 }, ceiling: imageCeiling() };
+  const output = await outputBudget("images").catch(() => null);
   const reason = !enabled
     ? "the image_reading switch is off"
     : !readers.length
       ? "no vision model is set: set <PROVIDER>_VISION_MODEL for a provider that has a key"
-      : budget &&
-          (budget.used.input >= budget.ceiling.input || budget.used.output >= budget.ceiling.output)
-        ? "today's token ceiling for reading images is reached"
+      : output && isSpent(output)
+        ? "today's output tokens for reading images are used"
         : undefined;
-  return { enabled, readers, tokens, ...(reason ? { reason } : {}) };
+  return { enabled, readers, output, ...(reason ? { reason } : {}) };
 }
 
 export async function mediaStatus(): Promise<MediaStatus> {

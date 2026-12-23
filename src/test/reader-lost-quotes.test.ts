@@ -238,6 +238,18 @@ describe("a claim whose answer was lost to its quote is asked again", () => {
     expect(claims().map((c) => c.entailment!.verdict)).toEqual(Array(3).fill("supported"));
   });
 
+  it("ends when its only reader is refused for the day, not at the cap of posts tried", async () => {
+    hoisted.chatCompletionOnce.mockResolvedValue({
+      ok: false,
+      error: "deferred",
+      outage: true,
+      loopSpent: true,
+    });
+    const r = await runEntailment();
+    expect(r.reason).toContain("share of the day's output tokens is used");
+    expect(hoisted.chatCompletionOnce).toHaveBeenCalledTimes(1);
+  });
+
   it("stores answers as it goes, so a run cut off keeps what it has paid for", async () => {
     // Never read, so all seven are due in one run; the restart comes during the seventh call.
     ids.push("p4", "p5", "p6", "p7");

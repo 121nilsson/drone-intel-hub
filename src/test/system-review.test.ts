@@ -19,15 +19,13 @@ import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 const model = vi.hoisted(() => ({
   reply: "{}",
   calls: 0,
-  used: { input: 0, output: 0 },
+  stop: undefined as string | undefined,
   readers: [{ provider: "test", model: "reader-model" }],
   failing: new Set<string>(),
   asked: [] as string[],
 }));
 vi.mock("@/shared/infra/verification/entailment.server", () => ({
-  CEILING: { input: 1_000_000, output: 100_000 },
   CHARS_PER_TOKEN: 3,
-  OUTPUT_RESERVE: 2500,
   readerOptions: () => model.readers,
   ask: async (reader: { provider: string }) => {
     model.calls++;
@@ -36,9 +34,9 @@ vi.mock("@/shared/infra/verification/entailment.server", () => ({
       return { ok: false, outage: false, error: "The operation was aborted due to timeout" };
     return { ok: true, content: model.reply, usage: { input: 100, output: 20 } };
   },
-  usedToday: async () => model.used,
   recordUsage: async () => {},
 }));
+vi.mock("@/shared/infra/loop-budget.server", () => ({ outputStop: async () => model.stop }));
 const { runSystemReview } = await import("@/shared/infra/identity/system-review.server");
 
 const spec = {
@@ -171,7 +169,6 @@ describe("runSystemReview", () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
     model.calls = 0;
-    model.used = { input: 0, output: 0 };
     model.readers = [{ provider: "test", model: "reader-model" }];
     model.failing = new Set();
     model.asked = [];
@@ -233,8 +230,8 @@ describe("runSystemReview", () => {
       reason: "switched off",
     });
     vi.unstubAllEnvs();
-    model.used = { input: 1_000_000, output: 0 };
-    expect(await runSystemReview({ now: NOW })).toMatchObject({ ran: false });
+    model.stop = "daily token ceiling reached";
+    expect(await runSystemReview({ now: NOW })).toMatchObject({ ran: false, reason: model.stop });
     expect(model.calls).toBe(0);
     expect((await env.stored()).identityReview).toBeUndefined();
   });

@@ -144,12 +144,12 @@ describe("known-answer probes", () => {
   });
 
   it("stop at the probes' own daily token ceiling", async () => {
-    const { recorded } = fakes({ used: { input: 10_000_000, output: 0 } });
+    const { recorded } = fakes({ used: { input: 0, output: 80_000 } });
     const r = await runProbes({
       extraction: heuristicExtraction(),
       fixtures: fixtures.slice(0, 3),
     });
-    expect(r.reason).toBe("daily token ceiling reached");
+    expect(r.reason).toContain("daily token ceiling reached");
     expect(r.probed).toBe(0);
     expect(recorded).toEqual([]);
   });

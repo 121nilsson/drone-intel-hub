@@ -7,7 +7,7 @@ import {
   summarizeProbes,
   type ProbeReport,
 } from "./probe-strata";
-import { probeCeiling, probeUsageToday } from "./probes.server";
+import { outputBudget } from "@/shared/infra/loop-budget.server";
 
 /** The probe results as the Autonomy page and the Briefing show them. Read-only. */
 export async function probeReport(now = new Date()): Promise<ProbeReport> {
@@ -18,7 +18,7 @@ export async function probeReport(now = new Date()): Promise<ProbeReport> {
   return {
     summary: summarizeProbes(rows, now),
     problems: probeProblems(rows, now),
-    ...(sql ? { tokens: { used: await probeUsageToday(), ceiling: probeCeiling() } } : {}),
+    ...(sql ? { output: await outputBudget("probes") } : {}),
   };
 }
 

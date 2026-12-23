@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { mentionsName } from "@/entities/drone/name-key";
 import {
   controlError,
@@ -23,14 +24,8 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { getAvailableProviders, getProviderModel } from "@/shared/infra/ai-providers";
 import { parseModelJson } from "@/shared/infra/model-json";
 import { serverServices } from "@/shared/infra/server-services.server";
-import {
-  ask,
-  CEILING,
-  CHARS_PER_TOKEN,
-  OUTPUT_RESERVE,
-  recordUsage,
-  usedToday,
-} from "@/shared/infra/verification/entailment.server";
+import { ask, CHARS_PER_TOKEN, recordUsage } from "@/shared/infra/verification/entailment.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 import { decisionWithdrawal, type DecisionRef } from "./withdraw-decision.server";
 
 /**
@@ -74,8 +69,8 @@ const skipped = (reason: string): JuryReport => ({
 export const readerKey = (r: ReaderOption) => `${r.provider}:${r.model}`;
 
 /**
- * Both readers' answers to one blind case, each call under the shared daily token ceiling as
- * `jury`; `stop` says why when the ceiling ends the run. Shared by the AI brake and the duplicate
+ * Both readers' answers to one blind case, each call counted as `jury` in the readers' output for
+ * the day; `stop` says why when that ends the run. Shared by the AI brake and the duplicate
  * jury (duplicate-jury.server.ts), so a case is asked, read and quote-checked one way. A reader
  * that fails has no entry in the answers, and is never replaced by another model.
  */
@@ -89,13 +84,13 @@ export async function askReaders(
   const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
   const answers = new Map<string, JuryReading>();
   for (const reader of readers) {
-    const used = await usedToday();
-    if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output)
-      return {
-        stop: `daily token ceiling reached (${used.input} input, ${used.output} output today)`,
-      };
+    // Its readers are fixed, so a spent share stops it: no other provider may answer for them.
+    const stop = await outputStop("readers");
+    if (stop) return { stop };
     const res = await ask(reader, system, prompt, "jury");
     if (!res.ok) {
+      // Half a jury must not count as having read the case.
+      if (res.loopSpent) return { stop: SHARE_SPENT };
       if (!res.outage) await recordUsage("jury", { input: estimate, output: 0 });
       continue;
     }

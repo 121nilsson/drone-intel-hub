@@ -29,7 +29,7 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
         provider: "test",
         account,
         model: "demo",
-        purpose: "probe",
+        purpose: "extraction_tier1",
         id: randomUUID(),
         sentAt: new Date().toISOString(),
         requestKey,
@@ -50,6 +50,7 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
         daily: { input: null, output: null },
         resetMinute: 0,
         reservePercent: 0,
+        dailyOutput: null,
         unlabelledPercent: 10,
       };
       await usage.budget!.preview!(policy);
@@ -68,6 +69,25 @@ it.skipIf(process.env["TEST_ANALYTICS_FIXTURE"] !== "yes")(
       const admitUnlabelled = (unlabelledPercent: number) =>
         usage.budget!.admit({ ...policy, unlabelledPercent }, unlabelled(), 500);
       expect(await admitUnlabelled(10)).toMatchObject({ allowed: false, direction: "output" });
+      // A loop is refused at its share of the day (probes 2 %), extraction's own still has room.
+      const labelled = (purpose: string, over = {}) =>
+        usage.budget!.admit({ ...policy, ...over }, { ...unlabelled(), purpose }, 500);
+      expect(await labelled("probe")).toMatchObject({
+        allowed: false,
+        scope: "loop",
+        direction: "output",
+      });
+      // The fixed most of a day acts at once on a day already paced, and outranks the share.
+      expect(await labelled("extraction_tier1", { dailyOutput: 2600 })).toMatchObject({
+        allowed: false,
+        scope: "account",
+      });
+      expect(await usage.budget!.outputToday({ ...policy, dailyOutput: 2600 })).toMatchObject({
+        allowance: 2600,
+        used: { extraction_tier1: 2500 },
+        reserve: { extraction_tier1: 2500 },
+      });
+      expect((await usage.budget!.outputToday(policy)).allowance).toBeGreaterThan(2600);
       // Two at once share the account's lock, so only one fits.
       const both = await Promise.all([admitUnlabelled(30), admitUnlabelled(30)]);
       expect(both.filter((r) => r.allowed)).toHaveLength(1);

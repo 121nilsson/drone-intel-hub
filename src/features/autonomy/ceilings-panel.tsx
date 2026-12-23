@@ -41,28 +41,27 @@ function Use({ used, ceiling, unit }: { used: number; ceiling: number; unit?: st
 const columns: readonly Column<CostCeiling>[] = [
   { id: "name", header: "Ceiling", cell: (c) => <span className="font-medium">{c.name}</span> },
   {
-    id: "in",
-    header: "Input today, or searches in 24 h",
+    id: "use",
+    header: "Output today, or searches in 24 h",
     cell: (c) =>
       c.unavailable ? (
         <span className="text-xs text-destructive">could not be read: {c.unavailable}</span>
       ) : c.searches ? (
         <Use used={c.searches.used} ceiling={c.searches.ceiling} unit="searches" />
-      ) : c.tokens ? (
-        <Use used={c.tokens.used.input} ceiling={c.tokens.ceiling.input} />
+      ) : c.output ? (
+        <Use used={c.output.used} ceiling={c.output.ceiling} />
       ) : (
         "—"
       ),
   },
   {
-    id: "out",
-    header: "Output today",
-    cell: (c) =>
-      c.tokens && !c.unavailable ? (
-        <Use used={c.tokens.used.output} ceiling={c.tokens.ceiling.output} />
-      ) : (
-        <span className="text-muted-foreground">—</span>
-      ),
+    id: "share",
+    header: "Share of the day",
+    cell: (c) => (
+      <span className="font-mono text-xs tabular-nums">
+        {c.output?.percent === undefined ? "—" : `${c.output.percent}%`}
+      </span>
+    ),
   },
   {
     id: "stops",
@@ -83,7 +82,9 @@ export function CeilingsPanel({ id }: { id?: string }) {
   const uses = ceilingUses(ceilings);
   const near = nearCeilings(ceilings);
   const unread = unreadCeilings(ceilings);
-  // A ceiling's place is its most used direction; one without a use goes last.
+  // The first share says when they all start again; without one the ceilings are the loops' own.
+  const resets = ceilings.find((c) => c.output?.resets)?.output?.resets;
+  // One without a use goes last.
   const place = (c: CostCeiling) => {
     const i = uses.findIndex((u) => u.id.startsWith(`${c.id}:`));
     return i < 0 ? uses.length : i;
@@ -127,10 +128,11 @@ export function CeilingsPanel({ id }: { id?: string }) {
             rowKey={(c) => c.id}
           />
           <p className="mt-2 text-xs text-muted-foreground">
-            They start again at midnight UTC, except the searches, which are counted over the last
-            24 hours; the work that stopped goes on by itself then. Extraction, requoting,
-            adjudication, contradiction checks, translation, briefing and procurement have no daily
-            ceiling: they run until a provider refuses them.
+            {resets
+              ? `The day's output on the provider account with a weekly quota is divided between the loops by these shares, weighted as the quota is. They start again at ${resets.slice(11, 16)} UTC. A call that timed out counts at what was set aside for it. Input has no ceiling.`
+              : "No provider account has a weekly output quota, so these loops have a ceiling of their own and the rest run until a provider refuses them. They start again at midnight UTC. Input has no ceiling."}{" "}
+            The searches are counted over the last 24 hours. The work that stopped goes on by itself
+            then.
           </p>
         </>
       )}

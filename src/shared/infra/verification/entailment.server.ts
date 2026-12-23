@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { challengerStrata } from "@/entities/drone/challenger";
 import { parseModelJson } from "@/shared/infra/model-json";
 import {
@@ -19,11 +20,12 @@ import { ANALYST_SOURCE } from "@/entities/drone/claim-review";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import type { ClaimEntailment, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { cleanReading } from "@/entities/drone/claim-reading";
-import type { SecondReaderRun, TokenUsageToday } from "@/shared/contracts/verification";
+import type { SecondReaderRun } from "@/shared/contracts/verification";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
 import { getAvailableProviders, getProviderModel } from "@/shared/infra/ai-providers";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { outputStop } from "@/shared/infra/loop-budget.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import {
   claimFingerprint,
@@ -64,18 +66,6 @@ function positiveFromEnv(name: string, fallback: number): number {
   return fallback;
 }
 
-/** Plan §14, set by the project owner. Overridable for a self-hosted model with no such cost. */
-export const CEILING = {
-  input: positiveFromEnv("VERIFIER_DAILY_INPUT_TOKENS", 8_000_000),
-  output: positiveFromEnv("VERIFIER_DAILY_OUTPUT_TOKENS", 800_000),
-};
-/**
- * The purposes the ceiling covers: the reader now, the challenger when it exists, the verifier
- * controls, which spend the same reader's tokens and must not get a ceiling of their own, and the
- * system review (identity:review), which reads with the same providers, and the AI brake on
- * identity decisions (identity:jury).
- */
-const BUDGETED = ["verifier", "challenger", "controls", "identity", "jury", "relevance"];
 /** Posts read per run: the backlog spreads over a few hourly runs instead of one long one. */
 const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
 /**
@@ -86,8 +76,7 @@ const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
 const REREAD_POSTS_PER_RUN = 2;
 /** Posts answered between writes: what a restart in the middle of a run can lose. */
 const POSTS_PER_WRITE = 5;
-/** A reasoning model's thinking counts as output, so a call is budgeted at this before it runs. */
-export const OUTPUT_RESERVE = 2500;
+
 /** Characters per token, for a provider that reports no usage. Conservative for Cyrillic. */
 export const CHARS_PER_TOKEN = 3;
 
@@ -118,10 +107,6 @@ export function readerOptions(): ReaderOption[] {
 const isAiExtracted = (c: SpecClaim) =>
   c.extractionEngine !== "heuristic" && c.extractionEngine !== "reference";
 
-export async function usedToday(): Promise<{ input: number; output: number }> {
-  return await serverServices().verification.usedToday(BUDGETED);
-}
-
 export async function recordUsage(purpose: string, used: { input: number; output: number }) {
   await serverServices().verification.recordUsage(purpose, used);
 }
@@ -136,17 +121,10 @@ interface Target {
 const isMachineClaim = (c: SpecClaim) =>
   c.source !== ANALYST_SOURCE && c.extractionEngine !== "analyst";
 
-/** Today's spend against the ceiling, for the Autonomy page. */
-export async function tokenUsageToday(): Promise<TokenUsageToday> {
-  // Without a database the repository reports nothing spent.
-  const used = await usedToday();
-  return { ...used, ceiling: CEILING };
-}
-
 /** What one call to one reader came to: an answer, or a reason it gave none. */
 type Attempt =
   | { ok: true; content: string; usage?: { input: number; output: number } }
-  | { ok: false; outage: boolean; error?: string };
+  | { ok: false; outage: boolean; error?: string; loopSpent?: boolean };
 
 /**
  * One call, never throwing. A pinned provider is called directly, and that path throws on a bad
@@ -171,7 +149,12 @@ export async function ask(
     });
     return res.ok
       ? { ok: true, content: res.content, ...(res.usage ? { usage: res.usage } : {}) }
-      : { ok: false, outage: res.outage === true, error: res.error };
+      : {
+          ok: false,
+          outage: res.outage === true,
+          error: res.error,
+          ...(res.loopSpent ? { loopSpent: true } : {}),
+        };
   } catch (e) {
     console.warn(`[verification:ai] ${reader.provider} threw`, e);
     return { ok: false, outage: false, error: String((e as Error)?.message ?? e) };
@@ -202,7 +185,7 @@ export async function runEntailment(): Promise<SecondReaderRun> {
     await stampVotes(drones);
     return { ran: false, reason: "AI_VERIFIER=off", ...empty, tokens };
   }
-  const options = readerOptions();
+  let options = readerOptions();
   if (!options.length) {
     await stampVotes(drones);
     return { ran: false, reason: "no AI provider configured", ...empty, tokens };
@@ -283,8 +266,14 @@ export async function runEntailment(): Promise<SecondReaderRun> {
   };
   let attempted = 0;
   let stop = "";
+  /** Providers that refused because this loop's share of their account's day is used. */
+  const spentProviders = new Set<string>();
   try {
     for (const post of queue) {
+      if (!options.length) {
+        stop = SHARE_SPENT;
+        break;
+      }
       // Attempts count, not answers: a reader returning unusable replies must not turn a capped
       // run into one call per post of the whole backlog.
       if (attempted >= POSTS_PER_RUN) {
@@ -298,13 +287,15 @@ export async function runEntailment(): Promise<SecondReaderRun> {
       );
       const { system, prompt, truncated } = entailmentPrompt(post.text, questions);
       const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-      const used = await usedToday();
-      if (used.input + estimate > CEILING.input || used.output + OUTPUT_RESERVE > CEILING.output) {
-        stop = `daily token ceiling reached (${used.input} input, ${used.output} output today)`;
+      const spentUp = await outputStop("readers", { others: true });
+      if (spentUp) {
+        stop = spentUp;
         break;
       }
-      attempted++;
       const extractors = new Set(post.due.flatMap((t) => extractorModels(t.claim)));
+      // Its only readers have no tokens left today: it waits, and takes no place in the run.
+      if (spentProviders.size && !independentReader(options, extractors)) continue;
+      attempted++;
       // A failed reader moves the post to the next independent one, never to a model that
       // extracted it.
       let remaining = options;
@@ -314,6 +305,10 @@ export async function runEntailment(): Promise<SecondReaderRun> {
         remaining = remaining.filter((o) => o !== reader);
         const res = await ask(reader, system, prompt);
         if (!res.ok) {
+          if (res.loopSpent) {
+            spentProviders.add(reader.provider);
+            options = options.filter((o) => o.provider !== reader.provider);
+          }
           // A refusal (rate limit, auth, outage) cost nothing; any other failure may have been a
           // reply that was paid for and unusable, so the prompt is counted against the ceiling.
           if (!res.outage) {
@@ -358,6 +353,8 @@ export async function runEntailment(): Promise<SecondReaderRun> {
         break;
       }
     }
+    if (!stop && spentProviders.size)
+      stop = `${[...spentProviders].join(", ")}: ${SHARE_SPENT}; the other readers went on`;
   } finally {
     // Whatever stopped the loop, the verdicts already paid for are written.
     await write();

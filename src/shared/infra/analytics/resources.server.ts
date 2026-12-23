@@ -16,7 +16,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import type { AnalyticsRepo, Observation } from "@/shared/contracts/analytics";
 import { budgetPolicy } from "../ai-budget.server";
 import { getEnabledProviders } from "../ai-providers";
-import { imageTokenBudget, OUTPUT_RESERVE } from "../media/image-reading.server";
+import { outputBudget, OUTPUT_RESERVE } from "../loop-budget.server";
 import { mediaStatus } from "../media/media-status.server";
 import { serverServices } from "../server-services.server";
 import { observed } from "./evidence";
@@ -81,23 +81,19 @@ export async function limits(now: number, providers?: string[]) {
   return { points, notes: notes.join(" · ") };
 }
 async function imageLimits(now: number) {
-  const [status, budget] = await Promise.all([mediaStatus(), imageTokenBudget()]);
+  const [status, { used, ceiling, kind, reserve = OUTPUT_RESERVE }] = await Promise.all([
+    mediaStatus(),
+    outputBudget("images"),
+  ]);
   if (!status.stats || !status.budgets) throw Error("Media totals unavailable");
   const { storedTotal, maxBytes, storedToday, dailyBytes } = status.budgets;
   const providers = await limits(
     now,
     status.reading.readers.map((r) => r.provider),
   );
-  const used = budget.used,
-    cap = budget.ceiling;
-  const left = Math.max(0, Math.floor((cap.output - used.output) / OUTPUT_RESERVE));
+  const left = Math.max(0, Math.floor((ceiling - used) / reserve));
   const bars = [
-    point("Shared input", ratio(used.input, cap.input), "", {
-      detail: used.input + " / " + cap.input,
-    }),
-    point("Shared output", ratio(used.output, cap.output), "", {
-      detail: used.output + " / " + cap.output,
-    }),
+    point("Shared output", ratio(used, ceiling), "", { detail: used + " / " + ceiling }),
     point("Storage today", ratio(storedToday, dailyBytes)),
     point("Total storage", ratio(storedTotal, maxBytes)),
     ...providers.points,
@@ -112,8 +108,9 @@ async function imageLimits(now: number) {
       "Highest utilization first · shared output allows at most " +
         left +
         " more reservations of " +
-        OUTPUT_RESERVE +
-        " before UTC midnight · other limits apply. " +
+        reserve +
+        (kind === "share" ? " before the account's next day" : " before UTC midnight") +
+        " · other limits apply. " +
         providers.notes,
       bars,
     ),

@@ -34,8 +34,8 @@ beforeEach(() => {
     reader: { provider: "relay", model: "small-1", promptVersion: "v" },
     standing: standing(0),
     bar: { foundShare: 0.8, maxInvented: 1 },
-    today: { used: { input: 1234, output: 56 }, ceiling: { input: 600_000, output: 150_000 } },
-    backfill: { used: { input: 0, output: 0 }, ceiling: { input: 2_000_000, output: 500_000 } },
+    today: { used: 1234, ceiling: 400_000, kind: "share", percent: 5 },
+    backfill: { used: 0, ceiling: 560_000, kind: "share", percent: 7 },
     waiting: 12,
     backfillLeft: 1387,
     backfillDays: 30,
@@ -59,7 +59,7 @@ describe("Incident reading on the Operations page", () => {
     expect(control).not.toBeChecked();
     expect(screen.getByText("It has not been switched on.")).toBeInTheDocument();
     expect(await screen.findByText(/12 of 12 incidents found \(needs 80 %\)/)).toBeInTheDocument();
-    expect(screen.getByText(/1,234 of 600,000 tokens in/)).toBeInTheDocument();
+    expect(screen.getByText(/1,234 of 400,000 output tokens/)).toBeInTheDocument();
     expect(screen.getByText(/1,387 left/)).toHaveTextContent("more than 30 posts");
     fireEvent.click(control);
     expect(await screen.findByText("It reads every 15 minutes.")).toBeInTheDocument();

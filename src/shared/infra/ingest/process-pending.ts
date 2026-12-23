@@ -1,3 +1,4 @@
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { MAX_ATTEMPTS, type RawDispatch } from "@/entities/dispatch/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
@@ -314,6 +315,13 @@ export async function processPending(
             ...finishProcessingLineage(d, processingAttempt, "failed"),
           });
           rep.failed++;
+          // Extraction alone has to wait, so the text names no provider failure: source-sync would
+          // cool the whole sync down for it, triage and contradiction checks included.
+          if (e.loopSpent) {
+            rep.extractionSpent = true;
+            rep.stopReason = `Extraction waits: ${SHARE_SPENT}`;
+            break;
+          }
           rep.stopReason = e.budgetRetryAt
             ? `AI budget deferred until ${e.budgetRetryAt}`
             : kind && PROVIDER_OUTAGE_KINDS.has(kind)
