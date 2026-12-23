@@ -1,8 +1,9 @@
 # Lift plan: what to do next, and in which order
 
 Written 2026-12-23 from the live database, the code and small tests, by two sessions that reviewed
-each other's proposals. Counts are from about 01:00 UTC that day. Delete this folder when the plans
-are done or dropped (AGENTS.md, "Working here").
+each other's proposals, then checked and corrected by a third. Counts are from about 01:00 UTC that
+day unless they say otherwise. Delete this folder when the plans are done or dropped (AGENTS.md,
+"Working here").
 
 **The catalogue lacks figures mainly because the loop that should look for them has never searched,
 not because the sources lack them.** For 22 of 33 real systems without a figure, a clear one was on
@@ -11,17 +12,20 @@ already done: parts are read and then thrown away, and loops that achieve nothin
 
 ## The plans, in order
 
-| #   | Plan                                                                 | Why now                                                                                                               | Size   | First proof                           |
-| --- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------- |
-| 1   | [Figures of something the system carries](lift-1-carried-figures.md) | The verifier confirms "carries the missile with a range of 8 km" as the drone's range. Product pages are full of that | small  | verifier diff over stored claims      |
-| 2   | [Gap search that searches](lift-2-gap-search.md)                     | 28 of 28 runs in 7 days skipped, and the figure picker finds 0 targets                                                | medium | 40 searches, every stored figure read |
-| 3   | [Keep the parts the model reads](lift-3-components.md)               | 26 parts read from 4 posts in a test, 0 kept                                                                          | small  | replay of archived posts              |
-| 4   | [What is this entry](lift-4-entry-kind.md)                           | 1,218 of 1,530 entries have no scope; "POWER" and "Ukrinform" are entries                                             | medium | two readers, acting on nothing        |
-| 5   | [A loop that did nothing says so](lift-5-silent-loops.md)            | Six jobs are idle or cut short; two of them report `ok`, none raises an alarm                                         | small  | two known empty runs show as alerts   |
+| Order    | Plan                                                                    | Why now                                                                                                                                       | Size   | First proof                                                   |
+| -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
+| 1st      | [3. Keep the parts the model reads](lift-3-components.md)               | 26 parts read from 4 posts in a test, 0 kept; the archive is being read again now and loses them once more                                    | small  | replay of archived posts                                      |
+| 2nd      | [1. Figures of something the system carries](lift-1-carried-figures.md) | The verifier confirms "carries the missile with a range of 8 km" as the drone's range, and the second reader confirms figures a rule had held | small  | constructed cases, and a diff over stored claims for the cost |
+| 3rd      | [2. Gap search that searches](lift-2-gap-search.md)                     | 28 of 28 runs in 7 days skipped, and the figure picker finds 0 targets                                                                        | medium | 40 searches, every stored figure read                         |
+| 4th      | [4. What is this entry](lift-4-entry-kind.md)                           | 1,218 of 1,530 entries have no scope; "POWER" and "Ukrinform" are entries                                                                     | medium | enough outside controls, then two readers acting on nothing   |
+| Any time | [5. A loop that did nothing says so](lift-5-silent-loops.md)            | Four jobs and ten sources give nothing; three of the jobs report `ok`, and an `alert` run reaches nobody                                      | small  | known empty runs show as alerts                               |
 
-Dependencies: 1 before 2 is switched on. 3 and 5 depend on nothing and can go at any time. 2 starts
-with entries that already have a scope (106 of its 675 targets), so it does not wait for 4; the
-other 569 do better after 4, because the most reported ones are often not systems.
+Dependencies: 1 before 2 is switched on, and 3 before 2, since the undo of a search needs parts to be
+removable. 5 depends on nothing. 2 starts with entries that already have a scope (106 of its 675
+targets), so it does not wait for 4; the other 569 do better after 4, because the most reported ones
+are often not systems. 4 is measured after 2 has run, since 2 also finds second sources for scopes.
+Build on `main` as of 03:17 UTC on 2026-12-23 or later: it has the counting rule and the name check
+that plans 2 and 3 use.
 
 Each plan is one branch and one merge, by the routine in AGENTS.md. Stop a plan when its stop rule is
 met and write the number here.
@@ -37,23 +41,25 @@ met and write the number here.
 3. **A contact for Wikidata** (`WIKIDATA_USER_AGENT`), an address the owner is willing to send.
    Without it the limit is about 10 calls a minute against 200.
 4. **Somewhere for alarms to go** (`NOTIFY_WEBHOOK_URL`, `HEARTBEAT_URL`). Both are unset, so an
-   alert is seen only by someone who opens the page.
+   alert is seen only by someone who opens the page or follows the feed.
 
 ## What to expect
 
 Measured with `scripts/scoreboard.ts`, the same way before and after.
 
-|                                          | Now                 | After, if the proofs hold                                                 |
-| ---------------------------------------- | ------------------- | ------------------------------------------------------------------------- |
-| Systems with a confirmed headline figure | 326 of 1,428 (23 %) | roughly 375 to 475 (26 to 33 %)                                           |
-| Systems with only unconfirmed ones       | 155                 | more; the plan 2 rule sends lone outlets here on purpose                  |
-| In-scope entries with a stored part      | 28                  | see plan 3; about 126 processed posts name electronics or an engine maker |
-| Entries with a scope                     | 312 of 1,530        | set by the readers' control results; not estimated                        |
+|                                                  | Now                                        | After, if the proofs hold                                 |
+| ------------------------------------------------ | ------------------------------------------ | --------------------------------------------------------- |
+| Systems with a confirmed headline figure         | 326 of 1,428 (23 %); 337 of 1,451 at 07:00 | not estimated; plan 2's first 40 searches measure it      |
+| Systems with a headline figure, confirmed or not | 483 of 1,451 at 07:00                      | about 125 to 190 more, over about five weeks of searching |
+| In-scope entries with a stored part              | 28                                         | see plan 3                                                |
+| Entries with a scope                             | 312 of 1,530                               | set by the readers' control results; not estimated        |
 
-The first range is a guess with a stated basis: 675 entries were reported in the last 60 days and
-lack a confirmed headline figure; about 80 % are real systems, about two thirds of those have a
-figure online, and we assume 40 to 60 % of pages survive the pipeline. Fewer end up confirmed, since
-19 of the 33 systems had two outlets. Plan 2's first 40 searches replace the guess.
+The range is a guess with a stated basis: 675 entries were reported in the last 60 days and lack a
+confirmed headline figure, and about 89 of them already show an unconfirmed one. Of the rest about 80 % are real systems, about two thirds of those have a figure
+online, and we assume 40 to 60 % of pages survive the pipeline. How many end up confirmed cannot be
+derived from the web test: 19 of its 33 systems had two outlets, but plan 2 asks that one of them is
+an outlet we already know, or the maker, and the test did not record that. Plan 1 first lowers the
+count by three or four systems whose confirmed figure is wrong.
 
 50 % confirmed is not a target. Many entries should never have a figure, and removing non-systems
 raises the share without teaching anyone anything: always report the count beside the percentage.
@@ -67,8 +73,8 @@ raises the share without teaching anyone anything: always report the count besid
 | 265 systems (19 %) confirmed                    | outdated                 | 326 of 1,428 (23 %)                                                                                                                                                                     |
 | 79 % of figures read right                      | outdated                 | That was verifier 16 (157 of 196). The verifier is now version 30; of audited claims still confirmed, 322 of 344 (94 %) are right, which flatters it since it was fixed on those errors |
 | Datasheets would give over 50 %                 | unsupported              | A maker's page had the figure for 7 of 33 systems                                                                                                                                       |
-| The owner must soon decide on the second reader | not yet                  | 0 real-error control answers are stored                                                                                                                                                 |
-| Incident reading is off                         | wrong                    | On since 2026-12-22 20:03; 257 posts read, 202 incidents                                                                                                                                |
+| The owner must soon decide on the second reader | not yet                  | 0 real-error control answers were stored at 01:00; 25 at 07:00, none of them supported, which bounds the rate at about 11 %                                                             |
+| Incident reading is off                         | wrong                    | On since 2026-12-22 20:03; 257 posts read and 202 incidents at 01:00, 702 and 630 at 07:00                                                                                              |
 | Wikidata gives independent answers              | not in effect            | 0 external answers; every run was cut short by the rate limit                                                                                                                           |
 | Components 2 out of 10                          | right score, wrong cause | The model reads parts; the schema drops them (plan 3)                                                                                                                                   |
 
@@ -88,5 +94,6 @@ The other scores have no stated scale, so there is nothing to check them against
   precision), but it adds no data. AGENTS.md open item 8 stays open.
 - **Raising the second reader's ceiling.** It was reached on 2026-12-22, but only about 34 systems
   wait for a vote. Look again if it is reached three days running after plan 2.
-- **A new extraction prompt now.** It makes the archive stale: 12,660 posts at about 3,700 weighted
-  output tokens each is about 47M, three quarters of the account's 62.5M week.
+- **A new extraction prompt now.** About 12,100 of 13,400 posts are already from an earlier version and
+  are being read again, 50 to 100 an hour. A new version starts that over: 12,660 posts at about 3,700 weighted
+  output tokens each are about 47M, three quarters of the account's 62.5M week.
