@@ -215,9 +215,10 @@ describe("the feed", () => {
   });
 
   it("keeps the filter for such posts in its address", () => {
-    expect(parseFeedSearchParams({ events: 1 })).toEqual({ events: "1" });
-    expect(toFeedSearch(fromFeedParams({ events: "1" }))).toEqual({ events: "1" });
-    expect(fromFeedParams({}).events).toBe(false);
+    expect(toFeedSearch(fromFeedParams({ gave: "event" }))).toEqual({ gave: "event" });
+    // The address it had before the filter could ask for a figure too.
+    expect(parseFeedSearchParams({ events: 1 })).toEqual({ gave: "event" });
+    expect(fromFeedParams({}).gave).toBeUndefined();
   });
 });
 
