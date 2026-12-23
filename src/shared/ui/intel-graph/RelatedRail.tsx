@@ -199,31 +199,3 @@ function RelatedRailItemCompact({
     </button>
   );
 }
-
-/** Horizontal chip row for very compact spaces (catalog cards, briefing) */
-export function RelatedChips({ edges, maxChips = 4 }: { edges: GraphEdge[]; maxChips?: number }) {
-  if (!edges.length) return null;
-
-  return (
-    <div className="flex flex-wrap gap-1">
-      {edges.slice(0, maxChips).map((edge) => (
-        <Link
-          key={`${edge.type}:${edge.targetId}`}
-          to={edge.deepLink.route}
-          {...(edge.deepLink.search ? { search: edge.deepLink.search } : {})}
-          {...(edge.deepLink.hash ? { hash: edge.deepLink.hash } : {})}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-border bg-background/50 rounded text-[10px] hover:bg-secondary transition-colors"
-          title={edge.evidence.join(" · ")}
-        >
-          <span aria-hidden="true">{EDGE_TYPE_ICONS[edge.type]}</span>
-          <span className="truncate max-w-[80px]">{edge.targetLabel}</span>
-        </Link>
-      ))}
-      {edges.length > maxChips && (
-        <span className="px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-          +{edges.length - maxChips}
-        </span>
-      )}
-    </div>
-  );
-}

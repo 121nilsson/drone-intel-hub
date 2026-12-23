@@ -11,7 +11,6 @@ import { TranslateButton } from "@/shared/ui/translate-button";
 import { ImageBlurToggle, MediaThumbs } from "@/shared/ui/media";
 import {
   RelatedRail,
-  RelatedChips,
   RelatedToast,
   RelatedInlineToast,
   type GraphEdge,
@@ -124,14 +123,7 @@ export const data: Example[] = [
     </>,
   ],
   ["CorrectionActions", "Try a decision locally. No record is written.", <Correction />],
-  [
-    "RelatedRail · RelatedChips",
-    "Links to related entries from a dossier.",
-    <>
-      <RelatedRail edges={edges} />
-      <RelatedChips edges={edges} />
-    </>,
-  ],
+  ["RelatedRail", "Links to related entries from a dossier.", <RelatedRail edges={edges} />],
   [
     "RelatedToast · RelatedInlineToast",
     "A related entry in a notice and in running text.",
