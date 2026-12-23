@@ -1,22 +1,41 @@
 import { Link } from "@tanstack/react-router";
-import { firstCounterparts } from "@/entities/drone/system-hierarchy";
-import { useServerFn } from "@tanstack/react-start";
-import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
-import { headlineFigure, type HeadlineFigure } from "@/entities/drone/headline-figure";
+import { useCallback, useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { EVIDENCE_LEVELS, evidenceOf, type EvidenceLevel } from "@/entities/drone/evidence";
+import { headlineFigure } from "@/entities/drone/headline-figure";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
+import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
-import { cn } from "@/lib/utils";
-import { CountryBadge } from "@/shared/ui/country-badge";
-import { rfBandLabel } from "@/shared/ui/format";
 import { ieeeLabel } from "@/entities/normalization/bands";
+import { effectiveIeeeBands } from "@/entities/normalization/rf";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
-import { effectiveIeeeBands, linkIsFiber } from "@/entities/normalization/rf";
-import { useDispatches, useDrones, useServices, useAttached } from "@/shared/infra/use-services";
-import { fetchWikipediaReference } from "@/shared/infra/wikipedia/functions";
+import { bandChoices } from "@/features/catalog/band-choices";
+import {
+  cardImages,
+  evidenceCounts,
+  filedPosts,
+  makerChoices,
+} from "@/features/catalog/catalog-list";
+import {
+  CatalogCard,
+  EvidenceCell,
+  Headline,
+  SystemName,
+  SystemRow,
+  WeekReports,
+} from "@/features/catalog/catalog-rows";
+import {
+  DEFAULT_SORT,
+  emptyFacets,
+  fromSearchParams,
+  parseCatalogSearchParams,
+  toCatalogSearch,
+  type CatalogSort,
+  type CatalogState,
+} from "@/features/catalog/catalog-state";
+import { lastReports } from "@/features/catalog/last-report";
+import { useAttached, useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
+import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
-import { useRememberedChoice, useRememberedSearch } from "@/shared/ui/remembered";
-import { TimeAgo } from "@/shared/ui/time-ago";
-import { useSeen } from "@/shared/ui/use-seen";
 import { byFrequency } from "@/shared/ui/facets";
 import { SearchInput, Select } from "@/shared/ui/fields";
 import {
@@ -26,201 +45,53 @@ import {
   FilterLayout,
   type ActiveFilter,
 } from "@/shared/ui/filters";
-import {
-  Btn,
-  Callout,
-  Card,
-  CardGrid,
-  EmptyState,
-  Loading,
-  PageTitle,
-  Segmented,
-  Sparkline,
-  Tag,
-  Eyebrow,
-} from "@/shared/ui/primitives";
-import { duplicateGroupStandings } from "@/entities/drone/duplicate-standing";
-import { applyReference } from "@/features/catalog/reference-import";
-import { cardFigures, figureState } from "@/features/catalog/card-figures";
-import { bandChoices } from "@/features/catalog/band-choices";
-import { lastReports } from "@/features/catalog/last-report";
-import { DuplicatesPanel } from "@/features/catalog/duplicates-panel";
-import { RetiredEntries } from "@/features/catalog/retired-entries";
-import { useRelatedIntel, RelatedChips } from "@/shared/ui/intel-graph";
-import {
-  DEFAULT_SORT,
-  emptyFacets,
-  fromSearchParams,
-  parseCatalogSearchParams,
-  toCatalogSearch,
-  type CatalogState,
-  type CatalogSort,
-} from "@/features/catalog/catalog-state";
+import { rfBandLabel } from "@/shared/ui/format";
+import { Btn, CardGrid, EmptyState, Loading, PageTitle, Segmented } from "@/shared/ui/primitives";
+import { useRememberedChoice, useRememberedSearch } from "@/shared/ui/remembered";
+import { TimeAgo } from "@/shared/ui/time-ago";
 
-const CatalogCard = memo(function CatalogCard({ d, cp }: { d: Drone; cp: Drone | undefined }) {
-  const top = cardFigures(d);
-  // The catalogue is not paged, and each card's related intel is a scan of the whole catalogue:
-  // compute it for the cards that have come into view, not for all of them up front.
-  const [ref, seen] = useSeen<HTMLAnchorElement>();
-  const relatedIntel = useRelatedIntel(d.id, { enabled: seen });
+/** The filters over fields few systems have, closed until asked for. */
+function MoreFilters({ active, children }: { active: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const shown = open || active;
   return (
-    <Card interactive>
-      <Link
-        ref={ref}
-        to="/systems/$id"
-        params={{ id: d.id }}
-        className="block min-w-0 flex-1 p-(--panel-pad)"
+    <div className="space-y-5 border-t border-border pt-4">
+      <Btn
+        variant="link"
+        size="sm"
+        aria-expanded={shown}
+        disabled={active}
+        onClick={() => setOpen((v) => !v)}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="break-words font-semibold">
-              <span className="mr-1.5 text-xs text-muted-foreground">
-                <CountryBadge code={d.origin} />
-              </span>
-              {d.name}
-            </h3>
-            <p className="truncate text-sm text-muted-foreground">
-              {[d.cyrillic, ...d.aliases].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-          <Tag tone="primary" className="shrink-0">
-            {d.domain}
-          </Tag>
-        </div>
-        {top.length > 0 && (
-          <ul className="mt-2 space-y-0.5 break-words font-mono text-xs text-foreground/80">
-            {top.map((x, i) => (
-              <li key={i}>
-                {x.figure}
-                <span className="ml-1.5 text-muted-foreground">{x.state}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {d.operators.map((o) => (
-            <Tag key={o} tone="accent" caps={false} mono={false}>
-              Op <CountryBadge code={o} />
-            </Tag>
-          ))}
-          {d.rf.slice(0, 3).map((r, i) => (
-            <Tag key={i}>
-              {linkIsFiber(r)
-                ? "fiber"
-                : r.freqMHz
-                  ? `${r.role} ${r.freqMHz[0]}–${r.freqMHz[1]}`
-                  : r.band}
-            </Tag>
-          ))}
-        </div>
-        {relatedIntel && relatedIntel.edges.length > 0 && (
-          <div className="mt-2">
-            <RelatedChips edges={relatedIntel.edges} maxChips={3} />
-          </div>
-        )}
-      </Link>
-      {cp && (
-        <Link
-          to="/counterparts"
-          search={{ a: d.id, b: cp.id }}
-          className="border-t border-border px-(--panel-pad) py-2.5 text-xs font-semibold text-primary underline-offset-[3px] hover:underline"
-        >
-          Compare vs {cp.name} →
-        </Link>
-      )}
-    </Card>
-  );
-});
-
-/**
- * The system's best figure for what kind of system it is (entities/drone/headline-figure.ts),
- * with how firmly it stands: its source count, and "unconfirmed" or "disputed" when that is so.
- */
-function Headline({ h }: { h: HeadlineFigure | undefined }) {
-  if (!h) return <span className="text-muted-foreground">—</span>;
-  return (
-    <span>
-      {h.label}: {h.display}
-      <span className="ml-1.5 text-muted-foreground">{figureState(h)}</span>
-    </span>
-  );
-}
-
-function SystemName({ d, series }: { d: Drone; series: number[] | undefined }) {
-  return (
-    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-      <Link to="/systems/$id" params={{ id: d.id }} className="font-semibold hover:text-primary">
-        {d.name}
-      </Link>
-      {d.cyrillic && <span className="font-mono text-xs text-muted-foreground">{d.cyrillic}</span>}
-      {d.systemClass === "family" && (
-        <Eyebrow as="span" title="A family: the umbrella its variants point at">
-          family
-        </Eyebrow>
-      )}
-      {series?.some((v) => v > 0) && (
-        <span title="Reports over the last 7 days">
-          <Sparkline values={series} />
-        </span>
-      )}
-    </span>
-  );
-}
-
-/**
- * A row of the compact list where the table has no room. The name keeps the line; what is short
- * (country, domain, scope) goes under it, and the figure stands beside it or, on a phone, below.
- */
-function SystemRow({
-  d,
-  series,
-  headline,
-  reported,
-}: {
-  d: Drone;
-  series: number[] | undefined;
-  headline: HeadlineFigure | undefined;
-  reported: string | undefined;
-}) {
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 @xl/table:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_5rem]">
-      <div className="min-w-0">
-        <SystemName d={d} series={series} />
-      </div>
-      <div className="text-right font-mono text-xs text-muted-foreground @xl/table:col-start-3 @xl/table:row-start-1">
-        <TimeAgo iso={reported} />
-      </div>
-      <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground @xl/table:col-span-1 @xl/table:col-start-1">
-        <CountryBadge code={d.origin} />
-        <span>{d.domain}</span>
-        {d.scope && <span>· {scopeCell(d)}</span>}
-      </div>
-      <div
-        className={cn(
-          "col-span-2 min-w-0 font-mono text-xs text-foreground/80 @xl/table:col-span-1 @xl/table:col-start-2 @xl/table:row-span-2 @xl/table:row-start-1",
-          !headline && "hidden @xl/table:block",
-        )}
-      >
-        <Headline h={headline} />
-      </div>
+        {shown ? "Fewer filters" : "More filters"}
+      </Btn>
+      {shown && children}
     </div>
   );
 }
+
+const EVIDENCE_LABEL: Record<EvidenceLevel, string> = {
+  confirmed: "Confirmed figure",
+  unconfirmed: "Only unconfirmed",
+  none: "No figure",
+};
 
 const VIEWS = ["compact", "cards"] as const;
 
 const SCOPE_OPTIONS = ["unmanned", "counter_uas", "other", "none"] as const;
 const scopeLabel = (v: string) =>
   v === "none" ? "Not classed" : (SCOPE_LABEL[v as DroneScope] ?? v);
-/** The compact table's cell: the scope's name, or a dash when the entry is not classed. */
-const scopeCell = (d: Drone) => (d.scope ? scopeLabel(d.scope) : "—");
 const familyLabel = (v: string) => (v === "none" ? "Not stated" : v);
 
 type Facets = CatalogState["facets"];
 type ListFacet = Exclude<keyof Facets, "fiberOnly">;
 
 /** Removable chips for every facet in force, labelled the way the sidebar shows them. */
-function activeFilters(f: Facets, setF: (next: Facets) => void): ActiveFilter[] {
+function activeFilters(
+  f: Facets,
+  setF: (next: Facets) => void,
+  makerLabel: (key: string) => string,
+): ActiveFilter[] {
   const out: ActiveFilter[] = [];
   const list = (
     key: ListFacet,
@@ -247,6 +118,11 @@ function activeFilters(f: Facets, setF: (next: Facets) => void): ActiveFilter[] 
     ),
     (v) => `operator ${v}`,
   );
+  list(
+    "makers",
+    (v) => makerLabel(v),
+    (v) => `maker ${makerLabel(v)}`,
+  );
   list("bands", (v) => rfBandLabel(v));
   list("ieeeBands", (v) => ieeeLabel(v));
   list("natoBands", (v) => v);
@@ -271,7 +147,6 @@ function activeFilters(f: Facets, setF: (next: Facets) => void): ActiveFilter[] 
   return out;
 }
 
-import { ContextChart } from "@/shared/ui/charts/context-chart";
 export function CatalogPage({
   url,
   setUrl,
@@ -286,7 +161,7 @@ export function CatalogPage({
   const { drones: repo } = svc;
   // Search, sort and facets are URL state: the URL is the single truth, changes navigate with a
   // replace so a shared or refreshed link always restores the exact view. Session-only bits
-  // (the duplicate panel, import notes, the view switch) stay local.
+  // (the view switch, which filter groups are open) stay local.
   useRememberedSearch("catalog", url, setUrl, parseCatalogSearchParams);
   const state = useMemo(() => fromSearchParams(url), [url]);
   const f = state.facets;
@@ -305,14 +180,13 @@ export function CatalogPage({
     [setUrl, state],
   );
   const clearFacets = () => setF(emptyFacets());
+  const setEvidence = useCallback(
+    (evidence: EvidenceLevel | undefined) => setUrl(toCatalogSearch({ ...state, evidence })),
+    [setUrl, state],
+  );
   const clearAll = () =>
     setUrl(toCatalogSearch({ q: "", sort: DEFAULT_SORT, facets: emptyFacets() }));
   const [view, setView] = useRememberedChoice("catalog-view", "compact", VIEWS);
-  const [showDuplicates, setShowDuplicates] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importNote, setImportNote] = useState<string | null>(null);
-  const importingRef = useRef(false);
-  const fetchReference = useServerFn(fetchWikipediaReference);
   // Most frequent first: facet groups show their first options until opened.
   const opts = useMemo(
     () => ({
@@ -320,6 +194,14 @@ export function CatalogPage({
         SCOPE_OPTIONS.map((s) => [s, drones.filter((d) => (d.scope ?? "none") === s).length]),
       ) as Record<(typeof SCOPE_OPTIONS)[number], number>,
       origin: byFrequency(drones.map((d) => d.origin)),
+      makers: makerChoices(drones),
+      // How many systems a filter can say anything about: most of these fields are thinly filled.
+      known: {
+        operators: drones.filter((d) => d.operators.length).length,
+        rf: drones.filter((d) => d.rf.length).length,
+        propulsion: drones.filter((d) => effectivePropulsionId(d)).length,
+        installation: drones.filter((d) => effectiveInstallationId(d)).length,
+      },
       operators: byFrequency(drones.flatMap((d) => d.operators)),
       bands: bandChoices(drones.flatMap((d) => d.rf.map((r) => r.band))),
       ieee: byFrequency(drones.flatMap((d) => d.rf.flatMap((r) => effectiveIeeeBands(r)))),
@@ -334,12 +216,13 @@ export function CatalogPage({
     }),
     [drones],
   );
+  const posts = useMemo(() => filedPosts(dispatches, drones), [dispatches, drones]);
   // 7-day report frequency per system, derived from dispatch provenance.
   const reportSeries = useMemo(() => {
     const now = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
     const series = new Map<string, number[]>();
-    for (const d of dispatches) {
+    for (const d of posts) {
       const ids = d.droneIds ?? [];
       if (!ids.length) continue;
       const ts = Date.parse(d.processedAt ?? d.publishedAt ?? d.createdAt);
@@ -353,15 +236,22 @@ export function CatalogPage({
       }
     }
     return series;
-  }, [dispatches]);
-  const lastReport = useMemo(() => lastReports(dispatches), [dispatches]);
+  }, [posts]);
+  const lastReport = useMemo(() => lastReports(posts), [posts]);
   // Parsing a new URL also rebuilds the facets. Defer the whole search snapshot so typing
   // can reuse the previous list while the input and browser URL update immediately.
   const search = useDeferredValue(state);
   // `search` reads the live repository, so `drones` (which changes with it) is a dependency:
   // without it an import, merge or sync leaves the list showing the catalogue as it was.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const results = useMemo(() => repo.search(search.q, search.facets), [repo, drones, search]);
+  const found = useMemo(() => repo.search(search.q, search.facets), [repo, drones, search]);
+  // The evidence counts are of what the other filters leave, so each says what choosing it shows.
+  const evidence = useMemo(() => evidenceCounts(found), [found]);
+  const results = useMemo(
+    () => (search.evidence ? found.filter((d) => evidenceOf(d).level === search.evidence) : found),
+    [found, search],
+  );
+  const images = useMemo(() => cardImages(posts), [posts]);
   // One pass over the catalogue for every card's counterpart, not one resolution per card.
   const counterparts = useMemo(() => firstCounterparts(drones), [drones]);
   const sorted = useMemo(() => {
@@ -371,49 +261,29 @@ export function CatalogPage({
     else if (sort === "updated") list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     else if (sort === "reported")
       list.sort((a, b) => (lastReport.get(b.id) ?? "").localeCompare(lastReport.get(a.id) ?? ""));
+    else if (sort === "evidence")
+      list.sort(
+        (a, b) =>
+          evidenceOf(b).confirmed - evidenceOf(a).confirmed ||
+          evidenceOf(b).figures - evidenceOf(a).figures ||
+          a.name.localeCompare(b.name),
+      );
     else list.sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name));
     return list;
   }, [results, search, lastReport]);
-  const active = useMemo(() => activeFilters(f, setF), [f, setF]);
+  const active = useMemo(
+    () => activeFilters(f, setF, (k) => opts.makers.label.get(k) ?? k),
+    [f, setF, opts],
+  );
   // One consensus pass per entry, not one per row render.
   const headlines = useMemo(() => new Map(drones.map((d) => [d.id, headlineFigure(d)])), [drones]);
-
-  async function importReference() {
-    if (importingRef.current) return;
-    importingRef.current = true;
-    setImporting(true);
-    setImportNote(null);
-    try {
-      const res = await fetchReference();
-      if (!res.ok) {
-        setImportNote(res.error);
-        return;
-      }
-      const report = applyReference(repo.list(), res.cards);
-      for (const drone of report.changed) repo.upsert(drone);
-      const skipped = report.skipped + res.skipped;
-      const tail = res.truncated ? ", truncated" : "";
-      setImportNote(
-        `created ${report.created}, enriched ${report.enriched}, linked ${report.linked}, skipped ${skipped}, spec figures ${report.specClaims}${tail}`,
-      );
-    } catch (e) {
-      setImportNote(e instanceof Error ? e.message : "Reference import failed");
-    } finally {
-      importingRef.current = false;
-      setImporting(false);
-    }
-  }
-  // Same name in another spelling, a name that is another entry's alias, or one Wikidata item.
-  // The page reads the view; the gate also reads the stored documents, which hold the merge
-  // history the view folds away. A group whose every pair is answered is not a duplicate.
-  const duplicates = useMemo(() => duplicateGroupStandings(drones, repo.list()), [repo, drones]);
 
   const columns = useMemo<Column<Drone>[]>(
     () => [
       {
         id: "system",
         header: "System",
-        cell: (d) => <SystemName d={d} series={reportSeries.get(d.id)} />,
+        cell: (d) => <SystemName d={d} />,
       },
       {
         id: "origin",
@@ -422,25 +292,25 @@ export function CatalogPage({
         cell: (d) => <CountryBadge code={d.origin} />,
       },
       {
-        id: "domain",
-        header: "Domain",
-        width: "5.5rem",
-        className: "font-mono text-xs",
-        cell: (d) => d.domain,
-      },
-      {
         id: "headline",
         header: "Headline figure",
-        width: "34%",
+        width: "30%",
         className: "font-mono text-xs",
         cell: (d) => <Headline h={headlines.get(d.id)} />,
       },
       {
-        id: "scope",
-        header: "Scope",
-        width: "6.5rem",
-        className: "whitespace-nowrap font-mono text-xs text-muted-foreground",
-        cell: scopeCell,
+        id: "evidence",
+        header: "Evidence",
+        width: "9.5rem",
+        className: "whitespace-nowrap font-mono text-xs",
+        cell: (d) => <EvidenceCell d={d} />,
+      },
+      {
+        id: "reports",
+        header: "Reports, 7 days",
+        width: "8rem",
+        className: "whitespace-nowrap font-mono text-xs",
+        cell: (d) => <WeekReports series={reportSeries.get(d.id)} />,
       },
       {
         id: "updated",
@@ -464,28 +334,28 @@ export function CatalogPage({
           rowKey={(d) => d.id}
           tableFrom="4xl"
           card={(d) => (
-            <SystemRow
-              d={d}
-              series={reportSeries.get(d.id)}
-              headline={headlines.get(d.id)}
-              reported={lastReport.get(d.id)}
-            />
+            <SystemRow d={d} headline={headlines.get(d.id)} reported={lastReport.get(d.id)} />
           )}
         />
       ) : (
         <CardGrid>
           {sorted.map((d) => {
             const cp = counterparts.get(d.id);
-            return <CatalogCard key={d.id} d={d} cp={cp} />;
+            return <CatalogCard key={d.id} d={d} cp={cp} image={images.get(d.id)} />;
           })}
         </CardGrid>
       ),
-    [view, columns, sorted, reportSeries, headlines, lastReport, counterparts],
+    [view, columns, sorted, headlines, lastReport, counterparts, images],
   );
 
   // The repositories fill asynchronously after SSR; until then every list reads empty, which
   // would read as a legitimately empty catalog. Hold a loading state instead.
   if (!attached) return <Loading label="Loading catalog…" />;
+
+  // Chosen filters are never hidden: the group opens when one of its own is on.
+  const moreActive =
+    f.fiberOnly ||
+    [f.operators, f.bands, f.ieeeBands, f.propulsionIds, f.installationIds].some((x) => x.length);
 
   const toggleIn = (key: ListFacet) => (v: string) => {
     const values: string[] = f[key];
@@ -494,10 +364,9 @@ export function CatalogPage({
 
   return (
     <div className="space-y-4">
-      <PageTitle subtitle="Search and filter catalogued unmanned systems, RF links, and merge duplicates.">
+      <PageTitle subtitle="What each system can do, and how much of it is confirmed.">
         Systems catalog
       </PageTitle>
-      <ContextChart id={23} label="Field coverage" />
       <FilterLayout
         activeCount={active.length}
         onClear={clearFacets}
@@ -511,7 +380,7 @@ export function CatalogPage({
               onToggle={(v) => toggleIn("domains")(v as Domain)}
             />
             <FacetGroup
-              label="Scope"
+              label="Type"
               options={SCOPE_OPTIONS}
               value={f.scope}
               onToggle={toggleIn("scope")}
@@ -527,74 +396,69 @@ export function CatalogPage({
               render={(o) => <CountryBadge code={o} />}
             />
             <FacetGroup
-              label="Battlefield operator"
-              options={opts.operators}
-              value={f.operators}
-              onToggle={toggleIn("operators")}
-              render={(o) => <CountryBadge code={o} />}
+              label="Maker"
+              options={opts.makers.keys}
+              value={f.makers}
+              onToggle={toggleIn("makers")}
+              render={(o) => opts.makers.label.get(o) ?? o}
+              searchText={(o) => opts.makers.label.get(o) ?? o}
+              limit={8}
             />
-            <FacetGroup
-              label="RF band"
-              options={opts.bands.bands}
-              value={f.bands.filter((v) => opts.bands.bands.includes(v))}
-              onToggle={toggleIn("bands")}
-            />
-            <FacetGroup
-              label="Antenna, network or tether"
-              options={opts.bands.notBands}
-              value={f.bands.filter((v) => opts.bands.notBands.includes(v))}
-              onToggle={toggleIn("bands")}
-            />
-            <FacetGroup
-              label="IEEE band"
-              options={opts.ieee}
-              value={f.ieeeBands}
-              onToggle={toggleIn("ieeeBands")}
-              render={(o) => ieeeLabel(o)}
-              searchText={(o) => ieeeLabel(o)}
-            />
-            <FacetGroup
-              label="Propulsion family"
-              options={opts.families}
-              value={f.propulsionIds}
-              onToggle={toggleIn("propulsionIds")}
-              render={(o) => (o === "none" ? `Not stated ${opts.familyCounts[o] ?? 0}` : o)}
-              searchText={familyLabel}
-            />
-            <FacetGroup
-              label="Installation"
-              options={opts.installations}
-              value={f.installationIds}
-              onToggle={toggleIn("installationIds")}
-            />
-            <div>
-              <p className="mb-2 text-xs font-medium text-muted-foreground">Link</p>
-              <FilterChip
-                pressed={f.fiberOnly}
-                onClick={() => setF({ ...f, fiberOnly: !f.fiberOnly })}
-              >
-                Fiber link
-              </FilterChip>
-            </div>
+            <MoreFilters active={moreActive}>
+              <FacetGroup
+                label={`Battlefield operator (known for ${opts.known.operators})`}
+                options={opts.operators}
+                value={f.operators}
+                onToggle={toggleIn("operators")}
+                render={(o) => <CountryBadge code={o} />}
+              />
+              <FacetGroup
+                label={`RF band (known for ${opts.known.rf})`}
+                options={opts.bands.bands}
+                value={f.bands.filter((v) => opts.bands.bands.includes(v))}
+                onToggle={toggleIn("bands")}
+              />
+              <FacetGroup
+                label="Antenna, network or tether"
+                options={opts.bands.notBands}
+                value={f.bands.filter((v) => opts.bands.notBands.includes(v))}
+                onToggle={toggleIn("bands")}
+              />
+              <FacetGroup
+                label="IEEE band"
+                options={opts.ieee}
+                value={f.ieeeBands}
+                onToggle={toggleIn("ieeeBands")}
+                render={(o) => ieeeLabel(o)}
+                searchText={(o) => ieeeLabel(o)}
+              />
+              <FacetGroup
+                label={`Propulsion family (known for ${opts.known.propulsion})`}
+                options={opts.families}
+                value={f.propulsionIds}
+                onToggle={toggleIn("propulsionIds")}
+                render={(o) => (o === "none" ? `Not stated ${opts.familyCounts[o] ?? 0}` : o)}
+                searchText={familyLabel}
+              />
+              <FacetGroup
+                label={`Installation (known for ${opts.known.installation})`}
+                options={opts.installations}
+                value={f.installationIds}
+                onToggle={toggleIn("installationIds")}
+              />
+              <div>
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Link</p>
+                <FilterChip
+                  pressed={f.fiberOnly}
+                  onClick={() => setF({ ...f, fiberOnly: !f.fiberOnly })}
+                >
+                  Fiber link
+                </FilterChip>
+              </div>
+            </MoreFilters>
           </>
         }
       >
-        {(duplicates.open.length > 0 || duplicates.keptApart.length > 0) && (
-          <Callout
-            title={`${duplicates.open.length} possible duplicate group${duplicates.open.length === 1 ? "" : "s"}`}
-            action={showDuplicates ? "Hide" : "Review"}
-            expanded={showDuplicates}
-            onClick={() => setShowDuplicates((v) => !v)}
-          >
-            {duplicates.keptApart.length > 0
-              ? `${duplicates.keptApart.length} suggested pair${duplicates.keptApart.length === 1 ? " is" : "s are"} kept apart, with the reason`
-              : "Review and merge them into single catalog entries"}
-          </Callout>
-        )}
-        {showDuplicates && (duplicates.open.length > 0 || duplicates.keptApart.length > 0) && (
-          <DuplicatesPanel open={duplicates.open} keptApart={duplicates.keptApart} />
-        )}
-        <RetiredEntries />
         <div className="space-y-3 rounded-lg border border-border bg-card p-(--panel-pad)">
           <SearchInput
             label="Search systems"
@@ -602,10 +466,24 @@ export function CatalogPage({
             onChange={setQ}
             placeholder="Search Geran, Герань, Shahed, Kometa, NVIDIA…"
           />
+          <div role="group" aria-label="Evidence" className="flex flex-wrap gap-1.5">
+            <FilterChip pressed={!state.evidence} onClick={() => setEvidence(undefined)}>
+              All {found.length.toLocaleString("en-US")}
+            </FilterChip>
+            {EVIDENCE_LEVELS.map((level) => (
+              <FilterChip
+                key={level}
+                pressed={state.evidence === level}
+                onClick={() => setEvidence(state.evidence === level ? undefined : level)}
+              >
+                {EVIDENCE_LABEL[level]} {evidence[level].toLocaleString("en-US")}
+              </FilterChip>
+            ))}
+          </div>
           <ActiveFilters filters={active} onClearAll={clearFacets} />
           <div className="flex flex-wrap items-center gap-2">
             <p className="mr-auto text-xs text-muted-foreground" role="status">
-              {sorted.length} systems
+              {sorted.length.toLocaleString("en-US")} systems
             </p>
             <Select
               size="sm"
@@ -616,6 +494,7 @@ export function CatalogPage({
               <option value="name">Sort: name</option>
               <option value="updated">Sort: recently updated</option>
               <option value="reported">Sort: latest report</option>
+              <option value="evidence">Sort: most confirmed</option>
               <option value="domain">Sort: domain</option>
             </Select>
             <Segmented
@@ -646,43 +525,16 @@ export function CatalogPage({
               <Link to="/intake" className="text-primary underline">
                 intake queue
               </Link>{" "}
-              or import the reference catalog below.
+              or import the reference catalog under{" "}
+              <Link to="/operations" hash="catalog-upkeep" className="text-primary underline">
+                Operations
+              </Link>
+              .
             </EmptyState>
           )
         ) : (
           resultList
         )}
-        {/* Reference imports are occasional maintenance, so they sit under the list. */}
-        <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-          <Btn
-            size="sm"
-            variant="ghost"
-            disabled={importing}
-            onClick={() => void importReference()}
-          >
-            {importing ? "Importing…" : "Import reference catalog"}
-          </Btn>
-          <Btn
-            size="sm"
-            variant="ghost"
-            title="Adds seeded reference systems this catalog does not have. Never re-adds one an analyst merged or deleted away."
-            onClick={() => {
-              const added = repo.addMissingDefaults?.() ?? 0;
-              setImportNote(
-                added
-                  ? `Loaded ${added} missing reference ${added === 1 ? "system" : "systems"}`
-                  : "No missing reference systems",
-              );
-            }}
-          >
-            Load missing
-          </Btn>
-          {importNote && (
-            <p className="w-full font-mono text-xs text-muted-foreground" role="status">
-              {importNote}
-            </p>
-          )}
-        </div>
       </FilterLayout>
     </div>
   );

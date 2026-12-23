@@ -165,28 +165,32 @@ function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undef
   };
 }
 
-export function headlineFigure(d: Drone): HeadlineFigure | undefined {
+/** The `n` best figures of an entry, one per measure, best first. */
+export function headlineFigures(d: Drone, n: number): HeadlineFigure[] {
   const order = HEADLINE_ORDER_BY_KIND[headlineKind(d)];
-  const hardware = d.specs
-    .filter((s) => isHardware(s) && s.claims.length)
-    .map((spec) => ({ spec, semantic: attributeSemantic(spec) }));
   // Best rank first; equal ranks (a scoped row, a second spelling) keep the stored order, which is
   // the one the dossier lists first. The best-ranked attribute may hold no figure at all (every
-  // claim rejected, a bare word): the next rank is tried instead of showing nothing.
-  const ranked = hardware
+  // claim rejected, a bare word): the next is tried instead of showing nothing. Nothing outside
+  // the order leads a row: a fuel capacity or a calibre says little about what an aircraft can
+  // do, and reads as if it were the best that is known.
+  const ranked = d.specs
+    .filter((s) => isHardware(s) && s.claims.length)
+    .map((spec) => ({ spec, semantic: attributeSemantic(spec) }))
     .map((x) => ({ ...x, rank: order.indexOf(x.semantic) }))
     .filter((x) => x.rank !== -1)
     .sort((a, b) => a.rank - b.rank);
-  // Nothing outside the order leads a row: a fuel capacity or a calibre says little about what an
-  // aircraft can do, and reads as if it were the best that is known.
+  const best = new Map<string, HeadlineFigure>();
+  // A figure with a unit outranks one without, wherever it sits in the order.
+  const bare: HeadlineFigure[] = [];
   for (const { spec, semantic } of ranked) {
+    if (best.size === n) break;
+    if (best.has(semantic)) continue;
     const f = figureOf(spec, semantic);
-    // A figure with a unit outranks one without, wherever it sits in the order.
-    if (f && !f.unitNotEvidenced) return f;
+    if (f?.unitNotEvidenced) bare.push(f);
+    else if (f) best.set(semantic, f);
   }
-  for (const { spec, semantic } of ranked) {
-    const f = figureOf(spec, semantic);
-    if (f) return f;
-  }
-  return undefined;
+  for (const f of bare) if (best.size < n && !best.has(f.semantic)) best.set(f.semantic, f);
+  return [...best.values()];
 }
+
+export const headlineFigure = (d: Drone): HeadlineFigure | undefined => headlineFigures(d, 1)[0];
