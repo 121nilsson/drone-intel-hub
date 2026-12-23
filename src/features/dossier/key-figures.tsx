@@ -1,30 +1,31 @@
-import { useId, useState, type ReactNode } from "react";
-import { spreadText, type Consensus } from "@/entities/drone/consensus";
-
+import { Fragment, useId, useState, type ReactNode } from "react";
+import type { Capability } from "@/entities/drone/capabilities";
+import { spreadText } from "@/entities/drone/consensus";
 import type { SpecAttribute } from "@/entities/drone/types";
 import { DisclosureButton, DisclosureChevron } from "@/shared/ui/disclosure-row";
-import { ConfidenceTag, Tag, StandingTag } from "@/shared/ui/primitives";
+import { Eyebrow, Tag } from "@/shared/ui/primitives";
 import { eyebrowClass } from "@/shared/ui/eyebrow-class";
-import { asOf, previously, stepSources } from "./figure-change";
+import { asOf } from "./figure-change";
+import { FigureDetails, Standing } from "./figure-details";
 import { OwnSideTag } from "./source-profile-tag";
-import { supportDetail } from "./source-profiles";
 
 const grid =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.35fr)_minmax(0,1fr)_4.25rem_4rem]";
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1fr)_4.25rem]";
 
 /**
- * The figures as a table whose rows open. A row keeps the columns of the header above it, so it is
- * its own button rather than the shared DisclosureRow, but opens with the same chevron.
+ * The figures as a table, one row per attribute, whose rows open to what stands behind them. A row
+ * keeps the columns of the header above it, so it is its own button rather than the shared
+ * DisclosureRow, but opens with the same chevron.
  */
 export function KeyFigures({
-  specs,
-  value,
-  details,
+  sections,
+  read,
+  chips,
   rowKey,
 }: {
-  specs: SpecAttribute[];
-  value: (s: SpecAttribute) => Consensus;
-  details: (s: SpecAttribute) => ReactNode;
+  sections: readonly { id: string; label: string; specs: readonly SpecAttribute[] }[];
+  read: (s: SpecAttribute) => Capability;
+  chips: (s: SpecAttribute) => ReactNode;
   rowKey: (s: SpecAttribute) => string;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -34,7 +35,7 @@ export function KeyFigures({
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  if (!specs.length)
+  if (!sections.length)
     return <p className="text-sm text-muted-foreground">No specifications recorded.</p>;
   return (
     <div className="mb-3 divide-y divide-border border-b border-border text-sm [overflow-wrap:anywhere]">
@@ -43,62 +44,65 @@ export function KeyFigures({
         <span>Value</span>
         <span>Spread</span>
         <span>Sources</span>
-        <span>Conf.</span>
       </div>
-      {specs.map((s) => {
-        const key = rowKey(s);
-        return (
-          <FigureRow
-            key={key}
-            s={s}
-            c={value(s)}
-            open={open.has(key)}
-            onToggle={() => toggle(key)}
-            details={details}
-          />
-        );
-      })}
+      {sections.map((section) => (
+        <Fragment key={section.id}>
+          <Eyebrow as="h3" className="pt-4 pb-1.5">
+            {section.label}
+          </Eyebrow>
+          {section.specs.map((s) => {
+            const key = rowKey(s);
+            return (
+              <FigureRow
+                key={key}
+                of={read(s)}
+                open={open.has(key)}
+                onToggle={() => toggle(key)}
+                chips={chips}
+              />
+            );
+          })}
+        </Fragment>
+      ))}
     </div>
   );
 }
 
 function FigureRow({
-  s,
-  c,
+  of,
   open,
   onToggle,
-  details,
+  chips,
 }: {
-  s: SpecAttribute;
-  c: Consensus;
+  of: Capability;
   open: boolean;
   onToggle: () => void;
-  details: (s: SpecAttribute) => ReactNode;
+  chips: (s: SpecAttribute) => ReactNode;
 }) {
   const id = useId();
+  const { spec: s, figure: c } = of;
   return (
-    <div className={open ? "bg-secondary/30" : undefined}>
+    <div className={open ? "bg-secondary/30" : undefined} data-testid={`spec-${s.key}`}>
       <DisclosureButton
         open={open}
         onToggle={onToggle}
         controls={open ? id : undefined}
         className={grid + " py-2"}
       >
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 sm:col-span-1">
           <span className="flex items-center gap-1">
             <DisclosureChevron open={open} />
             {s.label}
           </span>
           <OwnSideTag support={c.support} />
         </span>
-        <span className="col-start-1 row-start-2 flex flex-wrap items-center gap-1 pl-5 sm:col-auto sm:row-auto sm:pl-0">
+        <span className="flex flex-wrap items-center gap-1.5 pl-5 sm:pl-0">
           <span
             className={s.key === "unit_cost" ? "font-mono text-accent" : "font-mono text-primary"}
           >
             {c.display}
           </span>
-          {c.disputed && <StandingTag state="disputed" />}
-          {c.unconfirmed && <StandingTag state="unconfirmed" />}
+          <Standing of={of} />
           {c.stepChange && (
             <span className="text-xs text-muted-foreground">{asOf(c.stepChange)}</span>
           )}
@@ -107,26 +111,18 @@ function FigureRow({
           <span className="sr-only">Spread </span>
           {spreadText(c) || "—"}
         </span>
-        <span className="col-start-2 row-start-2 font-mono text-xs sm:col-auto sm:row-auto">
+        <span className="font-mono text-xs">
           {c.sources} <span className="sm:sr-only">source{c.sources === 1 ? "" : "s"}</span>
-        </span>
-        <span className="col-start-2 row-start-1 sm:col-auto sm:row-auto">
-          <span className="sr-only">Confidence </span>
-          <ConfidenceTag level={c.confidence} />
         </span>
       </DisclosureButton>
       {open && (
-        <div id={id} className="space-y-1 pb-3 pl-5 text-xs text-muted-foreground">
-          {s.discoveredBy === "ai" && <Tag tone="accent">AI-discovered</Tag>}
-          {c.support && <p>{supportDetail(c.support)}</p>}
-          {!!c.unconfirmedClaims && <p>{c.unconfirmedClaims} unconfirmed left out</p>}
-          {c.stepChange && (
-            <p>
-              {previously(c.stepChange)} · {stepSources(c.stepChange)}
-            </p>
+        <div id={id} className="pb-3 pl-5">
+          {s.discoveredBy === "ai" && (
+            <Tag tone="accent" className="mb-1">
+              AI-discovered
+            </Tag>
           )}
-          {c.observedSpread && <p className="sm:hidden">Spread {spreadText(c)}</p>}
-          {details(s)}
+          <FigureDetails of={of} chips={chips(s)} />
         </div>
       )}
     </div>

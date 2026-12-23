@@ -49,7 +49,8 @@ type KindFilter = ReportedEventKind | "all";
 /**
  * Where and when the system was seen, used, shot down, delivered or unveiled, along a rail, newest
  * first. The report's own words are the row. What holds for every event is said once in the
- * header; a row speaks up when more than one outlet stands behind it.
+ * header; a row speaks up when more than one outlet stands behind it. The preview has no such
+ * header, so there every row says how many.
  */
 export function EventsPanel({
   events,
@@ -185,6 +186,7 @@ export function EventsPanel({
                       <EventItem
                         key={row.event.id}
                         row={row}
+                        countOutlets={preview}
                         pending={isAhead(row.event, today) || !row.event.date}
                         reserve={pictures.size > 0}
                         picture={
@@ -343,8 +345,11 @@ function EventItem({
   reserve,
   picture,
   passagePicture,
+  countOutlets,
 }: {
   row: EventRow;
+  /** Say how many outlets report it, also when it is one. */
+  countOutlets: boolean;
   /** Not known to have happened on a day: it lies ahead, or states no date. */
   pending: boolean;
   /** Keep the picture's column, so the sources line up down the list. */
@@ -417,7 +422,7 @@ function EventItem({
         </div>
         <div className="flex min-w-0 flex-wrap gap-x-2.5 text-[13px] @2xl:w-46 @2xl:shrink-0 @2xl:flex-col @2xl:pt-0.5">
           <PassageSource s={lead} />
-          {outlets > 1 && <span>{outlets} outlets</span>}
+          {(countOutlets || outlets > 1) && <span>{plural(outlets, "outlet")}</span>}
         </div>
         {picture ? (
           <div className="order-first mt-1 @2xl:order-none @2xl:mt-0">{picture}</div>

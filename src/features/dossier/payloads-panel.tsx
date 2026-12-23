@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, EmptyNote } from "@/shared/ui/primitives";
-import { consensus } from "@/entities/drone/consensus";
+import { capabilityOf } from "@/entities/drone/capabilities";
 import { groupPayloads } from "@/entities/drone/payload-kind";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
+import { Standing } from "./figure-details";
 
 export function PayloadsPanel({
   drone: d,
@@ -55,7 +56,7 @@ export function PayloadsPanel({
         ))}
         {!d.payloads?.length && !payloadFacts.length && (
           <li>
-            <EmptyNote>No payloads traced.</EmptyNote>
+            <EmptyNote>None reported.</EmptyNote>
           </li>
         )}
       </ul>
@@ -64,12 +65,14 @@ export function PayloadsPanel({
           <p className="mt-3 text-xs font-medium text-muted-foreground">Figures</p>
           <ul className="mt-1 space-y-2 text-sm">
             {payloadFacts.map((s) => {
-              const c = consensus(s);
+              const of = capabilityOf(s);
+              const c = of.figure;
               return (
                 <li key={s.key}>
                   <p>{s.label}</p>
-                  <p className="font-mono text-xs text-muted-foreground">
+                  <p className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
                     {c.display} · {c.sources} source{c.sources === 1 ? "" : "s"}
+                    <Standing of={of} />
                   </p>
                 </li>
               );

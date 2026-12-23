@@ -221,6 +221,19 @@ export interface SourceYieldCounter {
   countPostsBySource(): Promise<SourcePostCount[]>;
 }
 
+/** How many posts of one source are filed under a system. */
+export interface SystemPostCount {
+  sourceId: string;
+  sourceName: string;
+  posts: number;
+}
+
+/** A store that can count the whole archive's posts about a system. */
+export interface SystemPostCounter {
+  /** Per source, posts filed under any of these entries; each post once. */
+  countPostsAbout(droneIds: readonly string[]): Promise<SystemPostCount[]>;
+}
+
 /**
  * Async document persistence — the only seam between repositories and storage.
  * Implementations: browser localStorage, remote server-function bridge, PostgreSQL.
@@ -234,7 +247,8 @@ export interface DocumentStore
     DocumentWriter,
     Partial<QueueLeasing>,
     Partial<ArchiveCounter>,
-    Partial<SourceYieldCounter> {
+    Partial<SourceYieldCounter>,
+    Partial<SystemPostCounter> {
   /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
   readonly guardedDroneChange?:
     ((change: GuardedDroneChange) => Promise<number | null>) | undefined;

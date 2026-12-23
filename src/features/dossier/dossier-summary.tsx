@@ -1,73 +1,107 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { translateText, generateSystemSummary } from "@/shared/infra/ai-proxy.functions";
 import { briefFields, briefStatus } from "@/shared/infra/dossier-brief";
 import { useAttached, useServices } from "@/shared/infra/use-services";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 import { awaitingBrief, summaryView } from "./summary-view";
+import { shownBrief, type BriefFigure } from "@/entities/drone/brief-standing";
 import { type Drone } from "@/entities/drone/types";
 import { Collapsible } from "@/shared/ui/collapsible";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Prose } from "@/shared/ui/prose";
-import { Btn, Eyebrow } from "@/shared/ui/primitives";
+import { Btn, Eyebrow, StandingTag } from "@/shared/ui/primitives";
+import { dayText } from "@/shared/ui/event-labels";
 import { SummaryText } from "@/shared/ui/summary-text";
-import { TimeAgo } from "@/shared/ui/time-ago";
 
 /**
- * The structured AI dossier brief: the model's markdown overview plus its fact and caveat lists,
- * each labelled. The model picks the facts (stored as `verified`), so they are headed as reported:
- * whether a figure is confirmed is the checks' answer, shown under Key specifications. Used both while a translation is still pending and as the steady-state brief,
- * so the two phases never disagree about the format.
+ * The brief a model wrote from the evidence of its day, as far as the catalogue bears it out
+ * (entities/drone/brief-standing.ts): each figure it names carries the standing the catalogue gives
+ * it now, so the text and the figures above it cannot disagree. Its suggested next checks are for a
+ * person to do and are not shown; the collection of missing sources reads them.
  */
-function SystemBrief({ brief }: { brief: NonNullable<Drone["llmBrief"]> }) {
+function SystemBrief({
+  brief,
+  specs,
+}: {
+  brief: NonNullable<Drone["llmBrief"]>;
+  specs: Drone["specs"];
+}) {
+  const shown = useMemo(() => shownBrief(brief, specs), [brief, specs]);
   return (
     <Prose className="max-w-3xl">
-      <SummaryText text={brief.overview} />
-      {brief.verified.length ? (
+      {shown.overview && <SummaryText text={shown.overview} />}
+      {shown.facts.length > 0 && (
         <section>
           <Eyebrow>Reported facts</Eyebrow>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Picked by the model from the evidence. Key specifications say which figures are
-            confirmed.
-          </p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {brief.verified.map((item, i) => (
-              <li key={i}>{item}</li>
+          <ul className="mt-1 list-disc space-y-1.5 pl-5">
+            {shown.facts.map((fact, i) => (
+              <li key={i}>
+                {fact.text}
+                <FactStanding figures={fact.figures} />
+              </li>
             ))}
           </ul>
         </section>
-      ) : null}
-      {brief.caveats.length ? (
-        <section>
-          <Eyebrow>Caveats and uncertainty</Eyebrow>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {brief.caveats.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {brief.provenance.length ? (
-        <section>
-          <Eyebrow>Sources and provenance</Eyebrow>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {brief.provenance.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {brief.nextChecks.length ? (
-        <section>
-          <Eyebrow>Suggested next checks</Eyebrow>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {brief.nextChecks.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      )}
+      <BriefList title="Caveats" items={shown.caveats} />
+      <BriefList title="Sources and provenance" items={shown.provenance} />
+      {shown.leftOut > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {shown.leftOut} {shown.leftOut === 1 ? "line" : "lines"} of the text left out: they say
+          how firm a figure was when it was written, or give one that has been ruled out.
+        </p>
+      )}
     </Prose>
+  );
+}
+
+function BriefList({ title, items }: { title: string; items: readonly string[] }) {
+  if (!items.length) return null;
+  return (
+    <section>
+      <Eyebrow>{title}</Eyebrow>
+      <ul className="mt-1 list-disc space-y-1 pl-5">
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The catalogue's word on each figure in a line, once per attribute and standing. */
+function FactStanding({ figures }: { figures: readonly BriefFigure[] }) {
+  const once = [...new Map(figures.map((f) => [`${f.label ?? f.text}|${f.standing}`, f])).values()];
+  if (!once.length) return null;
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {once.map((f) => (
+        <span
+          key={`${f.text}|${f.label ?? ""}`}
+          className="inline-flex flex-wrap items-center gap-1"
+        >
+          {f.standing === "unknown"
+            ? `${f.text}: not among the catalogue's figures`
+            : `${f.label}, ${f.text}`}
+          {f.standing === "confirmed" && ": confirmed"}
+          {f.standing === "unchecked" && ": not checked"}
+          {f.standing === "unconfirmed" && <StandingTag state="unconfirmed" />}
+          {f.disputed && <StandingTag state="disputed" />}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** When the brief on the page was written. */
+export function BriefDate({ drone }: { drone: Drone }) {
+  const at = drone.llmBrief && drone.llmSummaryGeneratedAt;
+  if (!at) return null;
+  return (
+    <span className="text-xs text-muted-foreground">
+      Written <time dateTime={at}>{dayText(at.slice(0, 10))}</time>
+    </span>
   );
 }
 
@@ -277,7 +311,11 @@ export function DossierSummary({
         </p>
       )}
       <Collapsible lines={BRIEF_LINES} className="text-sm leading-relaxed">
-        {drone.llmBrief ? <SystemBrief brief={drone.llmBrief} /> : <SummaryText text={summary} />}
+        {drone.llmBrief ? (
+          <SystemBrief brief={drone.llmBrief} specs={drone.specs} />
+        ) : (
+          <SummaryText text={summary} />
+        )}
       </Collapsible>
       {(view === "generating" || briefGenerating) && (
         <p className="animate-pulse font-mono text-xs text-muted-foreground">
@@ -293,12 +331,11 @@ export function DossierSummary({
       )}
       {ready && !briefGenerating && drone.llmSummaryGeneratedAt && drone.llmBrief && (
         <p className="font-mono text-xs text-muted-foreground">
-          Brief generated <TimeAgo iso={drone.llmSummaryGeneratedAt} />
           {!status.needsWork
-            ? ", evidence unchanged since"
+            ? "The evidence is the same as when it was written."
             : jobWrites
-              ? ", evidence changed since; a new brief will be written within the hour"
-              : ", evidence changed since"}
+              ? "The evidence has changed since it was written. A new brief will be written within the hour."
+              : "The evidence has changed since it was written."}
         </p>
       )}
       {ready && jobWrites && svc.aiConfigured && !drone.llmBrief && status.needsWork && (

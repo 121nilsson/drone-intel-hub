@@ -5,6 +5,7 @@ import {
   type CollectionMap,
   type DispatchCounts,
   type SourcePostCount,
+  type SystemPostCount,
   type DocumentStore,
   type GuardedDroneChange,
   type StorePage,
@@ -245,6 +246,19 @@ export class PostgresStore implements DocumentStore {
         from dispatches
        group by source_id, status`;
     return rows.map((r) => ({ ...r, lastAt: r.lastAt.toISOString() }));
+  }
+
+  async countPostsAbout(droneIds: readonly string[]): Promise<SystemPostCount[]> {
+    // Containment per id, so the index on the document answers it (migration 003).
+    const filedUnder = droneIds.map((id) => JSON.stringify({ droneIds: [id] }));
+    return [
+      ...(await this.connection()<SystemPostCount[]>`
+        select source_id as "sourceId", coalesce(max(data->>'sourceName'), '') as "sourceName",
+               count(*)::int as posts
+          from dispatches
+         where data @> any(${filedUnder}::text[]::jsonb[])
+         group by source_id`),
+    ];
   }
 
   private async upsert<C extends Collection>(
