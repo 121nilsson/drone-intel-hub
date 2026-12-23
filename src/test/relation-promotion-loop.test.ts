@@ -393,9 +393,9 @@ describe("a stored relation the catalogue's own links contradict", () => {
     const run = async (own: string | undefined) => {
       const env = await setup(
         [
-          drone("f-35a", "F-35A", { variantOfId: "f-35", relations: [copy("f-16")] }),
+          drone("f-35a", "F-35A", { variantOfId: "f-35", relations: [copy("viper")] }),
           drone("f-35", "F-35"),
-          drone("f-16", "F-16"),
+          drone("viper", "Viper"),
         ],
         [],
       );
@@ -407,7 +407,95 @@ describe("a stored relation the catalogue's own links contradict", () => {
       const r = await runRelationPromotion({ now: NOW });
       return [r.demotionsWithdrawn.length, (await env.stored("f-35a")).relations![0]!.status];
     };
-    expect(await run("f-16")).toEqual([1, "verified"]);
+    expect(await run("viper")).toEqual([1, "verified"]);
     expect(await run(undefined)).toEqual([0, "candidate"]);
+  });
+
+  it("goes back when the two are numbered models of one series, and stays there", async () => {
+    const env = await setup(
+      [
+        drone("ch-7", "CH-7", { variantOfId: "ch-47", relations: [copy("ch-47")] }),
+        drone("ch-47", "CH-47"),
+        drone("f-16v", "F-16 Block 70", { variantOfId: "f-16", relations: [copy("f-16")] }),
+        drone("f-16", "F-16"),
+        drone("geran-5k", "Geran-5K", { variantOfId: "geran-5", relations: [copy("geran-5")] }),
+        drone("geran-5", "Geran-5", { variantOfId: "geran", relations: [copy("geran")] }),
+        drone("geran", "Geran", { systemClass: "family" }),
+      ],
+      [],
+    );
+    const r = await runRelationPromotion({ now: NOW, maxDemote: 9 });
+    expect(r.demoted).toEqual(["ch-7/rel-ch-47-variant_of"]);
+    expect((await env.stored("ch-7")).variantOfId).toBeUndefined();
+    expect(env.events[0]!.reason).toMatch(/numbered models of one series/);
+    expect(await runRelationPromotion({ now: NOW, maxDemote: 9 })).toMatchObject({
+      demoted: [],
+      demotionsWithdrawn: [],
+    });
+  });
+
+  describe("that stood on an alias since taken back", () => {
+    const taken = {
+      id: "alias-jetshahed",
+      alias: "jet Shahed",
+      status: "candidate" as const,
+      kind: "legacy" as const,
+      firstSeen: "2026-10-09T00:00:00Z",
+      demotedAuto: {
+        at: NOW.toISOString(),
+        ownerId: "geran",
+        ownerName: "Geran",
+        apart: [],
+        reports: 0,
+        equivalenceSources: 0,
+        posts: [],
+      },
+    };
+    const run = async (name: string, over: Partial<Drone>) => {
+      await setup(
+        [
+          drone("x", name, {
+            manufacturer: "MBDA",
+            variantOfId: "geran-2",
+            relations: [copy("geran-2")],
+            aliasClaims: [taken],
+            ...over,
+          }),
+          drone("geran-2", "Geran-2", {
+            variantOfId: "geran",
+            manufacturer: "Alabuga",
+            aliases: ["Shahed-136"],
+          }),
+          drone("geran", "Geran", { systemClass: "family" }),
+        ],
+        [],
+      );
+      return (await runRelationPromotion({ now: NOW })).demoted.length;
+    };
+
+    it("goes back when neither the name nor the maker ties the two", async () => {
+      expect(await run("OWE 500+", {})).toBe(1);
+    });
+
+    it("stays while the alias is still the entry's", async () => {
+      const { demotedAuto: _was, ...held } = taken;
+      expect(await run("OWE 500+", { aliasClaims: [{ ...held, status: "verified" }] })).toBe(0);
+    });
+
+    it("goes back also when an analyst has rejected the alias, not when one has approved it", async () => {
+      const review = (verdict: "rejected" | "confirmed") => ({
+        ...taken,
+        status: verdict === "rejected" ? ("rejected" as const) : ("verified" as const),
+        review: { verdict, by: "analyst" as const, at: NOW.toISOString() },
+      });
+      expect(await run("OWE 500+", { aliasClaims: [review("rejected")] })).toBe(1);
+      expect(await run("OWE 500+", { aliasClaims: [review("confirmed")] })).toBe(0);
+    });
+
+    it("stays when the name, the maker or a missing maker leaves a tie", async () => {
+      expect(await run("Shahed-131", {})).toBe(0);
+      expect(await run("OWE 500+", { manufacturer: "Alabuga" })).toBe(0);
+      expect(await run("OWE 500+", { manufacturer: undefined as never })).toBe(0);
+    });
   });
 });

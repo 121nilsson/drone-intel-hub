@@ -1,4 +1,5 @@
 import {
+  collectiveIndex,
   entryNameFailure,
   RETIRE_AUTO_CATEGORY,
   retireGate,
@@ -54,6 +55,12 @@ const skipped = (reason: string): RetirePromotionReport => ({
 
 type EventInput = Parameters<typeof recordAutonomyEvent>[0];
 
+/** What leaves the readers' catalogue with the entry. */
+const heldBy = (d: Drone) => ({
+  claims: d.specs.reduce((n, s) => n + s.claims.length, 0),
+  events: d.reportedEvents?.length ?? 0,
+});
+
 /** The ledger event for an entry retired. */
 export function entryRetiredEvent(args: {
   drone: Drone;
@@ -69,7 +76,12 @@ export function entryRetiredEvent(args: {
     targetId: args.drone.id,
     category: RETIRE_AUTO_CATEGORY,
     before: { retired: false, name: args.drone.name },
-    after: { retired: true, rule: auto?.rule ?? null, name: auto?.name ?? args.drone.name },
+    after: {
+      retired: true,
+      rule: auto?.rule ?? null,
+      name: auto?.name ?? args.drone.name,
+      ...heldBy(args.drone),
+    },
     reason: args.reason,
     reversible: true,
   };
@@ -152,13 +164,19 @@ export async function runRetirePromotion(
     (await readLoopCap(RETIRE_ACTOR, ["entry_auto_retired"], MAX_RETIRE_PER_RUN, now)).cap;
   const maxChecks = opts.maxChecks ?? MAX_RETIRE_CHECKS_PER_RUN;
   const candidates: Candidate[] = ((await documents.load("candidates")) ?? []).map((r) => r.doc);
-  const context = (): RetireContext => ({ stored: stored(), candidates, now: now.getTime() });
+  const collective = collectiveIndex(stored());
+  const context = (): RetireContext => ({
+    stored: stored(),
+    candidates,
+    now: now.getTime(),
+    collective,
+  });
 
   // 1. Recheck what is retired, first, so a restore is never starved by new retirements.
   for (const doc of stored()) {
     if (!retiredInForce(doc)) continue;
-    const protection = retireProtection(doc, context());
-    const failure = entryNameFailure(doc);
+    const failure = entryNameFailure(doc, collective);
+    const protection = retireProtection(doc, context(), failure?.about);
     if (failure && !protection) {
       if (olderThan(doc.retiredAuto?.checkedAt, now.getTime()))
         await save({ ...doc, retiredAuto: { ...doc.retiredAuto!, checkedAt: at } });
@@ -191,11 +209,12 @@ export async function runRetirePromotion(
     const next = withRetirement(doc, gate.failure, at);
     if (!(await save(next))) continue;
     report.applied.push(doc.id);
+    const held = heldBy(doc);
     await recordAutonomyEvent(
       entryRetiredEvent({
         drone: next,
         actor: RETIRE_ACTOR,
-        reason: `${doc.name} is not a system: ${gate.failure.reason}`,
+        reason: `${doc.name} is not a system: ${gate.failure.reason}; ${held.claims} claim(s) and ${held.events} event(s) stay on it, out of the catalogue`,
       }),
     );
   }

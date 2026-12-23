@@ -1,8 +1,10 @@
-import { isModificationOf } from "./designation";
+import { aliasFold, nameTokenKeys } from "./alias-policy";
+import { catalogNames } from "./catalog-names";
+import { designationRelation, isModificationOf } from "./designation";
 import { canonicalId } from "./identity-group";
 import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
-import { declined, isRelationActive, relationProblem } from "./system-hierarchy";
-import type { Drone, RelationAutoDecision, SystemRelationClaim } from "./types";
+import { declined, isRelationActive, lineage, relationProblem } from "./system-hierarchy";
+import type { AliasClaim, Drone, RelationAutoDecision, SystemRelationClaim } from "./types";
 
 /**
  * Applying and taking back a variant relation without an analyst, the way alias-claims.ts does for
@@ -114,6 +116,53 @@ function ownParent(d: Drone, byId: Map<string, Drone>): string | undefined {
   return canonicalId(to, byId);
 }
 
+const ownNames = (d: Drone) => [d.name, d.cyrillic ?? ""].filter(Boolean);
+
+/**
+ * Whether the two are numbered models of one series (CH-7 and CH-47, S-400 and S-300). Neither is
+ * the other's variant: a variant keeps the number it is a variant of (F-16V, Geran-5K).
+ */
+function numberedSiblings(a: Drone, b: Drone): boolean {
+  const pairs = ownNames(a).flatMap((x) => ownNames(b).map((y) => designationRelation(x, y)));
+  return (
+    pairs.includes("different_model") &&
+    pairs.every((p) => p === "different_model" || p === "unrelated")
+  );
+}
+
+/** Whether a name of `a` holds a name of `b`, or the two share a word that is not a number. */
+function namesMeet(a: string, b: string): boolean {
+  const [x, y] = [aliasFold(a), aliasFold(b)];
+  if (x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x))) return true;
+  const words = new Set(nameTokenKeys(b));
+  return nameTokenKeys(a).some((w) => w.length > 2 && !/^\d+$/.test(w) && words.has(w));
+}
+
+/** An alias the system took back that nobody has given back. An analyst's rejection agrees with it. */
+const takenBack = (c: AliasClaim): boolean =>
+  !!c.demotedAuto &&
+  !c.demotedAuto.revokedAt &&
+  (c.status === "candidate" || c.status === "rejected");
+
+/**
+ * The alias a link stood on, when the name has gone back to the family it belongs to and nothing
+ * else ties the two: no word of the entry's own name, and a maker the family does not have. OWE
+ * 500+ (MBDA) was a variant of Geran-2 because it was filed as "jet Shahed".
+ */
+function stoodOnAlias(child: Drone, parent: Drone, catalog: readonly Drone[]): string | undefined {
+  const maker = child.manufacturer && aliasFold(child.manufacturer);
+  if (!maker) return undefined;
+  const line = [parent, ...lineage(parent, catalog)];
+  const ids = new Set(line.map((d) => d.id));
+  const claim = child.aliasClaims?.find((c) => takenBack(c) && ids.has(c.demotedAuto!.ownerId));
+  if (!claim || line.some((d) => d.manufacturer && namesMeet(child.manufacturer!, d.manufacturer)))
+    return undefined;
+  const tied = ownNames(child).some((n) =>
+    line.some((d) => catalogNames(d).some((m) => namesMeet(n, m))),
+  );
+  return tied ? undefined : claim.alias;
+}
+
 function contradiction(
   child: Drone,
   parent: Drone,
@@ -124,6 +173,15 @@ function contradiction(
     return {
       reason: `${child.name}'s own link names ${byId.get(own)!.name} as its parent`,
       ownParentId: own,
+    };
+  if (numberedSiblings(child, parent))
+    return {
+      reason: `${child.name} and ${parent.name} are numbered models of one series, not a system and its variant`,
+    };
+  const alias = stoodOnAlias(child, parent, [...byId.values()]);
+  if (alias)
+    return {
+      reason: `it stood on the alias "${alias}", which is not ${child.name}'s, and neither its name nor its maker ties it to ${parent.name}`,
     };
   if (ownParent(parent, byId) !== canonicalId(child.id, byId)) return undefined;
   if (!own) return { reason: `${parent.name}'s own link says it is the variant of the two` };
@@ -140,7 +198,9 @@ function contradiction(
  * parent's list and the entry's own pointer disagreed the list won: F-35A became a variant of the
  * F-16, whose list held it, though it points at the F-35. The entry's own pointer is what it was
  * filed by, so the copy yields to it; and of two entries that each point at the other, the plain
- * designation is not the variant of its own modification. One returned before is left as it is.
+ * designation is not the variant of its own modification. Two more grounds need no second link:
+ * numbered models of one series, and a link that stood on an alias since taken back. One returned
+ * before is left as it is, and the archive can still approve any of them (relation-support.ts).
  */
 export function contradictedRelation(
   child: Drone,

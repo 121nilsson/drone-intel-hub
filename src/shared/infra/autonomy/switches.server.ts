@@ -56,7 +56,7 @@ export const AUTONOMY_SWITCHES = {
     env: "IDENTITY_AUTOAPPLY",
     default: true,
     description:
-      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. It also returns a stored alias nobody decided on to candidate when the name is another entry's own, the merge gate holds the two entries apart, and fewer than two independent sources say the two are one system, and reads the posts filed through it again. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
+      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. It also returns a stored alias nobody decided on to candidate when the name is another entry's own or only describes a family, the merge gate holds the two entries apart, and fewer than two independent sources say the two are one system, and reads the posts filed through it again, and returns a stored variant link that the catalogue's own links or numbers contradict. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
   },
   identity_merge: {
     env: "IDENTITY_MERGE",
@@ -80,7 +80,7 @@ export const AUTONOMY_SWITCHES = {
     env: "IDENTITY_RETIRE",
     default: true,
     description:
-      "Lets the identity loop retire a catalogue entry whose name today's rules say is not a system (an organisation, unit or outlet name, or a bare class phrase such as \"Droni\"), when no analyst has touched it, it is no seed or reference entry, no merge or variant link involves it, and no analyst restored it before. A retired entry is left out of every reader's catalogue but keeps every claim, and the name is kept out of the Queue so the next report does not promote a twin. Rechecked daily: an entry whose name no longer fails or that gained a protection is restored. An analyst can restore any entry and it is never retired again. At most one a run at first, growing with the retirements that survived. Every retirement and restore is written to the ledger. Off retires nothing and restores nothing.",
+      'Lets the identity loop retire a catalogue entry whose name today\'s rules say is not a system (an organisation, unit or outlet name, a bare class phrase such as "Droni", or a name that stands for several systems the catalogue has, such as "Shahed-type drones" or "Geran-4/5"), when no analyst has touched it, it is no seed or reference entry, no merge or variant link involves it (other than to what such a name stands for), and no analyst restored it before. A retired entry is left out of every reader\'s catalogue but keeps every claim, and the name is kept out of the Queue so the next report does not promote a twin. Rechecked daily: an entry whose name no longer fails or that gained a protection is restored. An analyst can restore any entry and it is never retired again. At most one a run at first, growing with the retirements that survived. Every retirement and restore is written to the ledger. Off retires nothing and restores nothing.',
   },
   identity_scope: {
     env: "IDENTITY_SCOPE",

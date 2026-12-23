@@ -581,7 +581,7 @@ export interface FamilyClassAuto {
 export interface EntryRetiredAuto {
   at: string;
   /** The name rule that fired. */
-  rule: "organisation" | "generic";
+  rule: "organisation" | "generic" | "collective";
   /** The sentence the ledger and the Catalog page show. */
   reason: string;
   /** The name (and Cyrillic name) it was judged on. */

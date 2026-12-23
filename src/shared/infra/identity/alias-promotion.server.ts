@@ -19,6 +19,8 @@ import {
   demotionInForce,
   demotionLapsed,
   demotionMarker,
+  describedNameOwner,
+  familyNameIndex,
   distinctiveNames,
   isStoredAlias,
   MAX_DEMOTION_POSTS,
@@ -77,9 +79,10 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  *   what it approved the kind is distrusted and it stops approving (earned-trust.ts).
  *
  * The same run works the stored aliases nobody decided on (entities/drone/alias-demotion.ts): one
- * that is another entry's own name, or that another entry stores too and is shown to own, and that
- * fewer than two independent sources say is the same system, goes back to being a candidate. That is as reversible as an approval: the claim keeps a
- * marker, the posts that reached the entry only through the name are read again, both directions
+ * that is another entry's own name, that another entry stores too and is shown to own, or that only
+ * describes a family or lists another entry's names, and that fewer than two independent sources say
+ * is the same system, goes back to being a candidate. That is as reversible as an approval: the
+ * claim keeps a marker, the posts that reached the entry only through the name are read again, both directions
  * are ledger events, the cap is read from its own events and starts at 1, and an analyst who
  * approves the alias owns it.
  */
@@ -301,6 +304,9 @@ export async function runAliasPromotion(
 
     const names = ownNameIndex(view);
     const holders = aliasHolderIndex(view);
+    const families = familyNameIndex(view);
+    const describedBy = (entry: Drone, alias: string) =>
+      describedNameOwner(alias, entry, families, names, holders);
 
     /**
      * `distinctive`: count only the ties to names no other entry answers to, for the question of
@@ -418,6 +424,7 @@ export async function runAliasPromotion(
           names,
           (owner) => apartOf(entry, owner),
           holders,
+          describedBy(entry, claim.alias),
         );
         if (lapsed) {
           const next = restoreDemotedAlias(current, claim.id, lapsed, at);
@@ -489,7 +496,8 @@ export async function runAliasPromotion(
             (!c.nameCheckedAt ||
               !(now.getTime() - Date.parse(c.nameCheckedAt) < NAME_RECHECK_MS)) &&
             (!!nameOwner(c.alias, groupOf(drone.id) ?? drone, names) ||
-              sharers(groupOf(drone.id) ?? drone, c.alias).length > 0),
+              sharers(groupOf(drone.id) ?? drone, c.alias).length > 0 ||
+              !!describedBy(groupOf(drone.id) ?? drone, c.alias)),
         )
         .map((claim) => ({ drone, claim })),
     );
@@ -504,7 +512,8 @@ export async function runAliasPromotion(
       const owner =
         nameOwner(claim.alias, entry, names) ??
         sharedNameOwner(claim.alias, entry, holders, view) ??
-        (await ownerByReports(entry, claim.alias));
+        (await ownerByReports(entry, claim.alias)) ??
+        describedBy(entry, claim.alias);
       const current = drones.get(drone.id) ?? drone;
       const leave = () => {
         // A demotion this run changed which names tell the two entries apart: asked again next run.

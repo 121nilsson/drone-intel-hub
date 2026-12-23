@@ -133,6 +133,25 @@ function isQualifier(word: string): boolean {
   return DESCRIPTOR_STEMS.some((s) => word.startsWith(s));
 }
 
+/** Words that say a phrase is about a kind: "Shahed-type", "variants of", "дрони типу". */
+const KIND_WORDS = new Set(
+  (
+    "type types typed variant variants version versions family series class style like " +
+    "analogue analog analogues analogs derivative derivatives copy copies clone clones"
+  ).split(" "),
+);
+const KIND_STEMS = ["тип", "дрон", "безпілотн", "беспилотн", "бпла", "ракет"];
+
+/** Whether the text has a class noun or a kind word ("drones", "-type"), not only an adjective. */
+export const hasKindWord = (text: string): boolean =>
+  words(text).some(
+    (w) => CATEGORY_HEADS.has(w) || KIND_WORDS.has(w) || KIND_STEMS.some((s) => w.startsWith(s)),
+  );
+
+/** "Mavic Air", "Arrow Light": a name followed by an adjective is a product's name as often as not. */
+export const endsInAdjective = (text: string): boolean =>
+  CAPABILITY_WORDS.has(words(text).at(-1) ?? "");
+
 /** The words of a name as the folded keys `descriptionOf` looks up: "Geran-2" is "geran 2". */
 export function nameTokenKeys(name: string): string[] {
   return words(name).map((w) => aliasFold(w) || w);

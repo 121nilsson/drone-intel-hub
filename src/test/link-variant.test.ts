@@ -43,6 +43,16 @@ describe("linkVariant", () => {
     expect(child).toBe(pair[1]);
   });
 
+  it("does not write back a link the system returned to candidate, until that is taken back", () => {
+    const demotedAuto = { at: "2026-12-23T00:00:00Z", reason: "numbered models of one series" };
+    const claim = { ...rejected, status: "candidate" as const, demotedAuto };
+    const child = make("child", { relations: [claim] });
+    expect(linkVariant(make("parent"), child)[1]).toBe(child);
+    const back = { ...claim, demotedAuto: { ...demotedAuto, revokedAt: "2026-12-24T00:00:00Z" } };
+    const free = make("child", { relations: [back] });
+    expect(linkVariant(make("parent"), free)[1].variantOfId).toBe("parent");
+  });
+
   it("does not overwrite a different parent", () => {
     const pair: [Drone, Drone] = [make("parent"), make("child", { variantOfId: "other" })];
     const [parent, child] = linkVariant(...pair);

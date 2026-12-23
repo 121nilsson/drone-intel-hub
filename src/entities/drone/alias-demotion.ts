@@ -1,4 +1,12 @@
-import { aliasFold, nameTokenKeys, pluralIdentities } from "./alias-policy";
+import {
+  aliasFold,
+  descriptionOf,
+  endsInAdjective,
+  hasKindWord,
+  isGenericAlias,
+  nameTokenKeys,
+  pluralIdentities,
+} from "./alias-policy";
 import {
   foldName,
   isRunOf,
@@ -7,6 +15,7 @@ import {
   type AliasSupport,
   type SupportPost,
 } from "./alias-support";
+import { catalogNames } from "./catalog-names";
 import { aliasReplayTargets } from "./claim-lineage";
 import { lineage, parentOf } from "./system-hierarchy";
 import type { AliasClaim, AliasDemotion, Drone } from "./types";
@@ -32,6 +41,9 @@ import type { AliasClaim, AliasDemotion, Drone } from "./types";
  * decides whose it is (`sharedNameOwner`); where it says nothing, two independent sources that tie
  * the name to the one entry and not to the other do. Where neither settles it both keep the name,
  * and the nightly check goes on reporting it.
+ *
+ * And for a stored alias that only describes a family ("jet Shahed" on a missile of another maker) or
+ * lists another entry's names ("Dan / Дань / Dan-T"): it is what `describedNameOwner` says it is of.
  *
  * Nothing is deleted and no verdict is written. The claim keeps a marker with what it rested on
  * (`AliasClaim.demotedAuto`), the posts that reached the entry only through the name are read
@@ -170,6 +182,63 @@ export function sharedNameOwner(
     return variant ? [{ id, name, because: `its variant ${variant.name} is named after it` }] : [];
   });
   return found.length === 1 ? found[0] : undefined;
+}
+
+/** Every name of the catalogue's families, by its word keys (`nameTokenKeys`), to the family. */
+export type FamilyNames = ReadonlyMap<string, NameOwner>;
+
+export function familyNameIndex(view: readonly Drone[]): FamilyNames {
+  const index = new Map<string, NameOwner>();
+  for (const d of view) {
+    if (d.systemClass !== "family") continue;
+    for (const name of catalogNames(d)) {
+      const key = nameTokenKeys(name).join(" ");
+      if (key.replace(/ /g, "").length >= 4 && !isGenericAlias(name) && !index.has(key))
+        index.set(key, { id: d.id, name: d.name });
+    }
+  }
+  return index;
+}
+
+/**
+ * The family `text` describes without naming a member: a name of it with nothing but qualifiers
+ * around it ("jet Shahed", "Shahed-type drones"). A number or an unknown word makes it a name, and so
+ * does an adjective after it with no class noun: DJI's Mavic Air is a product.
+ */
+export function describedFamily(text: string, families: FamilyNames): NameOwner | undefined {
+  if (endsInAdjective(text) && !hasKindWord(text)) return undefined;
+  const hit = descriptionOf(text, new Map([...families.keys()].map((key) => [key, key])));
+  return hit && families.get(hit.name);
+}
+
+/**
+ * The other entry a stored alias is about when it is nobody's name as it stands: the family it
+ * describes, or the one entry every name in a list of names belongs to. Undefined when that is
+ * `entry` itself, or the names in the list lead to more than one entry or to none.
+ */
+export function describedNameOwner(
+  alias: string,
+  entry: Drone,
+  families: FamilyNames,
+  index: ReadonlyMap<string, NameOwner[]>,
+  holders: AliasHolders,
+): NameOwner | undefined {
+  const parts = alias.split("/").map((p) => p.trim());
+  if (parts.length > 1) {
+    const owners = parts.map((part) => {
+      const held = holders.get(aliasFold(part)) ?? [];
+      if (held.some((h) => h.id === entry.id)) return undefined;
+      return nameOwner(part, entry, index) ?? (held.length === 1 ? held[0] : undefined);
+    });
+    const [first] = owners;
+    return first && owners.every((o) => o?.id === first.id)
+      ? { id: first.id, name: first.name, because: "it is a list of that entry's names" }
+      : undefined;
+  }
+  const family = describedFamily(alias, families);
+  return family && family.id !== entry.id
+    ? { ...family, because: "it describes that family and names no system" }
+    : undefined;
 }
 
 /**
@@ -313,6 +382,8 @@ export function demotionLapsed(
   index: ReadonlyMap<string, NameOwner[]>,
   apartOf?: (owner: NameOwner) => readonly string[],
   holders?: AliasHolders,
+  /** `describedNameOwner` for the claim's alias: a description is stored by nobody else. */
+  described?: NameOwner,
 ): string | undefined {
   if (!demotionInForce(claim)) return undefined;
   const { ownerId, because } = claim.demotedAuto!;
@@ -322,7 +393,7 @@ export function demotionLapsed(
         ?.get(aliasFold(claim.alias))
         ?.find((h) => h.id !== entry.id && (h.id === ownerId || h.viewOf?.includes(ownerId)))
     : undefined;
-  const owner = nameOwner(claim.alias, entry, index) ?? holder;
+  const owner = nameOwner(claim.alias, entry, index) ?? holder ?? described;
   if (!owner) return `no other entry is called "${claim.alias}" any more`;
   if (apartOf && !apartOf(owner).length)
     return `nothing holds ${entry.name} and ${owner.name} apart any more: the merge loop decides`;

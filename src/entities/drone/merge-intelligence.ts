@@ -1,3 +1,4 @@
+import { relationDemotionInForce, variantClaim } from "./relation-auto";
 import {
   type Drone,
   type Extraction,
@@ -175,8 +176,9 @@ export function mergeDroneIntelligence(
 }
 
 /**
- * File `child` under `parent`. Nothing is written when the relation was turned down, would make
- * a loop, or the child already belongs to a different parent: the pair comes back unchanged. The
+ * File `child` under `parent`. Nothing is written when the relation was turned down, when the system
+ * returned it to candidate (a report's say-so is one source; the relation loop needs two), when it
+ * would make a loop, or the child already belongs to a different parent: the pair comes back unchanged. The
  * catalogue is only needed to see a loop beyond the pair itself.
  */
 export function linkVariant(
@@ -186,6 +188,8 @@ export function linkVariant(
 ): [Drone, Drone] {
   if (parent.id === child.id) return [parent, child];
   if (declined(child, parent.id, "variant_of")) return [parent, child];
+  const stored = variantClaim(child, parent.id);
+  if (stored && relationDemotionInForce(stored)) return [parent, child];
   if (child.variantOfId && child.variantOfId !== parent.id) return [parent, child];
   const linked = storedEdges(child).some((e) => e.to === parent.id && e.kind === "variant_of");
   if (!linked && relationProblem(child, parent, "variant_of", catalog)) return [parent, child];

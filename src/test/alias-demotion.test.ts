@@ -16,6 +16,8 @@ import {
   demotionGate,
   demotionInForce,
   demotionLapsed,
+  describedNameOwner,
+  familyNameIndex,
   demotionMarker,
   distinctiveNames,
   isStoredAlias,
@@ -719,6 +721,63 @@ describe("a name two entries store and neither is called", () => {
     const r = await runAliasPromotion({ now: new Date(NOW.getTime() + DAY) });
     expect(r.demotionsWithdrawn).toEqual(["geran/alias-shahed136"]);
     expect((await env2.stored("geran"))!.aliasClaims![0]!.status).toBe("verified");
+  });
+
+  it("is the family's when it only describes the family, and stays with it", async () => {
+    const owe = drone("owe", "OWE 500+", holds("jet Shahed", "OWE-500"));
+    const env = await run([owe, family({ ...holds("Shahed"), aliases: ["Shahed"] })]);
+    expect((await runAliasPromotion({ now: NOW, maxDemote: 9 })).demoted).toEqual([
+      "owe/alias-jetshahed",
+    ]);
+    expect((await env.stored("owe"))!.aliasClaims![0]).toMatchObject({
+      status: "candidate",
+      demotedAuto: { ownerId: "geran", because: expect.stringMatching(/describes that family/) },
+    });
+    const again = await runAliasPromotion({ now: new Date(NOW.getTime() + DAY), maxDemote: 9 });
+    expect(again).toMatchObject({ demoted: [], demotionsWithdrawn: [] });
+  });
+
+  it("is kept when two independent sources say the described name is this entry's", async () => {
+    const tied = [
+      post("j1", "Militarnyi", "The OWE 500+, also known as jet Shahed, was shown."),
+      post("j2", "TWZ", "OWE 500+ (jet Shahed) flew again."),
+    ];
+    await run(
+      [
+        drone("owe", "OWE 500+", holds("jet Shahed")),
+        family({ ...holds("Shahed"), aliases: ["Shahed"] }),
+      ],
+      {
+        "jet Shahed": tied,
+      },
+    );
+    expect((await runAliasPromotion({ now: NOW })).demoted).toEqual([]);
+  });
+
+  it("is another entry's when every name in a list of names is that entry's", () => {
+    const dan = drone("dan", "Dan", holds("Dan-T"));
+    const orlan = drone("orlan", "Orlan");
+    const view = [family(), dan, orlan];
+    const by = (alias: string, entry: Drone) =>
+      describedNameOwner(
+        alias,
+        entry,
+        familyNameIndex(view),
+        ownNameIndex(view),
+        aliasHolderIndex(view),
+      );
+    expect(by("Dan / Дань / Dan‑T", view[0]!)).toMatchObject({ id: "dan" });
+    expect(by("Dan / Dan-T", dan)).toBeUndefined();
+    expect(by("Dan / Orlan", view[0]!)).toBeUndefined();
+    expect(by("Dan / Zephyr", view[0]!)).toBeUndefined();
+    expect(by("Geran / Dan", view[0]!)).toBeUndefined();
+    // A number, or a word nobody knows, makes it a name and not a description.
+    expect(by("jet Geran", dan)).toMatchObject({ id: "geran" });
+    expect(by("jet Geran-3", dan)).toBeUndefined();
+    expect(by("Geran Zephyr", dan)).toBeUndefined();
+    expect(by("Geran Air", dan)).toBeUndefined();
+    expect(by("Geran attack drones", dan)).toMatchObject({ id: "geran" });
+    expect(by("jet Orlan", dan)).toBeUndefined();
   });
 
   it("is decided by the reports when the catalogue says nothing, and left when they do not", async () => {

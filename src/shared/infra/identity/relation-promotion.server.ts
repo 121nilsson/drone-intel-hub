@@ -45,7 +45,8 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * candidate with the time it was looked at, so it shows to an analyst and is not re-read at once.
  *
  * A stored relation nobody decided on goes back to being a candidate when the catalogue's own links
- * contradict it (relation-auto.ts `contradictedRelation`), under a cap and ledger kinds of its own.
+ * contradict it, when the two are numbered models of one series, or when it stood on an alias since
+ * taken back (relation-auto.ts `contradictedRelation`), under a cap and ledger kinds of its own.
  * It is put back when the links stop contradicting it, by the nightly breaker, or by an analyst on
  * the Ledger row or the dossier, and is not returned a second time.
  *
@@ -334,7 +335,7 @@ export async function runRelationPromotion(
           });
         } else {
           if (!parent || !relationDemotionLapsed(child, claim, drones.list())) continue;
-          const why = "the catalogue's links no longer contradict it";
+          const why = "nothing in the catalogue contradicts it any more";
           const back = restoreRelation(child, parent, claim.id, why, at);
           if (!back) continue;
           write(back);

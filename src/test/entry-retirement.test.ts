@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  collectiveIndex,
   entryNameFailure,
   nameFailure,
   retireGate,
@@ -218,6 +219,97 @@ describe("the gate and its protections", () => {
     const back = withdrawRetirement(withRetirement(d, nameFailure("Droni")!, AT), "test", AT)!;
     expect(retireGate(back, ctx([back])).pass).toBe(false);
     expect(retireGate(back, { ...ctx([back]), now: NOW.getTime() + 2 * DAY }).pass).toBe(true);
+  });
+});
+
+describe("a name that stands for several systems", () => {
+  const verified = (alias: string) => ({
+    id: `alias-${alias}`,
+    alias,
+    status: "verified" as const,
+    firstSeen: AT,
+  });
+  const family = (over: Partial<Drone> = {}) =>
+    drone("fam", "Geran", {
+      systemClass: "family",
+      aliases: ["Shahed"],
+      aliasClaims: [verified("Shahed")],
+      ...over,
+    });
+  const four = drone("g4", "Geran-4", { variantOfId: "fam" });
+  const five = drone("g5", "Герань-5", { variantOfId: "fam" });
+  const link = (to: string, over = {}) => ({
+    id: `rel-${to}`,
+    targetSystemId: to,
+    kind: "variant_of" as const,
+    status: "verified" as const,
+    date: AT,
+    ...over,
+  });
+  const gate = (d: Drone, others: Drone[]) =>
+    retireGate(d, { ...ctx([d, ...others]), collective: collectiveIndex([d, ...others]) });
+
+  it("retires a family's description, though it is linked to that family", () => {
+    const d = drone("d", "Shahed-type drones", { variantOfId: "fam", relations: [link("fam")] });
+    const others = [family({ variantIds: ["d"], counterpartIds: ["d"] }), four, five];
+    expect(gate(d, others)).toMatchObject({ pass: true, failure: { rule: "collective" } });
+  });
+
+  it("retires a list of systems that all have entries, whoever is above them", () => {
+    const d = drone("d", "Герань-4/5", { variantOfId: "fam" });
+    expect(gate(d, [family(), four, five])).toMatchObject({ pass: true });
+  });
+
+  it("keeps a list with a member the catalogue lacks, or whose numbers are one entry's", () => {
+    expect(gate(drone("d", "Geran-4/9"), [family(), four, five]).failure).toBeUndefined();
+    const both = drone("both", "Kh-59", { aliasClaims: [verified("Kh-69")] });
+    expect(gate(drone("d", "Kh-59/69"), [both]).failure).toBeUndefined();
+  });
+
+  it("keeps a name that adds more than a description, and one that describes no family", () => {
+    for (const name of ["Shahed-238", "Shahed Kometa", "Geran", "Geran Air", "Heavy Geran"])
+      expect(gate(drone("d", name), [family(), four]).failure).toBeUndefined();
+    expect(gate(drone("d", "Turkish Korkut"), [drone("k", "Korkut")]).failure).toBeUndefined();
+  });
+
+  it("is still protected by a link to another system, and by an analyst's link", () => {
+    const d = drone("d", "Shahed-type drones", { relations: [link("x")] });
+    expect(gate(d, [family(), drone("x", "Xray")])).toMatchObject({ pass: false });
+    const review = { verdict: "confirmed" as const, by: "analyst" as const, at: AT };
+    const plain = drone("d", "Shahed-type drones");
+    expect(gate(plain, [family({ relations: [link("d", { review })] })])).toMatchObject({
+      pass: false,
+    });
+  });
+
+  it("stays retired when a member hangs under the list entry itself", async () => {
+    const d = drone("d", "Geran-4/5", { variantOfId: "fam" });
+    const under = drone("g4", "Geran-4", { variantOfId: "d" });
+    const free = drone("g5", "Geran-5");
+
+    expect(gate(d, [family(), under, free])).toMatchObject({ pass: true });
+    const env = await identityLoopSetup([d, family(), under, free], { dispatches: [], at: AT });
+    for (const [day, applied] of [
+      [0, ["d"]],
+      [2, []],
+      [4, []],
+    ] as const)
+      expect(await runRetirePromotion({ now: new Date(NOW.getTime() + day * DAY) })).toMatchObject({
+        applied,
+        withdrawn: [],
+      });
+    expect(env.events[0]).toMatchObject({ after: { claims: 0, events: 0 } });
+  });
+
+  it("is retired by the loop, stays retired, and comes back when a member's entry is gone", async () => {
+    const d = drone("d", "Geran-4/5", { variantOfId: "fam" });
+    const env = await identityLoopSetup([d, family(), four, five], { dispatches: [], at: AT });
+    expect((await runRetirePromotion({ now: NOW })).applied).toEqual(["d"]);
+    const later = new Date(NOW.getTime() + 2 * DAY);
+    expect(await runRetirePromotion({ now: later })).toMatchObject({ applied: [], withdrawn: [] });
+    const left = (await env.store.load("drones"))!.map((r) => r.doc).filter((x) => x.id !== "g5");
+    await identityLoopSetup(left, { dispatches: [], at: AT });
+    expect((await runRetirePromotion({ now: later })).withdrawn).toEqual(["d"]);
   });
 });
 
