@@ -272,7 +272,7 @@ describe("what counts as evidence", () => {
     expect(gate("nuclear", [...beside, ...elsewhere.slice(0, 2)]).pass).toBe(true);
   });
 
-  it("counts each outlet once, and a flagged post as naming nothing", () => {
+  it("lets neither one outlet's many posts nor a few small outlets decide the share", () => {
     const share = (posts: ReturnType<typeof asSupport>) =>
       termUse("nuclear", "propulsion", posts, stored()).share;
     const diesel = "Diesel generators cool the nuclear plant.";
@@ -280,6 +280,10 @@ describe("what counts as evidence", () => {
     const repeated = [...one, post("a2", "Alpha", diesel), post("a3", "Alpha", diesel)];
     expect(share(asSupport(one))).toBe(0.5);
     expect(share(asSupport(repeated))).toBe(0.5);
+    const talks = Array.from({ length: 8 }, (_, i) => post(`r${i}`, "Reuters", "Nuclear talks."));
+    const small = [post("a", "Alpha", diesel), post("b", "Beta", diesel), ...talks];
+    expect(share(asSupport(small))).toBe(0.2);
+    // A flagged post carries the string and names nothing.
     const flagged = asSupport(one).map((p) => ({ ...p, injectionFlagged: true }));
     expect(share(flagged)).toBe(0);
     expect(share(flagged.map((p) => ({ ...p, injectionCleared: true })))).toBe(0.5);

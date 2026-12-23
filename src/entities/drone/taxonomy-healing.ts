@@ -36,11 +36,11 @@ import type { Drone } from "./types";
 /** Independent sources a mapping needs. */
 export const TAXONOMY_MIN_SOURCES = 2;
 /**
- * How much of a string's use must stand next to a term, each outlet counted once (TermUse.share).
- * Two sources are easily found for an ordinary word: "nuclear" went to Piston on the diesel
- * generators of a nuclear plant, at 5 % of its use. Measured on the archive 2026-12-23: without the
- * share 209 of 4,971 words would map, with it 32 of 17,340 (rare ones, a few of them right); the
- * engine names the reports settle lie at 50 to 100 %.
+ * How much of a string's use must stand next to a term (TermUse.share). Two sources are easily found
+ * for an ordinary word: "nuclear" went to Piston on the diesel generators of a nuclear plant, at 5 %
+ * of its use. Measured on the archive 2026-12-23: without the share 209 of 4,971 words would map,
+ * with it at most 32 of 17,340 (rare ones, a few of them right). The engine names the reports settle
+ * lie at 50 to 100 %; the maker PBS, at 29 %, does not map.
  */
 export const TAXONOMY_MIN_SHARE = 0.5;
 /** A mapping in force is kept down to this share, so one near the line does not come and go. */
@@ -107,9 +107,9 @@ export interface TermUse {
   /** Posts that carry the string at all. */
   posts: number;
   /**
-   * How much of the string's use names a term next to it: the share of each outlet's posts, averaged
-   * over the outlets, so one outlet's many posts count once. A post flagged as an injection attempt
-   * carries the string and names nothing.
+   * How much of the string's use names a term next to it: the lower of the share of its posts and the
+   * average of each outlet's share. So neither one outlet's many posts nor a few small outlets
+   * decide it. A post flagged as an injection attempt carries the string and names nothing.
    */
   share: number;
   /** Independent sources per term, counted as witnesses (what a mapping needs two of). */
@@ -172,8 +172,12 @@ export function termUse(
     sources[id] = sourceCount(list, ctx, "witness");
     blockers[id] = sourceCount(list, ctx, "blocker");
   }
-  const shares = [...byOutlet.values()].map((o) => o.naming / o.posts);
-  const share = shares.length ? shares.reduce((a, b) => a + b, 0) / shares.length : 0;
+  const outlets = [...byOutlet.values()];
+  const sum = (of: (o: (typeof outlets)[number]) => number) =>
+    outlets.reduce((total, o) => total + of(o), 0);
+  const share = outlets.length
+    ? Math.min(sum((o) => o.naming) / carrying, sum((o) => o.naming / o.posts) / outlets.length)
+    : 0;
   return { posts: carrying, share, sources, blockers, quotes };
 }
 
@@ -186,7 +190,8 @@ export interface TaxonomyGate {
   blocks: string[];
 }
 
-const percent = (share: number) => `${Math.round(share * 100)} %`;
+/** Rounded down, so a share just under the line never reads as on it. */
+export const percent = (share: number) => `${Math.floor(share * 100)} %`;
 
 /**
  * The term the reports settle `use` on, if one: two witnesses, no other term with any source, and a
@@ -217,14 +222,14 @@ function settled(
     return {
       reasons: [],
       blocks: [
-        `only ${percent(use.share)} of its use names a known propulsion type next to it (${use.posts} posts, each outlet counted once), ${percent(minShare)} needed`,
+        `only ${percent(use.share)} of its use names a known propulsion type next to it (${use.posts} posts), ${percent(minShare)} needed`,
       ],
     };
   return {
     target: top[0],
     reasons: [
       `${top[1]} independent sources name ${top[0]} next to it, none another term`,
-      `${percent(use.share)} of its use names a known propulsion type there (${use.posts} posts, each outlet counted once)`,
+      `${percent(use.share)} of its use names a known propulsion type there (${use.posts} posts)`,
     ],
     blocks: [],
   };
@@ -342,7 +347,7 @@ export function reopenedCandidate(
   target: string,
   without: readonly StoredTaxonomyTerm[],
 ): TaxonomyCandidate | null {
-  if (c.status !== "mapped" || c.auto || c.taxonomy !== "propulsion") return null;
+  if (c.status !== "mapped" || autoMappingInForce(c) || c.taxonomy !== "propulsion") return null;
   if (c.resolvedCanonicalId !== target || !termAppears(c.rawTerm, raw)) return null;
   if (propulsionIdFor(c.rawTerm, withoutLoopAliases(without)) === target) return null;
   const { resolvedCanonicalId: _id, ...rest } = c;

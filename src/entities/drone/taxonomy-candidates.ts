@@ -12,6 +12,7 @@ import {
 } from "@/entities/normalization/taxonomy";
 import type { SupportPost } from "./alias-support";
 import {
+  percent,
   setAsideReason,
   taxonomyGate,
   TAXONOMY_MIN_SHARE,
@@ -221,6 +222,6 @@ function missing(c: TaxonomyCandidate, use: TermUse, label: (id: string) => stri
   if (c.vetoed?.includes(top[0]))
     return `${said}, but an analyst took it away from ${label(top[0])}, so it is never mapped there.`;
   if (use.share < TAXONOMY_MIN_SHARE)
-    return `${said}, but only ${Math.round(use.share * 100)} % of its use in the ${use.posts} newest posts, each outlet counted once, stands next to a known drive. It maps from ${TAXONOMY_MIN_SHARE * 100} %.`;
+    return `${said}, but only ${percent(use.share)} of its use in the ${use.posts} newest posts stands next to a known drive. It maps from ${percent(TAXONOMY_MIN_SHARE)}.`;
   return `${said}.`;
 }

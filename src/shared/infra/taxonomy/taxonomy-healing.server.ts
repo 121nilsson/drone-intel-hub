@@ -246,10 +246,13 @@ export async function runTaxonomyHealing(
         // The reports are read as if the alias were not there: the gate asks what they say now.
         const without = termsWithout(terms.terms(), c.rawTerm, target);
         report.checked++;
-        const verdict = mappingHolds(c, await readUse(c, without));
+        const use = await readUse(c, without);
+        const verdict = mappingHolds(c, use);
         if (verdict.holds) {
           candidates.change(c.id, (fresh) =>
-            fresh.auto ? { ...fresh, auto: { ...fresh.auto, checkedAt: at } } : fresh,
+            fresh.auto
+              ? { ...fresh, auto: { ...fresh.auto, checkedAt: at, share: use.share } }
+              : fresh,
           );
           continue;
         }
@@ -472,10 +475,15 @@ export async function withdrawTaxonomyMapping(
   const reopened: string[] = [];
   for (const { doc } of (await documents.load("taxonomy_candidates")) ?? []) {
     if (!reopenedCandidate(doc, rawTerm, target, without)) continue;
-    const done = await change("taxonomy_candidates", doc.id, (fresh) =>
-      reopenedCandidate(fresh, rawTerm, target, without),
-    );
-    if (done === "written") reopened.push(doc.id);
+    // The mapping is already withdrawn: one string that cannot be opened must not cost its ledger row.
+    try {
+      const done = await change("taxonomy_candidates", doc.id, (fresh) =>
+        reopenedCandidate(fresh, rawTerm, target, without),
+      );
+      if (done === "written") reopened.push(doc.id);
+    } catch (e) {
+      console.error(`[taxonomy] could not open "${doc.rawTerm}" again; it stays settled`, e);
+    }
   }
   await recordAutonomyEvent(
     withdrawnEvent(

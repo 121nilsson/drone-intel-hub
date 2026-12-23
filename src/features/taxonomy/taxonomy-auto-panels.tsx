@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import {
   autoMappingInForce,
+  percent,
   returnedCandidate,
   withdrawnMapping,
   withoutAutoAlias,
@@ -57,11 +58,11 @@ export function AutoMappedPanel({
       <p className="mb-3 text-xs text-muted-foreground">
         A string the lexicon did not know, mapped onto an existing term because two independent
         sources write a word of that term right next to it, none writes another, and at least half
-        of the string's use in the newest 200 posts, each outlet counted once, stands next to a
-        known drive. It became an alias of the term, and entries carrying it got the missing
-        propulsion family. Rechecked weekly and withdrawn when the reports stop saying so or that
-        share falls below a quarter. Undo takes the alias out, keeps this term from the string for
-        good, and the next run clears the families it filled.
+        of the string's use in the newest 200 posts, by post and by outlet, stands next to a known
+        drive. It became an alias of the term, and entries carrying it got the missing propulsion
+        family. Rechecked weekly and withdrawn when the reports stop saying so or that share falls
+        below a quarter. Undo takes the alias out, keeps this term from the string for good, and the
+        next run clears the families it filled.
       </p>
       {mapped.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing mapped by the system yet.</p>
@@ -76,7 +77,7 @@ export function AutoMappedPanel({
                   {c.auto!.sources} independent sources
                   {c.auto!.share === undefined
                     ? ""
-                    : ` · ${Math.round(c.auto!.share * 100)} % of its use by a known drive`}
+                    : ` · ${percent(c.auto!.share)} of its use by a known drive`}
                   {" · "}
                   {day(c.auto!.at)}
                   {c.auto!.checkedAt && c.auto!.checkedAt !== c.auto!.at
