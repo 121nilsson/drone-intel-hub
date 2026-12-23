@@ -30,6 +30,8 @@ export interface EventRow {
 export interface EventRows {
   /** Those of this week first, then the ones a report of this week only looks back on. */
   rows: EventRow[];
+  /** How many of the rows are of this week. */
+  thisWeek: number;
   /** Dated after today: a planned delivery is not something that happened. */
   ahead: number;
 }
@@ -77,11 +79,10 @@ export function eventRows(
   // "December 2026" covers this week as well as any day in it.
   const thisWeek = (r: EventRow) =>
     !r.date || r.day >= from || from.startsWith(r.date) || today.startsWith(r.date);
+  const week = past.filter(thisWeek).sort(byWeight);
   return {
-    rows: [
-      ...past.filter(thisWeek).sort(byWeight),
-      ...past.filter((r) => !thisWeek(r)).sort(byWeight),
-    ],
+    thisWeek: week.length,
+    rows: [...week, ...past.filter((r) => !thisWeek(r)).sort(byWeight)],
     ahead: all.length - past.length,
   };
 }

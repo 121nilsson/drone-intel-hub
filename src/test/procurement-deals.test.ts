@@ -124,6 +124,26 @@ describe("one row per deal", () => {
     expect(deals([rec(signed), rec(signed, { company: "Globex" })])).toHaveLength(2);
   });
 
+  it("joins a partner's record that names the prime contractor", () => {
+    const partner = rec(signed, {
+      company: "Globex",
+      customer: "Finnish Defence Forces (Acme as prime contractor)",
+    });
+    expect(deals([rec(signed), partner])).toHaveLength(1);
+  });
+
+  it("leaves a contract out of the sum when no report says it is signed", () => {
+    const plan = rec("Contract value: Brazil to buy 16 more Gripens in $2 billion contract");
+    expect(deals([plan])[0]).toMatchObject({ kind: "contract", stage: undefined });
+    expect(totals(deals([plan]))).toEqual([]);
+  });
+
+  it("does not date a deal by the output it is to raise", () => {
+    const raise =
+      "a $2 billion award will lift output from roughly 600 interceptors in 2025 to 2,000";
+    expect(agreedAt(rec(`Contract value: ${raise}`))).toBeUndefined();
+  });
+
   it("calls a contract without a supplier or a buyer incomplete, a supplier as buyer too", () => {
     expect(deals([rec(signed, { customer: "" })])[0]!.incomplete).toBe(true);
     expect(deals([rec(signed, { company: "Unknown" })])[0]!.incomplete).toBe(true);

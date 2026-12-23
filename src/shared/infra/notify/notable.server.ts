@@ -17,6 +17,7 @@ import { loopCap } from "@/shared/infra/autonomy/loop-cap";
 import { heartbeatUrl } from "@/shared/infra/ops/env.server";
 import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
 import { serverServices } from "@/shared/infra/server-services.server";
+import { isRunning } from "@/shared/infra/task-run-status.server";
 import { parseSyncCooldown } from "@/shared/infra/sync-state-read.server";
 import { rereadHoldInForce } from "@/shared/infra/evaluation/reread-hold.server";
 
@@ -53,7 +54,10 @@ async function readJobs(): Promise<JobHealth[]> {
       name: task.name,
       label: task.label,
       periodMs: cronPeriodMs(task.cron),
-      ...(runs[0] ? { lastStartedAt: runs[0].startedAt.toISOString() } : {}),
+      // One that is still going is not late, however long it takes (task-run-status.server.ts).
+      ...(runs[0] && !isRunning(runs[0], Date.now())
+        ? { lastStartedAt: runs[0].startedAt.toISOString() }
+        : {}),
       failedStreak,
       ...(failed ? { lastFailedAt: failed.startedAt.toISOString() } : {}),
       ...(failed?.error ? { lastError: failed.error } : {}),

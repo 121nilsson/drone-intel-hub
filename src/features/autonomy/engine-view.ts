@@ -59,7 +59,7 @@ export function thingsToLookAt(r: EngineReadings): LookItem[] {
   if (broken.length)
     add({
       id: "jobs",
-      text: `${plural(broken.length, "job")} failed or did not run last time`,
+      text: `${plural(broken.length, "job")} failed or did not run on time`,
       note: names(broken.map((t) => t.label)),
       tone: "danger",
       to: "/operations",
@@ -128,7 +128,8 @@ export function thingsToLookAt(r: EngineReadings): LookItem[] {
       to: "/sources",
     });
 
-  const offSwitches = r.switches?.switches.filter((s) => !s.on) ?? [];
+  const offSwitches =
+    r.switches?.switches.filter((s) => !s.on && s.button?.offBecause !== "unreadable") ?? [];
   if (offSwitches.length)
     add({
       id: "switches",

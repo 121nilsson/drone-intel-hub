@@ -28,7 +28,7 @@ export interface JobHealth {
   label: string;
   /** The shortest gap between two ticks of its schedule. */
   periodMs: number;
-  /** The newest start, whatever came of it. Absent: never ran, so it cannot be late. */
+  /** The newest start, whatever came of it. Absent: never ran or runs now, so it cannot be late. */
   lastStartedAt?: string;
   /** Runs that failed, newest first and uninterrupted by a good run (skips and runs under way do not count). */
   failedStreak: number;

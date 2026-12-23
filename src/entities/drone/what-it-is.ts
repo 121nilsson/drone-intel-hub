@@ -79,7 +79,7 @@ export function whatItIs(d: Described): string {
   const users = [...new Set(d.operators.map(countryName))];
   return `${kindOf(d)}${made}. ${
     users.length
-      ? `Reports name ${listed(users)} as ${users.length === 1 ? "user" : "users"}.`
-      : "No user reported."
+      ? `${users.length === 1 ? "User" : "Users"} on record: ${listed(users)}.`
+      : "No user on record."
   }`;
 }

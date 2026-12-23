@@ -99,8 +99,8 @@ export function ModelChain({
 
         {!env || !r ? (
           <p className="text-sm text-muted-foreground">
-            The server did not report its providers, so fallbacks are unknown. Check that the server
-            environment is loaded
+            The server has not reported its providers yet, so the fallbacks are unknown. If this
+            stays, check that the server environment is loaded
           </p>
         ) : !r.available.length ? (
           <Note tone="danger">

@@ -49,7 +49,8 @@ function SystemBrief({
       {shown.leftOut > 0 && (
         <p className="text-xs text-muted-foreground">
           {shown.leftOut} {shown.leftOut === 1 ? "line" : "lines"} of the text left out: they say
-          how firm a figure was when it was written, or give one that has been ruled out.
+          how firm a figure was when it was written, comment on one, or give one that has been ruled
+          out.
         </p>
       )}
     </Prose>
@@ -334,13 +335,13 @@ export function DossierSummary({
           {!status.needsWork
             ? "The evidence is the same as when it was written."
             : jobWrites
-              ? "The evidence has changed since it was written. A new brief will be written within the hour."
+              ? "The evidence has changed since it was written. A new brief waits its turn; systems in this week's reports go first."
               : "The evidence has changed since it was written."}
         </p>
       )}
       {ready && jobWrites && svc.aiConfigured && !drone.llmBrief && status.needsWork && (
         <p className="font-mono text-xs text-muted-foreground">
-          A brief will be written within the hour.
+          A brief waits its turn to be written; systems in this week&apos;s reports go first.
         </p>
       )}
       {briefError && <p className="font-mono text-xs text-destructive">{briefError}</p>}

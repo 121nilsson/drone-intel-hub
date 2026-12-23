@@ -26,7 +26,7 @@ export function unfinishedShare(activity: Chart): Chart {
     "Job runs that did not finish",
     "line",
     "%",
-    "Failed or interrupted / started job runs per period · an interrupted run was cut off, as by a restart",
+    "Failed or interrupted / job runs per period, skipped ones included · an interrupted run was cut off, as by a restart",
     (by.get("Jobs") ?? []).map((p): Point => ({
       label: p.label,
       value: (100 * (lost.get(p.label) ?? 0)) / p.value,

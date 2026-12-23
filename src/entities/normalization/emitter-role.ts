@@ -33,7 +33,7 @@ const words = (n: number) => `(?:[^\\s,.;:!?]+\\s+){0,${n}}`;
 
 /** What reports call an entry: also the name in its quotes ("РБ-531Б «Инфауна»"), and without its model number. */
 function calledNames(d: Pick<Drone, "name" | "cyrillic" | "aliases">): string[] {
-  const names = [d.name, d.cyrillic ?? "", ...d.aliases];
+  const names = [d.name, d.cyrillic ?? "", ...(d.aliases ?? [])];
   const quoted = names.flatMap((n) => [...n.matchAll(/«([^»]{4,})»/g)].map((m) => m[1]!));
   const unnumbered = names.map((n) => /^(\p{L}{5,}) \d+$/u.exec(n)?.[1] ?? "");
   return [...new Set([...names, ...quoted, ...unnumbered])].filter((n) => n.trim().length > 2);
@@ -63,20 +63,22 @@ function introducedAs(text: string, names: readonly string[]): EmitterRole | und
 const LISTENS =
   /direction finding|RF sensing|passive radar|spectrum analy[sz]er|детектор|сканер радіо|сканер радио/iu;
 
+type Described = Pick<
+  Drone,
+  "name" | "cyrillic" | "aliases" | "summary" | "summaryEnglish" | "sensors" | "scope" | "scopeAuto"
+>;
+
+// Pairing compares every system with many; an edit replaces the entry, so the answer is its own.
+const known = new WeakMap<Described, EmitterRole | "none">();
+
 /** What the system itself is, or undefined when nothing on the entry says. */
-export function emitterRole(
-  d: Pick<
-    Drone,
-    | "name"
-    | "cyrillic"
-    | "aliases"
-    | "summary"
-    | "summaryEnglish"
-    | "sensors"
-    | "scope"
-    | "scopeAuto"
-  >,
-): EmitterRole | undefined {
+export function emitterRole(d: Described): EmitterRole | undefined {
+  let role = known.get(d);
+  if (!role) known.set(d, (role = readRole(d) ?? "none"));
+  return role === "none" ? undefined : role;
+}
+
+function readRole(d: Described): EmitterRole | undefined {
   const names = calledNames(d);
   const inName = ROLES.find((role) => names.some((n) => new RegExp(NOUN[role], "iu").test(n)));
   if (inName) return inName;

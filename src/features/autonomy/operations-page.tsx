@@ -50,7 +50,9 @@ function Figures({ jobs }: { jobs: ReturnType<typeof useJobStatus> }) {
   const cost = useCostReport().data;
   const ops = useOpsStatus().data;
   const attention = jobs.jobs?.filter(needsAttention).length;
-  const off = switches?.switches.filter((s) => !s.on).length;
+  const off = switches?.switches.filter(
+    (s) => !s.on && s.button?.offBecause !== "unreadable",
+  ).length;
   const today = cost?.windows[1]?.reduce((n, r) => n + r.input + r.output, 0);
   const restored = ops?.backups.standing.lastVerified;
   const muted = "text-sm text-muted-foreground";

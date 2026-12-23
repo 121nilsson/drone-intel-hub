@@ -141,11 +141,11 @@ export function TaxonomyPage() {
 
   return (
     <div className="space-y-6">
-      <PageTitle subtitle="The words the catalogue files propulsion, platform and radio links under, how many systems each covers, and the strings no term covers yet.">
+      <PageTitle subtitle="The words the catalogue files propulsion, platform and radio links under, how many systems each covers, and the strings not settled yet.">
         Taxonomy
       </PageTitle>
       <TermLists terms={terms} systems={systems} />
-      <Panel title={`Strings no term covers (${open.length})`}>
+      <Panel title={`Strings not settled yet (${open.length})`}>
         <p className="mb-3 text-xs text-muted-foreground">
           The ones that touch the most systems come first. The system files a propulsion string by
           itself once the reports settle it; filing one here overrides that.

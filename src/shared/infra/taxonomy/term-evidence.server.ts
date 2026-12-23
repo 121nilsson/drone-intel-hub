@@ -44,8 +44,14 @@ export async function readTermEvidence(ids: readonly string[]): Promise<TermEvid
     ]),
   );
   const now = Date.now();
-  if (!independence || now - independence.at > INDEPENDENCE_TTL_MS)
-    independence = { at: now, loaded: loadIndependence(documents) };
+  if (!independence || now - independence.at > INDEPENDENCE_TTL_MS) {
+    const next = { at: now, loaded: loadIndependence(documents) };
+    independence = next;
+    // A failed read is not an answer to keep: the next request tries again.
+    next.loaded.catch(() => {
+      if (independence === next) independence = undefined;
+    });
+  }
   const { ctx } = await independence.loaded;
 
   const byId: Record<string, TermEvidence> = {};

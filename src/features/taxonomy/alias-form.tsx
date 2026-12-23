@@ -37,7 +37,9 @@ export function AliasForm({
         <Select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Term">
           <option value="">Choose a term…</option>
           {terms
-            .filter((t) => t.status === "active")
+            // Radio and link protocols are read by the built-in list alone, so a name added to one
+            // of them would change nothing.
+            .filter((t) => t.status === "active" && t.taxonomy !== "protocol")
             .map((t) => (
               <option key={t.id} value={t.id}>
                 {taxonomyLabel(t.taxonomy)}: {t.label}

@@ -128,7 +128,7 @@ function contractFigures(contracts: readonly Deal[], incomplete: number, read: D
     ...(sum
       ? [
           {
-            label: `Sum of ${sum.deals} in ${sum.currency}`,
+            label: `Sum of ${sum.deals} signed in ${sum.currency}`,
             value: formatMoney(sum.amount, sum.currency),
           },
         ]
@@ -182,10 +182,11 @@ export function ProcurementPage({
     };
   }, [orgs, witnesses, reportDates, procurements, system]);
   // One row per deal: the same contract told by five outlets is one contract, counted.
+  const grouped = useMemo(() => deals(procurements), [procurements]);
   const all = useMemo(() => {
     const when = (d: Deal) => read.reportedAt(d.contract) ?? d.contract.createdAt;
-    return deals(procurements).sort((a, b) => when(b).localeCompare(when(a)));
-  }, [procurements, read]);
+    return [...grouped].sort((a, b) => when(b).localeCompare(when(a)));
+  }, [grouped, read]);
   const names = useMemo(() => buyerNames(all), [all]);
   const byTab = useMemo(() => {
     const tabs = new Map<DealTab, Deal[]>(DEAL_TABS.map((t) => [t, []]));
@@ -284,8 +285,9 @@ export function ProcurementPage({
       </PageTitle>
       {sum && (
         <p className="max-w-[80ch] text-xs text-muted-foreground">
-          The sum adds amounts as the reports state them, ceilings and options included, for signed
-          contracts with both parties. The largest is {formatMoney(sum.largest, sum.currency)}.
+          The sum adds the contracts with both parties that a report says are signed, amounts as
+          stated, ceilings and options included. The largest is{" "}
+          {formatMoney(sum.largest, sum.currency)}.
           {otherSums.length > 0 &&
             ` In other currencies: ${otherSums
               .map((t) => `${formatMoney(t.amount, t.currency)} (${t.deals})`)

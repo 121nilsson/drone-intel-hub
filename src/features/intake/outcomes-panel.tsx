@@ -30,7 +30,9 @@ export function OutcomesPanel({
   return (
     <Panel
       title="What became of them"
-      right={<span className="text-xs text-muted-foreground">settled in the last 14 days</span>}
+      right={
+        <span className="text-xs text-muted-foreground">settled in the last 14 days and today</span>
+      }
     >
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
         {figures.outcomes.map((o) => (

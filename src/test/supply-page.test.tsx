@@ -34,7 +34,10 @@ const catalog = [
   drone("Karakurt", { manufacturer: "Acme", operators: ["UA"] }),
   drone("Eurodrone", { manufacturer: "Other", components: [engine("Saab 340-based")] }),
 ];
-vi.mock("@/shared/infra/use-services", () => ({ useDrones: () => catalog }));
+vi.mock("@/shared/infra/use-services", () => ({
+  useAttached: () => true,
+  useDrones: () => catalog,
+}));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }));
@@ -53,7 +56,7 @@ describe("the supply chain page", () => {
     render(<SupplyChainPage url={{ tab: "components" }} setUrl={() => {}} />);
     expect(screen.getAllByText("Engine / motor (R500)").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Saab 340-based/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Parts no report names/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Parts without a model name/ }));
     expect(screen.getByText("Engine / motor (Saab 340-based)")).toBeTruthy();
   });
 

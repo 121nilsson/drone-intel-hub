@@ -45,10 +45,12 @@ export interface TaskStatus {
   switchOn?: boolean;
 }
 
+/** Recorded as running and heard from lately; a long silence is a run that was cut off. */
+export const isRunning = (r: TaskRunRow, now: number): boolean =>
+  r.status === "running" && now - (r.heartbeatAt ?? r.startedAt).getTime() <= INTERRUPTED_AFTER_MS;
+
 function toRun(r: TaskRunRow, now: number): TaskRun {
-  const lastSeen = (r.heartbeatAt ?? r.startedAt).getTime();
-  const status =
-    r.status === "running" && now - lastSeen > INTERRUPTED_AFTER_MS ? "interrupted" : r.status;
+  const status = r.status === "running" && !isRunning(r, now) ? "interrupted" : r.status;
   return {
     trigger: r.trigger,
     startedAt: r.startedAt.toISOString(),
@@ -93,6 +95,8 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
     // The same rule the overdue alert uses (entities/ops/notable.ts), so page and alert agree.
     const late =
       runs[0] !== undefined &&
+      // One that is still going has started; the next cannot until it is done.
+      runs[0].status !== "running" &&
       t - Date.parse(runs[0].startedAt) > OVERDUE_PERIODS * cronPeriodMs(task.cron);
     return {
       name: task.name,

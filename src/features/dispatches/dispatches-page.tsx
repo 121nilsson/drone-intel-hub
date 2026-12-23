@@ -501,6 +501,8 @@ export function DispatchesPage({
     state.day,
   ]);
   const shown = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
+  // Kept between renders, so typing in the search box does not draw every card again.
+  const gave = useMemo(() => new Map(shown.map((d) => [d.id, gaveOf(d)])), [shown, gaveOf]);
   const [blur] = useImageBlur();
   const byId = useMemo(() => new Map(dispatches.map((d) => [d.id, d])), [dispatches]);
   // One lookup for the rows on screen, not one per row.
@@ -633,10 +635,12 @@ export function DispatchesPage({
             ))}
           </Select>
         </div>
-        {archive && archive.total > dispatches.length && (
+        {attached && dispatches.length > 0 && archive && archive.total > dispatches.length && (
           <p className="text-xs text-muted-foreground">
-            The tabs count the whole archive. The list holds the newest{" "}
-            {dispatches.length.toLocaleString("en-US")} posts, back to{" "}
+            {bySource
+              ? "The tabs count the whole archive."
+              : "The tabs count the posts loaded here: the archive could not be counted."}{" "}
+            The list holds the newest {dispatches.length.toLocaleString("en-US")} posts, back to{" "}
             {dayText(oldest.slice(0, 10))}.
           </p>
         )}
@@ -685,7 +689,7 @@ export function DispatchesPage({
             <DispatchItem
               key={d.id}
               d={d}
-              gave={gaveOf(d)}
+              gave={gave.get(d.id)!}
               stance={stances.get(d.sourceId) ?? ""}
               copies={copiesOf.get(d.id)}
               incidents={ofPost.get(d.id)}

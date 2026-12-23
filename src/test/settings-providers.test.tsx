@@ -211,7 +211,9 @@ describe("Settings: providers and the model chain", () => {
     renderWith({ hasKey: false });
 
     expect(screen.getByText(/did not report a provider table/)).toBeTruthy();
-    expect(screen.getByText(/did not report its providers, so fallbacks are unknown/)).toBeTruthy();
+    expect(
+      screen.getByText(/has not reported its providers yet, so the fallbacks are unknown/),
+    ).toBeTruthy();
   });
 
   // A provider without a key must still be listed - an operator cannot set a variable for a

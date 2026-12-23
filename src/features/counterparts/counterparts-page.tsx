@@ -187,6 +187,7 @@ function OverlapPanel({ a, b }: { a: Drone; b: Drone }) {
 
 const WHY: Record<NoDifference, string> = {
   disputed: "Sources disagree",
+  no_unit: "No report states the unit",
   unit: "Not in one unit",
   range: "Given as a range",
   scope: "Measured differently",

@@ -50,8 +50,9 @@ export const rfBandLabel = (raw: string) =>
  * Only a number with a unit after it, so a year stays a year.
  */
 export const grouped = (figure: string): string =>
-  figure.replace(/(?<![\d.,\p{L}-])\d{4,}(?=(?:\.\d+)?(?:[–-]\d[\d.]*)?\s?[\p{L}%°])/gu, (n) =>
-    Number(n).toLocaleString("en-US"),
+  figure.replace(
+    /(?<![\d.,\p{L}-])(?!(?:19|20)\d\d\s?(?:years?|год|рок|рік|р\.))\d{4,}(?=(?:\.\d+)?(?:[–-]\d[\d.]*)?\s?[\p{L}%°])/gu,
+    (n) => Number(n).toLocaleString("en-US"),
   );
 
 /** The same for a spread, which has no unit after it: "1800–2500" reads "1,800–2,500". */

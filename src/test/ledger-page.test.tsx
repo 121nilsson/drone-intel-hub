@@ -230,9 +230,9 @@ describe("LedgerPage", () => {
     facets.mockResolvedValue({ loops: { pipeline: 1 }, quietDays: { [key]: 87 } });
     const changed = vi.fn();
     open({}, changed);
-    expect(await screen.findByText("87 runs changed nothing")).toBeInTheDocument();
+    expect(await screen.findByText("87 runs without a decision of their own")).toBeInTheDocument();
     expect(page.mock.calls[0]![0]).toMatchObject({ data: { changesOnly: true } });
-    fireEvent.click(screen.getByRole("checkbox", { name: /Show runs that changed nothing/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Show runs without a decision/ }));
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ runs: true }));
   });
 
@@ -259,6 +259,17 @@ describe("LedgerPage", () => {
       target: { value: "undoable" },
     });
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ ...asked, state: "undoable" }));
+  });
+
+  it("lists nothing for a kind of decision with no row under the other filters", async () => {
+    counts.mockResolvedValueOnce({ merge_auto_applied: 1 }).mockResolvedValue({});
+    page.mockResolvedValue({ events: [event], nextCursor: null });
+    const { rerender } = open();
+    await screen.findByText("Two sources agree");
+    fireEvent.click(await screen.findByRole("button", { name: /^Identity/ }));
+    rerender(<LedgerPage state="taken_back" onChange={() => {}} />);
+    expect(await screen.findByText("No decisions match this filter")).toBeInTheDocument();
+    expect(screen.queryByText("Two sources agree")).toBeNull();
   });
 
   it("shows before and after, and a source by its name", async () => {

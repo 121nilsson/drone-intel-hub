@@ -43,7 +43,7 @@ describe("the procurement page", () => {
     const kinds = within(screen.getByRole("group", { name: "Kind of sum" }));
     expect(kinds.getByRole("button", { pressed: true }).textContent).toBe("Contracts (1)");
     expect(kinds.getByText("Incomplete (1)")).toBeTruthy();
-    expect(screen.getByText("Sum of 1 in USD").nextSibling?.textContent).toMatch(/2/);
+    expect(screen.getByText("Sum of 1 signed in USD").nextSibling?.textContent).toMatch(/2/);
     expect(screen.queryByText("Globex")).toBeNull();
     expect(screen.getAllByText("40 units").length).toBeGreaterThan(0);
   });

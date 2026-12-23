@@ -76,7 +76,7 @@ const NOT_A_COUNT =
  * deal could still become.
  */
 const NOT_THE_DEAL =
-  /(?:[^.\s]\s+|^)(?!(?:Up|About|Around|The|An?|Another)\s)\p{Lu}[\p{L}\d-]*\s+$|['’]s\s+$|\b(?:including|on|options?\s+for|grow\s+to|from(?:\s+(?:roughly|about|around))?)\s+$/u;
+  /(?:[^.\s]\s+|^)(?!(?:Up|About|Around|The|An?|Another)\s)\p{Lu}[\p{L}\d-]*\s+$|['’]s\s+$|\bfor\s+the\s+$|\b(?:including|on|options?\s+for|grow\s+to|from(?:\s+(?:roughly|about|around))?)\s+$/u;
 
 /** After the thing: an output, not a delivery. */
 const PER_PERIOD =
@@ -117,6 +117,9 @@ const AGREED = new RegExp(
 const OTHER_YEAR =
   /\b(?:deliver\w*|by|through|until|fiscal|FY|budget|expected|scheduled|begin\w*|start\w*|complet\w*|between|service|quarter)\b[^,;]*$|(?:постав|бюджет|заверш|фінанс|до)\p{L}*[^,;]*$/iu;
 
+/** "from roughly 600 interceptors in 2025": the year of an output that is to grow. */
+const OUTPUT_FROM = /\bfrom\s+(?:roughly\s+|about\s+|around\s+|some\s+)?\d[^;]*$/iu;
+
 /** How far from the amount a date still belongs to the deal the amount is for. */
 const NEAR = 90;
 
@@ -130,7 +133,8 @@ export function agreedAt(p: Pick<Procurement, "amount" | "notes">, reportedAt?: 
     const gap = Math.max(m.index - money.to, money.from - (m.index + m[0].length));
     // "In March 2018, Poland signed ...": a date that opens the sentence dates all of it.
     if (gap > NEAR && text.slice(0, m.index).trim()) continue;
-    if (OTHER_YEAR.test(text.slice(0, m.index))) return undefined;
+    const before = text.slice(0, m.index);
+    if (OTHER_YEAR.test(before) || OUTPUT_FROM.test(before)) return undefined;
     const month = m[1] ? MONTH_AT.findIndex((r) => r.test(m[1]!)) + 1 : 0;
     if (m[1] && !month) return undefined;
     found.add(month ? `${m[2]}-${String(month).padStart(2, "0")}` : m[2]!);

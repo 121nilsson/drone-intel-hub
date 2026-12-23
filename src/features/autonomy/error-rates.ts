@@ -174,7 +174,7 @@ export function chainRates(p: ProbeTally | undefined): ErrorRate[] {
       steers: "Withdraws a model route, or holds the re-read, when posts read worse",
       explain: [
         `${p.wrong} wrong of ${p.checks} checks. A post and its variants count once, so the bound is over independent posts.`,
-        "The one measure here that the system does not grade itself: the answers are fixed before the chain reads the post.",
+        "The system does not grade itself here: the answers are fixed before the chain reads the post.",
       ],
       detail: "known-answers",
     }),

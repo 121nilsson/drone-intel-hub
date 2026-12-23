@@ -6,6 +6,7 @@ describe("separators in the thousands of a figure", () => {
     expect(grouped("10186 km")).toBe("10,186 km");
     expect(grouped("1500–2500 km")).toBe("1,500–2,500 km");
     expect(grouped("since 2026")).toBe("since 2026");
+    expect(grouped("45.6 млн грн (оценка 2020 года)")).toBe("45.6 млн грн (оценка 2020 года)");
     expect(grouped("918.75 km/h")).toBe("918.75 km/h");
   });
 

@@ -129,7 +129,7 @@ export function Kpis({
     <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
       <Tile
         icon={ListFilter}
-        label="Confirmed figures, first reported"
+        label="Confirmed figures, new or changed"
         value={count(counts.figures.confirmed)}
         note={`and ${count(counts.figures.unconfirmed)} unconfirmed`}
         before={

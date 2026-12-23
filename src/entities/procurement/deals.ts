@@ -61,13 +61,23 @@ function sameDeal(a: Read, b: Read): boolean {
   if (hi - lo > hi * SAME_SUM) return false;
   const both = (of: "suppliers" | "buyers" | "systems") => a[of].length > 0 && b[of].length > 0;
   const supplier = both("suppliers") && meet(a.suppliers, b.suppliers);
-  if (both("suppliers") && !supplier) return false;
+  if (both("suppliers") && !supplier) {
+    const clash = both("systems") && !sameSystem(a.systems, b.systems);
+    return !clash && (namesSupplier(a, b) || namesSupplier(b, a));
+  }
   // One supplier's buyer is written many ways ("Bundeswehr", "German Armed Forces"), so a buyer that
   // reads differently is no evidence against; a different system is.
   const buyer = both("buyers") && meet(a.buyers, b.buyers);
   const system = both("systems") ? (sameSystem(a.systems, b.systems) ? 1 : -1) : 0;
   return Number(supplier) + Number(buyer) + system > 0;
 }
+
+/**
+ * Two suppliers are one deal's when one record's own words name the other's: a report that has
+ * Patria deliver "with BAE Systems as prime contractor" tells of BAE's contract.
+ */
+const namesSupplier = (a: Read, b: Read) =>
+  companyNames(b.row.company).some((name) => mentions(a.row.customer ?? "", name));
 
 interface Read {
   row: Procurement;
@@ -138,13 +148,14 @@ export interface Total {
 }
 
 /**
- * Signed contracts with both parties, added up within each currency, most deals first. Never across
- * currencies: no rate is stored with a deal, and one of today's would misstate one of 2018.
+ * Contracts with both parties that a report says are signed, added up within each currency, most
+ * deals first. One whose quote says neither may still be a plan ("Brazil to buy 16 more Gripens").
+ * Never across currencies: no rate is stored with a deal, and one of today's would misstate one of 2018.
  */
 export function totals(all: readonly Deal[]): Total[] {
   const by = new Map<string, Total>();
   for (const d of all) {
-    if (d.kind !== "contract" || d.incomplete || d.stage === "open") continue;
+    if (d.kind !== "contract" || d.incomplete || d.stage !== "signed") continue;
     const sum = dealAmount(d.contract);
     if (!sum?.currency) continue;
     const t = by.get(sum.currency) ?? { currency: sum.currency, amount: 0, deals: 0, largest: 0 };

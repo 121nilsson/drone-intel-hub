@@ -1,5 +1,6 @@
 import { claimCounts, correctedPoint } from "@/entities/drone/claim-review";
 import type { Drone, RFLink } from "@/entities/drone/types";
+import { bandRange, emitterRole, isOwnLink } from "./emitter-role";
 import { intersectBands, linkIsFiber } from "./rf";
 import { semanticKeyFor } from "./semantic";
 import { normalizeQuantity } from "./units";
@@ -23,14 +24,20 @@ export interface EwInteraction {
 const JAM = /jam|\bew\b|рэб|глуш|suppress|spoof|подав/i;
 const ANTI_JAM = /crpa|kometa|комета|anti-?jam|nulling|cyclone|nasir/i;
 
-/** Radio emitters on a system that act as jammers (not its own anti-jam receivers). */
+/**
+ * Radio emitters on a system that act as jammers (not its own anti-jam receivers): a band that says
+ * so, or a band of a system that is a jammer, where the row alone says only "2 to 6 GHz".
+ */
 export function ewEmitters(d: Drone): EwEmitter[] {
   const out: EwEmitter[] = [];
+  const isJammer = d.rf.length > 0 && emitterRole(d) === "jammer";
   for (const r of d.rf) {
     if (r.role === "antijam" || linkIsFiber(r)) continue;
     const text = [r.band, r.notes, r.tacticalTag].filter(Boolean).join(" ");
-    if (JAM.test(text) && !ANTI_JAM.test(text))
-      out.push(r.freqMHz ? { label: r.band, freqMHz: r.freqMHz } : { label: r.band });
+    if (ANTI_JAM.test(text)) continue;
+    if (!JAM.test(text) && !(isJammer && !isOwnLink(r, d))) continue;
+    const freqMHz = bandRange(r);
+    out.push(freqMHz ? { label: r.band, freqMHz } : { label: r.band });
   }
   for (const p of d.payloads ?? []) {
     if (JAM.test(`${p.name} ${p.category ?? ""}`)) out.push({ label: p.name });

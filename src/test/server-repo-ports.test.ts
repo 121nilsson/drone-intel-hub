@@ -266,6 +266,8 @@ describe("task runs over their port", () => {
     setServerServices({ taskRuns: { ...nullTaskRunRepo, recent: async () => rows } });
     const status = (await listTaskStatus(now))[0]!;
     expect(status.last?.status).toBe("running");
+    // Two hours after its start the sync is still going: slow, not late.
+    expect(status.late).toBeUndefined();
     expect(status.lastWorked?.status).toBe("interrupted");
     expect(status.recentFailures).toBe(3);
     expect(status.recentMs).toEqual([]);

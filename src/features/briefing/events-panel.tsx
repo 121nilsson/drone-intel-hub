@@ -70,8 +70,9 @@ export function EventsPanel({
         <Loading label="Loading events…" />
       </Panel>
     );
-  const { rows, ahead } = events;
+  const { rows, ahead, thisWeek } = events;
   const shown = rows.slice(0, SHOWN);
+  const earlier = rows.length - thisWeek;
   return (
     <Panel
       icon={CalendarRange}
@@ -79,9 +80,10 @@ export function EventsPanel({
       contentClassName={shown.length ? "p-0" : undefined}
       right={
         <span className="text-xs text-muted-foreground">
-          {rows.length > shown.length
-            ? `${shown.length} most reported of ${rows.length}`
-            : `${rows.length} this week`}
+          {thisWeek > shown.length
+            ? `${shown.length} most reported of ${thisWeek} this week`
+            : `${thisWeek} this week`}
+          {earlier > 0 && ` · ${earlier} earlier mentioned`}
         </span>
       }
     >
@@ -126,14 +128,7 @@ export function EventsPanel({
         >
           {ahead > 0 && (
             <p className="text-muted-foreground">
-              Not listed: {ahead} dated after today. Planned deliveries are under{" "}
-              <Link
-                to="/procurement"
-                className="text-primary underline-offset-[3px] hover:underline"
-              >
-                Procurement
-              </Link>
-              .
+              Not listed: {ahead} dated after today, such as planned deliveries.
             </p>
           )}
           {incomplete && (

@@ -32,6 +32,7 @@ import {
   type CatalogSort,
   type CatalogState,
 } from "@/features/catalog/catalog-state";
+import { postTime } from "@/entities/dispatch/post-time";
 import { lastReports } from "@/features/catalog/last-report";
 import { useAttached, useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
 import { CountryBadge } from "@/shared/ui/country-badge";
@@ -226,8 +227,8 @@ export function CatalogPage({
     for (const d of posts) {
       const ids = d.droneIds ?? [];
       if (!ids.length) continue;
-      const ts = Date.parse(d.processedAt ?? d.publishedAt ?? d.createdAt);
-      if (!Number.isFinite(ts)) continue;
+      // By publication, as the Briefing counts: a post read late is not news of the day it was read.
+      const ts = postTime(d);
       const ageDays = Math.floor((now - ts) / dayMs);
       if (ageDays < 0 || ageDays >= 7) continue;
       for (const id of ids) {

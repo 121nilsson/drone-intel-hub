@@ -100,7 +100,7 @@ function leftOutText({ repeated, leftOut }: WeekFigures): string {
       ? `${n(notHardware, "order, price or count", "orders, prices and counts")}, which say nothing of what a system can do`
       : "",
     rejected
-      ? `${n(rejected, "report")} rejected by the checks${implausible ? `, ${implausible} of them outside what any system can do` : ""}`
+      ? `${n(rejected, "reported figure")} rejected by the checks${implausible ? `, ${implausible} of them outside what any system can do` : ""}`
       : "",
     noUnit ? `${n(noUnit, "figure")} without a stated unit` : "",
   ]

@@ -165,7 +165,7 @@ export function PasteDispatch({
             <SheetTitle>Paste a dispatch</SheetTitle>
             <SheetDescription>
               The same rules decide it as any collected post. Their thresholds are in{" "}
-              <Link to="/settings" className="text-primary underline">
+              <Link to="/settings" hash="thresholds" className="text-primary underline">
                 Settings
               </Link>
               .

@@ -323,6 +323,8 @@ export class PostgresStore implements DocumentStore {
                  count(*)::int as n
             from candidates
            where status = 'discarded' and data ? 'agedOut'
+             -- ISO times in UTC sort as text, which is what the index of migration 053 holds.
+             and data->'agedOut'->>'at' >= (select to_char(min(day), 'YYYY-MM-DD') from days)
            group by 1
         )
         select to_char(d.day, 'YYYY-MM-DD') as day,

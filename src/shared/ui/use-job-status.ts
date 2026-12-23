@@ -43,7 +43,7 @@ export function useJobStatus(): JobStatus {
 }
 
 /**
- * The job is broken now: its latest run failed or was cut off, or the run after it never started. A
+ * The job is broken now: its latest run failed or was cut off, or none has started for two of its periods. A
  * run that failed before a good one is history, and the job's own row still counts it.
  */
 export const jobBroken = (t: TaskStatus): boolean =>

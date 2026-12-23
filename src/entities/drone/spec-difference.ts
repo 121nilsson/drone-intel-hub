@@ -2,7 +2,7 @@ import { isFinancialSpec } from "@/entities/procurement/routing";
 import { isActivitySpec } from "./activity";
 import { claimCounts, claimGrade } from "./claim-review";
 import { consensus, type Consensus } from "./consensus";
-import { isHardwareFigure } from "./headline-figure";
+import { heldBackText, isHardwareFigure } from "./headline-figure";
 import { attributeSemantic } from "./spec-engine";
 import { specGroupOf, SPEC_GROUPS } from "./spec-groups";
 import type { Drone, SpecAttribute } from "./types";
@@ -24,7 +24,7 @@ export interface SideFigure {
   disputed: boolean;
 }
 
-export type NoDifference = "disputed" | "unit" | "range" | "scope" | "not_a_number";
+export type NoDifference = "disputed" | "no_unit" | "unit" | "range" | "scope" | "not_a_number";
 
 export interface MeasureRow {
   semantic: string;
@@ -95,12 +95,18 @@ function measures(d: Pick<Drone, "specs">): ReadonlyMap<string, Held> {
   return m;
 }
 
-const figure = ({ c, sure }: Held): SideFigure => ({
-  display: c.display,
-  confirmed: sure,
-  unconfirmed: !!c.unconfirmed,
-  disputed: c.disputed,
-});
+/** Consensus holds a number back when no report states its unit. */
+const lacksUnit = ({ c }: Held) => c.display === "unit unknown";
+
+const figure = (h: Held): SideFigure => {
+  const { c, sure } = h;
+  return {
+    display: (lacksUnit(h) && heldBackText(h.spec)) || c.display,
+    confirmed: sure,
+    unconfirmed: !!c.unconfirmed,
+    disputed: c.disputed,
+  };
+};
 
 /** Under this the two figures say the same thing. */
 const SAME = 0.05;
@@ -111,6 +117,7 @@ const isSpan = (c: Consensus) =>
 function reason(a: Held, b: Held): NoDifference | undefined {
   if ((a.spec.scope ?? "") !== (b.spec.scope ?? "")) return "scope";
   if (a.c.disputed || b.c.disputed) return "disputed";
+  if (lacksUnit(a) || lacksUnit(b)) return "no_unit";
   if (!a.c.median || !b.c.median || a.c.median < 0 || b.c.median < 0) return "not_a_number";
   if (!isHardwareFigure(a.spec, a.semantic)) return "not_a_number";
   if (!a.c.unit || a.c.unit !== b.c.unit) return "unit";
@@ -157,7 +164,7 @@ export function compareSystems(a: Pick<Drone, "specs">, b: Pick<Drone, "specs">)
 const MORE_OF: readonly [RegExp, string][] = [
   [/^range\.detection/, "sees farther"],
   [/^range\.engagement/, "engages farther out"],
-  [/^range\./, "reaches farther"],
+  [/^range\.(?!min)/, "reaches farther"],
   [/^speed\.target/, "engages faster targets"],
   [/^speed\.cruise/, "cruises faster"],
   [/^speed\./, "is faster"],

@@ -1,5 +1,6 @@
 import { semanticKeyFor } from "@/entities/normalization/semantic";
 import { consensus, figureSpan, type FigureSpan, type SpanEnd } from "./consensus";
+import { heldBackText } from "./headline-figure";
 import { attributeSemantic } from "./spec-engine";
 import { SPEC_GROUPS, specGroupOf, type SpecGroupId } from "./spec-groups";
 import { keyWords } from "./spec-key-healing";
@@ -94,7 +95,12 @@ const spanWords = ({ text }: FigureSpan) =>
 
 /** A text attribute has no span: the one value its systems share, or how many there are. */
 function textValues(systems: readonly (readonly SpecAttribute[])[]): string {
-  const values = new Set(systems.map((rows) => consensus(rows[0]!).display));
+  const values = new Set(
+    systems.map(([first]) => {
+      const { display } = consensus(first!);
+      return (display === "unit unknown" && heldBackText(first!)) || display;
+    }),
+  );
   return values.size === 1 ? [...values][0]! : `${values.size} different values`;
 }
 

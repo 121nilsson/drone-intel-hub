@@ -46,7 +46,7 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
       as="div"
       title="Set aside by the system"
       count={set.total.toLocaleString("en-US")}
-      meta="Return any of them to the queue"
+      meta="A named one can be returned to the queue"
       open={open}
       onToggle={() => setOpen(!open)}
     >

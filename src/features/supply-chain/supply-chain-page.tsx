@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { useDrones } from "@/shared/infra/use-services";
+import { useAttached, useDrones } from "@/shared/infra/use-services";
 import { supplyPivot, type PivotRow, type PivotSystem } from "@/entities/drone/supply-pivot";
 import { organisationBasis } from "@/entities/drone/organisation-country";
 import { CountryBadge } from "@/shared/ui/country-badge";
@@ -8,7 +8,7 @@ import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { FilterChip } from "@/shared/ui/filters";
 import { SearchInput } from "@/shared/ui/fields";
 import { SystemChip } from "@/shared/ui/links";
-import { Btn, EmptyNote, PageTitle, Panel, Segmented, Tag } from "@/shared/ui/primitives";
+import { Btn, EmptyNote, Loading, PageTitle, Panel, Segmented, Tag } from "@/shared/ui/primitives";
 import { DEFAULT_TAB, rowFor, tabOf, type SupplySearch, type SupplyTab } from "./supply-state";
 
 const TABS: Array<{ id: SupplyTab; label: string }> = [
@@ -184,6 +184,7 @@ export function SupplyChainPage({
   setUrl: (next: SupplySearch) => void;
 }) {
   const drones = useDrones();
+  const attached = useAttached();
   const pivot = useMemo(() => supplyPivot(drones, { joinSpellings: true }), [drones]);
   const tab = tabOf(url, pivot);
   const q = url.q ?? "";
@@ -289,6 +290,8 @@ export function SupplyChainPage({
             chipsCol,
           ];
 
+  // Before the store attaches the list holds the starting data, whose counts are not the catalogue's.
+  if (!attached) return <Loading label="Loading supply chain…" />;
   return (
     <div className="mx-auto max-w-7xl space-y-4 px-4 py-6">
       <PageTitle subtitle="Which systems use a part, a maker or an organisation, and from which countries. Built from the components and organisation links already filed on each system.">
@@ -380,7 +383,7 @@ export function SupplyChainPage({
       {unnamed.length > 0 && (
         <DisclosureRow
           as="div"
-          title="Parts no report names, each on one system"
+          title="Parts without a model name, each on one system"
           count={unnamed.length}
           open={unnamedOpen}
           onToggle={() => setUnnamedOpen((o) => !o)}

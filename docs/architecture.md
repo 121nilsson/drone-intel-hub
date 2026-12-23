@@ -239,7 +239,7 @@ same producing tier rule, with legacy inference only when producer metadata is a
 
 ## AI performance
 
-The Engine menu links to `/ai-performance`. Operations and Autonomy share the provider summary.
+The Engine menu links to `/ai-performance`, the one page with the provider summary.
 Weekly charts group server-funded debits by the account's UTC reset, including provisional usage.
 The dashed line projects the observed pace until reset. It does not change routing or limits.
 Daily traffic uses UTC dates, completed attempts and reported counts. Percentiles use successful

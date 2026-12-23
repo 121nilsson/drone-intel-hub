@@ -134,6 +134,25 @@ const HARDWARE_GROUPS = new Set(["performance", "physical", "payload"]);
 export const isHardwareFigure = (s: SpecAttribute, semantic: string): boolean =>
   isHardware(s) && !semantic.endsWith(".count") && HARDWARE_GROUPS.has(specGroupOf(semantic));
 
+/**
+ * What the reports said for an attribute whose value is held back because none states a unit, with
+ * the claim it is read from: a report's value before starting data. Undefined when nothing numeric
+ * is held.
+ */
+export function heldBackFigure(spec: SpecAttribute) {
+  const values = spec.claims.filter((x) => claimCounts(x) && typeof x.value === "number");
+  const claim = values.find((x) => !withoutReport(x)) ?? values[0];
+  return claim && { claim, display: `${String(claim.value)} (unit not evidenced)` };
+}
+
+/** The same in words, also where the value was stored as text ("1800-2000"). */
+export const heldBackText = (spec: SpecAttribute): string | undefined => {
+  const stated = spec.claims.find((x) => claimCounts(x) && /\d/.test(String(x.value)));
+  return (
+    heldBackFigure(spec)?.display ?? (stated && `${String(stated.value)} (unit not evidenced)`)
+  );
+};
+
 function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undefined {
   const c = consensus(spec);
   if (/\d/.test(c.display)) {
@@ -147,13 +166,12 @@ function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undef
     };
   }
   // Held back for want of a unit: the value is still what the reports said.
-  // A report's value before starting data, so the count is of the sources that gave the value.
-  const values = spec.claims.filter((x) => claimCounts(x) && typeof x.value === "number");
-  const claim = values.find((x) => !withoutReport(x)) ?? values[0];
-  if (!claim) return undefined;
+  const held = heldBackFigure(spec);
+  if (!held) return undefined;
+  const { claim } = held;
   return {
     label: spec.label,
-    display: `${String(claim.value)} (unit not evidenced)`,
+    display: held.display,
     unconfirmed: claimGrade(claim) === "unconfirmed",
     disputed: false,
     sources: withoutReport(claim)

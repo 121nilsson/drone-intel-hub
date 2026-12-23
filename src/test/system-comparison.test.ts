@@ -84,6 +84,14 @@ describe("the difference between two systems", () => {
     expect(s.basis).toBe("Based on 2 shared measures, all confirmed on both sides.");
   });
 
+  it("shows a figure without a unit as reported, and says that none states the unit", () => {
+    const bare = drone("Bare", {
+      specs: [spec("max_range", "Range", claim("", { value: 200, unit: undefined } as never))],
+    });
+    const row = compareSystems(a, bare).shared[0]!;
+    expect(row).toMatchObject({ why: "no_unit", b: { display: "200 (unit not evidenced)" } });
+  });
+
   it("never compares a rejected claim", () => {
     const wrong = spec(
       "max_range",
@@ -115,6 +123,21 @@ describe("what to compare with", () => {
     const known = drone("Known", { counterpartIds: ["Silent"] });
     expect(suggestedFor(known, [jammer, known, silent])?.id).toBe("Silent");
     expect(suggestedFor(silent, [silent])).toBeUndefined();
+  });
+
+  it("passes over a recorded counterpart that has nothing to compare with", () => {
+    const range = (km: string) => [spec("max_range", "Range", claim(km))];
+    const known = drone("Known", { counterpartIds: ["Silent"], specs: range("100 km") });
+    const other = drone("Other", { specs: range("150 km") });
+    expect(suggestedFor(known, [known, silent, other])?.id).toBe("Other");
+  });
+
+  it("takes a plain band on a jammer for its jamming", () => {
+    const pod = drone("Band Jammer", {
+      scope: "counter_uas",
+      rf: [{ role: "unknown", band: "860 to 930 MHz", freqMHz: [860, 930] }],
+    });
+    expect(threatConclusion(linked, pod)?.text).toMatch(/^Band Jammer can jam 1/);
   });
 
   it("concludes from the checks, and says nothing without any", () => {

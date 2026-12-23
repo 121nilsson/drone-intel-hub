@@ -127,9 +127,10 @@ export function CeilingsPanel({ id }: { id?: string }) {
             rowKey={(c) => c.id}
           />
           <p className="mt-2 text-xs text-muted-foreground">
-            They start again at midnight UTC; the work that stopped goes on by itself then.
-            Extraction, requoting, adjudication, contradiction checks, translation, briefing and
-            procurement have no daily ceiling: they run until a provider refuses them.
+            They start again at midnight UTC, except the searches, which are counted over the last
+            24 hours; the work that stopped goes on by itself then. Extraction, requoting,
+            adjudication, contradiction checks, translation, briefing and procurement have no daily
+            ceiling: they run until a provider refuses them.
           </p>
         </>
       )}

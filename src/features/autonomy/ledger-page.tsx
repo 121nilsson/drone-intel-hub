@@ -131,9 +131,20 @@ export function LedgerPage({
   const actionsKey = kind ? kind : category && counts ? kindsInCategory.join(",") : "";
   const actions = useMemo(() => (actionsKey ? actionsKey.split(",") : undefined), [actionsKey]);
 
+  // A kind of decision with no row under the other filters: asked without kinds, the server would
+  // answer with every other kind's.
+  const none = !kind && !!category && !!counts && !kindsInCategory.length;
+
   const load = useCallback(
     (before: string | null) => {
       const mine = ++latest.current;
+      if (none) {
+        setEvents([]);
+        setCursor(null);
+        setError(null);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError(null);
       fetchLedgerPage({
@@ -159,7 +170,7 @@ export function LedgerPage({
           if (mine === latest.current) setLoading(false);
         });
     },
-    [actions, target, loop, state, changesOnly],
+    [actions, target, loop, state, changesOnly, none],
   );
 
   // Totals follow every filter but the kind: the list shows what each kind would give.
@@ -339,7 +350,8 @@ export function LedgerPage({
                 className="accent-primary"
               />
               <span>
-                Show runs that changed nothing{quietAll > 0 && !loop ? ` (${fmt(quietAll)})` : ""}
+                Show runs without a decision of their own
+                {quietAll > 0 && !loop ? ` (${fmt(quietAll)})` : ""}
               </span>
             </label>
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -404,7 +416,7 @@ export function LedgerPage({
                 {d.label}
                 {d.quiet > 0 && (
                   <span className="text-xs font-normal text-muted-foreground">
-                    {fmt(d.quiet)} {d.quiet === 1 ? "run" : "runs"} changed nothing
+                    {fmt(d.quiet)} {d.quiet === 1 ? "run" : "runs"} without a decision of their own
                   </span>
                 )}
               </h3>

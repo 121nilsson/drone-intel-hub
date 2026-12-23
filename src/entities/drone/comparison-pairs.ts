@@ -95,12 +95,17 @@ export function suggestedPairs(catalog: readonly Drone[], each = 3): SuggestedPa
 }
 
 /**
- * What to compare one system with: what the catalogue records as its counterpart, else the system
- * with the most to compare it by, else any other.
+ * What to compare one system with: a counterpart the catalogue records and the page has an answer
+ * for, else the system with the most to compare it by, else the recorded one, else any other.
  */
 export function suggestedFor(a: Drone, catalog: readonly Drone[]): Drone | undefined {
-  const recorded = resolveRelations(a, catalog).find((e) => e.kind === "counterpart_to")?.target;
-  if (recorded) return recorded;
+  const recorded = resolveRelations(a, catalog).flatMap((e) =>
+    e.kind === "counterpart_to" && e.target ? [e.target] : [],
+  );
+  const telling = recorded.find(
+    (b) => compareSystems(a, b).shared.some((r) => r.difference) || answers(a, b) || answers(b, a),
+  );
+  if (telling) return telling;
   let best: { d: Drone; score: number } | undefined;
   for (const d of catalog) {
     if (d.id === a.id || !d.specs.length) continue;
@@ -112,5 +117,5 @@ export function suggestedFor(a: Drone, catalog: readonly Drone[]): Drone | undef
       (a.domain === d.domain ? 1 : 0);
     if (c.length && score > (best?.score ?? 0)) best = { d, score };
   }
-  return best?.d ?? catalog.find((d) => d.id !== a.id);
+  return best?.d ?? recorded[0] ?? catalog.find((d) => d.id !== a.id);
 }
