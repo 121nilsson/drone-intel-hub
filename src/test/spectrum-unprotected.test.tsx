@@ -92,8 +92,8 @@ describe("not on the chart", () => {
 
   it("counts links and names the antenna apart", () => {
     const [g, k] = unplottedSystems(spectrumEntries([geran, kometa]));
-    expect(g).toMatchObject({ system: "Geran", links: 4, antijam: true });
-    expect(k).toMatchObject({ system: "Kometa", links: 0, antijam: true });
+    expect(g).toMatchObject({ system: "Geran", bands: 4, ownLinks: true, antijam: true });
+    expect(k).toMatchObject({ system: "Kometa", bands: 0, antijam: true });
     expect(unplottedLabel(g!)).toBe("Geran: 4 links without a frequency, anti-jam antenna");
     expect(unplottedLabel(k!)).toBe("Kometa: anti-jam antenna");
   });

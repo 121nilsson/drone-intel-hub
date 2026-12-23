@@ -2,25 +2,53 @@ import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   fiberEntries,
+  gnssKnown,
   linkExposure,
   radarSystems,
   segmentStatus,
+  spectrumCover,
   spectrumEntries,
   type BandCoverage,
   type Exposure,
   type SegmentStatus,
   type SpectrumEntry,
+  type SpectrumKind,
 } from "@/entities/normalization/spectrum-bands";
-import { useDrones, useServices, useAttached } from "@/shared/infra/use-services";
+import { useDrones, useAttached } from "@/shared/infra/use-services";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Select } from "@/shared/ui/fields";
-import { Btn, Loading, PageTitle, Panel, Card, Eyebrow, Tag } from "@/shared/ui/primitives";
+import {
+  Btn,
+  Card,
+  Eyebrow,
+  Loading,
+  PageFigures,
+  PageTitle,
+  Panel,
+  Tag,
+} from "@/shared/ui/primitives";
 import { chipLinkClass } from "@/shared/ui/links";
 import { useRelatedIntel, RelatedRail } from "@/shared/ui/intel-graph";
 import { SpectrumChart } from "./spectrum-chart";
 import { unplottedLabel, unplottedSystems } from "./unplotted";
 
-/** Systems without a frequency shown before the reader asks for the rest: on a phone each is a row. */
-const UNPLOTTED_SHOWN = 12;
+/** What a band that is not a link of the system's own is, in a sentence. */
+const BAND_USE: Record<Exclude<SpectrumKind, "link">, string> = {
+  jammer: "Jams this band",
+  radar: "Radar on this band",
+  detector: "Listens on this band",
+  antijam: "Antenna against jamming",
+  unstated: "The reports do not say what the band is used for",
+};
+
+const num = (n: number) => n.toLocaleString("en-US");
+const plural = (n: number, noun: string) => `${num(n)} ${noun}${n === 1 ? "" : "s"}`;
+const systemsIn = (list: SpectrumEntry[]) => new Set(list.map((e) => e.systemId)).size;
+const bandText = (e: SpectrumEntry) => {
+  if (!e.freqMHz) return e.label;
+  const [lo, hi] = e.freqMHz;
+  return lo === hi ? `${lo} MHz` : `${lo}–${hi} MHz`;
+};
 
 const EXPOSURE: Record<Exposure, { label: string; cls: string }> = {
   jammed: { label: "Jammed", cls: "border-destructive/60 bg-destructive/10 text-destructive" },
@@ -98,7 +126,16 @@ function Coverage({ label, cover, tone }: { label: string; cover: BandCoverage; 
   );
 }
 
+/** What the card can say about links no jammer reaches, and how many jammers that rests on. */
+function gapLine(s: SegmentStatus): string | undefined {
+  if (!s.linkGaps.length) return undefined;
+  if (!s.jammers.length) return "No jammer on record in this band, so no gap can be read";
+  const jammers = plural(systemsIn(s.jammers), "jammer");
+  return `${plural(s.linkGaps.length, "link")} without jammer cover, based on ${jammers}`;
+}
+
 function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined }) {
+  const gap = gapLine(s);
   const hasCover = s.jammerCoverage.coveredMHz > 0 || s.radarCoverage.coveredMHz > 0;
   return (
     <Card className="p-3">
@@ -113,7 +150,7 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
             items={s.links.map((l) => ({
               id: l.systemId,
               name: l.system,
-              gap: s.linkGaps.includes(l),
+              gap: s.evasionGap && s.linkGaps.includes(l),
             }))}
             tone="accent"
             focus={focus}
@@ -142,6 +179,15 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
             />
           </Row>
         )}
+        {s.unstated.length > 0 && (
+          <Row label="Use not stated">
+            <Chips
+              items={s.unstated.map((u) => ({ id: u.systemId, name: u.system }))}
+              tone="default"
+              focus={focus}
+            />
+          </Row>
+        )}
         {s.protection.length > 0 && (
           <Row label="Anti-jam">
             <Chips
@@ -158,9 +204,9 @@ function SegmentCard({ s, focus }: { s: SegmentStatus; focus: string | undefined
           <Coverage label="Radar watch" cover={s.radarCoverage} tone="bg-primary" />
         </div>
       )}
-      {s.linkGaps.length > 0 && (
-        <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-warning">
-          {s.linkGaps.length} link{s.linkGaps.length === 1 ? "" : "s"} without jammer cover
+      {gap && (
+        <p className={`mt-2 text-xs ${s.evasionGap ? "text-warning" : "text-muted-foreground"}`}>
+          {gap}
         </p>
       )}
     </Card>
@@ -184,15 +230,12 @@ interface SpectrumPageProps {
 
 export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPageProps = {}) {
   const drones = useDrones();
-  const svc = useServices();
   const attached = useAttached();
   const entries = useMemo(() => spectrumEntries(drones), [drones]);
   const segments = useMemo(() => segmentStatus(entries), [entries]);
   const radars = radarSystems(entries);
-  const systems = useMemo(
-    () => [...new Map(entries.map((e) => [e.systemId, e.system])).entries()],
-    [entries],
-  );
+  const cover = useMemo(() => spectrumCover(entries), [entries]);
+  const jammersPlaced = systemsIn(entries.filter((e) => e.kind === "jammer" && e.freqMHz));
   // The URL owns the focus when the route passes it; standalone it falls back to local state.
   const [localFocus, setLocalFocus] = useState<string>();
   const focus = onFocusChange ? focusProp : localFocus;
@@ -201,14 +244,26 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
     onFocusChange?.(id);
   };
   const focused = drones.find((d) => d.id === focus);
+  // Only systems the chart can place, and the one a link to this page names, whatever it has.
+  const systems = useMemo(
+    () =>
+      drones
+        .filter((d) => d.id === focus || cover.withFrequency.includes(d.id))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [drones, cover, focus],
+  );
+  const otherBands = entries.filter((e) => e.systemId === focus && e.kind !== "link");
   const exposure = focused ? linkExposure(focused, entries) : [];
   const relatedIntel = useRelatedIntel(focus);
   const [copied, setCopied] = useState(false);
-  const [allUnplotted, setAllUnplotted] = useState(false);
+  const [unplottedOpen, setUnplottedOpen] = useState(false);
   // GNSS is the band every airframe depends on, so its links and protection get their own view.
   const gnss = segments.find((s) => s.segment.id === "gnss");
-  const gnssLinks = useMemo(() => entries.filter((e) => e.role === "gnss"), [entries]);
-  const unplotted = useMemo(() => unplottedSystems(entries), [entries]);
+  const gnssInfo = useMemo(() => gnssKnown(entries), [entries]);
+  const unplotted = useMemo(
+    () => unplottedSystems(entries).filter((u) => cover.without.includes(u.systemId)),
+    [entries, cover],
+  );
   const fiber = useMemo(
     () => [...new Map(fiberEntries(entries).map((e) => [e.systemId, e.system])).entries()],
     [entries],
@@ -232,11 +287,21 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
 
   return (
     <div className="space-y-6">
-      <header>
-        <PageTitle subtitle="Where drones transmit, where jammers blanket, and where C-UAS radars watch. Radars detect airframes even when a drone is radio-silent or fiber-tethered.">
-          Spectrum: cat and mouse
-        </PageTitle>
-      </header>
+      <PageTitle
+        subtitle="Where drones transmit, where jammers blanket, and where C-UAS radars watch. Radars detect airframes even when a drone is radio-silent or fiber-tethered."
+        aside={
+          <PageFigures
+            items={[
+              {
+                label: "Systems with a frequency",
+                value: `${num(cover.withFrequency.length)} of ${num(drones.length)}`,
+              },
+            ]}
+          />
+        }
+      >
+        Spectrum: cat and mouse
+      </PageTitle>
 
       <Panel
         title="Inspect a system"
@@ -253,15 +318,15 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
           className="w-full sm:w-80"
         >
           <option value="">-- All systems --</option>
-          {systems.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
+          {systems.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
             </option>
           ))}
         </Select>
         {focused && (
           <div className="mt-4 space-y-2">
-            {!exposure.length && (
+            {!exposure.length && !otherBands.length && (
               <p className="text-sm text-muted-foreground">No radio links recorded.</p>
             )}
             {exposure.map((x, i) => (
@@ -272,21 +337,27 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
                     {EXPOSURE[x.exposure].label}
                   </span>
                 </div>
-                <p className="font-mono text-sm text-foreground">
-                  {x.link.freqMHz ? `${x.link.freqMHz[0]}–${x.link.freqMHz[1]} MHz` : x.link.label}
-                </p>
+                <p className="font-mono text-sm text-foreground">{bandText(x.link)}</p>
                 <p className="text-xs text-muted-foreground">
                   {x.exposure === "jammed"
                     ? `Covered by ${x.by.join(", ")}`
                     : x.exposure === "evades"
-                      ? "No recorded jammer covers this band"
+                      ? `None of the ${plural(jammersPlaced, "jammer")} with a recorded frequency covers this band`
                       : x.exposure === "fiber"
                         ? "Physical tether bypasses all RF jamming"
                         : "Frequency not recorded"}
                 </p>
               </div>
             ))}
-            {radars.length > 0 && (
+            {otherBands.map((e, i) => (
+              <div key={i} className="border-l-2 border-border p-2.5">
+                <p className="font-mono text-sm text-foreground">{bandText(e)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {BAND_USE[e.kind as keyof typeof BAND_USE]}
+                </p>
+              </div>
+            ))}
+            {exposure.length > 0 && radars.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 Airframe still detectable by radar: {radars.join(", ")}.{" "}
                 <Link
@@ -311,14 +382,18 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
         )}
       </Panel>
 
-      {(gnssLinks.length > 0 || (gnss?.protection.length ?? 0) > 0) && (
+      {gnssInfo.systems > 0 && (
         <Panel title="GNSS: reliance and protection">
           <div className="space-y-3 text-xs">
+            <p className="text-sm text-foreground">
+              {num(gnssInfo.systems)} of {num(drones.length)} systems have anything recorded about
+              GNSS. The rest are unknown, not independent of it.
+            </p>
             <div>
               <Eyebrow>Relies on GNSS</Eyebrow>
               <div className="mt-1">
                 <Chips
-                  items={gnssLinks.map((l) => ({ id: l.systemId, name: l.system }))}
+                  items={gnssInfo.relies.map((l) => ({ id: l.systemId, name: l.system }))}
                   tone="accent"
                   focus={focus}
                 />
@@ -346,18 +421,26 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
       )}
 
       <Panel title="Band occupancy">
+        <p className="mb-3 text-sm text-foreground">
+          The chart rests on {num(cover.withFrequency.length)} of {num(drones.length)} systems: an
+          empty band means nothing on record, not an unused band.
+        </p>
         <SpectrumChart entries={entries} focus={focus} onSelect={setFocus} />
         <p className="mt-2 text-xs text-muted-foreground">
           Spans are recorded frequency ranges on a log axis. Select a span to inspect its system.
         </p>
         {unplotted.length > 0 && (
-          <div className="mt-3 border-t border-border pt-2">
-            <Eyebrow>
-              Not on the chart · {unplotted.length} system
-              {unplotted.length === 1 ? "" : "s"} without a recorded frequency
-            </Eyebrow>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {(allUnplotted ? unplotted : unplotted.slice(0, UNPLOTTED_SHOWN)).map((u) => (
+          <DisclosureRow
+            as="div"
+            size="sm"
+            className="mt-3"
+            title="Systems with a band on record but no frequency"
+            count={num(unplotted.length)}
+            open={unplottedOpen}
+            onToggle={() => setUnplottedOpen((o) => !o)}
+          >
+            <div className="flex flex-wrap gap-1">
+              {unplotted.map((u) => (
                 <Link
                   key={u.systemId}
                   to="/systems/$id"
@@ -369,15 +452,8 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
                   {unplottedLabel(u)}
                 </Link>
               ))}
-              {unplotted.length > UNPLOTTED_SHOWN && (
-                <Btn size="sm" variant="quiet" onClick={() => setAllUnplotted((a) => !a)}>
-                  {allUnplotted
-                    ? `Show the first ${UNPLOTTED_SHOWN}`
-                    : `Show all ${unplotted.length}`}
-                </Btn>
-              )}
             </div>
-          </div>
+          </DisclosureRow>
         )}
       </Panel>
 

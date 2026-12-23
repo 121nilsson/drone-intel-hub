@@ -1,4 +1,5 @@
 import type { Drone, RFLink } from "@/entities/drone/types";
+import { bandRange, emitterRole, isOwnLink, type EmitterRole } from "./emitter-role";
 import { intersectBands, linkIsFiber } from "./rf";
 
 /** Operational segments shown on the spectrum strip (MHz). Data, not a closed type. */
@@ -20,7 +21,8 @@ export const SPECTRUM_SEGMENTS: SpectrumSegment[] = [
   { id: "ku", label: "12–18 GHz", use: "Ku fire-control radar", range: [12000, 18000] },
 ];
 
-export type SpectrumKind = "link" | "jammer" | "radar" | "detector" | "antijam";
+/** "unstated": neither the row nor the system says what the band is used for. */
+export type SpectrumKind = "link" | "jammer" | "radar" | "detector" | "antijam" | "unstated";
 
 export interface SpectrumEntry {
   systemId: string;
@@ -36,28 +38,35 @@ const JAM = /jam|\bew\b|рэб|глуш|suppress|spoof|подав/i;
 const RADAR = /radar|рлс|\brls\b/i;
 const DETECT = /detector|direction.?find|\bdf\b|passive|listen/i;
 
-export function classifyLink(r: RFLink): SpectrumKind {
+/** What a band is used for: what its own row says, else what the system is (emitter-role.ts). */
+function classifyLink(r: RFLink, d: Drone, system: EmitterRole | undefined): SpectrumKind {
+  if (r.role === "antijam") return "antijam";
   const t = [r.band, r.notes, r.tacticalTag].filter(Boolean).join(" ");
   if (RADAR.test(t)) return "radar";
-  if (JAM.test(t) && r.role !== "antijam") return "jammer";
+  if (JAM.test(t)) return "jammer";
   if (DETECT.test(t)) return "detector";
-  return "link";
+  if (system && r.role !== "uplink" && r.role !== "downlink" && r.role !== "telemetry")
+    return system;
+  return isOwnLink(r, d) ? "link" : "unstated";
 }
 
 export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
   const out: SpectrumEntry[] = [];
   const seen = new Set<string>();
-  for (const d of drones)
+  for (const d of drones) {
+    if (!d.rf.length) continue;
+    const system = emitterRole(d);
     for (const r of d.rf) {
       const fiber = linkIsFiber(r);
+      const range = bandRange(r);
       const entry: SpectrumEntry = {
         systemId: d.id,
         system: d.name,
         // Anti-jam is protection, not a transmitter: it gets its own kind instead of being dropped.
-        kind: fiber ? "link" : r.role === "antijam" ? "antijam" : classifyLink(r),
+        kind: fiber ? "link" : classifyLink(r, d, system),
         label: r.band,
         role: fiber ? "tether" : r.role,
-        ...(r.freqMHz ? { freqMHz: r.freqMHz } : {}),
+        ...(range && !fiber ? { freqMHz: range } : {}),
         ...(fiber ? { fiber: true } : {}),
       };
       // One system can repeat the same link; counting it twice would inflate every band it touches.
@@ -72,6 +81,7 @@ export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
       seen.add(key);
       out.push(entry);
     }
+  }
   return out;
 }
 
@@ -132,11 +142,13 @@ export interface SegmentStatus {
   jammers: SpectrumEntry[];
   radars: SpectrumEntry[];
   detectors: SpectrumEntry[];
+  /** Bands here whose use neither the row nor the system states. */
+  unstated: SpectrumEntry[];
   /** Anti-jam / CRPA entries that protect this band. */
   protection: SpectrumEntry[];
   /** Drone links in this segment that no recorded jammer range covers. */
   linkGaps: SpectrumEntry[];
-  /** Some link in this segment has no recorded jammer cover. */
+  /** Some link here is reached by none of the jammers recorded in this segment, of which there are some. */
   evasionGap: boolean;
   /** How much of the segment jammers and radars cover, and how thick the overlap is. */
   jammerCoverage: BandCoverage;
@@ -178,13 +190,37 @@ export function segmentStatus(entries: SpectrumEntry[]): SegmentStatus[] {
       jammers,
       radars,
       detectors: inSeg.filter((e) => e.kind === "detector"),
+      unstated: inSeg.filter((e) => e.kind === "unstated"),
       protection: entries.filter((e) => protects(e, segment)),
       linkGaps,
-      evasionGap: linkGaps.length > 0,
+      // Without a jammer on record here a link is uncovered because nothing is known, not by evading.
+      evasionGap: linkGaps.length > 0 && jammers.length > 0,
       jammerCoverage: coverage(jammers, segment.range),
       radarCoverage: coverage(radars, segment.range),
     };
   });
+}
+
+/** Systems whose reports say anything about satellite navigation: a receiver of its own, or an antenna against jamming. */
+export function gnssKnown(entries: SpectrumEntry[]): { relies: SpectrumEntry[]; systems: number } {
+  const relies = entries.filter((e) => e.role === "gnss" && e.kind === "link");
+  const gnss = SPECTRUM_SEGMENTS.find((s) => s.id === "gnss")!;
+  const guarded = entries.filter((e) => protects(e, gnss));
+  return { relies, systems: new Set([...relies, ...guarded].map((e) => e.systemId)).size };
+}
+
+export interface SpectrumCover {
+  /** Systems with a frequency on at least one band. */
+  withFrequency: string[];
+  /** Systems with a band on record and no frequency for any; a fiber link needs none. */
+  without: string[];
+}
+
+/** How much of what the page shows rests on a frequency, by system. */
+export function spectrumCover(entries: SpectrumEntry[]): SpectrumCover {
+  const known = new Set(entries.filter((e) => e.freqMHz).map((e) => e.systemId));
+  const bare = entries.filter((e) => !e.freqMHz && !e.fiber && !known.has(e.systemId));
+  return { withFrequency: [...known], without: [...new Set(bare.map((e) => e.systemId))] };
 }
 
 /** Entries the chart cannot place: no recorded frequency, and not a fiber tether. */
