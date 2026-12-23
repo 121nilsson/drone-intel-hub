@@ -2,6 +2,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { MapPinned } from "lucide-react";
 import type { IncidentsResult } from "@/shared/infra/incidents/use-incidents";
 import { cn } from "@/lib/utils";
+import { unplacedReasons } from "@/features/briefing/week-events";
+import { UNPLACED_LABEL } from "@/shared/ui/event-labels";
 import { SituationMap } from "@/shared/ui/map/situation-map";
 import { Btn, Panel } from "@/shared/ui/primitives";
 
@@ -10,6 +12,9 @@ export function EventsMapPanel({ week }: { week: IncidentsResult }) {
   const navigate = useNavigate();
   const all = week.data?.incidents ?? [];
   const placed = all.filter((i) => i.place).length;
+  const why = unplacedReasons(all)
+    .map((r) => `${UNPLACED_LABEL[r.reason].toLowerCase()} (${r.count})`)
+    .join("; ");
   return (
     <Panel
       icon={MapPinned}
@@ -56,8 +61,8 @@ export function EventsMapPanel({ week }: { week: IncidentsResult }) {
           {week.data && (
             <p className="mt-2 text-[13px] text-muted-foreground">
               On the map are {placed} of the {all.length} strikes, shootdowns, sightings and
-              captures reported this week; the others state no place we could find. It shows where
-              our sources report, not where most happens.
+              captures reported this week.{why && ` Not on it: ${why}.`} It shows where our sources
+              report, not where most happens.
             </p>
           )}
         </>
