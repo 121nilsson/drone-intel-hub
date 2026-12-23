@@ -446,12 +446,14 @@ export interface OriginAuto {
   previous: string;
   origin: string;
   /**
-   * How many gave this country, none giving another: independent sources when `counted` says so,
+   * How many gave this country, none giving another unless `against` says so: independent sources when `counted` says so,
    * reports (two from one outlet were two) on a fill made before the count changed.
    */
   reports: number;
   /** Set on a fill counted by independent sources (origin-audit.ts `originTally`). */
   counted?: "sources";
+  /** Independent sources that gave another country, when a clear majority overruled them. */
+  against?: number;
   /** The outlets of those reports. */
   sources: string[];
   /**

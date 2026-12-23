@@ -9,12 +9,14 @@ import type { Drone, OriginAuto, SpecAttribute, SpecClaim } from "./types";
 import { cue } from "@/shared/lexicons";
 import { hasPoisonedBrief, withoutBrief } from "./brief-text";
 import {
+  groupClaims,
   manufacturerFillAllowed,
   originFillAllowed,
   originFillHistory,
   originProposal,
   originTally,
   type OriginEvidence,
+  type OriginProposal,
   ORIGIN_MIN_SUPPORT,
   type ManufacturerOrigin,
   UNKNOWN_ORIGIN,
@@ -174,7 +176,8 @@ export function repairDrone(
   const financial: SpecAttribute[] = [];
 
   // An unknown origin the reports agree on is filled, and a stored one no report gives is changed
-  // when every report gives one other country; one they only partly contradict is proposed.
+  // when every report gives one other country. A clear majority does both over some dissent; a
+  // smaller one is proposed.
   // A manufacturer-based fill still in force: reports that now give its country confirm it as a
   // report-based fill, reports that give another replace it (the marker's `previous` is kept).
   const byMaker =
@@ -186,16 +189,16 @@ export function repairDrone(
     byMaker && tally.length === 1 && tally[0]!.count >= ORIGIN_MIN_SUPPORT
       ? tally[0]!.country === countryCode(drone.origin)
       : false;
-  const proposed =
+  const proposed: OriginProposal | undefined =
     originProposal(drone, originEvidence) ??
     (confirmed
-      ? ({
+      ? {
           kind: "fill",
           country: tally[0]!.country,
           support: tally[0]!.count,
           total: tally[0]!.count,
           tally,
-        } as const)
+        }
       : undefined);
   const applies = (p: typeof proposed): p is NonNullable<typeof proposed> =>
     !!p && (p.kind === "fill" || !!p.auto);
@@ -240,9 +243,10 @@ export function repairDrone(
           origin: fill.country,
           reports: fill.support,
           counted: "sources",
+          ...(fill.against ? { against: fill.against } : {}),
           sources: [
             ...new Set(
-              (drone.originClaims ?? [])
+              groupClaims([drone, ...(originEvidence?.group ?? [])])
                 .filter((c) => countryCode(c.country) === fill.country)
                 .map((c) => c.source),
             ),
@@ -274,9 +278,11 @@ export function repairDrone(
       detail:
         byMaker && fill.country === countryCode(drone.origin)
           ? `origin ${origin}: ${fill.support} independent source(s) now give it, the manufacturer-based reading is confirmed`
-          : fill.kind === "fill"
-            ? `origin ${drone.origin} → ${origin}: ${fill.support} independent source(s) agree, no report disagrees`
-            : `origin ${drone.origin} → ${origin}: ${fill.support} independent source(s) give it, no report gives ${drone.origin}`,
+          : fill.against
+            ? `origin ${drone.origin} → ${origin}: ${fill.support} independent source(s) give it against ${fill.against} that give another country`
+            : fill.kind === "fill"
+              ? `origin ${drone.origin} → ${origin}: ${fill.support} independent source(s) agree, no report disagrees`
+              : `origin ${drone.origin} → ${origin}: ${fill.support} independent source(s) give it, no report gives ${drone.origin}`,
     });
   else if (withheld)
     changes.push({

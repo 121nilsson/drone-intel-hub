@@ -388,6 +388,32 @@ describe("a stored origin has a supporting report", () => {
       originAuto: { ...d.originAuto!, previous: "RU" },
     }));
     expect(check(changed, "origin_unsupported")).toEqual([]);
+    // One a clear majority decided is judged by the majority it must keep.
+    const sided = (ir: number, ru: number) =>
+      filled([
+        ...Array.from({ length: ir }, (_, i) => claim("IR", i)),
+        ...Array.from({ length: ru }, (_, i) => claim("RU", 100 + i)),
+      ]).map((d) => ({
+        ...d,
+        originAuto: {
+          ...d.originAuto!,
+          previous: "RU",
+          counted: "sources" as const,
+          against: 1,
+        },
+      }));
+    expect(check(sided(6, 2), "origin_unsupported")).toEqual([]);
+    const [lost] = check(sided(5, 2), "origin_unsupported");
+    expect(lost!.owner).toEqual({ kind: "origin", droneId: "a" });
+    // The reports of an entry merged into it count too.
+    const donor = drone("b", "Beta", {
+      origin: "RU",
+      mergedInto: "a",
+      originClaims: [claim("RU", 200), claim("RU", 201)],
+    });
+    const [merged] = check([...sided(6, 2), donor], "origin_unsupported");
+    expect(merged!.detail).toMatch(/IR 6, RU 4 independent/);
+    expect(lost!.detail).toMatch(/no longer bear that out: IR 5, RU 2/);
     // With the run's context, an outlet known only through gap-collected posts is no witness.
     const gap = filled([
       { ...claim("IR", 0), source: "Outlet · https://o.example/1" },

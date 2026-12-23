@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decideOrigin,
   fillStoodOn,
+  majorityOrigin,
   reportFillHolds,
   withdrawOriginFill,
   originFillReason,
@@ -291,6 +292,248 @@ describe("origin rules (step 8)", () => {
     const split = drone("CN", ["US", "US", "IR", "IR"]);
     expect(originStanding(split)).toMatchObject({ state: "disputed" });
     expect(repairDrone(split, undefined, AT).drone.origin).toBe("CN");
+  });
+
+  describe("when a clear majority of the sources contradicts it", () => {
+    const n = (country: string, count: number) => Array.from({ length: count }, () => country);
+    // Geran-4 as it stood on 2026-12-23: 18 sources for Russia, two for Ukraine, one for Iran.
+    const geran4 = () => drone("UA", [...n("RU", 18), ...n("UA", 2), "IR"]);
+
+    it("changes a stored origin, keeps the dissent on the marker and can put it back", () => {
+      const r = repairDrone(geran4(), undefined, AT).drone;
+      expect(r.origin).toBe("RU");
+      expect(r.originAuto).toMatchObject({ previous: "UA", origin: "RU", reports: 18, against: 3 });
+      expect(originFillReason("Geran-4", r.originAuto!)).toBe(
+        "Geran-4: origin UA changed to RU; 18 independent source(s) give it against 3 that give another country",
+      );
+      expect(originStanding(r)).toMatchObject({ state: "auto", previous: "UA", against: 3 });
+      expect(withdrawOriginFill(r, "test", AT)?.origin).toBe("UA");
+      // The analyst puts it back, and it stays.
+      const back = decideOrigin(r, "UA", AT);
+      expect(repairDrone(back, undefined, AT).drone.origin).toBe("UA");
+    });
+
+    it("fills an unknown origin over the dissent", () => {
+      const r = repairDrone(drone("??", [...n("UA", 10), "RU", "RU"]), undefined, AT).drone;
+      expect(r.origin).toBe("UA");
+      expect(r.originAuto).toMatchObject({ previous: "??", against: 2 });
+      expect(originFillReason("FP-5", r.originAuto!)).toMatch(/unknown origin filled with UA; 10 /);
+    });
+
+    it("needs five sources, and five for each one against", () => {
+      const after = (origin: string, claims: string[]) =>
+        repairDrone(drone(origin, claims), undefined, AT).drone.origin;
+      expect(after("UA", [...n("RU", 5), "UA"])).toBe("RU");
+      expect(after("UA", [...n("RU", 4), "UA"])).toBe("UA");
+      expect(after("UA", [...n("RU", 9), "UA", "UA"])).toBe("UA");
+      expect(after("UA", [...n("RU", 9), "UA", "IR"])).toBe("UA");
+      expect(after("??", [...n("RU", 4), "UA"])).toBe("??");
+      // Geran-2's split, were it not an import.
+      expect(after("IR", [...n("RU", 14), ...n("IR", 11)])).toBe("IR");
+    });
+
+    it("counts sources and not reports, and a source that is no witness still counts against", () => {
+      let one = drone("UA", ["UA"]);
+      for (let i = 0; i < 20; i++)
+        one = withOriginClaim(one, {
+          country: "RU",
+          source: `Wire · u${i}`,
+          candidateId: `w${i}`,
+          at: AT,
+        });
+      expect(repairDrone(one, undefined, AT).drone.origin).toBe("UA");
+      // Five for each side, four of them known only through gap collection: no witnesses, and
+      // still five against.
+      const even = drone("UA", [...n("RU", 5), ...n("UA", 5)]);
+      const gapOnly = new Set(["s6", "s7", "s8", "s9"]);
+      expect(originTally(even, { ctx: { gapOnly } })[1]).toMatchObject({ country: "UA", count: 1 });
+      expect(majorityOrigin(even, { ctx: { gapOnly } })).toBeUndefined();
+    });
+
+    it("never overrules an import, or a country the maker's other systems share", () => {
+      const imported = { ...geran4(), reference: { importedAt: AT } } as Drone;
+      expect(repairDrone(imported, undefined, AT).drone.origin).toBe("UA");
+      // TENCORE's TOR, a Ukrainian ground vehicle that shares its name with the Russian Tor.
+      const made = (id: string): Drone => ({ ...drone("UA"), id, manufacturer: "Tencore" });
+      const orgs = organisationIndex([made("a"), made("b"), made("c")]);
+      const tor = { ...geran4(), manufacturer: "Tencore" };
+      const run = (d: Drone) =>
+        repairDrone(d, undefined, AT, true, undefined, undefined, { orgs }).drone.origin;
+      expect(run(tor)).toBe("UA");
+      expect(run({ ...tor, origin: "??" })).toBe("??");
+      expect(run(geran4())).toBe("RU");
+      // Nor when no report names the maker's country.
+      const unnamed = { ...drone("??", [...n("RU", 18), "IR"]), manufacturer: "Tencore" };
+      expect(run(unnamed)).toBe("??");
+      expect(run({ ...unnamed, origin: "IR" })).toBe("IR");
+      // And one made before the maker had its systems is taken back.
+      const made18 = repairDrone(tor, undefined, AT).drone;
+      expect(made18.origin).toBe("RU");
+      expect(reportFillHolds(made18)).toBe(true);
+      expect(reportFillHolds(made18, { orgs })).toBe(false);
+      // The analyst still gets it as a proposal.
+      expect(originProposal(tor, { orgs })).toMatchObject({ kind: "change", country: "RU" });
+      expect(originProposal(tor, { orgs })?.auto).toBeUndefined();
+    });
+
+    it("counts the entries merged into it, and spares what they were imported or ruled as", () => {
+      const keeper = drone("UA", [...n("RU", 5), "UA"]);
+      const donor = (over: Partial<Drone> = {}): Drone => {
+        const d = drone("UA");
+        const originClaims = Array.from({ length: 8 }, (_, i) => ({
+          country: "UA",
+          source: `d${i}`,
+          candidateId: `d${i}`,
+          at: AT,
+        }));
+        return { ...d, id: "donor", mergedInto: "pac-2", originClaims, ...over } as Drone;
+      };
+      const run = (d: Drone, group: Drone[]) =>
+        repairDrone(d, undefined, AT, true, undefined, undefined, { group }).drone.origin;
+      expect(run(keeper, [])).toBe("RU");
+      expect(run(keeper, [donor()])).toBe("UA");
+      const quiet = { originClaims: [] };
+      expect(run(keeper, [donor(quiet)])).toBe("RU");
+      expect(run(keeper, [donor({ ...quiet, reference: { importedAt: AT } } as never)])).toBe("UA");
+      const review = { origin: "UA", turnedDown: [], at: AT, by: "analyst" as const };
+      expect(run(keeper, [donor({ ...quiet, originReview: review })])).toBe("UA");
+      // Together they can also be the majority, and one made before the merge is taken back.
+      expect(run(drone("RU", ["UA", "RU"]), [donor()])).toBe("UA");
+      const changed = repairDrone(keeper, undefined, AT).drone;
+      expect(reportFillHolds(changed, { group: [donor()] })).toBe(false);
+      // The merged entry itself is left alone.
+      expect(run({ ...geran4(), mergedInto: "x" }, [])).toBe("UA");
+    });
+
+    it("does not flip a merged entry back and forth as reports arrive", () => {
+      const own = drone("UA", n("UA", 1));
+      const reports = (country: string, count: number, tag: string) =>
+        Array.from({ length: count }, (_, i) => ({
+          country,
+          source: `${tag}${i}`,
+          candidateId: `${tag}${i}`,
+          at: AT,
+        }));
+      let keeper = own;
+      const seen: string[] = [];
+      for (const [ru, ua] of [
+        [10, 2],
+        [10, 3],
+        [15, 3],
+        [15, 4],
+        [20, 4],
+      ] as const) {
+        const group = [
+          {
+            ...drone("RU"),
+            id: "donor",
+            mergedInto: "pac-2",
+            originClaims: reports("RU", ru, "r"),
+          },
+        ];
+        keeper = { ...keeper, originClaims: reports("UA", ua, "u") };
+        const r = repairDrone(keeper, undefined, AT, true, undefined, undefined, { group });
+        keeper = r.drone;
+        seen.push(keeper.origin);
+        expect(reportFillHolds(keeper, { group })).toBe(true);
+      }
+      expect(seen).toEqual(["RU", "RU", "RU", "RU", "RU"]);
+      expect(keeper.originAuto).toMatchObject({ previous: "UA", reports: 10, against: 2 });
+      // Nor do two reports of its own overrule eight of the entry merged into it.
+      const ua8 = [
+        { ...drone("UA"), id: "d", mergedInto: "x", originClaims: reports("UA", 8, "u") },
+      ];
+      const two = { ...drone("UA"), originClaims: reports("RU", 2, "r") };
+      expect(originProposal(two, { group: ua8 })).toBeUndefined();
+    });
+
+    it("judges a merged entry on all its reports, and an analyst who agrees holds it", () => {
+      const donor = (countries: string[], over: Partial<Drone> = {}) => {
+        const d = drone("RU", countries);
+        const originClaims = (d.originClaims ?? []).map((c) => ({
+          ...c,
+          source: `d-${c.source}`,
+          candidateId: `d-${c.candidateId}`,
+        }));
+        return [{ ...d, id: "donor", mergedInto: "pac-2", originClaims, ...over } as Drone];
+      };
+      const apply = (d: Drone, group: Drone[]) =>
+        repairDrone(d, undefined, AT, true, undefined, undefined, { group }).drone;
+      // The one report against it is taken back: ten sources, nine of them the donor's.
+      const r = apply(drone("UA", ["RU", "IR"]), donor(n("RU", 9)));
+      expect(r.origin).toBe("RU");
+      const agreed = { ...r, originClaims: r.originClaims!.filter((c) => c.country === "RU") };
+      expect(reportFillHolds(agreed, { group: donor(n("RU", 9)) })).toBe(true);
+      // An entry with no reports of its own is judged by the donor's.
+      const bare = apply(drone("UA"), donor([...n("RU", 10), "UA"]));
+      expect(bare.origin).toBe("RU");
+      expect(reportFillHolds(bare, { group: donor([...n("RU", 10), ...n("UA", 9)]) })).toBe(false);
+      const changed = apply(drone("UA", [...n("RU", 10), "UA"]), []);
+      const ruled = (origin: string) =>
+        donor([], { originReview: { origin, turnedDown: [], at: AT, by: "analyst" } });
+      expect(reportFillHolds(changed, { group: ruled("RU") })).toBe(true);
+      expect(reportFillHolds(changed, { group: ruled("UA") })).toBe(false);
+    });
+
+    it("keeps a second change of an import that came without a country", () => {
+      const card = { ...drone("??", ["UA", "UA"]), reference: { importedAt: AT } } as Drone;
+      let d = repairDrone(card, undefined, AT).drone;
+      expect(d.origin).toBe("UA");
+      n("RU", 10).forEach((country, i) => {
+        d = withOriginClaim(d, { country, source: `n${i}`, candidateId: `n${i}`, at: AT });
+      });
+      d = repairDrone(d, undefined, AT).drone;
+      expect(d).toMatchObject({ origin: "RU", originAuto: { previous: "UA", against: 2 } });
+      expect(reportFillHolds(d)).toBe(true);
+    });
+
+    it("keeps one it gave an import that came without a country", () => {
+      const card = {
+        ...drone("??", [...n("UA", 10), "RU"]),
+        reference: { importedAt: AT },
+      } as Drone;
+      const r = repairDrone(card, undefined, AT).drone;
+      expect(r.origin).toBe("UA");
+      expect(reportFillHolds(r)).toBe(true);
+    });
+
+    it("does not return on the same sources by way of an unknown origin", () => {
+      // No report gives the stored UA: once taken back it would be withheld, then filled anew.
+      const r = repairDrone(drone("UA", [...n("RU", 10), "IR"]), undefined, AT).drone;
+      expect(r.origin).toBe("RU");
+      const back = withdrawOriginFill(r, "paused", AT)!;
+      expect(back.origin).toBe("UA");
+      expect(withholdOrigin(back, organisationIndex([]))).toBe(false);
+      expect(repairDrone(back, undefined, "2027-01-05T00:00:00.000Z").drone.origin).toBe("UA");
+    });
+
+    it("holds until it falls under three to one", () => {
+      const at = (ru: number, ua: number) => ({
+        ...drone("RU", [...n("RU", ru), ...n("UA", ua)]),
+        originAuto: {
+          at: AT,
+          previous: "UA",
+          origin: "RU",
+          reports: 10,
+          counted: "sources" as const,
+          against: 2,
+          sources: [],
+        },
+      });
+      expect(reportFillHolds(at(9, 3))).toBe(true);
+      expect(originStanding(at(9, 3))).toMatchObject({ state: "auto" });
+      expect(reportFillHolds(at(8, 3))).toBe(false);
+      // The page says the system set it, and how to put it back, until the nightly check acts.
+      expect(originStanding(at(8, 3))).toMatchObject({ state: "auto", previous: "UA" });
+      const taken = withdrawOriginFill(at(8, 3), "x", AT)!;
+      expect(originStanding(taken)).toMatchObject({ state: "disputed" });
+      expect(reportFillHolds(at(2, 0))).toBe(true);
+      expect(reportFillHolds(at(1, 0))).toBe(false);
+      // Withdrawn, it does not come back on the same sources.
+      const back = withdrawOriginFill(at(10, 2), "x", AT)!;
+      expect(back.origin).toBe("UA");
+      expect(repairDrone(back, undefined, "2027-01-05T00:00:00.000Z").drone.origin).toBe("UA");
+    });
   });
 
   it("never touches an origin the analyst set, whatever the reports say", () => {

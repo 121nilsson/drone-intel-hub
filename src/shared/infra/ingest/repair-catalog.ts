@@ -223,7 +223,7 @@ export function repairCatalog(
       fillsLeft > 0,
       manufacturerOrigin(seeded, orgIndex),
       opts.terms,
-      opts.originEvidence,
+      { ...opts.originEvidence, orgs: orgIndex, group: mergedInto.get(drone.id) },
       withholdOrigin(seeded, orgIndex, mergedInto.get(drone.id)),
     );
     const changes = added

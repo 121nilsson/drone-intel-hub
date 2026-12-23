@@ -15,9 +15,9 @@ import { Btn, Tag } from "@/shared/ui/primitives";
 
 /**
  * The entry's country of origin, with what the reports say about it. The stored origin was set
- * by the first report; the system fills an unknown one and changes one no report gives, and says
- * so. Two countries each with support are shown as disputed, and the stored value stays. A later
- * majority that disagrees is shown as a proposal for the analyst to accept or keep, and the
+ * by the first report; the system fills an unknown one and changes one no report gives or a clear
+ * majority contradicts, and says so with the dissent beside it. Short of that, two countries each
+ * with support are shown as disputed, and the stored value stays. A smaller majority that disagrees is shown as a proposal for the analyst to accept or keep, and the
  * analyst can correct the origin outright. Either way the decision is recorded (origin-audit.ts),
  * and a country turned down is not proposed again.
  */
@@ -69,10 +69,20 @@ export function OriginControl({ drone }: { drone: Drone }) {
             (set by the system from {standing.reports}{" "}
             {standing.counted === "sources" ? "independent source" : "report"}
             {standing.reports === 1 ? "" : "s"}
+            {standing.against ? `, ${standing.against} give another country` : ""}
             {standing.previous && standing.previous !== UNKNOWN_ORIGIN
               ? `, was ${standing.previous}`
               : ""}
             )
+            {standing.against && standing.previous && standing.previous !== UNKNOWN_ORIGIN && (
+              <Btn
+                size="sm"
+                variant="ghost"
+                onClick={() => set(standing.previous, `Origin put back to ${standing.previous}`)}
+              >
+                Put back {standing.previous}
+              </Btn>
+            )}
           </span>
         )}
       </Tag>

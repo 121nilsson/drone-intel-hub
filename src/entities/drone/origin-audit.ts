@@ -39,10 +39,16 @@ import type { IndependenceContext } from "./verification-sources";
  *   that organisation's other systems, at least three whose origin a report or an analyst gave,
  *   share one country (`manufacturerOrigin`). It is marked with its basis, is replaced by a
  *   report-based fill as soon as two reports agree, and is withdrawn when the basis stops holding.
- * - A stored origin most reports contradict, with some giving it, is only proposed and shown as
- *   disputed when both countries have support. Origin decides which side a system
- *   is on, a majority of model readings is not proof (Geran-2 is an Iranian design built in
- *   Russia), so the analyst decides, and a country the analyst turned down is never proposed again.
+ * - When the reports disagree, a clear majority decides (`majorityOrigin`): at least five independent
+ *   sources give one country, and at least five for each one that gives any other. It fills an
+ *   unknown origin and changes a stored one, with the dissent kept on the marker (`against`), and the
+ *   nightly check withdraws it once it falls under three to one. Geran-4 stood as Ukrainian with 18
+ *   sources saying Russia and two saying Ukraine. The entries merged into this one count with it.
+ *   Never against an analyst, an import, or the country the maker's other systems share: many
+ *   reports are then often about a namesake.
+ * - A smaller majority is only proposed, and shown as disputed when both countries have support:
+ *   Geran-2 is an Iranian design built in Russia, and its sources split 14 to 11. A country the
+ *   analyst turned down is never proposed again.
  */
 
 /** No origin yet: how promotion writes an entry whose report named none. */
@@ -90,12 +96,25 @@ export interface OriginProposal {
   total: number;
   /** Every country the reports gave, most first. */
   tally: OriginTally[];
-  /** A change the repair applies on its own: no report gives the stored country, all give this one. */
+  /** A change the repair applies on its own: every report gives this country, or a clear majority. */
   auto?: boolean;
+  /** Independent sources giving another country, when a clear majority overrules them. */
+  against?: number;
 }
 
 /** At least this many independent sources must give a country before it is proposed. */
 export const ORIGIN_MIN_SUPPORT = 2;
+
+/**
+ * What lets the reports decide although some disagree: this many independent sources for a country,
+ * and this many for each one against it. On 2026-12-23 three entries met it with a stored origin
+ * that was unknown or another one (Geran-4 18 to 3, Bars 13 to 1, FP-5 10 to 2), and none of the
+ * split ones did (NASAMS 8 to 7, MQ-28 6 to 5, Hornet 5 to 4).
+ */
+export const ORIGIN_MAJORITY = 5;
+
+/** The majority it keeps: under it the change is withdrawn. Lower, so one report does not flip it. */
+export const ORIGIN_MAJORITY_HOLDS = 3;
 
 /**
  * What the counting may know beyond the claims: the run's independence context, and the post
@@ -105,6 +124,10 @@ export const ORIGIN_MIN_SUPPORT = 2;
 export interface OriginEvidence {
   ctx?: IndependenceContext | undefined;
   post?: ((sourceId: string) => SupportPost | undefined) | undefined;
+  /** The makers' countries: a majority never overrules the one the maker's other systems share. */
+  orgs?: OrganisationIndex | undefined;
+  /** The entries merged into this one: their reports, imports and rulings count with its own. */
+  group?: readonly Drone[] | undefined;
 }
 
 export interface OriginTally {
@@ -118,11 +141,17 @@ export interface OriginTally {
 /**
  * The countries the reports give the entry, most independent sources first. A country stays in
  * the tally with a count of 0 when only sources that cannot be a witness give it, so it still
- * stands against a fill.
+ * stands against a fill. As a "blocker" every source counts, one that cannot be a witness too: what
+ * stands against a majority is counted so. The reports of the entries merged into it (`group`)
+ * count with its own: two rules that counted different reports would undo each other.
  */
-export function originTally(drone: Drone, evidence: OriginEvidence = {}): OriginTally[] {
+export function originTally(
+  drone: Drone,
+  evidence: OriginEvidence = {},
+  role: "witness" | "blocker" = "witness",
+): OriginTally[] {
   const by = new Map<string, SupportPost[]>();
-  for (const c of drone.originClaims ?? []) {
+  for (const c of groupClaims([drone, ...(evidence.group ?? [])])) {
     const code = countryCode(c.country);
     if (!known(code)) continue;
     const post = (c.sourceId ? evidence.post?.(c.sourceId) : undefined) ?? {
@@ -136,12 +165,22 @@ export function originTally(drone: Drone, evidence: OriginEvidence = {}): Origin
   return [...by.entries()]
     .map(([country, posts]) => ({
       country,
-      count: sourceCount(posts, evidence.ctx),
+      count: sourceCount(posts, evidence.ctx, role),
       reports: posts.length,
     }))
     .sort(
       (a, b) => b.count - a.count || b.reports - a.reports || a.country.localeCompare(b.country),
     );
+}
+
+/** The country the maker's other systems, at least three, share. */
+function makerCountry(drone: Drone, index: OrganisationIndex): string | undefined {
+  if (!usableOrganisationName(drone.manufacturer)) return undefined;
+  const maker = index.country(organizationKey(drone.manufacturer!), {
+    exclude: drone.id,
+    systemsOnly: true,
+  });
+  return maker && maker.agree >= ORG_FILL_MIN_SYSTEMS ? maker.country : undefined;
 }
 
 const SEED_IDS: ReadonlySet<string> = new Set(SEED_DRONES.map((d) => d.id));
@@ -171,12 +210,7 @@ export function originUnsupported(
     originTally(d).some((t) => t.country === code) ||
     (importedWithOrigin(d) && countryCode(d.origin) === code);
   if (gives(drone) || group.some(gives)) return false;
-  if (!usableOrganisationName(drone.manufacturer)) return true;
-  const maker = index.country(organizationKey(drone.manufacturer!), {
-    exclude: drone.id,
-    systemsOnly: true,
-  });
-  return !(maker && maker.country === code && maker.agree >= ORG_FILL_MIN_SYSTEMS);
+  return makerCountry(drone, index) !== code;
 }
 
 /**
@@ -192,7 +226,9 @@ export function importContradicted(drone: Drone): OriginProposal | undefined {
 /**
  * Whether the repair withholds the stored origin (`originUnsupported`). Only a value nobody
  * decided on: an analyst's ruling and a fill of the system's own have their own way back, and an
- * origin withheld before and restored is not withheld twice.
+ * origin withheld before and restored is not withheld twice. Nor is one a withdrawn majority
+ * restored: a new marker would drop what the withdrawal recorded, and the same reports would
+ * change it again.
  */
 export const withholdOrigin = (
   drone: Drone,
@@ -201,25 +237,101 @@ export const withholdOrigin = (
 ): boolean =>
   !drone.mergedInto &&
   !drone.originReview &&
-  (!drone.originAuto || (!!drone.originAuto.revokedAt && known(drone.originAuto.origin))) &&
+  (!drone.originAuto ||
+    (!!drone.originAuto.revokedAt &&
+      !drone.originAuto.against &&
+      known(drone.originAuto.origin))) &&
   originTally(drone).length > 0 &&
   originUnsupported(drone, index, group);
+
+/** Whether the entry's origin is the one the system's own marker, still in force, gave it. */
+const setBySystem = (d: Drone): boolean =>
+  !!d.originAuto &&
+  !d.originAuto.revokedAt &&
+  countryCode(d.originAuto.origin) === countryCode(d.origin);
+
+/**
+ * Whether an analyst ruled, or the entry was imported, with a country other than this one. The
+ * system never changes a country an import came with, so an import that carries its marker, in
+ * force or withdrawn, came with none.
+ */
+const ruledOrImportedElse = (d: Drone, country: string): boolean =>
+  d.originReview
+    ? countryCode(d.originReview.origin) !== country
+    : importedWithOrigin(d) &&
+      !d.originAuto &&
+      known(d.origin) &&
+      countryCode(d.origin) !== country;
+
+/** The country a clear majority gives, how many sources do, and how many give another one. */
+export interface OriginMajority {
+  country: string;
+  support: number;
+  against: number;
+  total: number;
+  tally: OriginTally[];
+}
+
+/**
+ * The country the reports give although some disagree: at least `least` independent sources, and
+ * that many for each one against. The two sides are counted differently on purpose: only a source
+ * that can be a witness speaks for the country, and every source speaks against it. The reports
+ * of the entries merged into this one count too, since readers see them as one. Undefined when
+ * nobody disagrees (that is the plain fill), when an analyst gave the entry or one merged into it
+ * another country, when one of them was imported with another, and when the maker's other systems
+ * share another.
+ */
+export function majorityOrigin(
+  drone: Drone,
+  evidence: OriginEvidence = {},
+  least: number = ORIGIN_MAJORITY,
+): OriginMajority | undefined {
+  if (drone.mergedInto) return undefined;
+  const tally = originTally(drone, evidence);
+  const top = tally[0];
+  if (!top || tally.length < 2 || top.count < least) return undefined;
+  const against = originTally(drone, evidence, "blocker")
+    .filter((t) => t.country !== top.country)
+    .reduce((n, t) => n + Math.max(1, t.count), 0);
+  if (top.count < least * against) return undefined;
+  if ([drone, ...(evidence.group ?? [])].some((d) => ruledOrImportedElse(d, top.country)))
+    return undefined;
+  const maker = evidence.orgs && makerCountry(drone, evidence.orgs);
+  if (maker && maker !== top.country) return undefined;
+  return { country: top.country, support: top.count, against, total: top.count + against, tally };
+}
+
+/** The origin reports of an entry and the ones merged into it, each candidate once. */
+export function groupClaims(members: readonly Drone[]): OriginClaim[] {
+  const seen = new Set<string>();
+  return members
+    .flatMap((d) => d.originClaims ?? [])
+    .filter((c) => !c.candidateId || (!seen.has(c.candidateId) && !!seen.add(c.candidateId)));
+}
 
 /** What the reports support about the entry's origin, or undefined when nothing is to be done. */
 export function originProposal(
   drone: Drone,
   evidence: OriginEvidence = {},
 ): OriginProposal | undefined {
+  const stored = known(drone.origin) ? countryCode(drone.origin) : undefined;
+  // A country with a report of its own gives way only to a clear majority; short of that it is a
+  // dispute (`originStanding`) until the analyst decides.
+  const decided = majorityOrigin(drone, evidence);
+  if (decided)
+    return decided.country === stored
+      ? undefined
+      : { kind: stored ? "change" : "fill", ...decided, ...(stored ? { auto: true } : {}) };
   const tally = originTally(drone, evidence);
   const top = tally[0];
   if (!top || top.count < ORIGIN_MIN_SUPPORT) return undefined;
   const total = tally.reduce((n, t) => n + t.count, 0);
-  const stored = known(drone.origin) ? countryCode(drone.origin) : undefined;
   const turnedDown = new Set(drone.originReview?.turnedDown ?? []);
   if (turnedDown.has(top.country)) return undefined;
+  const mergedElse = (evidence.group ?? []).some((d) => ruledOrImportedElse(d, top.country));
   if (!stored)
     // Fill only when nothing disagrees; a split leaves the unknown for the analyst.
-    return tally.length === 1
+    return tally.length === 1 && !mergedElse
       ? { kind: "fill", country: top.country, support: top.count, total, tally }
       : undefined;
   if (top.country === stored) return undefined;
@@ -227,9 +339,8 @@ export function originProposal(
   if (drone.originReview?.origin === stored) return undefined;
   // No report gives the stored country and every report gives one other: the stored value rests
   // on nothing on record (PAC-2's "RU" came from a digest's top-level origin), so the repair
-  // changes it as it fills an unknown one. A country that has a report of its own is never
-  // flipped: that is a dispute (`originStanding`), and stays one until the analyst decides.
-  if (tally.length === 1 && !drone.originReview && !importedWithOrigin(drone))
+  // changes it as it fills an unknown one.
+  if (tally.length === 1 && !drone.originReview && !importedWithOrigin(drone) && !mergedElse)
     return { kind: "change", country: top.country, support: top.count, total, tally, auto: true };
   if (top.count * 2 <= total) return undefined;
   return { kind: "change", country: top.country, support: top.count, total, tally };
@@ -237,8 +348,9 @@ export function originProposal(
 
 /**
  * How the entry's origin stands, for the page: the analyst's decision, the system's fill or
- * change, a dispute (two countries each with the support a fill needs, so the stored value is
- * never flipped), or the stored value as it was written.
+ * change, a dispute (two countries each with the support a fill needs), or the stored value as it was
+ * written. An origin a clear majority decided stands as the system's, with the dissent beside it,
+ * until the nightly check takes it back: that one counts with the archive, and a page cannot.
  */
 export type OriginStanding =
   | { state: "analyst"; origin: string }
@@ -250,15 +362,18 @@ export type OriginStanding =
       /** What `reports` counts: independent sources, or reports on a fill from before that. */
       counted: "sources" | "reports";
       previous: string;
+      /** Independent sources that give another country, when a clear majority decided. */
+      against?: number;
     }
   | { state: "stored"; origin: string };
 
 export function originStanding(drone: Drone): OriginStanding {
   const origin = known(drone.origin) ? countryCode(drone.origin) : UNKNOWN_ORIGIN;
   if (drone.originReview?.origin) return { state: "analyst", origin };
-  const supported = originTally(drone).filter((t) => t.count >= ORIGIN_MIN_SUPPORT);
-  if (supported.length >= 2) return { state: "disputed", countries: supported };
   const auto = drone.originAuto;
+  const supported = originTally(drone).filter((t) => t.count >= ORIGIN_MIN_SUPPORT);
+  const decided = !!auto?.against && setBySystem(drone);
+  if (supported.length >= 2 && !decided) return { state: "disputed", countries: supported };
   if (auto && !auto.revokedAt && countryCode(auto.origin) === origin)
     return {
       state: "auto",
@@ -266,6 +381,7 @@ export function originStanding(drone: Drone): OriginStanding {
       reports: auto.reports,
       counted: auto.counted ?? "reports",
       previous: auto.previous,
+      ...(auto.against ? { against: auto.against } : {}),
     };
   return { state: "stored", origin };
 }
@@ -404,15 +520,24 @@ export function manufacturerFillAllowed(
  * needs. False means it is to be withdrawn (the nightly invariants do it): a fill made when two
  * reports were counted, which turn out to be one source, rests on one. An entry with no origin
  * reports on record is not judged: there is nothing to count. Neither is a change of a stored
- * country: taking it back would restore a country no report gives.
+ * country no report gave: taking it back would restore it. One a clear majority decided is judged
+ * by the majority it must keep (`ORIGIN_MAJORITY_HOLDS`), whatever it replaced.
  */
 export function reportFillHolds(drone: Drone, evidence: OriginEvidence = {}): boolean {
   const auto = drone.originAuto;
   if (!auto || auto.basis || auto.revokedAt || drone.originReview?.origin) return true;
-  if (!drone.originClaims?.length || known(auto.previous)) return true;
+  const tally = originTally(drone, evidence);
+  if (!tally.length || (known(auto.previous) && !auto.against)) return true;
   const code = countryCode(auto.origin);
   if (countryCode(drone.origin) !== code) return true;
-  const have = originTally(drone, evidence).find((t) => t.country === code)?.count ?? 0;
+  if (auto.against) {
+    // An entry merged into another is not shown; the one it went into is judged with its reports.
+    if (drone.mergedInto) return true;
+    // With the dissent gone (a report re-read) it rests on what any other fill does, below.
+    if (tally.length > 1)
+      return majorityOrigin(drone, evidence, ORIGIN_MAJORITY_HOLDS)?.country === code;
+  }
+  const have = tally.find((t) => t.country === code)?.count ?? 0;
   return have >= ORIGIN_MIN_SUPPORT;
 }
 
@@ -425,6 +550,8 @@ export function originFillReason(name: string, auto: NonNullable<Drone["originAu
       .join(", ")})`;
   if (!known(auto.origin))
     return `${name}: origin ${auto.previous} withheld; no report gives it, and neither does the entry's import or its maker, so the origin is unknown until two independent sources agree`;
+  if (auto.against)
+    return `${name}: ${known(auto.previous) ? `origin ${auto.previous} changed to` : "unknown origin filled with"} ${auto.origin}; ${auto.reports} independent source(s) give it against ${auto.against} that give another country`;
   return auto.previous && auto.previous !== UNKNOWN_ORIGIN
     ? `${name}: origin ${auto.previous} changed to ${auto.origin}; ${auto.reports} independent source(s) give it, no report gives ${auto.previous}`
     : `${name}: unknown origin filled with ${auto.origin}; ${auto.reports} independent source(s) agree, no report disagrees`;
