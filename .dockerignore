@@ -1,4 +1,10 @@
-node_modules
+# Local worktrees, dependencies at any depth and development caches
+.claude
+**/node_modules
+.cache
+.tanstack
+.wrangler
+
 .output
 dist
 .git
