@@ -1,11 +1,7 @@
 import type { SupportPost } from "@/entities/drone/alias-support";
 import { termQuote, type TermEvidence } from "@/entities/drone/taxonomy-candidates";
 import { termUse } from "@/entities/drone/taxonomy-healing";
-import {
-  SEEDED_TERMS,
-  storedTerm,
-  type StoredTaxonomyTerm,
-} from "@/entities/normalization/taxonomy";
+import { lexiconOf } from "@/entities/normalization/taxonomy";
 import type { TermEvidenceView } from "@/shared/contracts/taxonomy";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import {
@@ -36,13 +32,7 @@ export async function readTermEvidence(ids: readonly string[]): Promise<TermEvid
     documents.loadByIds("taxonomy_candidates", [...ids]),
     documents.load("taxonomies"),
   ]);
-  // A stored term replaces the seed with its id, as in the taxonomy repository.
-  const terms = new Map<string, StoredTaxonomyTerm>(
-    [...SEEDED_TERMS.map((t) => storedTerm(t)), ...(stored ?? []).map((r) => r.doc)].map((t) => [
-      t.id,
-      t,
-    ]),
-  );
+  const terms = lexiconOf((stored ?? []).map((r) => r.doc));
   const now = Date.now();
   if (!independence || now - independence.at > INDEPENDENCE_TTL_MS) {
     const next = { at: now, loaded: loadIndependence(documents) };
@@ -67,7 +57,7 @@ export async function readTermEvidence(ids: readonly string[]): Promise<TermEvid
       ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
       ...(r.injectionCleared ? { injectionCleared: true } : {}),
     }));
-    const use = termUse(c.rawTerm, c.taxonomy, posts, [...terms.values()], ctx);
+    const use = termUse(c.rawTerm, c.taxonomy, posts, terms, ctx);
     const quote = termQuote(c.rawTerm, posts, use);
     const from = quote && rows.find((r) => r.id === quote.postId);
     byId[c.id] = {

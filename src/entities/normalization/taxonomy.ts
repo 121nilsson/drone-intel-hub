@@ -254,6 +254,54 @@ export const SEEDED_TERMS: TaxonomyTerm[] = [
   ...PROTOCOL_TERMS,
 ];
 
+/** A name without case, spaces and punctuation, which matching ignores too (aliasAppears). */
+const nameKey = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * The lexicon in force: the stored terms and the built-in ones, merged by term id. Everything a
+ * stored term says wins (its label, its status, so a rejected term stays rejected), and it also gets
+ * the built-in names it lacks: the store holds the names as they were when it was seeded, and one
+ * added in code since would otherwise never be read.
+ *
+ * A built-in name filed on another stored term leaves its built-in one, also when the store holds it
+ * there: a name on two terms names neither. A name the taxonomy loop added that has since become
+ * built in is no longer the loop's to take back, so it leaves `autoAliases`.
+ */
+export function lexiconOf(stored: readonly StoredTaxonomyTerm[]): StoredTaxonomyTerm[] {
+  // A stem ("електр*") is another name than the word without its star.
+  const key = (name: string) => nameKey(name) + (name.trim().endsWith("*") ? "*" : "");
+  const namesOf = (t: TaxonomyTerm) => [t.canonicalId, t.label, ...t.aliases].map(key);
+  const seeds = SEEDED_TERMS.map((t) => storedTerm(t));
+  const builtIn = new Map(seeds.map((t) => [t.id, new Set(namesOf(t))]));
+  /** Names filed on a stored term that the code does not give it, as `taxonomy/name`. */
+  const filed = new Set(
+    stored
+      .filter((t) => t.status === "active")
+      .flatMap((t) =>
+        namesOf(t)
+          .filter((n) => !builtIn.get(t.id)?.has(n))
+          .map((n) => termId(t.taxonomy, n)),
+      ),
+  );
+  const byId = new Map(stored.map((t) => [t.id, t]));
+  for (const seed of seeds) {
+    const own = byId.get(seed.id);
+    const has = new Set((own?.aliases ?? []).map(key));
+    const mine = (name: string) => builtIn.get(seed.id)!.has(key(name));
+    const elsewhere = (name: string) => filed.has(termId(seed.taxonomy, key(name)));
+    const autoAliases = own?.autoAliases?.filter((a) => !mine(a));
+    byId.set(seed.id, {
+      ...(own ?? seed),
+      aliases: [
+        ...(own?.aliases ?? []).filter((a) => !(mine(a) && elsewhere(a))),
+        ...seed.aliases.filter((a) => !has.has(key(a)) && !elsewhere(a)),
+      ],
+      ...(autoAliases ? { autoAliases } : {}),
+    });
+  }
+  return [...byId.values()];
+}
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -358,18 +406,15 @@ export function resolveTerm(
 ): TermResolution {
   const text = raw.trim();
   if (!text) return { confidence: 0 };
+  // A string that is itself a term's name is that term, whatever words of other terms are in it:
+  // "jet-powered" filed under Rocket stays there although "jet" is a name of Turbojet.
+  const whole = active(terms, taxonomy).filter((t) =>
+    [t.canonicalId, t.label, ...t.aliases].some((name) => nameKey(name) === nameKey(text)),
+  );
+  if (whole.length === 1) return { canonicalId: whole[0]!.canonicalId, confidence: 1 };
   const ids =
     taxonomy === "propulsion" ? propulsionMatches(text, terms) : matchTerms(text, taxonomy, terms);
-  if (ids.length === 1) {
-    const only = ids[0]!;
-    const exact = active(terms, taxonomy).some((t) => {
-      if (t.canonicalId !== only) return false;
-      return [t.canonicalId, t.label, ...t.aliases].some(
-        (alias) => alias.trim().toLowerCase() === text.toLowerCase(),
-      );
-    });
-    return { canonicalId: only, confidence: exact ? 1 : 0.8 };
-  }
+  if (ids.length === 1) return { canonicalId: ids[0]!, confidence: 0.8 };
   if (ids.length > 1) return { confidence: 0.5, ambiguous: true };
   return { confidence: 0 };
 }

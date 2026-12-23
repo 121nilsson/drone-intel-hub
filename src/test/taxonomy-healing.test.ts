@@ -4,6 +4,7 @@ import {
   clearedPropulsion,
   filledPropulsion,
   isGenericTerm,
+  lexiconCovers,
   setAsideReason,
   taxonomyGate,
   termsWithout,
@@ -21,9 +22,13 @@ import {
   type TaxonomyCandidate,
 } from "@/entities/normalization/taxonomy";
 import type { Drone, Extraction } from "@/entities/drone/types";
+import type { ServerDocumentStore } from "@/shared/contracts/store";
 import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
 import { setServerServices } from "@/shared/infra/server-services.server";
-import { runTaxonomyHealing } from "@/shared/infra/taxonomy/taxonomy-healing.server";
+import {
+  runTaxonomyHealing,
+  withdrawTaxonomyMapping,
+} from "@/shared/infra/taxonomy/taxonomy-healing.server";
 import { LocalTaxonomyCandidateRepository } from "@/shared/infra/storage/local-repository";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 import { identityLoopSetup } from "./fixtures/identity-loop";
@@ -231,6 +236,21 @@ describe("the mapping's way back", () => {
   });
 });
 
+describe("a mapping the lexicon covers", () => {
+  it("is not one that only another of the loop's aliases covers", () => {
+    const mapped = candidate({
+      status: "mapped",
+      auto: { at: AT, target: "piston", sources: 2, quotes: [] },
+    });
+    const terms = stored().map((t) =>
+      t.canonicalId === "piston" ? withAutoAlias(withAutoAlias(t, "Hirth"), RAW) : t,
+    );
+    expect(lexiconCovers(mapped, terms)).toBe(false);
+    const filed = terms.map((t) => (t.canonicalId === "piston" ? { ...t, autoAliases: [RAW] } : t));
+    expect(lexiconCovers(mapped, filed)).toBe(true);
+  });
+});
+
 describe("runTaxonomyHealing", () => {
   beforeEach(() => vi.unstubAllEnvs());
   afterEach(() => {
@@ -317,6 +337,74 @@ describe("runTaxonomyHealing", () => {
     expect(r.settled).toEqual(["propulsion/twin-two-stroke"]);
     expect(env.events.map((e) => e.action)).toEqual(["taxonomy_candidates_settled"]);
   });
+
+  it("settles what the built-in lexicon covers, and leaves what an analyst decided", async () => {
+    const of = (rawTerm: string, over: Partial<TaxonomyCandidate> = {}) =>
+      candidate({ id: `propulsion/${rawTerm}`, rawTerm, ...over });
+    const env = await setup([
+      of("jet"),
+      of("jet-powered", { status: "rejected" }),
+      of("jet engines", { vetoed: ["turbojet"] }),
+    ]);
+    await env.store.seed(
+      "taxonomies",
+      stored().map((t) => (t.canonicalId === "turbojet" ? { ...t, aliases: ["turbo jet"] } : t)),
+    );
+    const r = await runTaxonomyHealing({ now: NOW, maxApply: 5 });
+    expect(r.settled).toEqual(["propulsion/jet"]);
+    expect(r.mapped).toEqual([]);
+    const status = Object.fromEntries(
+      (await env.read<TaxonomyCandidate>("taxonomy_candidates")).map((c) => [c.rawTerm, c.status]),
+    );
+    expect(status).toEqual({
+      jet: "mapped",
+      "jet-powered": "rejected",
+      "jet engines": "candidate",
+    });
+    expect(env.events.map((e) => e.action)).toEqual(["taxonomy_candidates_settled"]);
+  });
+
+  it.each(["jet", "jet drive"])(
+    "hands a mapping of %s to the lexicon that covers it, with no withdrawal",
+    async (raw) => {
+      const auto = { at: "2026-12-01T00:00:00.000Z", target: "turbojet", sources: 2, quotes: [] };
+      const mapped = candidate({
+        id: "propulsion/x",
+        rawTerm: raw,
+        status: "mapped",
+        resolvedCanonicalId: "turbojet",
+        auto,
+      });
+      const env = await setup([mapped], [drone("bird", raw, { propulsionId: "turbojet" })]);
+      await env.store.seed(
+        "taxonomies",
+        stored().map((t) =>
+          t.canonicalId === "turbojet"
+            ? { ...t, aliases: ["turbo jet", raw], autoAliases: [raw] }
+            : t,
+        ),
+      );
+      const save = async () => true;
+      const documents = env.store as unknown as ServerDocumentStore;
+      expect(
+        await withdrawTaxonomyMapping(documents, [], save, "propulsion/x", "paused", AT, "breaker"),
+      ).toBe(false);
+
+      const r = await runTaxonomyHealing({ now: NOW, maxApply: 5 });
+      expect(r.settled).toEqual(["propulsion/x"]);
+      expect(r.withdrawn).toEqual([]);
+      const [c] = await env.read<TaxonomyCandidate>("taxonomy_candidates");
+      expect(c).toMatchObject({ status: "mapped", resolvedCanonicalId: "turbojet" });
+      expect(c!.auto).toBeUndefined();
+      expect((await env.stored("bird"))?.propulsionId).toBe("turbojet");
+      expect(env.events).toMatchObject([
+        {
+          action: "taxonomy_candidates_settled",
+          before: { mappedByLoop: [{ id: "propulsion/x", auto }] },
+        },
+      ]);
+    },
+  );
 
   it("changes nothing when switched off", async () => {
     vi.stubEnv("TAXONOMY_HEALING", "off");

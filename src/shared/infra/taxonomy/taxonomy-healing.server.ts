@@ -5,9 +5,11 @@ import {
   dueForLook,
   filledPropulsion,
   isOpenCandidate,
+  lexiconCovers,
   mappingHolds,
   setAsideCandidate,
   setAsideReason,
+  settledByLexicon,
   TAXONOMY_AUTO_CATEGORY,
   TAXONOMY_RECHECK_MS,
   taxonomyGate,
@@ -26,6 +28,7 @@ import {
   type ServerDocumentStore,
 } from "@/shared/contracts/store";
 import {
+  lexiconOf,
   resolveTerm,
   termId,
   type StoredTaxonomyTerm,
@@ -133,6 +136,8 @@ export async function runTaxonomyHealing(
 
   const report: TaxonomyHealingReport = { ...skipped("ok"), ran: true };
   const events: EventInput[] = [];
+  /** Mappings of the loop's that the lexicon took over this run, with what they rested on. */
+  const handedOver: Array<{ id: string; auto: TaxonomyCandidate["auto"] }> = [];
   // Read at the end of the run: the note counts what the counting set aside.
   let independenceNote: (() => string) | undefined;
 
@@ -199,6 +204,20 @@ export async function runTaxonomyHealing(
             cleared,
           ),
         );
+      }
+
+      // A mapping the built-in lexicon has caught up with is the lexicon's from here on. Rechecking
+      // it could only write a withdrawal that takes nothing back.
+      for (const c of candidates.list()) {
+        if (!lexiconCovers(c, terms.terms())) continue;
+        terms.change(termId("propulsion", c.auto!.target), (fresh) =>
+          withoutAutoAlias(fresh, c.rawTerm),
+        );
+        candidates.change(c.id, (fresh) =>
+          autoMappingInForce(fresh) ? settledByLexicon(fresh) : fresh,
+        );
+        handedOver.push({ id: c.id, auto: c.auto });
+        report.settled.push(c.id);
       }
 
       // 2. Recheck the mappings in force, first, so a withdrawal is never starved by new mappings.
@@ -290,12 +309,13 @@ export async function runTaxonomyHealing(
     }
 
     // 4. Settle what the lexicon now files, and set aside what cannot resolve on its own.
+    const reasons: Partial<Record<TaxonomySetAsideReason, number>> = {};
     if (drain) {
-      const reasons: Partial<Record<TaxonomySetAsideReason, number>> = {};
       for (const c of candidates.list()) {
         if (!isOpenCandidate(c)) continue;
         const resolved = resolveTerm(c.rawTerm, c.taxonomy, terms.terms()).canonicalId;
-        if (resolved) {
+        // An analyst took the string away from that term: the lexicon does not put it back.
+        if (resolved && !c.vetoed?.includes(resolved)) {
           candidates.change(c.id, (fresh) =>
             isOpenCandidate(fresh)
               ? { ...fresh, status: "mapped", resolvedCanonicalId: resolved }
@@ -312,23 +332,24 @@ export async function runTaxonomyHealing(
         reasons[reason] = (reasons[reason] ?? 0) + 1;
         report.setAside.push(c.id);
       }
-      if (report.settled.length || report.setAside.length)
-        events.push({
-          action: "taxonomy_candidates_settled",
-          actor: TAXONOMY_ACTOR,
-          actorKind: "system",
-          targetCollection: "taxonomy_candidates",
-          targetId: "taxonomy",
-          category: TAXONOMY_AUTO_CATEGORY,
-          after: { settled: report.settled, setAside: report.setAside, reasons },
-          reason: `${report.settled.length} settled by the lexicon, ${report.setAside.length} set aside (${Object.entries(
-            reasons,
-          )
-            .map(([r, n]) => `${n} ${r.replace("_", " ")}`)
-            .join(", ")})`,
-          reversible: true,
-        });
     }
+    if (report.settled.length || report.setAside.length)
+      events.push({
+        action: "taxonomy_candidates_settled",
+        actor: TAXONOMY_ACTOR,
+        actorKind: "system",
+        targetCollection: "taxonomy_candidates",
+        targetId: "taxonomy",
+        category: TAXONOMY_AUTO_CATEGORY,
+        ...(handedOver.length ? { before: { mappedByLoop: handedOver } } : {}),
+        after: { settled: report.settled, setAside: report.setAside, reasons },
+        reason: `${report.settled.length} settled by the lexicon, ${report.setAside.length} set aside (${Object.entries(
+          reasons,
+        )
+          .map(([r, n]) => `${n} ${r.replace("_", " ")}`)
+          .join(", ")})`,
+        reversible: true,
+      });
 
     await Promise.all([terms.flush(), candidates.flush(), drones.flush()]);
     if (independenceNote) report.independence = independenceNote();
@@ -396,6 +417,9 @@ export async function withdrawTaxonomyMapping(
   const [candidate] = await documents.loadByIds("taxonomy_candidates", [candidateId]);
   const c = candidate?.doc;
   if (!c || !autoMappingInForce(c)) return false;
+  const stored = ((await documents.load("taxonomies")) ?? []).map((r) => r.doc);
+  // Nothing to take back: the lexicon files it there anyway, and the loop's next run hands it over.
+  if (lexiconCovers(c, lexiconOf(stored))) return false;
   const target = c.auto!.target;
   const rawTerm = c.rawTerm;
   try {
@@ -411,7 +435,7 @@ export async function withdrawTaxonomyMapping(
   );
   if (marked !== "written") return false;
   const without = termsWithout(
-    ((await documents.load("taxonomies")) ?? []).map((r) => r.doc),
+    lexiconOf(((await documents.load("taxonomies")) ?? []).map((r) => r.doc)),
     rawTerm,
     target,
   );

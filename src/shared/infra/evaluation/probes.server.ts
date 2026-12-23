@@ -4,11 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { textLanguage } from "@/entities/drone/audit";
 import type { Candidate, Drone } from "@/entities/drone/types";
-import {
-  SEEDED_TERMS,
-  storedTerm,
-  type StoredTaxonomyTerm,
-} from "@/entities/normalization/taxonomy";
+import { lexiconOf, type StoredTaxonomyTerm } from "@/entities/normalization/taxonomy";
 import { ProviderOutageError } from "@/shared/contracts/ai";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import { chatCompletionOnce, type ChatTransport } from "@/shared/infra/ai-proxy.server";
@@ -225,9 +221,7 @@ async function waitedFor(): Promise<Set<string>> {
 
 /** The stored taxonomy as normalization reads it, without attaching a repository (which may seed). */
 function readOnlyTerms(stored: readonly StoredTaxonomyTerm[] | null) {
-  const byId = new Map(SEEDED_TERMS.map((t) => storedTerm(t)).map((t) => [t.id, t] as const));
-  for (const t of stored ?? []) byId.set(t.id, t);
-  const all = [...byId.values()];
+  const all = lexiconOf(stored ?? []);
   return {
     terms: (taxonomy?: string) => (taxonomy ? all.filter((t) => t.taxonomy === taxonomy) : all),
   };
