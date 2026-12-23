@@ -4,7 +4,7 @@ import { useServices } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel } from "@/shared/ui/primitives";
-import { modelOn } from "./settings-view";
+import { modelOn } from "@/entities/ops/model-name";
 
 /** One weight when input and output agree, as they usually do; both when they differ. */
 function Weight({ r }: { r: ModelTariff }) {

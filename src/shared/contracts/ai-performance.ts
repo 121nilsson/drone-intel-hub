@@ -9,6 +9,12 @@ export interface TrafficRow {
   sent: number;
   successes: number;
   timeouts: number;
+  /** No answer at all: the connection was refused or broke. */
+  transport: number;
+  /** An error status from the provider. */
+  http: number;
+  /** An answer that was empty, cut off or not the JSON asked for. */
+  unusable: number;
   incomplete: number;
   input: number;
   output: number;

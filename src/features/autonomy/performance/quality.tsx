@@ -19,6 +19,7 @@ export function Quality({ report }: { report: ModelRouteReport }) {
   const candidates = report.tiers.find((t) => t.tier === tier)?.candidates ?? [];
   return (
     <Panel
+      id="quality"
       title={"Extraction quality vs cost · " + report.windowDays + " days"}
       right={
         <Segmented
@@ -34,7 +35,8 @@ export function Quality({ report }: { report: ModelRouteReport }) {
     >
       <p className="mb-3 text-xs text-muted-foreground">
         Higher verified rates and lower cost appear toward the upper left. Each point represents a
-        sent model. Cost per verified claim uses separate scales for quota, tokens and USD.
+        sent model; the figures, with their ranges and counts, are under Model choice below. Cost
+        per verified claim uses separate scales for quota, tokens and USD.
       </p>
       {(["quota", "tokens", "usd"] as const).map((unit) => {
         const points = candidates.flatMap((c, i) =>
@@ -101,28 +103,21 @@ export function Quality({ report }: { report: ModelRouteReport }) {
         );
       })}
       {!candidates.length && <p>No configured extraction candidates.</p>}
-      {candidates.map((c, i) => (
-        <div
-          key={c.provider + c.model}
-          className="flex flex-wrap items-center gap-2 border-t border-border py-2 text-xs"
-        >
-          <span className="size-2 rounded-full" style={{ background: color(i) }} />
-          <span className="min-w-0 flex-1 basis-52 break-all font-mono">
-            {c.provider} / {c.model}
-          </span>
-          <span>
-            {c.rate === null ? "No verdicts" : pctPrecise(c.rate) + " verified · n=" + c.n}
-          </span>
-          <span className="text-muted-foreground">
-            {c.cost
-              ? c.cost.unit === "quota"
-                ? (100 * c.cost.value).toPrecision(3) + "% of a week"
-                : compact(c.cost.value) + " " + c.cost.unit
-              : "No cost evidence"}
-          </span>
-          <span className="text-primary">{c.reason}</span>
-        </div>
-      ))}
+      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        {candidates.map((c, i) => (
+          <li key={c.provider + c.model} className="flex min-w-0 items-center gap-1.5">
+            <span className="size-2 shrink-0 rounded-full" style={{ background: color(i) }} />
+            <span className="break-all font-mono">
+              {c.provider} / {c.model}
+            </span>
+            {(c.rate === null || !c.cost) && (
+              <span className="text-muted-foreground">
+                {c.rate === null ? "no verdicts, not drawn" : "no cost, not drawn"}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
     </Panel>
   );
 }

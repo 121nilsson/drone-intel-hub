@@ -6,6 +6,8 @@ import {
   type CollectionMap,
   type DispatchCounts,
   type QueueFlowDay,
+  type ReadingCounts,
+  type ReadingThresholds,
   type SourcePostCount,
   type SystemPostCount,
   type DocumentStore,
@@ -333,6 +335,25 @@ export class PostgresStore implements DocumentStore {
           from days d
          order by d.day`),
     ];
+  }
+
+  async countReadings(at: ReadingThresholds): Promise<ReadingCounts> {
+    const [row] = await this.connection()<ReadingCounts[]>`
+      with readings as (
+        select (data->'extraction'->>'confidence')::float8 as score,
+               nullif(data->'extraction'->>'matchId', '') is not null as matched,
+               nullif(btrim(data->'extraction'->>'name'), '') is not null as named
+          from candidates
+         where data->'extraction'->>'confidence' is not null)
+      select count(*)::int as total,
+             count(*) filter (where score < ${at.discard})::int as discarded,
+             count(*) filter (where score < ${at.escalate})::int as escalated,
+             count(*) filter (where matched)::int as matched,
+             count(*) filter (where matched and score >= ${at.merge})::int as merged,
+             count(*) filter (where not matched and named)::int as unmatched,
+             count(*) filter (where not matched and named and score >= ${at.promote})::int as promoted
+        from readings`;
+    return row!;
   }
 
   private async upsert<C extends Collection>(

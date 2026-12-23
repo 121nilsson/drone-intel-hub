@@ -33,10 +33,6 @@ export const fetchAttemptReport = createServerFn({ method: "GET" })
     if (!repo.performance) return { available: false, rows: [], accounts };
     return { available: true, rows: await repo.performance(data, accounts), accounts };
   });
-export const fetchBudgetSummary = createServerFn({ method: "GET" }).handler(async () => {
-  const { providerSummary } = await import("./ai-performance.server");
-  return providerSummary();
-});
 export const fetchAiPerformance = createServerFn({ method: "GET" })
   .validator((days: PerformanceDays) => {
     if (![7, 14, 30].includes(days)) throw new Error("Invalid history window");

@@ -1,12 +1,16 @@
 import { MIN_MEASURED_SHARE } from "@/entities/ops/route-performance";
 import { useId, useState } from "react";
-import type { RouteCandidateRow, RouteTierRow } from "@/shared/contracts/model-route-report";
+import type {
+  ModelRouteReport,
+  RouteCandidateRow,
+  RouteTierRow,
+} from "@/shared/contracts/model-route-report";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { pctPrecise } from "@/shared/ui/format";
 import { Btn, Panel } from "@/shared/ui/primitives";
 import { cn } from "@/lib/utils";
-import type { RouteReportState } from "./use-model-route-report";
-import { costText, modelOn, rateAxisMax, TOO_FEW, whyText } from "./settings-view";
+import { modelOn } from "@/entities/ops/model-name";
+import { costText, rateAxisMax, TOO_FEW, whyText } from "./model-choice";
 
 /**
  * Which configured model each extraction tier tries first, and the numbers behind it: verified
@@ -19,7 +23,13 @@ const GRID =
 
 const fmt = (n: number) => n.toLocaleString("en");
 
-export function ModelRoutePanel({ report, error }: RouteReportState) {
+export function ModelRoutePanel({
+  report,
+  error,
+}: {
+  report: ModelRouteReport | null;
+  error: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const max = report ? rateAxisMax(report.tiers) : 1;
   const covered = report?.tiers
@@ -35,7 +45,7 @@ export function ModelRoutePanel({ report, error }: RouteReportState) {
         report && (
           <span className="text-xs text-muted-foreground">
             {report.enabled
-              ? "The system reorders the models above on what they get verified"
+              ? "The system reorders the models on what they get verified"
               : "Switched off: the configured order applies"}
           </span>
         )

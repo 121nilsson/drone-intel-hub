@@ -1,5 +1,5 @@
 import { serverServices } from "@/shared/infra/server-services.server";
-import type { LedgerPage } from "@/shared/contracts/ledger-repo";
+import type { LedgerFacets, LedgerNarrowing, LedgerPage } from "@/shared/contracts/ledger-repo";
 import {
   HEARTBEAT_EVENT_KINDS,
   type AutonomyActorKind,
@@ -106,7 +106,7 @@ export async function recordVerificationRunEvent(run: VerificationRunRecord): Pr
   });
 }
 
-export interface LedgerPageRequest {
+export interface LedgerPageRequest extends LedgerNarrowing {
   actions?: readonly string[];
   target?: string;
   before?: string;
@@ -119,6 +119,9 @@ export async function readLedgerPage(req: LedgerPageRequest): Promise<LedgerPage
     ...(req.actions?.length ? { actions: req.actions } : {}),
     ...(req.target ? { target: req.target } : {}),
     ...(req.before ? { before: req.before } : {}),
+    ...(req.loop ? { loop: req.loop } : {}),
+    ...(req.state ? { state: req.state } : {}),
+    ...(req.changesOnly ? { changesOnly: true } : {}),
     limit: Math.min(Math.max(Math.floor(req.limit ?? 50), 1), 200),
   });
 }
@@ -126,8 +129,21 @@ export async function readLedgerPage(req: LedgerPageRequest): Promise<LedgerPage
 export async function readLedgerCounts(
   target?: string,
   since?: string,
+  narrow: LedgerNarrowing = {},
 ): Promise<Record<string, number>> {
-  return await serverServices().ledger.countsByAction(target || undefined, since || undefined);
+  return await serverServices().ledger.countsByAction(
+    target || undefined,
+    since || undefined,
+    narrow,
+  );
+}
+
+/** The loops and the quiet runs per day; null when the storage keeps no ledger to count. */
+export async function readLedgerFacets(
+  timeZone: string,
+  target?: string,
+): Promise<LedgerFacets | null> {
+  return (await serverServices().ledger.facets?.(timeZone, target || undefined)) ?? null;
 }
 
 export async function listAutonomyEvents(limit = 100): Promise<AutonomyEvent[]> {

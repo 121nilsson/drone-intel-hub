@@ -4,11 +4,11 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { SwitchesReport } from "@/shared/contracts/switches-report";
 import type { AttemptSummary } from "@/shared/contracts/ai-attempts";
 import { SwitchesPanel } from "@/features/autonomy/switches-panel";
-import { AttemptPanel } from "@/features/autonomy/attempt-panel";
+import { AttemptPanel } from "@/features/autonomy/performance/attempt-panel";
 
 /**
- * The Operations page keeps what differs from the defaults in view and folds the rest: a switch
- * that is off or set by hand, and the busiest provider pairs.
+ * The panels keep what differs in view and fold the rest: the switches that are off, with since
+ * when, and the busiest provider pairs.
  */
 
 let switches: SwitchesReport;
@@ -48,7 +48,8 @@ vi.mock("@/shared/infra/use-services", () => ({ useServices: () => services }));
 
 afterEach(cleanup);
 
-const sw = (name: string, on: boolean, setExplicitly = false) => ({
+const sw = (name: string, on: boolean, setExplicitly = false, button?: object) => ({
+  ...(button ? { button } : {}),
   name,
   env: name.toUpperCase(),
   on,
@@ -58,28 +59,31 @@ const sw = (name: string, on: boolean, setExplicitly = false) => ({
 });
 
 describe("Switches", () => {
-  it("shows the switches that differ from their default and folds the rest", async () => {
+  it("lists only the switches that are off, with since when, and folds the rest", async () => {
     switches = {
       switches: [
         sw("autocorrect", true),
         sw("brief_refresh", false, true),
         sw("probe", true, true),
+        sw("incident_reading", false, false, {
+          stored: false,
+          changedAt: "2026-12-22T20:03:00.000Z",
+          offBecause: "not_switched_on",
+        }),
       ],
       settings: [],
     } as unknown as SwitchesReport;
     render(<SwitchesPanel />);
-    const table = within(
-      await screen.findByRole("table", { name: "Switches that are off or set in the environment" }),
-    );
+    const table = within(await screen.findByRole("table", { name: "Switches that are off" }));
     expect(table.getByText("brief_refresh")).toBeInTheDocument();
-    expect(table.getByText("probe")).toBeInTheDocument();
+    expect(table.getByText("by the environment, which records no time")).toBeInTheDocument();
+    expect(table.getByText(/^since .*22.* UTC$/)).toBeInTheDocument();
+    expect(table.queryByText("probe")).toBeNull();
     expect(table.queryByText("autocorrect")).toBeNull();
     expect(screen.getByText("2 on ·", { exact: false })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Switches on by default/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Switches that are on/ }));
     expect(
-      within(screen.getByRole("table", { name: "Switches on by default" })).getByText(
-        "autocorrect",
-      ),
+      within(screen.getByRole("table", { name: "Switches that are on" })).getByText("autocorrect"),
     ).toBeInTheDocument();
   });
 });

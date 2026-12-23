@@ -1,19 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LedgerPage } from "@/features/autonomy/ledger-page";
+import { LedgerPage, type LedgerFilter } from "@/features/autonomy/ledger-page";
+import { LEDGER_STATES } from "@/shared/contracts/ledger-repo";
 
 const title = "Ledger — DRONE//INT";
 const description =
-  "Every decision the system made on its own, kept for good: filter by kind or by the system it concerns.";
+  "Every decision the system made on its own, kept for good: filter by kind, by loop, by the system it concerns or by what was taken back.";
 
 const text = (v: unknown) =>
   typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : undefined;
 
 export const Route = createFileRoute("/ledger")({
-  // The kind and the target are URL state so a dossier can link to its own history.
-  validateSearch: (s: Record<string, unknown>): { kind?: string; target?: string } => {
+  // The filters are URL state so a dossier can link to its own history.
+  validateSearch: (s: Record<string, unknown>): LedgerFilter => {
     const kind = text(s["kind"]);
     const target = text(s["target"]);
-    return { ...(kind ? { kind } : {}), ...(target ? { target } : {}) };
+    const loop = text(s["loop"]);
+    const state = LEDGER_STATES.find((x) => x === s["state"]);
+    return {
+      ...(kind ? { kind } : {}),
+      ...(target ? { target } : {}),
+      ...(loop ? { loop } : {}),
+      ...(state ? { state } : {}),
+      ...(s["runs"] === true ? { runs: true } : {}),
+    };
   },
   head: () => ({
     meta: [
@@ -29,17 +38,19 @@ export const Route = createFileRoute("/ledger")({
 });
 
 function LedgerRoute() {
-  const { kind, target } = Route.useSearch();
+  const search = Route.useSearch();
   const navigate = Route.useNavigate();
   return (
     <LedgerPage
-      kind={kind}
-      target={target}
+      {...search}
       onChange={(next) =>
         navigate({
           search: {
             ...(next.kind ? { kind: next.kind } : {}),
             ...(next.target ? { target: next.target } : {}),
+            ...(next.loop ? { loop: next.loop } : {}),
+            ...(next.state ? { state: next.state } : {}),
+            ...(next.runs ? { runs: true } : {}),
           },
           replace: true,
         })

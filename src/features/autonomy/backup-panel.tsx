@@ -168,6 +168,11 @@ export function BackupPanel({ id }: { id?: string }) {
         <>
           <HealthLine status={status} />
           <p className={`mt-2 text-sm ${tone}`}>{s.sentence}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            If the nightly run stops, the dumps already made stay where they are and nothing newer
+            is saved. After 36 hours without one, an alert goes to the feed, and to the webhook when
+            one is set.
+          </p>
           {status.backups.unavailable && (
             <p className="mt-2 text-sm text-destructive">
               The backup runs could not be read: {status.backups.unavailable}

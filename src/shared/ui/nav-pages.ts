@@ -40,6 +40,11 @@ export const NAV_GROUPS: readonly {
   {
     label: "Engine",
     pages: [
+      {
+        to: "/engine",
+        label: "Engine health",
+        hint: "Is it right, running, improving, and the cost",
+      },
       { to: "/analytics", label: "Analytics", hint: "Trends, evidence, models and operations" },
       { to: "/specs", label: "Spec engine", hint: "Attributes across the catalog" },
       { to: "/taxonomy", label: "Taxonomy", hint: "Map unknown terms" },

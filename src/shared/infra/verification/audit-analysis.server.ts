@@ -17,6 +17,7 @@ import {
 import { entailmentAgreement } from "@/entities/drone/entailment";
 import type { AuditRow } from "@/shared/contracts/audit-repo";
 import type {
+  AnswerPeriod,
   AuditFailedControl,
   AuditItem,
   AuditStatus,
@@ -58,6 +59,14 @@ const tally = (rows: AuditRow[]): AuditTally => {
   };
 };
 
+/** When the answers of these rows were given; nothing when none carries a time. */
+function answerPeriod(rows: readonly AuditRow[]): { answeredBetween?: AnswerPeriod } {
+  const times = rows.flatMap((r) => (r.answer && r.answered_at ? [+r.answered_at] : []));
+  if (!times.length) return {};
+  const iso = (t: number) => new Date(t).toISOString();
+  return { answeredBetween: { from: iso(Math.min(...times)), to: iso(Math.max(...times)) } };
+}
+
 export const drawOrder = (a: AuditRow, b: AuditRow) =>
   +a.drawn_at - +b.drawn_at || a.batch_id.localeCompare(b.batch_id) || a.position - b.position;
 
@@ -87,7 +96,12 @@ export function formalStatus(
   const retryPending = [...finals.entries()].filter(
     ([unit, f]) => f.outcome === null && !open.has(unit),
   ).length;
-  return { ...gate, designId: design.id, retryPending };
+  return {
+    ...gate,
+    designId: design.id,
+    retryPending,
+    ...answerPeriod(unitRows.filter((r) => !voided.has(r.id))),
+  };
 }
 
 /** Pure: what a set of audit rows proves. Exported for tests. */
@@ -177,6 +191,7 @@ export function summarizeAudit(
     },
     budget: AUDIT_BUDGET,
     overall,
+    ...answerPeriod(scored),
     byLanguage: groups((r) => r.language).map(([language, rs]) => ({ language, ...tally(rs) })),
     byFamily: groups((r) => r.family).map(([family, rs]) => {
       const first = rs.filter((r) => r.answer === "yes" || r.answer === "no");

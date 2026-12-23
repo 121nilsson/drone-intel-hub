@@ -1,16 +1,10 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ModelRoutePanel } from "@/features/settings/model-route-panel";
-import {
-  chainFor,
-  costText,
-  modelOn,
-  rateAxisMax,
-  singleProviderModels,
-  whyText,
-  withChosenFirst,
-} from "@/features/settings/settings-view";
+import { ModelRoutePanel } from "@/features/autonomy/performance/model-route-panel";
+import { costText, rateAxisMax, whyText } from "@/features/autonomy/performance/model-choice";
+import { modelOn } from "@/entities/ops/model-name";
+import { chainFor, singleProviderModels, withChosenFirst } from "@/features/settings/settings-view";
 import type { ProviderEnvConfig, ProviderStatus } from "@/shared/contracts/ai";
 import type { ModelRouteReport, RouteCandidateRow } from "@/shared/contracts/model-route-report";
 

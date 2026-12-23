@@ -11,8 +11,8 @@ export function Tally({
   return (
     <Stat
       label={label}
-      value={`${t.errors} / ${t.answered}`}
-      hint={`errors · error rate ≤ ${t.answered ? pctPrecise(t.upperBound) : "—"} · ${t.cannotTell} can't tell`}
+      value={`${t.errors} of ${t.answered}`}
+      hint={`wrong${t.answered ? `, at most ${pctPrecise(t.upperBound)}` : ""}; ${t.cannotTell} could not be told`}
     />
   );
 }

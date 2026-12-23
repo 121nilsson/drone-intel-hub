@@ -1,20 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Btn, EmptyNote, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
+import { ExternalSourceLink } from "@/shared/ui/links";
 import { ShareBar } from "@/shared/ui/share-bar";
 import {
   fetchLedgerCounts,
+  fetchLedgerFacets,
   fetchLedgerPage,
   undoMergedReport,
 } from "@/shared/infra/autonomy/autonomy.functions";
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
+import { useDrones, useSources } from "@/shared/infra/use-services";
+import type { LedgerFacets, LedgerState } from "@/shared/contracts/ledger-repo";
+import { HEARTBEAT_EVENT_KINDS } from "@/shared/contracts/verification";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { AutonomyStatus } from "@/shared/infra/evaluation/rule-sandbox.server";
 import { EVENT_CATEGORIES, eventCategory, eventLabel } from "./event-labels";
+import { changeOf, feedIdOf, reasonParts, sourceOf } from "./ledger-change";
+import { LedgerFilters } from "./ledger-filters";
 import {
   clockTime,
   whenText,
@@ -36,9 +43,9 @@ import { RepairRestored } from "./repair-restored";
 import { repairRemovals, repairRestored } from "./repair-removals";
 
 /**
- * Every decision the system made on its own. The filter is a URL state (`kind`, `target`) so a
- * link, for example from a dossier, opens the ledger already narrowed. Totals come from the whole
- * table, never from the rows loaded so far.
+ * Every decision the system made on its own. The filter is a URL state so a link, for example from a
+ * dossier, opens the ledger already narrowed. Totals come from the whole table, never from the rows
+ * loaded so far. Runs that changed nothing are left out and counted per day, unless asked for.
  */
 
 const PAGE_SIZE = 50;
@@ -57,7 +64,14 @@ const OTHER = "Other";
 export interface LedgerFilter {
   kind?: string | undefined;
   target?: string | undefined;
+  loop?: string | undefined;
+  state?: LedgerState | undefined;
+  /** Also show the runs that changed nothing. */
+  runs?: boolean | undefined;
 }
+
+const isHeartbeat = (kind: string | undefined) =>
+  !!kind && (HEARTBEAT_EVENT_KINDS as readonly string[]).includes(kind);
 
 const categoryOf = (kind: string): string => eventCategory(kind) ?? OTHER;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -66,8 +80,22 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 export function LedgerPage({
   kind,
   target,
+  loop,
+  state,
+  runs = false,
   onChange,
-}: LedgerFilter & { onChange: (next: LedgerFilter) => void }) {
+  extra,
+}: LedgerFilter & {
+  onChange: (next: LedgerFilter) => void;
+  /** A last section another feature supplies from the route. */
+  extra?: ReactNode;
+}) {
+  const filter: LedgerFilter = { kind, target, loop, state, runs };
+  // Asking for a kind of run by name asks to see its runs.
+  const changesOnly = !runs && !isHeartbeat(kind);
+  const drones = useDrones();
+  const targetName = target ? drones.find((d) => d.id === target)?.name : undefined;
+  const [facets, setFacets] = useState<LedgerFacets | null>(null);
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [events, setEvents] = useState<AutonomyEvent[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -112,6 +140,9 @@ export function LedgerPage({
         data: {
           ...(actions ? { actions } : {}),
           ...(target ? { target } : {}),
+          ...(loop ? { loop } : {}),
+          ...(state ? { state } : {}),
+          ...(changesOnly ? { changesOnly } : {}),
           ...(before ? { before } : {}),
           limit: PAGE_SIZE,
         },
@@ -128,16 +159,39 @@ export function LedgerPage({
           if (mine === latest.current) setLoading(false);
         });
     },
-    [actions, target],
+    [actions, target, loop, state, changesOnly],
   );
 
-  // Totals follow the target only: the list shows what each kind would give.
+  // Totals follow every filter but the kind: the list shows what each kind would give.
   useEffect(() => {
     let live = true;
     setCounts(null);
-    fetchLedgerCounts({ data: target ? { target } : {} })
+    fetchLedgerCounts({
+      data: {
+        ...(target ? { target } : {}),
+        ...(loop ? { loop } : {}),
+        ...(state ? { state } : {}),
+        ...(changesOnly ? { changesOnly } : {}),
+      },
+    })
       .then((c) => live && setCounts(c))
       .catch((e) => live && setError(message(e)));
+    return () => {
+      live = false;
+    };
+  }, [target, loop, state, changesOnly]);
+
+  // The page stands without them: only the loop list and the runs per day are missing then.
+  useEffect(() => {
+    let live = true;
+    fetchLedgerFacets({
+      data: {
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(target ? { target } : {}),
+      },
+    })
+      .then((f) => live && setFacets(f))
+      .catch(() => live && setFacets(null));
     return () => {
       live = false;
     };
@@ -157,17 +211,23 @@ export function LedgerPage({
 
   const pickCategory = (c: string | null) => {
     setCategory(c);
-    if (kind) onChange({ kind: undefined, target });
+    if (kind) onChange({ ...filter, kind: undefined });
   };
 
   const categories = [
     ...EVENT_CATEGORIES.filter((c) => categoryTotals.has(c)),
     ...(categoryTotals.has(OTHER) ? [OTHER] : []),
   ].sort((a, b) => (categoryTotals.get(b) ?? 0) - (categoryTotals.get(a) ?? 0));
-  const filtered = Boolean(kind || category || target);
+  const filtered = Boolean(kind || category || target || loop || state);
   // Keyed on the day too, so "Today" moves on past midnight.
   const today = new Date().toDateString();
-  const days = useMemo(() => groupByDay(events, fold, new Date(today)), [events, fold, today]);
+  // The runs per day are over the whole ledger, so they are shown only beside the whole ledger.
+  const quietDays = changesOnly && !category && !loop && !state ? facets?.quietDays : undefined;
+  const days = useMemo(
+    () => groupByDay(events, fold, new Date(today), loading ? {} : quietDays, !!cursor),
+    [events, fold, today, loading, quietDays, cursor],
+  );
+  const quietAll = Object.values(facets?.quietDays ?? {}).reduce((s, n) => s + n, 0);
   const lead = categories[0];
   const leadShare = lead && allTotal ? (categoryTotals.get(lead) ?? 0) / allTotal : 0;
 
@@ -179,7 +239,7 @@ export function LedgerPage({
           counts ? (
             <PageFigures
               items={[
-                { label: "Decisions", value: fmt(allTotal) },
+                { label: runs ? "Decisions and runs" : "Decisions", value: fmt(allTotal) },
                 ...(!filtered && events[0]
                   ? [{ label: "Last decision", value: whenText(events[0].at) }]
                   : []),
@@ -196,7 +256,18 @@ export function LedgerPage({
           aria-label="Kind of decision"
           className="min-w-0 flex-[1_1_15rem] rounded-lg border border-border bg-card p-3 shadow-xs lg:max-w-72"
         >
-          <p className="mx-2.5 mt-1 mb-2 text-sm text-muted-foreground">Kind of decision</p>
+          <div className="mx-2.5 mt-1 mb-4">
+            <LedgerFilters
+              state={state}
+              loop={loop}
+              target={target}
+              loops={facets?.loops}
+              onState={(s) => onChange({ ...filter, state: s })}
+              onLoop={(l) => onChange({ ...filter, loop: l })}
+              onTarget={(t) => onChange({ ...filter, target: t })}
+            />
+          </div>
+          <p className="mx-2.5 mb-2 text-sm text-muted-foreground">Kind of decision</p>
           {counts ? (
             <ul className="space-y-0.5">
               <li>
@@ -225,7 +296,9 @@ export function LedgerPage({
                           <CategoryButton
                             small
                             picked={kind === k}
-                            onClick={() => onChange({ kind: kind === k ? undefined : k, target })}
+                            onClick={() =>
+                              onChange({ ...filter, kind: kind === k ? undefined : k })
+                            }
                             label={eventLabel(k)}
                             count={fmt(counts[k] ?? 0)}
                           />
@@ -251,12 +324,24 @@ export function LedgerPage({
               {lead && (
                 <p className="text-xs text-muted-foreground">
                   {lead} is the largest share, {Math.round(leadShare * 100)}% of{" "}
-                  {target ? "these" : "all"} decisions
+                  {target || loop || state ? "these" : "all"} decisions
                 </p>
               )}
             </div>
           )}
-          <div className="mt-3 border-t border-border px-2.5 pt-3">
+          <div className="mt-3 space-y-2 border-t border-border px-2.5 pt-3">
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={!changesOnly}
+                disabled={isHeartbeat(kind)}
+                onChange={(e) => onChange({ ...filter, runs: e.target.checked })}
+                className="accent-primary"
+              />
+              <span>
+                Show runs that changed nothing{quietAll > 0 && !loop ? ` (${fmt(quietAll)})` : ""}
+              </span>
+            </label>
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
               <input
                 type="checkbox"
@@ -284,8 +369,12 @@ export function LedgerPage({
           {target && (
             <div className="flex flex-wrap items-center gap-2 border-b border-border px-(--panel-pad) py-2.5 text-sm text-muted-foreground">
               Only decisions about
-              <span className="font-mono text-foreground">{target}</span>
-              <Btn size="sm" variant="ghost" onClick={() => onChange({ kind, target: undefined })}>
+              <span className="text-foreground">{targetName ?? target}</span>
+              <Btn
+                size="sm"
+                variant="ghost"
+                onClick={() => onChange({ ...filter, target: undefined })}
+              >
                 Show all
               </Btn>
             </div>
@@ -297,7 +386,7 @@ export function LedgerPage({
             </p>
           )}
 
-          {events.length === 0 && !loading && !error ? (
+          {events.length === 0 && !loading && !error && (
             <div className="p-(--panel-pad)">
               <EmptyNote>
                 {filtered
@@ -305,27 +394,31 @@ export function LedgerPage({
                   : "No decisions recorded yet. Each loop adds one line per decision: the catalogue is the state, this is its history."}
               </EmptyNote>
             </div>
-          ) : (
-            days.map((d) => (
-              <section key={d.key} aria-labelledby={`day-${d.key}`}>
-                <h3
-                  id={`day-${d.key}`}
-                  className="sticky top-(--app-header-height) z-[1] border-b border-border bg-secondary px-(--panel-pad) py-2.5 text-sm font-medium"
-                >
-                  {d.label}
-                </h3>
-                <ul>
-                  {d.lines.map((l) => (
-                    <Line
-                      key={l.type === "one" ? l.event.id : l.events[0]!.id}
-                      line={l}
-                      onReleased={() => load(null)}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ))
           )}
+          {days.map((d) => (
+            <section key={d.key} aria-labelledby={`day-${d.key}`}>
+              <h3
+                id={`day-${d.key}`}
+                className="sticky top-(--app-header-height) z-[1] flex flex-wrap items-baseline justify-between gap-x-4 border-b border-border bg-secondary px-(--panel-pad) py-2.5 text-sm font-medium"
+              >
+                {d.label}
+                {d.quiet > 0 && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {fmt(d.quiet)} {d.quiet === 1 ? "run" : "runs"} changed nothing
+                  </span>
+                )}
+              </h3>
+              <ul>
+                {d.lines.map((l) => (
+                  <Line
+                    key={l.type === "one" ? l.event.id : l.events[0]!.id}
+                    line={l}
+                    onReleased={() => load(null)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-(--panel-pad) py-3">
             {loading ? (
@@ -342,6 +435,7 @@ export function LedgerPage({
       </div>
 
       <RuleLifecycle rules={rules} />
+      {extra}
     </div>
   );
 }
@@ -388,6 +482,52 @@ function CategoryButton({
   );
 }
 
+/** What the row changed, before and after. A row that stores no change shows none. */
+function Change({ event }: { event: AutonomyEvent }) {
+  const change = changeOf(event);
+  if (!change) return null;
+  return (
+    <p className="mt-0.5 text-[13px] [overflow-wrap:anywhere]">
+      {change.from !== undefined && (
+        <>
+          <span className="text-muted-foreground">{change.from}</span>
+          <span aria-label="became" className="mx-1.5 text-muted-foreground">
+            →
+          </span>
+        </>
+      )}
+      <span>{change.to}</span>
+    </p>
+  );
+}
+
+/** The reason in words, a source in it as a link by its name, and the source the row rests on. */
+function Reason({ event, text }: { event: AutonomyEvent; text: string | undefined }) {
+  const parts = text ? reasonParts(text) : [];
+  const source = sourceOf(event);
+  const named = parts.some((p) => typeof p !== "string");
+  if (!parts.length && !source) return null;
+  return (
+    <p className="mt-0.5 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+      {parts.map((p, i) =>
+        typeof p === "string" ? (
+          p
+        ) : (
+          <ExternalSourceLink key={i} href={p.url}>
+            {p.name}
+          </ExternalSourceLink>
+        ),
+      )}
+      {source && !named && (
+        <>
+          {parts.length ? ". Source: " : "Source: "}
+          <ExternalSourceLink href={source.url}>{source.name}</ExternalSourceLink>
+        </>
+      )}
+    </p>
+  );
+}
+
 const ROW =
   "grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 border-b border-border px-(--panel-pad) py-3 last:border-b-0 sm:grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,12.5rem)]";
 
@@ -409,6 +549,7 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
               × {line.events.length}
             </span>
           </p>
+          <Change event={first} />
           {reasonText(first) && (
             <p className="mt-0.5 text-[13px] text-muted-foreground">Each: {reasonText(first)}</p>
           )}
@@ -439,10 +580,16 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
     );
   }
 
-  const e = line.event;
+  return <One e={line.event} onReleased={onReleased} />;
+}
+
+function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
+  const sources = useSources();
   const s = subjectOf(e);
   const reason = reasonText(e);
   const coverage = coverageOf(e);
+  const feedId = feedIdOf(e);
+  const feed = feedId ? sources.find((x) => x.id === feedId)?.name : undefined;
   return (
     <li className={cn(ROW, coverage && "bg-muted")}>
       <time dateTime={e.at} className="font-mono text-[13px] text-muted-foreground tabular-nums">
@@ -476,11 +623,18 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
               </>
             )}
             {s.field && <span className="text-muted-foreground"> {s.field}</span>}
-            {s.id && (
-              <span className="font-mono text-[13px] text-muted-foreground" title={s.id}>
-                {" "}
-                {shortId(s.id)}
+            {feed ? (
+              <span className="text-muted-foreground" title={s.id}>
+                {e.targetCollection === "sources" ? ": " : " from "}
+                {feed}
               </span>
+            ) : (
+              s.id && (
+                <span className="font-mono text-[13px] text-muted-foreground" title={s.id}>
+                  {" "}
+                  {shortId(s.id)}
+                </span>
+              )
             )}
             {e.reversedBy && (
               <span className="ml-2 inline-flex items-center gap-1 text-[13px] text-warning">
@@ -489,11 +643,8 @@ function Line({ line, onReleased }: { line: LedgerLine; onReleased: () => void }
               </span>
             )}
           </p>
-          {reason && (
-            <p className="mt-0.5 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
-              {reason}
-            </p>
-          )}
+          {!coverage && <Change event={e} />}
+          <Reason event={e} text={reason} />
         </div>
         {coverage && <CoverageBar {...coverage} />}
         {e.action === "catalog_repaired" && repairRemovals(e.before).length > 0 && (

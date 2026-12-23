@@ -206,7 +206,7 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
       const id = "alert:ai-budget:" + key;
       if (budgetKeys.has(id)) return;
       budgetKeys.add(id);
-      out.push({ id, key: id, class: "alert", at: now, title, summary, link: "/operations#cost" });
+      out.push({ id, key: id, class: "alert", at: now, title, summary, link: "/ai-performance" });
     };
     if ("error" in row) {
       alert("error:" + row.provider, row.provider + " budget paused", row.error);
@@ -252,7 +252,7 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
         summary: clip(
           `${c.used} of ${c.ceiling} ${c.unit} used today; the work it pays for waits for the next UTC day.`,
         ),
-        link: "/operations#cost",
+        link: "/operations#ceilings",
       });
     }
   }
