@@ -11,9 +11,9 @@ const CONTROL_QUERY = "wikipedia";
  *
  * SearXNG answers 200 with no results when the engines behind it refuse it, and not every engine
  * says that it did (`unresponsive_engines`). The caller remembers an empty search as "the web has
- * nothing" and rests the target for weeks, so an empty answer is returned only when the same
- * instance finds something for a control query. Otherwise it is a failure, like a body that is not
- * a search answer (a public instance's bot check).
+ * nothing" and rests the target for weeks, so an empty answer is returned only when an engine that
+ * did not fail on it finds something for a control query. Otherwise it is a failure, like a body
+ * that is not a search answer (a public instance's bot check).
  */
 export function createSearxngSearch(baseUrl: string): WebSearch {
   const base = baseUrl.replace(/\/+$/, "").replace(/\/search$/, "");
@@ -34,19 +34,34 @@ export function createSearxngSearch(baseUrl: string): WebSearch {
     async search(query, { limit }) {
       const body = await ask(query);
       const results = parseSearxng(body, limit);
-      if (results.length === 0 && parseSearxng(await ask(CONTROL_QUERY), 1).length === 0)
-        throw new Error(`SearXNG finds nothing at all${refusals(body)}`);
-      return results;
+      if (results.length > 0) return results;
+      const failed = failures(body);
+      const working = enginesWithResults(await ask(CONTROL_QUERY));
+      if (!working.some((engine) => !failed.some((f) => f.engine === engine)))
+        throw new Error(
+          `SearXNG has no engine that answered${failed.length ? ` (${failed.map((f) => `${f.engine}: ${f.why}`).join(", ")})`.slice(0, 200) : ""}`,
+        );
+      return [];
     },
   };
 }
 
-/** The engines that failed, as SearXNG lists them: `[["duckduckgo", "CAPTCHA"]]`. */
-function refusals(body: unknown): string {
+/** The engines that failed on a query, which SearXNG lists as `[["duckduckgo", "CAPTCHA"]]`. */
+function failures(body: unknown): { engine: string; why: string }[] {
   const rows = (body as { unresponsive_engines?: unknown }).unresponsive_engines;
-  if (!Array.isArray(rows) || rows.length === 0) return "";
-  const named = rows.map((row) => (Array.isArray(row) ? row.join(": ") : String(row)));
-  return ` (${named.join(", ").slice(0, 200)})`;
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) =>
+    Array.isArray(row)
+      ? { engine: String(row[0]), why: String(row[1] ?? "") }
+      : { engine: String(row), why: "" },
+  );
+}
+
+/** The engine each result came from. */
+function enginesWithResults(body: unknown): string[] {
+  return (body as { results: unknown[] }).results.map((row) =>
+    String((row as { engine?: unknown } | null)?.engine ?? ""),
+  );
 }
 
 export function parseSearxng(body: unknown, limit: number): WebSearchResult[] {

@@ -37,7 +37,7 @@ met and write the number here.
    paid API. Tried the same day on 25 targets, 13 the loop would pick and 12 systems without a
    confirmed figure: every search was answered, and for 21 of them at least one of the first three
    pages passed the loop's text, relevance and name checks (42 of 75 pages). Nobody read whether
-   those pages hold the figure. DuckDuckGo refused all 25; three engines carry it.
+   those pages hold the figure. Three engines gave the answers: Keenable, Yahoo and Google's custom search.
 2. **Whether two model readers may set scope and retire an entry** (plan 4). Today a model's reading
    decides an identity question only in the duplicate jury (skill `autonomy-change`).
 3. **A contact for Wikidata** (`WIKIDATA_USER_AGENT`), an address the owner is willing to send.

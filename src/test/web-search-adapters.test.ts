@@ -137,9 +137,24 @@ describe("SearXNG adapter", () => {
   }
 
   it("returns no results when the instance works, also with one engine blocked", async () => {
-    const asked = stubEmpty(SEARX_BODY.results, [["duckduckgo", "CAPTCHA"]]);
+    const asked = stubEmpty(
+      [{ url: "https://a.example", engine: "yahoo" }],
+      [["duckduckgo", "CAPTCHA"]],
+    );
     expect(await searx().search("Qzx-9", { limit: 2 })).toEqual([]);
     expect(asked).toEqual(["Qzx-9", "wikipedia"]);
+  });
+
+  it("fails when every engine that works now had failed on the query itself", async () => {
+    const control = [
+      { url: "https://a.example", engine: "yahoo" },
+      { url: "https://b.example", engine: "keenable" },
+    ];
+    const timedOut = ["yahoo", "keenable"].map((e) => [e, "timeout"]);
+    stubEmpty(control, timedOut);
+    await expect(searx().search("Qzx-9", { limit: 2 })).rejects.toThrow("yahoo: timeout");
+    stubEmpty(control, timedOut.slice(0, 1));
+    expect(await searx().search("Qzx-9", { limit: 2 })).toEqual([]);
   });
 
   it("fails when the instance finds nothing for the control either, and names who refused", async () => {
@@ -154,7 +169,7 @@ describe("SearXNG adapter", () => {
       "duckduckgo: CAPTCHA, bing: access denied",
     );
     stubEmpty([]);
-    await expect(searx().search("Qzx-9", { limit: 2 })).rejects.toThrow("finds nothing at all");
+    await expect(searx().search("Qzx-9", { limit: 2 })).rejects.toThrow("no engine that answered");
   });
 
   it("asks no control question when there are results", async () => {

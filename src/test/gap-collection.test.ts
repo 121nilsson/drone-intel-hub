@@ -166,6 +166,34 @@ afterEach(() => {
   setServerServices(null);
 });
 
+/** A page whose headers arrive and whose body then breaks off, as on a timeout. */
+const breaksOff = () =>
+  new Response(
+    new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("<html>"));
+        c.error(new DOMException("The operation timed out", "TimeoutError"));
+      },
+    }),
+    { status: 200, headers: { "content-type": "text/html" } },
+  );
+
+describe("a page that breaks off halfway", () => {
+  it("is a failed fetch, and the search is remembered instead of ending the run", async () => {
+    stubFetch(() => breaksOff());
+    expect(await safeGet("https://droneinsider.net/slow", async () => true)).toEqual({
+      ok: false,
+      reason: "fetch_failed",
+    });
+    const h = await setup({ web: provider([hit("https://droneinsider.net/slow")]).p });
+    const report = await run();
+    expect(report.reason).not.toContain("stopped");
+    expect(report.searched).toBeGreaterThan(0);
+    expect(report.rejected).toEqual({ fetch_failed: report.searched });
+    expect(h.events).toHaveLength(report.searched);
+  });
+});
+
 describe("when nothing may be searched", () => {
   it("reports a visible skip with no search and no fetch when no provider is configured", async () => {
     const calls = stubFetch(() => html(ARTICLE("Zephyr Strike")));
