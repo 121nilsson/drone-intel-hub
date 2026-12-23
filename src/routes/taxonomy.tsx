@@ -8,13 +8,13 @@ export const Route = createFileRoute("/taxonomy")({
       {
         name: "description",
         content:
-          "Map or promote propulsion and installation terms the normalizer could not classify.",
+          "The propulsion, installation and protocol terms, how many systems each covers, and the strings no term covers yet.",
       },
       { property: "og:title", content: "Taxonomy — DRONE//INT" },
       {
         property: "og:description",
         content:
-          "Map or promote propulsion and installation terms the normalizer could not classify.",
+          "The propulsion, installation and protocol terms, how many systems each covers, and the strings no term covers yet.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
