@@ -112,6 +112,14 @@ export function SourcesPage() {
       deferOnOutage: true,
     };
     try {
+      // Names an analyst has rejected are read from the candidates, which are not loaded at startup.
+      if (!sv.candidates.loaded) say("Queue: loading the candidates first");
+      try {
+        await sv.candidates.load();
+      } catch (e) {
+        say(`Queue: not started, the candidates could not be loaded (${(e as Error).message})`);
+        return;
+      }
       const p = await processPending(sv.dispatches, deps, 20, {
         owner: ownerRef.current,
         onItem: (event) => setWork(progressFromItem(event)),

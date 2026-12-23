@@ -8,7 +8,8 @@ import { useEffect } from "react";
  * anything: a tab left open showed an old catalogue, and an edit made on it then conflicted. This
  * re-reads the small collections when the tab regains focus or becomes visible, and now and then
  * while it is visible. Dispatches are left out on purpose: they are thousands of documents and the
- * Sources page reloads them itself.
+ * Sources page reloads them itself. The candidates are not read at startup, so they are re-read only
+ * in a tab that has loaded them.
  *
  * A repository with a write still on its way is skipped, and a snapshot that went stale while it
  * was being read is dropped (`reload`'s `apply`): putting the stored copy over an edit the store

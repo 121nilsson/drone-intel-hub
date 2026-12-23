@@ -36,6 +36,17 @@ const PIECE = [
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
+ * A number and, within five words, the thing it counts. The number stands alone: not money, not a
+ * calibre, not part of "KC-46" or "2026".
+ */
+const counted = (thing: string, flags: string) =>
+  new RegExp(
+    `(?<![\\p{L}\\d.,$€£₽₴/–-]|[$€£]\\s)(\\d{1,3}(?:[ ,]\\d{3})+|\\d{1,5}|${Object.keys(NUMBER_WORDS).join("|")})(?![\\d.%]|,\\d)\\s+(?:(?!\\d+\\s)[^\\s,.;:()]+\\s+){0,5}?(?:${thing})(?![\\p{L}\\d])`,
+    flags,
+  );
+const COUNTED_PIECE = counted(PIECE, "iu");
+
+/**
  * How many pieces the deal is for: "15 more KC-46A tankers", "400 AIM-9X Sidewinder Block II
  * air-to-air missiles", "57 французьких САУ CAESAR" by the system's name.
  */
@@ -45,13 +56,15 @@ export function dealQuantity(
   const at = amountSentence(p);
   const text = at?.sentence ?? "";
   if (!at) return undefined;
-  const names = (p.systemNames ?? []).filter((n) => n.trim().length > 2).map(escape);
-  const thing = [PIECE, ...names.map((n) => `${n}s?`)].join("|");
-  // A count stands alone: not money, not a calibre, not part of "KC-46" or "2026".
-  const count = new RegExp(
-    `(?<![\\p{L}\\d.,$€£₽₴/–-]|[$€£]\\s)(\\d{1,3}(?:[ ,]\\d{3})+|\\d{1,5}|${Object.keys(NUMBER_WORDS).join("|")})(?![\\d.%]|,\\d)\\s+(?:(?!\\d+\\s)[^\\s,.;:()]+\\s+){0,5}?(?:${thing})(?![\\p{L}\\d])`,
-    "giu",
-  );
+  const names = (p.systemNames ?? [])
+    .filter((n) => n.trim().length > 2)
+    .map((n) => `${escape(n)}s?`);
+  // Compiling the pieces together with a record's own names costs a millisecond or two, and few
+  // quotes count anything. So first ask the two halves apart: the one is built once, the other is
+  // small. The whole pattern finds something exactly when one of them does.
+  if (!COUNTED_PIECE.test(text) && !(names.length && counted(names.join("|"), "iu").test(text)))
+    return undefined;
+  const count = counted([PIECE, ...names].join("|"), "giu");
   const seen = new Set<number>();
   for (const m of text.matchAll(count)) {
     const raw = m[1]!.toLowerCase();

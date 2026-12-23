@@ -1,5 +1,10 @@
 import { attributedOrigins, type OriginResolver } from "@/entities/dispatch/attribution";
-import { isNearDuplicate } from "@/entities/dispatch/simhash";
+import {
+  bitsApart,
+  DUPLICATE_TOLERANCE,
+  fingerprintBits,
+  type FingerprintBits,
+} from "@/entities/dispatch/simhash";
 import { outletKey } from "./outlet-record";
 
 /**
@@ -87,7 +92,9 @@ export function echoNetworks(
   const totals = new Map<string, number>();
   const shared = new Map<string, number>();
 
-  const hashed: { key: string; hash: string; at: number }[] = [];
+  // Every post is compared with those of the three days before it, millions of pairs over the
+  // window, so a hash is read into its bits once and not once per pair.
+  const hashed: { key: string; bits: FingerprintBits; at: number }[] = [];
   let from = 0;
   for (const p of sorted) {
     const a = keyOf(p);
@@ -100,13 +107,14 @@ export function echoNetworks(
     if (p.status === "duplicate" && original) echoOf.add(keyOf(original));
 
     const at = Date.parse(p.createdAt);
-    if (p.contentHash) {
+    const bits = p.contentHash ? fingerprintBits(p.contentHash) : null;
+    if (bits) {
       while (from < hashed.length && at - hashed[from]!.at > REPOST_WINDOW_MS) from++;
       for (let i = from; i < hashed.length; i++) {
         const q = hashed[i]!;
-        if (q.key !== a && isNearDuplicate(p.contentHash, q.hash)) echoOf.add(q.key);
+        if (q.key !== a && bitsApart(bits, q.bits) <= DUPLICATE_TOLERANCE) echoOf.add(q.key);
       }
-      hashed.push({ key: a, hash: p.contentHash, at });
+      hashed.push({ key: a, bits, at });
     }
 
     for (const o of attributedOrigins(p.text, p.outlet, opts.resolver)) echoOf.add(o);

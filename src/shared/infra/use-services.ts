@@ -1,4 +1,4 @@
-import { useContext, useSyncExternalStore } from "react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { catalogueView } from "@/entities/drone/identity-group";
 import { Ctx } from "./services-context";
 
@@ -47,9 +47,37 @@ export function useCandidates() {
   const { candidates, seed } = useServices();
   return useSyncExternalStore(
     (f) => candidates.subscribe(f),
-    () => candidates.list(),
+    () => (candidates.loaded ? candidates.list() : seed.candidates),
     () => seed.candidates,
   );
+}
+/**
+ * Asks for the candidates and says whether they are here. They are not read at startup (see
+ * `LocalCandidateRepository.attachLater`), so a component that reads or writes them waits for
+ * "ready"; until then `useCandidates` is empty, which does not mean there are none.
+ */
+export function useCandidatesStatus(): "loading" | "ready" | "failed" {
+  const { candidates } = useServices();
+  const attached = useAttached();
+  const [failed, setFailed] = useState(false);
+  const loaded = useSyncExternalStore(
+    (f) => candidates.subscribe(f),
+    () => candidates.loaded,
+    () => false,
+  );
+  useEffect(() => {
+    if (!attached) return;
+    let live = true;
+    candidates.load().catch((e: unknown) => {
+      console.error("[store] the candidates could not be loaded", e);
+      if (live) setFailed(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [attached, candidates]);
+  if (attached && loaded) return "ready";
+  return failed ? "failed" : "loading";
 }
 export function useSources() {
   const { sources, seed } = useServices();

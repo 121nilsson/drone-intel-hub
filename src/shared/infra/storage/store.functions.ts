@@ -115,20 +115,21 @@ export const storeLoadPage = createServerFn({ method: "POST" })
       ...(data.after && { after: data.after }),
     });
     if (!page) return JSON.stringify({ initialized: false, items: [], hasMore: false });
-    const items: unknown[] = [];
+    // Each document is written once, for its size and for the answer.
+    const items: string[] = [];
     let bytes = 0;
     for (const item of page.items) {
-      const size = JSON.stringify(item).length + 1;
-      if (items.length && bytes + size > LOAD_PAGE_BYTES) break;
-      items.push(item);
-      bytes += size;
+      const text = JSON.stringify(item);
+      if (items.length && bytes + text.length + 1 > LOAD_PAGE_BYTES) break;
+      items.push(text);
+      bytes += text.length + 1;
     }
-    return JSON.stringify({
+    const rest = JSON.stringify({
       initialized: true,
-      items,
       hasMore: page.hasMore || items.length < page.items.length,
       next: page.cursors?.[items.length - 1],
     });
+    return `{"items":[${items.join(",")}],${rest.slice(1)}`;
   });
 
 export const storeSeed = createServerFn({ method: "POST" })

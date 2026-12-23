@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Btn } from "@/shared/ui/primitives";
-import { useServices } from "@/shared/infra/use-services";
+import { useCandidatesStatus, useServices } from "@/shared/infra/use-services";
 import type { Drone } from "@/entities/drone/types";
 
 /**
@@ -11,15 +11,20 @@ import type { Drone } from "@/entities/drone/types";
 export function DeleteSystem({ drone, onCancel }: { drone: Drone; onCancel: () => void }) {
   const svc = useServices();
   const navigate = useNavigate();
-  const impact = svc.catalog.removalImpact(drone.id);
-  const effects = [
-    impact.discarded &&
-      `${impact.discarded} candidate${impact.discarded === 1 ? "" : "s"} marked discarded`,
-    impact.unlinked &&
-      `${impact.unlinked} linked system${impact.unlinked === 1 ? "" : "s"} unlinked`,
-    impact.dispatches &&
-      `${impact.dispatches} feed post${impact.dispatches === 1 ? "" : "s"} lose this link`,
-  ].filter(Boolean);
+  // Removing marks the entry's candidates as discarded by an analyst, which is what keeps the name
+  // out, so there is nothing to confirm before they are here.
+  const status = useCandidatesStatus();
+  const impact = status === "ready" ? svc.catalog.removalImpact(drone.id) : null;
+  const effects =
+    impact &&
+    [
+      impact.discarded &&
+        `${impact.discarded} candidate${impact.discarded === 1 ? "" : "s"} marked discarded`,
+      impact.unlinked &&
+        `${impact.unlinked} linked system${impact.unlinked === 1 ? "" : "s"} unlinked`,
+      impact.dispatches &&
+        `${impact.dispatches} feed post${impact.dispatches === 1 ? "" : "s"} lose this link`,
+    ].filter(Boolean);
   return (
     <div
       role="group"
@@ -28,11 +33,15 @@ export function DeleteSystem({ drone, onCancel }: { drone: Drone; onCancel: () =
     >
       <span>
         Delete <strong>{drone.name}</strong> and its {drone.specs.length} spec
-        {drone.specs.length === 1 ? "" : "s"}?{effects.length ? ` ${effects.join(", ")}.` : ""} The
+        {drone.specs.length === 1 ? "" : "s"}?{effects?.length ? ` ${effects.join(", ")}.` : ""} The
         name will not be auto-promoted again.
+        {status === "loading" && " Reading what else it touches…"}
+        {status === "failed" &&
+          " What else it touches could not be read, so it cannot be deleted now. Reload to try again."}
       </span>
       <Btn
         variant="danger"
+        disabled={!impact}
         onClick={() => {
           try {
             svc.catalog.remove(drone.id);
