@@ -5,8 +5,10 @@ import {
   DocumentConflictError,
   PermanentStoreError,
   canLease,
+  type AnalysedPost,
   type Collection,
   type GuardedDroneChange,
+  type QueueFlowDay,
   type SourcePostCount,
   type SystemPostCount,
   type StoreCursor,
@@ -260,6 +262,43 @@ export const fetchPostsAbout = createServerFn({ method: "POST" })
     if (!backend.serverStorage) return null;
     const s = await backend.documents();
     return s.countPostsAbout ? s.countPostsAbout(data.ids) : null;
+  });
+
+/** The furthest back a page may read past posts or the queue's days. */
+const MAX_DAYS_BACK = 31;
+
+/**
+ * Analysed posts collected since a time, for a week older than the posts the browser holds. Null
+ * when the storage cannot read them, so the page leaves the comparison out.
+ */
+export const fetchAnalysedPosts = createServerFn({ method: "POST" })
+  .validator((d: { since: string }) => {
+    const at = Date.parse(String(d?.since));
+    if (!Number.isFinite(at) || at < Date.now() - MAX_DAYS_BACK * 86_400_000)
+      throw new Error("Invalid time");
+    return { since: new Date(at).toISOString() };
+  })
+  .handler(async ({ data }): Promise<AnalysedPost[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.analysedPostsSince ? s.analysedPostsSince(data.since) : null;
+  });
+
+/** What entered and left the intake queue per day; null when the storage has no ledger to date it. */
+export const fetchQueueFlow = createServerFn({ method: "POST" })
+  .validator((d: { days: number }) => {
+    const days = Math.floor(Number(d?.days));
+    if (!(days >= 1 && days <= MAX_DAYS_BACK)) throw new Error("Invalid days");
+    return { days };
+  })
+  .handler(async ({ data }): Promise<QueueFlowDay[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.queueFlow ? s.queueFlow(data.days) : null;
   });
 
 const MAX_CLAIM = 200;

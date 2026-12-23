@@ -1,9 +1,11 @@
 import {
   DocumentConflictError,
   RECENT_POST_DAYS,
+  type AnalysedPost,
   type Collection,
   type CollectionMap,
   type DispatchCounts,
+  type QueueFlowDay,
   type SourcePostCount,
   type SystemPostCount,
   type DocumentStore,
@@ -258,6 +260,78 @@ export class PostgresStore implements DocumentStore {
           from dispatches
          where data @> any(${filedUnder}::text[]::jsonb[])
          group by source_id`),
+    ];
+  }
+
+  async analysedPostsSince(since: string): Promise<AnalysedPost[]> {
+    const rows = await this.connection()<
+      { id: string; sourceName: string; droneIds: unknown; published: string | null; at: Date }[]
+    >`
+      select id, data->>'sourceName' as "sourceName", data->'droneIds' as "droneIds",
+             data->>'publishedAt' as published, created_at as at
+        from dispatches
+       where status = 'processed' and created_at >= ${since}`;
+    return rows.map((r) => ({
+      id: r.id,
+      sourceName: r.sourceName,
+      droneIds: Array.isArray(r.droneIds) ? r.droneIds.filter((x) => typeof x === "string") : [],
+      ...(r.published ? { publishedAt: r.published } : {}),
+      createdAt: new Date(r.at).toISOString(),
+    }));
+  }
+
+  /**
+   * A candidate carries no date for when it was merged or became a system; the ledger event does.
+   * Only the triage loops' events count, since what the pipeline settles while it reads a post was
+   * never in the queue. A candidate whose post was read again is replaced without a trace, so what
+   * came in is counted from those still stored and need not add up with what left.
+   */
+  async queueFlow(days: number): Promise<QueueFlowDay[]> {
+    return [
+      ...(await this.connection()<QueueFlowDay[]>`
+        with days as (
+          select ((now() at time zone 'UTC')::date - n) as day
+            from generate_series(0, ${days - 1}::int) as n
+        ), settled as (
+          select distinct (e.at at time zone 'UTC')::date as day, e.action, c.id
+            from autonomy_events e
+           cross join lateral jsonb_array_elements_text(
+             case when jsonb_typeof(e.after->'candidateIds') = 'array'
+                  then e.after->'candidateIds'
+                  else jsonb_build_array(e.before->>'candidateId') end) as c(id)
+           where e.action in ('candidate_auto_merged', 'candidate_auto_promoted')
+             and e.actor like 'triage:%'
+             and e.at >= (select min(day) from days)::timestamp at time zone 'UTC'
+             and c.id is not null
+        ), entered as (
+          select (c.created_at at time zone 'UTC')::date as day, count(*)::int as n,
+                 count(*) filter (
+                   where p.created_at < c.created_at - interval '1 day')::int as again
+            from candidates c
+            left join dispatches p on p.id = c.data->>'dispatchId'
+           where c.created_at >= (select min(day) from days)::timestamp at time zone 'UTC'
+             and (c.status = 'pending'
+               or c.data ? 'agedOut'
+               or c.data->'quality'->>'decision' = 'queued'
+               or c.id in (select id from settled))
+           group by 1
+        ), aside as materialized (
+          select ((data->'agedOut'->>'at')::timestamptz at time zone 'UTC')::date as day,
+                 count(*)::int as n
+            from candidates
+           where status = 'discarded' and data ? 'agedOut'
+           group by 1
+        )
+        select to_char(d.day, 'YYYY-MM-DD') as day,
+               coalesce((select n from entered where day = d.day), 0) as entered,
+               coalesce((select again from entered where day = d.day), 0) as "readAgain",
+               (select count(*)::int from settled s
+                 where s.day = d.day and s.action = 'candidate_auto_merged') as merged,
+               (select count(*)::int from settled s
+                 where s.day = d.day and s.action = 'candidate_auto_promoted') as promoted,
+               coalesce((select n from aside where day = d.day), 0) as "setAside"
+          from days d
+         order by d.day`),
     ];
   }
 

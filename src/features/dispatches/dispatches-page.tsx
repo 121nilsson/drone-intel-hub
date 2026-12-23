@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ExternalSourceLink, SystemChip, chipLinkClass } from "@/shared/ui/links";
 import { cn } from "@/lib/utils";
 import { useServerFn } from "@tanstack/react-start";
-import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { postTime, postedAt } from "@/entities/dispatch/post-time";
 import { storedImages } from "@/entities/media/gallery";
 import type { MediaAsset } from "@/entities/media/types";
@@ -17,18 +17,32 @@ import {
 import {
   useDispatches,
   useDrones,
+  useProcurementList,
   useServices,
   useSources,
   useAttached,
 } from "@/shared/infra/use-services";
-import type { DispatchStatus } from "@/entities/dispatch/types";
+import type { DetectedLanguage } from "@/entities/normalization/language";
+import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
+import type { SourcePostCount } from "@/shared/contracts/store";
 import type { Incident } from "@/entities/incident/types";
 import { useIncidents } from "@/shared/infra/incidents/use-incidents";
-import { EVENT_KIND_LABEL, incidentPlaceText } from "@/shared/ui/event-labels";
+import { EVENT_KIND_LABEL, dayText, incidentPlaceText } from "@/shared/ui/event-labels";
 import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
-import { fetchDispatchCounts } from "@/shared/infra/storage/store.functions";
+import { fetchDispatchCounts, fetchPostsBySource } from "@/shared/infra/storage/store.functions";
 import type { Drone } from "@/entities/drone/types";
 import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
+import { alsoInText, duplicatesOf, foldDuplicates } from "@/features/dispatches/duplicates";
+import { loadedRows, tabCounts } from "@/features/dispatches/feed-counts";
+import {
+  matchesGave,
+  postGave,
+  resultLine,
+  resultsByPost,
+  type PostGave,
+} from "@/features/dispatches/post-results";
+import { sourceStance } from "@/features/dispatches/source-stance";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { savedPostsLine, type ArchiveCounts } from "@/features/dispatches/saved-posts-line";
 import { Input, Select } from "@/shared/ui/fields";
 import { FilterChip } from "@/shared/ui/filters";
@@ -39,15 +53,39 @@ import { useRelatedIntel, RelatedInlineToast } from "@/shared/ui/intel-graph";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import {
   DISPATCH_FILTERS,
+  FEED_LANGUAGES,
+  FILTER_LABEL,
+  GAVE,
+  PERIODS,
   countFlagged,
   fromFeedParams,
   incidentsByPost,
   isFlaggedPost,
   toFeedSearch,
-  type DispatchFilter,
+  type FeedState,
+  type Gave,
 } from "@/features/dispatches/filters";
 
-const STATUSES = DISPATCH_FILTERS;
+const LANGUAGE_LABEL: Record<DetectedLanguage, string> = {
+  en: "English",
+  uk: "Ukrainian",
+  ru: "Russian",
+  unknown: "Other or unclear",
+};
+const GAVE_LABEL: Record<Gave, string> = {
+  figure: "Gave a figure",
+  event: "Gave an event",
+  nothing: "Gave nothing",
+};
+const DAY_MS = 86_400_000;
+
+// Read once per post: a filter asks for every loaded post on every change.
+const languages = new WeakMap<RawDispatch, DetectedLanguage>();
+function languageOf(d: RawDispatch): DetectedLanguage {
+  let l = languages.get(d);
+  if (!l) languages.set(d, (l = detectLanguagePreD0(d.text)));
+  return l;
+}
 
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { isSuspectPost } from "@/entities/dispatch/injection-scan";
@@ -131,8 +169,35 @@ function EventTags({ incidents }: { incidents: readonly Incident[] }) {
   );
 }
 
+/** The outlets that carried the same story, folded under the post it was first read from. */
+function AlsoIn({ original, copies }: { original: RawDispatch; copies: readonly RawDispatch[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <DisclosureRow
+      as="div"
+      size="sm"
+      className="mt-3"
+      title={alsoInText(original, copies)}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <ul className="space-y-1.5 text-xs">
+        {copies.map((c) => (
+          <li key={c.id} className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+            <ExternalSourceLink href={c.url}>{c.sourceName}</ExternalSourceLink>
+            <span className="text-muted-foreground">{new Date(postTime(c)).toLocaleString()}</span>
+          </li>
+        ))}
+      </ul>
+    </DisclosureRow>
+  );
+}
+
 const DispatchItem = memo(function DispatchItem({
   d,
+  gave,
+  stance,
+  copies,
   incidents,
   working,
   eventSizes,
@@ -143,6 +208,10 @@ const DispatchItem = memo(function DispatchItem({
   assets,
 }: {
   d: RawDispatch;
+  gave: PostGave;
+  /** Whose word the source is; empty when nobody has classified it. */
+  stance: string;
+  copies: readonly RawDispatch[] | undefined;
   incidents: readonly Incident[] | undefined;
   working: boolean;
   eventSizes: Map<string, number>;
@@ -155,6 +224,7 @@ const DispatchItem = memo(function DispatchItem({
   const relatedIntel = useRelatedIntel(d.id);
   const pics = pictureSource(d, byId);
   const linked = linkedSystems(d.droneIds, systems);
+  const language = languageOf(d);
   const [open, setOpen] = useState<number | null>(null);
   const lightboxItems: LightboxItem[] = storedImages(pics).map((media) => ({
     media,
@@ -170,7 +240,7 @@ const DispatchItem = memo(function DispatchItem({
         <Tag
           tone={d.status === "processed" ? "primary" : d.status === "failed" ? "danger" : "default"}
         >
-          {d.status}
+          {FILTER_LABEL[d.status]}
         </Tag>
         {working && <Tag tone="primary">working</Tag>}
         {d.mediaLed && <Tag tone="accent">Media-led</Tag>}
@@ -191,8 +261,13 @@ const DispatchItem = memo(function DispatchItem({
           </Tag>
         )}
         <span className="font-medium text-foreground">{d.sourceName}</span>
+        {stance && <span>{stance}</span>}
         <span>{new Date(postTime(d)).toLocaleString()}</span>
+        {d.text && language !== "unknown" && <span>in {LANGUAGE_LABEL[language]}</span>}
       </div>
+      {d.status === "processed" && (
+        <p className="mt-2 text-sm font-medium text-foreground tabular-nums">{resultLine(gave)}</p>
+      )}
       {(linked.length > 0 ||
         incidents ||
         d.outcome === "queued" ||
@@ -248,6 +323,7 @@ const DispatchItem = memo(function DispatchItem({
           {formatProviderError(d.error)}
         </p>
       )}
+      {copies && <AlsoIn original={d} copies={copies} />}
       <AnalysisDetail d={d} />
       {relatedIntel && relatedIntel.edges.length > 0 && (
         <RelatedInlineToast edges={relatedIntel.edges} sourceLabel={d.sourceName} maxVisible={2} />
@@ -286,29 +362,23 @@ export function DispatchesPage({
   const sources = useSources();
   const stateFn = useServerFn(getSyncState);
   const state = useMemo(() => fromFeedParams(url), [url]);
-  const { q, status, sourceId, flagged, events } = state;
+  const { q, status, sourceId, flagged, language, period, gave: wanted } = state;
+  const procurements = useProcurementList();
   const reported = useIncidents(EVENT_DAYS);
   const ofPost = useMemo(() => incidentsByPost(reported.data?.incidents ?? []), [reported.data]);
-  const setQ = (next: string) => setUrl(toFeedSearch({ ...state, q: next }));
-  const setFilter = (next: DispatchFilter) => {
-    setUrl(toFeedSearch({ ...state, status: next }));
+  const show = (next: FeedState) => {
+    setUrl(toFeedSearch(next));
     setLimit(20);
   };
-  const setSourceId = (next: string) => {
-    setUrl(toFeedSearch({ ...state, sourceId: next }));
-    setLimit(20);
-  };
-  const setFlagged = (next: boolean) => {
-    setUrl(toFeedSearch({ ...state, flagged: next }));
-    setLimit(20);
-  };
-  const setEvents = (next: boolean) => {
-    setUrl(toFeedSearch({ ...state, events: next }));
-    setLimit(20);
-  };
+  const { day: _day, ...anyDay } = state;
+  const { language: _language, ...anyLanguage } = state;
+  const { period: _period, ...anyPeriod } = state;
+  const { gave: _gave, ...anyResult } = state;
   const [limit, setLimit] = useState(20);
   const [workingId, setWorkingId] = useState<string>();
   const [archive, setArchive] = useState<ArchiveCounts | null>(null);
+  // Undefined until the server has answered, null where it cannot count.
+  const [bySource, setBySource] = useState<SourcePostCount[] | null>();
 
   useEffect(() => {
     let stop = false;
@@ -331,10 +401,18 @@ export function DispatchesPage({
   // is reported, never silently substituted with fibbed figures.
   useEffect(() => {
     let stop = false;
-    const load = () =>
+    const failed = (e: unknown) => console.error("[dispatches] archive counts unavailable", e);
+    const load = () => {
       fetchDispatchCounts()
         .then((c) => !stop && setArchive(c))
-        .catch((e) => console.error("[dispatches] archive counts unavailable", e));
+        .catch(failed);
+      fetchPostsBySource()
+        .then((rows) => !stop && setBySource(rows))
+        .catch((e) => {
+          failed(e);
+          if (!stop) setBySource((known) => known ?? null);
+        });
+    };
     load();
     const id = setInterval(load, 60_000);
     return () => {
@@ -344,21 +422,21 @@ export function DispatchesPage({
   }, []);
 
   const flaggedCount = useMemo(() => countFlagged(dispatches), [dispatches]);
-  const eventCount = useMemo(
-    () => dispatches.reduce((n, d) => n + (ofPost.has(d.id) ? 1 : 0), 0),
-    [dispatches, ofPost],
+  const counts = useMemo(
+    () => (bySource === undefined ? null : tabCounts(bySource ?? loadedRows(dispatches), sourceId)),
+    [bySource, dispatches, sourceId],
   );
-  const counts = useMemo(() => {
-    const c: Record<DispatchStatus, number> = {
-      pending: 0,
-      processed: 0,
-      irrelevant: 0,
-      failed: 0,
-      duplicate: 0,
-    };
-    for (const d of dispatches) c[d.status]++;
-    return c;
-  }, [dispatches]);
+  const waitingLoaded = useMemo(
+    () => dispatches.filter((d) => d.status === "pending").length,
+    [dispatches],
+  );
+  const oldest = useMemo(
+    () => dispatches.reduce((min, d) => (d.createdAt < min ? d.createdAt : min), "9"),
+    [dispatches],
+  );
+  const results = useMemo(() => resultsByPost(drones, procurements), [drones, procurements]);
+  const stances = useMemo(() => new Map(sources.map((s) => [s.id, sourceStance(s)])), [sources]);
+  const copiesOf = useMemo(() => duplicatesOf(dispatches), [dispatches]);
 
   // Names a post is linked under, so a search for "Geran-2" also finds the posts the pipeline
   // attached to that system by an alias or its Cyrillic name, not only those that spell it out.
@@ -375,15 +453,28 @@ export function DispatchesPage({
   // The stored entries, not the view: a post can still carry the id of an entry merged since.
   const stored = svc.drones.list();
   const systems = useMemo(() => systemsById(stored), [stored]);
+  const eventsKnown = !!reported.data;
+  const gaveOf = useCallback(
+    (d: RawDispatch) =>
+      postGave(
+        results.get(d.id),
+        eventsKnown ? (ofPost.get(d.id)?.length ?? 0) : undefined,
+        linkedSystems(d.droneIds, systems).length,
+      ),
+    [results, eventsKnown, ofPost, systems],
+  );
+  const [now] = useState(() => Date.now());
   const needle = useDeferredValue(q.trim().toLowerCase());
   const filtered = useMemo(() => {
-    return dispatches.filter(
+    const matching = dispatches.filter(
       (d) =>
         (!state.day || d.createdAt.slice(0, 10) === state.day) &&
         (status === "all" || d.status === status) &&
         (!sourceId || d.sourceId === sourceId) &&
         (!flagged || isFlaggedPost(d)) &&
-        (!events || ofPost.has(d.id)) &&
+        (!language || languageOf(d) === language) &&
+        (!period || now - postTime(d) < period * DAY_MS) &&
+        (!wanted || matchesGave(gaveOf(d), wanted)) &&
         (!needle ||
           d.text.toLowerCase().includes(needle) ||
           d.sourceName.toLowerCase().includes(needle) ||
@@ -393,13 +484,17 @@ export function DispatchesPage({
           d.id.toLowerCase().includes(needle) ||
           linkedSystems(d.droneIds, systems).some((s) => systemNames.get(s.id)?.includes(needle))),
     );
+    return foldDuplicates(matching);
   }, [
     dispatches,
     status,
     sourceId,
     flagged,
-    events,
-    ofPost,
+    language,
+    period,
+    wanted,
+    gaveOf,
+    now,
     needle,
     systemNames,
     systems,
@@ -425,7 +520,7 @@ export function DispatchesPage({
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageTitle subtitle={savedPostsLine(dispatches.length, archive, counts.pending)}>
+        <PageTitle subtitle={savedPostsLine(dispatches.length, archive, waitingLoaded)}>
           Intel feed
         </PageTitle>
         <Link to="/sources" className="text-sm font-medium text-primary hover:underline">
@@ -435,19 +530,24 @@ export function DispatchesPage({
 
       <div className="sticky top-(--app-header-height) z-30 space-y-2 rounded-lg border border-border bg-card p-3 shadow-xs">
         <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap">
-          {STATUSES.map((k) => (
-            <FilterChip key={k} pressed={status === k} onClick={() => setFilter(k)}>
-              {k} {k === "all" ? dispatches.length : counts[k]}
+          {DISPATCH_FILTERS.map((k) => (
+            <FilterChip
+              key={k}
+              pressed={status === k}
+              onClick={() => show({ ...state, status: k })}
+            >
+              {FILTER_LABEL[k]} {counts ? counts[k].toLocaleString("en-US") : "…"}
             </FilterChip>
           ))}
-          <FilterChip pressed={flagged} onClick={() => setFlagged(!flagged)}>
+          <FilterChip
+            pressed={flagged}
+            onClick={() => show({ ...state, status, flagged: !flagged })}
+            title="Posts whose text reads like an instruction to an AI model, of those loaded here"
+          >
             flagged {flaggedCount}
           </FilterChip>
-          <FilterChip pressed={events} onClick={() => setEvents(!events)}>
-            events {reported.data ? eventCount : reported.status === "loading" ? "…" : "?"}
-          </FilterChip>
           {state.day && (
-            <FilterChip pressed onClick={() => setUrl({ ...url, day: "" })}>
+            <FilterChip pressed onClick={() => show(anyDay)}>
               {state.day} UTC ×
             </FilterChip>
           )}
@@ -466,19 +566,63 @@ export function DispatchesPage({
             </Btn>
           </p>
         )}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Input
             aria-label="Search feed text"
             placeholder="Search text…"
+            className="col-span-2 sm:col-span-1"
             value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setLimit(20);
-            }}
+            onChange={(e) => show({ ...state, q: e.target.value })}
           />
           <Select
+            value={wanted ?? ""}
+            onChange={(e) => {
+              const gave = GAVE.find((g) => g === e.target.value);
+              show(gave ? { ...state, gave } : anyResult);
+            }}
+            aria-label="Filter by what the post gave"
+          >
+            <option value="">Any result</option>
+            {GAVE.map((g) => (
+              <option key={g} value={g}>
+                {GAVE_LABEL[g]}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={period ?? ""}
+            onChange={(e) => {
+              const next = PERIODS.find((p) => String(p) === e.target.value);
+              show(next ? { ...state, period: next } : anyPeriod);
+            }}
+            aria-label="Filter by period"
+          >
+            <option value="">All loaded posts</option>
+            {PERIODS.map((p) => (
+              <option key={p} value={p}>
+                {p === 1 ? "Last 24 hours" : `Last ${p} days`}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={language ?? ""}
+            onChange={(e) => {
+              const next = FEED_LANGUAGES.find((l) => l === e.target.value);
+              show(next ? { ...state, language: next } : anyLanguage);
+            }}
+            aria-label="Filter by language"
+          >
+            <option value="">All languages</option>
+            {FEED_LANGUAGES.map((l) => (
+              <option key={l} value={l}>
+                {LANGUAGE_LABEL[l]}
+              </option>
+            ))}
+          </Select>
+          <Select
+            className="sm:col-span-2"
             value={sourceId}
-            onChange={(e) => setSourceId(e.target.value)}
+            onChange={(e) => show({ ...state, sourceId: e.target.value })}
             aria-label="Filter by source"
           >
             <option value="">All sources</option>
@@ -489,11 +633,18 @@ export function DispatchesPage({
             ))}
           </Select>
         </div>
+        {archive && archive.total > dispatches.length && (
+          <p className="text-xs text-muted-foreground">
+            The tabs count the whole archive. The list holds the newest{" "}
+            {dispatches.length.toLocaleString("en-US")} posts, back to{" "}
+            {dayText(oldest.slice(0, 10))}.
+          </p>
+        )}
       </div>
 
       {/* A filtered view that matches nothing is not the same situation as an empty archive. */}
       {shown.length === 0 ? (
-        attached && !(events && reported.status === "loading") ? (
+        attached && !(wanted && !eventsKnown && reported.status === "loading") ? (
           <Panel>
             {dispatches.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -506,11 +657,15 @@ export function DispatchesPage({
             ) : (
               <p className="text-sm text-muted-foreground">
                 No posts match the current filters.
-                {(status !== "all" || sourceId || flagged || events || q.trim() !== "") && (
+                {(status !== "all" || Object.keys(url).some((k) => k !== "status")) && (
                   <>
                     {" "}
                     Try a{" "}
-                    <Link to="/dispatches" className="text-primary underline">
+                    <Link
+                      to="/dispatches"
+                      search={{ status: "all" }}
+                      className="text-primary underline"
+                    >
                       wide-open feed
                     </Link>
                     .
@@ -530,6 +685,9 @@ export function DispatchesPage({
             <DispatchItem
               key={d.id}
               d={d}
+              gave={gaveOf(d)}
+              stance={stances.get(d.sourceId) ?? ""}
+              copies={copiesOf.get(d.id)}
               incidents={ofPost.get(d.id)}
               working={workingId === d.id}
               eventSizes={eventSizes}

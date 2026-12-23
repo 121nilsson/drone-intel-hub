@@ -28,7 +28,10 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
   const svc = useServices();
   const [open, setOpen] = useState(false);
   const set = setAsideByTheSystem(candidates);
+  // An unnamed one tells a reader nothing: they are counted, and the list holds the named.
+  const named = setAsideByTheSystem(candidates.filter((c) => c.extraction.name));
   if (!set.total) return null;
+  const unnamed = set.total - named.total;
 
   const giveBack = (c: Candidate) => {
     svc.candidates.update(c.id, returnToQueuePatch(new Date().toISOString()));
@@ -55,10 +58,10 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
         ))}
       </div>
       <ul className="mt-3 space-y-2">
-        {set.items.map((c) => (
+        {named.items.map((c) => (
           <li key={c.id} className="min-w-0 break-words inset-panel p-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">{c.extraction.name ?? "Unnamed system"}</span>
+              <span className="text-sm font-medium">{c.extraction.name}</span>
               <Tag caps={false}>{c.agedOut!.reason.replace(/_/g, " ")}</Tag>
               <span className="font-mono text-muted-foreground">{c.agedOut!.at.slice(0, 10)}</span>
               <span className="font-mono text-muted-foreground">{c.source.split(" · ")[0]}</span>
@@ -70,11 +73,11 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
           </li>
         ))}
       </ul>
-      {set.total > set.items.length && (
-        <p className="mt-2 font-mono text-2xs text-muted-foreground">
-          Newest {set.items.length} of {set.total} shown.
-        </p>
-      )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        {named.total > named.items.length &&
+          `Newest ${named.items.length} of ${named.total.toLocaleString("en-US")} with a name shown. `}
+        {unnamed > 0 && `${unnamed.toLocaleString("en-US")} more had no name.`}
+      </p>
     </DisclosureRow>
   );
 }

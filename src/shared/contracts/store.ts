@@ -234,6 +234,39 @@ export interface SystemPostCounter {
   countPostsAbout(droneIds: readonly string[]): Promise<SystemPostCount[]>;
 }
 
+/** One analysed post, as far as counting a past week needs it. */
+export interface AnalysedPost {
+  id: string;
+  sourceName: string;
+  droneIds: string[];
+  publishedAt?: string;
+  createdAt: string;
+}
+
+/** A store that can read analysed posts from before the newest few thousand the browser holds. */
+export interface PastPostReader {
+  /** Analysed posts collected since then. One published earlier can be among them. */
+  analysedPostsSince(since: string): Promise<AnalysedPost[]>;
+}
+
+/** What came into the intake queue and left it on one UTC day. */
+export interface QueueFlowDay {
+  day: string;
+  entered: number;
+  /** Of those, the ones from a post collected more than a day earlier: it was read once more. */
+  readAgain: number;
+  /** Left by the system's own hand: into a known system, as a new one, or set aside. */
+  merged: number;
+  promoted: number;
+  setAside: number;
+}
+
+/** A store that can date what the queue did, from the candidates and the ledger. */
+export interface QueueFlowCounter {
+  /** One row per UTC day, oldest first, the last one today. */
+  queueFlow(days: number): Promise<QueueFlowDay[]>;
+}
+
 /**
  * Async document persistence — the only seam between repositories and storage.
  * Implementations: browser localStorage, remote server-function bridge, PostgreSQL.
@@ -248,7 +281,9 @@ export interface DocumentStore
     Partial<QueueLeasing>,
     Partial<ArchiveCounter>,
     Partial<SourceYieldCounter>,
-    Partial<SystemPostCounter> {
+    Partial<SystemPostCounter>,
+    Partial<PastPostReader>,
+    Partial<QueueFlowCounter> {
   /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
   readonly guardedDroneChange?:
     ((change: GuardedDroneChange) => Promise<number | null>) | undefined;

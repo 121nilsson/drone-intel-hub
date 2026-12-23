@@ -1,94 +1,77 @@
 import { Link } from "@tanstack/react-router";
 import { CalendarRange } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ReportedEventKind } from "@/entities/drone/types";
-import { eventTime } from "@/entities/drone/reported-events";
-import { incidentDay } from "@/entities/incident/build";
-import type { Incident } from "@/entities/incident/types";
-import type { WeekEvent } from "@/features/briefing/briefing-data";
+import type { EventRow, EventRows } from "@/features/briefing/week-events";
+import { eventWords } from "@/features/briefing/week-reports";
 import { SystemLink } from "@/features/briefing/system-link";
-import { cn } from "@/lib/utils";
-import { CompactGroup, CompactList, CompactRow } from "@/shared/ui/compact-list";
+import { CompactList, CompactRow } from "@/shared/ui/compact-list";
 import { CountryFlag } from "@/shared/ui/country-badge";
 import {
   EVENT_KIND_ICON,
-  EVENT_KIND_LABEL,
   WEAPON_LABEL,
   dayText,
   eventDateText,
-  incidentPlaceText,
+  outletsText,
 } from "@/shared/ui/event-labels";
-import { EmptyNote, Panel } from "@/shared/ui/primitives";
+import { EmptyNote, Loading, Panel } from "@/shared/ui/primitives";
 
-const SHOWN = 12;
-/** Of those not linked to a system, so a busy week of the others does not push them all out. */
-const SHOWN_UNLINKED = 6;
+const SHOWN = 10;
 
-const KINDS = Object.keys(EVENT_KIND_ICON) as ReportedEventKind[];
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** One line of the panel: an event filed under a system, or an incident linked to none. */
-interface Row {
-  key: string;
-  kind: ReportedEventKind;
-  day: string;
-  title: ReactNode;
-  country: string | undefined;
-  place: string;
-  date: string | undefined;
-  outlets: number;
-}
-
-const ofSystem = (w: WeekEvent): Row => ({
-  key: `${w.drone.id}-${w.event.id}`,
-  kind: w.event.kind,
-  day: eventTime(w.event),
-  title: <SystemLink drone={w.drone} />,
-  country: w.event.country,
-  place: w.event.place ?? "",
-  date: w.event.date && eventDateText(w.event),
-  outlets: w.outlets,
-});
-
-/** Named by its weapon, since it is linked to no system; it opens on the Events page. */
-const ofIncident = (i: Incident): Row => ({
-  key: i.id,
-  kind: i.kind,
-  day: incidentDay(i),
-  title: (
+/** What happened and where; a strike, shootdown, sighting or capture opens on the Events page. */
+function what(row: EventRow): ReactNode {
+  const words = sentence(eventWords(row));
+  if (!row.incident) return words;
+  return (
     <Link
       to="/events"
-      search={{ incident: i.id }}
-      className="text-muted-foreground underline-offset-[3px] hover:underline"
+      search={{ incident: row.incident.id }}
+      className="relative z-10 underline-offset-[3px] hover:underline"
     >
-      {i.weapons.map((w) => WEAPON_LABEL[w]).join(", ")}, not linked to a system
+      {words}
     </Link>
-  ),
-  country: i.country,
-  place: i.place || i.placeText ? incidentPlaceText(i) : "",
-  date: i.date && dayText(i.date),
-  outlets: i.outlets,
-});
+  );
+}
 
-/**
- * The week's events by kind. A date or a second outlet is the exception, so the header says what
- * holds for the rest and a row speaks up only when it differs.
- */
+function systems(row: EventRow): ReactNode {
+  if (!row.systems.length) {
+    const weapons = row.incident?.weapons.filter((w) => w !== "not_stated") ?? [];
+    return weapons.length
+      ? `${weapons.map((w) => WEAPON_LABEL[w]).join(", ")}, system not named`
+      : "System not named";
+  }
+  return row.systems.map((s, i) => (
+    <span key={s.id}>
+      {i > 0 && ", "}
+      <SystemLink drone={s} />
+    </span>
+  ));
+}
+
+const dateOf = (row: EventRow): string =>
+  row.event ? (row.event.date ? eventDateText(row.event) : "") : row.date ? dayText(row.date) : "";
+
+/** What the week's reports say happened, the most widely reported first. */
 export function EventsPanel({
   events,
-  unlinked = [],
+  loading = false,
   incomplete = false,
 }: {
-  events: readonly WeekEvent[];
-  /** The week's incidents not linked to a system. */
-  unlinked?: readonly Incident[];
-  /** Those could not be read. */
+  events: EventRows;
+  /** The strikes, shootdowns, sightings and captures are still on their way. */
+  loading?: boolean;
+  /** Those of no system could not be read. */
   incomplete?: boolean;
 }) {
-  const total = events.length + unlinked.length;
-  const shown = [
-    ...events.slice(0, SHOWN).map(ofSystem),
-    ...unlinked.slice(0, SHOWN_UNLINKED).map(ofIncident),
-  ].sort((a, b) => b.day.localeCompare(a.day));
+  if (loading)
+    return (
+      <Panel icon={CalendarRange} title="Events">
+        <Loading label="Loading events…" />
+      </Panel>
+    );
+  const { rows, ahead } = events;
+  const shown = rows.slice(0, SHOWN);
   return (
     <Panel
       icon={CalendarRange}
@@ -96,61 +79,69 @@ export function EventsPanel({
       contentClassName={shown.length ? "p-0" : undefined}
       right={
         <span className="text-xs text-muted-foreground">
-          {total > shown.length ? `${shown.length} of ${total}` : total} reported this week
-          {shown.length > 0 && " · single source and undated unless noted"}
+          {rows.length > shown.length
+            ? `${shown.length} most reported of ${rows.length}`
+            : `${rows.length} this week`}
         </span>
       }
     >
       {shown.length ? (
-        <CompactList>
-          {KINDS.map((kind) => {
-            const rows = shown.filter((r) => r.kind === kind);
-            if (!rows.length) return null;
+        <CompactList className="pt-1.5">
+          {shown.map((r) => {
+            const Icon = EVENT_KIND_ICON[r.kind];
+            const country = r.incident?.country ?? r.event?.country;
+            const date = dateOf(r);
             return (
-              <CompactGroup
-                key={kind}
-                icon={EVENT_KIND_ICON[kind]}
-                title={kind === "other" ? "Other" : EVENT_KIND_LABEL[kind]}
-                count={rows.length}
-              >
-                {rows.map((r) => {
-                  const noted = [r.date ?? "", r.outlets > 1 ? `${r.outlets} outlets` : ""].filter(
-                    Boolean,
-                  );
-                  return (
-                    <CompactRow
-                      key={r.key}
-                      lead={r.country ? <CountryFlag code={r.country} /> : null}
-                      title={r.title}
-                      detail={r.place}
-                      value={
-                        noted.length ? (
-                          <span className="flex flex-col text-xs text-muted-foreground sm:flex-row sm:gap-2.5">
-                            {noted.map((n) => (
-                              <span key={n}>{n}</span>
-                            ))}
-                          </span>
-                        ) : undefined
-                      }
-                    />
-                  );
-                })}
-              </CompactGroup>
+              <CompactRow
+                key={r.key}
+                lead={
+                  country ? (
+                    <CountryFlag code={country} />
+                  ) : (
+                    <Icon aria-hidden className="size-4 text-muted-foreground" />
+                  )
+                }
+                title={what(r)}
+                detail={systems(r)}
+                value={
+                  <span className="flex flex-col text-xs text-muted-foreground sm:flex-row sm:gap-2.5">
+                    {date && <span>{date}</span>}
+                    <span>{outletsText(r.outlets)}</span>
+                  </span>
+                }
+              />
             );
           })}
         </CompactList>
       ) : (
         <EmptyNote>No events reported this week.</EmptyNote>
       )}
-      {incomplete && (
-        <p
-          className={cn(
-            "text-[13px] text-warning",
-            shown.length ? "px-(--panel-pad) pb-3" : "mt-2",
-          )}
+      {(ahead > 0 || incomplete) && (
+        <div
+          className={
+            shown.length
+              ? "space-y-1 border-t px-(--panel-pad) py-3 text-xs"
+              : "mt-2 space-y-1 text-xs"
+          }
         >
-          Events not linked to a system could not be loaded, so they are missing here.
-        </p>
+          {ahead > 0 && (
+            <p className="text-muted-foreground">
+              Not listed: {ahead} dated after today. Planned deliveries are under{" "}
+              <Link
+                to="/procurement"
+                className="text-primary underline-offset-[3px] hover:underline"
+              >
+                Procurement
+              </Link>
+              .
+            </p>
+          )}
+          {incomplete && (
+            <p className="text-warning">
+              Events not linked to a system could not be loaded, so they are missing here.
+            </p>
+          )}
+        </div>
       )}
     </Panel>
   );
