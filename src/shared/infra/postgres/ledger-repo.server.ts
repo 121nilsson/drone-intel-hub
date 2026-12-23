@@ -5,7 +5,12 @@ import type {
   AutonomyEventKind,
   LedgerJson,
 } from "@/shared/contracts/verification";
-import type { LedgerRepo } from "@/shared/contracts/ledger-repo";
+import { HEARTBEAT_EVENT_KINDS } from "@/shared/contracts/verification";
+import {
+  LEDGER_UNDO_KINDS,
+  type LedgerNarrowing,
+  type LedgerRepo,
+} from "@/shared/contracts/ledger-repo";
 import { db } from "@/shared/infra/postgres/db.server";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
 
@@ -49,6 +54,47 @@ const toEvent = (r: Row): AutonomyEvent => ({
   ...(r.reversed_by ? { reversedBy: r.reversed_by } : {}),
   ...(r.correlation_id ? { correlationId: r.correlation_id } : {}),
 });
+
+/** The loop behind an actor: without the model it used, and the verifier without its version. */
+const loopOf = () =>
+  db()`regexp_replace(split_part(actor, ' · ', 1), '^verifier:deterministic-.*$', 'verifier')`;
+
+/**
+ * A run that changed nothing: a heartbeat, unless its own row records a change. A verification run
+ * does when its counts moved, an image sweep when it deleted or folded something.
+ */
+const quiet = () => {
+  const sql = db();
+  return sql`(action = any(${[...HEARTBEAT_EVENT_KINDS]})
+    and not (action = 'verification_run' and before is distinct from after)
+    and not (action = 'media_sweep_run' and coalesce(jsonb_typeof(after), '') = 'object' and exists (
+      select 1 from jsonb_each(after) f
+       where f.key <> 'bytes' and jsonb_typeof(f.value) = 'number' and f.value <> '0'::jsonb)))`;
+};
+
+/** A repair's row can be undone here only for what it took out or put back. */
+const repairHolds = () => {
+  const sql = db();
+  const lists = (side: ReturnType<typeof sql>) =>
+    sql`exists (select 1 from jsonb_each(case when jsonb_typeof(${side}) = 'object' then ${side} else '{}'::jsonb end) f
+      where f.key = any(${["counterparts", "payloads", "startingLabels", "eventDates", "restored"]})
+        and jsonb_typeof(f.value) = 'array' and f.value <> '[]'::jsonb)`;
+  return sql`(${lists(sql`before`)} or ${lists(sql`after`)})`;
+};
+
+const narrowed = ({ loop, state, changesOnly }: LedgerNarrowing) => {
+  const sql = db();
+  return sql`
+    ${loop ? sql`and ${loopOf()} = ${loop}` : sql``}
+    ${state === "taken_back" ? sql`and reversed_by is not null` : sql``}
+    ${
+      state === "undoable"
+        ? sql`and reversible and reversed_by is null and action = any(${[...LEDGER_UNDO_KINDS]})
+              and (action <> 'catalog_repaired' or ${repairHolds()})`
+        : sql``
+    }
+    ${changesOnly ? sql`and not ${quiet()}` : sql``}`;
+};
 
 /** PostgreSQL adapter for LedgerRepo. */
 export function createPostgresLedgerRepo(): LedgerRepo {
@@ -108,7 +154,7 @@ export function createPostgresLedgerRepo(): LedgerRepo {
       return rows.map(toEvent);
     },
 
-    async page({ actions, target, before, limit }) {
+    async page({ actions, target, before, limit, ...narrow }) {
       const sql = db();
       // The cursor carries the exact stored timestamp as text: a JS Date would cut it to
       // milliseconds and let rows from the same millisecond slip between pages.
@@ -126,6 +172,7 @@ export function createPostgresLedgerRepo(): LedgerRepo {
               or left(target_id, length(${target ?? null}::text) + 1) = ${target ?? null}::text || '/')
          and (${cursorAt}::timestamptz is null
               or (at, id::text) < (${cursorAt}::timestamptz, ${cursorId}::text))
+         ${narrowed(narrow)}
        order by at desc, id::text desc
        limit ${limit + 1}`;
       const more = rows.length > limit;
@@ -137,7 +184,7 @@ export function createPostgresLedgerRepo(): LedgerRepo {
       };
     },
 
-    async countsByAction(target, since) {
+    async countsByAction(target, since, narrow = {}) {
       const rows = await db()<{ action: string; n: string }[]>`
       select action, count(*)::text as n
         from autonomy_events
@@ -145,8 +192,28 @@ export function createPostgresLedgerRepo(): LedgerRepo {
           or target_id = ${target ?? null}::text
           or left(target_id, length(${target ?? null}::text) + 1) = ${target ?? null}::text || '/')
          and (${since ?? null}::timestamptz is null or at >= ${since ?? null}::timestamptz)
+         ${narrowed(narrow)}
        group by action`;
       return Object.fromEntries(rows.map((r) => [r.action, Number(r.n)]));
+    },
+
+    async facets(timeZone, target) {
+      const sql = db();
+      const about = sql`(${target ?? null}::text is null
+          or target_id = ${target ?? null}::text
+          or left(target_id, length(${target ?? null}::text) + 1) = ${target ?? null}::text || '/')`;
+      const [loops, days] = await Promise.all([
+        sql<{ loop: string; n: number }[]>`
+          select ${loopOf()} as loop, count(*)::int as n
+            from autonomy_events where ${about} group by 1`,
+        sql<{ day: string; n: number }[]>`
+          select to_char(at at time zone ${timeZone}::text, 'YYYY-MM-DD') as day, count(*)::int as n
+            from autonomy_events where ${about} and ${quiet()} group by 1`,
+      ]);
+      return {
+        loops: Object.fromEntries(loops.map((r) => [r.loop, r.n])),
+        quietDays: Object.fromEntries(days.map((r) => [r.day, r.n])),
+      };
     },
   };
 }

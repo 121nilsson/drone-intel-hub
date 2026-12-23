@@ -1,7 +1,7 @@
 import type { AttemptTotals, LatencyComparison, quotaCost } from "@/entities/ops/route-performance";
 import type { Attribution, CostPerVerified, YieldTier } from "@/entities/drone/model-yield";
 
-/** What the Settings page shows about extraction model routing (model-route-loop.server.ts). */
+/** What the AI performance page shows about extraction model routing (model-route-loop.server.ts). */
 export interface RouteCandidateRow {
   provider: string;
   model: string;

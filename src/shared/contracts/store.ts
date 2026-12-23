@@ -214,6 +214,34 @@ export interface SourceYieldCounter {
   countPostsBySource(): Promise<SourcePostCount[]>;
 }
 
+/** The confidences that route an extracted post, as the pipeline applies them. */
+export interface ReadingThresholds {
+  discard: number;
+  escalate: number;
+  merge: number;
+  promote: number;
+}
+
+/** Where the stored readings (candidates) land against the thresholds. */
+export interface ReadingCounts {
+  total: number;
+  /** Under the discard threshold. */
+  discarded: number;
+  /** Under the escalation threshold after the last reading. */
+  escalated: number;
+  /** Matched to a catalogued system, and of those, at or over the merge threshold. */
+  matched: number;
+  merged: number;
+  /** Named, matched to nothing, and of those, at or over the promote threshold. */
+  unmatched: number;
+  promoted: number;
+}
+
+/** A store that can count its readings against the thresholds. */
+export interface ReadingCounter {
+  countReadings(at: ReadingThresholds): Promise<ReadingCounts>;
+}
+
 /**
  * Async document persistence — the only seam between repositories and storage.
  * Implementations: browser localStorage, remote server-function bridge, PostgreSQL.
@@ -227,7 +255,8 @@ export interface DocumentStore
     DocumentWriter,
     Partial<QueueLeasing>,
     Partial<ArchiveCounter>,
-    Partial<SourceYieldCounter> {
+    Partial<SourceYieldCounter>,
+    Partial<ReadingCounter> {
   /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
   readonly guardedDroneChange?:
     ((change: GuardedDroneChange) => Promise<number | null>) | undefined;

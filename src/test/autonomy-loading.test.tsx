@@ -10,6 +10,7 @@ vi.mock("@/shared/infra/use-services", () => ({
 }));
 vi.mock("@/features/autonomy/use-autonomy-status", () => ({
   useProbeReport: () => ({ data: undefined }),
+  useAuditStatus: () => ({ data: undefined }),
 }));
 
 afterEach(cleanup);

@@ -4,16 +4,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import {
   fetchLedgerCounts,
+  fetchLedgerFacets,
   fetchLedgerPage,
   undoMergedReport,
 } from "@/shared/infra/autonomy/autonomy.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { undoVerifierPathHold } from "@/shared/infra/verification/verifier-paths.functions";
-import { LedgerPage } from "@/features/autonomy/ledger-page";
+import { LedgerPage, type LedgerFilter } from "@/features/autonomy/ledger-page";
 
 vi.mock("@/shared/infra/autonomy/autonomy.functions", () => ({
   fetchLedgerPage: vi.fn(),
   fetchLedgerCounts: vi.fn(),
+  fetchLedgerFacets: vi.fn(),
   undoMergedReport: vi.fn(),
 }));
 vi.mock("@/shared/infra/evaluation/evaluation.functions", () => ({ fetchAutonomy: vi.fn() }));
@@ -39,6 +41,8 @@ vi.mock("@/shared/infra/use-services", () => ({
     drones: { get: getDrone },
   }),
   useAttached: () => true,
+  useDrones: () => [{ id: "geran-2-1a2b", name: "Geran-2" }],
+  useSources: () => [{ id: "militarnyi-rss", name: "Militarnyi (UA RSS)" }],
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
@@ -46,6 +50,7 @@ vi.mock("@tanstack/react-router", () => ({
 
 const page = vi.mocked(fetchLedgerPage);
 const counts = vi.mocked(fetchLedgerCounts);
+const facets = vi.mocked(fetchLedgerFacets);
 const rules = vi.mocked(fetchAutonomy);
 const undoHold = vi.mocked(undoVerifierPathHold);
 
@@ -66,9 +71,10 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const open = (props: { kind?: string; target?: string } = {}) => {
+const open = (props: LedgerFilter = {}, onChange: (next: LedgerFilter) => void = () => {}) => {
   rules.mockRejectedValue(new Error("no rules"));
-  return render(<LedgerPage {...props} onChange={() => {}} />);
+  if (!facets.getMockImplementation()) facets.mockResolvedValue(null);
+  return render(<LedgerPage {...props} onChange={onChange} />);
 };
 
 describe("LedgerPage", () => {
@@ -215,6 +221,77 @@ describe("LedgerPage", () => {
     expect(screen.queryByText(/No decisions recorded yet/)).not.toBeInTheDocument();
   });
 
+  it("leaves out runs that changed nothing, and says how many there were each day", async () => {
+    const day = new Date(event.at);
+    const two = (n: number) => String(n).padStart(2, "0");
+    const key = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+    counts.mockResolvedValue({ merge_auto_applied: 1 });
+    page.mockResolvedValue({ events: [event], nextCursor: null });
+    facets.mockResolvedValue({ loops: { pipeline: 1 }, quietDays: { [key]: 87 } });
+    const changed = vi.fn();
+    open({}, changed);
+    expect(await screen.findByText("87 runs changed nothing")).toBeInTheDocument();
+    expect(page.mock.calls[0]![0]).toMatchObject({ data: { changesOnly: true } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Show runs that changed nothing/ }));
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ runs: true }));
+  });
+
+  it("shows a run when the address asks for its kind", async () => {
+    counts.mockResolvedValue({ verification_run: 1 });
+    page.mockResolvedValue({ events: [], nextCursor: null });
+    open({ kind: "verification_run" });
+    await waitFor(() => expect(page).toHaveBeenCalled());
+    expect(page.mock.calls[0]![0]!.data).not.toHaveProperty("changesOnly");
+  });
+
+  it("asks the server for the state, loop and system, for the rows and the totals alike", async () => {
+    counts.mockResolvedValue({ merge_auto_applied: 1 });
+    page.mockResolvedValue({ events: [event], nextCursor: null });
+    facets.mockResolvedValue({ loops: { pipeline: 7 }, quietDays: {} });
+    const changed = vi.fn();
+    open({ state: "taken_back", loop: "pipeline", target: "geran-2-1a2b" }, changed);
+    await screen.findByText("Two sources agree");
+    const asked = { state: "taken_back", loop: "pipeline", target: "geran-2-1a2b" };
+    expect(page.mock.calls[0]![0]).toMatchObject({ data: asked });
+    expect(counts.mock.calls[0]![0]).toMatchObject({ data: asked });
+    expect(screen.getByRole("combobox", { name: "System" })).toHaveValue("Geran-2");
+    fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
+      target: { value: "undoable" },
+    });
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ ...asked, state: "undoable" }));
+  });
+
+  it("shows before and after, and a source by its name", async () => {
+    counts.mockResolvedValue({ entailment_vote_applied: 1, image_text_added: 1 });
+    page.mockResolvedValue({
+      events: [
+        {
+          ...event,
+          action: "entailment_vote_applied",
+          before: { grade: "unconfirmed", source: "Kyiv Post · https://www.kyivpost.com/post/1" },
+          after: { grade: "confirmed" },
+        },
+        {
+          ...event,
+          id: "e2",
+          action: "image_text_added",
+          targetCollection: "dispatches",
+          targetId: "militarnyi-rss|rss:https://militarnyi.com/uk/news/x",
+        },
+      ],
+      nextCursor: null,
+    });
+    open();
+    expect(await screen.findByText("unconfirmed")).toBeInTheDocument();
+    expect(screen.getByText("confirmed")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Kyiv Post/ })).toHaveAttribute(
+      "href",
+      "https://www.kyivpost.com/post/1",
+    );
+    expect(screen.getByText(/from Militarnyi \(UA RSS\)/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("https://");
+  });
+
   describe("a held verifier path", () => {
     const held: AutonomyEvent = {
       ...event,
@@ -242,7 +319,7 @@ describe("LedgerPage", () => {
         expect(undoHold).toHaveBeenCalledWith({ data: { rule: "identity.post" } }),
       );
       // The list is read again, so the row shows what is stored: taken back, with no action.
-      expect(await screen.findByText("Taken back")).toBeInTheDocument();
+      expect(await screen.findByText("Taken back", { selector: "span" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
     });
 
@@ -260,7 +337,7 @@ describe("LedgerPage", () => {
       counts.mockResolvedValue({ verifier_path_held: 1, merge_auto_applied: 1 });
       page.mockResolvedValue({ events: [{ ...held, reversedBy: "r1" }, event], nextCursor: null });
       open();
-      expect(await screen.findByText("Taken back")).toBeInTheDocument();
+      expect(await screen.findByText("Taken back", { selector: "span" })).toBeInTheDocument();
       expect(screen.getByText("Two sources agree")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
     });

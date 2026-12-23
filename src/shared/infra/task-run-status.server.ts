@@ -7,6 +7,8 @@ import {
   type AutonomySwitchName,
 } from "@/shared/infra/autonomy/switches.server";
 import { switchOn } from "@/shared/infra/autonomy/stored-switches.server";
+import { OVERDUE_PERIODS } from "@/entities/ops/notable";
+import { cronPeriodMs } from "@/shared/contracts/catch-up";
 import { nextCronRun } from "@/shared/infra/cron";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { INTERRUPTED_AFTER_MS } from "./task-run-record.server";
@@ -36,6 +38,8 @@ export interface TaskStatus {
   recentMs: number[];
   /** Failed or interrupted runs among the last 20. */
   recentFailures: number;
+  /** It should have started again by now: its newest start is older than two of its own periods. */
+  late?: true;
   /** The autonomy switch this job names, and whether it is on now. Both absent without a switch. */
   switch?: string;
   switchOn?: boolean;
@@ -86,6 +90,10 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
       .map((r) => r.durationMs!);
     const next = nextCronRun(task.cron, now);
     const typicalMs = median(durations);
+    // The same rule the overdue alert uses (entities/ops/notable.ts), so page and alert agree.
+    const late =
+      runs[0] !== undefined &&
+      t - Date.parse(runs[0].startedAt) > OVERDUE_PERIODS * cronPeriodMs(task.cron);
     return {
       name: task.name,
       label: task.label,
@@ -95,6 +103,7 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
       ...(runs[0] ? { last: runs[0] } : {}),
       ...(worked[0] ? { lastWorked: worked[0] } : {}),
       ...(typicalMs !== undefined ? { typicalMs } : {}),
+      ...(late ? { late: true as const } : {}),
       recentMs: durations.slice(0, 20).reverse(),
       recentFailures: runs
         .slice(0, 20)

@@ -4,14 +4,15 @@ import type {
   VerificationCoverageCounts,
   VerificationRunRecord,
 } from "@/shared/contracts/verification";
-import type { LedgerPage } from "@/shared/contracts/ledger-repo";
+import type { LedgerFacets, LedgerPage } from "@/shared/contracts/ledger-repo";
 import {
   listAutonomyEvents,
   readLedgerCounts,
+  readLedgerFacets,
   readLedgerPage,
   recordVerificationRunEvent,
 } from "./ledger.server";
-import { checkLedgerPage, checkLedgerTarget } from "./ledger-query";
+import { checkLedgerCounts, checkLedgerFacets, checkLedgerPage } from "./ledger-query";
 
 /**
  * Browser bridge to the autonomy ledger. The verification itself runs against whichever store the
@@ -59,11 +60,20 @@ export const fetchLedgerPage = createServerFn({ method: "GET" })
   .validator(checkLedgerPage)
   .handler(async ({ data }): Promise<LedgerPage> => await readLedgerPage(data));
 
-/** True totals per kind over the whole table, optionally for one target. */
+/** True totals per kind over the whole table, narrowed as the rows are. */
 export const fetchLedgerCounts = createServerFn({ method: "GET" })
-  .validator(checkLedgerTarget)
+  .validator(checkLedgerCounts)
+  .handler(async ({ data }): Promise<Record<string, number>> => {
+    const { target, ...narrow } = data;
+    return await readLedgerCounts(target, undefined, narrow);
+  });
+
+/** What the ledger can be narrowed to, and how many runs a day changed nothing. */
+export const fetchLedgerFacets = createServerFn({ method: "GET" })
+  .validator(checkLedgerFacets)
   .handler(
-    async ({ data }): Promise<Record<string, number>> => await readLedgerCounts(data.target),
+    async ({ data }): Promise<LedgerFacets | null> =>
+      await readLedgerFacets(data.timeZone, data.target),
   );
 
 /** The owner's undo of a merged report, reachable from its Ledger row, by that row's target. */

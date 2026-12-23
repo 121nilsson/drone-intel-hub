@@ -1,4 +1,5 @@
 import type { AutonomyEvent } from "@/shared/contracts/verification";
+import { changeOf } from "./ledger-change";
 
 /**
  * How the ledger lays out the rows it has loaded: by day, with runs of the same routine decision
@@ -127,9 +128,9 @@ export type LedgerLine =
   | { type: "fold"; events: AutonomyEvent[] };
 
 /**
- * A row can be folded only when everything the page shows of it, apart from the entry it names,
- * is the same as its neighbour's: one catalogue entry, not taken back, no coverage to draw and
- * nothing to act on.
+ * A row can be folded only when everything the page shows of it, apart from the entry it names and
+ * the source it rests on, is the same as its neighbour's: one catalogue entry, not taken back, no
+ * coverage to draw and nothing to act on.
  */
 function foldable(e: AutonomyEvent): boolean {
   return (
@@ -142,12 +143,18 @@ function foldable(e: AutonomyEvent): boolean {
   );
 }
 
+const changeKey = (e: AutonomyEvent) => {
+  const c = changeOf(e);
+  return c ? `${c.from ?? ""}→${c.to}` : "";
+};
+
 const sameRun = (a: AutonomyEvent, b: AutonomyEvent) =>
   a.action === b.action &&
   a.actor === b.actor &&
   a.verdict === b.verdict &&
   a.at.slice(0, 16) === b.at.slice(0, 16) &&
-  reasonText(a) === reasonText(b);
+  reasonText(a) === reasonText(b) &&
+  changeKey(a) === changeKey(b);
 
 export function foldLines(events: readonly AutonomyEvent[], fold: boolean): LedgerLine[] {
   const lines: LedgerLine[] = [];
@@ -170,13 +177,27 @@ export interface LedgerDay {
   key: number;
   label: string;
   lines: LedgerLine[];
+  /** Runs that day that changed nothing and are left out of `lines`. */
+  quiet: number;
 }
 
-/** Rows grouped under one header per local day; a day split across pages stays one group. */
+const dayName = (key: number) => {
+  const d = new Date(key);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+
+/**
+ * Rows grouped under one header per local day; a day split across pages stays one group. `quiet`
+ * is the number of runs left out per local day; a day that has nothing else still gets its header,
+ * down to the oldest day loaded, so a gap is never read as a day the system stood still.
+ */
 export function groupByDay(
   events: readonly AutonomyEvent[],
   fold: boolean,
   now: Date = new Date(),
+  quiet: Readonly<Record<string, number>> = {},
+  more = false,
 ): LedgerDay[] {
   const days: { key: number; label: string; events: AutonomyEvent[] }[] = [];
   for (const e of events) {
@@ -185,7 +206,22 @@ export function groupByDay(
     if (last && last.key === key) last.events.push(e);
     else days.push({ key, label: dayLabel(e.at, now), events: [e] });
   }
-  return days.map((d) => ({ key: d.key, label: d.label, lines: foldLines(d.events, fold) }));
+  const oldest = days[days.length - 1]?.key ?? Infinity;
+  for (const day of Object.keys(quiet)) {
+    const [y, m, d] = day.split("-").map(Number);
+    const at = new Date(y!, m! - 1, d);
+    const key = at.getTime();
+    if (days.some((x) => x.key === key) || (more && key < oldest)) continue;
+    days.push({ key, label: dayLabel(at.toISOString(), now), events: [] });
+  }
+  return days
+    .sort((a, b) => b.key - a.key)
+    .map((d) => ({
+      key: d.key,
+      label: d.label,
+      lines: foldLines(d.events, fold),
+      quiet: quiet[dayName(d.key)] ?? 0,
+    }));
 }
 
 export interface Coverage {

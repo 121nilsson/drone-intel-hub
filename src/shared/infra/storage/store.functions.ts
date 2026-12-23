@@ -7,11 +7,13 @@ import {
   canLease,
   type Collection,
   type GuardedDroneChange,
+  type ReadingCounts,
   type SourcePostCount,
   type StoreCursor,
 } from "@/shared/contracts/store";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
+import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
 
 const checkCollection = (c: unknown): Collection => {
   if (!COLLECTIONS.includes(c as Collection)) throw new Error("Invalid collection");
@@ -237,6 +239,27 @@ export const fetchPostsBySource = createServerFn({ method: "POST" }).handler(
     if (!backend.serverStorage) return null;
     const s = await backend.documents();
     return s.countPostsBySource ? s.countPostsBySource() : null;
+  },
+);
+
+/**
+ * Where the stored readings land against the thresholds the server routes by; null when the storage
+ * cannot count them. The thresholds are read here, so the counts are about what is in force.
+ */
+export const fetchReadingCounts = createServerFn({ method: "POST" }).handler(
+  async (): Promise<ReadingCounts | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.countReadings
+      ? s.countReadings({
+          discard: DEFAULT_SETTINGS.autoDiscardThreshold,
+          escalate: DEFAULT_SETTINGS.escalationThreshold,
+          merge: DEFAULT_SETTINGS.autoMergeThreshold,
+          promote: DEFAULT_SETTINGS.autoPromoteThreshold,
+        })
+      : null;
   },
 );
 

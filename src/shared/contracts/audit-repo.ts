@@ -52,6 +52,8 @@ export interface AuditRow {
   obviously_wrong: boolean;
   read_via: "original" | "translation" | null;
   drawn_at: Date;
+  /** When the person answered; absent on a row read without it. */
+  answered_at?: Date | null;
   control_kind?: ControlKind | null;
   control_disputed_at?: Date | null;
   /** The design this row was drawn under and the claim it stands for (formal draws). */

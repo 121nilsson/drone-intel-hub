@@ -4,7 +4,7 @@ import type { TaskRun, TaskStatus } from "@/shared/infra/task-runs.server";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { dateTime } from "@/shared/ui/format";
 import { Panel, Sparkline, Tag } from "@/shared/ui/primitives";
-import { needsAttention, useJobStatus, type JobStatus } from "./use-job-status";
+import { jobBroken, needsAttention, useJobStatus, type JobStatus } from "./use-job-status";
 
 const TONE: Record<TaskRun["status"], "success" | "warning" | "danger" | "info" | "muted"> = {
   ok: "success",
@@ -49,6 +49,7 @@ function summarize(jobs: TaskStatus[]) {
     failed: jobs.filter((t) => t.last?.status === "failed" || t.last?.status === "interrupted")
       .length,
     switchedOff: jobs.filter((t) => t.switchOn === false).length,
+    late: jobs.filter((t) => t.late).length,
     neverRun: jobs.filter((t) => !t.last).length,
   };
 }
@@ -79,6 +80,11 @@ function Job({ t }: { t: TaskStatus }) {
               {last.durationMs !== undefined && ` · ${duration(last.durationMs)}`}
             </span>
           ) : null}
+          {t.late && (
+            <Tag tone="danger" mono title={`It runs ${t.every} and has not started since`}>
+              did not run
+            </Tag>
+          )}
           <Tag tone={last ? TONE[last.status] : "muted"} mono>
             {last ? `recorded ${last.status}` : "No run records returned"}
           </Tag>
@@ -88,8 +94,9 @@ function Job({ t }: { t: TaskStatus }) {
         last?.error || last?.summary || t.recentFailures > 0 ? (
           <>
             {t.recentFailures > 0 && (
-              <span className="block text-destructive">
-                {t.recentFailures} of the last 20 runs failed or were cut off.
+              <span className="block">
+                {t.recentFailures} of the last 20 runs failed or were cut off
+                {jobBroken(t) ? "." : "; the latest did not."}
               </span>
             )}
             {last?.error ? (
@@ -146,7 +153,7 @@ function Fine({ jobs }: { jobs: TaskStatus[] }) {
       as="div"
       className="mt-3"
       title="Other jobs"
-      description="Last recorded run fine, skipped, or not run yet"
+      description="Latest recorded run fine, skipped, or not run yet"
       count={jobs.length}
       open={open}
       onToggle={() => setOpen((o) => !o)}
@@ -177,7 +184,7 @@ export function JobStatusView({ status, id }: { status: JobStatus; id?: string |
       right={
         n && (
           <span className="text-xs text-muted-foreground" data-testid="job-summary">
-            {`${n.total} jobs · ${n.failed} failed or cut off in their last run · ${n.switchedOff} skipped, switch off · ${n.neverRun} never run`}
+            {`${n.total} jobs · ${n.failed} failed or cut off in their last run · ${n.late ? `${n.late} did not run on time · ` : ""}${n.switchedOff} skipped, switch off · ${n.neverRun} never run`}
           </span>
         )
       }

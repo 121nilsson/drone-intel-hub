@@ -1,30 +1,30 @@
-import { pct, pctPrecise } from "@/shared/ui/format";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
+import type { VerificationRunReport } from "@/shared/contracts/verification";
 import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
-import { Btn, Loading, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
-import { DataTable, type Column } from "@/shared/ui/data-table";
-import { SectionNav } from "@/shared/ui/section-nav";
-import { SourceRef } from "@/shared/ui/links";
-import { splitSourceLabel } from "@/shared/ui/source-label";
-import { Figures, Stat } from "./stat";
-import { ChainOverview, ErrorBudgets } from "./autonomy-overview";
-import { useProbeReport } from "./use-autonomy-status";
 import { verificationReport } from "@/shared/infra/verification/run";
+import { ContextChart } from "@/shared/ui/charts/context-chart";
+import { pct, pctPrecise } from "@/shared/ui/format";
+import { Btn, Loading, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
+import { SectionNav } from "@/shared/ui/section-nav";
+import { ChainOverview } from "./autonomy-overview";
+import { ChallengerPanel } from "./challenger-panel";
+import { ErrorBudgets } from "./error-budgets";
+import { auditRates, chainRates, type ErrorRate } from "./error-rates";
+import { Explain } from "./explain";
+import { ExternalAnswersPanel } from "./external-answers-panel";
+import { FinderPanel } from "./finder-panel";
+import { OpenClaims } from "./open-claims";
+import { ProbePanel } from "./probe-panel";
+import { PromptVersionPanel } from "./prompt-version-panel";
+import { ReaderAgreement } from "./reader-agreement";
 import { SecondReaderPanel } from "./second-reader-panel";
+import { SectionFold } from "./section-fold";
+import { useAuditStatus, useProbeReport } from "./use-autonomy-status";
+import { useOpenSections } from "./use-open-sections";
 import { VerifierControlsPanel } from "./verifier-controls-panel";
 import { VerifierPathsPanel } from "./verifier-paths-panel";
-import { PromptVersionPanel } from "./prompt-version-panel";
-import { ProbePanel } from "./probe-panel";
-import { ExternalAnswersPanel } from "./external-answers-panel";
-import { ChallengerPanel } from "./challenger-panel";
-import { FinderPanel } from "./finder-panel";
-import { Explain } from "./explain";
-import type {
-  VerificationExceptionRow,
-  VerificationRunReport,
-} from "@/shared/contracts/verification";
 
 /**
  * What the engine checks before a claim counts, and how well the checks are measured.
@@ -39,14 +39,9 @@ import type {
  * cost is on the Operations page. They were one page, and it had no end.
  */
 
-/** Rows of "Claims to look at" shown before the reader asks for the rest. */
-const EXCEPTIONS_SHOWN = 10;
-
-import { ContextChart } from "@/shared/ui/charts/context-chart";
-
 const SECTIONS = [
-  { id: "chain", label: "The chain" },
   { id: "budgets", label: "Error budgets" },
+  { id: "chain", label: "The chain" },
   { id: "verification", label: "Verification" },
   { id: "second-reader", label: "Second reader" },
   { id: "controls", label: "Controls" },
@@ -55,96 +50,48 @@ const SECTIONS = [
   { id: "known-answers", label: "Known answers" },
   { id: "finders", label: "Who found errors" },
   { id: "prompt-versions", label: "Prompt versions" },
-  { id: "exceptions", label: "Claims to look at" },
+  { id: "exceptions", label: "Open claims" },
 ] as const;
 
-/** Two claims can match in every field (one post read twice), so a row keeps its place as key. */
-type ExceptionRow = VerificationExceptionRow & { key: string };
-
-function ExceptionSource({ e }: { e: ExceptionRow }) {
-  const { name, url } = splitSourceLabel(e.source);
+/** One rate as a page figure: wrong of checked, with its bound; words while there is none. */
+function RateFigure({
+  rate,
+  loaded,
+  error,
+  none,
+}: {
+  rate: ErrorRate | undefined;
+  loaded: boolean;
+  error: string | null;
+  none: string;
+}) {
+  const muted = "text-sm text-muted-foreground";
+  if (!rate)
+    return (
+      <span className={muted}>{loaded ? none : error ? "could not be read" : "loading…"}</span>
+    );
   return (
-    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-      <SourceRef source={name} href={url} className="max-w-full" />
-      <span className="font-mono whitespace-nowrap">{e.date.slice(0, 10) || "No date"}</span>
-      <span className="whitespace-nowrap @4xl/table:hidden">
-        {e.independentSources} outlet{e.independentSources === 1 ? "" : "s"}
+    <>
+      <span className={rate.state === "over" ? "text-destructive" : undefined}>
+        {rate.errors} of {rate.of}
+      </span>{" "}
+      <span className={muted}>
+        {rate.bound === null
+          ? rate.verdict
+          : `at most ${pctPrecise(rate.bound)}, budget ${pct(rate.budget)}`}
       </span>
-    </span>
+    </>
   );
 }
 
-const exceptionColumns: readonly Column<ExceptionRow>[] = [
-  {
-    id: "claim",
-    header: "System and attribute",
-    cell: (e) => (
-      <>
-        {e.droneName} <span className="text-muted-foreground">· {e.specLabel}</span>
-      </>
-    ),
-  },
-  {
-    id: "value",
-    header: "Value",
-    inCard: "aside",
-    cell: (e) => e.value,
-    cardCell: (e) => <span className="font-mono text-sm">{e.value}</span>,
-    className: "font-mono",
-  },
-  {
-    id: "why",
-    header: "Why it did not pass",
-    inCard: "line",
-    cell: (e) => (
-      <>
-        <span className={e.state === "rejected" ? "text-destructive" : "text-muted-foreground"}>
-          {e.state === "rejected" ? "Rejected" : "Uncertain"}
-        </span>
-        {e.detail && <span className="text-muted-foreground"> · {e.detail}</span>}
-      </>
-    ),
-  },
-  {
-    id: "source",
-    header: "Source",
-    inCard: "line",
-    className: "min-w-40",
-    // One line: the address is there to recognise the outlet and to open it, not to be read out.
-    cell: (e) => <ExceptionSource e={e} />,
-  },
-  {
-    id: "outlets",
-    header: "Outlets",
-    inCard: "none",
-    cell: (e) => e.independentSources,
-    align: "right",
-    className: "font-mono",
-  },
-  {
-    id: "open",
-    header: <span className="sr-only">Open</span>,
-    inCard: "line",
-    cell: (e) => (
-      <Link
-        to="/systems/$id"
-        params={{ id: e.droneId }}
-        className="text-xs whitespace-nowrap text-primary hover:underline"
-        aria-label={`Open ${e.droneName}`}
-      >
-        Open →
-      </Link>
-    ),
-  },
-];
-
-export function AutonomyPage() {
+/** `extra` is a last section another feature supplies from the route. */
+export function AutonomyPage({ extra }: { extra?: ReactNode } = {}) {
   const svc = useServices();
   const drones = useDrones();
   const attached = useAttached();
   const [report, setReport] = useState<VerificationRunReport | null>(null);
   const [busy, setBusy] = useState(false);
-  const [allExceptions, setAllExceptions] = useState(false);
+  const sections = useOpenSections();
 
   // The stored coverage, computed without a run, so the page is honest the moment it opens.
   const stored = useMemo(
@@ -159,10 +106,8 @@ export function AutonomyPage() {
   );
   const view = report ?? stored;
   const { coverage } = view;
-  const machineClaims = coverage.checked + coverage.unverified;
-
-  const probes = useProbeReport().data?.summary.total;
-  const exceptions = allExceptions ? view.exceptions : view.exceptions.slice(0, EXCEPTIONS_SHOWN);
+  const audit = useAuditStatus();
+  const probes = useProbeReport();
 
   const run = async () => {
     setBusy(true);
@@ -193,7 +138,8 @@ export function AutonomyPage() {
   if (!attached) return <Loading label="Loading autonomy…" />;
 
   return (
-    <div className="space-y-6">
+    // The header (61 or 67 px) and the section menu (42 px) are both sticky.
+    <div className="space-y-6 [--panel-scroll-offset:calc(var(--app-header-height)+56px)]">
       <PageTitle
         subtitle={
           <>
@@ -216,39 +162,40 @@ export function AutonomyPage() {
           <PageFigures
             items={[
               {
-                label: "Claims decided",
+                label: "Verified claims found wrong",
                 value: (
+                  <RateFigure
+                    rate={auditRates(audit.data)[0]}
+                    loaded={!!audit.data}
+                    error={audit.error}
+                    none={audit.data?.available ? "none audited yet" : "no server database"}
+                  />
+                ),
+              },
+              {
+                label: "Known answers wrong",
+                value: (
+                  <RateFigure
+                    rate={chainRates(probes.data?.summary.total)[0]}
+                    loaded={!!probes.data}
+                    error={probes.error}
+                    none="none probed yet"
+                  />
+                ),
+              },
+              {
+                label: "Claims decided",
+                value: coverage.checked ? (
                   <>
                     {pct(view.decided)}{" "}
                     <span className="text-sm text-muted-foreground">
                       of {coverage.checked.toLocaleString("en-US")}
                     </span>
                   </>
+                ) : (
+                  <span className="text-sm text-muted-foreground">none checked yet</span>
                 ),
               },
-              {
-                label: "Known answers wrong",
-                value:
-                  probes && probes.checks ? (
-                    <>
-                      <span
-                        className={
-                          probes.status === "over" && !probes.short ? "text-destructive" : undefined
-                        }
-                      >
-                        {probes.wrongUnits} of {probes.units}
-                      </span>{" "}
-                      <span className="text-sm text-muted-foreground">
-                        {probes.status === "too_few"
-                          ? "posts, too few to tell"
-                          : `posts, bound ${pctPrecise(probes.bound)}`}
-                      </span>
-                    </>
-                  ) : (
-                    "—"
-                  ),
-              },
-              { label: "Claims to look at", value: view.exceptionCount.toLocaleString("en-US") },
             ]}
           />
         }
@@ -256,15 +203,15 @@ export function AutonomyPage() {
         Autonomy
       </PageTitle>
       <SectionNav sections={SECTIONS} label="Sections of the Autonomy page" />
-      <ContextChart id={35} label="Decision survival" />
 
+      <ErrorBudgets onOpen={sections.show} />
+      <ContextChart id={35} label="Decision survival" />
       <ChainOverview
         coverage={coverage}
         decided={view.decided}
         medianSources={view.medianIndependentSources}
         ranAt={view.ran ? view.at : null}
       />
-      <ErrorBudgets />
 
       <Panel
         id="verification"
@@ -286,7 +233,7 @@ export function AutonomyPage() {
           Four checks that need no model and no person. A claim that fails one is rejected and not
           counted; one the checks cannot settle is uncertain and shown as unconfirmed.
         </p>
-        <div className="mt-2 mb-4">
+        <div className="mt-2">
           <Explain>
             <p>
               The checks: the quoted evidence is in the source post, the figure is measured in the
@@ -312,109 +259,58 @@ export function AutonomyPage() {
             </p>
           </Explain>
         </div>
-
-        <Figures cols={4} className="-mb-(--panel-pad)">
-          <Stat
-            flat
-            label="Checked"
-            value={coverage.checked.toLocaleString("en-US")}
-            hint={
-              coverage.unverified
-                ? `of ${machineClaims} machine claims, ${coverage.unverified} not yet checked; plus ${coverage.analyst} analyst`
-                : `every machine claim, plus ${coverage.analyst} analyst`
-            }
-          />
-          <Stat
-            flat
-            label="Decided"
-            value={pct(view.decided)}
-            hint={`${coverage.verified} verified, ${coverage.rejected} rejected`}
-          />
-          <Stat
-            flat
-            label="Uncertain"
-            value={coverage.uncertain.toLocaleString("en-US")}
-            hint="shown as unconfirmed; never adds to a confirmed value"
-          />
-          <Stat
-            flat
-            label="Independent sources"
-            value={`${view.medianIndependentSources}`}
-            hint="median across verified claims"
-          />
-        </Figures>
       </Panel>
 
-      <div id="second-reader" className="scroll-mt-20">
+      <SectionFold
+        id="second-reader"
+        title="Second reader in detail"
+        description="What it said about the catalogue, what it used today, and how it compares with a person"
+        open={sections.open.has("second-reader")}
+        onToggle={() => sections.toggle("second-reader")}
+      >
         <SecondReaderPanel />
-      </div>
+        <ReaderAgreement />
+      </SectionFold>
 
-      <div id="controls" className="scroll-mt-20">
+      <SectionFold
+        id="controls"
+        title="Controls in detail"
+        description="Claims with a known answer, per family and language, and where the reader holds a vote"
+        open={sections.open.has("controls")}
+        onToggle={() => sections.toggle("controls")}
+      >
         <VerifierControlsPanel />
-      </div>
+      </SectionFold>
 
-      <div id="verifier-paths" className="scroll-mt-20">
+      <SectionFold
+        id="verifier-paths"
+        title="Verifier paths in detail"
+        description="Each way the identity check passes a claim, whether it is held, and its release"
+        open={sections.open.has("verifier-paths")}
+        onToggle={() => sections.toggle("verifier-paths")}
+      >
         <VerifierPathsPanel />
-      </div>
+      </SectionFold>
 
-      <div id="challenger" className="scroll-mt-20">
+      <div id="challenger" className="scroll-mt-(--panel-scroll-offset)">
         <ChallengerPanel />
       </div>
 
-      <div id="known-answers" className="scroll-mt-20 space-y-6">
+      <div id="known-answers" className="scroll-mt-(--panel-scroll-offset) space-y-6">
         <ProbePanel />
         <ExternalAnswersPanel />
       </div>
 
-      <div id="finders" className="scroll-mt-20">
+      <div id="finders" className="scroll-mt-(--panel-scroll-offset)">
         <FinderPanel />
       </div>
 
-      <div id="prompt-versions" className="scroll-mt-20">
+      <div id="prompt-versions" className="scroll-mt-(--panel-scroll-offset)">
         <PromptVersionPanel />
       </div>
 
-      <Panel
-        id="exceptions"
-        title="Claims to look at"
-        right={
-          <span className="text-xs text-muted-foreground">
-            {view.exceptionCount.toLocaleString("en-US")} rejected or uncertain
-            {exceptions.length < view.exceptionCount ? `, showing ${exceptions.length}` : ""}
-          </span>
-        }
-      >
-        {view.exceptions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nothing rejected or uncertain. {coverage.checked === 0 ? "Run the verifier first." : ""}
-          </p>
-        ) : (
-          <>
-            <DataTable
-              bare
-              tableFrom="4xl"
-              label="Claims to look at"
-              columns={exceptionColumns}
-              rows={exceptions.map((e, i) => ({ ...e, key: `${i}|${e.droneId}|${e.specKey}` }))}
-              rowKey={(e) => e.key}
-            />
-            {view.exceptions.length > EXCEPTIONS_SHOWN && (
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <Btn size="sm" variant="ghost" onClick={() => setAllExceptions((v) => !v)}>
-                  {allExceptions
-                    ? `Show the first ${EXCEPTIONS_SHOWN}`
-                    : `Show all ${view.exceptions.length}`}
-                </Btn>
-                {view.truncated && allExceptions && (
-                  <span className="text-xs text-muted-foreground">
-                    of {view.exceptionCount}; the rest are on each system&apos;s page
-                  </span>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </Panel>
+      <OpenClaims total={view.exceptionCount} />
+      {extra}
     </div>
   );
 }

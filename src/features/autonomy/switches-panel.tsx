@@ -2,13 +2,14 @@ import { useState } from "react";
 import type { SwitchesReport } from "@/shared/contracts/switches-report";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { dateTime } from "@/shared/ui/format";
 import { Panel, Tag } from "@/shared/ui/primitives";
 import { useSwitches } from "./use-operations-status";
 
 /**
  * Which autonomous loops are switched on. State only: a switch is changed in the environment, or
- * by its own button elsewhere on the page. A switch that is off or set by hand is what differs from
- * the code's defaults, so those rows stay in view and the defaults fold.
+ * by its own button elsewhere on the page. Only what is off is in view, with since when where that
+ * is recorded; everything that is on folds.
  */
 
 interface Row {
@@ -21,7 +22,17 @@ interface Row {
   set: boolean;
   jobs: string[];
   description: string;
+  /** For a switch that is off: since when, or why nobody can say. */
+  since?: string;
 }
+
+/** The environment keeps no times, so only a switch with a button has one. */
+const sinceOf = (s: SwitchesReport["switches"][number]) =>
+  s.button?.offBecause === "not_switched_on"
+    ? s.button.changedAt
+      ? `since ${dateTime(s.button.changedAt)} UTC`
+      : "never switched on"
+    : "by the environment, which records no time";
 
 function toRows(report: SwitchesReport) {
   const switches: Row[] = report.switches.map((s) => ({
@@ -34,6 +45,7 @@ function toRows(report: SwitchesReport) {
     set: s.setExplicitly,
     jobs: s.jobs,
     description: s.description,
+    ...(s.on || s.button?.offBecause === "unreadable" ? {} : { since: sinceOf(s) }),
   }));
   const settings: Row[] = report.settings.map((s) => ({
     key: s.name,
@@ -47,8 +59,9 @@ function toRows(report: SwitchesReport) {
     description: s.description,
   }));
   return {
-    marked: [...switches.filter((r) => r.off), ...switches.filter((r) => !r.off && r.set)],
-    defaults: switches.filter((r) => !r.off && !r.set),
+    off: switches.filter((r) => r.off),
+    // Set by hand first: those differ from the code's defaults.
+    on: [...switches.filter((r) => !r.off && r.set), ...switches.filter((r) => !r.off && !r.set)],
     settings,
   };
 }
@@ -72,9 +85,16 @@ const columns: readonly Column<Row>[] = [
     inCard: "aside",
     className: "whitespace-nowrap",
     cell: (r) => (
-      <Tag tone={r.tone} mono>
-        {r.tag}
-      </Tag>
+      <>
+        <Tag tone={r.tone} mono>
+          {r.tag}
+        </Tag>
+        {r.since && (
+          <span className="mt-1 block max-w-44 whitespace-normal text-xs text-muted-foreground">
+            {r.since}
+          </span>
+        )}
+      </>
     ),
   },
   {
@@ -173,18 +193,14 @@ export function SwitchesPanel({ id }: { id?: string }) {
       {!report && !error && <p className="mt-2 text-xs text-muted-foreground">Loading switches…</p>}
       {rows && (
         <>
-          {rows.marked.length > 0 ? (
+          {rows.off.length > 0 ? (
             <div className="mt-3">
-              <Table rows={rows.marked} label="Switches that are off or set in the environment" />
+              <Table rows={rows.off} label="Switches that are off" />
             </div>
           ) : (
-            <p className="mt-3 text-sm">Every switch is on, as its default.</p>
+            <p className="mt-3 text-sm">Every switch is on.</p>
           )}
-          <Fold
-            title="Switches on by default"
-            rows={rows.defaults}
-            label="Switches on by default"
-          />
+          <Fold title="Switches that are on" rows={rows.on} label="Switches that are on" />
           <Fold
             title="Settings that are not on/off loop switches"
             rows={rows.settings}
