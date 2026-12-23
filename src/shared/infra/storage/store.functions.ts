@@ -23,10 +23,20 @@ const checkCollection = (c: unknown): Collection => {
   if (!COLLECTIONS.includes(c as Collection)) throw new Error("Invalid collection");
   return c as Collection;
 };
+/**
+ * The most one stored document may weigh when a browser sends it. It stops a runaway or hostile
+ * write and is not a budget for the catalogue: the server's own loops write without it, so an entry
+ * they have grown past the limit can be read in the browser and never saved from it. Keep it far
+ * above the largest entry (geran, 0.56 million characters on 2026-12-24).
+ */
+export const MAX_DOCUMENT_CHARS = 4_000_000;
+
 const checkDoc = (d: unknown) => {
   if (!d || typeof d !== "object" || typeof (d as { id?: unknown }).id !== "string")
     throw new Error("Invalid document");
-  if (JSON.stringify(d).length > 500_000) throw new Error("Document too large");
+  const size = JSON.stringify(d).length;
+  if (size > MAX_DOCUMENT_CHARS)
+    throw new Error(`Document too large: ${size} characters, the limit is ${MAX_DOCUMENT_CHARS}`);
   // A catalogue entry built by a reader from a merge group (Drone.viewOf) is never a stored document.
   if ("viewOf" in d) throw new Error("A merge-group view cannot be stored");
   return d as { id: string };
