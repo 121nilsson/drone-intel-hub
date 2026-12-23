@@ -66,12 +66,17 @@ export function IntakePage({
   initialStanding,
   draft,
   draftSource,
+  pasting,
+  onPasteClosed,
   page = 1,
   onPageChange,
 }: {
   initialStanding?: string | undefined;
   draft?: string | undefined;
   draftSource?: string | undefined;
+  /** The address asks for the form to be open: the Ingest button in the header. */
+  pasting?: boolean | undefined;
+  onPasteClosed?: (() => void) | undefined;
   /** The queue's page, from the URL; each page reveals one more block of pending candidates. */
   page?: number;
   onPageChange: (page: number) => void;
@@ -189,7 +194,12 @@ export function IntakePage({
                 { label: "Oldest", value: allPending.length ? ageText(oldest) : "–" },
               ]}
             />
-            <PasteDispatch draft={draft} draftSource={draftSource} />
+            <PasteDispatch
+              draft={draft}
+              draftSource={draftSource}
+              openNow={pasting}
+              onClosed={onPasteClosed}
+            />
           </div>
         }
       >

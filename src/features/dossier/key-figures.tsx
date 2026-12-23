@@ -8,6 +8,7 @@ import { eyebrowClass } from "@/shared/ui/eyebrow-class";
 import { asOf } from "./figure-change";
 import { FigureDetails, Standing } from "./figure-details";
 import { OwnSideTag } from "./source-profile-tag";
+import { grouped, groupedSpread } from "@/shared/ui/format";
 
 const grid =
   "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1fr)_4.25rem]";
@@ -100,7 +101,7 @@ function FigureRow({
           <span
             className={s.key === "unit_cost" ? "font-mono text-accent" : "font-mono text-primary"}
           >
-            {c.display}
+            {grouped(c.display)}
           </span>
           <Standing of={of} />
           {c.stepChange && (
@@ -109,7 +110,7 @@ function FigureRow({
         </span>
         <span className="hidden font-mono text-xs text-muted-foreground sm:block">
           <span className="sr-only">Spread </span>
-          {spreadText(c) || "—"}
+          {groupedSpread(spreadText(c)) || "—"}
         </span>
         <span className="font-mono text-xs">
           {c.sources} <span className="sm:sr-only">source{c.sources === 1 ? "" : "s"}</span>

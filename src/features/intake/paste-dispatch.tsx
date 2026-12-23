@@ -26,9 +26,14 @@ const SAMPLE = `Telegram dispatch: Russia launched Geran-5 jet drones, one inter
 export function PasteDispatch({
   draft,
   draftSource,
+  openNow,
+  onClosed,
 }: {
   draft?: string | undefined;
   draftSource?: string | undefined;
+  /** Asked for by the address. `onClosed` takes it out again, so the next click opens it anew. */
+  openNow?: boolean | undefined;
+  onClosed?: (() => void) | undefined;
 }) {
   const svc = useServices();
   const dispatches = useDispatches();
@@ -54,6 +59,13 @@ export function PasteDispatch({
       setOpen(true);
     }
   }, [draft, draftSource]);
+  useEffect(() => {
+    if (openNow) setOpen(true);
+  }, [openNow]);
+  const change = (next: boolean) => {
+    setOpen(next);
+    if (!next && openNow) onClosed?.();
+  };
 
   const submit = async () => {
     if (!raw.trim()) return;
@@ -147,7 +159,7 @@ export function PasteDispatch({
   return (
     <>
       <Btn onClick={() => setOpen(true)}>{busy ? "Reading…" : "Paste a dispatch"}</Btn>
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={change}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>Paste a dispatch</SheetTitle>

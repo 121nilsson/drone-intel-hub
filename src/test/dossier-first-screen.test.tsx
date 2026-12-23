@@ -74,7 +74,7 @@ describe("what it can do", () => {
   it("gives each figure its standing and sources, and says why one is unconfirmed", () => {
     render(<CapabilitiesPanel drone={drone} catalog={NONE} />);
     expect(
-      screen.getByRole("button", { name: /Range.*2000 km.*Unconfirmed.*1 source/ }),
+      screen.getByRole("button", { name: /Range.*2,000 km.*Unconfirmed.*1 source/ }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: /Speed.*200 km\/h.*Confirmed/ })).toBeVisible();
     expect(

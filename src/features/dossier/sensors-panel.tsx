@@ -5,6 +5,7 @@ import { capabilityOf } from "@/entities/drone/capabilities";
 import { groupSensors } from "@/entities/drone/sensor-kind";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
 import { Standing } from "./figure-details";
+import { grouped } from "@/shared/ui/format";
 
 export function SensorsPanel({
   drone: d,
@@ -67,7 +68,7 @@ export function SensorsPanel({
                 <li key={s.key}>
                   <p>{s.label}</p>
                   <p className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
-                    {c.display} · {c.sources} source{c.sources === 1 ? "" : "s"}
+                    {grouped(c.display)} · {c.sources} source{c.sources === 1 ? "" : "s"}
                     <Standing of={of} />
                   </p>
                 </li>

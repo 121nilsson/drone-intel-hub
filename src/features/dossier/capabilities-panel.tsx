@@ -29,6 +29,7 @@ import { VariantLines } from "./family-figures-view";
 import { useConsensusOptions } from "./figure-change";
 import { FigureDetails, Standing } from "./figure-details";
 import { useClaimSheet } from "./use-claim-sheet";
+import { grouped, groupedSpread } from "@/shared/ui/format";
 
 interface Tile {
   key: string;
@@ -57,7 +58,7 @@ export function CapabilitiesPanel({ drone, catalog }: { drone: Drone; catalog: r
     : own.map((c, i) => ({
         key: String(i),
         label: c.spec.label,
-        value: c.figure.display,
+        value: grouped(c.figure.display),
         standing: <Standing of={c} />,
         basis: basisOf(c),
         details: <FigureDetails of={c} chips={chips(c.spec)} />,
@@ -120,7 +121,7 @@ export function CapabilitiesPanel({ drone, catalog }: { drone: Drone; catalog: r
 const basisOf = ({ figure: c }: Capability) =>
   [
     c.sources ? `${c.sources} source${c.sources === 1 ? "" : "s"}` : "No report",
-    spreadText(c) && `spread ${spreadText(c)}`,
+    spreadText(c) && `spread ${groupedSpread(spreadText(c))}`,
   ]
     .filter(Boolean)
     .join(" · ");

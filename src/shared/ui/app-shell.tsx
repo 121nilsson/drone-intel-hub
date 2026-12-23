@@ -73,6 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <ThemeToggle iconOnly />
             <Link
               to="/intake"
+              search={{ paste: "1" }}
               aria-label="Ingest"
               className={buttonClass({
                 className:

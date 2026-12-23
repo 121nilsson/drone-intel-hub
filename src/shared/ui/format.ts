@@ -45,3 +45,7 @@ export const grouped = (figure: string): string =>
   figure.replace(/(?<![\d.,\p{L}-])\d{4,}(?=(?:\.\d+)?(?:[–-]\d[\d.]*)?\s?[\p{L}%°])/gu, (n) =>
     Number(n).toLocaleString("en-US"),
   );
+
+/** The same for a spread, which has no unit after it: "1800–2500" reads "1,800–2,500". */
+export const groupedSpread = (spread: string): string =>
+  spread.replace(/(?<![\d.,])\d{4,}/g, (n) => Number(n).toLocaleString("en-US"));

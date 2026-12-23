@@ -5,6 +5,7 @@ import { reasonText } from "@/entities/drone/unconfirmed-reason";
 import { StandingTag } from "@/shared/ui/primitives";
 import { previously, stepSources } from "./figure-change";
 import { supportDetail } from "./source-profiles";
+import { groupedSpread } from "@/shared/ui/format";
 
 /** What each source stated as a range or bound, one line per source: never merged into one range. */
 const statedRanges = (c: Consensus): string[] =>
@@ -48,7 +49,7 @@ export function FigureDetails({ of, chips }: { of: Capability; chips: ReactNode 
           {previously(c.stepChange)} · {stepSources(c.stepChange)}
         </p>
       )}
-      {spreadText(c) && <p className="sm:hidden">Spread {spreadText(c)}</p>}
+      {spreadText(c) && <p className="sm:hidden">Spread {groupedSpread(spreadText(c))}</p>}
       {statedRanges(c).map((line) => (
         <p key={line}>{line}</p>
       ))}
