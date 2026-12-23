@@ -1,5 +1,6 @@
 import {
   DocumentConflictError,
+  RECENT_POST_DAYS,
   type Collection,
   type CollectionMap,
   type DispatchCounts,
@@ -234,13 +235,16 @@ export class PostgresStore implements DocumentStore {
   }
 
   async countPostsBySource(): Promise<SourcePostCount[]> {
-    return [
-      ...(await this.connection()<SourcePostCount[]>`
-        select source_id as "sourceId", status, count(*)::int as posts,
-               count(*) filter (where data->>'outcome' = 'queued')::int as queued
-          from dispatches
-         group by source_id, status`),
-    ];
+    const rows = await this.connection()<(Omit<SourcePostCount, "lastAt"> & { lastAt: Date })[]>`
+      select source_id as "sourceId", status, count(*)::int as posts,
+             count(*) filter (where data->>'outcome' = 'queued')::int as queued,
+             count(*) filter (
+               where created_at > now() - make_interval(days => ${RECENT_POST_DAYS})
+             )::int as recent,
+             max(created_at) as "lastAt"
+        from dispatches
+       group by source_id, status`;
+    return rows.map((r) => ({ ...r, lastAt: r.lastAt.toISOString() }));
   }
 
   private async upsert<C extends Collection>(

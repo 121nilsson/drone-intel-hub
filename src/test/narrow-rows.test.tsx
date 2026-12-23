@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Procurement } from "@/entities/procurement/types";
-import type { MonitoredSource } from "@/entities/source/types";
 import { ProcurementPage } from "@/features/procurement/procurement-page";
-import { SourceRow } from "@/features/sources/source-row";
 
 const state = vi.hoisted(() => ({ procurements: [] as unknown[] }));
 
@@ -31,35 +29,6 @@ vi.mock("@/shared/infra/use-services", async (original) => ({
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-});
-
-describe("a monitored source on a phone", () => {
-  const source: MonitoredSource = {
-    id: "s1",
-    name: "Example bulletin",
-    platform: "RSS",
-    handle: "https://example.org/feed",
-    domain: "Air",
-  } as MonitoredSource;
-
-  it("keeps settings and rare actions behind Edit, and says what they are set to", () => {
-    render(<SourceRow s={source} y={undefined} busy={null} onSync={vi.fn()} />);
-    const remove = screen.getByRole("button", { name: "Remove" });
-    const settings = screen.getAllByRole("combobox")[0]!;
-    // Hidden below sm only: from there up they show whether or not Edit was pressed.
-    expect(remove).toHaveClass("hidden", "sm:inline-flex");
-    expect(settings.closest(".hidden")).toHaveClass("sm:flex");
-    expect(screen.getByText(/kind unclassified/, { selector: "p" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit Example bulletin" }));
-    expect(remove).not.toHaveClass("hidden");
-    expect(settings.closest(".hidden")).toBeNull();
-    const done = screen.getByRole("button", { name: "Done editing Example bulletin" });
-    expect(done).toHaveAttribute("aria-expanded", "true");
-
-    fireEvent.click(done);
-    expect(remove).toHaveClass("hidden");
-  });
 });
 
 describe("a contract where the table has no room", () => {

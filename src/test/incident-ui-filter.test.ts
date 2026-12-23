@@ -56,6 +56,8 @@ describe("the address of the Events page", () => {
   it("reads a place id the router took for a number, and leaves the default period out", () => {
     expect(parseEventsSearch({ place: 703448, days: "90" })).toEqual({ place: "703448", days: 90 });
     expect(parseEventsSearch({ days: 7 })).toEqual({});
+    expect(parseEventsSearch({ outlets: "3" })).toEqual({ outlets: 3 });
+    expect(parseEventsSearch({ outlets: 4 })).toEqual({});
   });
 
   it("changes one part and takes away what is emptied", () => {

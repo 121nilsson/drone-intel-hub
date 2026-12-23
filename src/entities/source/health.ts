@@ -16,7 +16,8 @@ export const FAILURES_BEFORE_PAUSE = 3;
 export const PAUSE_MS = 7 * 86_400_000;
 
 /**
- * Consecutive 200-replies-with-no-posts at which a source counts as silent on the Sources page.
+ * Consecutive 200-replies-with-no-posts at which the Sources page says so in the source's sheet.
+ * Its status "Silent" is another measure: no new post in 30 days (features/sources/source-status.ts).
  * Silence is deliberately never a failure: a feed that publishes once a week legally returns
  * nothing on 97% of the cron's ticks, and pausing it for that would cost a week of intel. The
  * streak only marks the source, and feeds the fleet check in platformDrift, which catches the
@@ -193,7 +194,7 @@ export function reenable(): Partial<MonitoredSource> {
 /**
  * A source the system turned off gets one probe fetch a week, so a site that came back is
  * re-enabled by itself. Only a system disable is probed: it always writes `disabledReason`, and an
- * analyst's toggle (features/sources/source-row.tsx) never does, nor does reenable() above.
+ * analyst's toggle (features/sources/source-sheet.tsx) never does, nor does reenable() above.
  * After MAX_PROBES failed probes the source is left for a person.
  */
 export const PROBE_EVERY_MS = 7 * 86_400_000;
@@ -230,7 +231,7 @@ export function afterProbe(
 export function silenceNotice(s: MonitoredSource): string | null {
   const n = s.emptyStreak ?? 0;
   if (n < SILENT_RUNS) return null;
-  return `Silent: ${n} fetches in a row returned no posts — parser drift or a channel gone quiet`;
+  return `The last ${n} fetches came back without a single post: its format changed, or it is empty`;
 }
 
 export interface DriftInput {

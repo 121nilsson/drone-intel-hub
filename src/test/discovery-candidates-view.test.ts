@@ -179,11 +179,11 @@ describe("discovery candidates view", () => {
       outlets: 2,
       headline: true,
     });
-    expect(state("tg:almostchan")).toMatchObject({ state: "below_bar", headline: true });
+    expect(state("tg:almostchan")).toMatchObject({ state: "below_bar", headline: false });
     expect(state("tg:almostchan")!.detail).toBe("below the bar: 2 of 3 citations");
     expect(state("tg:lonelychan")).toMatchObject({ state: "below_bar", headline: false });
     expect(state("tg:lonelychan")!.detail).toBe("below the bar: 1 of 3 citations, 1 of 2 outlets");
-    expect(state("tg:declinedchan")).toMatchObject({ state: "declined" });
+    expect(state("tg:declinedchan")).toMatchObject({ state: "declined", headline: false });
     expect(state("tg:declinedchan")!.detail).toContain("only 2 parsed posts");
     expect(state("tg:declinedchan")!.detail).toContain("tried again from 2027-01-08");
     expect(state("tg:removedchan")).toMatchObject({ state: "removed", headline: false });
