@@ -1,7 +1,7 @@
 # Plan 2: gap search that searches
 
 Part of the [lift plan](lift-plan.md). The largest effect. Switch it on after
-[plan 1](lift-1-carried-figures.md). Needs the owner's search provider.
+[plan 1](lift-1-carried-figures.md). The search provider is our own SearXNG container.
 
 ## Problem
 
@@ -81,7 +81,8 @@ Pace: half the slots is about 20 systems a day, so all the targets take about fi
 
 **Stop:** fewer than 8 of the 40 systems gain a right figure (about 13 are expected), or more than a
 quarter of the stored figures are wrong, or more than 2 wrong ones are confirmed. In the first case try
-the other provider once. In the others, fix the path that let them through before any more searches.
+other engines in `docker/searxng/settings.yml` once. In the others, fix the path that let them
+through before any more searches.
 
 ## Shown in the UI
 

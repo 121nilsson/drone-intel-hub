@@ -1,0 +1,37 @@
+# The search service gap collection asks (docker-compose.yml, SEARXNG_URL). Merged over the
+# defaults of the pinned image.
+use_default_settings:
+  engines:
+    # Chosen by trial on 2026-12-23, without keys. Of 19 engines six answered this server; Google
+    # itself, Qwant, Yep and others refused it. Of the first five results for 12 systems, those that
+    # named the system: keenable 51 of 60, yahoo 40, google cse 39, against bing 5 of 20 and mwmbl
+    # 4 of 28, which are left out. duckduckgo answers a few searches and then asks for a CAPTCHA;
+    # SearXNG pauses an engine that refuses and the rest answer.
+    keep_only:
+      - google cse
+      - keenable
+      - yahoo
+      - duckduckgo
+
+engines:
+  - name: keenable
+    disabled: false
+  - name: yahoo
+    disabled: false
+
+general:
+  enable_metrics: false
+
+search:
+  autocomplete: ""
+  # The app reads json; without it here the service answers 403.
+  formats: [html, json]
+
+server:
+  # Only the app reaches the service (no published port), so there is nobody to limit.
+  limiter: false
+
+outgoing:
+  # Below the app's own 10 s timeout (SEARCH_TIMEOUT_MS), so a slow engine costs its results only.
+  request_timeout: 6.0
+  max_request_timeout: 8.0

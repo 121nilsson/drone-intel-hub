@@ -24,6 +24,9 @@ docker compose up -d --build         # PostgreSQL + the app on http://localhost:
 - **Roll back:** `git checkout <commit>` and the same command.
 - **Logs:** `docker compose logs -f app`.
 - **Settings:** every variable is described in `.env.example` and `.env.local.example`.
+- **Web search:** the `searxng` container is started with the rest. The app searches with it when
+  `SEARXNG_URL=http://searxng:8080` is set in `.env.local`; its engines are chosen in
+  `docker/searxng/settings.yml`.
 
 Without any provider key the app runs on its built-in heuristic engine; without `DATABASE_URL` it
 stores everything in the browser.

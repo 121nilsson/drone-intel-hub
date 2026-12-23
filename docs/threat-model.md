@@ -173,6 +173,9 @@ cannot redirect the collector inward.
 Trusted on purpose, because they are often internal: a source URL whose host is not public (a feed
 container on the compose network), `X_BRIDGE_BASE`, `SEARXNG_URL` and the provider base URLs.
 Whoever can edit sources or the environment can point the server anywhere; see the last section.
+The SearXNG container is other people's code that reads the open web: it has a network with the app
+only, no published port and none of our keys. Its answers are search results like any other, so
+every URL in them goes through the guard.
 
 Residual: the address check resolves the name separately from the fetch, so a DNS-rebinding race is
 possible. A post's own link is rendered as an anchor without a scheme check beyond what React

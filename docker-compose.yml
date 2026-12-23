@@ -52,6 +52,7 @@ services:
     volumes:
       # Image bytes. A named volume, like pgdata: it survives rebuilds and `docker compose down`.
       - media:/app/media
+    networks: [default, search]
     depends_on:
       db:
         condition: service_healthy
@@ -88,6 +89,32 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # Web search for gap collection, free and without a key. Used when SEARXNG_URL=http://searxng:8080
+  # is set (.env.local) and no Brave key is. No published port, and a network of its own: the app
+  # reaches it, and it does not reach the database.
+  searxng:
+    # Pinned. The engines change their pages now and then: when searches start to fail, move the tag.
+    image: searxng/searxng:2026.12.23-83df62b08
+    restart: unless-stopped
+    # The service wants a secret of its own for links it signs. Nothing here keeps such a link, so
+    # each start makes a new one and there is no setting to fill in.
+    entrypoint:
+      - sh
+      - -c
+      - export SEARXNG_SECRET="$$(head -c 32 /dev/urandom | base64 -w 0)" && exec /usr/local/searxng/entrypoint.sh
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    volumes:
+      - ./docker/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    networks: [search]
+
+networks:
+  search:
 
 volumes:
   pgdata:
