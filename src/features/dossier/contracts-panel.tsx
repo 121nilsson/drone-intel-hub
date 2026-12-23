@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Panel } from "@/shared/ui/primitives";
+import { EmptyNote, Panel } from "@/shared/ui/primitives";
 import { ContractRow } from "@/shared/ui/contracts";
 import { type Drone } from "@/entities/drone/types";
 import { contractsForDrone } from "@/entities/procurement/match";
@@ -37,9 +37,7 @@ export function ContractsPanel({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No contract or production-deal records linked to this system yet.
-        </p>
+        <EmptyNote>None reported.</EmptyNote>
       )}
     </Panel>
   );

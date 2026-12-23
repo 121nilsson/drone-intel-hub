@@ -55,6 +55,7 @@ interface Aside {
   why: string;
 }
 
+/** `preview` is the one main picture for the page's header; the panel itself holds them all. */
 export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?: boolean }) {
   const svc = useServices();
   const dispatches = useDispatches();
@@ -100,7 +101,6 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
   }, [own, resembling, thumbs]);
   const [open, setOpen] = useState<number | null>(null);
   const [asideOpen, setAsideOpen] = useState(false);
-  const [selected, setSelected] = useState<string>();
 
   // The image record of the copy each group shows, from the post that carried it.
   const itemOf = (g: PhotoGroup): LightboxItem | undefined => {
@@ -217,7 +217,7 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
       </div>
     );
 
-  const featured = ordered.find((g) => g.asset === selected) ?? ordered[0];
+  const featured = ordered[0];
   const featureItem = featured && itemOf(featured);
   const viewer = open !== null && open >= 0 && (
     <MediaLightbox
@@ -230,57 +230,24 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
       onRemoved={onRemoved}
     />
   );
-  if (preview && featured && featureItem) {
+  if (preview) {
+    if (!featureItem) return null;
     return (
-      <Panel
-        icon={Images}
-        title="Images"
-        right={
-          <div className="flex items-center gap-3">
-            <SectionLink id="images">View all ({ordered.length})</SectionLink>
-            <ImageBlurToggle />
-          </div>
-        }
-      >
+      <div className="flex w-20 shrink-0 flex-col gap-1 sm:w-36">
         <Thumb
-          key={featured.asset}
           m={featureItem.media}
           sourceName={featureItem.sourceName}
           blur={blur}
           asset={assets.get(featured.asset)}
-          size="block w-full aspect-[2/1] [&_img]:object-contain bg-background"
+          size="block w-full aspect-square bg-background sm:aspect-[4/3]"
           label={graphics.includes(featured) ? "Render or graphic" : undefined}
           onOpen={() => openAsset(featured.asset)}
         />
-        {ordered.length > 1 && (
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {ordered.slice(0, 3).map((g) => {
-              const item = itemOf(g);
-              return (
-                item && (
-                  <Thumb
-                    key={g.asset}
-                    m={item.media}
-                    sourceName={item.sourceName}
-                    blur={blur}
-                    asset={assets.get(g.asset)}
-                    size={"block w-full aspect-[2/1] " + (featured === g ? "border-primary" : "")}
-                    label={graphics.includes(g) ? "Graphic" : undefined}
-                    onOpen={() => setSelected(g.asset)}
-                  />
-                )
-              );
-            })}
-          </div>
-        )}
-        <p className="mt-2 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          First seen here {featured.firstSeen.sourceName} · {featured.firstSeen.at.slice(0, 10)} ·{" "}
-          {featured.outlets} outlet{featured.outlets === 1 ? "" : "s"} · {featured.versions} version
-          {featured.versions === 1 ? "" : "s"}
-        </p>
-        <ResemblanceNote asset={assets.get(featured.asset)} ids={ids} />
+        <SectionLink id="images">
+          {ordered.length} image{ordered.length === 1 ? "" : "s"}
+        </SectionLink>
         {viewer}
-      </Panel>
+      </div>
     );
   }
   return (

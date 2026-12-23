@@ -7,23 +7,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { type Drone } from "@/entities/drone/types";
+import { CompareLink } from "./header-actions";
 import { DOSSIER_SECTIONS } from "./dossier-sections";
 
-export function MobileDock({ drone: d, counterparts }: { drone: Drone; counterparts: Drone[] }) {
+export function MobileDock({
+  drone: d,
+  counterpart,
+}: {
+  drone: Drone;
+  counterpart: Drone | undefined;
+}) {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 flex gap-2 border-t border-border bg-card p-2 sm:hidden">
-      {/* Compare would deep-link to an arbitrary fallback system when no counterpart is linked;
-            hiding it keeps "Jump to…" and "Posts" as the honest two actions. */}
-      {counterparts.length > 0 && (
-        <Link
-          data-testid="compare-link"
-          to="/counterparts"
-          search={{ a: d.id, b: counterparts[0]?.id ?? "" }}
-          className={buttonClass({ className: "flex-1 justify-center" })}
-        >
-          Compare
-        </Link>
-      )}
+      <CompareLink drone={d} counterpart={counterpart} className="flex-1 justify-center" />
       <Link
         data-testid="source-posts-link"
         to="/dispatches"

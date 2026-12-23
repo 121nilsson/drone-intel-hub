@@ -1,33 +1,15 @@
-import { useMemo, useState } from "react";
-import { consensus, sourceRangeText, spreadText } from "@/entities/drone/consensus";
-import { familyFigures, familyGroups, familyHeadlines } from "@/entities/drone/family-figures";
-import { groupSpecs, topSpecs } from "@/entities/drone/spec-groups";
-import { locateClaim, specIdentity } from "@/entities/drone/claim-review";
+import { useMemo } from "react";
+import { capabilityOf } from "@/entities/drone/capabilities";
+import { familyFigures, familyGroups } from "@/entities/drone/family-figures";
+import { groupSpecs } from "@/entities/drone/spec-groups";
+import { specIdentity } from "@/entities/drone/claim-review";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
-import { ConfidenceTag, Tag, Eyebrow, StandingTag } from "@/shared/ui/primitives";
-import { DataTable, type Column } from "@/shared/ui/data-table";
-import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { Eyebrow } from "@/shared/ui/primitives";
 import { KeyFigures } from "./key-figures";
-import { ClaimChip } from "./claim-chip";
 import { rangeText } from "./family-figures-text";
 import { VariantLines } from "./family-figures-view";
-import { asOf, previously, stepSources, useConsensusOptions } from "./figure-change";
-import { OwnSideTag } from "./source-profile-tag";
-import { supportDetail } from "./source-profiles";
-import { ProvenanceSheet } from "./provenance-sheet";
-import type { ClaimSelection } from "./provenance-types";
-
-/** What each source stated as a range or bound, one line per source: never merged into one range. */
-function statedRanges(c: ReturnType<typeof consensus>): string[] {
-  return (c.explicitRanges ?? []).map(
-    (r) => `${r.source.split(" · ")[0] ?? r.source}: ${sourceRangeText(r)}`,
-  );
-}
-
-function liveSelection(drone: Drone, sel: ClaimSelection): ClaimSelection | null {
-  const found = locateClaim(drone, sel.spec.key, sel.claim);
-  return found && specIdentity(found.spec) === specIdentity(sel.spec) ? found : null;
-}
+import { useConsensusOptions } from "./figure-change";
+import { useClaimSheet } from "./use-claim-sheet";
 
 /**
  * The consensus table. A family (Geran) reports its variants' figures - a range and one line per
@@ -35,69 +17,10 @@ function liveSelection(drone: Drone, sel: ClaimSelection): ClaimSelection | null
  * consensus headline: the piston and the jet reported under one name are not one aircraft's speed.
  * Any other entry, and a family none of whose variants holds a figure, gets the plain table.
  */
-export function SpecTable({
-  drone,
-  catalog = [],
-  preview = false,
-}: {
-  drone: Drone;
-  catalog?: readonly Drone[];
-  preview?: boolean;
-}) {
+export function SpecTable({ drone, catalog = [] }: { drone: Drone; catalog?: readonly Drone[] }) {
   const options = useConsensusOptions(drone);
   const family = useMemo(() => familyFigures(drone, catalog, options), [drone, catalog, options]);
-  const [openLines, setOpenLines] = useState<ReadonlySet<string>>(new Set());
-  const toggleLine = (key: string) =>
-    setOpenLines((was) => {
-      const next = new Set(was);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-  if (!family) return <OwnSpecTable drone={drone} preview={preview} />;
-  if (preview)
-    return (
-      <section aria-label="Figures by variant">
-        <p className="font-mono text-xs uppercase text-muted-foreground">By variant</p>
-        <div className="mt-2 space-y-2">
-          {Array.from(
-            new Set([
-              ...familyHeadlines(family, 7),
-              ...familyGroups(family).flatMap((g) => g.attributes),
-            ]),
-          )
-            .slice(0, 7)
-            .map((a, i) => {
-              const disputed = a.lines.some((l) => l.consensus.disputed);
-              const unconfirmed = a.lines.some((l) => l.consensus.unconfirmed);
-              return (
-                <DisclosureRow
-                  as="div"
-                  size="sm"
-                  key={i}
-                  title={
-                    <>
-                      {a.spec.label} <span className="font-mono text-primary">{rangeText(a)}</span>
-                    </>
-                  }
-                  count={`${a.lines.length} variant${a.lines.length === 1 ? "" : "s"}`}
-                  meta={
-                    disputed || unconfirmed ? (
-                      <>
-                        {disputed && <StandingTag state="disputed" />}
-                        {unconfirmed && <StandingTag state="unconfirmed" />}
-                      </>
-                    ) : undefined
-                  }
-                  open={openLines.has(String(i))}
-                  onToggle={() => toggleLine(String(i))}
-                >
-                  <VariantLines attribute={a} />
-                </DisclosureRow>
-              );
-            })}
-        </div>
-      </section>
-    );
+  if (!family) return <OwnSpecTable drone={drone} />;
   return (
     <div className="space-y-6" data-testid="family-specs">
       <section aria-label="Figures by variant">
@@ -133,273 +56,73 @@ export function SpecTable({
             Posts that name the family and not one variant. These are reports, not a figure for any
             one aircraft, so no consensus is shown.
           </p>
-          <OwnSpecTable drone={drone} plain />
+          <FamilyReports drone={drone} />
         </section>
       )}
     </div>
   );
 }
 
-/** Reserve a line for price and fill unranked slots in the full table's reading order. */
-function keySpecs(specs: SpecAttribute[]) {
-  const cost = specs.find((s) => s.key === "unit_cost");
-  const ordered = new Set([...topSpecs(specs, 7), ...groupSpecs(specs).flatMap((g) => g.specs)]);
-  if (cost) ordered.delete(cost);
-  return cost ? [...Array.from(ordered).slice(0, 6), cost] : Array.from(ordered).slice(0, 7);
+/** What was filed on the family itself: the claims of each attribute, with no figure over them. */
+function FamilyReports({ drone }: { drone: Drone }) {
+  const { chips, sheet } = useClaimSheet(drone);
+  return (
+    <>
+      {groupSpecs(drone.specs).map((g) => (
+        <div key={g.id} className="mt-3">
+          <Eyebrow>{g.label}</Eyebrow>
+          <ul className="divide-y divide-border">
+            {g.specs.map((s, i) => (
+              <li key={`${specIdentity(s)}|${i}`} className="py-2" data-testid={`spec-${s.key}`}>
+                <p className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                  {s.label}
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {s.claims.length} report{s.claims.length === 1 ? "" : "s"}
+                  </span>
+                </p>
+                {chips(s)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {sheet}
+    </>
+  );
 }
 
-function OwnSpecTable({
-  drone,
-  plain = false,
-  preview = false,
-}: {
-  drone: Drone;
-  plain?: boolean;
-  preview?: boolean;
-}) {
-  const [sel, setSel] = useState<ClaimSelection | null>(null);
+function OwnSpecTable({ drone }: { drone: Drone }) {
   const options = useConsensusOptions(drone);
-  // The sheet reads the selection from the live entry, so a verdict given in it shows at once
-  // instead of on the copy that was clicked.
-  const live = sel ? liveSelection(drone, sel) : null;
-  const rows = useMemo(
-    () => (preview ? keySpecs(drone.specs) : drone.specs),
-    [drone.specs, preview],
-  );
-  // Each row reads its consensus in several columns; compute it once per attribute.
-  const consensusBySpec = useMemo(
-    () => new Map(rows.map((s) => [s, consensus(s, options)])),
-    [rows, options],
+  const { chips, sheet } = useClaimSheet(drone);
+  const figures = useMemo(
+    () => new Map(drone.specs.map((s) => [s, capabilityOf(s, options)])),
+    [drone.specs, options],
   );
   // This index is just a React key for the displayed row, never a claim placement.
   const rowKeys = useMemo(
     () => new Map(drone.specs.map((s, i) => [s, `${specIdentity(s)}|${i}`])),
     [drone.specs],
   );
-  const cons = (s: SpecAttribute) => consensusBySpec.get(s) ?? consensus(s, options);
-  const chips = (s: SpecAttribute) => (
-    <div className="mt-1.5 flex flex-wrap gap-1">
-      {s.claims.map((claim, i) => (
-        <ClaimChip key={i} claim={claim} onOpen={() => setSel({ spec: s, claim })} />
-      ))}
-    </div>
-  );
-  // Fixed widths: a source URL is a long unbroken string, and under auto layout it took every
-  // pixel and crammed the value columns together.
-  const columns: Column<SpecAttribute>[] = plain
-    ? [
-        {
-          id: "attribute",
-          header: "Attribute",
-          width: "85%",
-          cell: (s) => (
-            <>
-              {s.label}
-              {chips(s)}
-            </>
-          ),
-        },
-        {
-          id: "reports",
-          header: "Reports",
-          width: "15%",
-          className: "font-mono text-xs",
-          cell: (s) => s.claims.length,
-        },
-      ]
-    : [
-        {
-          id: "attribute",
-          header: "Attribute",
-          width: "44%",
-          cell: (s) => (
-            <>
-              {s.label}{" "}
-              {s.discoveredBy === "ai" && (
-                <Tag tone="accent" className="ml-1">
-                  AI-discovered
-                </Tag>
-              )}
-              {chips(s)}
-            </>
-          ),
-        },
-        {
-          id: "consensus",
-          header: "Consensus",
-          width: "19%",
-          className: "font-mono text-primary",
-          cell: (s) => {
-            const c = cons(s);
-            return (
-              <>
-                {c.display}{" "}
-                {c.stepChange && (
-                  <span className="block font-sans text-[11px] text-muted-foreground">
-                    {asOf(c.stepChange)} · {previously(c.stepChange)}
-                  </span>
-                )}
-                {c.disputed && <StandingTag state="disputed" className="ml-1" />}
-                {c.unconfirmed && <StandingTag state="unconfirmed" className="ml-1" />}
-                <OwnSideTag support={c.support} />
-              </>
-            );
-          },
-        },
-        {
-          id: "spread",
-          header: "Spread",
-          width: "12%",
-          className: "font-mono text-xs text-muted-foreground",
-          cell: (s) => {
-            const c = cons(s);
-            const ranges = statedRanges(c);
-            return (
-              <>
-                {spreadText(c) || (ranges.length ? "" : "—")}
-                {/* What each source stated as a range or bound; the card shows the same lines. */}
-                {ranges.map((line) => (
-                  <span key={line} className="block text-[11px] [overflow-wrap:anywhere]">
-                    {line}
-                  </span>
-                ))}
-              </>
-            );
-          },
-        },
-        {
-          id: "sources",
-          header: "Sources",
-          width: "14%",
-          className: "font-mono text-xs",
-          cell: (s) => {
-            const c = cons(s);
-            return (
-              <>
-                {c.sources}
-                {c.support && (
-                  <span className="block text-[11px] text-muted-foreground">
-                    {supportDetail(c.support)}
-                  </span>
-                )}
-                {c.stepChange && (
-                  <span className="block text-[11px] text-muted-foreground">
-                    {stepSources(c.stepChange)}
-                  </span>
-                )}
-              </>
-            );
-          },
-        },
-        {
-          id: "confidence",
-          header: "Conf.",
-          width: "11%",
-          cell: (s) => <ConfidenceTag level={cons(s).confidence} />,
-        },
-      ];
+  // What sources disagree on is read first; every attribute has one row, there or in its group.
+  const sections = useMemo(() => {
+    const disputed = (s: SpecAttribute) => !!figures.get(s)?.figure.disputed;
+    const first = groupSpecs(drone.specs)
+      .flatMap((g) => g.specs)
+      .filter(disputed);
+    return [
+      ...(first.length ? [{ id: "disputed", label: "Disputed", specs: first }] : []),
+      ...groupSpecs(drone.specs.filter((s) => !disputed(s))),
+    ];
+  }, [drone.specs, figures]);
   return (
     <>
-      {sel && !live && (
-        <p role="alert" className="text-sm text-destructive">
-          The selected claim changed or matches more than one row. Check the current specifications.
-        </p>
-      )}
-      {preview ? (
-        <KeyFigures
-          specs={rows}
-          value={cons}
-          rowKey={(s) => rowKeys.get(s)!}
-          details={(s) => (
-            <>
-              {statedRanges(cons(s)).map((line, i) => (
-                <p key={i}>{line}</p>
-              ))}
-              {chips(s)}
-            </>
-          )}
-        />
-      ) : (
-        <DataTable
-          bare
-          label="Specifications"
-          columns={columns}
-          rows={drone.specs}
-          sections={groupSpecs(drone.specs).map((g) => ({
-            id: g.id,
-            label: g.label,
-            rows: g.specs,
-          }))}
-          rowKey={(s) => rowKeys.get(s)!}
-          tableFrom={plain ? "xl" : "5xl"}
-          card={(s) => {
-            if (plain)
-              return (
-                <div data-testid={`spec-${s.key}`}>
-                  <p className="text-sm">{s.label}</p>
-                  <p className="font-mono text-xs text-muted-foreground">
-                    {s.claims.length} report{s.claims.length === 1 ? "" : "s"}
-                  </p>
-                  {chips(s)}
-                </div>
-              );
-            const c = cons(s);
-            return (
-              // The name and the claims on the left, the figure and what it rests on on the right;
-              // on a phone the figure comes between the two.
-              <div
-                data-testid={`spec-${s.key}`}
-                className="grid gap-x-5 @xl/table:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @xl/table:grid-rows-[auto_1fr]"
-              >
-                <div className="flex items-start justify-between gap-2 @xl/table:justify-start">
-                  <p className="text-sm">
-                    {s.label}
-                    {s.discoveredBy === "ai" && (
-                      <Tag tone="accent" className="ml-1.5">
-                        AI
-                      </Tag>
-                    )}
-                  </p>
-                  <ConfidenceTag level={c.confidence} />
-                </div>
-                <div className="min-w-0 @xl/table:col-start-2 @xl/table:row-span-2 @xl/table:row-start-1">
-                  <p className="mt-1 font-mono text-lg text-primary @xl/table:mt-0">
-                    {c.display}
-                    {c.disputed && <StandingTag state="disputed" className="ml-2" />}
-                    {c.unconfirmed && <StandingTag state="unconfirmed" className="ml-2" />}
-                    <OwnSideTag support={c.support} />
-                  </p>
-                  {c.stepChange && (
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {asOf(c.stepChange)} · {previously(c.stepChange)} ·{" "}
-                      {stepSources(c.stepChange)}
-                    </p>
-                  )}
-                  <p className="font-mono text-xs text-muted-foreground">
-                    {spreadText(c) ? `${spreadText(c)} · ` : ""}
-                    {c.sources} source{c.sources === 1 ? "" : "s"}
-                    {c.unconfirmedClaims ? ` · ${c.unconfirmedClaims} unconfirmed left out` : ""}
-                    {c.support ? ` · ${supportDetail(c.support)}` : ""}
-                  </p>
-                  {statedRanges(c).map((line) => (
-                    <p key={line} className="font-mono text-[11px] text-muted-foreground">
-                      {line}
-                    </p>
-                  ))}
-                </div>
-                {chips(s)}
-              </div>
-            );
-          }}
-        />
-      )}
-      <ProvenanceSheet
-        selection={live}
-        droneId={drone.id}
-        droneName={drone.name}
-        specs={drone.specs}
-        onClose={() => setSel(null)}
+      <KeyFigures
+        sections={sections}
+        read={(s) => figures.get(s) ?? capabilityOf(s, options)}
+        rowKey={(s) => rowKeys.get(s)!}
+        chips={chips}
       />
+      {sheet}
     </>
   );
 }

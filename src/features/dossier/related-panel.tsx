@@ -1,76 +1,109 @@
 import { Network } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { EDGE_TYPE_LABELS, RelatedRail, type GraphEdge } from "@/shared/ui/intel-graph";
-import { Btn, Panel, Tag } from "@/shared/ui/primitives";
+import { useMemo, useState } from "react";
+import {
+  EDGE_TYPE_LABELS,
+  RelatedRail,
+  strongestLinks,
+  type GraphEdge,
+  type SystemLink,
+} from "@/shared/ui/intel-graph";
+import { Btn, Eyebrow, Panel } from "@/shared/ui/primitives";
 import { Select } from "@/shared/ui/fields";
 import { SectionLink } from "./dossier-navigation";
 
-export function RelatedPanel({
-  edges,
-  preview = false,
-}: {
-  edges: GraphEdge[];
-  preview?: boolean;
-}) {
+const STRONGEST = 10;
+
+/** The ten strongest links, grouped, with how many there are in all. Every link is under Intelligence. */
+export function StrongestLinks({ edges }: { edges: GraphEdge[] }) {
+  const { groups, shown, systems, weak } = useMemo(() => strongestLinks(edges, STRONGEST), [edges]);
+  const n = (count: number) => count.toLocaleString("en-US");
+  return (
+    <Panel
+      id="related-preview"
+      icon={Network}
+      title="Related intelligence"
+      right={systems > 0 && <SectionLink id="related">View all</SectionLink>}
+    >
+      <p className="text-sm text-muted-foreground">
+        {!systems
+          ? "No other system in the catalogue is linked to this one."
+          : shown
+            ? `The ${shown === 1 ? "strongest" : `${shown} strongest`} of ${n(systems)} linked systems.`
+            : `No strong link among ${n(systems)} linked systems.`}
+      </p>
+      {groups.map((g) => (
+        <section key={g.id} className="mt-3">
+          <Eyebrow as="h3">{g.label}</Eyebrow>
+          <ul className="divide-y divide-border">
+            {g.links.map((link) => (
+              <LinkRow key={link.id} link={link} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      {weak > 0 && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {n(weak)} {weak === 1 ? "shares" : "share"} only a radio band, an operator or a reference
+          page with it, which says little.
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function LinkRow({ link: { label, edge } }: { link: SystemLink }) {
+  return (
+    <li>
+      <Link
+        to={edge.deepLink.route}
+        search={edge.deepLink.search ?? {}}
+        hash={edge.deepLink.hash?.replace(/^#+/, "") ?? ""}
+        title={edge.evidence.join(" · ")}
+        className="block py-1.5 text-sm hover:text-primary [overflow-wrap:anywhere]"
+      >
+        {label}
+        <span className="block text-xs text-muted-foreground">
+          {edge.type === "counterpart" ? EDGE_TYPE_LABELS.counterpart : edge.evidence[0]}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+export function RelatedPanel({ edges }: { edges: GraphEdge[] }) {
   const [type, setType] = useState("");
   const [limit, setLimit] = useState(20);
-  if (preview && !edges.length) return null;
   const filtered = type ? edges.filter((edge) => edge.type === type) : edges;
   return (
     <Panel
-      id={preview ? "related-preview" : "related"}
+      id="related"
       icon={Network}
       title="Related intelligence"
       right={
-        preview ? (
-          <SectionLink id="related">View all ({edges.length})</SectionLink>
-        ) : (
-          <Select
-            aria-label="Filter related intelligence"
-            value={type}
-            onChange={(e) => {
-              setType(e.target.value);
-              setLimit(20);
-            }}
-            size="sm"
-          >
-            <option value="">All types ({edges.length})</option>
-            {Array.from(new Set(edges.map((edge) => edge.type))).map((t) => (
-              <option key={t} value={t}>
-                {EDGE_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </Select>
-        )
+        <Select
+          aria-label="Filter related intelligence"
+          value={type}
+          onChange={(e) => {
+            setType(e.target.value);
+            setLimit(20);
+          }}
+          size="sm"
+        >
+          <option value="">All types ({edges.length})</option>
+          {Array.from(new Set(edges.map((edge) => edge.type))).map((t) => (
+            <option key={t} value={t}>
+              {EDGE_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </Select>
       }
     >
-      {preview ? (
-        <ul className="divide-y divide-border">
-          {edges.slice(0, 3).map((edge, i) => (
-            <li key={i}>
-              <Link
-                to={edge.deepLink.route}
-                search={edge.deepLink.search ?? {}}
-                hash={edge.deepLink.hash?.replace(/^#+/, "") ?? ""}
-                title={edge.evidence.join(" · ")}
-                className="flex flex-wrap items-center justify-between gap-1 py-1.5 text-sm hover:text-primary"
-              >
-                <span className="min-w-0 [overflow-wrap:anywhere]">{edge.targetLabel}</span>
-                <Tag tone="accent">{EDGE_TYPE_LABELS[edge.type]}</Tag>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <>
-          <RelatedRail edges={filtered} maxItems={limit} title="Connections" />
-          {limit < filtered.length && (
-            <Btn size="sm" variant="ghost" onClick={() => setLimit((n) => n + 20)}>
-              Show more ({filtered.length - limit} remaining)
-            </Btn>
-          )}
-        </>
+      <RelatedRail edges={filtered} maxItems={limit} title="Connections" />
+      {limit < filtered.length && (
+        <Btn size="sm" variant="ghost" onClick={() => setLimit((n) => n + 20)}>
+          Show more ({filtered.length - limit} remaining)
+        </Btn>
       )}
     </Panel>
   );

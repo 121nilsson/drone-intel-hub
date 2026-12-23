@@ -8,6 +8,7 @@ import {
   type Collection,
   type GuardedDroneChange,
   type SourcePostCount,
+  type SystemPostCount,
   type StoreCursor,
 } from "@/shared/contracts/store";
 import type { Drone } from "@/entities/drone/types";
@@ -239,6 +240,27 @@ export const fetchPostsBySource = createServerFn({ method: "POST" }).handler(
     return s.countPostsBySource ? s.countPostsBySource() : null;
   },
 );
+
+/** A merge group is a handful of entries. */
+const MAX_GROUP = 100;
+
+/** Posts per source filed under a system, over the whole archive; null when it cannot be counted. */
+export const fetchPostsAbout = createServerFn({ method: "POST" })
+  .validator((d: { ids: string[] }) => {
+    const ids = d?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_GROUP)
+      throw new Error("Invalid ids");
+    if (ids.some((id) => typeof id !== "string" || !id || id.length > 200))
+      throw new Error("Invalid ids");
+    return { ids };
+  })
+  .handler(async ({ data }): Promise<SystemPostCount[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.countPostsAbout ? s.countPostsAbout(data.ids) : null;
+  });
 
 const MAX_CLAIM = 200;
 
