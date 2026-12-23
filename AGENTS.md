@@ -187,7 +187,8 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
 - Tests run in Node. A test that needs a DOM or `localStorage` starts with
   `// @vitest-environment jsdom`; jsdom in every file cost about a third of the test run.
 - Skills in `.claude/skills/`: `layer-boundaries` (placing code), `refactor-waves` (moves),
-  `autonomy-change` (a new loop, switch, ledger event or proposal kind).
+  `autonomy-change` (a new loop, switch, ledger event or proposal kind), `commit-message` (every
+  commit says in English what changed, why, what was wrong before, and the numbers when measured).
 - A path named in a doc must exist (`src/test/docs-paths.test.ts`).
 - On Windows, run tests from `C:\dev\drone-intel-hub` with an upper-case drive letter; from
   `c:\dev\...` every vitest file fails with `Cannot read properties of undefined (reading 'config')`.
