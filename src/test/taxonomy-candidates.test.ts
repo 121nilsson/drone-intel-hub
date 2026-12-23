@@ -146,12 +146,24 @@ describe("what a string waits for", () => {
     );
   });
 
-  it("says so when the built-in lexicon knows a name the stored one lacks", () => {
+  it("says so when a name filed here keeps the built-in lexicon's reading from holding", () => {
     const stored = terms.map((t) =>
-      t.canonicalId === "turbojet" ? { ...t, aliases: ["turbo jet"] } : t,
+      t.canonicalId === "rocket" ? { ...t, aliases: [...t.aliases, "jet"] } : t,
     );
     expect(candidateWaits(candidate("jet"), undefined, stored, on, NOW)[0]).toContain(
       "The built-in lexicon reads it as Turbojet",
     );
+  });
+
+  it("does not promise to settle a string on a term an analyst took it away from", () => {
+    const text = candidateWaits(
+      candidate("jet", { vetoed: ["turbojet"] }),
+      undefined,
+      terms,
+      on,
+      NOW,
+    ).join(" ");
+    expect(text).toContain("an analyst took it away from Turbojet");
+    expect(text).not.toContain("the next run settles it");
   });
 });

@@ -269,6 +269,24 @@ export function withdrawnMapping(
   };
 }
 
+/**
+ * A mapping in force whose string the lexicon files under the same term without any alias of the
+ * loop's, as when the name was added in code since. There is nothing left for the loop to take back.
+ * Another of the loop's aliases does not count: that one may be withdrawn.
+ */
+export function lexiconCovers(c: TaxonomyCandidate, terms: readonly StoredTaxonomyTerm[]): boolean {
+  if (!autoMappingInForce(c)) return false;
+  const own = terms.map((t) => (t.autoAliases ?? []).reduce(withoutAutoAlias, t));
+  return propulsionIdFor(c.rawTerm, own) === c.auto!.target;
+}
+
+/** Settled by the lexicon: mapped as before, and no longer a mapping of the loop's. */
+export function settledByLexicon(c: TaxonomyCandidate): TaxonomyCandidate {
+  const { auto: _auto, ...rest } = c;
+  void _auto;
+  return rest;
+}
+
 export const setAsideCandidate = (
   c: TaxonomyCandidate,
   reason: TaxonomySetAsideReason,
