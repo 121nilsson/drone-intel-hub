@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
-import { Panel, EmptyNote } from "@/shared/ui/primitives";
+import { Eyebrow, Panel, EmptyNote } from "@/shared/ui/primitives";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDrones } from "@/shared/infra/use-services";
+import { countryName } from "@/entities/normalization/country";
 import { type Drone } from "@/entities/drone/types";
 import {
   componentKey,
@@ -24,7 +25,8 @@ export function SupplyPanel({ drone: d }: { drone: Drone }) {
 
   return (
     <Panel id="supply" title="Supply chain">
-      <ul className="space-y-2 text-sm">
+      <Eyebrow as="h3">Components</Eyebrow>
+      <ul className="mt-1 space-y-2 text-sm">
         {d.components.map((c, i) => {
           const key = componentKey(c);
           const makerRow = makers.get(makerKey(c.manufacturer));
@@ -61,7 +63,26 @@ export function SupplyPanel({ drone: d }: { drone: Drone }) {
         })}
         {!d.components.length && (
           <li>
-            <EmptyNote>No components traced.</EmptyNote>
+            <EmptyNote>None reported.</EmptyNote>
+          </li>
+        )}
+      </ul>
+      <Eyebrow as="h3" className="mt-4">
+        Organisations
+      </Eyebrow>
+      <ul className="mt-1 space-y-1 text-sm">
+        {d.organizationLinks?.map((link) => (
+          <li key={`${link.organizationId}-${link.role}`}>
+            {link.name}{" "}
+            <span className="text-xs text-muted-foreground">
+              {link.role}
+              {link.country ? `, ${countryName(link.country)}` : ""}
+            </span>
+          </li>
+        ))}
+        {!d.organizationLinks?.length && (
+          <li>
+            <EmptyNote>None reported.</EmptyNote>
           </li>
         )}
       </ul>

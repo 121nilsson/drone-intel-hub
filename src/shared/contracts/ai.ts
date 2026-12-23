@@ -124,7 +124,7 @@ export class ProviderOutageError extends Error {
 }
 
 /**
- * One provider as the server resolved it, for the Settings page.
+ * One provider as the server resolved it, for the Settings and AI performance pages.
  *
  * Carries `hasKey` and the *name* of the key's environment variable, never the key itself:
  * this whole object is serialised to the browser, and the point of the settings screen is to

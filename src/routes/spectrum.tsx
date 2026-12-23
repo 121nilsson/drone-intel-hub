@@ -3,7 +3,7 @@ import { SpectrumPage } from "@/features/spectrum/spectrum-page";
 
 const title = "Spectrum Cat & Mouse — DRONE//INT";
 const description =
-  "Drone links vs jammer blankets and C-UAS radar bands: evasion gaps, fiber bypasses and detection coverage.";
+  "Drone links vs jammer blankets and C-UAS radar bands: links no recorded jammer reaches, fiber bypasses and detection coverage.";
 
 export const Route = createFileRoute("/spectrum")({
   validateSearch: (s: Record<string, unknown>): { focus?: string } => ({

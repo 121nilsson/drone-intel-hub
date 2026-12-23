@@ -6,18 +6,38 @@ import type { PerformanceDays, PerformanceReport } from "@/shared/contracts/ai-p
 import type { ModelRouteReport } from "@/shared/contracts/model-route-report";
 import { dateTime } from "@/shared/ui/format";
 import { Btn, Loading, PageTitle, Segmented } from "@/shared/ui/primitives";
+import { SectionNav } from "@/shared/ui/section-nav";
+import { AttemptPanel } from "./performance/attempt-panel";
+import { ModelRoutePanel } from "./performance/model-route-panel";
+import { ModelTariffs } from "./performance/model-tariffs";
+import { ProvidersPanel } from "./performance/providers-panel";
 import { Weekly } from "./performance/weekly";
 import { Traffic } from "./performance/traffic";
 import { Quality } from "./performance/quality";
 
+const SECTIONS = [
+  { id: "budgets", label: "Weekly budget" },
+  { id: "traffic", label: "Traffic" },
+  { id: "quality", label: "Quality and cost" },
+  { id: "choice", label: "Model choice" },
+  { id: "models", label: "Model performance" },
+  { id: "cost", label: "Token cost" },
+  { id: "providers", label: "Providers" },
+] as const;
+
+/**
+ * The one place for what the AI providers and models have left, how they answer, what their work is
+ * worth and which one is tried first. The models each role asks for are on Settings; what the
+ * tokens went to is on Operations.
+ */
 export function AiPerformancePage() {
-  const { aiPerformance, modelRouteReport } = useServices();
+  const { aiPerformance, modelRouteReport, providerEnv } = useServices();
   const [days, setDays] = useState<PerformanceDays>(7);
   const [report, setReport] = useState<PerformanceReport>();
   const [route, setRoute] = useState<ModelRouteReport>();
   const [refresh, setRefresh] = useState(0);
   const [failed, setFailed] = useState(false);
-  const [routeFailed, setRouteFailed] = useState(false);
+  const [routeFailed, setRouteFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   useEffect(() => {
     let active = true;
@@ -52,11 +72,11 @@ export function AiPerformancePage() {
       (r) => {
         if (active) {
           setRoute(r);
-          setRouteFailed(false);
+          setRouteFailed(null);
         }
       },
-      () => {
-        if (active) setRouteFailed(true);
+      (e: unknown) => {
+        if (active) setRouteFailed(e instanceof Error ? e.message : String(e));
       },
     );
     return () => {
@@ -64,9 +84,9 @@ export function AiPerformancePage() {
     };
   }, [modelRouteReport, refresh]);
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-5 [--panel-scroll-offset:calc(var(--app-header-height)+56px)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageTitle subtitle="Account limits, model response times and the cost of verified results.">
+        <PageTitle subtitle="What each provider has left, how the models answer, what a verified result costs and which model is tried first.">
           AI performance &amp; budget
         </PageTitle>
         <div className="flex flex-wrap items-center gap-2">
@@ -91,12 +111,15 @@ export function AiPerformancePage() {
             : "Budget and traffic"}
         </span>
         <div className="flex gap-4 text-primary">
-          <Link to="/settings">Model settings →</Link>
+          <Link to="/settings" hash="models">
+            Models and fallbacks →
+          </Link>
           <Link to="/operations" hash="cost">
-            Detailed usage →
+            What the tokens went to →
           </Link>
         </div>
       </div>
+      <SectionNav sections={SECTIONS} label="Sections of the AI performance page" />
       {failed && (
         <p role="alert" className="text-destructive">
           Could not refresh performance data. {report && "Showing the last successful snapshot."}
@@ -109,20 +132,21 @@ export function AiPerformancePage() {
           {report.available ? (
             <Traffic report={report} />
           ) : (
-            <p>Attempt history requires PostgreSQL.</p>
+            <p id="traffic">Attempt history requires PostgreSQL.</p>
           )}
         </>
       )}
-      {routeFailed && <p role="alert">Could not refresh extraction comparisons.</p>}
+      {route && <Quality report={route} />}
+      <ModelRoutePanel report={route ?? null} error={routeFailed} />
       {route && (
-        <>
-          <Quality report={route} />
-          <p className="text-xs text-muted-foreground">
-            Extraction comparison updated {dateTime(route.generatedAt)} UTC. Use Refresh to
-            recalculate.
-          </p>
-        </>
+        <p className="text-xs text-muted-foreground">
+          Quality and model choice were read {dateTime(route.generatedAt)} UTC. Use Refresh to
+          recalculate.
+        </p>
       )}
+      <AttemptPanel id="models" />
+      <ModelTariffs />
+      <ProvidersPanel env={providerEnv} />
     </div>
   );
 }

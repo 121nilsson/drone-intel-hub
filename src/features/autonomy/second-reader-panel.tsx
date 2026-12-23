@@ -1,12 +1,11 @@
-import { BudgetPanel } from "./budget-panel";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useDrones, useServices } from "@/shared/infra/use-services";
-import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { readerCounts } from "./reader-counts";
 import { SplitBar } from "./split-bar";
 import type { TokenUsageToday } from "@/shared/contracts/verification";
+import { shortCount } from "@/shared/ui/format";
 import { Btn, Panel } from "@/shared/ui/primitives";
 import { Figures, Stat } from "./stat";
 import { Explain } from "./explain";
@@ -17,14 +16,11 @@ import { Explain } from "./explain";
  * where its injected controls earn it a vote (reader-vote.ts); the panel says so.
  */
 
-const k = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : `${n}`);
-
 export function SecondReaderPanel() {
   const svc = useServices();
   const drones = useDrones();
   const [usage, setUsage] = useState<TokenUsageToday | null>(null);
   const [busy, setBusy] = useState(false);
-  const [budgetsOpen, setBudgetsOpen] = useState(false);
 
   const counts = useMemo(() => readerCounts(drones), [drones]);
   const read = counts.supported + counts.unsupported + counts.uncertain;
@@ -73,8 +69,8 @@ export function SecondReaderPanel() {
     >
       <p className="text-xs text-muted-foreground">
         A model that extracted none of a post&apos;s claims reads the post and says whether it
-        states each claim the checks above left uncertain. It confirms or objects only where the
-        controls below earn it a vote.
+        states each claim the deterministic checks left uncertain. It confirms or objects only where
+        the controls earn it a vote.
       </p>
       <div className="mt-2 mb-4">
         <Explain>
@@ -132,32 +128,25 @@ export function SecondReaderPanel() {
           <Stat
             flat
             label="Input today"
-            value={usage ? `${k(usage.input)} / ${k(usage.ceiling.input)}` : "—"}
+            value={usage ? `${shortCount(usage.input)} of ${shortCount(usage.ceiling.input)}` : "—"}
             hint="raw tokens, shared with verification, controls, identity, jury and relevance"
           />
           <Stat
             flat
             label="Output today"
-            value={usage ? `${k(usage.output)} / ${k(usage.ceiling.output)}` : "—"}
+            value={
+              usage ? `${shortCount(usage.output)} of ${shortCount(usage.ceiling.output)}` : "—"
+            }
             hint="a reasoning model's thinking counts here"
           />
         </Figures>
       )}
-      <DisclosureRow
-        as="div"
-        className="mt-4"
-        title="Provider budgets"
-        open={budgetsOpen}
-        onToggle={() => setBudgetsOpen((o) => !o)}
+      <Link
+        to="/ai-performance"
+        className="mt-4 inline-block text-xs font-medium text-primary hover:underline"
       >
-        <BudgetPanel bare />
-        <Link
-          to="/ai-performance"
-          className="mt-3 inline-block text-xs text-primary hover:underline"
-        >
-          Charts of what each provider spent →
-        </Link>
-      </DisclosureRow>
+        What each provider has left →
+      </Link>
     </Panel>
   );
 }

@@ -8,8 +8,7 @@ import {
   supplierCountry,
   supplierWitnesses,
 } from "@/entities/procurement/display";
-import { filterProcurements } from "@/features/procurement/procurement-state";
-import { fromProcurementSearchParams } from "@/features/procurement/procurement-state";
+import { dealKind } from "@/entities/procurement/deal-kind";
 import type { Procurement } from "@/entities/procurement/types";
 
 const rec = (over: Partial<Procurement> = {}): Procurement => ({
@@ -51,11 +50,9 @@ describe("production figures are not deals", () => {
     ).toBe(false);
   });
 
-  it("is left out of the deals list unless asked for", () => {
-    const state = fromProcurementSearchParams({});
-    expect(filterProcurements([rate, deal], state)).toEqual([deal]);
-    expect(filterProcurements([rate, deal], { ...state, production: true })).toHaveLength(2);
-    expect(fromProcurementSearchParams({ production: "1" }).production).toBe(true);
+  it("is never filed as a contract", () => {
+    expect(dealKind(rate)).toBe("other");
+    expect(dealKind(deal)).toBe("contract");
   });
 });
 

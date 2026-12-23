@@ -55,8 +55,9 @@ Measured with `scripts/scoreboard.ts`, the same way before and after.
 | Entries with a scope                             | 312 of 1,530                               | set by the readers' control results; not estimated        |
 
 The range is a guess with a stated basis: 675 entries were reported in the last 60 days and lack a
-confirmed headline figure, and about 89 of them already show an unconfirmed one. Of the rest about 80 % are real systems, about two thirds of those have a figure
-online, and we assume 40 to 60 % of pages survive the pipeline. How many end up confirmed cannot be
+confirmed headline figure, and about 89 of them already show an unconfirmed one. Of the rest about
+80 % are real systems, about two thirds of those have a figure online, and we assume 40 to 60 % of
+pages survive the pipeline. How many end up confirmed cannot be
 derived from the web test: 19 of its 33 systems had two outlets, but plan 2 asks that one of them is
 an outlet we already know, or the maker, and the test did not record that. Plan 1 first lowers the
 count by three or four systems whose confirmed figure is wrong.
@@ -95,5 +96,5 @@ The other scores have no stated scale, so there is nothing to check them against
 - **Raising the second reader's ceiling.** It was reached on 2026-12-22, but only about 34 systems
   wait for a vote. Look again if it is reached three days running after plan 2.
 - **A new extraction prompt now.** About 12,100 of 13,400 posts are already from an earlier version and
-  are being read again, 50 to 100 an hour. A new version starts that over: 12,660 posts at about 3,700 weighted
-  output tokens each are about 47M, three quarters of the account's 62.5M week.
+  are being read again, 50 to 100 an hour. A new version starts that over: 12,660 posts at about
+  3,700 weighted output tokens each are about 47M, three quarters of the account's 62.5M week.

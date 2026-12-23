@@ -1,3 +1,4 @@
+import { EVIDENCE_LEVELS, type EvidenceLevel } from "@/entities/drone/evidence";
 import type { CatalogFacets } from "@/shared/contracts/repository";
 
 /**
@@ -12,9 +13,9 @@ import type { CatalogFacets } from "@/shared/contracts/repository";
  * URL reads well: /catalog?dom=Air&q=shahed. Values come from corpora (band names, protocol
  * ids) and are not chosen to collide with commas, which is why no escaping layer is added.
  */
-export type CatalogSort = "name" | "updated" | "reported" | "domain";
+export type CatalogSort = "name" | "updated" | "reported" | "evidence" | "domain";
 
-const SORTS: CatalogSort[] = ["name", "updated", "reported", "domain"];
+const SORTS: CatalogSort[] = ["name", "updated", "reported", "evidence", "domain"];
 
 /**
  * The view an analyst sees with no params in the URL. "updated" leads because the catalog's value
@@ -28,6 +29,7 @@ const FACET_PARAMS: { field: keyof CatalogFacets; param: string }[] = [
   { field: "domains", param: "dom" },
   { field: "origin", param: "org" },
   { field: "operators", param: "op" },
+  { field: "makers", param: "maker" },
   { field: "bands", param: "band" },
   { field: "ieeeBands", param: "ieee" },
   { field: "natoBands", param: "nato" },
@@ -38,10 +40,13 @@ const FACET_PARAMS: { field: keyof CatalogFacets; param: string }[] = [
   { field: "scope", param: "scope" },
 ];
 const FIBER_PARAM = "fiber";
+const EVIDENCE_PARAM = "ev";
 
 export interface CatalogState {
   q: string;
   sort: CatalogSort;
+  /** Only systems at this evidence level; undefined shows all of them. */
+  evidence?: EvidenceLevel | undefined;
   facets: Required<CatalogFacets>;
 }
 
@@ -49,6 +54,7 @@ export const emptyFacets = (): Required<CatalogFacets> => ({
   domains: [],
   origin: [],
   operators: [],
+  makers: [],
   bands: [],
   propulsion: [],
   propulsionIds: [],
@@ -73,6 +79,8 @@ export function parseCatalogSearchParams(s: Record<string, unknown>): Record<str
     if (values?.length) out[param] = values.join(",");
   }
   if (s[FIBER_PARAM] === "1") out[FIBER_PARAM] = "1";
+  const evidence = EVIDENCE_LEVELS.find((x) => x === s[EVIDENCE_PARAM]);
+  if (evidence) out[EVIDENCE_PARAM] = evidence;
   return out;
 }
 
@@ -85,6 +93,7 @@ export function fromSearchParams(p: Record<string, string>): CatalogState {
   return {
     q: p["q"] ?? "",
     sort: (SORTS.find((x) => x === p["sort"]) ?? DEFAULT_SORT) as CatalogSort,
+    evidence: EVIDENCE_LEVELS.find((x) => x === p[EVIDENCE_PARAM]),
     facets,
   };
 }
@@ -99,5 +108,6 @@ export function toCatalogSearch(state: CatalogState): Record<string, string> {
     if (values.length) out[param] = values.join(",");
   }
   if (state.facets.fiberOnly) out[FIBER_PARAM] = "1";
+  if (state.evidence) out[EVIDENCE_PARAM] = state.evidence;
   return out;
 }

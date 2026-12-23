@@ -80,7 +80,7 @@ export async function limits(now: number, providers?: string[]) {
   }
   return { points, notes: notes.join(" · ") };
 }
-export async function imageLimits(now: number) {
+async function imageLimits(now: number) {
   const [status, budget] = await Promise.all([mediaStatus(), imageTokenBudget()]);
   if (!status.stats || !status.budgets) throw Error("Media totals unavailable");
   const { storedTotal, maxBytes, storedToday, dailyBytes } = status.budgets;

@@ -16,6 +16,7 @@ import { outletAccuracy } from "@/entities/source/outlet-accuracy";
 import { noPostOrigin } from "@/features/dossier/provenance-labels";
 import { repairRemovals } from "@/features/autonomy/repair-removals";
 import { buildBriefing } from "@/features/briefing/briefing-data";
+import { weekFigures } from "@/features/briefing/week-figures";
 import type { DroneRepository, ProcurementRepository } from "@/shared/contracts/repository";
 import { restoreStartingLabels } from "@/shared/infra/catalog/repair-restore";
 import { repairCatalog, repairLedgerEntry } from "@/shared/infra/ingest/repair-catalog";
@@ -83,8 +84,9 @@ describe("the seed", () => {
     expect(buildBriefing(SEED_DRONES, [], Date.parse(AT))).toMatchObject({
       newSystems: [],
       newClaims: [],
-      drift: [],
     });
+    const week = { from: Date.parse(AT) - 7 * 86_400_000, to: Infinity };
+    expect(weekFigures(SEED_DRONES, new Map(), week).rows).toEqual([]);
   });
 
   it("holds nothing the repair would change", () => {

@@ -5,13 +5,19 @@ import {
   DocumentConflictError,
   PermanentStoreError,
   canLease,
+  type AnalysedPost,
   type Collection,
   type GuardedDroneChange,
+  type QueueFlowDay,
+  type ReadingCounts,
   type SourcePostCount,
+  type SystemPostCount,
   type StoreCursor,
 } from "@/shared/contracts/store";
+import { postedAt } from "@/entities/dispatch/post-time";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
+import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
 
 const checkCollection = (c: unknown): Collection => {
   if (!COLLECTIONS.includes(c as Collection)) throw new Error("Invalid collection");
@@ -239,6 +245,112 @@ export const fetchPostsBySource = createServerFn({ method: "POST" }).handler(
     return s.countPostsBySource ? s.countPostsBySource() : null;
   },
 );
+
+/** A merge group is a handful of entries. */
+const MAX_GROUP = 100;
+
+/** Posts per source filed under a system, over the whole archive; null when it cannot be counted. */
+export const fetchPostsAbout = createServerFn({ method: "POST" })
+  .validator((d: { ids: string[] }) => {
+    const ids = d?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_GROUP)
+      throw new Error("Invalid ids");
+    if (ids.some((id) => typeof id !== "string" || !id || id.length > 200))
+      throw new Error("Invalid ids");
+    return { ids };
+  })
+  .handler(async ({ data }): Promise<SystemPostCount[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.countPostsAbout ? s.countPostsAbout(data.ids) : null;
+  });
+
+/** The furthest back a page may read past posts or the queue's days. */
+const MAX_DAYS_BACK = 31;
+
+/**
+ * Analysed posts collected since a time, for a week older than the posts the browser holds. Null
+ * when the storage cannot read them, so the page leaves the comparison out.
+ */
+export const fetchAnalysedPosts = createServerFn({ method: "POST" })
+  .validator((d: { since: string }) => {
+    const at = Date.parse(String(d?.since));
+    if (!Number.isFinite(at) || at < Date.now() - MAX_DAYS_BACK * 86_400_000)
+      throw new Error("Invalid time");
+    return { since: new Date(at).toISOString() };
+  })
+  .handler(async ({ data }): Promise<AnalysedPost[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.analysedPostsSince ? s.analysedPostsSince(data.since) : null;
+  });
+
+/** What entered and left the intake queue per day; null when the storage has no ledger to date it. */
+export const fetchQueueFlow = createServerFn({ method: "POST" })
+  .validator((d: { days: number }) => {
+    const days = Math.floor(Number(d?.days));
+    if (!(days >= 1 && days <= MAX_DAYS_BACK)) throw new Error("Invalid days");
+    return { days };
+  })
+  .handler(async ({ data }): Promise<QueueFlowDay[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.queueFlow ? s.queueFlow(data.days) : null;
+  });
+
+/**
+ * Where the stored readings land against the thresholds the server routes by; null when the storage
+ * cannot count them. The thresholds are read here, so the counts are about what is in force.
+ */
+export const fetchReadingCounts = createServerFn({ method: "POST" }).handler(
+  async (): Promise<ReadingCounts | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    return s.countReadings
+      ? s.countReadings({
+          discard: DEFAULT_SETTINGS.autoDiscardThreshold,
+          escalate: DEFAULT_SETTINGS.escalationThreshold,
+          merge: DEFAULT_SETTINGS.autoMergeThreshold,
+          promote: DEFAULT_SETTINGS.autoPromoteThreshold,
+        })
+      : null;
+  },
+);
+
+const MAX_DATED = 2000;
+
+/**
+ * When the given posts were published (else collected), by id, over the whole archive: the browser
+ * holds only the latest. Null when the storage cannot say.
+ */
+export const fetchPostTimes = createServerFn({ method: "POST" })
+  .validator((d: { ids: string[] }) => {
+    if (!Array.isArray(d?.ids) || d.ids.some((id) => typeof id !== "string" || id.length > 2000))
+      throw new Error("Invalid post ids");
+    return { ids: [...new Set(d.ids)].slice(0, MAX_DATED) };
+  })
+  .handler(async ({ data }): Promise<Record<string, string> | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const s = await backend.documents();
+    if (!s.postTimes) return null;
+    const rows = await s.postTimes(data.ids);
+    return Object.fromEntries(
+      rows.map((r) => [
+        r.id,
+        postedAt({ publishedAt: r.publishedAt ?? undefined, createdAt: r.createdAt ?? "" }),
+      ]),
+    );
+  });
 
 const MAX_CLAIM = 200;
 

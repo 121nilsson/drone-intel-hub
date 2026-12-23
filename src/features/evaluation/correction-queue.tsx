@@ -12,7 +12,7 @@ import { SystemChip } from "@/shared/ui/links";
 import { ReviewSource } from "@/shared/ui/review-source";
 import { Card, ListRow, Panel, Tag } from "@/shared/ui/primitives";
 
-/** Rows shown at once; the rest wait for the next ones to be answered. */
+/** Rows shown at once; the rest come up as these are answered. */
 const QUEUE_SIZE = 25;
 
 const KIND_LABEL: Record<string, string> = {
@@ -53,12 +53,13 @@ export function CorrectionQueue({ drones }: { drones: readonly Drone[] }) {
     return byId;
   }, [dispatches]);
   return (
-    <Panel title={`Auto-corrections · ${pending.length} awaiting review`}>
+    <Panel title={`Auto-corrections · ${pending.length} you have not answered`}>
       <p className="text-xs text-muted-foreground">
-        The corrector finds unit slips and impossible figures without a model and applies them on
-        its own; a finding is withdrawn as soon as it stops holding. Answers here are a brake: a
-        kind stops being applied once fewer than {pct(DISTRUST_AGREEMENT)} of at least{" "}
-        {DISTRUST_MIN_REVIEWS} answers agree with it.
+        The corrector finds unit slips and impossible figures without a model.{" "}
+        <strong>If you do nothing</strong>, a correction stays applied and is taken back by itself
+        when it stops holding. An answer outranks it on that claim, and a kind stops being applied
+        once fewer than {pct(DISTRUST_AGREEMENT)} of at least {DISTRUST_MIN_REVIEWS} answers agree
+        with it.
       </p>
       <ul className="mt-3 divide-y divide-border border-y border-border">
         {kinds.map((k) => {

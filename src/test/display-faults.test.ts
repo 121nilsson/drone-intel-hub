@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
-import { allSpecKeys } from "@/entities/drone/spec-engine";
+import { measures } from "@/entities/drone/measure-summary";
 import { buildBriefing } from "@/features/briefing/briefing-data";
 import { cardFigures } from "@/features/catalog/card-figures";
 import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
@@ -49,7 +49,7 @@ const drone = (id: string, over: Partial<Drone> = {}): Drone =>
   }) as Drone;
 
 describe("range across systems", () => {
-  const key = (drones: Drone[]) => allSpecKeys(drones).find((k) => k.key === "range_max")!;
+  const key = (drones: Drone[]) => measures(drones).find((m) => m.semantic === "range.max")!;
 
   it("runs from the lowest system's figure to the highest, with the middle one", () => {
     const k = key([
@@ -93,7 +93,7 @@ describe("range across systems", () => {
   });
 
   it("writes a range in the unit it is measured in", () => {
-    const [k] = allSpecKeys([
+    const [k] = measures([
       drone("a", { specs: [attribute("engine_thrust", "5-7 kN", { unit: "kN" })] }),
     ]);
     expect(k!.value).toBe("6000 N");
@@ -102,7 +102,7 @@ describe("range across systems", () => {
   it("reads each system in its own unit", () => {
     const own = (id: string, value: string, unit: string) =>
       drone(id, { specs: [attribute("load", value, { unit })] });
-    const [k] = allSpecKeys([
+    const [k] = measures([
       own("a", "300 km", "km"),
       own("b", "20 kg", "kg"),
       own("c", "40 kg", "kg"),
@@ -124,7 +124,7 @@ describe("range across systems", () => {
       drone("a", { specs: [range(claim(100)), { ...range(claim(700)), scope: "operational" }] }),
       drone("b", { specs: [range(claim(300))] }),
     ]);
-    expect(k.count).toBe(2);
+    expect(k.systems).toBe(2);
     expect(k.span).toMatchObject({ min: 100, max: 300, systems: 2 });
   });
 
@@ -140,7 +140,7 @@ describe("range across systems", () => {
       claims: [claim(value)],
     });
     const of = (...values: string[]) =>
-      allSpecKeys(values.map((v, i) => drone(`d${i}`, { specs: [guidance(v)] })))[0]!;
+      measures(values.map((v, i) => drone(`d${i}`, { specs: [guidance(v)] })))[0]!;
     expect(of("inertial", "optical").value).toBe("2 different values");
     expect(of("inertial", "inertial").value).toBe("inertial");
     expect(of("inertial").span).toBeUndefined();
@@ -150,7 +150,7 @@ describe("range across systems", () => {
 describe("figures on a catalogue card", () => {
   it("carry their sources and standing, as in the list", () => {
     expect(cardFigures(drone("a", { specs: [range(claim(2000, verdict("uncertain")))] }))).toEqual([
-      { figure: "Range 2000 km", state: "1 source · unconfirmed" },
+      { figure: "Range 2,000 km", state: "1 source · unconfirmed" },
     ]);
     expect(cardFigures(drone("a", { specs: [range(claim(450, verdict("verified")))] }))).toEqual([
       { figure: "Range 450 km", state: "1 source" },
@@ -200,19 +200,28 @@ describe("systems a post is linked to", () => {
 describe("source yield", () => {
   it("reads the archive's counts the way it reads the posts themselves", () => {
     const post = (sourceId: string, status: string, outcome?: string) =>
-      ({ sourceId, status, ...(outcome ? { outcome } : {}) }) as unknown as RawDispatch;
+      ({
+        sourceId,
+        status,
+        createdAt: "2026-12-20T08:00:00.000Z",
+        ...(outcome ? { outcome } : {}),
+      }) as unknown as RawDispatch;
+    const day = { lastAt: "2026-12-20T08:00:00.000Z" };
     const counted = yieldFromCounts([
-      { sourceId: "s1", status: "processed", posts: 2, queued: 1 },
-      { sourceId: "s1", status: "pending", posts: 1, queued: 0 },
-      { sourceId: "s2", status: "irrelevant", posts: 1, queued: 0 },
+      { sourceId: "s1", status: "processed", posts: 2, queued: 1, recent: 2, ...day },
+      { sourceId: "s1", status: "pending", posts: 1, queued: 0, recent: 1, ...day },
+      { sourceId: "s2", status: "irrelevant", posts: 1, queued: 0, recent: 1, ...day },
     ]);
     expect(counted).toEqual(
-      yieldBySourceOf([
-        post("s1", "processed", "queued"),
-        post("s1", "processed"),
-        post("s1", "pending"),
-        post("s2", "irrelevant"),
-      ]),
+      yieldBySourceOf(
+        [
+          post("s1", "processed", "queued"),
+          post("s1", "processed"),
+          post("s1", "pending"),
+          post("s2", "irrelevant"),
+        ],
+        Date.parse("2026-12-23T08:00:00Z"),
+      ),
     );
     expect(counted.get("s1")).toMatchObject({ stored: 3, analysed: 2, queued: 1, waiting: 1 });
   });

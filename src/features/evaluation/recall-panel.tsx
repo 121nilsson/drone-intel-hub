@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { wilson } from "@/entities/drone/wilson";
 import type { MissingSystem, Ratio, RecallRow } from "@/entities/drone/recall";
-import { fetchRecall, type RecallView } from "@/shared/infra/evaluation/recall.functions";
+import type { RecallView } from "@/shared/infra/evaluation/recall.functions";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { pct } from "@/shared/ui/format";
 import { EmptyNote, Panel, Segmented, Sparkline, Tag, Eyebrow } from "@/shared/ui/primitives";
+import type { Loaded } from "./use-evaluation-history";
 
 /** A rate is never shown without the count it comes from; no denominator, no rate. */
 function Rate({ r, atLeast = false }: { r: Ratio; atLeast?: boolean }) {
@@ -47,16 +49,9 @@ const OUTCOME_LABEL: Record<MissingSystem["outcome"], string> = {
   missing: "archive unknown",
 };
 
-export function RecallPanel() {
-  const [view, setView] = useState<RecallView | null>(null);
-  const [error, setError] = useState(false);
+/** How many of the systems that exist the catalogue has found by itself: the page's first number. */
+export function RecallPanel({ view }: { view: Loaded<RecallView> }) {
   const [filter, setFilter] = useState<OutcomeFilter>("all");
-
-  useEffect(() => {
-    fetchRecall()
-      .then(setView)
-      .catch(() => setError(true));
-  }, []);
 
   const caption = (
     <p className="mt-3 text-xs text-muted-foreground">
@@ -71,16 +66,16 @@ export function RecallPanel() {
     </p>
   );
 
-  if (error) {
+  if (view === "failed") {
     return (
-      <Panel title="Recall">
+      <Panel title="How much of what exists is in the catalogue">
         <EmptyNote>The recall report could not be loaded.</EmptyNote>
       </Panel>
     );
   }
-  if (!view) {
+  if (view === "loading") {
     return (
-      <Panel title="Recall">
+      <Panel title="How much of what exists is in the catalogue">
         <EmptyNote>Loading...</EmptyNote>
       </Panel>
     );
@@ -88,7 +83,7 @@ export function RecallPanel() {
   const report = view.latest;
   if (!report) {
     return (
-      <Panel title="Recall">
+      <Panel title="How much of what exists is in the catalogue">
         <EmptyNote>
           No recall report yet. The weekly job stores one when the reference loads.
         </EmptyNote>
@@ -133,7 +128,7 @@ export function RecallPanel() {
 
   return (
     <Panel
-      title="Recall"
+      title="How much of what exists is in the catalogue"
       right={
         <span className="font-mono text-2xs text-muted-foreground">
           {new Date(report.generatedAt).toLocaleDateString()}
@@ -141,11 +136,20 @@ export function RecallPanel() {
       }
     >
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 text-sm">
-        <div>
-          <div className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">
-            Catalogued
-          </div>
-          <Rate r={o.recall} />
+        <div className="basis-full">
+          <Eyebrow>Found by the system itself</Eyebrow>
+          {o.recall.ratio === null ? (
+            <p className="text-sm text-muted-foreground">No systems to compare with.</p>
+          ) : (
+            <>
+              <p className="text-3xl font-semibold tabular-nums">{pct(o.recall.ratio)}</p>
+              <p className="font-mono text-xs text-muted-foreground">
+                {o.recall.num} of {o.recall.den} systems,{" "}
+                {pct(wilson(o.recall.num, o.recall.den).lower)} to{" "}
+                {pct(wilson(o.recall.num, o.recall.den).upper)} at 95 %
+              </p>
+            </>
+          )}
         </div>
         <div>
           <div className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">

@@ -1,4 +1,10 @@
-import { day, sections, type Query, type Resolution } from "@/entities/analytics/charts";
+import {
+  day,
+  sections,
+  type Chart,
+  type Query,
+  type Resolution,
+} from "@/entities/analytics/charts";
 import { ChartPanel } from "@/shared/ui/charts/chart-panel";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { useReport } from "@/shared/ui/charts/use-report";
@@ -8,7 +14,8 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Dashboard } from "./dashboard";
 import { useDashboards } from "./use-dashboards";
-import { Explorer } from "./explorer";
+import { ConfirmedToday, Overview } from "./overview";
+import { LastWeek } from "./last-week";
 import { asDate, inputClass, periods, range } from "./ranges";
 const options: Record<number, string[]> = {
   3: ["Import status", "Origin"],
@@ -78,6 +85,20 @@ export function AnalyticsPage({ initial }: { initial: number }) {
     active && compare !== "Off" && prev.start >= 0 ? { ...q, ...prev } : null,
   );
   const data = main.data;
+  const activity = data?.charts.find((c) => c.id === 0);
+  const panel = (c: Chart, previous?: Chart) => (
+    <ChartPanel
+      key={main.key + c.id}
+      chart={c}
+      // A dashboard finds a pinned chart again by its id; one computed on this page has none to find.
+      {...(c.id > 0 ? { pin: () => state.pin(c.id, q), pinned: state.find(c.id) } : {})}
+      cursor={cursor}
+      select={select}
+      events={events ? data?.events : undefined}
+      previous={previous}
+      compare={{ current: q.start, previous: prev.start, resolution }}
+    />
+  );
   const change = (i: number) => {
     choose(i);
     setFilter("");
@@ -197,6 +218,7 @@ export function AnalyticsPage({ initial }: { initial: number }) {
               </Btn>
             ))}
           </nav>
+          {section === 0 && <ConfirmedToday />}
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-(--panel-pad) text-sm">
             <Segmented
               label="Time range"
@@ -271,6 +293,7 @@ export function AnalyticsPage({ initial }: { initial: number }) {
           </div>
         </>
       )}
+      {wall && section === 0 && <ConfirmedToday />}
       {state.warning && (
         <p
           role="alert"
@@ -328,24 +351,21 @@ export function AnalyticsPage({ initial }: { initial: number }) {
                   </DisclosureRow>
                 )}
               </div>
-              <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
-                {data.charts.map((c) => (
-                  <ChartPanel
-                    key={main.key + c.id}
-                    chart={c}
-                    pin={() => state.pin(c.id, q)}
-                    pinned={state.find(c.id)}
-                    cursor={cursor}
-                    select={select}
-                    events={events ? data.events : undefined}
-                    previous={other.data?.charts.find((v) => v.id === c.id)}
-                    compare={{ current: q.start, previous: prev.start, resolution }}
-                  />
-                ))}
-                {section === 0 && data.charts[0] && !wall && (
-                  <Explorer activity={data.charts[0]} q={q} />
-                )}
-              </div>
+              {section === 0 ? (
+                <>
+                  <Overview charts={data.charts} previous={other.data?.charts} panel={panel} />
+                  {activity && !wall && <LastWeek activity={activity} q={q} />}
+                </>
+              ) : (
+                <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
+                  {data.charts.map((c) =>
+                    panel(
+                      c,
+                      other.data?.charts.find((v) => v.id === c.id),
+                    ),
+                  )}
+                </div>
+              )}
             </>
           )}
         </>

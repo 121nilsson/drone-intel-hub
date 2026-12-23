@@ -3,7 +3,7 @@ import type { ConsensusOptions, StepChange } from "@/entities/drone/consensus";
 import type { Drone } from "@/entities/drone/types";
 import { claimInterest } from "@/entities/source/source-interest";
 import { useDispatches } from "@/shared/infra/use-services";
-import { monthYear } from "@/shared/ui/format";
+import { monthYear, grouped } from "@/shared/ui/format";
 import { useSourceProfiles } from "./source-profiles";
 
 /**
@@ -33,7 +33,7 @@ export function asOf(step: StepChange): string {
 }
 
 export function previously(step: StepChange): string {
-  return `previously ${step.previous.display} (until ${monthYear(step.previousUntil)})`;
+  return `previously ${grouped(step.previous.display)} (until ${monthYear(step.previousUntil)})`;
 }
 
 export function stepSources(step: StepChange): string {

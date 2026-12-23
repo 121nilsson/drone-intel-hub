@@ -7,7 +7,8 @@ import type { VerifierPathsStatus } from "@/shared/contracts/verifier-paths";
 import type { ProbeReport, ProbeTally } from "@/shared/infra/evaluation/probe-strata";
 import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import type { FinderReport, FinderRow } from "@/shared/infra/autonomy/finders";
-import { ChainOverview, ErrorBudgets } from "@/features/autonomy/autonomy-overview";
+import { ChainOverview } from "@/features/autonomy/autonomy-overview";
+import { ErrorBudgets } from "@/features/autonomy/error-budgets";
 import { ProbePanel } from "@/features/autonomy/probe-panel";
 import { FinderPanel } from "@/features/autonomy/finder-panel";
 
@@ -29,6 +30,9 @@ vi.mock("@/shared/infra/use-services", () => ({
 }));
 vi.mock("@/shared/infra/verification/challenger.functions", () => ({
   fetchChallengerStatus: async () => challenger,
+}));
+vi.mock("@/shared/infra/verification/verification.functions", () => ({
+  fetchAuditStatus: async () => ({ available: false }),
 }));
 vi.mock("@/shared/infra/verification/verifier-paths.functions", () => ({
   fetchVerifierPaths: async () => paths,
@@ -138,7 +142,14 @@ describe("The chain a claim passes", () => {
     seed();
     render(
       <ChainOverview
-        coverage={{ checked: 3905, verified: 1041, rejected: 303, uncertain: 2561 }}
+        coverage={{
+          unverified: 0,
+          analyst: 0,
+          checked: 3905,
+          verified: 1041,
+          rejected: 303,
+          uncertain: 2561,
+        }}
         decided={0.34}
         medianSources={1}
         ranAt={null}
@@ -158,7 +169,7 @@ describe("The chain a claim passes", () => {
     paths = { ...paths, switchOn: false };
     render(
       <ChainOverview
-        coverage={{ checked: 0, verified: 0, rejected: 0, uncertain: 0 }}
+        coverage={{ unverified: 0, analyst: 0, checked: 0, verified: 0, rejected: 0, uncertain: 0 }}
         decided={0}
         medianSources={0}
         ranAt={null}
@@ -169,25 +180,45 @@ describe("The chain a claim passes", () => {
 });
 
 describe("Error budgets", () => {
-  it("draws each rate against the budget and marks only the one over it", async () => {
+  const opened = vi.fn();
+  const rowOf = async (what: string) =>
+    (await screen.findByRole("button", { name: new RegExp(what) })).closest("tr")!;
+
+  it("draws each rate against the budget, with cases, errors, bound and what it steers", async () => {
     seed();
-    render(<ErrorBudgets />);
-    const chain = await screen.findByRole("img", {
-      name: /whole chain files a false figure.*5 of 43 independent posts, upper bound 17\.1%, budget 5%/,
-    });
-    expect(chain).toBeInTheDocument();
-    const rows = screen.getAllByRole("listitem");
-    expect(rows).toHaveLength(4);
-    expect(within(rows[0]!).getByText("within")).toBeInTheDocument();
-    expect(within(rows[3]!).getByText("over budget")).toBeInTheDocument();
+    render(<ErrorBudgets onOpen={opened} />);
+    expect(
+      await screen.findByRole("img", {
+        name: /files a false figure or the wrong system: 5 of 43 posts, at most 17\.1%, budget 5%/,
+      }),
+    ).toBeInTheDocument();
+    const chain = within(await rowOf("The chain files a false figure"));
+    expect(chain.getByText("43")).toBeInTheDocument();
+    expect(chain.getByText("over budget")).toBeInTheDocument();
+    expect(chain.getByText(/Withdraws a model route/)).toBeInTheDocument();
+    expect(
+      within(await rowOf("supports an altered figure")).getByText("within budget"),
+    ).toBeInTheDocument();
   });
 
   it("does not call a clean record over budget when it only lacks cases", async () => {
     seed();
     controls = { ...controls, wrongSystem: summary(0, 22, 0.127) };
-    render(<ErrorBudgets />);
-    const row = (await screen.findByText("Second reader supports a wrong system")).closest("li")!;
-    expect(within(row).getByText("too few to show it")).toBeInTheDocument();
+    render(<ErrorBudgets onOpen={opened} />);
+    expect(
+      within(await rowOf("supports a wrong system")).getByText("too few to show it"),
+    ).toBeInTheDocument();
+  });
+
+  it("explains a rate and leads to its section when its row is opened", async () => {
+    seed();
+    render(<ErrorBudgets onOpen={opened} />);
+    const button = await screen.findByRole("button", { name: /supports a wrong system/ });
+    expect(screen.queryByText(/can only take a vote away/)).toBeNull();
+    fireEvent.click(button);
+    expect(screen.getByText(/can only take a vote away/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: /The controls, per family/ }));
+    expect(opened).toHaveBeenCalledWith("controls");
   });
 });
 

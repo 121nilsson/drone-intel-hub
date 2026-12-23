@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Btn } from "@/shared/ui/primitives";
@@ -6,19 +5,12 @@ import { useServices } from "@/shared/infra/use-services";
 import type { Drone } from "@/entities/drone/types";
 
 /**
- * Delete a wrongly catalogued entry. Two steps: the first click shows what else the removal
- * touches, the second does it. See CatalogMutations.remove for what is cleaned up.
+ * The second step of deleting a wrongly catalogued entry, opened from the More menu: it shows what
+ * else the removal touches and does it. See CatalogMutations.remove for what is cleaned up.
  */
-export function DeleteSystem({ drone }: { drone: Drone }) {
+export function DeleteSystem({ drone, onCancel }: { drone: Drone; onCancel: () => void }) {
   const svc = useServices();
   const navigate = useNavigate();
-  const [confirming, setConfirming] = useState(false);
-  if (!confirming)
-    return (
-      <Btn variant="danger" onClick={() => setConfirming(true)}>
-        Delete
-      </Btn>
-    );
   const impact = svc.catalog.removalImpact(drone.id);
   const effects = [
     impact.discarded &&
@@ -29,7 +21,11 @@ export function DeleteSystem({ drone }: { drone: Drone }) {
       `${impact.dispatches} feed post${impact.dispatches === 1 ? "" : "s"} lose this link`,
   ].filter(Boolean);
   return (
-    <div className="flex flex-wrap items-center gap-2 border border-destructive/60 px-3 py-2 text-sm">
+    <div
+      role="group"
+      aria-label="Delete this system"
+      className="flex flex-wrap items-center gap-2 border border-destructive/60 px-3 py-2 text-sm"
+    >
       <span>
         Delete <strong>{drone.name}</strong> and its {drone.specs.length} spec
         {drone.specs.length === 1 ? "" : "s"}?{effects.length ? ` ${effects.join(", ")}.` : ""} The
@@ -50,7 +46,7 @@ export function DeleteSystem({ drone }: { drone: Drone }) {
       >
         Confirm delete
       </Btn>
-      <Btn variant="ghost" onClick={() => setConfirming(false)}>
+      <Btn variant="ghost" onClick={onCancel}>
         Cancel
       </Btn>
     </div>

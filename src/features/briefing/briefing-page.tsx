@@ -1,34 +1,17 @@
-import { Link } from "@tanstack/react-router";
-import { ExternalSourceLink, SystemChip } from "@/shared/ui/links";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowUpRight,
-  Box,
-  CalendarDays,
-  Check,
-  Clock3,
-  Copy,
-  FileText,
-  ListFilter,
-  Newspaper,
-  RefreshCw,
-  ScanLine,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { CalendarDays, Check, Clock3, Copy, FileText, RefreshCw, Sparkles } from "lucide-react";
 import { DomainCoverage } from "./domain-coverage";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { useIncidents } from "@/shared/infra/incidents/use-incidents";
 import { useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
-import { WEEK_MS, buildBriefing } from "@/features/briefing/briefing-data";
-import { AutonomyPanel } from "@/features/briefing/autonomy-panel";
-import { KnownAnswersLine } from "@/features/briefing/known-answers-line";
-import { VerifierPathsLine } from "@/features/briefing/verifier-paths-line";
-import { newClaimsView } from "@/features/briefing/new-claims";
-import { NewClaimsPanel } from "@/features/briefing/new-claims-panel";
-import { CatalogChangesPanel } from "@/features/briefing/catalog-changes-panel";
+import { WEEK_MS, buildBriefing, entryResolver } from "@/features/briefing/briefing-data";
+import { EngineLine } from "@/features/briefing/engine-line";
 import { EventsMapPanel } from "@/features/briefing/events-map-panel";
 import { EventsPanel } from "@/features/briefing/events-panel";
+import { FiguresPanel } from "@/features/briefing/figures-panel";
+import { Kpis } from "@/features/briefing/kpis";
+import { useWeek } from "@/features/briefing/use-week";
+import { ReportsPanel } from "@/features/briefing/reports-panel";
 import { MostReportedPanel, NewSystemsPanel } from "@/features/briefing/system-panels";
 import { summaryBasis } from "@/features/briefing/summary-basis";
 import {
@@ -40,14 +23,13 @@ import {
   fetchBriefingExecutiveSummary,
   storeBriefingExecutiveSummary,
 } from "@/shared/infra/briefing.functions";
-import { Btn, Loading, Num, Tag, Card, EmptyNote, Panel, PageTitle } from "@/shared/ui/primitives";
-import { TimeAgo } from "@/shared/ui/time-ago";
+import { Btn, Loading, Tag, Panel, PageTitle } from "@/shared/ui/primitives";
 import { Collapsible } from "@/shared/ui/collapsible";
 import { SummaryText } from "@/shared/ui/summary-text";
 
 /** Lines of the executive summary shown before "Show more". */
-const BRIEFING_LINES = 11;
-const columns = "grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(22rem,1fr)]";
+const BRIEFING_LINES = 9;
+const columns = "grid items-start gap-4 lg:grid-cols-2";
 
 export function BriefingPage() {
   const [mounted, setMounted] = useState(false);
@@ -59,65 +41,33 @@ export function BriefingPage() {
   return <Briefing />;
 }
 
-/**
- * A count tile. With a destination it is a link and says so with an arrow; a tile whose number
- * cannot be opened as a list is plain, so nothing that looks clickable is a dead end.
- */
-function Tile({
-  icon: Icon,
-  label,
-  children,
-  open,
-}: {
-  icon: LucideIcon;
-  label: string;
-  children: React.ReactNode;
-  open?: ((content: React.ReactNode) => React.ReactNode) | undefined;
-}) {
-  const body = (
-    <div className="flex items-center gap-3 p-3 sm:p-4">
-      <span className="hidden size-11 shrink-0 place-items-center rounded-md bg-selected text-primary sm:grid">
-        <Icon aria-hidden className="size-6" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="font-mono text-[10px] font-medium tracking-wide text-muted-foreground uppercase sm:text-2xs">
-          {label}
-        </p>
-        <p className="mt-1 font-mono text-2xl font-semibold tracking-tight sm:text-3xl">
-          {children}
-        </p>
-      </div>
-      {open && (
-        <ArrowUpRight aria-hidden className="size-4 shrink-0 self-start text-muted-foreground" />
-      )}
-    </div>
-  );
-  return <Card interactive={!!open}>{open ? open(body) : body}</Card>;
-}
-
-const tileClass =
-  "block focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2";
-
 function Briefing() {
   const drones = useDrones();
   const dispatches = useDispatches();
-  const { summarizer, settings, aiConfigured, attached } = useServices();
+  const svc = useServices();
+  const { summarizer, settings, aiConfigured, attached } = svc;
   const [now] = useState(() => Date.now());
   const week = useIncidents(7);
   const incidents = week.data?.incidents;
+  const stored = svc.drones.list();
+  const resolve = useMemo(() => entryResolver(drones, stored), [drones, stored]);
   // Memoised so unrelated re-renders never rebuild the context (and with it, the summary request).
   const brief = useMemo(
-    () => buildBriefing(drones, dispatches, now, incidents),
-    [drones, dispatches, now, incidents],
+    () => buildBriefing(drones, dispatches, now, incidents, resolve),
+    [drones, dispatches, now, incidents, resolve],
   );
-  // The tile and the panel it opens count the same claims.
-  const newClaims = useMemo(() => newClaimsView(brief.newClaims), [brief.newClaims]);
+  const { events, figures, thisWeek, lastWeek, reports, why, newBefore } = useWeek({
+    drones,
+    now,
+    filed: brief.events,
+    incidents,
+    resolve,
+  });
   // A summary is reused until it is too old, whatever has changed since, so it must not be written
   // from half the week: it waits for the incidents, also for an answer at hand to be refreshed. If
   // they cannot be read it is written without them.
   const contextReady = attached && week.status !== "loading" && !week.refreshing;
   const { context } = brief;
-  const headlineOutlets = new Set(brief.headlines.map((h) => h.outlet)).size;
   const [summary, setSummary] = useState<string | null>(
     () => readBriefingSummaryCache()?.summary ?? null,
   );
@@ -229,239 +179,145 @@ function Briefing() {
         Unmanned systems: weekly shifts
       </PageTitle>
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
-        <Tile
-          icon={Box}
-          label="New systems"
-          open={
-            brief.newSystems.length
-              ? (c) => (
-                  <a href="#new-systems" className={tileClass}>
-                    {c}
-                  </a>
-                )
-              : undefined
-          }
-        >
-          <Num>{brief.newSystems.length}</Num>
-        </Tile>
-        <Tile
-          icon={ListFilter}
-          label="New spec claims"
-          open={
-            newClaims.shown
-              ? (c) => (
-                  <a href="#new-claims" className={tileClass}>
-                    {c}
-                  </a>
-                )
-              : undefined
-          }
-        >
-          <Num>{newClaims.shown}</Num>
-        </Tile>
-        <Tile
-          icon={ScanLine}
-          label="Reported systems"
-          open={
-            brief.reported.length
-              ? (c) => (
-                  <Link to="/catalog" search={{ sort: "reported" }} className={tileClass}>
-                    {c}
-                  </Link>
-                )
-              : undefined
-          }
-        >
-          <Num>{brief.reported.length}</Num>
-        </Tile>
-        <Tile
-          icon={Newspaper}
-          label="Reports / outlets"
-          open={
-            brief.reports
-              ? (c) => (
-                  <Link to="/dispatches" className={tileClass}>
-                    {c}
-                  </Link>
-                )
-              : undefined
-          }
-        >
-          <Num>{brief.reports}</Num>
-          <span className="text-base text-muted-foreground"> / {brief.outlets}</span>
-        </Tile>
-      </div>
-
-      <div className={columns}>
-        <Panel
-          icon={FileText}
-          className="flex flex-col"
-          contentClassName="flex flex-1 flex-col"
-          title="Executive summary"
-          right={
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Btn
-                size="sm"
-                variant="quiet"
-                title={copied ? "Copied" : "Copy"}
-                aria-label={copied ? "Copied" : "Copy"}
-                disabled={!summary}
-                onClick={async () => {
-                  if (!summary) return;
-                  try {
-                    await navigator.clipboard.writeText(summary);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  } catch {
-                    /* clipboard may be unavailable */
-                  }
-                }}
-              >
-                <CopyIcon className="size-3.5" aria-hidden />
-                <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
-              </Btn>
-              <Btn
-                variant="ghost"
-                size="sm"
-                className="border-input"
-                aria-label={generating ? "Regenerating…" : "Regenerate"}
-                title={generating ? "Regenerating…" : "Regenerate"}
-                disabled={generating}
-                onClick={() => {
-                  forceRegenRef.current = true;
-                  setRegenKey((k) => k + 1);
-                }}
-              >
-                <RefreshCw
-                  className={generating ? "size-3.5 animate-spin" : "size-3.5"}
-                  aria-hidden
-                />
-                <span className="hidden sm:inline">
-                  {generating ? "Regenerating…" : "Regenerate"}
-                </span>
-              </Btn>
-            </div>
-          }
-        >
-          {err && (
-            <p className="mb-3 text-sm text-destructive" role="alert">
-              {summary ? `Could not refresh the summary: ${err}` : err}
-            </p>
-          )}
-          {summary ? (
-            <Collapsible lines={BRIEFING_LINES} className="text-[.9375rem] leading-6">
-              <SummaryText text={summary} />
-            </Collapsible>
-          ) : (
-            !err && (
-              <p className="animate-pulse font-mono text-sm text-muted-foreground">
-                Compiling briefing…
-              </p>
-            )
-          )}
-          <div className="mt-auto pt-4">
-            <div className="-mx-(--panel-pad) -mb-(--panel-pad) flex flex-wrap items-center justify-between gap-2 rounded-b-lg border-t bg-muted px-(--panel-pad) py-3 text-xs text-muted-foreground">
-              {summary && summaryAt && (
-                <DisclosureRow
-                  as="div"
-                  size="sm"
-                  className="flex-1 basis-64"
-                  title={
-                    <span className="text-xs font-normal text-muted-foreground">
-                      <Clock3 className="mr-1 inline size-3.5" aria-hidden />
-                      {basis?.text ?? "Summary details"}
-                    </span>
-                  }
-                  open={basisOpen}
-                  onToggle={() => setBasisOpen((o) => !o)}
-                >
-                  <p className="text-xs text-muted-foreground">
-                    {summaryShared ? "Shared summary" : "Summary"} generated{" "}
-                    {new Date(summaryAt).toLocaleString()} · cached until{" "}
-                    {new Date(summaryAt + BRIEFING_SUMMARY_TTL_MS).toLocaleString()} (refreshes
-                    about twice per day)
-                  </p>
-                </DisclosureRow>
-              )}
-              <Tag
-                tone={aiConfigured ? "info" : "default"}
-                mono={false}
-                caps={false}
-                className="text-xs"
-              >
-                <Sparkles aria-hidden className="size-3.5 shrink-0" />
-                <span className="min-w-0">
-                  {aiConfigured ? settings.tier2Model : "Local engine"}
-                </span>
-              </Tag>
-            </div>
-          </div>
-        </Panel>
-        <DomainCoverage systems={drones} reported={brief.reported} />
-      </div>
-
-      <div className="space-y-3 rounded-lg border bg-card p-(--panel-pad) shadow-xs empty:hidden">
-        <AutonomyPanel since={now - WEEK_MS} />
-        <KnownAnswersLine />
-        <VerifierPathsLine />
-      </div>
-
-      <div className={columns}>
-        <Panel
-          title="Latest reports"
-          icon={Newspaper}
-          right={
-            <span className="text-xs text-muted-foreground">
-              {headlineOutlets} outlet{headlineOutlets === 1 ? "" : "s"} shown
-            </span>
-          }
-        >
-          <ul className="divide-y">
-            {brief.headlines.map((h) => (
-              <li key={h.id} className="py-4 first:pt-0 last:pb-0">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <ExternalSourceLink href={h.url} className="text-sm font-semibold">
-                    {h.outlet}
-                  </ExternalSourceLink>
-                  <TimeAgo iso={h.date} className="text-xs text-muted-foreground" />
-                </div>
-                <p className="my-2 text-[.9375rem] leading-relaxed">{h.excerpt}</p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {h.systems.map((s) => (
-                    <SystemChip
-                      className="bg-muted font-sans font-medium text-muted-foreground"
-                      key={s.id}
-                      id={s.id}
-                      name={s.name}
-                    />
-                  ))}
-                </div>
-              </li>
-            ))}
-            {!brief.headlines.length && (
-              <li>
-                <EmptyNote>No reports linked to catalogued systems this week.</EmptyNote>
-              </li>
-            )}
-          </ul>
-        </Panel>
-        <NewClaimsPanel view={newClaims} />
-      </div>
-
-      <EventsMapPanel week={week} />
-      <EventsPanel
-        events={brief.events}
-        unlinked={brief.unlinked}
-        incomplete={week.status === "failed" && !week.data}
+      <Kpis
+        week={week}
+        counts={thisWeek.counts}
+        before={lastWeek && lastWeek.counts}
+        newSystems={{
+          count: brief.newSystems.length,
+          withMaker: brief.newSystems.filter((d) => d.manufacturer).length,
+          before: newBefore,
+        }}
+        now={now}
       />
 
+      <Panel
+        icon={FileText}
+        className="flex flex-col"
+        contentClassName="flex flex-1 flex-col"
+        title="Executive summary"
+        right={
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Btn
+              size="sm"
+              variant="quiet"
+              title={copied ? "Copied" : "Copy"}
+              aria-label={copied ? "Copied" : "Copy"}
+              disabled={!summary}
+              onClick={async () => {
+                if (!summary) return;
+                try {
+                  await navigator.clipboard.writeText(summary);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                } catch {
+                  /* clipboard may be unavailable */
+                }
+              }}
+            >
+              <CopyIcon className="size-3.5" aria-hidden />
+              <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
+            </Btn>
+            <Btn
+              variant="ghost"
+              size="sm"
+              className="border-input"
+              aria-label={generating ? "Regenerating…" : "Regenerate"}
+              title={generating ? "Regenerating…" : "Regenerate"}
+              disabled={generating}
+              onClick={() => {
+                forceRegenRef.current = true;
+                setRegenKey((k) => k + 1);
+              }}
+            >
+              <RefreshCw
+                className={generating ? "size-3.5 animate-spin" : "size-3.5"}
+                aria-hidden
+              />
+              <span className="hidden sm:inline">
+                {generating ? "Regenerating…" : "Regenerate"}
+              </span>
+            </Btn>
+          </div>
+        }
+      >
+        {err && (
+          <p className="mb-3 text-sm text-destructive" role="alert">
+            {summary ? `Could not refresh the summary: ${err}` : err}
+          </p>
+        )}
+        {summary ? (
+          <Collapsible lines={BRIEFING_LINES} className="text-[.9375rem] leading-6">
+            <SummaryText text={summary} />
+          </Collapsible>
+        ) : (
+          !err && (
+            <p className="animate-pulse font-mono text-sm text-muted-foreground">
+              Compiling briefing…
+            </p>
+          )
+        )}
+        <div className="mt-auto pt-4">
+          <div className="-mx-(--panel-pad) -mb-(--panel-pad) flex flex-wrap items-center justify-between gap-2 rounded-b-lg border-t bg-muted px-(--panel-pad) py-3 text-xs text-muted-foreground">
+            {summary && summaryAt && (
+              <DisclosureRow
+                as="div"
+                size="sm"
+                className="flex-1 basis-64"
+                title={
+                  <span className="text-xs font-normal text-muted-foreground">
+                    <Clock3 className="mr-1 inline size-3.5" aria-hidden />
+                    {basis?.text ?? "Summary details"}
+                  </span>
+                }
+                open={basisOpen}
+                onToggle={() => setBasisOpen((o) => !o)}
+              >
+                <p className="text-xs text-muted-foreground">
+                  {summaryShared ? "Shared summary" : "Summary"} generated{" "}
+                  {new Date(summaryAt).toLocaleString()} · cached until{" "}
+                  {new Date(summaryAt + BRIEFING_SUMMARY_TTL_MS).toLocaleString()} (refreshes about
+                  twice per day)
+                </p>
+              </DisclosureRow>
+            )}
+            <Tag
+              tone={aiConfigured ? "info" : "default"}
+              mono={false}
+              caps={false}
+              className="text-xs"
+            >
+              <Sparkles aria-hidden className="size-3.5 shrink-0" />
+              <span className="min-w-0">{aiConfigured ? settings.tier2Model : "Local engine"}</span>
+            </Tag>
+          </div>
+        </div>
+      </Panel>
+
+      <FiguresPanel figures={figures} />
+
       <div className={columns}>
-        <MostReportedPanel reported={brief.reported} />
+        <EventsPanel
+          events={events}
+          loading={week.status === "loading"}
+          incomplete={week.status === "failed" && !week.data}
+        />
+        <EventsMapPanel week={week} />
+      </div>
+
+      <ReportsPanel reports={reports} />
+
+      <div className={columns}>
+        <MostReportedPanel
+          reported={brief.reported}
+          before={lastWeek ? lastWeek.tally : null}
+          why={why}
+        />
         <NewSystemsPanel systems={brief.newSystems} />
       </div>
 
-      <CatalogChangesPanel drift={brief.drift} />
+      <DomainCoverage reported={brief.reported} />
+      <EngineLine since={now - WEEK_MS} />
     </div>
   );
 }

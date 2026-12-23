@@ -31,7 +31,13 @@ import {
 } from "./filter";
 import { IncidentList, UnplacedList } from "./incident-list";
 import { RaidNights } from "./raid-nights";
-import { DEFAULT_DAYS, withSearch, type EventsSearch } from "./search";
+import {
+  DEFAULT_DAYS,
+  MIN_OUTLETS,
+  withSearch,
+  type EventsSearch,
+  type MinOutlets,
+} from "./search";
 
 const NONE: readonly Incident[] = [];
 
@@ -47,15 +53,16 @@ export function EventsPage({
   const { status, data, error, retry } = useIncidents(days);
   const all = data?.incidents ?? NONE;
 
-  const { kind, weapon, country, system, place } = search;
+  const { kind, weapon, country, system, outlets, place } = search;
   const filters = useMemo(
     () => ({
       ...(kind ? { kind } : {}),
       ...(weapon ? { weapon } : {}),
       ...(country ? { country } : {}),
       ...(system ? { system } : {}),
+      ...(outlets ? { outlets } : {}),
     }),
-    [kind, weapon, country, system],
+    [kind, weapon, country, system, outlets],
   );
   const matching = useMemo(() => filterIncidents(all, filters), [all, filters]);
   const names = useMemo(() => systemNames(all), [all]);
@@ -252,6 +259,9 @@ export function EventsPage({
                 {here.length
                   ? `${eventsText(here.length)} here.`
                   : `${eventsText(shown.length)}: ${placed.length} on the map at ${places} ${places === 1 ? "place" : "places"}, ${unplaced} not placed.`}
+                <span className="block text-xs">
+                  Newest day first; within a day, those most outlets report.
+                </span>
               </p>
             )}
             {missing && (
@@ -354,7 +364,7 @@ function FilterBar({
   onChange: (c: Parameters<typeof withSearch>[1]) => void;
   onClear: (() => void) | undefined;
 }) {
-  const { kinds, weapons, countries, systems } = useMemo(
+  const { kinds, weapons, countries, systems, outlets } = useMemo(
     () => filterOptions(all ?? NONE, filters),
     [all, filters],
   );
@@ -429,6 +439,23 @@ function FilterBar({
               {names.get(o.value) ?? o.value} ({o.n})
             </option>
           ))}
+        </Select>
+        <Select
+          aria-label="Number of outlets"
+          className="col-span-2"
+          value={filters.outlets ?? ""}
+          onChange={(e) =>
+            onChange({ outlets: (Number(e.target.value) || undefined) as MinOutlets | undefined })
+          }
+        >
+          <option value="">Any number of outlets</option>
+          {MIN_OUTLETS.filter((n) => count(outlets, String(n)) || n === filters.outlets).map(
+            (n) => (
+              <option key={n} value={n}>
+                {n} outlets or more ({count(outlets, String(n))})
+              </option>
+            ),
+          )}
         </Select>
         {onClear && (
           <Btn variant="quiet" size="sm" className="justify-self-start" onClick={onClear}>

@@ -16,19 +16,19 @@ const expectation = (e: { semantic: string; value: number | string; unit?: strin
   `${e.semantic} = ${e.value}${e.unit ? ` ${e.unit}` : ""}`;
 
 /**
- * Regression fixtures waiting for a person: today the positive ones AI adjudication proposes. The
- * sandbox ignores a fixture until it is approved, and each decision here is also what the
- * adjudicator earns the right to approve its own fixtures from.
+ * Test cases AI adjudication proposed and nobody has decided. The sandbox skips a fixture that is
+ * not approved and nothing else reads it, so leaving one costs a test case and stops nothing. A
+ * decision here also counts towards the adjudicator's right to approve its own.
  */
 export function PendingFixturesPanel() {
-  const [listing, setListing] = useState<Listing | null>(null);
+  const [listing, setListing] = useState<Listing | "failed" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showAuto, setShowAuto] = useState(false);
 
   const load = useCallback(() => {
     fetchPendingFixtures()
       .then(setListing)
-      .catch(() => {});
+      .catch(() => setListing((now) => now ?? "failed"));
   }, []);
   useEffect(load, [load]);
 
@@ -46,11 +46,19 @@ export function PendingFixturesPanel() {
   };
 
   if (!listing) return null;
+  if (listing === "failed")
+    return (
+      <Panel title="Test cases proposed by AI">
+        <p className="text-sm text-muted-foreground">
+          The proposed test cases could not be loaded.
+        </p>
+      </Panel>
+    );
   const { trust, items, total, autoApproved, autoApprovedRecent } = listing;
   const n = trust.agreed + trust.disagreed;
   return (
     <Panel
-      title={`Pending test cases · ${total}`}
+      title={`Test cases proposed by AI · ${total} undecided`}
       right={
         <Tag
           tone={
@@ -58,7 +66,7 @@ export function PendingFixturesPanel() {
           }
           mono
         >
-          {trust.state === "earned" ? "auto-approving" : trust.state}
+          {trust.state === "earned" ? "approves its own" : "left unused until approved"}
         </Tag>
       }
     >
@@ -84,9 +92,10 @@ export function PendingFixturesPanel() {
             AI adjudication proposes the right answer for a report the heuristic and the stored
             reading disagreed on. <strong>Approve</strong> if the report states exactly that: it
             becomes a test case every rule and code change must keep passing.{" "}
-            <strong>Reject</strong> if it does not. Until you decide, the sandbox ignores it. Once{" "}
-            {pct(TRUST_AGREEMENT)} of at least {TRUST_MIN_REVIEWS} decisions here are approvals,
-            adjudication approves its own. So far:{" "}
+            <strong>Reject</strong> if it does not. <strong>If you do nothing</strong>, the case
+            stays unused: the sandbox skips it and nothing waits for it. Once {pct(TRUST_AGREEMENT)}{" "}
+            of at least {TRUST_MIN_REVIEWS} decisions here are approvals, adjudication approves its
+            own. So far:{" "}
             {n
               ? `${trust.agreed} approved, ${trust.disagreed} rejected (${pct(trust.agreed / n)})`
               : "no decisions"}
@@ -123,7 +132,7 @@ export function PendingFixturesPanel() {
         </div>
       )}
       {items.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">Nothing waiting.</p>
+        <p className="mt-3 text-sm text-muted-foreground">None undecided.</p>
       ) : (
         <div className="mt-3 space-y-2">
           {items.map((f) => (

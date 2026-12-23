@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { AIProviderSettings, ProviderEnvConfig } from "@/shared/contracts/ai";
+import { Link } from "@tanstack/react-router";
+import { modelOn } from "@/entities/ops/model-name";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel } from "@/shared/ui/primitives";
 import { cn } from "@/lib/utils";
 import {
   chainFor,
-  modelOn,
   singleProviderModels,
   withChosenFirst,
   type ChainStep,
@@ -98,8 +99,8 @@ export function ModelChain({
 
         {!env || !r ? (
           <p className="text-sm text-muted-foreground">
-            The server did not report its providers, so fallbacks are unknown. Check that the server
-            environment is loaded
+            The server has not reported its providers yet, so the fallbacks are unknown. If this
+            stays, check that the server environment is loaded
           </p>
         ) : !r.available.length ? (
           <Note tone="danger">
@@ -115,9 +116,12 @@ export function ModelChain({
         ) : null}
         {moved.length > 0 && (
           <p className="text-[13px] text-muted-foreground">
-            For {moved.map((t) => t.label).join(" and ")}, the model choice below has moved its pick
-            ahead of the configured order. A small share of calls still tries the next one first, to
-            keep measuring it
+            For {moved.map((t) => t.label).join(" and ")}, the{" "}
+            <Link to="/ai-performance" hash="choice" className="text-primary hover:underline">
+              model choice
+            </Link>{" "}
+            has moved its pick ahead of the configured order. A small share of calls still tries the
+            next one first, to keep measuring it
           </p>
         )}
 

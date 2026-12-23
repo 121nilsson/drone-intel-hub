@@ -1,4 +1,14 @@
+import type { LoopState, TermEvidence } from "@/entities/drone/taxonomy-candidates";
 import type { StoredTaxonomyTerm, TaxonomyCandidate } from "@/entities/normalization/taxonomy";
+
+/** Most candidates one evidence request may read the archive for. */
+export const TERM_EVIDENCE_BATCH = 20;
+
+/** What the archive says about open candidates, and whether the loops that read it are on. */
+export interface TermEvidenceView extends LoopState {
+  /** By candidate id; one that is gone is left out. */
+  byId: Record<string, TermEvidence>;
+}
 
 export interface TaxonomySourceRef {
   source: string;

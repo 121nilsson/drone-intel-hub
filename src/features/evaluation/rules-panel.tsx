@@ -1,5 +1,6 @@
 import { pct } from "@/shared/ui/format";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Select, Textarea } from "@/shared/ui/fields";
@@ -21,6 +22,7 @@ import {
 import type { AutonomyStatus, RuleView } from "@/shared/infra/evaluation/rule-sandbox.server";
 import type { RuleKind, RuleLanguage } from "@/shared/contracts/rules";
 import type { SandboxResult } from "@/shared/infra/evaluation/sandbox";
+import { ruleEffect } from "./rule-effect";
 import { ActionList } from "./action-list";
 
 const TONE: Record<string, "success" | "warning" | "danger" | "info" | "muted" | "primary"> = {
@@ -34,15 +36,30 @@ const TONE: Record<string, "success" | "warning" | "danger" | "info" | "muted" |
   superseded: "muted",
 };
 
-/** What a rule in each status is waiting for, in the words of the button that moves it on. */
-const NEXT: Record<string, string> = {
-  candidate: "run Full sandbox to test it against the corpus.",
-  evaluating: "the sandbox is running.",
-  candidate_passed:
-    "passed the sandbox. Shadow it to measure it on new reports first, or Activate it now.",
-  shadow: "being measured on new reports. Activate when the numbers convince you, or Reject it.",
-  active: "live in every pipeline. Quarantine it if it misreads.",
-};
+/** What happens to a rule when nobody touches it; undefined for one that is finished with. */
+function untouched(r: RuleView, autopromote: boolean | undefined): string | undefined {
+  const own = r.origin === "autonomous_sandbox";
+  switch (r.status) {
+    case "candidate":
+      return own
+        ? "the nightly run tests it against the corpus, the longest waiting first."
+        : "it changes nothing. The nightly run tests only the rules the system proposed.";
+    case "evaluating":
+      return "the sandbox is running.";
+    case "candidate_passed":
+      return "it changes nothing. It passed the sandbox, but only a rule the system proposed goes on to shadow by itself.";
+    case "shadow":
+      return autopromote
+        ? "it is measured on new reports, and activates itself once it meets the bar above."
+        : "it is measured on new reports and changes nothing.";
+    case "active":
+      return "every pipeline reads it, and the nightly check takes it out if it makes results worse.";
+    case "quarantined":
+      return "it changes nothing. One the nightly check took out, of a low-risk kind, is tried once more in shadow after a week.";
+    default:
+      return undefined;
+  }
+}
 
 const EXAMPLES: Record<RuleKind, string> = {
   add_stopword: `{ "word": "sparta" }`,
@@ -54,6 +71,23 @@ const EXAMPLES: Record<RuleKind, string> = {
 
 const f1 = (n: number) => (n >= 0 ? "+" : "") + n.toFixed(3);
 
+/** Right and wrong readings without and with the rule, over the reports it was tested on. */
+function Effect({ r }: { r: SandboxResult }) {
+  const effect = ruleEffect(r);
+  if (!effect.length)
+    return <p className="text-muted-foreground">No right or wrong reading changed.</p>;
+  return (
+    <ul>
+      {effect.map((e) => (
+        <li key={e.id}>
+          {e.label}: right {e.right.before} → {e.right.after}, wrong {e.wrong.before} →{" "}
+          {e.wrong.after}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Verdict({ r }: { r: SandboxResult & { evaluatedAt: string } }) {
   return (
     <div className="mt-2 space-y-1 font-mono text-[11px]">
@@ -64,11 +98,7 @@ function Verdict({ r }: { r: SandboxResult & { evaluatedAt: string } }) {
           fixed · {r.changedCandidates}/{r.affectedCandidates} reports changed · ΔF1 {f1(r.f1Delta)}
         </span>
       </div>
-      <div className="text-muted-foreground">
-        F1 spec {r.before.spec.f1.toFixed(3)} → {r.after.spec.f1.toFixed(3)} · name{" "}
-        {r.before.name.f1.toFixed(3)} → {r.after.name.f1.toFixed(3)} · matchId{" "}
-        {r.before.matchId.f1.toFixed(3)} → {r.after.matchId.f1.toFixed(3)}
-      </div>
+      <Effect r={r} />
       {r.reference && (
         <div className="text-muted-foreground">
           reference {pct(r.reference.ratio)} verified of {r.reference.scored} scored
@@ -252,7 +282,7 @@ export function RulesPanel() {
           it on new reports without affecting them.{" "}
           {autonomy?.autopromote
             ? "Auto-activation is on: a shadow rule activates itself once it meets the bar shown below. You can still activate or reject any rule yourself."
-            : "Auto-activation is off: only an analyst can activate a rule."}
+            : "Auto-activation is off, so a rule stays in shadow, measured and changing nothing, unless you activate it."}
         </p>
       </div>
       {lastVerdict && (
@@ -330,9 +360,9 @@ export function RulesPanel() {
         <p className="mt-2 text-xs text-muted-foreground">
           The server already runs all three on its own (shadow hourly, supervision and mining
           nightly - see{" "}
-          <a href="#automation" className="underline">
-            Jobs
-          </a>
+          <Link to="/operations" className="underline">
+            Operations
+          </Link>
           ). Press one only to get results sooner.{" "}
           <Btn variant="link" disabled={!!busy} onClick={reload}>
             Refresh the list
@@ -386,82 +416,93 @@ export function RulesPanel() {
 
       {rules.length === 0 && <p className="text-sm text-muted-foreground">No rules yet.</p>}
       <ul className="space-y-2">
-        {rules.map((r) => (
-          <Card as="li" key={r.id} className="p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Tag tone={TONE[r.status] ?? "default"}>{r.status}</Tag>
-                <Tag tone="muted">{r.kind}</Tag>
-                {r.language !== "all" && <Tag tone="muted">{r.language}</Tag>}
-                <span className="break-all font-mono text-xs">{JSON.stringify(r.payload)}</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Btn
-                  variant="ghost"
-                  disabled={!!busy}
-                  onClick={() =>
-                    act("Sandbox", async () => {
-                      const s = await triggerSandboxRule({ data: { id: r.id, mode: "full" } });
-                      if (!s.ok) throw new Error(s.reason);
-                      return s.result?.passed ? "Passed the full sandbox" : "Failed the sandbox";
-                    })
-                  }
-                >
-                  Full sandbox
-                </Btn>
-                {r.status === "candidate_passed" && (
+        {rules.map((r) => {
+          const next = untouched(r, autonomy?.autopromote);
+          return (
+            <Card as="li" key={r.id} className="p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Tag tone={TONE[r.status] ?? "default"}>{r.status}</Tag>
+                  <Tag tone="muted">{r.kind}</Tag>
+                  {r.language !== "all" && <Tag tone="muted">{r.language}</Tag>}
+                  <span className="break-all font-mono text-xs">{JSON.stringify(r.payload)}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
                   <Btn
                     variant="ghost"
                     disabled={!!busy}
-                    title="Runs hidden against new reports without affecting production"
                     onClick={() =>
-                      act("Shadow", async () => {
-                        const s = await triggerShadowRule({ data: { id: r.id } });
-                        if (!s.ok) throw new Error("could not be moved to shadow");
-                        return "In shadow — measured on new reports each time shadow runs";
+                      act("Sandbox", async () => {
+                        const s = await triggerSandboxRule({ data: { id: r.id, mode: "full" } });
+                        if (!s.ok) throw new Error(s.reason);
+                        return s.result?.passed ? "Passed the full sandbox" : "Failed the sandbox";
                       })
                     }
                   >
-                    Shadow
+                    Full sandbox
                   </Btn>
-                )}
-                {r.status !== "active" && (
-                  <Btn
-                    disabled={!!busy || (r.status !== "candidate_passed" && r.status !== "shadow")}
-                    title="Runs the sandbox again against active rules and activates only if approved"
-                    onClick={() =>
-                      act("Activate", async () => {
-                        const a = await triggerActivateRule({ data: { id: r.id } });
-                        if (!a.ok) throw new Error(a.reason);
-                        return "Active — takes effect in every pipeline within 30 s";
-                      })
-                    }
-                  >
-                    Activate
-                  </Btn>
-                )}
-                {r.status !== "rejected" && r.status !== "quarantined" && (
-                  <Btn
-                    variant="danger"
-                    disabled={!!busy}
-                    onClick={() =>
-                      act("Reject", async () => {
-                        await triggerRejectRule({ data: { id: r.id } });
-                        return r.status === "active" ? "Moved to quarantine" : "Rejected";
-                      })
-                    }
-                  >
-                    {r.status === "active" ? "Quarantine" : "Reject"}
-                  </Btn>
-                )}
+                  {r.status === "candidate_passed" && (
+                    <Btn
+                      variant="ghost"
+                      disabled={!!busy}
+                      title="Runs hidden against new reports without affecting production"
+                      onClick={() =>
+                        act("Shadow", async () => {
+                          const s = await triggerShadowRule({ data: { id: r.id } });
+                          if (!s.ok) throw new Error("could not be moved to shadow");
+                          return "In shadow — measured on new reports each time shadow runs";
+                        })
+                      }
+                    >
+                      Shadow
+                    </Btn>
+                  )}
+                  {r.status !== "active" && (
+                    <Btn
+                      disabled={
+                        !!busy || (r.status !== "candidate_passed" && r.status !== "shadow")
+                      }
+                      title="Runs the sandbox again against active rules and activates only if approved"
+                      onClick={() =>
+                        act("Activate", async () => {
+                          const a = await triggerActivateRule({ data: { id: r.id } });
+                          if (!a.ok) throw new Error(a.reason);
+                          return "Active — takes effect in every pipeline within 30 s";
+                        })
+                      }
+                    >
+                      Activate
+                    </Btn>
+                  )}
+                  {r.status !== "rejected" && r.status !== "quarantined" && (
+                    <Btn
+                      variant="danger"
+                      disabled={!!busy}
+                      onClick={() =>
+                        act("Reject", async () => {
+                          await triggerRejectRule({ data: { id: r.id } });
+                          return r.status === "active" ? "Moved to quarantine" : "Rejected";
+                        })
+                      }
+                    >
+                      {r.status === "active" ? "Quarantine" : "Reject"}
+                    </Btn>
+                  )}
+                </div>
               </div>
-            </div>
-            {r.rationale && <p className="mt-1 text-xs text-muted-foreground">{r.rationale}</p>}
-            {NEXT[r.status] && <p className="mt-1 text-xs text-primary">Next: {NEXT[r.status]}</p>}
-            {r.status === "shadow" && r.shadow && <Shadow m={r.shadow} />}
-            {r.lastEvaluation && <Verdict r={r.lastEvaluation} />}
-          </Card>
-        ))}
+              {r.rationale && <p className="mt-1 text-xs text-muted-foreground">{r.rationale}</p>}
+              {next && <p className="mt-1 text-xs text-primary">If you do nothing: {next}</p>}
+              {r.status === "shadow" && r.shadow && <Shadow m={r.shadow} />}
+              {r.lastEvaluation ? (
+                <Verdict r={r.lastEvaluation} />
+              ) : (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Not tested yet, so there is no before and after.
+                </p>
+              )}
+            </Card>
+          );
+        })}
       </ul>
     </Panel>
   );

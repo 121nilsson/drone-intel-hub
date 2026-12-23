@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { AttemptPanel } from "@/features/autonomy/attempt-panel";
-import { ModelTariffs } from "@/features/settings/model-tariffs";
+import { AttemptPanel } from "@/features/autonomy/performance/attempt-panel";
+import { ModelTariffs } from "@/features/autonomy/performance/model-tariffs";
 import type { AttemptSummary, ModelTariff } from "@/shared/contracts/ai-attempts";
 
 const row: AttemptSummary = {

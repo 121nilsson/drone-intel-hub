@@ -33,6 +33,7 @@ describe("EW matrix", () => {
   });
   it("finds jammer emitters but not anti-jam receivers", () => {
     const d = {
+      name: "Test system",
       rf: [
         { role: "unknown", band: "Onboard jammer", freqMHz: [800, 950] },
         { role: "antijam", band: "Kometa-M CRPA" },

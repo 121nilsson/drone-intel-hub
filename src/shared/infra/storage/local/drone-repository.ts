@@ -1,4 +1,4 @@
-import type { Drone } from "@/entities/drone/types";
+import { organizationKey, type Drone } from "@/entities/drone/types";
 import { ensureClaimIds } from "@/entities/drone/claim-review";
 import { catalogueView, isVirtual } from "@/entities/drone/identity-group";
 import { ACTIVE_SEED_DRONES, SEED_DRONES } from "@/entities/drone/seed";
@@ -115,6 +115,11 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
       if (f.domains?.length && !f.domains.includes(d.domain)) return false;
       if (f.origin?.length && !f.origin.includes(d.origin)) return false;
       if (f.operators?.length && !d.operators.some((o) => f.operators!.includes(o))) return false;
+      if (
+        f.makers?.length &&
+        !(d.manufacturer && f.makers.includes(organizationKey(d.manufacturer)))
+      )
+        return false;
       if (f.bands?.length) {
         // Spellings that differ only in case or separators are one band ("2.4_GHz", "2.4 GHz").
         const keys = f.bands.map(rfBandKey);

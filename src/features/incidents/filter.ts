@@ -5,7 +5,7 @@ import {
   type IncidentSystem,
   type UnplacedReason,
 } from "@/entities/incident/types";
-import type { EventsSearch } from "./search";
+import { MIN_OUTLETS, type EventsSearch } from "./search";
 
 /** What the Events page lists, from the incidents of the period and the filters. Pure. */
 
@@ -16,15 +16,17 @@ export const countryOf = (i: Incident): string | undefined =>
 /** The element of an incident's row, so a link can bring it into view. */
 export const rowId = (incidentId: string): string => `event-${incidentId}`;
 
-export type Filters = Pick<EventsSearch, "kind" | "weapon" | "country" | "system">;
+export type Filters = Pick<EventsSearch, "kind" | "weapon" | "country" | "system" | "outlets">;
 
-export const isFiltered = (f: Filters): boolean => !!(f.kind || f.weapon || f.country || f.system);
+export const isFiltered = (f: Filters): boolean =>
+  !!(f.kind || f.weapon || f.country || f.system || f.outlets);
 
 const passes = (i: Incident, f: Filters): boolean =>
   (!f.kind || i.kind === f.kind) &&
   (!f.weapon || i.weapons.includes(f.weapon)) &&
   (!f.country || countryOf(i) === f.country) &&
-  (!f.system || i.systems.some((s) => s.id === f.system));
+  (!f.system || i.systems.some((s) => s.id === f.system)) &&
+  (!f.outlets || i.outlets >= f.outlets);
 
 export const filterIncidents = (all: readonly Incident[], f: Filters): Incident[] =>
   all.filter((i) => passes(i, f));
@@ -62,6 +64,10 @@ export function filterOptions(all: readonly Incident[], f: Filters) {
       return c ? [c] : [];
     }),
     systems: options(all, f, "system", (i) => i.systems.map((s) => s.id)),
+    /** How many each minimum would leave; a higher one is part of a lower. */
+    outlets: options(all, f, "outlets", (i) =>
+      MIN_OUTLETS.filter((n) => i.outlets >= n).map(String),
+    ),
   };
 }
 

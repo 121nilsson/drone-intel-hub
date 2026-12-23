@@ -10,6 +10,7 @@ import { data } from "./data-examples";
 import { grids } from "./grid-examples";
 import { lists } from "./list-examples";
 import { library } from "./library";
+import { maps } from "./map-examples";
 const groups: Record<string, Example[]> = {
   Foundations: foundations,
   Controls: controls,
@@ -18,6 +19,7 @@ const groups: Record<string, Example[]> = {
   Lists: lists,
   Feedback: feedback,
   "Data & evidence": data,
+  "Maps & rows": maps,
   "UI library": library,
 };
 

@@ -201,17 +201,110 @@ export interface ArchiveCounter {
   archiveCounts(): Promise<DispatchCounts>;
 }
 
+/** The days `SourcePostCount.recent` looks back. */
+export const RECENT_POST_DAYS = 30;
+
 /** One source's posts of one status in the whole archive. `queued` of them wait as candidates. */
 export interface SourcePostCount {
   sourceId: string;
   status: DispatchStatus;
   posts: number;
   queued: number;
+  /** Those stored in the last RECENT_POST_DAYS days. */
+  recent: number;
+  /** When the newest of them was stored, ISO. */
+  lastAt: string;
 }
 
 /** A store that can count the whole archive by source. */
 export interface SourceYieldCounter {
   countPostsBySource(): Promise<SourcePostCount[]>;
+}
+
+/** How many posts of one source are filed under a system. */
+export interface SystemPostCount {
+  sourceId: string;
+  sourceName: string;
+  posts: number;
+}
+
+/** A store that can count the whole archive's posts about a system. */
+export interface SystemPostCounter {
+  /** Per source, posts filed under any of these entries; each post once. */
+  countPostsAbout(droneIds: readonly string[]): Promise<SystemPostCount[]>;
+}
+
+/** One analysed post, as far as counting a past week needs it. */
+export interface AnalysedPost {
+  id: string;
+  sourceName: string;
+  droneIds: string[];
+  publishedAt?: string;
+  createdAt: string;
+}
+
+/** A store that can read analysed posts from before the newest few thousand the browser holds. */
+export interface PastPostReader {
+  /** Analysed posts collected since then. One published earlier can be among them. */
+  analysedPostsSince(since: string): Promise<AnalysedPost[]>;
+}
+
+/** What came into the intake queue and left it on one UTC day. */
+export interface QueueFlowDay {
+  day: string;
+  entered: number;
+  /** Of those, the ones from a post collected more than a day earlier: it was read once more. */
+  readAgain: number;
+  /** Left by the system's own hand: into a known system, as a new one, or set aside. */
+  merged: number;
+  promoted: number;
+  setAside: number;
+}
+
+/** A store that can date what the queue did, from the candidates and the ledger. */
+export interface QueueFlowCounter {
+  /** One row per UTC day, oldest first, the last one today. */
+  queueFlow(days: number): Promise<QueueFlowDay[]>;
+}
+
+/** The confidences that route an extracted post, as the pipeline applies them. */
+export interface ReadingThresholds {
+  discard: number;
+  escalate: number;
+  merge: number;
+  promote: number;
+}
+
+/** Where the stored readings (candidates) land against the thresholds. */
+export interface ReadingCounts {
+  total: number;
+  /** Under the discard threshold. */
+  discarded: number;
+  /** Under the escalation threshold after the last reading. */
+  escalated: number;
+  /** Matched to a catalogued system, and of those, at or over the merge threshold. */
+  matched: number;
+  merged: number;
+  /** Named, matched to nothing, and of those, at or over the promote threshold. */
+  unmatched: number;
+  promoted: number;
+}
+
+/** A store that can count its readings against the thresholds. */
+export interface ReadingCounter {
+  countReadings(at: ReadingThresholds): Promise<ReadingCounts>;
+}
+
+/** When a post was published and collected, as stored; see entities/dispatch/post-time.ts. */
+export interface PostTimes {
+  id: string;
+  publishedAt: string | null;
+  createdAt: string | null;
+}
+
+/** A store that can date any post of the archive, not only those in the window it loads. */
+export interface PostDater {
+  postTimes(ids: string[]): Promise<PostTimes[]>;
 }
 
 /**
@@ -227,7 +320,12 @@ export interface DocumentStore
     DocumentWriter,
     Partial<QueueLeasing>,
     Partial<ArchiveCounter>,
-    Partial<SourceYieldCounter> {
+    Partial<SourceYieldCounter>,
+    Partial<SystemPostCounter>,
+    Partial<PastPostReader>,
+    Partial<QueueFlowCounter>,
+    Partial<ReadingCounter>,
+    Partial<PostDater> {
   /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
   readonly guardedDroneChange?:
     ((change: GuardedDroneChange) => Promise<number | null>) | undefined;

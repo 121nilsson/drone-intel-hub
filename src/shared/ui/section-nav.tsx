@@ -28,11 +28,24 @@ export function SectionNav({
       // The band below the sticky header and this bar: a section counts once its top reaches it.
       { rootMargin: "-118px 0px -55% 0px" },
     );
-    for (const s of sections) {
-      const el = document.getElementById(s.id);
-      if (el) observer.observe(el);
-    }
-    return () => observer.disconnect();
+    const missing = new Set(sections.map((s) => s.id));
+    const attach = () => {
+      for (const id of missing) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        missing.delete(id);
+        observer.observe(el);
+      }
+      if (!missing.size) late.disconnect();
+    };
+    // A section can stand behind a report that is still loading.
+    const late = new MutationObserver(attach);
+    late.observe(document.body, { childList: true, subtree: true });
+    attach();
+    return () => {
+      late.disconnect();
+      observer.disconnect();
+    };
   }, [sections]);
   return (
     <nav

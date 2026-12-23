@@ -1,4 +1,4 @@
-import type { AutonomyEvent } from "@/shared/contracts/verification";
+import type { AutonomyEvent, AutonomyEventKind } from "@/shared/contracts/verification";
 
 /** One ledger row as the domain hands it over: already trimmed to the column limits. */
 export interface LedgerRecord {
@@ -18,8 +18,47 @@ export interface LedgerRecord {
   correlationId: string | null;
 }
 
+/** `taken_back`: a later decision undid it. `undoable`: the Ledger page can undo it now. */
+export const LEDGER_STATES = ["taken_back", "undoable"] as const;
+export type LedgerState = (typeof LEDGER_STATES)[number];
+
+/**
+ * The kinds whose rows carry an undo on the Ledger page. Other reversible decisions are taken back
+ * by their own loop, or on the system's page.
+ */
+export const LEDGER_UNDO_KINDS: readonly AutonomyEventKind[] = [
+  "candidate_auto_merged",
+  "relation_auto_demoted",
+  "verifier_path_held",
+  "external_answer_added",
+  "incidents_read",
+  "incidents_put_back",
+  "incidents_withdrawn",
+  "catalog_repaired",
+];
+
+/** What narrows both the rows and the totals, so a total always counts the rows it stands for. */
+export interface LedgerNarrowing {
+  /** The loop that decided, as `facets` names it. */
+  loop?: string;
+  state?: LedgerState;
+  /**
+   * Leave out the runs that changed nothing: a heartbeat whose own row records no change. What such
+   * a run led to has rows of its own.
+   */
+  changesOnly?: boolean;
+}
+
+/** What the ledger can be narrowed to, counted over the whole table (or one target). */
+export interface LedgerFacets {
+  /** Decisions per loop: the actor without its model and without the verifier's version. */
+  loops: Record<string, number>;
+  /** Runs that changed nothing, per local day ("2026-12-22"). */
+  quietDays: Record<string, number>;
+}
+
 /** One page of the ledger: newest first, optionally narrowed to kinds and to one target. */
-export interface LedgerPageQuery {
+export interface LedgerPageQuery extends LedgerNarrowing {
   actions?: readonly string[];
   /** Matches `target_id` equal to it, or starting with `target/` (drone targets are `<id>/<more>`). */
   target?: string;
@@ -74,5 +113,11 @@ export interface LedgerRepo {
    * Event count per action over the whole table, optionally for one target (same match as `page`)
    * and optionally only the events at or after `since` (an ISO time).
    */
-  countsByAction(target?: string, since?: string): Promise<Record<string, number>>;
+  countsByAction(
+    target?: string,
+    since?: string,
+    narrow?: LedgerNarrowing,
+  ): Promise<Record<string, number>>;
+  /** The loops and the quiet runs per day in the given time zone. Absent without a database. */
+  facets?(timeZone: string, target?: string): Promise<LedgerFacets>;
 }

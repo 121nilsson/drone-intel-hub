@@ -8,7 +8,7 @@ import { groupPhotos } from "@/entities/media/gallery";
 import { buildBriefing } from "@/features/briefing/briefing-data";
 import { summaryBasis } from "@/features/briefing/summary-basis";
 import { lastReports } from "@/features/catalog/last-report";
-import { reportCoverage } from "@/features/dossier/report-coverage";
+import { latestReport } from "@/features/dossier/report-coverage";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { requeueDegraded, requeueFailed, requeueStale } from "@/shared/infra/ingest/requeue";
 
@@ -141,20 +141,8 @@ describe("posts of both date formats, newest first", () => {
     expect(weekly({ publishedAt: "yesterday" }, "yesterday")).toEqual([1, 1]);
   });
 
-  it("orders a dossier's outlets by their newest report and names the last one", () => {
-    const drone = { id: "one", origin: "UA", specs: [] } as unknown as Drone;
-    const profiles = { byId: new Map(), byOutlet: new Map() };
-    const each = reportCoverage(
-      drone,
-      mixed((id) => ({ sourceId: id, sourceName: id })),
-      profiles,
-    );
-    expect(each.sources.map((s) => s.post.id)).toEqual(NEWEST_FIRST);
-    expect(each.last).toBe("2026-12-22T08:00:00.000Z");
-    // One outlet: the post behind its link is its newest.
-    expect(reportCoverage(drone, mixed(), profiles).sources.map((s) => s.post.id)).toEqual([
-      "iso22",
-    ]);
+  it("dates a dossier's latest report by the newest one", () => {
+    expect(latestReport({ id: "one" }, mixed())).toBe("2026-12-22T08:00:00.000Z");
   });
 
   it("dates a system's last report in the catalogue by the newest one", () => {

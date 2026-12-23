@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useDrones, useDispatches } from "@/shared/infra/use-services";
 import { computeRelatedIntel } from "./intel-graph.service";
-import type { RelatedIntel, GraphEdge, GraphEdgeType } from "./intel-graph.contracts";
+import type { RelatedIntel, GraphEdgeType } from "./intel-graph.contracts";
 
 interface UseRelatedIntelOptions {
   /** Filter to specific edge types */
@@ -49,40 +49,4 @@ export function useRelatedIntel(
   }, [sourceId, drones, dispatches, types, limit, enabled]);
 
   return intel;
-}
-
-/**
- * Hook for getting related intel grouped by type for sectioned display
- */
-export function useRelatedIntelGrouped(
-  sourceId: string | undefined,
-  options: UseRelatedIntelOptions = {},
-): Map<GraphEdgeType, GraphEdge[]> | null {
-  const intel = useRelatedIntel(sourceId, options);
-
-  const groups = useMemo(() => {
-    if (!intel) return null;
-    const groups = new Map<GraphEdgeType, GraphEdge[]>();
-    for (const edge of intel.edges) {
-      const arr = groups.get(edge.type) ?? [];
-      arr.push(edge);
-      groups.set(edge.type, arr);
-    }
-    return groups;
-  }, [intel]);
-
-  return groups;
-}
-
-/**
- * Hook for getting top N related intel for compact display (e.g., tooltips, badges)
- */
-export function useTopRelatedIntel(
-  sourceId: string | undefined,
-  n: number = 3,
-  types?: GraphEdgeType[],
-): GraphEdge[] {
-  const options = types ? { types, limit: n } : { limit: n };
-  const intel = useRelatedIntel(sourceId, options);
-  return intel?.edges ?? [];
 }

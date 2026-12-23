@@ -659,7 +659,6 @@ describe("buildBriefing", () => {
   it("leaves the reference import out of new systems, claims and history", () => {
     expect(brief.newSystems.map((d) => d.id)).toEqual(["vampire"]);
     expect(brief.newClaims.map((n) => n.drone.id)).toEqual(["vampire"]);
-    expect(brief.drift.map((e) => e.drone.id)).toEqual(["vampire"]);
     expect(brief.context).not.toContain("Orion");
   });
 

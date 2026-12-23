@@ -20,16 +20,14 @@ export function ActionList({ items }: { items: { button: ReactNode; does: ReactN
   );
 }
 
-/** One of the page's three stages: a numbered heading, what the stage is for, then its panels. */
+/** One part of the page: a heading, what the part is for, then its panels. */
 export function Stage({
   id,
-  n,
   title,
   purpose,
   children,
 }: {
   id: string;
-  n: number;
   title: string;
   purpose: ReactNode;
   children: ReactNode;
@@ -38,7 +36,6 @@ export function Stage({
     <section id={id} className="scroll-mt-20 space-y-4" aria-labelledby={`${id}-title`}>
       <header className="border-l-2 border-primary pl-3">
         <h2 id={`${id}-title`} className="text-lg font-semibold">
-          <span className="mr-2 font-mono text-primary">{n}</span>
           {title}
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">{purpose}</p>
