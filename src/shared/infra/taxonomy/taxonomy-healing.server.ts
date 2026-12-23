@@ -6,6 +6,7 @@ import {
   filledPropulsion,
   isOpenCandidate,
   lexiconCovers,
+  reopenedCandidate,
   mappingHolds,
   setAsideCandidate,
   setAsideReason,
@@ -19,6 +20,7 @@ import {
   withAutoMapping,
   withdrawnMapping,
   withoutAutoAlias,
+  withoutLoopAliases,
   type TermUse,
 } from "@/entities/drone/taxonomy-healing";
 import type { Drone } from "@/entities/drone/types";
@@ -94,6 +96,7 @@ function withdrawnEvent(
   reason: string,
   by: "loop" | "analyst",
   cleared: string[],
+  reopened: string[],
   actor: string = by === "analyst" ? "analyst:taxonomy" : TAXONOMY_ACTOR,
 ): EventInput {
   return {
@@ -104,7 +107,7 @@ function withdrawnEvent(
     targetId: c.id,
     category: TAXONOMY_AUTO_CATEGORY,
     before: { rawTerm: c.rawTerm, target: c.auto?.target ?? null },
-    after: { target: null, clearedEntries: cleared },
+    after: { target: null, clearedEntries: cleared, reopened },
     reason,
     reversible: true,
   };
@@ -156,6 +159,17 @@ export async function runTaxonomyHealing(
     return touched;
   };
 
+  /** Open the strings that were settled only through the alias; returns their ids. */
+  const reopen = (raw: string, target: string, without: readonly StoredTaxonomyTerm[]) => {
+    const ids: string[] = [];
+    for (const c of candidates.list()) {
+      if (!reopenedCandidate(c, raw, target, without)) continue;
+      candidates.change(c.id, (fresh) => reopenedCandidate(fresh, raw, target, without) ?? fresh);
+      ids.push(c.id);
+    }
+    return ids;
+  };
+
   try {
     if (healing) {
       const cap =
@@ -192,6 +206,7 @@ export async function runTaxonomyHealing(
         const auto = c.auto;
         if (!auto?.revokedAt || auto.revokedBy !== "analyst" || auto.recorded) continue;
         const cleared = clearFilled(c.rawTerm, auto.target, terms.terms());
+        const reopened = reopen(c.rawTerm, auto.target, terms.terms());
         candidates.change(c.id, (fresh) =>
           fresh.auto ? { ...fresh, auto: { ...fresh.auto, recorded: true } } : fresh,
         );
@@ -202,6 +217,7 @@ export async function runTaxonomyHealing(
             `an analyst undid "${c.rawTerm}" → ${auto.target}; ${cleared.length} entr${cleared.length === 1 ? "y" : "ies"} cleared`,
             "analyst",
             cleared,
+            reopened,
           ),
         );
       }
@@ -230,15 +246,19 @@ export async function runTaxonomyHealing(
         // The reports are read as if the alias were not there: the gate asks what they say now.
         const without = termsWithout(terms.terms(), c.rawTerm, target);
         report.checked++;
-        const verdict = mappingHolds(c, await readUse(c, without));
+        const use = await readUse(c, without);
+        const verdict = mappingHolds(c, use);
         if (verdict.holds) {
           candidates.change(c.id, (fresh) =>
-            fresh.auto ? { ...fresh, auto: { ...fresh.auto, checkedAt: at } } : fresh,
+            fresh.auto
+              ? { ...fresh, auto: { ...fresh.auto, checkedAt: at, share: use.share } }
+              : fresh,
           );
           continue;
         }
         terms.change(termId("propulsion", target), (fresh) => withoutAutoAlias(fresh, c.rawTerm));
         const cleared = clearFilled(c.rawTerm, target, without);
+        const reopened = reopen(c.rawTerm, target, without);
         candidates.change(c.id, (fresh) => withdrawnMapping(fresh, at, verdict.why, "loop"));
         report.withdrawn.push(c.id);
         events.push(
@@ -247,6 +267,7 @@ export async function runTaxonomyHealing(
             `"${c.rawTerm}" is no longer mapped to ${target}: ${verdict.why}; ${cleared.length} entr${cleared.length === 1 ? "y" : "ies"} cleared`,
             "loop",
             cleared,
+            reopened,
           ),
         );
       }
@@ -260,7 +281,7 @@ export async function runTaxonomyHealing(
             taxonomyGate(c, undefined).blocks.length === 0 &&
             dueForLook(c, now.getTime()) &&
             // The lexicon already files it: step 4 settles it, there is nothing to map.
-            !resolveTerm(c.rawTerm, c.taxonomy, terms.terms()).canonicalId,
+            !resolveTerm(c.rawTerm, c.taxonomy, withoutLoopAliases(terms.terms())).canonicalId,
         )
         .sort((a, b) => b.occurrences - a.occurrences || b.lastSeen.localeCompare(a.lastSeen));
       for (const c of open) {
@@ -299,6 +320,8 @@ export async function runTaxonomyHealing(
           after: {
             target,
             sources: use.sources[target] ?? 0,
+            posts: use.posts,
+            share: use.share,
             filledEntries: filled,
             quotes: use.quotes.filter((q) => q.target === target).slice(0, 3),
           },
@@ -313,7 +336,12 @@ export async function runTaxonomyHealing(
     if (drain) {
       for (const c of candidates.list()) {
         if (!isOpenCandidate(c)) continue;
-        const resolved = resolveTerm(c.rawTerm, c.taxonomy, terms.terms()).canonicalId;
+        // Not through a name the loop added: that was read for its own string, not for this one.
+        const resolved = resolveTerm(
+          c.rawTerm,
+          c.taxonomy,
+          withoutLoopAliases(terms.terms()),
+        ).canonicalId;
         // An analyst took the string away from that term: the lexicon does not put it back.
         if (resolved && !c.vetoed?.includes(resolved)) {
           candidates.change(c.id, (fresh) =>
@@ -444,12 +472,26 @@ export async function withdrawTaxonomyMapping(
     const next = clearedPropulsion(d, rawTerm, target, without);
     if (next && (await save(next))) cleared.push(d.id);
   }
+  const reopened: string[] = [];
+  for (const { doc } of (await documents.load("taxonomy_candidates")) ?? []) {
+    if (!reopenedCandidate(doc, rawTerm, target, without)) continue;
+    // The mapping is already withdrawn: one string that cannot be opened must not cost its ledger row.
+    try {
+      const done = await change("taxonomy_candidates", doc.id, (fresh) =>
+        reopenedCandidate(fresh, rawTerm, target, without),
+      );
+      if (done === "written") reopened.push(doc.id);
+    } catch (e) {
+      console.error(`[taxonomy] could not open "${doc.rawTerm}" again; it stays settled`, e);
+    }
+  }
   await recordAutonomyEvent(
     withdrawnEvent(
       c,
       `${reason} ("${rawTerm}" is no longer mapped to ${target}; ${cleared.length} entr${cleared.length === 1 ? "y" : "ies"} cleared)`,
       "loop",
       cleared,
+      reopened,
       actor,
     ),
   );

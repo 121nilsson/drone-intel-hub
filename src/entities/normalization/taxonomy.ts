@@ -17,6 +17,8 @@ export interface TaxonomyAuto {
   target: string;
   /** Independent sources whose sentences with the raw term name the target and nothing else. */
   sources: number;
+  /** How much of the string's use named a term next to it (TermUse.share); absent before 2026-12-23. */
+  share?: number;
   quotes: Array<{ postId: string; passage: string }>;
   /** When the loop last found the mapping still holding. */
   checkedAt?: string;

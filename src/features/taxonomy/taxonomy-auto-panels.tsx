@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import {
   autoMappingInForce,
+  percent,
   returnedCandidate,
   withdrawnMapping,
   withoutAutoAlias,
@@ -56,10 +57,12 @@ export function AutoMappedPanel({
     <Panel title={`Mapped by the system (${mapped.length})`}>
       <p className="mb-3 text-xs text-muted-foreground">
         A string the lexicon did not know, mapped onto an existing term because two independent
-        sources write a word of that term right next to it and none writes another. It became an
-        alias of the term, and entries carrying it got the missing propulsion family. Rechecked
-        weekly and withdrawn when the reports stop saying so. Undo takes the alias out, keeps this
-        term from the string for good, and the next run clears the families it filled.
+        sources write a word of that term right next to it, none writes another, and at least half
+        of the string's use in the newest 200 posts, by post and by outlet, stands next to a known
+        drive. It became an alias of the term, and entries carrying it got the missing propulsion
+        family. Rechecked weekly and withdrawn when the reports stop saying so or that share falls
+        below a quarter. Undo takes the alias out, keeps this term from the string for good, and the
+        next run clears the families it filled.
       </p>
       {mapped.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing mapped by the system yet.</p>
@@ -71,7 +74,12 @@ export function AutoMappedPanel({
                 <span className="font-medium">{c.rawTerm}</span>
                 <span className="text-sm">→ {label(c.auto!.target)}</span>
                 <span className="font-mono text-2xs text-muted-foreground">
-                  {c.auto!.sources} independent sources · {day(c.auto!.at)}
+                  {c.auto!.sources} independent sources
+                  {c.auto!.share === undefined
+                    ? ""
+                    : ` · ${percent(c.auto!.share)} of its use by a known drive`}
+                  {" · "}
+                  {day(c.auto!.at)}
                   {c.auto!.checkedAt && c.auto!.checkedAt !== c.auto!.at
                     ? ` · rechecked ${day(c.auto!.checkedAt)}`
                     : ""}

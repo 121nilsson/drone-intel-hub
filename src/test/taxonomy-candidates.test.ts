@@ -114,6 +114,17 @@ describe("what a string waits for", () => {
     ).toContain("but others name Turbojet (1)");
   });
 
+  it("says when most reports use the string for something else", () => {
+    const other = ["Hirth 3503 was sold.", "A Hirth 3503 crate.", "The Hirth 3503 manual."];
+    expect(
+      waits(candidate("Hirth 3503"), [
+        post("1", "Alpha", two),
+        post("2", "Beta", "A Hirth 3503 two-stroke unit was shown."),
+        ...other.map((t, i) => post(`o${i}`, `Other ${i}`, t)),
+      ]),
+    ).toContain("only 40 % of its use in the 5 newest posts");
+  });
+
   it("says that nothing is missing once the gate passes", () => {
     expect(
       waits(candidate("Hirth 3503"), [
