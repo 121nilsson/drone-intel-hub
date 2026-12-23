@@ -47,7 +47,7 @@ export function isProductionFigure(
 // --- Supplier and buyer countries ---------------------------------------------------------
 
 /** Demonyms and short forms a buyer is written with; countryCode only knows the country names. */
-const DEMONYM: Record<string, string> = {
+export const DEMONYM: Record<string, string> = {
   american: "US",
   ukrainian: "UA",
   russian: "RU",
@@ -125,7 +125,7 @@ export interface SupplierCountry {
 }
 
 /** The names a company is written as: whole, before a bracket, and inside it ("CSG (Czechoslovak Group)"). */
-function companyNames(company: string): string[] {
+export function companyNames(company: string): string[] {
   const full = company.trim();
   const before = full.replace(/\s*\(.*$/, "").trim();
   const inside = /\(([^)]+)\)/.exec(full)?.[1]?.trim();

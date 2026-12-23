@@ -8,6 +8,7 @@ import {
   type QueueFlowDay,
   type ReadingCounts,
   type ReadingThresholds,
+  type PostTimes,
   type SourcePostCount,
   type SystemPostCount,
   type DocumentStore,
@@ -354,6 +355,16 @@ export class PostgresStore implements DocumentStore {
              count(*) filter (where not matched and named and score >= ${at.promote})::int as promoted
         from readings`;
     return row!;
+  }
+
+  async postTimes(ids: string[]): Promise<PostTimes[]> {
+    if (!ids.length) return [];
+    return [
+      ...(await this.connection()<PostTimes[]>`
+        select id, data->>'publishedAt' as "publishedAt", data->>'createdAt' as "createdAt"
+          from dispatches
+         where id = any(${ids}::text[])`),
+    ];
   }
 
   private async upsert<C extends Collection>(

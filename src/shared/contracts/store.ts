@@ -295,6 +295,18 @@ export interface ReadingCounter {
   countReadings(at: ReadingThresholds): Promise<ReadingCounts>;
 }
 
+/** When a post was published and collected, as stored; see entities/dispatch/post-time.ts. */
+export interface PostTimes {
+  id: string;
+  publishedAt: string | null;
+  createdAt: string | null;
+}
+
+/** A store that can date any post of the archive, not only those in the window it loads. */
+export interface PostDater {
+  postTimes(ids: string[]): Promise<PostTimes[]>;
+}
+
 /**
  * Async document persistence — the only seam between repositories and storage.
  * Implementations: browser localStorage, remote server-function bridge, PostgreSQL.
@@ -312,7 +324,8 @@ export interface DocumentStore
     Partial<SystemPostCounter>,
     Partial<PastPostReader>,
     Partial<QueueFlowCounter>,
-    Partial<ReadingCounter> {
+    Partial<ReadingCounter>,
+    Partial<PostDater> {
   /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
   readonly guardedDroneChange?:
     ((change: GuardedDroneChange) => Promise<number | null>) | undefined;

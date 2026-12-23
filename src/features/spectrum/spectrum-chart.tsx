@@ -21,6 +21,7 @@ const LANES: Array<{ kind: SpectrumKind; label: string; cls: string }> = [
   { kind: "jammer", label: "Jammers", cls: "text-destructive" },
   { kind: "radar", label: "Radars", cls: "text-primary" },
   { kind: "detector", label: "RF detectors", cls: "text-foreground" },
+  { kind: "unstated", label: "Use not stated", cls: "text-muted-foreground" },
 ];
 
 /** A small shield glyph centred on `cx`, top at `top`: protection, not emission. */

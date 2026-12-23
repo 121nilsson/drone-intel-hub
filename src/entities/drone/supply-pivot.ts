@@ -5,13 +5,18 @@ import {
   type OrganisationCountry,
   type OrganisationIndex,
 } from "./organisation-country";
+import { catalogNames } from "./catalog-names";
+import { phoneticKey } from "./name-key";
+import { isNamedPart } from "./named-part";
+import { spellingGroups } from "./spelling-groups";
 import { type Drone, type OrganizationRole, organizationKey } from "./types";
 
 /**
  * The reverse of the dossier's supply panel: which systems use a component, which maker's parts
  * they carry, and which organisations stand behind them. Read over the catalogue readers see, so a
  * merged donor is not a second system. Folding is conservative (case, whitespace, punctuation):
- * names are never joined by similarity, because a wrong join here is an identity error.
+ * names are never joined by similarity, because a wrong join here is an identity error. A page may
+ * ask for spellings of one name in two alphabets as one row (spelling-groups.ts).
  */
 
 export type PivotKind = "component" | "maker" | "organisation";
@@ -49,6 +54,10 @@ export interface PivotRow {
   key: string;
   /** The name as most often written. */
   label: string;
+  /** Other spellings joined into this row, with the key each had alone. */
+  spellings: { key: string; label: string }[];
+  /** Components only: at least one report names the part, or who makes it (named-part.ts). */
+  named?: boolean;
   /** Components only: the part's category and the manufacturer(s) naming it. */
   category?: string;
   makers: string[];
@@ -114,6 +123,8 @@ interface Acc {
   countries: Set<string>;
   evidence: Set<string>;
   roles: Set<OrganizationRole>;
+  spellings: { key: string; label: string }[];
+  named: boolean;
 }
 
 function touch(
@@ -135,6 +146,8 @@ function touch(
       countries: new Set(),
       evidence: new Set(),
       roles: new Set(),
+      spellings: [],
+      named: false,
     };
     map.set(key, a);
   }
@@ -150,17 +163,54 @@ function touch(
   return a;
 }
 
-function finish(a: Acc, orgs?: OrganisationIndex): PivotRow {
-  const label = [...a.labels].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0];
+const mostWritten = (a: Acc): string =>
+  [...a.labels].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0] ?? a.key;
+
+/** One entry per name: spellings of the same name go into the one on most systems. */
+function joinSpellings(map: Map<string, Acc>): Map<string, Acc> {
+  const ordered = [...map.values()].sort(
+    (x, y) => y.systems.size - x.systems.size || x.key.localeCompare(y.key),
+  );
+  const leader = spellingGroups(
+    ordered
+      .filter((a) => a.key !== UNKNOWN_KEY)
+      .map((a) => ({ key: a.key, label: mostWritten(a), systems: new Set(a.systems.keys()) })),
+  );
+  for (const from of ordered) {
+    const into = map.get(leader.get(from.key) ?? from.key)!;
+    if (into === from) continue;
+    into.spellings.push({ key: from.key, label: mostWritten(from) });
+    for (const [id, s] of from.systems) {
+      const has = into.systems.get(id);
+      if (!has) into.systems.set(id, s);
+      else if (s.roles) has.roles = [...new Set([...(has.roles ?? []), ...s.roles])].sort();
+    }
+    for (const field of ["makers", "parts", "countries", "evidence"] as const)
+      for (const v of from[field]) into[field].add(v);
+    for (const r of from.roles) into.roles.add(r);
+    map.delete(from.key);
+  }
+  return map;
+}
+
+/** Where an organisation is, asked for each of its spellings; none when they disagree. */
+function countryOf(a: Acc, orgs: OrganisationIndex): OrganisationCountry | undefined {
+  const found = [a.key, ...a.spellings.map((s) => s.key)].flatMap((k) => orgs.country(k) ?? []);
+  return found.every((c) => c.country === found[0]!.country) ? found[0] : undefined;
+}
+
+function finish(a: Acc, orgs: OrganisationIndex): PivotRow {
   const systems = [...a.systems.values()].sort((x, y) => x.name.localeCompare(y.name));
   const origins = [...new Set(systems.map((s) => s.origin).filter((o) => !noOrigin(o)))].sort();
   const bothSides = systems.some((s) => s.side === "RU") && systems.some((s) => s.side === "UA");
-  const country = a.kind === "organisation" ? orgs?.country(a.key) : undefined;
+  const country = a.kind === "organisation" ? countryOf(a, orgs) : undefined;
   const unknown = a.key === UNKNOWN_KEY && a.kind !== "component";
   return {
     kind: a.kind,
     key: a.key,
-    label: label ?? a.key,
+    label: mostWritten(a),
+    spellings: a.spellings,
+    ...(a.kind === "component" ? { named: a.named } : {}),
     ...(a.category ? { category: a.category } : {}),
     makers: [...a.makers].sort(),
     parts: [...a.parts].sort(),
@@ -189,8 +239,12 @@ const evidenceOf = (sourceId?: string, evidence?: string): string | undefined =>
   return e ? `txt:${e}` : undefined;
 };
 
-export function supplyPivot(raw: readonly Drone[]): SupplyPivot {
+export function supplyPivot(
+  raw: readonly Drone[],
+  opts: { joinSpellings?: boolean } = {},
+): SupplyPivot {
   const drones = catalogueView(raw);
+  const systemKeys = new Set(drones.flatMap((d) => catalogNames(d).map(phoneticKey)));
   const components = new Map<string, Acc>();
   const makers = new Map<string, Acc>();
   const orgs = new Map<string, Acc>();
@@ -206,6 +260,7 @@ export function supplyPivot(raw: readonly Drone[]): SupplyPivot {
           c.model ? `${c.part} (${c.model})` : c.part,
           d,
         );
+        if (isNamedPart(c, systemKeys)) a.named = true;
         if (c.category && !a.category) a.category = c.category;
         if (c.manufacturer) a.makers.add(c.manufacturer.trim());
         if (c.origin) a.countries.add(c.origin.trim().toUpperCase());
@@ -246,7 +301,8 @@ export function supplyPivot(raw: readonly Drone[]): SupplyPivot {
 
   const index = organisationIndex(drones);
   const out = (m: Map<string, Acc>) => [...m.values()].map((a) => finish(a, index)).sort(order);
-  return { components: out(components), makers: out(makers), organisations: out(orgs) };
+  const joined = (m: Map<string, Acc>) => out(opts.joinSpellings ? joinSpellings(m) : m);
+  return { components: out(components), makers: joined(makers), organisations: joined(orgs) };
 }
 
 /** Other systems carrying a row, for the dossier's "also used by N other systems". */
