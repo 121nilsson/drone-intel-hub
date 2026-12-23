@@ -5,7 +5,7 @@ import {
   type Owner,
   type Violation,
 } from "@/entities/drone/catalog-invariants";
-import { catalogueView } from "@/entities/drone/identity-group";
+import { canonicalId, catalogueView } from "@/entities/drone/identity-group";
 import type { OriginEvidence } from "@/entities/drone/origin-audit";
 import type { Drone } from "@/entities/drone/types";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
@@ -387,8 +387,10 @@ async function originEvidenceFor(
   now: Date,
 ): Promise<OriginEvidence> {
   const wanted = new Set<string>();
+  const byId = new Map(drones.map((d) => [d.id, d]));
   for (const d of drones) {
-    const fill = d.originAuto;
+    // A majority counts the reports of the entries merged into the one it decided.
+    const fill = byId.get(canonicalId(d.id, byId))?.originAuto ?? d.originAuto;
     if (!fill || fill.basis || fill.revokedAt) continue;
     for (const c of d.originClaims ?? []) if (c.sourceId) wanted.add(c.sourceId);
   }

@@ -417,14 +417,20 @@ export function catalogInvariants(
   // sources were counted is a recount, not a wrong decision of the loop: its owner says so, and
   // the withdrawal is recorded without counting against the loop's cap.
   for (const d of stored) {
-    if (noReport.has(d.id) || reportFillHolds(d, opts.origin)) continue;
+    const others = members.get(group(d.id))?.filter((m) => m.id !== d.id);
+    const evidence = { ...opts.origin, orgs, group: others };
+    if (noReport.has(d.id) || reportFillHolds(d, evidence)) continue;
     const fill = d.originAuto!;
     const code = countryCode(fill.origin);
-    const have = originTally(d, opts.origin).find((t) => t.country === code)?.count ?? 0;
+    // What stands against a majority is counted as it was: every source, a witness or not.
+    const tally = originTally(d, evidence, fill.against ? "blocker" : "witness");
+    const have = tally.find((t) => t.country === code)?.count ?? 0;
     out.push({
       invariant: "origin_unsupported",
       targets: [d.id],
-      detail: `${d.name} has origin ${code} filled from the reports, and ${have} independent source(s) give it where a fill needs ${ORIGIN_MIN_SUPPORT}`,
+      detail: fill.against
+        ? `${d.name} has origin ${code} by a clear majority of the reports, and its sources, its maker or an entry merged into it no longer bear that out: ${tally.map((t) => `${t.country} ${t.count}`).join(", ")} independent source(s)`
+        : `${d.name} has origin ${code} filled from the reports, and ${have} independent source(s) give it where a fill needs ${ORIGIN_MIN_SUPPORT}`,
       owner: {
         kind: "origin",
         droneId: d.id,

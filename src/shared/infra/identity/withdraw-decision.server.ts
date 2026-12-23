@@ -319,7 +319,12 @@ export function decisionWithdrawal(
       targetCollection: "drones",
       targetId: doc.id,
       category: "origin_fill",
-      before: { origin: auto.origin, reports: auto.reports, sources: auto.sources },
+      before: {
+        origin: auto.origin,
+        reports: auto.reports,
+        sources: auto.sources,
+        ...(auto.against ? { against: auto.against } : {}),
+      },
       after: { origin: auto.previous },
       reason: `${reason} (${doc.name}: origin ${auto.origin} withdrawn, ${auto.previous} restored)`,
       reversible: true,
