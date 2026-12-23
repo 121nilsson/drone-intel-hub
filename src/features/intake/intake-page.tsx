@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   useCandidates,
+  useCandidatesStatus,
   useDispatches,
   useDrones,
   useServices,
-  useAttached,
 } from "@/shared/infra/use-services";
 import {
   QUEUE_STANDINGS,
@@ -82,7 +82,7 @@ export function IntakePage({
   onPageChange: (page: number) => void;
 }) {
   const svc = useServices();
-  const attached = useAttached();
+  const status = useCandidatesStatus();
   const candidates = useCandidates();
   const visible = page * INTAKE_PAGE_SIZE;
   const dispatches = useDispatches();
@@ -174,7 +174,13 @@ export function IntakePage({
     [unresolvedFamilies, ungroupedPending, visible],
   );
 
-  if (!attached) return <Loading label="Loading queue…" />;
+  if (status === "failed")
+    return (
+      <EmptyNote>
+        The queue could not be read from the storage. Nothing is lost: reload the page to try again.
+      </EmptyNote>
+    );
+  if (status === "loading") return <Loading label="Loading queue…" />;
 
   const figures = flow.status === "ok" ? flowFigures(flow.days) : null;
   const perDay = (n: number | undefined) =>

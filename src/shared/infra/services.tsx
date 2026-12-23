@@ -100,7 +100,15 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
     [drones, candidates, sources, dispatches, procurements, taxonomies, taxonomyCandidates],
   );
 
-  // The small collections only; see use-store-refresh.ts for why dispatches and sources are not here.
+  // Every collection a page may read as soon as `attached` is true. The candidates are by far the
+  // largest and few pages read them, so they are fetched when asked for (useCandidatesStatus).
+  const atStartup = useMemo(
+    () => [drones, sources, dispatches, procurements, taxonomies, taxonomyCandidates],
+    [drones, sources, dispatches, procurements, taxonomies, taxonomyCandidates],
+  );
+
+  // See use-store-refresh.ts for why dispatches and sources are not here. The candidates refresh
+  // only in a tab that has loaded them: `reload` does nothing before that.
   const refreshed = useMemo(
     () => [drones, candidates, procurements, taxonomies, taxonomyCandidates],
     [drones, candidates, procurements, taxonomies, taxonomyCandidates],
@@ -205,7 +213,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const results = await Promise.allSettled(repos.map((repo) => repo.attach(store)));
+        const results = await Promise.allSettled(atStartup.map((repo) => repo.attach(store)));
         if (cancelled) return;
         const failure = results.find(
           (result): result is PromiseRejectedResult => result.status === "rejected",
@@ -222,6 +230,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
           );
           return;
         }
+        candidates.attachLater(store);
         setAttached(true);
         setVerificationOnServer(server && revisions);
         setBriefJobOnServer(briefJob);
@@ -239,7 +248,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [repos, backfillVerification]);
+  }, [atStartup, candidates, backfillVerification]);
 
   // The catalog operations are bound to the repository instances, not to a snapshot of their
   // contents: the instances are stable for the provider's life, and they read through to

@@ -126,17 +126,27 @@ function popcount(n: number): number {
   return Math.imul(x, 0x01010101) >>> 24;
 }
 
+/** A fingerprint as its two 32-bit halves, or null when the string is not a fingerprint. */
+export type FingerprintBits = readonly [high: number, low: number];
+
+/**
+ * Read a fingerprint once, for a caller that compares it with many others: reading the hex is most
+ * of the cost of a comparison.
+ */
+export function fingerprintBits(hash: string): FingerprintBits | null {
+  if (hash.length !== FINGERPRINT_LENGTH) return null;
+  return [Number.parseInt(hash.slice(0, 8), 16) >>> 0, Number.parseInt(hash.slice(8), 16) >>> 0];
+}
+
+/** Bits that differ between two fingerprints that have been read. */
+export const bitsApart = (a: FingerprintBits, b: FingerprintBits): number =>
+  popcount((a[0] ^ b[0]) >>> 0) + popcount((a[1] ^ b[1]) >>> 0);
+
 /** Bits that differ between two fingerprints. 64 (everything) when either is not a fingerprint. */
 export function hammingDistance(a: string, b: string): number {
-  if (a.length !== FINGERPRINT_LENGTH || b.length !== FINGERPRINT_LENGTH) return 64;
-  let distance = 0;
-  for (let half = 0; half < 2; half++) {
-    const offset = half * 8;
-    const x = Number.parseInt(a.slice(offset, offset + 8), 16) >>> 0;
-    const y = Number.parseInt(b.slice(offset, offset + 8), 16) >>> 0;
-    distance += popcount((x ^ y) >>> 0);
-  }
-  return distance;
+  const x = fingerprintBits(a);
+  const y = fingerprintBits(b);
+  return x && y ? bitsApart(x, y) : 64;
 }
 
 /** True when two fingerprints are close enough to be the same story. */

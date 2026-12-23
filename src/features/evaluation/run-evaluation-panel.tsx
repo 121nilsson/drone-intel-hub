@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { useCandidates, useDrones, useServices } from "@/shared/infra/use-services";
+import { useAttached, useCandidates, useServices } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn, Panel, Segmented } from "@/shared/ui/primitives";
 import { evaluateHeuristic, type EvalReport } from "@/shared/infra/evaluation/evaluation";
@@ -10,8 +10,9 @@ const SIZES = [50, 100, 250, 500];
 
 export function RunEvaluationPanel({ onReport }: { onReport: (report: EvalReport) => void }) {
   const candidates = useCandidates();
-  const drones = useDrones();
-  const { heuristic } = useServices();
+  const { heuristic, candidates: stored, drones: catalogue } = useServices();
+  const attached = useAttached();
+  const loaded = attached && stored.loaded;
   const [size, setSize] = useState(100);
   const [discarded, setDiscarded] = useState(false);
   const [running, setRunning] = useState(false);
@@ -21,8 +22,14 @@ export function RunEvaluationPanel({ onReport }: { onReport: (report: EvalReport
   const run = async () => {
     setRunning(true);
     try {
+      // The stored readings are the largest collection, so they are fetched when a run needs them.
+      await stored.load();
+      if (!stored.list().length) {
+        toast.error("There are no stored candidates to evaluate.");
+        return;
+      }
       setProgress({ done: 0, total: size });
-      const r = await evaluateHeuristic(candidates, drones, heuristic, {
+      const r = await evaluateHeuristic(stored.list(), catalogue.catalogue(), heuristic, {
         sampleSize: size,
         includeDiscarded: discarded,
         seed: Date.now() % 100000,
@@ -60,7 +67,7 @@ export function RunEvaluationPanel({ onReport }: { onReport: (report: EvalReport
           />
           incl. discarded
         </label>
-        <Btn onClick={run} disabled={running || candidates.length === 0}>
+        <Btn onClick={run} disabled={running || !attached || (loaded && candidates.length === 0)}>
           {running && progress
             ? `Running… ${progress.done}/${progress.total}`
             : running
@@ -86,7 +93,10 @@ export function RunEvaluationPanel({ onReport }: { onReport: (report: EvalReport
         </Btn>
       </div>
       <p className="mt-2 font-mono text-xs text-muted-foreground">
-        {candidates.length} candidates available · only texts ≥ 50 chars · contract values excluded
+        {loaded
+          ? `${candidates.length} candidates available`
+          : "The stored candidates are loaded when you run it, which takes some seconds"}{" "}
+        · only texts ≥ 50 chars · contract values excluded
       </p>
       <DisclosureRow
         as="div"
