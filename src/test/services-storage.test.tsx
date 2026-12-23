@@ -32,6 +32,7 @@ function Probe() {
       <span data-testid="state">{svc.attached ? "attached" : "blocked"}</span>
       <span data-testid="error">{svc.storageError ?? ""}</span>
       <span data-testid="warning">{svc.storageWarning ?? ""}</span>
+      <span data-testid="briefs">{svc.briefWriter}</span>
       <button onClick={() => void svc.continueInBrowser()}>Use browser</button>
     </div>
   );
@@ -121,5 +122,40 @@ describe("storage selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use browser" }));
     await waitFor(() => expect(screen.getByTestId("state").textContent).toBe("attached"));
     expect(localStorage.getItem("dti.drones.v1")).not.toBeNull();
+  });
+});
+
+/** "page" is the only answer that lets an opened dossier spend tokens, so nothing may default to it. */
+describe("who writes the briefs", () => {
+  const show = () =>
+    render(
+      <ServicesProvider>
+        <Probe />
+      </ServicesProvider>,
+    );
+  const briefs = () => screen.getByTestId("briefs").textContent;
+
+  it("is the button until the server has answered, and when it never does", async () => {
+    getStoreStatus.mockRejectedValue(new Error("server offline"));
+    show();
+    expect(briefs()).toBe("button");
+    await waitFor(() => expect(screen.getByTestId("error").textContent).not.toBe(""));
+    fireEvent.click(screen.getByRole("button", { name: "Use browser" }));
+    await waitFor(() => expect(screen.getByTestId("state").textContent).toBe("attached"));
+    expect(briefs()).toBe("button");
+  });
+
+  it.each([
+    ["job", "page"],
+    ["button", "button"],
+  ])("follows a server that says %s, and is %s in a browser catalogue", async (said, after) => {
+    getStoreStatus.mockResolvedValue({ postgres: true, provider: null, briefs: said });
+    storeLoadPage.mockRejectedValue(new Error("tables unavailable"));
+    show();
+    await waitFor(() => expect(briefs()).toBe(said));
+    await waitFor(() => expect(screen.getByTestId("error").textContent).not.toBe(""));
+    fireEvent.click(screen.getByRole("button", { name: "Use browser" }));
+    await waitFor(() => expect(screen.getByTestId("state").textContent).toBe("attached"));
+    expect(briefs()).toBe(after);
   });
 });

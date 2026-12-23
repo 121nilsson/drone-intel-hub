@@ -12,6 +12,7 @@ import type {
 import type { CatalogMutations } from "@/shared/contracts/catalog";
 import type { VerificationRunner } from "@/shared/contracts/verification";
 import type { AutonomyInsights } from "@/shared/contracts/autonomy-insights";
+import type { BriefWriter } from "@/shared/infra/dossier-brief";
 import type {
   LocalCandidateRepository,
   LocalDispatchRepository,
@@ -105,11 +106,11 @@ export interface Services {
    */
   verificationOnServer: boolean;
   /**
-   * True when the server writes dossier briefs itself (the `dossier:briefs` job, backend SQL
-   * capability and its switch on). The dossier then shows the stored brief instead of generating
-   * one when it is opened.
+   * Who writes a dossier brief that is missing or out of date (shared/infra/dossier-brief.ts). Only
+   * with "page" does opening a dossier generate one; otherwise it shows the stored brief. "button"
+   * until the server has answered, so nothing is spent on a guess.
    */
-  briefJobOnServer: boolean;
+  briefWriter: BriefWriter;
   /**
    * A blocking storage failure: the server or browser catalog could not be opened. The shell
    * replaces the page with an explanation instead of showing seed data as if it were the catalog.

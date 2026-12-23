@@ -14,6 +14,18 @@ import { UNTRUSTED_RULE, untrusted } from "@/shared/infra/untrusted-text";
 export type DossierBrief = NonNullable<Drone["llmBrief"]>;
 
 /**
+ * Who writes a brief that is missing or out of date: the hourly job, the page when someone opens
+ * it, or nobody until a person presses the button. The switch `brief_refresh` off is always
+ * "button": turned off to save tokens, it used to hand the same spending to whoever opened a page.
+ */
+export type BriefWriter = "job" | "page" | "button";
+
+export function briefWriter(switchOn: boolean, jobCanRun: boolean): BriefWriter {
+  if (!switchOn) return "button";
+  return jobCanRun ? "job" : "page";
+}
+
+/**
  * The dossier brief. The digest is machine notation, and models of every size parrot it back as
  * unreadable paths ("specifications.wingspan.claims[0].value") unless the prompt names that
  * failure explicitly - so it does, and the parser still scrubs notation that slips through

@@ -146,7 +146,7 @@ export const AUTONOMY_SWITCHES = {
     env: "BRIEF_REFRESH",
     default: true,
     description:
-      "Lets an hourly job write the dossier brief of an entry whose brief is missing or whose facts changed, instead of the browser generating it when someone opens the page. A brief is derived text and no ledger event is written; the task run is its record. Age alone never rewrites a brief. Off writes nothing and the dossier generates a brief on open, as before.",
+      "Lets an hourly job write the dossier brief of an entry whose brief is missing or whose facts changed, instead of the browser generating it when someone opens the page. A brief is derived text and no ledger event is written; the task run is its record. Age alone never rewrites a brief. Off spends nothing by itself: no job and no page writes a brief, and the dossier shows the stored one until someone presses its button.",
   },
   ai_verifier: {
     env: "AI_VERIFIER",

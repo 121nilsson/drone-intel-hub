@@ -141,9 +141,9 @@ export function DossierSummary({
   const status = briefStatus(drone);
   const briefFingerprint = status.fingerprint;
   const briefNeedsWork = status.needsWork;
-  // With the server's job on, it writes the brief; opening the page never waits on a model call.
-  const jobWrites = svc.briefJobOnServer;
-  const waitingOnPage = briefNeedsWork && !jobWrites;
+  // Only where neither the job nor the switch says otherwise does opening the page call a model.
+  const jobWrites = svc.briefWriter === "job";
+  const waitingOnPage = briefNeedsWork && svc.briefWriter === "page";
   const holdTranslation = awaitingBrief({
     ready,
     aiConfigured: svc.aiConfigured,
@@ -274,6 +274,16 @@ export function DossierSummary({
     translating,
   });
 
+  // Not while a translation is on its way: it is saved to the entry and is part of the facts, so a
+  // brief asked for before it lands would read as out of date the moment it was stored.
+  const briefButton = ready && !translating && !briefGenerating && (
+    <div className="flex flex-wrap gap-2 pt-1">
+      <Btn variant="ghost" onClick={() => void runBriefGeneration(true)}>
+        {generatedSummary ? "Regenerate AI brief" : "Generate AI brief"}
+      </Btn>
+    </div>
+  );
+
   if (view === "translated") {
     return (
       <div className="space-y-2">
@@ -300,6 +310,8 @@ export function DossierSummary({
             Generating intelligence summary...
           </p>
         )}
+        {!holdTranslation && briefButton}
+        {briefError && <p className="font-mono text-xs text-destructive">{briefError}</p>}
       </div>
     );
   }
@@ -323,20 +335,16 @@ export function DossierSummary({
           Generating intelligence summary...
         </p>
       )}
-      {view !== "generating" && !briefGenerating && ready && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Btn variant="ghost" onClick={() => void runBriefGeneration(true)}>
-            {generatedSummary ? "Regenerate AI brief" : "Generate AI brief"}
-          </Btn>
-        </div>
-      )}
+      {view !== "generating" && briefButton}
       {ready && !briefGenerating && drone.llmSummaryGeneratedAt && drone.llmBrief && (
         <p className="font-mono text-xs text-muted-foreground">
           {!status.needsWork
             ? "The evidence is the same as when it was written."
             : jobWrites
               ? "The evidence has changed since it was written. A new brief waits its turn; systems in this week's reports go first."
-              : "The evidence has changed since it was written."}
+              : svc.briefWriter === "button"
+                ? "The evidence has changed since it was written. A new brief is written only when you ask for one."
+                : "The evidence has changed since it was written."}
         </p>
       )}
       {ready && jobWrites && svc.aiConfigured && !drone.llmBrief && status.needsWork && (

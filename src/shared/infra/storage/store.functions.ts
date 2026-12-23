@@ -16,6 +16,7 @@ import {
 } from "@/shared/contracts/store";
 import { postedAt } from "@/entities/dispatch/post-time";
 import type { Drone } from "@/entities/drone/types";
+import { briefWriter } from "@/shared/infra/dossier-brief";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
 import { DEFAULT_SETTINGS } from "@/shared/infra/settings-defaults";
 
@@ -79,12 +80,11 @@ export const getStoreStatus = createServerFn({ method: "POST" }).handler(async (
   // bulk writes against it on the assumption that conflicts are caught.
   const revisions = backend.capabilities.revisions;
 
-  // The hourly job that writes dossier briefs runs where SQL does and while its switch is on; the
-  // dossier then stops generating a brief on open.
+  // The hourly job that writes dossier briefs runs where SQL does and while its switch is on.
   const { autonomySwitchEnabled } = await import("../autonomy/switches.server");
-  const briefJob = backend.capabilities.sql && autonomySwitchEnabled("brief_refresh");
+  const briefs = briefWriter(autonomySwitchEnabled("brief_refresh"), backend.capabilities.sql);
 
-  return { postgres, revisions, provider, providerError, briefJob };
+  return { postgres, revisions, provider, providerError, briefs };
 });
 
 /**

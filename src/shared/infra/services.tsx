@@ -39,6 +39,7 @@ import { fetchSourceFetchHealth } from "./sources/source-fetch.functions";
 import type { VerificationRunner } from "@/shared/contracts/verification";
 import type { AutonomyInsights } from "@/shared/contracts/autonomy-insights";
 import { Ctx, type Services, type SeedSnapshots } from "./services-context";
+import type { BriefWriter } from "./dossier-brief";
 import { useStoreRefresh } from "./use-store-refresh";
 
 export { DEFAULT_SETTINGS } from "./settings-defaults";
@@ -89,7 +90,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
   const [envCfg, setEnvCfg] = useState<EnvProviderConfig | null>(null);
   const [attached, setAttached] = useState(false);
   const [verificationOnServer, setVerificationOnServer] = useState(false);
-  const [briefJobOnServer, setBriefJobOnServer] = useState(false);
+  const [briefWriter, setBriefWriter] = useState<BriefWriter>("button");
   /** The catalogue lives on the server, where other tabs, the sync and the verifier change it. */
   const [sharedStore, setSharedStore] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -156,7 +157,8 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
         return;
       }
       setAttached(true);
-      setBriefJobOnServer(false);
+      // No job writes to a browser catalogue, but a switch that is off still holds.
+      setBriefWriter((writer) => (writer === "job" ? "page" : writer));
       setSharedStore(false);
       setStorageWarning(
         "Using browser storage. Changes are saved in this browser and are not synced to the server.",
@@ -194,14 +196,13 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       let store: DocumentStore;
       let server: boolean;
       let revisions: boolean;
-      let briefJob: boolean;
       try {
         const status = await getStoreStatus();
         if (cancelled) return;
         setEnvCfg(status.provider ?? null);
         server = status.postgres;
         revisions = status.revisions;
-        briefJob = server && status.briefJob;
+        setBriefWriter(status.briefs);
         store = server ? new RemoteStore(revisions) : new LocalStorageStore();
       } catch (e) {
         if (cancelled) return;
@@ -233,7 +234,6 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
         candidates.attachLater(store);
         setAttached(true);
         setVerificationOnServer(server && revisions);
-        setBriefJobOnServer(briefJob);
         setSharedStore(server);
         if (!server) backfillVerification(revisions);
       } catch (e) {
@@ -381,7 +381,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
       autonomyInsights,
       attached,
       verificationOnServer,
-      briefJobOnServer,
+      briefWriter,
       storageError,
       storageWarning,
       clearStorageWarning: () => setStorageWarning(null),
@@ -401,7 +401,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
     autonomyInsights,
     attached,
     verificationOnServer,
-    briefJobOnServer,
+    briefWriter,
     storageError,
     storageWarning,
     continueInBrowser,
