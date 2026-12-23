@@ -155,6 +155,9 @@ describe("SearXNG adapter", () => {
     await expect(searx().search("Qzx-9", { limit: 2 })).rejects.toThrow("yahoo: timeout");
     stubEmpty(control, timedOut.slice(0, 1));
     expect(await searx().search("Qzx-9", { limit: 2 })).toEqual([]);
+    const shared = { url: "https://a.example", engine: "yahoo", engines: ["yahoo", "keenable"] };
+    stubEmpty([shared], timedOut.slice(0, 1));
+    expect(await searx().search("Qzx-9", { limit: 2 })).toEqual([]);
   });
 
   it("fails when the instance finds nothing for the control either, and names who refused", async () => {

@@ -210,8 +210,21 @@ interface Context {
   at: string;
 }
 
+/** The provider failed on one query. Anything else that throws is ours, storage most likely. */
+class SearchFailed extends Error {}
+
+/**
+ * Failed searches in a row that end a run. One query a provider always fails on is not remembered,
+ * so it comes back every run: passing it by keeps it from holding up the targets behind it.
+ */
+const SEARCH_FAILURES_TO_STOP = 3;
+
 async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResult> {
-  const results = await ctx.search.search(target.query, { limit: SEARCH_RESULTS });
+  const results = await ctx.search
+    .search(target.query, { limit: SEARCH_RESULTS })
+    .catch((e: unknown) => {
+      throw new SearchFailed(e instanceof Error ? e.message : String(e));
+    });
   // A witness search fetches established outlets first, in the provider's order otherwise.
   const found = WITNESS_KINDS.has(target.kind)
     ? [
@@ -452,6 +465,9 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   };
 
   let failure: string | undefined;
+  let failedSearches = 0;
+  let failedInARow = 0;
+  let lastSearchError = "";
   for (const target of targets) {
     let r: TargetResult;
     try {
@@ -459,9 +475,16 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
       // The posts first, so an event never describes a write that did not land.
       await dispatches.flush();
     } catch (e) {
-      failure = e instanceof Error ? e.message : String(e);
+      const message = e instanceof Error ? e.message : String(e);
+      if (e instanceof SearchFailed) {
+        failedSearches++;
+        lastSearchError = message;
+        if (++failedInARow < SEARCH_FAILURES_TO_STOP) continue;
+      }
+      failure = message;
       break;
     }
+    failedInARow = 0;
     report.searched++;
     report.stored += r.stored.length;
     for (const [k, n] of Object.entries(r.rejected))
@@ -492,9 +515,11 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
       reversible: false,
     });
   }
+  // Fewer targets than it takes to stop, and every search failed: that run did not work either.
+  if (!failure && failedSearches > 0 && report.searched === 0) failure = lastSearchError;
   report.reason = failure
     ? `stopped: ${failure}`
-    : `${report.searched} searched, ${report.stored} stored`;
+    : `${report.searched} searched, ${report.stored} stored${failedSearches ? `, ${failedSearches} failed (${lastSearchError})` : ""}`;
   return report;
 }
 

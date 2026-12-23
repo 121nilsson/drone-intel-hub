@@ -57,11 +57,12 @@ function failures(body: unknown): { engine: string; why: string }[] {
   );
 }
 
-/** The engine each result came from. */
+/** The engines that found something. A result several engines found names them all in `engines`. */
 function enginesWithResults(body: unknown): string[] {
-  return (body as { results: unknown[] }).results.map((row) =>
-    String((row as { engine?: unknown } | null)?.engine ?? ""),
-  );
+  return (body as { results: unknown[] }).results.flatMap((row) => {
+    const r = (row ?? {}) as { engine?: unknown; engines?: unknown };
+    return Array.isArray(r.engines) ? r.engines.map(String) : [String(r.engine ?? "")];
+  });
 }
 
 export function parseSearxng(body: unknown, limit: number): WebSearchResult[] {
