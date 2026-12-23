@@ -46,6 +46,7 @@ import {
   type ActiveFilter,
 } from "@/shared/ui/filters";
 import { rfBandLabel } from "@/shared/ui/format";
+import { ImageBlurToggle } from "@/shared/ui/media";
 import { Btn, CardGrid, EmptyState, Loading, PageTitle, Segmented } from "@/shared/ui/primitives";
 import { useRememberedChoice, useRememberedSearch } from "@/shared/ui/remembered";
 import { TimeAgo } from "@/shared/ui/time-ago";
@@ -307,7 +308,7 @@ export function CatalogPage({
       },
       {
         id: "reports",
-        header: "Reports, 7 days",
+        header: "7-day reports",
         width: "8rem",
         className: "whitespace-nowrap font-mono text-xs",
         cell: (d) => <WeekReports series={reportSeries.get(d.id)} />,
@@ -497,6 +498,7 @@ export function CatalogPage({
               <option value="evidence">Sort: most confirmed</option>
               <option value="domain">Sort: domain</option>
             </Select>
+            {view === "cards" && <ImageBlurToggle />}
             <Segmented
               label="Catalog view"
               value={view}
