@@ -9,6 +9,7 @@ import {
   type TaxonomySetAsideReason,
   type TaxonomyTerm,
 } from "@/entities/normalization/taxonomy";
+import { outletKey } from "@/entities/source/outlet-record";
 import { sourceCount, type SupportPost } from "./alias-support";
 import { sentencesOf } from "./verification-evidence";
 import type { IndependenceContext } from "./verification-sources";
@@ -21,10 +22,12 @@ import type { Drone } from "./types";
  * Why it may run without an analyst: the gate is deterministic and reads the reports, never a
  * model. A string is mapped onto a term only when two independent sources write a word of that
  * term right next to the string ("Hirth 3503 two-stroke engine", "двухтактный двигатель Hirth
- * 3503") and no source writes another term there. A mapping only adds an alias to an existing term
- * (the loop never makes a new term), it fills only a missing `propulsionId`, and its withdrawal
- * takes the alias out and clears exactly the ids it would have filled. The candidate keeps what the
- * mapping rested on, and an analyst who undoes one vetoes that term for the string for good.
+ * 3503"), no source writes another term there, and at least half of the string's use stands next to
+ * a term, so it is a power plant's name and not a word that sometimes stands by one.
+ * A mapping only adds an alias to an existing term (the loop never makes a new term), it fills only
+ * a missing `propulsionId`, and its withdrawal takes the alias out and clears exactly the ids it
+ * would have filled. The candidate keeps what the mapping rested on, and an analyst who undoes one
+ * vetoes that term for the string for good.
  *
  * Only propulsion is mapped. An installation string is recorded only when two terms tie, so it is
  * left to an analyst.
@@ -32,6 +35,16 @@ import type { Drone } from "./types";
 
 /** Independent sources a mapping needs. */
 export const TAXONOMY_MIN_SOURCES = 2;
+/**
+ * How much of a string's use must stand next to a term (TermUse.share). Two sources are easily found
+ * for an ordinary word: "nuclear" went to Piston on the diesel generators of a nuclear plant, at 5 %
+ * of its use. Measured on the archive 2026-12-23: without the share 209 of 4,971 words would map,
+ * with it at most 32 of 17,340 (rare ones, a few of them right). The engine names the reports settle
+ * lie at 50 to 100 %; the maker PBS, at 29 %, does not map.
+ */
+export const TAXONOMY_MIN_SHARE = 0.5;
+/** A mapping in force is kept down to this share, so one near the line does not come and go. */
+export const TAXONOMY_KEEP_SHARE = 0.25;
 /** Characters on each side of the string a term word must lie within: the next clause is another system. */
 export const TAXONOMY_WINDOW = 40;
 /** A mapping in force is read again after this long; an unsettled candidate is not looked at sooner. */
@@ -93,6 +106,12 @@ export const autoMappingInForce = (c: TaxonomyCandidate): boolean =>
 export interface TermUse {
   /** Posts that carry the string at all. */
   posts: number;
+  /**
+   * How much of the string's use names a term next to it: the lower of the share of its posts and the
+   * average of each outlet's share. So neither one outlet's many posts nor a few small outlets
+   * decide it. A post flagged as an injection attempt carries the string and names nothing.
+   */
+  share: number;
   /** Independent sources per term, counted as witnesses (what a mapping needs two of). */
   sources: Record<string, number>;
   /** Every source per term, probation and gap-only outlets included (what blocks a mapping). */
@@ -106,17 +125,23 @@ const excerpt = (s: string) => (s.length > 240 ? `${s.slice(0, 237)}...` : s);
  * What the reports write next to `raw`: for each post, the terms a window of TAXONOMY_WINDOW
  * characters around the string names (the string itself taken out), counted per independent source.
  * A window that names two terms that do not rank names none.
+ *
+ * The aliases the loop added itself are not read: a mapping would otherwise be evidence for the next
+ * one. "Land" was filed under Piston on "the land leg of the nuclear triad", because the loop had
+ * filed "nuclear" there before.
  */
 export function termUse(
   raw: string,
   taxonomy: string,
   posts: readonly SupportPost[],
-  terms: readonly TaxonomyTerm[],
+  terms: readonly StoredTaxonomyTerm[],
   ctx?: IndependenceContext,
 ): TermUse {
+  const evidence = withoutLoopAliases(terms);
   const perTerm = new Map<string, SupportPost[]>();
   const quotes: TermUse["quotes"] = [];
   let carrying = 0;
+  const byOutlet = new Map<string, { posts: number; naming: number }>();
   for (const p of posts) {
     const seen = new Set<string>();
     let carries = false;
@@ -125,7 +150,7 @@ export function termUse(
         carries = true;
         const before = sentence.slice(Math.max(0, start - TAXONOMY_WINDOW), start);
         const after = sentence.slice(end, end + TAXONOMY_WINDOW);
-        const id = resolveTerm(`${before} ${after}`, taxonomy, terms).canonicalId;
+        const id = resolveTerm(`${before} ${after}`, taxonomy, evidence).canonicalId;
         if (!id || seen.has(id)) continue;
         seen.add(id);
         perTerm.set(id, [...(perTerm.get(id) ?? []), p]);
@@ -133,7 +158,13 @@ export function termUse(
           quotes.push({ postId: p.id, target: id, passage: excerpt(sentence) });
       }
     }
-    if (carries) carrying++;
+    if (!carries) continue;
+    carrying++;
+    const key = outletKey(p.outlet) || p.id;
+    const outlet = byOutlet.get(key) ?? { posts: 0, naming: 0 };
+    outlet.posts++;
+    if (seen.size && (!p.injectionFlagged || p.injectionCleared)) outlet.naming++;
+    byOutlet.set(key, outlet);
   }
   const sources: Record<string, number> = {};
   const blockers: Record<string, number> = {};
@@ -141,7 +172,13 @@ export function termUse(
     sources[id] = sourceCount(list, ctx, "witness");
     blockers[id] = sourceCount(list, ctx, "blocker");
   }
-  return { posts: carrying, sources, blockers, quotes };
+  const outlets = [...byOutlet.values()];
+  const sum = (of: (o: (typeof outlets)[number]) => number) =>
+    outlets.reduce((total, o) => total + of(o), 0);
+  const share = outlets.length
+    ? Math.min(sum((o) => o.naming) / carrying, sum((o) => o.naming / o.posts) / outlets.length)
+    : 0;
+  return { posts: carrying, share, sources, blockers, quotes };
 }
 
 // -- the decision -------------------------------------------------------------------------------
@@ -153,8 +190,17 @@ export interface TaxonomyGate {
   blocks: string[];
 }
 
-/** The term the reports settle `use` on, if one: two witnesses and no other term with any source. */
-function settled(use: TermUse): { target?: string; reasons: string[]; blocks: string[] } {
+/** Rounded down, so a share just under the line never reads as on it. */
+export const percent = (share: number) => `${Math.floor(share * 100)} %`;
+
+/**
+ * The term the reports settle `use` on, if one: two witnesses, no other term with any source, and a
+ * string that stands next to a term in at least `minShare` of its use.
+ */
+function settled(
+  use: TermUse,
+  minShare: number,
+): { target?: string; reasons: string[]; blocks: string[] } {
   const ranked = Object.entries(use.sources).sort((a, b) => b[1] - a[1]);
   const top = ranked[0];
   if (!top || top[1] < TAXONOMY_MIN_SOURCES)
@@ -172,9 +218,19 @@ function settled(use: TermUse): { target?: string; reasons: string[]; blocks: st
         `sources also name ${rivals.map(([id, n]) => `${id} (${n})`).join(", ")} next to it`,
       ],
     };
+  if (use.share < minShare)
+    return {
+      reasons: [],
+      blocks: [
+        `only ${percent(use.share)} of its use names a known propulsion type next to it (${use.posts} posts), ${percent(minShare)} needed`,
+      ],
+    };
   return {
     target: top[0],
-    reasons: [`${top[1]} independent sources name ${top[0]} next to it, none another term`],
+    reasons: [
+      `${top[1]} independent sources name ${top[0]} next to it, none another term`,
+      `${percent(use.share)} of its use names a known propulsion type there (${use.posts} posts)`,
+    ],
     blocks: [],
   };
 }
@@ -186,7 +242,7 @@ export function taxonomyGate(c: TaxonomyCandidate, use: TermUse | undefined): Ta
   if (c.taxonomy !== "propulsion") blocks.push("only propulsion is mapped by the loop");
   if (notStated(c.rawTerm) || isGenericTerm(c.rawTerm)) blocks.push("names no power plant");
   if (blocks.length || !use) return { pass: false, reasons: [], blocks };
-  const s = settled(use);
+  const s = settled(use, TAXONOMY_MIN_SHARE);
   if (!s.target) return { pass: false, reasons: [], blocks: s.blocks };
   if (c.vetoed?.includes(s.target))
     return { pass: false, reasons: [], blocks: [`an analyst took it away from ${s.target}`] };
@@ -195,7 +251,7 @@ export function taxonomyGate(c: TaxonomyCandidate, use: TermUse | undefined): Ta
 
 /** Whether a mapping in force still holds: the reports settle on the same term. */
 export function mappingHolds(c: TaxonomyCandidate, use: TermUse): { holds: boolean; why: string } {
-  const s = settled(use);
+  const s = settled(use, TAXONOMY_KEEP_SHARE);
   if (s.target === c.auto?.target) return { holds: true, why: s.reasons.join("; ") };
   return {
     holds: false,
@@ -242,6 +298,7 @@ export function withAutoMapping(
       at,
       target,
       sources: use.sources[target] ?? 0,
+      share: use.share,
       quotes: use.quotes
         .filter((q) => q.target === target)
         .slice(0, 3)
@@ -276,8 +333,26 @@ export function withdrawnMapping(
  */
 export function lexiconCovers(c: TaxonomyCandidate, terms: readonly StoredTaxonomyTerm[]): boolean {
   if (!autoMappingInForce(c)) return false;
-  const own = terms.map((t) => (t.autoAliases ?? []).reduce(withoutAutoAlias, t));
-  return propulsionIdFor(c.rawTerm, own) === c.auto!.target;
+  return propulsionIdFor(c.rawTerm, withoutLoopAliases(terms)) === c.auto!.target;
+}
+
+/**
+ * A string settled only because it contains the alias `raw` the loop had put on `target` ("Nuclear-
+ * powered" through "nuclear"), open again now that the alias is gone; null when something else, or an
+ * analyst, files it there.
+ */
+export function reopenedCandidate(
+  c: TaxonomyCandidate,
+  raw: string,
+  target: string,
+  without: readonly StoredTaxonomyTerm[],
+): TaxonomyCandidate | null {
+  if (c.status !== "mapped" || autoMappingInForce(c) || c.taxonomy !== "propulsion") return null;
+  if (c.resolvedCanonicalId !== target || !termAppears(c.rawTerm, raw)) return null;
+  if (propulsionIdFor(c.rawTerm, withoutLoopAliases(without)) === target) return null;
+  const { resolvedCanonicalId: _id, ...rest } = c;
+  void _id;
+  return { ...rest, status: "candidate" };
 }
 
 /** Settled by the lexicon: mapped as before, and no longer a mapping of the loop's. */
@@ -328,6 +403,10 @@ export function withoutAutoAlias(term: StoredTaxonomyTerm, raw: string): StoredT
     autoAliases,
   };
 }
+
+/** The terms without any alias the loop added: what the code and people say. */
+export const withoutLoopAliases = (terms: readonly StoredTaxonomyTerm[]): StoredTaxonomyTerm[] =>
+  terms.map((t) => (t.autoAliases ?? []).reduce(withoutAutoAlias, t));
 
 /** The terms as they would be without the loop's alias `raw` on `target`. */
 export function termsWithout(
