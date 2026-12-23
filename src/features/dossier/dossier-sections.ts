@@ -26,12 +26,20 @@ export const DOSSIER_SECTIONS = [
   { id: "supply", label: "Supply chain", tab: "procurement" },
   { id: "contracts", label: "Procurement", tab: "procurement" },
   { id: "events", label: "Events", tab: "history" },
-  { id: "timeline", label: "Spec evolution", tab: "history" },
-  { id: "claims", label: "Claim timeline", tab: "history" },
+  { id: "timeline", label: "What changed", tab: "history" },
 ] as const satisfies readonly { id: string; label: string; tab: DossierTab }[];
 
-export function dossierTab(hash: string): DossierTab {
+/** Sections that became part of another one; links to them keep working. */
+const MOVED: Readonly<Record<string, string>> = { claims: "timeline" };
+
+/** The section or view a hash points at. */
+export function dossierTarget(hash: string): string {
   const id = hash.replace(/^#+/, "");
+  return MOVED[id] ?? id;
+}
+
+export function dossierTab(hash: string): DossierTab {
+  const id = dossierTarget(hash);
   return (
     DOSSIER_TABS.find((tab) => tab.id === id)?.id ??
     DOSSIER_SECTIONS.find((section) => section.id === id)?.tab ??

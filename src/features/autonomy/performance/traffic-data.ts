@@ -56,7 +56,6 @@ export function breakDown(report: PerformanceReport, provider: string, unit: Uni
     total: sum((r) => amount(r, unit, flow)),
     sent: sum((r) => r.sent),
     success: sum((r) => r.successes),
-    timeouts: sum((r) => r.timeouts),
     incomplete: sum((r) => r.incomplete),
   };
 }

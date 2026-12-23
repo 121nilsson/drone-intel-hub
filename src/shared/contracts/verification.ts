@@ -385,6 +385,14 @@ export interface AuditFormalStatus extends FormalGate {
   designId: string;
   /** Units whose answers were all voided and that wait to be asked again. */
   retryPending: number;
+  /** When its counted answers were given. Absent with none, or where the times were not read. */
+  answeredBetween?: AnswerPeriod;
+}
+
+/** The first and the last answer behind a figure, ISO times: an old audit is an old measurement. */
+export interface AnswerPeriod {
+  from: string;
+  to: string;
 }
 
 /** What the sequential look at the old, non-probability draws would have said. Never the gate. */
@@ -411,6 +419,8 @@ export interface AuditStatus {
   interim?: AuditInterim;
   budget: number;
   overall: AuditTally;
+  /** When the answers in `overall` were given. */
+  answeredBetween?: AnswerPeriod;
   byLanguage: Array<AuditTally & { language: string }>;
   byFamily: Array<AuditTally & { family: string; alarm: boolean }>;
   /** Answered via machine translation: weaker independence, reported apart. */

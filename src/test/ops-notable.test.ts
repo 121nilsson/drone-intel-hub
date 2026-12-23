@@ -89,7 +89,7 @@ describe("alerts", () => {
         ceilings: [{ name: "Reader (input)", used: 100, ceiling: 100, unit: "input tokens" }],
       }),
     );
-    expect(a).toMatchObject({ link: "/operations#cost" });
+    expect(a).toMatchObject({ link: "/operations#ceilings" });
   });
 
   it("raises one while the newest sync that ran found collection stalled, since the first such run", () => {

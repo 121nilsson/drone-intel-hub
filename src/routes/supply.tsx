@@ -4,7 +4,7 @@ import { parseSupplySearch } from "@/features/supply-chain/supply-state";
 
 const title = "Supply chain — DRONE//INT";
 const description =
-  "Which systems use an engine, a chip or a maker's parts, and from which countries: components, makers and organisations across the catalog.";
+  "Which organisations, makers and named components stand behind which systems, from which countries, and which are shared across the sides of the war.";
 
 export const Route = createFileRoute("/supply")({
   // The tab, query and selected row are URL state so a pivot can be linked.

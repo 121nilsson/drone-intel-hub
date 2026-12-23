@@ -115,11 +115,11 @@ export function TestCorpusPanel() {
             does: (
               <>
                 Asks AI to settle up to 10 disagreements between the heuristic and the stored
-                reading. Its answers wait under{" "}
-                <a href="#decide" className="text-primary hover:underline">
-                  Pending test cases
-                </a>{" "}
-                until you approve them.
+                reading. A proposed case is used once it is approved; see{" "}
+                <a href="#override" className="text-primary hover:underline">
+                  You can override
+                </a>
+                .
               </>
             ),
           },

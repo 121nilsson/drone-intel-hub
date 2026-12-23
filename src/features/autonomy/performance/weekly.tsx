@@ -1,5 +1,6 @@
 import { StatusBadges } from "./status-badges";
 import { useState } from "react";
+import { budgetAccounts } from "./weekly-accounts";
 import {
   CartesianGrid,
   Line,
@@ -28,26 +29,47 @@ function Provider({ row }: { row: FleetRow }) {
       <div className="text-xs text-muted-foreground">Account · {row.account}</div>
       {row.error && (
         <p role="alert" className="text-xs text-destructive">
-          {row.error}
+          {row.error}. Capped calls are paused.
         </p>
       )}
       {row.status &&
         directions.map((d) => {
           const { daily, rawRemaining } = row.status!.limits[d];
           if (!daily && rawRemaining === null) return null;
+          const spent = daily?.remaining === 0 || rawRemaining === 0;
           return (
-            <div className="flex flex-wrap justify-between gap-1 text-xs" key={d}>
-              <span className="capitalize">{d} left today</span>
-              <span className="font-mono">
-                {daily && compact(daily.remaining) + " weighted"}{" "}
-                {rawRemaining !== null && compact(rawRemaining) + " raw"}
-              </span>
+            <div key={d} className="text-xs">
+              <div className="flex flex-wrap justify-between gap-1">
+                <span className="capitalize">{d} left today</span>
+                <span className="font-mono">
+                  {daily && `${compact(daily.remaining)} of ${compact(daily.allowance)} weighted`}{" "}
+                  {rawRemaining !== null && compact(rawRemaining) + " raw"}
+                </span>
+              </div>
+              {daily && (
+                <div className="flex flex-wrap justify-between gap-1 text-muted-foreground">
+                  <span>Left this week</span>
+                  <span className="font-mono">{compact(daily.weeklyRemaining)} weighted</span>
+                </div>
+              )}
+              {spent && (
+                <p className="text-warning">
+                  Exhausted until{" "}
+                  {dateTime(
+                    daily?.weeklyRemaining === 0 ? row.status!.nextWeek : row.status!.nextDay,
+                  )}{" "}
+                  UTC
+                </p>
+              )}
             </div>
           );
         })}
       {row.status && (
         <p className="text-xs text-muted-foreground">
           Day resets {dateTime(row.status.nextDay)} UTC
+          {row.status.estimated && " · estimated opening balance"}
+          {row.status.incomplete > 0 &&
+            ` · ${row.status.incomplete} attempts with incomplete usage`}
         </p>
       )}
       {row.throttledUntil && (
@@ -218,17 +240,14 @@ function BudgetChart({ report, row }: { report: PerformanceReport; row: FleetRow
 }
 
 export function Weekly({ report }: { report: PerformanceReport }) {
-  const accounts = Array.from(
-    new Map(
-      report.fleet
-        .filter((r) => r.status && (r.weekly.input !== null || r.weekly.output !== null))
-        .map((r) => [r.account, r]),
-    ).values(),
-  );
+  const accounts = budgetAccounts(report);
   const [key, setKey] = useState("");
   const selected = accounts.find((a) => a.account === key) ?? accounts[0];
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <div
+      id="budgets"
+      className="grid scroll-mt-(--panel-scroll-offset) gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
+    >
       <Panel
         title="Weekly budget"
         right={
@@ -269,8 +288,10 @@ export function Weekly({ report }: { report: PerformanceReport }) {
         ))}
         {!report.fleet.length && <p className="py-4 text-sm">No providers configured.</p>}
         <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
-          Warning at 20% or less of either daily allowance. Cooldown and throttle status reflect
-          this server process. Healthy describes local limits, not endpoint uptime.
+          Weighted units are shared by the providers on one account; raw tokens are a
+          provider&apos;s own cap. Balances include calls still running. Warning at 20% or less of
+          either daily allowance. Cooldown and throttle status reflect this server process. Healthy
+          describes local limits, not endpoint uptime.
         </p>
       </Panel>
     </div>

@@ -3,11 +3,15 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchTaskStatus } from "@/shared/infra/evaluation/evaluation.functions";
 import type { TaskStatus } from "@/shared/infra/task-runs.server";
-import { JobStatusPanel } from "@/shared/ui/job-status-panel";
+import { JobStatusView } from "@/shared/ui/job-status-panel";
+import { useJobStatus } from "@/shared/ui/use-job-status";
 
 vi.mock("@/shared/infra/evaluation/evaluation.functions", () => ({
   fetchTaskStatus: vi.fn(),
 }));
+
+/** The Jobs panel of the Operations page, with its own reading. */
+const JobStatusPanel = () => <JobStatusView status={useJobStatus()} />;
 
 const readJobs = vi.mocked(fetchTaskStatus);
 const job: TaskStatus = {

@@ -92,6 +92,11 @@ describe("headline figure", () => {
     expect(headlineFigure(drone({ specs: [word, speed] }))?.semantic).toBe("speed.max");
   });
 
+  it("says nothing rather than lead with a measure that does not say what the system can do", () => {
+    const fuel = spec("fuel", "capacity.fuel", "l", [claim(8300)]);
+    expect(headlineFigure(drone({ specs: [fuel] }))).toBeUndefined();
+  });
+
   it("states how firmly the figure stands: sources, unconfirmed, disputed", () => {
     const two = spec("range_max", "range.max", "km", [
       claim(900, "A · https://a.example"),

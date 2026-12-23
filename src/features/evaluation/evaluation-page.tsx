@@ -1,116 +1,69 @@
 import { useEffect, useState } from "react";
-import { useDrones, useServices } from "@/shared/infra/use-services";
-import { CardGrid, PageTitle, Panel, Sparkline, Tag } from "@/shared/ui/primitives";
+import { useDrones } from "@/shared/infra/use-services";
+import { CardGrid, PageTitle, Panel, Tag } from "@/shared/ui/primitives";
 import type { EvalReport } from "@/shared/infra/evaluation/evaluation";
-import {
-  fetchEvalReports,
-  fetchEvalKeyTrends,
-  fetchSeedAgreement,
-} from "@/shared/infra/evaluation/evaluation.functions";
-import type { EvalKeyTrend } from "@/shared/infra/evaluation/evaluation.server";
+import { fetchSeedAgreement } from "@/shared/infra/evaluation/evaluation.functions";
 import { RulesPanel } from "./rules-panel";
 import { AnalystReviewPanel } from "./analyst-review-panel";
 import { CorrectionQueue } from "./correction-queue";
 import { PendingFixturesPanel } from "./pending-fixtures-panel";
 import { Stage } from "./action-list";
-import { JobStatusPanel } from "@/shared/ui/job-status-panel";
 import { Kpi } from "./evaluation-kpi";
-import { pct } from "@/shared/ui/format";
+import { latestResult } from "./latest-result";
 import { RunEvaluationPanel } from "./run-evaluation-panel";
 import { ReferenceCoveragePanel } from "./reference-coverage-panel";
 import { RecallPanel } from "./recall-panel";
+import { ScorePanel } from "./score-panel";
 import { SeedAgreementPanel, type SeedState } from "./seed-agreement-panel";
 import { RegressionTestsPanel } from "./regression-tests-panel";
 import { PerKeyPanel } from "./per-key-panel";
 import { TestCorpusPanel } from "./test-corpus-panel";
-
-const STAGES = [
-  {
-    id: "decide",
-    n: 1,
-    title: "Needs your decision",
-    when: "Corrections and test cases waiting for a person. Start here - it is the only part that needs you regularly.",
-  },
-  {
-    id: "measure",
-    n: 2,
-    title: "Measure the heuristic",
-    when: "See how well the heuristic reads reports, and where it goes wrong. Run after a code change or a new active rule.",
-  },
-  {
-    id: "teach",
-    n: 3,
-    title: "Teach the heuristic",
-    when: "Review, test and activate rules, and keep the test corpus current. Work here when a weakness shows up in step 2.",
-  },
-];
+import { useEvaluationHistory } from "./use-evaluation-history";
 
 export function EvaluationPage() {
   const drones = useDrones();
   const [report, setReport] = useState<EvalReport | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [trend, setTrend] = useState<
-    { generatedAt: string; f1: number; ref?: number | undefined }[]
-  >([]);
-  const [keyTrends, setKeyTrends] = useState<EvalKeyTrend[]>([]);
   const [seed, setSeed] = useState<SeedState | null>(null);
+  const { recall, reports, keyTrends } = useEvaluationHistory();
 
   useEffect(() => {
-    fetchEvalReports()
-      .then((rows) =>
-        setTrend(
-          rows
-            .map((r) => ({ generatedAt: r.generatedAt, f1: r.f1, ref: r.reference?.ratio }))
-            .reverse(),
-        ),
-      )
-      .catch(() => {});
-    fetchEvalKeyTrends()
-      .then((rows) => setKeyTrends(rows))
-      .catch(() => {});
     fetchSeedAgreement()
       .then((s) => setSeed(s))
       .catch(() => {});
   }, []);
 
+  const result =
+    recall === "loading" || reports === "loading"
+      ? undefined
+      : latestResult(
+          recall === "failed" ? null : recall.latest,
+          reports === "failed" ? undefined : reports[0],
+        );
+
   return (
     <div className="space-y-8">
-      <PageTitle subtitle="Where the heuristic engine - the rule-based reader that runs before any AI - is checked against reality and taught to read better. Nothing on this page edits the heuristic's code.">
+      <PageTitle subtitle="How much of what exists the catalogue has found, how well the rule-based reader that runs before any AI reads a report, and what each rule changed. The system measures and adjusts itself; nothing here waits for a person.">
         Evaluation
       </PageTitle>
+      {result && <p className="max-w-prose text-base">{result}</p>}
 
-      <Panel title="Start here">
-        <ol className="grid gap-3 text-sm md:grid-cols-3">
-          {STAGES.map((s) => (
-            <li key={s.id} className="min-w-0">
-              <a href={`#${s.id}`} className="font-medium text-primary hover:underline">
-                {s.n} · {s.title}
-              </a>
-              <p className="mt-0.5 text-xs text-muted-foreground">{s.when}</p>
-            </li>
-          ))}
-        </ol>
-      </Panel>
-
-      <div id="automation" className="scroll-mt-20">
-        <JobStatusPanel />
-      </div>
+      <RecallPanel view={recall} />
+      <ScorePanel reports={reports} keyTrends={keyTrends} />
 
       <Stage
-        id="decide"
-        n={1}
-        title="Needs your decision"
-        purpose="Your answers are ground truth: they score every automatic check and are replayed as regression tests. Clear this list whenever something is waiting."
+        id="rules"
+        title="Rules"
+        purpose="A rule changes what the reader reads. The system proposes, tests and activates them itself; the test corpus is what each one is checked against."
       >
-        <CorrectionQueue drones={drones} />
-        <PendingFixturesPanel />
+        <RulesPanel />
+        <TestCorpusPanel />
       </Stage>
 
       <Stage
         id="measure"
-        n={2}
-        title="Measure the heuristic"
-        purpose="Run after the heuristic code changes or a rule is activated, to see where it reads reports wrongly. Read-only: it never writes to the catalogue and never calls AI."
+        title="Measure now"
+        purpose="The same evaluation on a sample you choose, in more detail. It writes nothing to the catalogue and calls no AI."
       >
         <RunEvaluationPanel
           onReport={(r) => {
@@ -122,9 +75,9 @@ export function EvaluationPage() {
         {report && (
           <>
             <CardGrid cols={3}>
-              <Kpi label="Specs" v={report.summary} />
+              <Kpi label="Figures" v={report.summary} />
               <Kpi label="System names" v={report.identity.name} />
-              <Kpi label="Catalog links" v={report.identity.matchId} />
+              <Kpi label="Catalogue links" v={report.identity.matchId} />
             </CardGrid>
 
             <ReferenceCoveragePanel report={report} />
@@ -161,50 +114,16 @@ export function EvaluationPage() {
             <PerKeyPanel report={report} openKey={openKey} setOpenKey={setOpenKey} />
           </>
         )}
-        {trend.length > 1 && (
-          <Panel title="Trend (F1 over time)">
-            <div className="flex items-center gap-3">
-              <Sparkline values={trend.map((t) => t.f1)} width={120} height={24} />
-              <span className="font-mono text-xs text-muted-foreground">
-                {trend.length} server runs · latest F1 {trend[trend.length - 1]?.f1.toFixed(2)}
-                {trend[trend.length - 1]?.ref !== undefined &&
-                  ` · ref ${pct(trend[trend.length - 1]!.ref!)}`}
-              </span>
-            </div>
-          </Panel>
-        )}
-
-        {keyTrends.length > 0 && (
-          <Panel title="Trend per spec key">
-            <ul className="space-y-2">
-              {keyTrends.map((k) => (
-                <li key={k.key} className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-xs">{k.key}</span>
-                  <div className="flex items-center gap-2">
-                    <Sparkline values={k.values} width={80} height={16} />
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      {k.values.length} runs · F1 {k.values[k.values.length - 1]?.toFixed(2)}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        )}
-
-        <RecallPanel />
-
-        <AnalystReviewPanel drones={drones} />
       </Stage>
 
       <Stage
-        id="teach"
-        n={3}
-        title="Teach the heuristic"
-        purpose="Rules change what the heuristic reads; the test corpus is what every rule is checked against. Work here once the evaluation shows a weakness, or when shadow rules have had time to collect results."
+        id="override"
+        title="You can override"
+        purpose="What the system decided by itself and you may see differently. Leaving all of it alone is fine: each part says what happens then."
       >
-        <RulesPanel />
-        <TestCorpusPanel />
+        <CorrectionQueue drones={drones} />
+        <PendingFixturesPanel />
+        <AnalystReviewPanel drones={drones} />
       </Stage>
     </div>
   );

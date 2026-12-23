@@ -130,6 +130,29 @@ const isHardware = (s: SpecAttribute) => !isActivitySpec(s) && !isFinancialSpec(
 /** Groups whose figures describe the hardware; cost and the programme leftovers never lead a row. */
 const HARDWARE_GROUPS = new Set(["performance", "physical", "payload"]);
 
+/** A figure of the hardware itself: not an event count, a deal, a price or a programme number. */
+export const isHardwareFigure = (s: SpecAttribute, semantic: string): boolean =>
+  isHardware(s) && !semantic.endsWith(".count") && HARDWARE_GROUPS.has(specGroupOf(semantic));
+
+/**
+ * What the reports said for an attribute whose value is held back because none states a unit, with
+ * the claim it is read from: a report's value before starting data. Undefined when nothing numeric
+ * is held.
+ */
+export function heldBackFigure(spec: SpecAttribute) {
+  const values = spec.claims.filter((x) => claimCounts(x) && typeof x.value === "number");
+  const claim = values.find((x) => !withoutReport(x)) ?? values[0];
+  return claim && { claim, display: `${String(claim.value)} (unit not evidenced)` };
+}
+
+/** The same in words, also where the value was stored as text ("1800-2000"). */
+export const heldBackText = (spec: SpecAttribute): string | undefined => {
+  const stated = spec.claims.find((x) => claimCounts(x) && /\d/.test(String(x.value)));
+  return (
+    heldBackFigure(spec)?.display ?? (stated && `${String(stated.value)} (unit not evidenced)`)
+  );
+};
+
 function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undefined {
   const c = consensus(spec);
   if (/\d/.test(c.display)) {
@@ -143,13 +166,12 @@ function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undef
     };
   }
   // Held back for want of a unit: the value is still what the reports said.
-  // A report's value before starting data, so the count is of the sources that gave the value.
-  const values = spec.claims.filter((x) => claimCounts(x) && typeof x.value === "number");
-  const claim = values.find((x) => !withoutReport(x)) ?? values[0];
-  if (!claim) return undefined;
+  const held = heldBackFigure(spec);
+  if (!held) return undefined;
+  const { claim } = held;
   return {
     label: spec.label,
-    display: `${String(claim.value)} (unit not evidenced)`,
+    display: held.display,
     unconfirmed: claimGrade(claim) === "unconfirmed",
     disputed: false,
     sources: withoutReport(claim)
@@ -161,34 +183,32 @@ function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undef
   };
 }
 
-export function headlineFigure(d: Drone): HeadlineFigure | undefined {
+/** The `n` best figures of an entry, one per measure, best first. */
+export function headlineFigures(d: Drone, n: number): HeadlineFigure[] {
   const order = HEADLINE_ORDER_BY_KIND[headlineKind(d)];
-  const hardware = d.specs
-    .filter((s) => isHardware(s) && s.claims.length)
-    .map((spec) => ({ spec, semantic: attributeSemantic(spec) }));
   // Best rank first; equal ranks (a scoped row, a second spelling) keep the stored order, which is
   // the one the dossier lists first. The best-ranked attribute may hold no figure at all (every
-  // claim rejected, a bare word): the next rank is tried instead of showing nothing.
-  const ranked = hardware
+  // claim rejected, a bare word): the next is tried instead of showing nothing. Nothing outside
+  // the order leads a row: a fuel capacity or a calibre says little about what an aircraft can
+  // do, and reads as if it were the best that is known.
+  const ranked = d.specs
+    .filter((s) => isHardware(s) && s.claims.length)
+    .map((spec) => ({ spec, semantic: attributeSemantic(spec) }))
     .map((x) => ({ ...x, rank: order.indexOf(x.semantic) }))
     .filter((x) => x.rank !== -1)
     .sort((a, b) => a.rank - b.rank);
-  // Then any other measurement of the hardware, in the stored order: some figure is better than
-  // a dash, and the label says what it is.
-  const rest = hardware.filter(
-    (x) =>
-      !order.includes(x.semantic) &&
-      !x.semantic.endsWith(".count") &&
-      HARDWARE_GROUPS.has(specGroupOf(x.semantic)),
-  );
-  for (const { spec, semantic } of [...ranked, ...rest]) {
+  const best = new Map<string, HeadlineFigure>();
+  // A figure with a unit outranks one without, wherever it sits in the order.
+  const bare: HeadlineFigure[] = [];
+  for (const { spec, semantic } of ranked) {
+    if (best.size === n) break;
+    if (best.has(semantic)) continue;
     const f = figureOf(spec, semantic);
-    // A figure with a unit outranks one without, wherever it sits in the order.
-    if (f && !f.unitNotEvidenced) return f;
+    if (f?.unitNotEvidenced) bare.push(f);
+    else if (f) best.set(semantic, f);
   }
-  for (const { spec, semantic } of [...ranked, ...rest]) {
-    const f = figureOf(spec, semantic);
-    if (f) return f;
-  }
-  return undefined;
+  for (const f of bare) if (best.size < n && !best.has(f.semantic)) best.set(f.semantic, f);
+  return [...best.values()];
 }
+
+export const headlineFigure = (d: Drone): HeadlineFigure | undefined => headlineFigures(d, 1)[0];

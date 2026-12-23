@@ -142,7 +142,7 @@ export function AuditDisagreements() {
       title="Where you and the reader disagree"
       right={
         <Tag tone="muted" mono>
-          {looked.length} / {cases.length} looked at again
+          {looked.length} of {cases.length} looked at again
         </Tag>
       }
     >
@@ -153,8 +153,9 @@ export function AuditDisagreements() {
           <p className="mb-2 text-xs text-muted-foreground">
             You said yes where it said contradicted or not found, or no where it said supported.
             This is the reading it had when the claim was drawn; a later one is shown beside it with
-            its time. Read the post again and say who was right. Your first answer is what the audit
-            counts; this is a note beside it.
+            its time. Reading the post again and saying who was right is optional. If nobody looks,
+            nothing changes: the first answer stays counted, no claim is held, and no loop reads
+            this note.
             {looked.length > 0 &&
               ` So far the reader was right in ${readerRight} of ${looked.length}.`}
           </p>

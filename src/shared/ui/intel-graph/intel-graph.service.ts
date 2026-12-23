@@ -1,5 +1,6 @@
 import { postTime } from "@/entities/dispatch/post-time";
-import type { Drone, SpecAttribute, RFLink } from "@/entities/drone/types";
+import type { Drone, SpecAttribute } from "@/entities/drone/types";
+import { componentKey, makerKey } from "@/entities/drone/supply-pivot";
 import { resolveRelations, type ResolvedEdge } from "@/entities/drone/system-hierarchy";
 import { RELATION_LABEL } from "@/shared/ui/relation-labels";
 import { consensus } from "@/entities/drone/consensus";
@@ -19,7 +20,6 @@ import {
 } from "@/entities/normalization/ew-matrix";
 import {
   type GraphEdge,
-  type GraphEdgeType,
   type DeepLink,
   type RelatedIntel,
   EDGE_TYPE_WEIGHTS,
@@ -252,27 +252,37 @@ function computeComponentEdges(source: Drone, drones: Drone[]): GraphEdge[] {
 
   if (!source.components.length) return edges;
 
-  const sourceParts = new Set(source.components.map((c) => c.part.toLowerCase()));
-  const sourceManufacturers = new Set(source.components.map((c) => c.manufacturer.toLowerCase()));
+  // "Engine / motor" of an unknown maker is on many entries and is no shared part: a part is shared
+  // when its model, or its known maker, is the same.
+  type Component = Drone["components"][number];
+  const maker = (c: Component) => makerKey(c.manufacturer);
+  const known = (c: Component) => maker(c) !== "unknown";
+  const identity = (c: Component) =>
+    c.model ? componentKey(c) : known(c) ? `${componentKey(c)} | ${maker(c)}` : "";
+  const sourceParts = new Set(source.components.map(identity).filter(Boolean));
+  const sourceMakers = new Set(source.components.filter(known).map(maker));
 
   for (const target of drones) {
     if (target.id === source.id) continue;
     if (!target.components.length) continue;
 
-    const sharedParts = target.components.filter((c) => sourceParts.has(c.part.toLowerCase()));
-    const sharedManufacturers = target.components.filter((c) =>
-      sourceManufacturers.has(c.manufacturer.toLowerCase()),
-    );
+    const sharedParts = [
+      ...new Set(
+        target.components.filter((c) => sourceParts.has(identity(c))).map((c) => c.model ?? c.part),
+      ),
+    ];
+    const sharedManufacturers = [
+      ...new Set(
+        target.components
+          .filter((c) => known(c) && sourceMakers.has(maker(c)))
+          .map((c) => c.manufacturer),
+      ),
+    ];
 
     const evidence: string[] = [];
-    if (sharedParts.length > 0) {
-      evidence.push(`Shared parts: ${sharedParts.map((c) => c.part).join(", ")}`);
-    }
-    if (sharedManufacturers.length > 0) {
-      evidence.push(
-        `Shared manufacturers: ${sharedManufacturers.map((c) => c.manufacturer).join(", ")}`,
-      );
-    }
+    if (sharedParts.length > 0) evidence.push(`Shared parts: ${sharedParts.join(", ")}`);
+    if (sharedManufacturers.length > 0)
+      evidence.push(`Shared manufacturers: ${sharedManufacturers.join(", ")}`);
 
     if (evidence.length > 0) {
       // Strength based on number of shared items
@@ -497,26 +507,4 @@ function makeDispatchDeepLink(dispatchId: string): DeepLink {
     route: "/dispatches",
     search: { q: dispatchId },
   };
-}
-
-/** Filter edges by type for UI sections */
-export function filterEdgesByType(edges: GraphEdge[], types: GraphEdgeType[]): GraphEdge[] {
-  const typeSet = new Set(types);
-  return edges.filter((e) => typeSet.has(e.type));
-}
-
-/** Group edges by type for grouped display */
-export function groupEdgesByType(edges: GraphEdge[]): Map<GraphEdgeType, GraphEdge[]> {
-  const groups = new Map<GraphEdgeType, GraphEdge[]>();
-  for (const edge of edges) {
-    const arr = groups.get(edge.type) ?? [];
-    arr.push(edge);
-    groups.set(edge.type, arr);
-  }
-  return groups;
-}
-
-/** Get top N edges for compact display */
-export function getTopEdges(edges: GraphEdge[], n: number): GraphEdge[] {
-  return edges.slice(0, n);
 }

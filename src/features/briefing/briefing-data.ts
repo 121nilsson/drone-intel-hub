@@ -1,17 +1,20 @@
 import { newestFirst, postTime, postedAt, readTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { consensus } from "@/entities/drone/consensus";
+import { canonicalId } from "@/entities/drone/identity-group";
 import { eventTime, independentOutlets } from "@/entities/drone/reported-events";
 import type { Incident } from "@/entities/incident/types";
 import type {
   Drone,
-  EvolutionEvent,
   ReportedEvent,
   ReportedEventSource,
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
-import { newClaimsView, readableFigure } from "@/features/briefing/new-claims";
+import { newClaimLines, readableFigure } from "@/features/briefing/new-claims";
+import { isImported, isReferenceClaim } from "@/features/briefing/reference";
+import { claimTimeIn, type Span } from "@/features/briefing/week-figures";
+import { tallyWeek } from "@/features/briefing/week-tally";
 import { placeWords } from "@/shared/ui/event-labels";
 
 /**
@@ -66,7 +69,6 @@ export interface BriefingData {
   reported: ReportedSystem[];
   newSystems: Drone[];
   newClaims: NewClaim[];
-  drift: (EvolutionEvent & { drone: Drone })[];
   events: WeekEvent[];
   /** The week's incidents not linked to a system; `events` holds the others. */
   unlinked: Incident[];
@@ -74,22 +76,20 @@ export interface BriefingData {
   context: string;
 }
 
-const REFERENCE_SOURCE = /wikipedia\.org|wikidata\.org/i;
-
-/** History written by the reference import ("Imported from Wikipedia (...)"). */
-export function isImportEvent(e: EvolutionEvent): boolean {
-  return (
-    /^Imported from (?:Wikipedia|Wikidata)/.test(e.description) || REFERENCE_SOURCE.test(e.source)
-  );
-}
-
-/** An entry the reference import created, rather than one promoted from reporting. */
-export function isImported(d: Drone): boolean {
-  return !!d.evolution[0] && isImportEvent(d.evolution[0]);
-}
-
-function isReferenceClaim(c: SpecClaim): boolean {
-  return c.extractionEngine === "reference" || REFERENCE_SOURCE.test(c.source);
+/**
+ * The entry an id stands for today: a post keeps the id it was filed under when that entry is
+ * merged into another. `stored` holds the merged entries too, `shown` the ones the page names.
+ */
+export function entryResolver(
+  shown: readonly Drone[],
+  stored: readonly Drone[],
+): (id: string) => string | undefined {
+  const all = new Map(stored.map((d) => [d.id, d]));
+  const ids = new Set(shown.map((d) => d.id));
+  return (id) => {
+    const today = canonicalId(id, all);
+    return ids.has(today) ? today : undefined;
+  };
 }
 
 const flat = (s: string, max: number) => {
@@ -108,43 +108,46 @@ function whereUnlinked(i: Incident): string {
   return `${i.placeText ? flat(i.placeText, 80) : "place not stated"}${country}`;
 }
 
+/** The entries first added from reporting in a span; not those of the reference import. */
+export const newSystemsIn = (drones: readonly Drone[], { from, to }: Span): Drone[] =>
+  drones.filter((d) => {
+    const at = Date.parse(d.createdAt);
+    return at > from && at < to && !isImported(d);
+  });
+
 export function buildBriefing(
   drones: readonly Drone[],
   dispatches: readonly RawDispatch[],
   now = Date.now(),
   incidents: readonly Incident[] = [],
+  resolve: (id: string) => string | undefined = entryResolver(drones, drones),
 ): BriefingData {
-  const recent = (iso: string | undefined) => !!iso && now - Date.parse(iso) < WEEK_MS;
   const byId = new Map(drones.map((d) => [d.id, d]));
 
   const posts = newestFirst(
     dispatches.filter((d) => d.status === "processed" && now - postTime(d) < WEEK_MS),
   );
-  const linked = posts.filter((d) => d.droneIds?.some((id) => byId.has(id)));
+  const systemsOf = (post: RawDispatch) => [
+    ...new Set((post.droneIds ?? []).flatMap((id) => resolve(id) ?? [])),
+  ];
+  const linked = posts.filter((d) => systemsOf(d).length > 0);
 
-  const tally = new Map<string, { posts: number; outlets: Set<string> }>();
-  for (const post of linked) {
-    for (const id of new Set(post.droneIds)) {
-      if (!byId.has(id)) continue;
-      const t = tally.get(id) ?? { posts: 0, outlets: new Set<string>() };
-      t.posts++;
-      t.outlets.add(post.sourceName);
-      tally.set(id, t);
-    }
-  }
-  const reported = [...tally.entries()]
-    .map(([id, t]) => ({ drone: byId.get(id)!, posts: t.posts, outlets: [...t.outlets] }))
+  const week = tallyWeek(posts, { from: -Infinity, to: Infinity }, resolve);
+  const reported = [...week.systems]
+    .map(([id, t]) => ({ drone: byId.get(id)!, posts: t.posts, outlets: t.outlets }))
     .sort((a, b) => b.outlets.length - a.outlets.length || b.posts - a.posts);
 
-  const newSystems = drones.filter((d) => recent(d.createdAt) && !isImported(d));
+  const newSystems = newSystemsIn(drones, { from: now - WEEK_MS, to: Infinity });
 
+  const postAt = new Map(dispatches.map((d) => [d.id, postTime(d)]));
+  const inWeek = (c: SpecClaim) => now - (claimTimeIn(c, postAt) ?? 0) < WEEK_MS;
   const newClaims: NewClaim[] = [];
   for (const drone of drones) {
     for (const spec of drone.specs) {
       // Only figures: "Dimensions: smaller" or "Range: Long-range" is a model paraphrasing the
       // report, not a specification, and would crowd the real numbers out of the summary.
       const fresh = spec.claims.filter(
-        (c) => recent(c.date) && !isReferenceClaim(c) && /\d/.test(String(c.value)),
+        (c) => inWeek(c) && !isReferenceClaim(c) && /\d/.test(String(c.value)),
       );
       if (!fresh.length) continue;
       const disputed = consensus(spec).disputed;
@@ -153,17 +156,8 @@ export function buildBriefing(
   }
   newClaims.sort((a, b) => b.claim.date.localeCompare(a.claim.date));
 
-  const drift = drones
-    .flatMap((d) =>
-      d.evolution
-        .filter((e) => recent(e.date) && !isImportEvent(e))
-        .map((e) => ({ ...e, drone: d })),
-    )
-    .sort((a, b) => b.date.localeCompare(a.date));
-
   // Events the week's reports state, wherever the event itself happened. A report is placed as its
   // post is above; the date stamped on the event stands in where the post is not at hand.
-  const postAt = new Map(dispatches.map((d) => [d.id, postTime(d)]));
   const reportAt = (s: ReportedEventSource) =>
     postAt.get(s.sourceId ?? "") ?? readTime(s.publishedAt) ?? readTime(s.date) ?? 0;
   const events: WeekEvent[] = drones
@@ -180,10 +174,10 @@ export function buildBriefing(
     outlet: post.sourceName,
     url: post.url,
     excerpt: flat(post.text, 220),
-    systems: [...new Set(post.droneIds)].flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
+    systems: systemsOf(post).map((id) => byId.get(id)!),
   }));
 
-  const outlets = new Set(posts.map((p) => p.sourceName)).size;
+  const { outlets } = week;
   const where = (w: WeekEvent) =>
     `${w.event.place ? `, ${w.event.place}` : ""}${w.event.country ? ` (${w.event.country})` : ""}`;
   const eventsLine = events.length
@@ -218,11 +212,11 @@ export function buildBriefing(
     `Systems seen in reporting for the first time: ${
       newSystems.map((d) => `${d.name} (${d.domain}, ${d.origin})`).join("; ") || "none"
     }.`,
-    // The same figures as the New spec claims panel: with their unit, and without what the checks
-    // rejected, so the summary cannot repeat a figure the page itself leaves out.
+    // With their unit, and without what the checks rejected, so the summary cannot repeat a figure
+    // the page itself leaves out.
     `New specification claims: ${
-      newClaimsView(newClaims)
-        .lines.slice(0, 25)
+      newClaimLines(newClaims)
+        .slice(0, 25)
         .map(
           (l) =>
             `${l.drone.name} ${l.spec.label}: ${readableFigure(l.figure, l.converted)} (${l.outlets.join(", ")})${l.unconfirmed ? " - unconfirmed" : ""}${l.disputed ? " - disputed" : ""}`,
@@ -247,7 +241,6 @@ export function buildBriefing(
     reported,
     newSystems,
     newClaims,
-    drift,
     events,
     unlinked,
     headlines,

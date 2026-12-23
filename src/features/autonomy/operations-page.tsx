@@ -2,11 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { ContextChart } from "@/shared/ui/charts/context-chart";
 import { JobStatusView } from "@/shared/ui/job-status-panel";
 import { needsAttention, useJobStatus } from "@/shared/ui/use-job-status";
+import { shortCount } from "@/shared/ui/format";
 import { PageFigures, PageTitle } from "@/shared/ui/primitives";
 import { SectionNav } from "@/shared/ui/section-nav";
-import { AttemptPanel } from "./attempt-panel";
 import { BackupPanel } from "./backup-panel";
-import { BudgetPanel } from "./budget-panel";
+import { nearCeilings } from "./ceilings";
+import { CeilingsPanel } from "./ceilings-panel";
 import { CostPanel } from "./cost-panel";
 import { IncidentReaderPanel } from "./incident-reader-panel";
 import { MediaPanel } from "./media-panel";
@@ -17,24 +18,26 @@ import { useCostReport, useOpsStatus, useSwitches } from "./use-operations-statu
 /**
  * Whether the engine is running: which loops are switched on, when each job last ran and what it
  * said, what the AI work costs against its daily ceilings, which sources fail to fetch, and whether
- * the backups would restore.
- * Read-only but for the incident reader's button. What the loops decided is on the Ledger page; how well the checks are measured is on
- * the Autonomy page.
+ * the backups would restore. Read-only but for the incident reader's button. What the loops decided
+ * is on the Ledger page, how well the checks are measured on the Autonomy page, and what the
+ * providers and models have left on the AI performance page.
  */
 
-const SECTIONS = [
+const CEILINGS = { id: "ceilings", label: "Daily ceilings" };
+const BEFORE = [
   { id: "jobs", label: "Jobs" },
   { id: "incident-reading", label: "Incident reading" },
   { id: "switches", label: "Switches" },
+];
+const AFTER = [
   { id: "cost", label: "Tokens and cost" },
-  { id: "budgets", label: "Provider budgets" },
-  { id: "models", label: "Model performance" },
   { id: "images", label: "Images" },
   { id: "source-health", label: "Source health" },
   { id: "backups", label: "Backups and alerts" },
-] as const;
-
-const k = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : `${n}`);
+];
+const SECTIONS = [...BEFORE, CEILINGS, ...AFTER];
+/** The order once a ceiling is nearly used up: work is about to stop, so it comes first. */
+const CEILINGS_FIRST = [CEILINGS, ...BEFORE, ...AFTER];
 
 function hoursAgo(iso: string): string {
   const h = (Date.now() - Date.parse(iso)) / 3_600_000;
@@ -47,7 +50,9 @@ function Figures({ jobs }: { jobs: ReturnType<typeof useJobStatus> }) {
   const cost = useCostReport().data;
   const ops = useOpsStatus().data;
   const attention = jobs.jobs?.filter(needsAttention).length;
-  const off = switches?.switches.filter((s) => !s.on).length;
+  const off = switches?.switches.filter(
+    (s) => !s.on && s.button?.offBecause !== "unreadable",
+  ).length;
   const today = cost?.windows[1]?.reduce((n, r) => n + r.input + r.output, 0);
   const restored = ops?.backups.standing.lastVerified;
   const muted = "text-sm text-muted-foreground";
@@ -78,7 +83,11 @@ function Figures({ jobs }: { jobs: ReturnType<typeof useJobStatus> }) {
               </>
             ),
         },
-        { label: "Tokens today", value: today === undefined ? "—" : k(today) },
+        {
+          label: "Tokens today",
+          value:
+            cost?.today === null ? "no database" : today === undefined ? "—" : shortCount(today),
+        },
         {
           label: "Newest backup that restored",
           value: !ops ? (
@@ -100,8 +109,9 @@ function Figures({ jobs }: { jobs: ReturnType<typeof useJobStatus> }) {
 
 export function OperationsPage() {
   const jobs = useJobStatus();
+  const ceilingsFirst = nearCeilings(useCostReport().data?.ceilings ?? []).length > 0;
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 [--panel-scroll-offset:calc(var(--app-header-height)+56px)]">
       <PageTitle
         subtitle={
           <>
@@ -116,7 +126,7 @@ export function OperationsPage() {
                 Autonomy: how it is checked →
               </Link>
               <Link to="/ai-performance" className="hover:text-foreground">
-                AI performance and budget →
+                AI performance: providers and models →
               </Link>
             </span>
           </>
@@ -125,14 +135,17 @@ export function OperationsPage() {
       >
         Operations
       </PageTitle>
-      <SectionNav sections={SECTIONS} label="Sections of the Operations page" />
+      <SectionNav
+        sections={ceilingsFirst ? CEILINGS_FIRST : SECTIONS}
+        label="Sections of the Operations page"
+      />
+      {ceilingsFirst && <CeilingsPanel id="ceilings" />}
 
       <JobStatusView id="jobs" status={jobs} />
       <IncidentReaderPanel id="incident-reading" />
       <SwitchesPanel id="switches" />
+      {!ceilingsFirst && <CeilingsPanel id="ceilings" />}
       <CostPanel id="cost" />
-      <BudgetPanel id="budgets" />
-      <AttemptPanel id="models" />
       <MediaPanel id="images" />
       <ContextChart id={51} label="Image budgets" />
       <SourceHealthPanel id="source-health" />

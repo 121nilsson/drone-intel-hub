@@ -1,6 +1,7 @@
 import type { AuditStatus } from "@/shared/contracts/verification";
 import { Btn, CardGrid } from "@/shared/ui/primitives";
 import { pctPrecise } from "@/shared/ui/format";
+import { periodText } from "./error-rates";
 import { Stat } from "./stat";
 
 /**
@@ -34,16 +35,18 @@ export function FormalEvaluation({
           <CardGrid>
             <Stat
               label="Valid answers"
-              value={`${f.valid} / ${f.units}`}
+              value={`${f.valid} of ${f.units}`}
               hint={
                 f.retryPending
                   ? `${f.retryPending} claim(s) wait to be asked again after a failed control`
-                  : "one answer per sampled claim"
+                  : f.answeredBetween
+                    ? `given ${periodText(f.answeredBetween)}`
+                    : "one answer per sampled claim"
               }
             />
             <Stat
-              label="Errors counted"
-              value={`${f.errors}`}
+              label="Wrong"
+              value={`${f.errors} of ${f.valid}`}
               hint={`${f.cannotTell} “cannot tell” counted as errors (worst case)`}
             />
             <Stat

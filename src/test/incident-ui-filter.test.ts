@@ -56,6 +56,8 @@ describe("the address of the Events page", () => {
   it("reads a place id the router took for a number, and leaves the default period out", () => {
     expect(parseEventsSearch({ place: 703448, days: "90" })).toEqual({ place: "703448", days: 90 });
     expect(parseEventsSearch({ days: 7 })).toEqual({});
+    expect(parseEventsSearch({ outlets: "3" })).toEqual({ outlets: 3 });
+    expect(parseEventsSearch({ outlets: 4 })).toEqual({});
   });
 
   it("changes one part and takes away what is emptied", () => {
@@ -215,9 +217,10 @@ describe("the feed", () => {
   });
 
   it("keeps the filter for such posts in its address", () => {
-    expect(parseFeedSearchParams({ events: 1 })).toEqual({ events: "1" });
-    expect(toFeedSearch(fromFeedParams({ events: "1" }))).toEqual({ events: "1" });
-    expect(fromFeedParams({}).events).toBe(false);
+    expect(toFeedSearch(fromFeedParams({ gave: "event" }))).toEqual({ gave: "event" });
+    // The address it had before the filter could ask for a figure too.
+    expect(parseFeedSearchParams({ events: 1 })).toEqual({ gave: "event" });
+    expect(fromFeedParams({}).gave).toBeUndefined();
   });
 });
 

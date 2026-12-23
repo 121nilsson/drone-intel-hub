@@ -16,6 +16,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { claimGrade } from "@/entities/drone/claim-review";
+import { headlineMeasures, inCatalogueScope } from "@/entities/drone/headline-count";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { Candidate, Drone } from "@/entities/drone/types";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
@@ -24,21 +25,6 @@ import { evaluateHeuristic } from "@/shared/infra/evaluation/evaluate";
 import type { EvalMismatch } from "@/shared/infra/evaluation/evaluation-types";
 import { HeuristicExtractor } from "@/shared/infra/heuristic-ai";
 
-const HEADLINE = new Set([
-  "range.max",
-  "speed.max",
-  "endurance.flight",
-  "payload.capacity",
-  "payload.warhead",
-  "weight.launch",
-  "weight.mtow",
-  "dimension.wingspan",
-  "dimension.length",
-  "altitude.max",
-  "altitude.service_ceiling",
-  "range.engagement",
-  "range.detection",
-]);
 const LANGUAGES = ["en", "uk", "ru"] as const;
 
 const flag = (name: string) => {
@@ -53,7 +39,7 @@ const readLines = <T>(file: string): T[] =>
 
 /** What the catalogue holds for the systems it is about (unmanned, counter-drone, not yet classed). */
 function catalogueNumbers(drones: readonly Drone[]): Record<string, number> {
-  const inScope = drones.filter((d) => d.scope !== "other" && !d.mergedInto);
+  const inScope = drones.filter(inCatalogueScope);
   const n: Record<string, number> = {
     systems: inScope.length,
     "systems with a claim": 0,
@@ -70,8 +56,7 @@ function catalogueNumbers(drones: readonly Drone[]): Record<string, number> {
     "claims confirmed": 0,
   };
   for (const d of inScope) {
-    const headline = new Set<string>();
-    const confirmed = new Set<string>();
+    const { held: headline, confirmed } = headlineMeasures(d);
     const keysOf = new Map<string, Set<string>>();
     let claims = 0;
     for (const s of d.specs) {
@@ -85,12 +70,7 @@ function catalogueNumbers(drones: readonly Drone[]): Record<string, number> {
         n["claims"]!++;
         const state = c.verification?.state;
         if (state) n[`claims ${state}`]!++;
-        const sure = claimGrade(c) === "confirmed";
-        if (sure) n["claims confirmed"]!++;
-        if (HEADLINE.has(semantic) && state !== "rejected") {
-          headline.add(semantic);
-          if (sure) confirmed.add(semantic);
-        }
+        if (claimGrade(c) === "confirmed") n["claims confirmed"]!++;
       }
     }
     if (claims) n["systems with a claim"]!++;

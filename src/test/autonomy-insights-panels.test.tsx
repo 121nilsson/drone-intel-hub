@@ -19,6 +19,9 @@ let mockServices: { autonomyInsights: unknown };
 let mockDrones: Drone[] = [];
 let mockSources: { id: string; name: string }[] = [];
 
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a href="#x">{children}</a>,
+}));
 vi.mock("@/shared/infra/use-services", () => ({
   useServices: () => mockServices,
   useDrones: () => mockDrones,
@@ -194,7 +197,9 @@ describe("Source fetch health", () => {
       },
     };
     render(<SourceHealthPanel />);
-    expect(await screen.findByText("Every source fetched without trouble.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("No active source failed often or went quiet in the last 30 days."),
+    ).toBeInTheDocument();
   });
 
   it("lists failing sources first, names them, and falls back to the id", async () => {
@@ -249,7 +254,9 @@ describe("Source fetch health", () => {
       },
     };
     render(<SourceHealthPanel />);
-    expect(await screen.findByText("Every source fetched without trouble.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("No active source failed often or went quiet in the last 30 days."),
+    ).toBeInTheDocument();
   });
 });
 

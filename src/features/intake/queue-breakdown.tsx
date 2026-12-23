@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import type { QueueStandingKind } from "@/entities/drone/queue-standing";
+import { RECENT_DAYS } from "./candidate-facts";
 import { nextLine, type StandingGroup } from "./queue-plan";
 
 /**
@@ -33,7 +34,14 @@ export function QueueBreakdown({
             key={g.standing}
             title={g.label}
             count={g.count.toLocaleString("en-US")}
-            meta={nextLine(g, now)}
+            meta={
+              <>
+                <span>{nextLine(g, now)}</span>
+                <span>
+                  {g.recent.toLocaleString("en-US")} came in the last {RECENT_DAYS} days
+                </span>
+              </>
+            }
             description={g.resolves}
             open={isOpen}
             onToggle={() => onToggle(isOpen ? null : g.standing)}

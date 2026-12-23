@@ -190,25 +190,6 @@ export function StandingLegend() {
   );
 }
 
-export function ConfidenceTag({ level }: { level: "high" | "medium" | "low" }) {
-  const confidence = {
-    high: "text-success [&>span]:bg-current",
-    medium: "text-info [&>span]:border-l-4",
-    low: "text-warning",
-  };
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 text-[13px] leading-5 font-medium capitalize",
-        confidence[level],
-      )}
-    >
-      <span aria-hidden className="size-[7px] shrink-0 rounded-full border border-current" />
-      {level}
-    </span>
-  );
-}
-
 /**
  * One page-title treatment for the whole app: mono is reserved for chrome and numbers, so
  * page titles use the body font with consistent size and spacing.

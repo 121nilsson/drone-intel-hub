@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import type { SourceFetchHealth } from "@/shared/contracts/autonomy-insights";
 import { useServices, useSources } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { dateTime } from "@/shared/ui/format";
 import { Panel, Tag } from "@/shared/ui/primitives";
+import { sourceStanding } from "./source-standing";
 
 /**
  * Sources whose fetches failed or whose yield drifted over the last 30 days, worst first. A source
- * that fetched cleanly is left out: the list is for the ones a person should look at.
+ * that fetched cleanly is left out. Above them, how many sources stand with a stored error or are
+ * turned off now: a source that is off is not fetched, so the last 30 days alone would miss it.
  */
 
 const MAX_ROWS = 25;
@@ -44,6 +47,7 @@ export function SourceHealthPanel({ id }: { id?: string }) {
     };
   }, [autonomyInsights]);
 
+  const now = useMemo(() => sourceStanding(sources), [sources]);
   const names = useMemo(() => new Map(sources.map((s) => [s.id, s.name])), [sources]);
 
   const flagged = useMemo(
@@ -130,12 +134,24 @@ export function SourceHealthPanel({ id }: { id?: string }) {
         </span>
       }
     >
+      <p className="mb-3 text-sm">
+        <span className="font-mono tabular-nums">{now.failing}</span> of{" "}
+        <span className="font-mono tabular-nums">{now.total - now.off}</span> active sources failed
+        at the last fetch, and <span className="font-mono tabular-nums">{now.off}</span> are turned
+        off, <span className="font-mono tabular-nums">{now.offBySystem}</span> of them by the
+        system.{" "}
+        <Link to="/sources" className="text-primary hover:underline">
+          Sources →
+        </Link>
+      </p>
       {error ? (
         <p className="text-sm text-destructive">Could not load source health ({error}).</p>
       ) : health === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Every source fetched without trouble.</p>
+        <p className="text-sm text-muted-foreground">
+          No active source failed often or went quiet in the last 30 days.
+        </p>
       ) : (
         <DataTable
           bare

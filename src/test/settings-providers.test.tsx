@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { ProvidersPanel } from "@/features/autonomy/performance/providers-panel";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { useServices } from "@/shared/infra/use-services";
 import type { ProviderEnvConfig, ProviderStatus } from "@/shared/contracts/ai";
@@ -15,6 +16,12 @@ vi.mock("@/shared/infra/use-services", () => ({ useServices: () => mockServices 
 // The page reads the model choice report; it stays loading here, off the network.
 vi.mock("@/shared/infra/autonomy/model-route-report.functions", () => ({
   fetchModelRouteReport: () => new Promise(() => {}),
+}));
+
+// The thresholds count the stored readings; without a server there are none to count.
+vi.mock("@/shared/infra/storage/store.functions", () => ({ fetchReadingCounts: async () => null }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a href="#x">{children}</a>,
 }));
 
 vi.mock("@/shared/infra/services", () => ({
@@ -80,7 +87,13 @@ const routing = (over: Partial<NonNullable<ProviderEnvConfig["routing"]>> = {}) 
 
 const renderWith = (providerEnv: ProviderEnvConfig | null) => {
   mockServices = buildServices(providerEnv);
-  return render(<SettingsPage />);
+  // The provider table is on the AI performance page; the chain that names them is on Settings.
+  return render(
+    <>
+      <SettingsPage />
+      <ProvidersPanel env={providerEnv} />
+    </>,
+  );
 };
 
 // Scope provider assertions to the provider table, apart from the model chain above it.
@@ -198,7 +211,9 @@ describe("Settings: providers and the model chain", () => {
     renderWith({ hasKey: false });
 
     expect(screen.getByText(/did not report a provider table/)).toBeTruthy();
-    expect(screen.getByText(/did not report its providers, so fallbacks are unknown/)).toBeTruthy();
+    expect(
+      screen.getByText(/has not reported its providers yet, so the fallbacks are unknown/),
+    ).toBeTruthy();
   });
 
   // A provider without a key must still be listed - an operator cannot set a variable for a

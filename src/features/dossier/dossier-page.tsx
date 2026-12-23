@@ -1,10 +1,9 @@
-import { FileText, ListFilter, Tags } from "lucide-react";
+import { FileText, ListFilter } from "lucide-react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ExternalSourceLink } from "@/shared/ui/links";
 import { OriginControl } from "./origin-control";
 import { ScopeBadge } from "./scope-badge";
-import { CountryBadge } from "@/shared/ui/country-badge";
 import { Panel, PageTitle, Tag, Loading } from "@/shared/ui/primitives";
 import {
   useDrones,
@@ -23,19 +22,21 @@ import { EventsPanel } from "./events-panel";
 import { DossierImages } from "./removed-images";
 import { ImagesPanel } from "./images-panel";
 import { FamilyBreadcrumb, SystemRelationsPanel } from "./system-relations-panel";
-import { aliasQueueCounts } from "@/entities/drone/alias-standing";
+import { bestCounterpart } from "@/entities/drone/best-counterpart";
+import { whatItIs } from "@/entities/drone/what-it-is";
 import { TimeAgo } from "@/shared/ui/time-ago";
-import { useSourceProfiles } from "./source-profiles";
-import { reportCoverage } from "./report-coverage";
-import { SourceCoverage } from "./source-coverage";
-import { RelatedPanel } from "./related-panel";
+import { latestReport } from "./report-coverage";
+import { WhoSaysSo } from "./who-says-so";
+import { RelatedPanel, StrongestLinks } from "./related-panel";
+import { CapabilitiesPanel } from "./capabilities-panel";
+import { HeaderActions } from "./header-actions";
 import { useRelatedIntel } from "@/shared/ui/intel-graph";
 import { AddSpecForm } from "./add-spec-form";
 import { AliasRegistry } from "./alias-registry";
-import { DossierNav, SectionLink } from "./dossier-navigation";
+import { DossierNav } from "./dossier-navigation";
 import { DeleteSystem } from "./delete-system";
 import { MergedEntries } from "./merged-entries";
-import { DossierSummary } from "./dossier-summary";
+import { BriefDate, DossierSummary } from "./dossier-summary";
 import { SpecTable } from "./spec-table";
 import { RfPanel } from "./rf-panel";
 import { SupplyPanel } from "./supply-panel";
@@ -43,16 +44,15 @@ import { ContractsPanel } from "./contracts-panel";
 import { PayloadsPanel } from "./payloads-panel";
 import { SensorsPanel } from "./sensors-panel";
 import { CounterpartsPanel } from "./counterparts-panel";
-import { EvolutionTimeline } from "./evolution-timeline";
-import { ClaimTimeline } from "./claim-timeline";
+import { PictureTimeline } from "./picture-timeline";
 import { MobileDock } from "./mobile-dock";
 import { RetiredNotice } from "./retired-notice";
 
-import { DOSSIER_SECTIONS, DOSSIER_TABS, dossierTab } from "./dossier-sections";
+import { DOSSIER_SECTIONS, DOSSIER_TABS, dossierTab, dossierTarget } from "./dossier-sections";
 function useDossierTab(id: string, loaded: boolean) {
   const hash = useLocation({ select: (l) => l.hash });
   const hydrated = useHydrated();
-  const target = hydrated ? hash.replace(/^#+/, "") : "";
+  const target = hydrated ? dossierTarget(hash) : "";
   // Bookmarks can resolve before the async store attaches. Scroll once the panel exists.
   useEffect(() => {
     if (!loaded || !target) return;
@@ -85,11 +85,9 @@ export function DossierPage({ id }: { id: string }) {
   const overview = tab === "overview";
   const relatedIntel = useRelatedIntel(shown, { enabled: overview || tab === "intelligence" });
   const dispatches = useDispatches();
-  const profiles = useSourceProfiles();
-  const coverage = useMemo(
-    () => (d ? reportCoverage(d, dispatches, profiles) : null),
-    [d, dispatches, profiles],
-  );
+  // The page holds the newest posts, so the newest of them about the system is its latest report.
+  const latest = useMemo(() => (d ? latestReport(d, dispatches) : ""), [d, dispatches]);
+  const [deleting, setDeleting] = useState<string>();
   // Counterparts read through the one reader of relations, typed and legacy alike.
   const counterparts = useMemo(
     () =>
@@ -100,16 +98,16 @@ export function DossierPage({ id }: { id: string }) {
         : [],
     [d, drones],
   );
-  // The payload and sensor panels read the observations and the figures: a report's list of
-  // what a system carries, and the specs that measure it.
-  const payloadFacts = d && tab === "specifications" ? payloadSpecs(d) : [];
-  const sensorFacts = d && tab === "specifications" ? sensorSpecs(d) : [];
+  const counterpart = useMemo(
+    () => (d ? bestCounterpart(d, counterparts) : undefined),
+    [d, counterparts],
+  );
   const contracts = d && tab === "procurement" ? contractsForDrone(procurements, d) : [];
 
   // An entry the system retired is left out of the view; the page says so and offers the way back.
   const retired = !d && attached ? svc.drones.get(shown) : undefined;
   if (retired && retiredInForce(retired)) return <RetiredNotice drone={retired} />;
-  if (!d || !coverage)
+  if (!d)
     return attached ? (
       <p className="text-muted-foreground">
         System not found.{" "}
@@ -122,130 +120,68 @@ export function DossierPage({ id }: { id: string }) {
       // store has actually been read.
       <Loading label="Loading system…" />
     );
-  const counts = aliasQueueCounts(d.aliasClaims ?? []);
-  const addSpec = <AddSpecForm droneId={d.id} droneName={d.name} specs={d.specs} />;
   return (
     <DossierImages>
       <div
         key={shown}
         className="space-y-4 [--panel-scroll-offset:calc(var(--app-header-height)+56px)]"
       >
-        <div className="space-y-2">
-          <PageTitle
-            className="items-start [overflow-wrap:anywhere]"
-            aside={<DeleteSystem key={d.id} drone={d} />}
-          >
-            {d.name} {d.cyrillic && <span className="text-muted-foreground">{d.cyrillic}</span>}
-          </PageTitle>
+        <div className="flex items-start gap-3 sm:gap-5">
+          <ImagesPanel drone={d} preview />
+          <div className="min-w-0 flex-1 space-y-2">
+            <PageTitle
+              className="items-start [overflow-wrap:anywhere]"
+              aside={
+                <HeaderActions
+                  drone={d}
+                  counterpart={counterpart}
+                  onDelete={() => setDeleting(d.id)}
+                />
+              }
+            >
+              {d.name} {d.cyrillic && <span className="text-muted-foreground">{d.cyrillic}</span>}
+            </PageTitle>
+            <p className="max-w-3xl text-sm text-muted-foreground">{whatItIs(d)}</p>
 
-          <div className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
-            <Tag tone="primary">{d.domain}</Tag>
-            <OriginControl drone={d} />
-            <ScopeBadge drone={d} />
-            {d.manufacturer &&
-              !d.organizationLinks?.some(
-                (l) =>
-                  l.role === "manufacturer" &&
-                  l.name.toLowerCase() === d.manufacturer?.toLowerCase(),
-              ) && (
-                <Tag tone="accent" caps={false} mono={false}>
-                  Manufacturer: {d.manufacturer}
-                </Tag>
+            <div className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
+              <OriginControl drone={d} />
+              <ScopeBadge drone={d} />
+              {d.propulsion !== "Unknown" && <Tag>Propulsion: {d.propulsion}</Tag>}
+              {latest && (
+                <span className="text-xs text-muted-foreground">
+                  Latest report <TimeAgo iso={latest} className="text-foreground" />
+                </span>
               )}
-            {d.organizationLinks?.map((link) => (
-              <Tag
-                key={`${link.organizationId}-${link.role}`}
-                tone="accent"
-                caps={false}
-                mono={false}
-              >
-                {link.role}: {link.name}
-                {link.country ? ` (${link.country})` : ""}
-              </Tag>
-            ))}
-            {d.operators.map((o) => (
-              <Tag key={o} tone="accent" caps={false} mono={false}>
-                Operator <CountryBadge code={o} />
-              </Tag>
-            ))}
-            <Tag caps={false}>Propulsion {d.propulsion}</Tag>
-            <div className="sm:ml-auto font-mono text-xs text-muted-foreground">
-              Latest loaded report{" "}
-              <span className="text-foreground">
-                {coverage.last ? <TimeAgo iso={coverage.last} /> : "none"}
-              </span>
+              {d.reference && (
+                <span data-testid="reference-link" className="text-xs">
+                  <ExternalSourceLink href={d.reference.url}>
+                    {d.reference.url.includes("wikipedia.org")
+                      ? "Wikipedia, CC BY-SA 4.0"
+                      : "Wikidata"}
+                  </ExternalSourceLink>
+                </span>
+              )}
             </div>
-          </div>
-
-          <div className="mt-1">
             <FamilyBreadcrumb drone={d} catalog={drones} />
+            <MergedEntries drone={d} />
           </div>
-          <MergedEntries drone={d} />
-
-          {d.reference && (
-            <p className="mt-2 font-mono text-xs text-muted-foreground">
-              <span data-testid="reference-link">
-                <ExternalSourceLink href={d.reference.url}>
-                  {d.reference.url.includes("wikipedia.org")
-                    ? "Wikipedia, CC BY-SA 4.0"
-                    : "Wikidata"}
-                </ExternalSourceLink>
-              </span>
-            </p>
-          )}
         </div>
+        {deleting === d.id && <DeleteSystem drone={d} onCancel={() => setDeleting(undefined)} />}
 
         <DossierNav active={tab} />
-        <div hidden={!overview}>
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div hidden={!overview} className="space-y-4">
+          {overview && <CapabilitiesPanel drone={d} catalog={drones} />}
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-4">
-              <Panel
-                icon={FileText}
-                title="Intelligence brief"
-                right={
-                  coverage.specSources <= 1 &&
-                  d.specs.some((s) => s.claims.length) && (
-                    <Tag tone="warning">
-                      {coverage.specSources ? "Single" : "No"} specification source
-                    </Tag>
-                  )
-                }
-              >
+              <Panel icon={FileText} title="Intelligence brief" right={<BriefDate drone={d} />}>
                 <DossierSummary drone={d} svc={svc} />
               </Panel>
-              {overview && (
-                <>
-                  <Panel
-                    icon={ListFilter}
-                    title="Key specifications"
-                    right={<SectionLink id="specs">View all</SectionLink>}
-                  >
-                    <SpecTable drone={d} catalog={drones} preview />
-                    {addSpec}
-                  </Panel>
-                  <EventsPanel events={d.reportedEvents} preview />
-                </>
-              )}
+              {overview && <EventsPanel events={d.reportedEvents} preview />}
             </div>
             {overview && (
               <div className="min-w-0 space-y-4">
-                <ImagesPanel drone={d} preview />
-                <SourceCoverage coverage={coverage} />
-                <RelatedPanel edges={relatedIntel?.edges ?? []} preview />
-                <Panel
-                  icon={Tags}
-                  title="Alias registry"
-                  right={<SectionLink id="aliases">Show</SectionLink>}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm [overflow-wrap:anywhere]">
-                    {d.name}
-                    <Tag tone="primary">Canonical</Tag>
-                  </div>
-                  <p className="mt-2 font-mono text-xs text-muted-foreground">
-                    {d.aliases.length} registered · {counts.waiting} waiting · {counts.setAside} set
-                    aside
-                  </p>
-                </Panel>
+                <WhoSaysSo drone={d} />
+                <StrongestLinks edges={relatedIntel?.edges ?? []} />
               </div>
             )}
           </div>
@@ -254,11 +190,11 @@ export function DossierPage({ id }: { id: string }) {
           <>
             <Panel id="specs" icon={ListFilter} title="Consensus specifications">
               <SpecTable drone={d} catalog={drones} />
-              {addSpec}
+              <AddSpecForm droneId={d.id} droneName={d.name} specs={d.specs} />
             </Panel>
             <div className="grid items-start gap-4 lg:grid-cols-3">
-              <PayloadsPanel drone={d} payloadFacts={payloadFacts} />
-              <SensorsPanel drone={d} sensorFacts={sensorFacts} />
+              <PayloadsPanel drone={d} payloadFacts={payloadSpecs(d)} />
+              <SensorsPanel drone={d} sensorFacts={sensorSpecs(d)} />
               <RfPanel drone={d} />
             </div>
           </>
@@ -288,14 +224,11 @@ export function DossierPage({ id }: { id: string }) {
         {tab === "history" && (
           <>
             <EventsPanel events={d.reportedEvents} systemId={d.id} />
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-              <EvolutionTimeline drone={d} />
-              <ClaimTimeline drone={d} />
-            </div>
+            <PictureTimeline drone={d} />
           </>
         )}
         <div className="h-14 sm:hidden" />
-        <MobileDock drone={d} counterparts={counterparts} />
+        <MobileDock drone={d} counterpart={counterpart} />
       </div>
     </DossierImages>
   );

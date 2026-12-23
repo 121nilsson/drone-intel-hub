@@ -12,8 +12,9 @@ import {
   redrawVoidedAudit,
 } from "@/shared/infra/verification/verification.functions";
 import type { AuditAnswer, AuditStatus } from "@/shared/contracts/verification";
-import { Btn, CardGrid, EmptyNote, PageTitle, Panel, Tag } from "@/shared/ui/primitives";
-import { pctPrecise } from "@/shared/ui/format";
+import { BoundMeter } from "@/shared/ui/bound-meter";
+import { Btn, CardGrid, EmptyNote, Loading, PageTitle, Panel, Tag } from "@/shared/ui/primitives";
+import { pct, pctPrecise } from "@/shared/ui/format";
 import { Stat } from "./stat";
 import { DECISION } from "./audit-decision";
 import { AuditDisagreements } from "./audit-disagreements";
@@ -21,6 +22,7 @@ import { FailedControls } from "./audit-failed-controls";
 import { Question } from "./audit-question";
 import { FormalEvaluation } from "./audit-formal";
 import { Tally } from "./audit-tally";
+import { auditRates, meterMax, periodText, rateText } from "./error-rates";
 
 /**
  * The audit of `verified` claims (plan §9, Phase 2): an optional spot check of how often
@@ -28,6 +30,42 @@ import { Tally } from "./audit-tally";
  * measures the verifier and never changes the claim, and no loop waits for it (owner's decision,
  * 2026-12-10): nothing here is an approval or a gate.
  */
+
+/** The whole audit in one sentence, with the rate and its bound against the budget. */
+function Verdict({ status }: { status: AuditStatus }) {
+  const { overall, budget, answeredBetween } = status;
+  const all = auditRates(status).find((r) => r.id === "audit");
+  if (!all)
+    return (
+      <p className="text-sm text-muted-foreground">
+        No claim has been answered yet. The budget is {pct(budget)}.
+      </p>
+    );
+  return (
+    <div className="space-y-2">
+      <p className="text-base">
+        <span className="font-mono tabular-nums">{pct(overall.errors / overall.answered)}</span> of{" "}
+        <span className="font-mono tabular-nums">{overall.answered.toLocaleString("en-US")}</span>{" "}
+        checked claims were wrong; the budget is {pct(budget)}.
+      </p>
+      <BoundMeter
+        rate={all.rate}
+        bound={all.bound ?? all.rate ?? 0}
+        budget={budget}
+        max={meterMax([all])}
+        over={all.state === "over"}
+        short={all.state === "short"}
+        label={rateText(all)}
+      />
+      <p className="text-xs text-muted-foreground">
+        {overall.errors} wrong, at most {pctPrecise(overall.upperBound)} at 95% confidence;{" "}
+        {overall.cannotTell} more could not be told.
+        {answeredBetween && ` Answers given ${periodText(answeredBetween)}.`} The bar runs from the
+        rate to that bound on an axis to {pct(meterMax([all]))}; the dashed line is the budget.
+      </p>
+    </div>
+  );
+}
 
 export function AuditPage() {
   const svc = useServices();
@@ -86,7 +124,7 @@ export function AuditPage() {
         <EmptyNote>The audit could not be loaded ({error}).</EmptyNote>
       </div>
     );
-  if (!status) return <PageTitle>Audit</PageTitle>;
+  if (!status) return <Loading label="Loading the audit…" />;
 
   const d = DECISION[status.decision];
   return (
@@ -107,24 +145,41 @@ export function AuditPage() {
               </Tag>
             }
           >
-            <p className="mb-3 text-sm">
-              {d.says} Budget: at most {pctPrecise(status.budget)} of verified claims misread, at
-              95% confidence.{" "}
-              <Link to="/autonomy" className="underline">
-                Back to Autonomy
+            <Verdict status={status} />
+            <p className="mt-3 mb-3 text-sm text-muted-foreground">
+              {d.says}{" "}
+              <Link to="/autonomy" hash="budgets" className="text-primary hover:underline">
+                Every other check →
               </Link>
             </p>
             <CardGrid>
-              <Tally label="Verified claims audited" t={status.overall} />
               <Stat
-                label="Seed set"
-                value={`${status.seed.answered} / ${status.seed.size}`}
-                hint={status.seed.frozen ? "frozen; no learner reads it" : "not drawn yet"}
+                label="Seed set answered"
+                value={`${status.seed.answered} of ${status.seed.size}`}
+                hint={
+                  status.seed.frozen
+                    ? "the first claims drawn; no loop learns from them"
+                    : "not drawn yet"
+                }
               />
               <Stat
-                label="Reported apart"
-                value={`${status.viaTranslation} · ${status.obviouslyWrong}`}
-                hint={`read through a translation · stated but plainly wrong · ${status.undrawn ?? "?"} verified claims never drawn`}
+                label="Read through a translation"
+                value={`${status.viaTranslation}`}
+                hint="counted above, and weaker evidence"
+              />
+              <Stat
+                label="In the post, but plainly wrong"
+                value={`${status.obviouslyWrong}`}
+                hint="the reading was right and the post is not"
+              />
+              <Stat
+                label="Verified claims never drawn"
+                value={
+                  status.undrawn === undefined
+                    ? "not counted"
+                    : status.undrawn.toLocaleString("en-US")
+                }
+                hint="what more draws can take from"
               />
             </CardGrid>
             <FailedControls
@@ -182,61 +237,12 @@ export function AuditPage() {
           </Panel>
 
           {status.reader && (
-            <Panel
-              title="Second reader against your answers"
-              right={
-                <Tag tone="muted" mono>
-                  {status.reader.measured} measured
-                </Tag>
-              }
-            >
-              <p className="mb-3 text-xs text-muted-foreground">
-                On the claims you answered that the independent model also read. Its vote comes from
-                the injected-error controls on the Autonomy page, not from these answers; this is a
-                cross-check.
-                {status.reader.independenceUnknown > 0 &&
-                  ` ${status.reader.independenceUnknown} of these claims do not record the model that extracted them, so the reader may have been that model.`}
-              </p>
-              <CardGrid>
-                <Stat
-                  label="It said supported"
-                  value={`${status.reader.agreement.supported.no} / ${
-                    status.reader.agreement.supported.yes + status.reader.agreement.supported.no
-                  }`}
-                  hint={`you said the post does not state it · wrong ≤ ${pctPrecise(status.reader.supportedErrorBound)}`}
-                />
-                <Stat
-                  label="It opposed the claim"
-                  value={`${status.reader.agreement.unsupported.yes} / ${
-                    status.reader.agreement.unsupported.yes + status.reader.agreement.unsupported.no
-                  }`}
-                  hint={`you said the post does state it · contradicted ${
-                    status.reader.agreement.contradicted.yes +
-                    status.reader.agreement.contradicted.no
-                  } · not found ${
-                    status.reader.agreement.notFound.yes + status.reader.agreement.notFound.no
-                  } · legacy ${
-                    status.reader.agreement.legacyUnsupported.yes +
-                    status.reader.agreement.legacyUnsupported.no
-                  }`}
-                />
-                <Stat label="It could not say" value={`${status.reader.agreement.uncertain}`} />
-              </CardGrid>
-              {status.reader.afterDraw && (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  Readings made after the draw, apart from the figures above:{" "}
-                  {status.reader.afterDraw.measured} claims, {status.reader.afterDraw.blind} read
-                  before you answered it. They are not what the reader said when the claim was
-                  drawn.
-                </p>
-              )}
-              {status.reader.legacy && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {status.reader.legacy.measured} older readings are kept as history; they were
-                  written before a reading was tied to a claim version and are not counted above.
-                </p>
-              )}
-            </Panel>
+            <p className="text-sm text-muted-foreground">
+              How the second reader compares with these answers is on the{" "}
+              <Link to="/autonomy" hash="second-reader" className="text-primary hover:underline">
+                Autonomy page →
+              </Link>
+            </p>
           )}
 
           {status.reader && <AuditDisagreements />}

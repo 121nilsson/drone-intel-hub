@@ -36,18 +36,19 @@ export interface RelatedIntel {
   computedAt: number;
 }
 
-// Type weights for ranking edges
+// Type weights for ranking edges. A shared band or operator links a system to hundreds of others and
+// says little about any one of them, so those rank under every link of substance.
 export const EDGE_TYPE_WEIGHTS: Record<GraphEdgeType, number> = {
   counterpart: 1.0,
   "ew-interaction": 0.95,
   "kinetic-envelope": 0.8,
-  "rf-overlap": 0.85,
+  "rf-overlap": 0.4,
   lineage: 0.9,
   "spec-dispute": 0.75,
   "shared-component": 0.7,
-  "shared-operator": 0.65,
+  "shared-operator": 0.35,
   "event-correlation": 0.6,
-  "reference-shared": 0.5,
+  "reference-shared": 0.45,
 };
 
 // Human-readable labels for edge types

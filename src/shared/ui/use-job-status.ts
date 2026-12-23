@@ -42,10 +42,13 @@ export function useJobStatus(): JobStatus {
   return status;
 }
 
-/** A job a person should look at first: its last run failed, raised an alert, or keeps failing. */
-export function needsAttention(t: TaskStatus): boolean {
-  const status = t.last?.status;
-  return (
-    status === "failed" || status === "interrupted" || status === "alert" || t.recentFailures > 0
-  );
-}
+/**
+ * The job is broken now: its latest run failed or was cut off, or none has started for two of its periods. A
+ * run that failed before a good one is history, and the job's own row still counts it.
+ */
+export const jobBroken = (t: TaskStatus): boolean =>
+  t.last?.status === "failed" || t.last?.status === "interrupted" || t.late === true;
+
+/** A job to look at first: broken, or its latest run ended with an alert. */
+export const needsAttention = (t: TaskStatus): boolean =>
+  jobBroken(t) || t.last?.status === "alert";

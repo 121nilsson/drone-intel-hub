@@ -366,6 +366,23 @@ export interface FigureSpan {
   systems: number;
   /** Of those, the systems whose figure is confirmed. */
   confirmed: number;
+  /** The unit the figures are compared in, "" for a bare number. */
+  unit: string;
+  /** Whose figures the ends are, so one that cannot be right can be opened. */
+  lowest: SpanEnd;
+  highest: SpanEnd;
+  /** The lowest figure above zero: where a logarithmic scale can start. */
+  floor?: number;
+}
+
+/** The system at one end of a span. */
+export interface SpanEnd {
+  /** Its place in the `systems` the span was read from. */
+  system: number;
+  /** How many other systems have the same figure. */
+  shared: number;
+  unconfirmed: boolean;
+  disputed: boolean;
 }
 
 /** One system's figure for an attribute: its consensus on the first of its rows that has one. */
@@ -374,7 +391,12 @@ function systemFigure(rows: readonly SpecAttribute[]) {
     const c = consensus(spec);
     if (c.median === undefined) continue;
     const vouched = spec.claims.some((x) => claimCounts(x) && claimGrade(x) === "confirmed");
-    return { value: c.median, unit: c.unit ?? "", confirmed: vouched && c.sources > 0 };
+    return {
+      value: c.median,
+      unit: c.unit ?? "",
+      confirmed: vouched && c.sources > 0,
+      disputed: c.disputed,
+    };
   }
   return undefined;
 }
@@ -386,14 +408,15 @@ function systemFigure(rows: readonly SpecAttribute[]) {
  * figure (text, or bounds only).
  */
 export function figureSpan(systems: readonly (readonly SpecAttribute[])[]): FigureSpan | undefined {
-  const byUnit = new Map<string, { value: number; confirmed: boolean }[]>();
-  for (const rows of systems) {
+  type Figure = NonNullable<ReturnType<typeof systemFigure>> & { system: number };
+  const byUnit = new Map<string, Figure[]>();
+  systems.forEach((rows, system) => {
     const f = systemFigure(rows);
-    if (!f) continue;
+    if (!f) return;
     const list = byUnit.get(f.unit) ?? [];
-    list.push(f);
+    list.push({ ...f, system });
     byUnit.set(f.unit, list);
-  }
+  });
   // Two currencies, or two units nothing converts between, have no common scale: the one most
   // systems use speaks, and `systems` says how many that is.
   const top = [...byUnit].sort((a, b) => b[1].length - a[1].length)[0];
@@ -406,6 +429,18 @@ export function figureSpan(systems: readonly (readonly SpecAttribute[])[]): Figu
   // one alone would be the highest figure again.
   const median = (values[(values.length - 1) >> 1]! + values[values.length >> 1]!) / 2;
   const write = (n: number) => writer(unit || undefined, n).one(n);
+  // A confirmed figure speaks for an end several systems share.
+  const end = (value: number): SpanEnd => {
+    const at = figures.filter((f) => f.value === value);
+    const f = at.find((x) => x.confirmed) ?? at[0]!;
+    return {
+      system: f.system,
+      shared: at.length - 1,
+      unconfirmed: !f.confirmed,
+      disputed: f.disputed,
+    };
+  };
+  const floor = values.find((v) => v > 0);
   return {
     min,
     median,
@@ -413,7 +448,26 @@ export function figureSpan(systems: readonly (readonly SpecAttribute[])[]): Figu
     text: { min: write(min), median: write(median), max: write(max) },
     systems: figures.length,
     confirmed: figures.filter((f) => f.confirmed).length,
+    unit,
+    lowest: end(min),
+    highest: end(max),
+    ...(floor !== undefined ? { floor } : {}),
   };
+}
+
+/**
+ * Where the median lies between the lowest and the highest figure on a logarithmic scale, 0 to 1:
+ * reach and weight run over several powers of ten, and on a plain scale every median would sit at
+ * the left end. Zero and below have no logarithm, so the scale then starts at the lowest figure
+ * above zero and `fromZero` says that some lie before it. Undefined when there is nothing to
+ * spread: one figure, or no two different ones above zero.
+ */
+export function medianOnLogScale(
+  s: Pick<FigureSpan, "min" | "median" | "max" | "floor">,
+): { at: number; fromZero: boolean } | undefined {
+  if (s.floor === undefined || s.max <= s.floor) return undefined;
+  const at = Math.log(Math.max(s.median, s.floor) / s.floor) / Math.log(s.max / s.floor);
+  return { at, fromZero: s.min <= 0 };
 }
 
 /** The spread between the sources' figures, "" when they agree. */

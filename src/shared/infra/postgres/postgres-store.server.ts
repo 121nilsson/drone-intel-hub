@@ -1,9 +1,16 @@
 import {
   DocumentConflictError,
+  RECENT_POST_DAYS,
+  type AnalysedPost,
   type Collection,
   type CollectionMap,
   type DispatchCounts,
+  type QueueFlowDay,
+  type ReadingCounts,
+  type ReadingThresholds,
+  type PostTimes,
   type SourcePostCount,
+  type SystemPostCount,
   type DocumentStore,
   type GuardedDroneChange,
   type StorePage,
@@ -234,12 +241,131 @@ export class PostgresStore implements DocumentStore {
   }
 
   async countPostsBySource(): Promise<SourcePostCount[]> {
+    const rows = await this.connection()<(Omit<SourcePostCount, "lastAt"> & { lastAt: Date })[]>`
+      select source_id as "sourceId", status, count(*)::int as posts,
+             count(*) filter (where data->>'outcome' = 'queued')::int as queued,
+             count(*) filter (
+               where created_at > now() - make_interval(days => ${RECENT_POST_DAYS})
+             )::int as recent,
+             max(created_at) as "lastAt"
+        from dispatches
+       group by source_id, status`;
+    return rows.map((r) => ({ ...r, lastAt: r.lastAt.toISOString() }));
+  }
+
+  async countPostsAbout(droneIds: readonly string[]): Promise<SystemPostCount[]> {
+    // Containment per id, so the index on the document answers it (migration 003).
+    const filedUnder = droneIds.map((id) => JSON.stringify({ droneIds: [id] }));
     return [
-      ...(await this.connection()<SourcePostCount[]>`
-        select source_id as "sourceId", status, count(*)::int as posts,
-               count(*) filter (where data->>'outcome' = 'queued')::int as queued
+      ...(await this.connection()<SystemPostCount[]>`
+        select source_id as "sourceId", coalesce(max(data->>'sourceName'), '') as "sourceName",
+               count(*)::int as posts
           from dispatches
-         group by source_id, status`),
+         where data @> any(${filedUnder}::text[]::jsonb[])
+         group by source_id`),
+    ];
+  }
+
+  async analysedPostsSince(since: string): Promise<AnalysedPost[]> {
+    const rows = await this.connection()<
+      { id: string; sourceName: string; droneIds: unknown; published: string | null; at: Date }[]
+    >`
+      select id, data->>'sourceName' as "sourceName", data->'droneIds' as "droneIds",
+             data->>'publishedAt' as published, created_at as at
+        from dispatches
+       where status = 'processed' and created_at >= ${since}`;
+    return rows.map((r) => ({
+      id: r.id,
+      sourceName: r.sourceName,
+      droneIds: Array.isArray(r.droneIds) ? r.droneIds.filter((x) => typeof x === "string") : [],
+      ...(r.published ? { publishedAt: r.published } : {}),
+      createdAt: new Date(r.at).toISOString(),
+    }));
+  }
+
+  /**
+   * A candidate carries no date for when it was merged or became a system; the ledger event does.
+   * Only the triage loops' events count, since what the pipeline settles while it reads a post was
+   * never in the queue. A candidate whose post was read again is replaced without a trace, so what
+   * came in is counted from those still stored and need not add up with what left.
+   */
+  async queueFlow(days: number): Promise<QueueFlowDay[]> {
+    return [
+      ...(await this.connection()<QueueFlowDay[]>`
+        with days as (
+          select ((now() at time zone 'UTC')::date - n) as day
+            from generate_series(0, ${days - 1}::int) as n
+        ), settled as (
+          select distinct (e.at at time zone 'UTC')::date as day, e.action, c.id
+            from autonomy_events e
+           cross join lateral jsonb_array_elements_text(
+             case when jsonb_typeof(e.after->'candidateIds') = 'array'
+                  then e.after->'candidateIds'
+                  else jsonb_build_array(e.before->>'candidateId') end) as c(id)
+           where e.action in ('candidate_auto_merged', 'candidate_auto_promoted')
+             and e.actor like 'triage:%'
+             and e.at >= (select min(day) from days)::timestamp at time zone 'UTC'
+             and c.id is not null
+        ), entered as (
+          select (c.created_at at time zone 'UTC')::date as day, count(*)::int as n,
+                 count(*) filter (
+                   where p.created_at < c.created_at - interval '1 day')::int as again
+            from candidates c
+            left join dispatches p on p.id = c.data->>'dispatchId'
+           where c.created_at >= (select min(day) from days)::timestamp at time zone 'UTC'
+             and (c.status = 'pending'
+               or c.data ? 'agedOut'
+               or c.data->'quality'->>'decision' = 'queued'
+               or c.id in (select id from settled))
+           group by 1
+        ), aside as materialized (
+          select ((data->'agedOut'->>'at')::timestamptz at time zone 'UTC')::date as day,
+                 count(*)::int as n
+            from candidates
+           where status = 'discarded' and data ? 'agedOut'
+             -- ISO times in UTC sort as text, which is what the index of migration 053 holds.
+             and data->'agedOut'->>'at' >= (select to_char(min(day), 'YYYY-MM-DD') from days)
+           group by 1
+        )
+        select to_char(d.day, 'YYYY-MM-DD') as day,
+               coalesce((select n from entered where day = d.day), 0) as entered,
+               coalesce((select again from entered where day = d.day), 0) as "readAgain",
+               (select count(*)::int from settled s
+                 where s.day = d.day and s.action = 'candidate_auto_merged') as merged,
+               (select count(*)::int from settled s
+                 where s.day = d.day and s.action = 'candidate_auto_promoted') as promoted,
+               coalesce((select n from aside where day = d.day), 0) as "setAside"
+          from days d
+         order by d.day`),
+    ];
+  }
+
+  async countReadings(at: ReadingThresholds): Promise<ReadingCounts> {
+    const [row] = await this.connection()<ReadingCounts[]>`
+      with readings as (
+        select (data->'extraction'->>'confidence')::float8 as score,
+               nullif(data->'extraction'->>'matchId', '') is not null as matched,
+               nullif(btrim(data->'extraction'->>'name'), '') is not null as named
+          from candidates
+         where data->'extraction'->>'confidence' is not null)
+      select count(*)::int as total,
+             count(*) filter (where score < ${at.discard})::int as discarded,
+             count(*) filter (where score < ${at.escalate})::int as escalated,
+             count(*) filter (where matched)::int as matched,
+             count(*) filter (where matched and score >= ${at.merge})::int as merged,
+             count(*) filter (where not matched and named)::int as unmatched,
+             count(*) filter (where not matched and named and score >= ${at.promote})::int as promoted
+        from readings`;
+    return row!;
+  }
+
+  async postTimes(ids: string[]): Promise<PostTimes[]> {
+    if (!ids.length) return [];
+    return [
+      ...(await this.connection()<PostTimes[]>`
+        select id, data->>'publishedAt' as "publishedAt", data->>'createdAt' as "createdAt"
+          from dispatches
+         where id = any(${ids}::text[])`),
     ];
   }
 

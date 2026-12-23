@@ -5,7 +5,6 @@ import {
   Btn,
   Card,
   CardGrid,
-  ConfidenceTag,
   EmptyNote,
   EmptyState,
   Eyebrow,
@@ -25,6 +24,7 @@ import { Prose } from "@/shared/ui/prose";
 import { SummaryText } from "@/shared/ui/summary-text";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { TimeAgo } from "@/shared/ui/time-ago";
+import { grouped, groupedSpread } from "@/shared/ui/format";
 import { SectionNav } from "@/shared/ui/section-nav";
 import { ThemeToggle } from "@/shared/ui/theme";
 import { Switch } from "@/components/ui/switch";
@@ -138,18 +138,17 @@ export const foundations: Example[] = [
     </div>,
   ],
   [
-    "StandingTag · ConfidenceTag",
-    "Dossier status and confidence are separate signals.",
+    "StandingTag · grouped",
+    "What stands beside a figure that is not settled. A confirmed figure carries no mark. Thousands have a separator everywhere.",
     <>
       <div className={row}>
         <StandingTag state="disputed" />
         <StandingTag state="unconfirmed" />
       </div>
-      <div className={row}>
-        {(["high", "medium", "low"] as const).map((level) => (
-          <ConfidenceTag key={level} level={level} />
-        ))}
-      </div>
+      <p className="text-sm">
+        {grouped("2000 km")}{" "}
+        <span className="text-muted-foreground">spread {groupedSpread("1800–2500")}</span>
+      </p>
     </>,
   ],
   [

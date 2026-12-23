@@ -2,6 +2,7 @@ import type { FamilyAttribute } from "@/entities/drone/family-figures";
 import { SystemChip } from "@/shared/ui/links";
 import { Tag, StandingTag } from "@/shared/ui/primitives";
 import { backing } from "./family-figures-text";
+import { grouped } from "@/shared/ui/format";
 
 /**
  * A family's figures by variant (entities/drone/family-figures.ts): the pieces the key figures and
@@ -20,7 +21,7 @@ export function VariantLines({ attribute }: { attribute: FamilyAttribute }) {
           data-testid={`variant-line-${l.id}`}
         >
           <SystemChip id={l.id} name={l.name} />
-          <span className="font-mono text-primary">{l.consensus.display}</span>
+          <span className="font-mono text-primary">{grouped(l.consensus.display)}</span>
           <span className="text-muted-foreground">{backing(l)}</span>
           {l.consensus.disputed && <StandingTag state="disputed" />}
           {l.consensus.unconfirmed && <StandingTag state="unconfirmed" />}

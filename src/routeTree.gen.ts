@@ -18,6 +18,7 @@ import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as CounterpartsRouteImport } from './routes/counterparts'
 import { Route as DesignSystemRouteImport } from './routes/design-system'
 import { Route as DispatchesRouteImport } from './routes/dispatches'
+import { Route as EngineRouteImport } from './routes/engine'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as FamiliesRouteImport } from './routes/families'
@@ -79,6 +80,11 @@ const DesignSystemRoute = DesignSystemRouteImport.update({
 const DispatchesRoute = DispatchesRouteImport.update({
   id: '/dispatches',
   path: '/dispatches',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EngineRoute = EngineRouteImport.update({
+  id: '/engine',
+  path: '/engine',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EvaluationRoute = EvaluationRouteImport.update({
@@ -177,6 +183,7 @@ export interface FileRoutesByFullPath {
   '/counterparts': typeof CounterpartsRoute
   '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
+  '/engine': typeof EngineRoute
   '/evaluation': typeof EvaluationRoute
   '/events': typeof EventsRoute
   '/families': typeof FamiliesRoute
@@ -205,6 +212,7 @@ export interface FileRoutesByTo {
   '/counterparts': typeof CounterpartsRoute
   '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
+  '/engine': typeof EngineRoute
   '/evaluation': typeof EvaluationRoute
   '/events': typeof EventsRoute
   '/families': typeof FamiliesRoute
@@ -234,6 +242,7 @@ export interface FileRoutesById {
   '/counterparts': typeof CounterpartsRoute
   '/design-system': typeof DesignSystemRoute
   '/dispatches': typeof DispatchesRoute
+  '/engine': typeof EngineRoute
   '/evaluation': typeof EvaluationRoute
   '/events': typeof EventsRoute
   '/families': typeof FamiliesRoute
@@ -264,6 +273,7 @@ export interface FileRouteTypes {
     | '/counterparts'
     | '/design-system'
     | '/dispatches'
+    | '/engine'
     | '/evaluation'
     | '/events'
     | '/families'
@@ -292,6 +302,7 @@ export interface FileRouteTypes {
     | '/counterparts'
     | '/design-system'
     | '/dispatches'
+    | '/engine'
     | '/evaluation'
     | '/events'
     | '/families'
@@ -320,6 +331,7 @@ export interface FileRouteTypes {
     | '/counterparts'
     | '/design-system'
     | '/dispatches'
+    | '/engine'
     | '/evaluation'
     | '/events'
     | '/families'
@@ -349,6 +361,7 @@ export interface RootRouteChildren {
   CounterpartsRoute: typeof CounterpartsRoute
   DesignSystemRoute: typeof DesignSystemRoute
   DispatchesRoute: typeof DispatchesRoute
+  EngineRoute: typeof EngineRoute
   EvaluationRoute: typeof EvaluationRoute
   EventsRoute: typeof EventsRoute
   FamiliesRoute: typeof FamiliesRoute
@@ -431,6 +444,13 @@ declare module '@tanstack/react-router' {
       path: '/dispatches'
       fullPath: '/dispatches'
       preLoaderRoute: typeof DispatchesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/engine': {
+      id: '/engine'
+      path: '/engine'
+      fullPath: '/engine'
+      preLoaderRoute: typeof EngineRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/evaluation': {
@@ -565,6 +585,7 @@ const rootRouteChildren: RootRouteChildren = {
   CounterpartsRoute: CounterpartsRoute,
   DesignSystemRoute: DesignSystemRoute,
   DispatchesRoute: DispatchesRoute,
+  EngineRoute: EngineRoute,
   EvaluationRoute: EvaluationRoute,
   EventsRoute: EventsRoute,
   FamiliesRoute: FamiliesRoute,

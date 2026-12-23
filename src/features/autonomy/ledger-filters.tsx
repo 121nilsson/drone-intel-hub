@@ -1,0 +1,123 @@
+import { useMemo, useState } from "react";
+import type { LedgerState } from "@/shared/contracts/ledger-repo";
+import { useDrones } from "@/shared/infra/use-services";
+import { Field, Input, Select } from "@/shared/ui/fields";
+
+const STATES: { value: LedgerState | ""; label: string }[] = [
+  { value: "", label: "Every decision" },
+  { value: "taken_back", label: "Taken back" },
+  { value: "undoable", label: "Can be undone here" },
+];
+
+/** A system by name. The address keeps its id, so a link from a dossier fills the same field. */
+function SystemField({
+  target,
+  onChange,
+}: {
+  target: string | undefined;
+  onChange: (target: string | undefined) => void;
+}) {
+  const drones = useDrones();
+  const known = target ? drones.find((d) => d.id === target)?.name : undefined;
+  const [typed, setTyped] = useState<string | null>(null);
+  const names = useMemo(
+    () => [...new Set(drones.map((d) => d.name))].sort((a, b) => a.localeCompare(b)),
+    [drones],
+  );
+  const pick = (text: string) => {
+    if (!text.trim()) {
+      setTyped(null);
+      onChange(undefined);
+      return;
+    }
+    const wanted = text.trim().toLowerCase();
+    const hit = drones.find((d) => d.name.toLowerCase() === wanted);
+    setTyped(hit ? null : text);
+    if (hit) onChange(hit.id);
+  };
+  return (
+    <Field
+      label="System"
+      hint={typed && !names.includes(typed) ? "Pick a name from the list" : undefined}
+    >
+      {(id) => (
+        <>
+          <Input
+            id={id}
+            type="search"
+            list={`${id}-names`}
+            placeholder="Any system"
+            value={typed ?? known ?? target ?? ""}
+            onChange={(e) => pick(e.target.value)}
+          />
+          <datalist id={`${id}-names`}>
+            {names.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+        </>
+      )}
+    </Field>
+  );
+}
+
+/** What narrows the ledger besides the kind: its state, the loop that decided and the system. */
+export function LedgerFilters({
+  state,
+  loop,
+  target,
+  loops,
+  onState,
+  onLoop,
+  onTarget,
+}: {
+  state: LedgerState | undefined;
+  loop: string | undefined;
+  target: string | undefined;
+  /** Decisions per loop; undefined until they are counted. */
+  loops: Record<string, number> | undefined;
+  onState: (state: LedgerState | undefined) => void;
+  onLoop: (loop: string | undefined) => void;
+  onTarget: (target: string | undefined) => void;
+}) {
+  const names = Object.entries(loops ?? {}).sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
+      <Field label="Show">
+        {(id) => (
+          <Select
+            id={id}
+            className="w-full"
+            value={state ?? ""}
+            onChange={(e) => onState((e.target.value || undefined) as LedgerState | undefined)}
+          >
+            {STATES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      <Field label="Loop">
+        {(id) => (
+          <Select
+            id={id}
+            className="w-full"
+            value={loop ?? ""}
+            onChange={(e) => onLoop(e.target.value || undefined)}
+          >
+            <option value="">Every loop</option>
+            {loop && !loops?.[loop] && <option value={loop}>{loop}</option>}
+            {names.map(([name, n]) => (
+              <option key={name} value={name}>
+                {name} ({n.toLocaleString("en-US")})
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      <SystemField target={target} onChange={onTarget} />
+    </div>
+  );
+}

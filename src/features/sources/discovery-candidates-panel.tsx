@@ -1,22 +1,11 @@
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import type { CandidateState } from "@/entities/source/discovery-view";
 import {
   fetchDiscoveryCandidates,
   type DiscoveryPanelView,
 } from "@/shared/infra/sources/source-discovery.functions";
 import { Btn, EmptyNote, Panel } from "@/shared/ui/primitives";
-
-const LABEL: Record<CandidateState, string> = {
-  meets_bar: "meets the bar",
-  on_probation: "on probation",
-  confirmed: "confirmed",
-  withdrawn: "withdrawn",
-  removed: "removed",
-  declined: "turned down",
-  blocked: "blocked",
-  below_bar: "below the bar",
-};
+import { CANDIDATE_LABEL, restText } from "./discovery-text";
 
 /** Channels and outlets the system has seen cited, and where each stands in the discovery loop. */
 export function DiscoveryCandidatesPanel() {
@@ -47,8 +36,9 @@ export function DiscoveryCandidatesPanel() {
       </Panel>
     );
 
-  const shown = all ? view.rows : view.rows.filter((r) => r.headline);
-  const hidden = view.rows.length - shown.length;
+  const open = view.rows.filter((r) => r.headline);
+  const shown = all ? view.rows : open;
+  const rest = restText(view);
   return (
     <Panel title="Source discovery">
       <div className="space-y-2 text-sm">
@@ -58,7 +48,7 @@ export function DiscoveryCandidatesPanel() {
           {view.enabled ? "" : " · source discovery is off"}
         </div>
         {shown.length === 0 ? (
-          <EmptyNote>No candidate is close to the bar.</EmptyNote>
+          <EmptyNote>No proposal is above the bar.</EmptyNote>
         ) : (
           <ul className="space-y-1 font-mono text-xs">
             {shown.map((r) => (
@@ -71,17 +61,20 @@ export function DiscoveryCandidatesPanel() {
                     {r.detail}
                   </span>
                 </span>
-                <span className="shrink-0">{LABEL[r.state]}</span>
+                <span className="shrink-0">{CANDIDATE_LABEL[r.state]}</span>
               </li>
             ))}
           </ul>
         )}
-        {(hidden > 0 || all) && (
-          <Btn size="sm" variant="quiet" onClick={() => setAll(!all)}>
-            {all ? "Show fewer" : `Show all (${hidden} more)`}
-          </Btn>
+        {rest && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span>{rest}</span>
+            <Btn size="sm" variant="quiet" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? "Hide them" : "Show them"}
+            </Btn>
+          </p>
         )}
-        {view.total > view.rows.length && (
+        {all && view.total > view.rows.length && (
           <div className="text-xs text-muted-foreground">
             Showing the first {view.rows.length} of {view.total}.
           </div>

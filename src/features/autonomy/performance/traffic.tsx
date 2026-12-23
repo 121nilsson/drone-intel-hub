@@ -14,73 +14,100 @@ import {
 import type { PerformanceReport, TrafficRow } from "@/shared/contracts/ai-performance";
 import { Panel, Segmented } from "@/shared/ui/primitives";
 import { Select } from "@/shared/ui/fields";
-import { breakDown, amount, label, type Flow, type Unit } from "./traffic-data";
+import { FAILURE, failureCounts } from "./failures";
+import { breakDown, label, type Flow, type Unit } from "./traffic-data";
 import { pctPrecise } from "@/shared/ui/format";
 import { axis, color, compact, duration, drawnOrder, exact, tip } from "./format";
 
-function ModelBars({
-  models,
-  latency,
-  flow,
-}: {
-  models: TrafficRow[];
-  latency: boolean;
-  flow: Flow;
-}) {
+/** How long the models that answered took. One without a single reply has no time to show. */
+function ModelLatency({ models }: { models: TrafficRow[] }) {
   const rows = models
-    .map((r) => ({
-      name: label(r),
-      calls: r.sent,
-      successes: r.successes,
-      a: latency ? r.p50 : amount(r, "raw", flow),
-      b: latency ? r.p95 : amount(r, "weighted", flow),
-    }))
-    .sort((a, b) => (b.b ?? 0) - (a.b ?? 0));
-  const max = Math.max(1, ...rows.flatMap((r) => [r.a ?? 0, r.b ?? 0]));
-  const format = latency ? duration : compact;
+    .filter((r) => r.p50 !== null && r.p95 !== null)
+    .sort((a, b) => b.p95! - a.p95!);
+  const silent = models.length - rows.length;
+  const max = Math.max(1, ...rows.map((r) => r.p95!));
   return (
     <Panel
-      title={latency ? "Model latency" : "Raw vs weighted"}
+      title="Model latency"
       right={
         <div className="flex gap-3 font-mono text-xs">
-          <span className="text-chart-1">{latency ? "P50" : "Raw"}</span>
-          <span className="text-chart-3">{latency ? "P95" : "Weighted"}</span>
+          <span className="text-chart-1">P50</span>
+          <span className="text-chart-3">P95</span>
         </div>
       }
     >
       <div className="max-h-96 space-y-4 overflow-auto pr-1">
         {rows.map((r) => (
-          <div key={r.name}>
+          <div key={label(r)}>
             <div className="mb-1.5 flex flex-wrap justify-between gap-1 text-xs">
-              <span className="break-all font-mono">{r.name}</span>
-              <span className="text-muted-foreground">
-                {latency ? r.successes + " replies" : r.calls + " attempts"}
-              </span>
+              <span className="break-all font-mono">{label(r)}</span>
+              <span className="text-muted-foreground">{exact(r.successes)} replies</span>
             </div>
-            {[r.a, r.b].map((n, i) => (
-              <div
-                key={i}
-                className="flex items-center gap-2"
-                title={n === null ? "No samples" : exact(n) + (latency ? " ms" : "")}
-              >
+            {[r.p50!, r.p95!].map((n, i) => (
+              <div key={i} className="flex items-center gap-2" title={exact(n) + " ms"}>
                 <div className="h-2 flex-1 bg-muted">
                   <div
                     className="h-full"
-                    style={{ width: ((n ?? 0) * 100) / max + "%", background: color(i * 2) }}
+                    style={{ width: (n * 100) / max + "%", background: color(i * 2) }}
                   />
                 </div>
-                <span className="w-20 text-right font-mono text-xs">
-                  {n === null ? "—" : format(n)}
-                </span>
+                <span className="w-20 text-right font-mono text-xs">{duration(n)}</span>
               </div>
             ))}
           </div>
         ))}
       </div>
       <p className="mt-4 text-xs text-muted-foreground">
-        {latency
-          ? "Successful sends only, excluding queue and pacing time."
-          : "Measured tokens for the selected direction. Free endpoints have zero weight."}
+        Usable replies only, without the time spent waiting to be sent.
+        {silent > 0 &&
+          ` ${silent} ${silent === 1 ? "model" : "models"} gave no usable reply in this window and ${silent === 1 ? "is" : "are"} left out.`}
+      </p>
+    </Panel>
+  );
+}
+
+/** Why the attempts that gave nothing did so, most common first, from the stored outcomes. */
+function Failures({ models, sent }: { models: TrafficRow[]; sent: number }) {
+  const counts = failureCounts(models);
+  const all = counts.reduce((n, f) => n + f.n, 0);
+  return (
+    <Panel
+      title="Why attempts were not usable"
+      right={
+        <span className="text-xs text-muted-foreground">
+          {exact(all)} of {exact(sent)}, {pctPrecise(all / sent)}
+        </span>
+      }
+    >
+      {counts.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Every attempt gave a usable reply.</p>
+      ) : (
+        <ul className="space-y-4">
+          {counts.map(({ failure, n, most }) => (
+            <li key={failure} className="text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="font-medium">{FAILURE[failure].label}</span>
+                <span className="font-mono text-xs">
+                  {exact(n)} · {pctPrecise(n / sent)} of attempts
+                </span>
+              </div>
+              <div className="my-1 h-2 bg-muted">
+                <div
+                  className="h-full bg-chart-1"
+                  style={{ width: (n * 100) / counts[0]!.n + "%" }}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {FAILURE[failure].what}. Most on{" "}
+                <span className="break-all font-mono">{most.name}</span> ({exact(most.n)}).
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-4 text-xs text-muted-foreground">
+        A failed attempt is retried or goes to the next provider, so this is not the share of posts
+        that went unread.
       </p>
     </Panel>
   );
@@ -95,8 +122,10 @@ export function Traffic({ report }: { report: PerformanceReport }) {
   ];
   const selected = providers.includes(provider) ? provider : "";
   const data = breakDown(report, selected, unit, flow);
+  const weighted = breakDown(report, selected, "weighted", flow).total;
+  const raw = breakDown(report, selected, "raw", flow).total;
   return (
-    <section className="min-w-0 space-y-4">
+    <section id="traffic" className="min-w-0 scroll-mt-(--panel-scroll-offset) space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Traffic · {report.days} days</h2>
         <div className="flex flex-wrap items-center gap-2">
@@ -138,10 +167,10 @@ export function Traffic({ report }: { report: PerformanceReport }) {
         <>
           <div className="grid grid-cols-2 rounded-lg border border-border bg-card shadow-xs sm:grid-cols-4">
             {[
-              [unit + " " + (flow === "both" ? "total" : flow), compact(data.total)],
+              ["Tokens " + (flow === "both" ? "in and out" : flow), compact(raw)],
+              ["Weighted", compact(weighted)],
               ["Attempts", exact(data.sent)],
               ["Usable replies", pctPrecise(data.success / data.sent)],
-              ["Timeouts", exact(data.timeouts)],
             ].map(([title, value]) => (
               <div key={title} className="border-r border-border p-3 last:border-0">
                 <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
@@ -153,7 +182,9 @@ export function Traffic({ report }: { report: PerformanceReport }) {
           </div>
           <p className="text-xs text-muted-foreground">
             Server-funded sends including retries and fallbacks. {data.incomplete} with incomplete
-            counts. Token charts only include reported values. Today is partial, dates in UTC.
+            counts. Weighted is what the tokens count against the weekly quotas; free endpoints
+            weigh nothing. Token charts only include reported values. Today is partial, dates in
+            UTC.
           </p>
           {data.total > 0 ? (
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -254,8 +285,8 @@ export function Traffic({ report }: { report: PerformanceReport }) {
             <Panel>No {unit} tokens recorded for this selection.</Panel>
           )}
           <div className="grid gap-4 lg:grid-cols-2">
-            <ModelBars models={data.models} latency flow={flow} />
-            <ModelBars models={data.models} latency={false} flow={flow} />
+            <Failures models={data.models} sent={data.sent} />
+            <ModelLatency models={data.models} />
           </div>
         </>
       )}

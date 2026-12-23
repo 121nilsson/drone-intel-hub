@@ -7,6 +7,8 @@ import {
   type AutonomySwitchName,
 } from "@/shared/infra/autonomy/switches.server";
 import { switchOn } from "@/shared/infra/autonomy/stored-switches.server";
+import { OVERDUE_PERIODS } from "@/entities/ops/notable";
+import { cronPeriodMs } from "@/shared/contracts/catch-up";
 import { nextCronRun } from "@/shared/infra/cron";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { INTERRUPTED_AFTER_MS } from "./task-run-record.server";
@@ -36,15 +38,19 @@ export interface TaskStatus {
   recentMs: number[];
   /** Failed or interrupted runs among the last 20. */
   recentFailures: number;
+  /** It should have started again by now: its newest start is older than two of its own periods. */
+  late?: true;
   /** The autonomy switch this job names, and whether it is on now. Both absent without a switch. */
   switch?: string;
   switchOn?: boolean;
 }
 
+/** Recorded as running and heard from lately; a long silence is a run that was cut off. */
+export const isRunning = (r: TaskRunRow, now: number): boolean =>
+  r.status === "running" && now - (r.heartbeatAt ?? r.startedAt).getTime() <= INTERRUPTED_AFTER_MS;
+
 function toRun(r: TaskRunRow, now: number): TaskRun {
-  const lastSeen = (r.heartbeatAt ?? r.startedAt).getTime();
-  const status =
-    r.status === "running" && now - lastSeen > INTERRUPTED_AFTER_MS ? "interrupted" : r.status;
+  const status = r.status === "running" && !isRunning(r, now) ? "interrupted" : r.status;
   return {
     trigger: r.trigger,
     startedAt: r.startedAt.toISOString(),
@@ -86,6 +92,12 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
       .map((r) => r.durationMs!);
     const next = nextCronRun(task.cron, now);
     const typicalMs = median(durations);
+    // The same rule the overdue alert uses (entities/ops/notable.ts), so page and alert agree.
+    const late =
+      runs[0] !== undefined &&
+      // One that is still going has started; the next cannot until it is done.
+      runs[0].status !== "running" &&
+      t - Date.parse(runs[0].startedAt) > OVERDUE_PERIODS * cronPeriodMs(task.cron);
     return {
       name: task.name,
       label: task.label,
@@ -95,6 +107,7 @@ export async function listTaskStatus(now = new Date()): Promise<TaskStatus[]> {
       ...(runs[0] ? { last: runs[0] } : {}),
       ...(worked[0] ? { lastWorked: worked[0] } : {}),
       ...(typicalMs !== undefined ? { typicalMs } : {}),
+      ...(late ? { late: true as const } : {}),
       recentMs: durations.slice(0, 20).reverse(),
       recentFailures: runs
         .slice(0, 20)

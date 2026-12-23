@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { FamiliesPage } from "@/features/families/families-page";
 
 const desc =
-  "Which entries are families, which are their variants, and which names are filed in the wrong place - proposals for the analyst.";
+  "Drone families and their variants, each variant with its leading figure, and variants the names suggest.";
 
 export const Route = createFileRoute("/families")({
   head: () => ({
