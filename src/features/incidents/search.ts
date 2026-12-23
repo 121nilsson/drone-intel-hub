@@ -18,11 +18,16 @@ export interface EventsSearch {
   country?: string;
   /** A system's id. */
   system?: string;
+  /** At least this many outlets reported it. */
+  outlets?: MinOutlets;
   /** A place's id: chosen on the map. */
   place?: string;
   /** An incident's id: opened in the list. */
   incident?: string;
 }
+
+export const MIN_OUTLETS = [2, 3, 5] as const;
+export type MinOutlets = (typeof MIN_OUTLETS)[number];
 
 export const DEFAULT_DAYS: IncidentPeriod = 7;
 
@@ -47,6 +52,7 @@ export function parseEventsSearch(s: Record<string, unknown>): EventsSearch {
   const weapon = INCIDENT_WEAPONS.find((w) => w === s["weapon"]);
   const country = id(s["country"])?.toUpperCase();
   const system = id(s["system"]);
+  const outlets = MIN_OUTLETS.find((n) => n === Number(s["outlets"]));
   const [from, to] = [day(s["from"]), day(s["to"])];
   const place = id(s["place"]);
   const incident = id(s["incident"]);
@@ -57,6 +63,7 @@ export function parseEventsSearch(s: Record<string, unknown>): EventsSearch {
     ...(weapon ? { weapon } : {}),
     ...(country && /^[A-Z]{2}$/.test(country) ? { country } : {}),
     ...(system ? { system } : {}),
+    ...(outlets ? { outlets } : {}),
     ...(place ? { place } : {}),
     ...(incident ? { incident } : {}),
   };

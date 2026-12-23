@@ -200,19 +200,28 @@ describe("systems a post is linked to", () => {
 describe("source yield", () => {
   it("reads the archive's counts the way it reads the posts themselves", () => {
     const post = (sourceId: string, status: string, outcome?: string) =>
-      ({ sourceId, status, ...(outcome ? { outcome } : {}) }) as unknown as RawDispatch;
+      ({
+        sourceId,
+        status,
+        createdAt: "2026-12-20T08:00:00.000Z",
+        ...(outcome ? { outcome } : {}),
+      }) as unknown as RawDispatch;
+    const day = { lastAt: "2026-12-20T08:00:00.000Z" };
     const counted = yieldFromCounts([
-      { sourceId: "s1", status: "processed", posts: 2, queued: 1 },
-      { sourceId: "s1", status: "pending", posts: 1, queued: 0 },
-      { sourceId: "s2", status: "irrelevant", posts: 1, queued: 0 },
+      { sourceId: "s1", status: "processed", posts: 2, queued: 1, recent: 2, ...day },
+      { sourceId: "s1", status: "pending", posts: 1, queued: 0, recent: 1, ...day },
+      { sourceId: "s2", status: "irrelevant", posts: 1, queued: 0, recent: 1, ...day },
     ]);
     expect(counted).toEqual(
-      yieldBySourceOf([
-        post("s1", "processed", "queued"),
-        post("s1", "processed"),
-        post("s1", "pending"),
-        post("s2", "irrelevant"),
-      ]),
+      yieldBySourceOf(
+        [
+          post("s1", "processed", "queued"),
+          post("s1", "processed"),
+          post("s1", "pending"),
+          post("s2", "irrelevant"),
+        ],
+        Date.parse("2026-12-23T08:00:00Z"),
+      ),
     );
     expect(counted.get("s1")).toMatchObject({ stored: 3, analysed: 2, queued: 1, waiting: 1 });
   });

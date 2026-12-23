@@ -1,9 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Domain } from "@/entities/drone/types";
 import type { MonitoredSource, SourcePlatform } from "@/entities/source/types";
-import { useDispatches, useServices, useSources, useAttached } from "@/shared/infra/use-services";
+import {
+  useAttached,
+  useDispatches,
+  useDrones,
+  useServices,
+  useSources,
+} from "@/shared/infra/use-services";
 import type { DispatchStatus } from "@/entities/dispatch/types";
 import { fetchSourcePosts } from "@/shared/infra/sources/source-fetch.functions";
 import { FETCH_CONCURRENCY, sourceHost } from "@/shared/infra/sources/fetch-posts";
@@ -12,7 +18,6 @@ import { healthAfterFetch, isCollectable } from "@/entities/source/health";
 import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
 import { getStoreStatus } from "@/shared/infra/storage/store.functions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Input } from "@/shared/ui/fields";
 import { Btn, Loading, PageFigures, PageTitle, Panel } from "@/shared/ui/primitives";
 import {
   collectSource,
@@ -24,18 +29,18 @@ import {
 } from "@/shared/infra/ingest/auto-ingest";
 import { isLive } from "./sources-work";
 import { useSourceSyncState } from "./use-source-sync-state";
-import { yieldBySourceOf } from "./sources-yield";
+import { confirmedBySource, sourceFacts, weightsBySource } from "./source-facts";
+import { SourceSheet } from "./source-sheet";
+import type { SourceStatus } from "./source-status";
+import { SourceWatchlist } from "./source-watchlist";
+import { loadedCounts } from "./sources-yield";
 import { useArchiveYield } from "./use-archive-yield";
-import { SourceRow } from "./source-row";
+import { useEchoNetworks } from "./use-echo-networks";
 import { AddSourceForm, type SourceDraft } from "./source-add-form";
-import { OutletReliabilityPanel } from "./outlet-reliability-panel";
 import { CollectionPanel } from "./collection-panel";
-import { RelevanceGatePanel } from "./relevance-gate-panel";
-import { EchoNetworkPanel } from "./echo-network-panel";
 import { GapCollectionPanel } from "./gap-collection-panel";
 import { DiscoveryCandidatesPanel } from "./discovery-candidates-panel";
 
-import { ContextChart } from "@/shared/ui/charts/context-chart";
 export function SourcesPage() {
   const svc = useServices();
   const attached = useAttached();
@@ -55,9 +60,11 @@ export function SourcesPage() {
   const [log, setLog] = useState<string[]>([]);
   const [syncState, setSyncState] = useSourceSyncState(stateFn);
   const [postgres, setPostgres] = useState(false);
-  const [query, setQuery] = useState("");
+  const [openId, setOpenId] = useState<string>();
   const [tab, setTab] = useState("watchlist");
   const dispatches = useDispatches();
+  const drones = useDrones();
+  const echo = useEchoNetworks();
   const svcRef = useRef(svc);
   svcRef.current = svc;
   // Stable per tab, not per call: a lease must survive re-renders so `finally` can release
@@ -214,52 +221,46 @@ export function SourcesPage() {
   const stale = dispatches.filter(isStale).length;
 
   const archive = useArchiveYield(busy);
-  const loadedYield = useMemo(() => yieldBySourceOf(dispatches), [dispatches]);
-  const yieldBySource = archive ?? loadedYield;
-  const total = [...yieldBySource.values()].reduce(
-    (t, y) => ({ stored: t.stored + y.stored, waiting: t.waiting + y.waiting }),
-    { stored: 0, waiting: 0 },
+  const postCounts = useMemo(
+    () =>
+      archive === "loading"
+        ? null
+        : typeof archive === "object"
+          ? archive
+          : loadedCounts(dispatches),
+    [archive, dispatches],
   );
-
-  /** Sources that have produced at least one drone-related post - the "worth polling" answer. */
-  const productiveSources = sources.filter((s) => {
-    const y = yieldBySource.get(s.id);
-    return !!y && y.analysed + y.queued > 0;
-  }).length;
-  const visibleSources = sources.filter((s) =>
-    `${s.name} ${s.handle} ${s.platform} ${s.domain}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const confirmed = useMemo(() => confirmedBySource(drones, sources), [drones, sources]);
+  // Judges every figure of the catalogue against its others, so the page is drawn before it.
+  const read = useDeferredValue(
+    useMemo(() => ({ sources, drones, dispatches }), [sources, drones, dispatches]),
+    null,
   );
+  const weights = useMemo(
+    () => read && weightsBySource(read.sources, read.drones, read.dispatches),
+    [read],
+  );
+  const facts = sourceFacts({
+    sources,
+    counts: postCounts,
+    confirmed,
+    weights,
+    networks: echo.view?.snapshot?.networks ?? [],
+  });
+  const total = postCounts && {
+    stored: [...postCounts.bySource.values()].reduce((n, y) => n + y.stored, 0),
+    waiting: [...postCounts.bySource.values()].reduce((n, y) => n + y.waiting, 0),
+  };
+  const withStatus = (status: SourceStatus) =>
+    facts.filter((x) => x.standing.status === status).length.toLocaleString("en-US");
+  /** Active and silent need the posts of the whole period; without them the number is not known. */
+  const fromPosts = (status: SourceStatus) =>
+    !postCounts ? "…" : postCounts.coversRecent ? withStatus(status) : "not known";
   const remote = syncState?.progress ?? null;
 
   // Until the store attaches, an empty watchlist would tell the analyst to add sources when
   // their sources are simply still loading.
   if (!attached) return <Loading label="Loading sources…" />;
-
-  const sourceList = (
-    <>
-      {visibleSources.length === 0 && (
-        <div className="py-3 text-sm text-muted-foreground">
-          {sources.length === 0 ? (
-            <p>
-              No sources monitored yet.{" "}
-              <Btn variant="link" onClick={() => setTab("add")}>
-                Add your first source
-              </Btn>
-            </p>
-          ) : (
-            <p>No watched source matches the search.</p>
-          )}
-        </div>
-      )}
-      <ul className="divide-y divide-border">
-        {visibleSources.map((s) => (
-          <SourceRow key={s.id} s={s} y={yieldBySource.get(s.id)} busy={busy} onSync={syncRow} />
-        ))}
-      </ul>
-    </>
-  );
 
   return (
     <div className="space-y-4">
@@ -268,9 +269,13 @@ export function SourcesPage() {
         aside={
           <PageFigures
             items={[
-              { label: "Sources", value: sources.length.toLocaleString("en-US") },
-              { label: "Produced posts", value: productiveSources.toLocaleString("en-US") },
-              { label: "Posts waiting", value: total.waiting.toLocaleString("en-US") },
+              { label: "Active", value: fromPosts("active") },
+              { label: "Silent", value: fromPosts("silent") },
+              { label: "Broken", value: withStatus("broken") },
+              {
+                label: "Gave a confirmed figure",
+                value: `${confirmed.size} of ${sources.length}`,
+              },
             ]}
           />
         }
@@ -291,34 +296,35 @@ export function SourcesPage() {
               className="mb-3 flex items-center justify-between gap-3 rounded-md border border-primary/25 bg-selected px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:border-primary pointer-coarse:min-h-11"
             >
               <span>
-                Intel feed · {total.stored.toLocaleString("en-US")} posts · {total.waiting} waiting
+                Intel feed
+                {total &&
+                  ` · ${total.stored.toLocaleString("en-US")} posts · ${total.waiting.toLocaleString("en-US")} waiting`}
               </span>
               <span>→</span>
             </Link>
-            {sources.length > 0 && (
-              <p className="mb-3 font-mono text-xs text-muted-foreground">
-                <span className="text-primary">{productiveSources}</span> of {sources.length}{" "}
-                sources produced drone-related posts
-                {!archive &&
-                  `, among the ${total.stored.toLocaleString("en-US")} posts loaded here`}
+            {postCounts?.basis === "loaded" && (archive === "failed" || dispatches.length > 0) && (
+              <p role="status" className="mb-3 text-sm text-warning">
+                {archive === "failed"
+                  ? "The archive could not be counted. "
+                  : "This storage cannot count the whole archive. "}
+                Post counts are of the {dispatches.length.toLocaleString("en-US")} newest posts,
+                loaded here.
               </p>
             )}
-            <Input
-              className="mb-2"
-              aria-label="Filter sources"
-              placeholder={`Filter ${sources.length} sources…`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {sourceList}
+            {sources.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">
+                No sources monitored yet.{" "}
+                <Btn variant="link" onClick={() => setTab("add")}>
+                  Add your first source
+                </Btn>
+              </p>
+            ) : (
+              <SourceWatchlist facts={facts} counts={postCounts} onOpen={setOpenId} />
+            )}
           </Panel>
         </TabsContent>
 
         <TabsContent value="collection" className="mt-4 space-y-4">
-          <OutletReliabilityPanel dispatches={dispatches} />
-          <RelevanceGatePanel />
-          <EchoNetworkPanel />
-          <ContextChart id={11} label="Echo network" />
           <GapCollectionPanel />
           <DiscoveryCandidatesPanel />
           <CollectionPanel
@@ -355,6 +361,15 @@ export function SourcesPage() {
           </Panel>
         </TabsContent>
       </Tabs>
+      <SourceSheet
+        facts={facts.find((x) => x.s.id === openId)}
+        counts={postCounts}
+        echo={echo}
+        loadedPosts={dispatches.length}
+        busy={busy}
+        onSync={syncRow}
+        onClose={() => setOpenId(undefined)}
+      />
     </div>
   );
 }

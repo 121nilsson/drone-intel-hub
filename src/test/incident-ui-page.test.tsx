@@ -268,9 +268,36 @@ describe("the Events page", () => {
     expect(row.textContent).toContain("(“near Mysove in occupied Crimea”)");
     expect(row.textContent).toMatch(/Hit:P-18.*FP-1/);
     expect(row.textContent).toContain("not found by the event reader");
+    expect(row.textContent).not.toContain("no system linked");
     // Opened, the quote stands with its source and not twice.
     fireEvent.click(within(row).getByRole("button", { name: /^Strike, Crimea/ }));
     expect(within(row).getAllByText(/A drone hit the depot/)).toHaveLength(1);
+  });
+
+  it("links the quote of a closed row to its post, and says when no system is linked", async () => {
+    render(<Page />);
+    const row = (await screen.findByRole("button", { name: /^Strike, Hvardiyske/ })).closest("li")!;
+    const link = within(row).getByRole("link", { name: /^Rybar/ });
+    expect(link).toHaveAttribute("href", "https://t.me/rybar/1");
+    expect(row.textContent).toContain("no system linked");
+    // An address that is not a web address is a name, not a link.
+    const other = screen.getByRole("button", { name: /^Strike, Kharkiv region/ }).closest("li")!;
+    expect(within(other).getByText("Someone")).toBeTruthy();
+    expect(within(other).queryByRole("link", { name: /Someone/ })).toBeNull();
+  });
+
+  it("keeps the events that enough outlets reported", async () => {
+    const seen = vi.fn();
+    render(<Page seen={seen} />);
+    const least = await screen.findByRole("combobox", { name: "Number of outlets" });
+    expect(within(least).getByRole("option", { name: "3 outlets or more (1)" })).toBeTruthy();
+    // A minimum that would empty the list is not offered.
+    expect(within(least).queryByRole("option", { name: /^5 outlets/ })).toBeNull();
+    fireEvent.change(least, { target: { value: "2" } });
+    expect(seen).toHaveBeenLastCalledWith({ outlets: 2 });
+    expect(screen.getByText(/^1 event: 1 on the map/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText(/^5 events:/)).toBeTruthy();
   });
 
   it("says which days nobody read, and what is not listed", async () => {

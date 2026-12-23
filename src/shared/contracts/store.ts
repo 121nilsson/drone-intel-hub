@@ -201,12 +201,19 @@ export interface ArchiveCounter {
   archiveCounts(): Promise<DispatchCounts>;
 }
 
+/** The days `SourcePostCount.recent` looks back. */
+export const RECENT_POST_DAYS = 30;
+
 /** One source's posts of one status in the whole archive. `queued` of them wait as candidates. */
 export interface SourcePostCount {
   sourceId: string;
   status: DispatchStatus;
   posts: number;
   queued: number;
+  /** Those stored in the last RECENT_POST_DAYS days. */
+  recent: number;
+  /** When the newest of them was stored, ISO. */
+  lastAt: string;
 }
 
 /** A store that can count the whole archive by source. */

@@ -108,10 +108,8 @@ export function IncidentRow({
                 chip
               );
             })}
-            {byReader && (
-              <Tag tone="info" title={EVENT_READER}>
-                event reader
-              </Tag>
+            {!i.systems.length && (
+              <span title={byReader ? EVENT_READER : undefined}>no system linked</span>
             )}
             {i.readerFoundNone && (
               <Tag tone="warning" title={NOT_FOUND}>
@@ -123,9 +121,13 @@ export function IncidentRow({
             )}
           </div>
           {!open && i.reports[0] && (
-            <p className="mt-1 line-clamp-1 text-[13px] text-muted-foreground">
-              “{i.reports[0].quote}”
-            </p>
+            <div className="mt-1 flex min-w-0 flex-col gap-x-3 text-[13px] text-muted-foreground sm:flex-row sm:items-baseline">
+              <p className="line-clamp-2 min-w-0 sm:line-clamp-1">“{i.reports[0].quote}”</p>
+              <Outlet
+                source={i.reports[0].source}
+                className="relative z-10 text-xs sm:max-w-40 sm:shrink-0"
+              />
+            </div>
           )}
         </div>
         <RowToggle
@@ -157,20 +159,27 @@ export function IncidentRow({
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/** Who wrote it, linked to the post when it has a web address. */
+function Outlet({ source, className }: { source: string; className?: string }) {
+  const url = sourceUrl(source);
+  const outlet = source.split(" · ")[0] || "Unnamed source";
+  return url ? (
+    <ExternalSourceLink href={url} className={className}>
+      {outlet}
+    </ExternalSourceLink>
+  ) : (
+    <span className={cn("min-w-0 truncate", className)}>{outlet}</span>
+  );
+}
+
 function Report({ r }: { r: IncidentReport }) {
-  const url = sourceUrl(r.source);
   // The feed holds the newest posts only; an older one is not there to open.
   const inFeed = useDispatches().some((d) => d.id === r.postId);
-  const outlet = r.source.split(" · ")[0] || "Unnamed source";
   return (
     <li className="min-w-0 border-l-2 border-input pl-3 text-sm">
       <p className="max-w-[76ch] leading-6 text-pretty [overflow-wrap:anywhere]">“{r.quote}”</p>
       <p className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-        {url ? (
-          <ExternalSourceLink href={url}>{outlet}</ExternalSourceLink>
-        ) : (
-          <span className="min-w-0 truncate">{outlet}</span>
-        )}
+        <Outlet source={r.source} />
         {r.reportedOn && <span>{dayText(r.reportedOn)}</span>}
         {r.postId && inFeed && (
           <Link

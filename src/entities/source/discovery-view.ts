@@ -44,7 +44,7 @@ export interface CandidateRow {
   /** Independent monitored outlets that cite it. */
   outlets: number;
   citedBy: string[];
-  /** Shown without "show all": adopted, turned down, meets the bar or one step from it. */
+  /** A proposal still open above the bar: it waits for its fetch test, or is on probation. */
   headline: boolean;
 }
 
@@ -66,9 +66,6 @@ function shortfall(citations: number, outlets: number): string {
   if (outlets < MIN_CITING_OUTLETS) parts.push(`${outlets} of ${MIN_CITING_OUTLETS} outlets`);
   return parts.join(", ");
 }
-
-const missing = (citations: number, outlets: number) =>
-  Math.max(0, MIN_CITATIONS - citations) + Math.max(0, MIN_CITING_OUTLETS - outlets);
 
 const RANK: Record<CandidateState, number> = {
   meets_bar: 0,
@@ -127,7 +124,7 @@ export function discoveryView(input: {
       citations: seen?.citations ?? d.citations,
       outlets: seen?.outlets ?? d.citedBy.length,
       citedBy: seen?.citedBy ?? d.citedBy,
-      headline: true,
+      headline: state === "on_probation",
     });
   }
 
@@ -161,7 +158,7 @@ export function discoveryView(input: {
         detail:
           `failed its fetch test ${date(dec.at)}${reason ? `: ${reason}` : ""}; ` +
           `tried again from ${date(retry)}`,
-        headline: true,
+        headline: false,
       });
     } else if (c.taken === "followed") {
       // Already a monitored or seeded source that did not come from this loop: not a candidate.
@@ -177,7 +174,7 @@ export function discoveryView(input: {
         ...base,
         state: "below_bar",
         detail: `below the bar: ${shortfall(c.citations, c.outlets)}`,
-        headline: missing(c.citations, c.outlets) <= 1,
+        headline: false,
       });
     }
   }
@@ -208,7 +205,7 @@ export function discoveryView(input: {
       citations: 0,
       outlets: 0,
       citedBy: [],
-      headline: true,
+      headline: false,
     });
   }
 
