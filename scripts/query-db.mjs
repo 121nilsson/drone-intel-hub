@@ -1,5 +1,8 @@
 import postgres from "postgres";
-const sql = postgres("postgres://droneint:droneint@127.0.0.1:5435/droneint");
+// node --env-file=.env.local scripts/query-db.mjs
+const sql = postgres(
+  process.env.DATABASE_URL || "postgres://droneint:droneint@127.0.0.1:5435/droneint",
+);
 const rows = await sql`
   SELECT s->>'key' AS key, c->>'value' AS val, c->>'unit' AS unit, c->>'raw' AS raw
   FROM drones, jsonb_array_elements(data->'specs') AS s,

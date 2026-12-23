@@ -24,6 +24,16 @@ docker compose up -d --build         # PostgreSQL + the app on http://localhost:
 - **Roll back:** `git checkout <commit>` and the same command.
 - **Logs:** `docker compose logs -f app`.
 - **Settings:** every variable is described in `.env.example` and `.env.local.example`.
+- **Database password:** the default is `droneint`. To change it on a volume that exists:
+  1. Change the role: `docker compose exec db psql -U droneint`, then `\password droneint`.
+  2. Put it in `docker-compose.override.yml`: `POSTGRES_PASSWORD` for `db`, `PGPASSWORD` for `backup`,
+     and for `app` `DATABASE_URL` with the host `db:5432`.
+  3. Put it in `DATABASE_URL` in `.env.local`, with the host `127.0.0.1:5435`, for scripts and
+     `npm run dev`.
+  4. `docker compose up -d`.
+
+  Git ignores both files. Do not put it in `.env`: this repository tracks that file.
+
 - **Web search:** the `searxng` container is started with the rest. The app searches with it when
   `SEARXNG_URL=http://searxng:8080` is set in `.env.local`; its engines are chosen in
   `docker/searxng/settings.yml`.

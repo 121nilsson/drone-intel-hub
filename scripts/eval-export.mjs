@@ -1,5 +1,6 @@
 import fs from "fs";
 import postgres from "postgres";
+// node --env-file=.env.local scripts/eval-export.mjs
 const sql = postgres(
   process.env.DATABASE_URL || "postgres://droneint:droneint@127.0.0.1:5435/droneint",
 );

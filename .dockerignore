@@ -16,6 +16,8 @@ media
 .env.*
 !.env.example
 !.env.local.example
+# Holds the database password (README.md)
+docker-compose.override.yml
 
 # Database dumps and the image mirror written by the backup service
 backups
