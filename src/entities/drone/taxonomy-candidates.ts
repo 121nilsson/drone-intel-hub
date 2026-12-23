@@ -159,6 +159,10 @@ export function candidateWaits(
   const label = (id: string) =>
     terms.find((t) => t.taxonomy === c.taxonomy && t.canonicalId === id)?.label ?? id;
   const known = resolveTerm(c.rawTerm, c.taxonomy, terms).canonicalId;
+  if (known && c.vetoed?.includes(known))
+    return [
+      `The lexicon files it as ${label(known)}, but an analyst took it away from ${label(known)}, so the system never settles it there.`,
+    ];
   if (known)
     return [
       loops.drain
@@ -170,7 +174,7 @@ export function candidateWaits(
   const builtIn = resolveTerm(c.rawTerm, c.taxonomy, SEEDED_TERMS).canonicalId;
   if (builtIn)
     out.push(
-      `The built-in lexicon reads it as ${label(builtIn)}, and the catalogue shows it so. The stored copy the loop reads lacks the name.`,
+      `The built-in lexicon reads it as ${label(builtIn)}, and the catalogue shows it so. A name or term filed here says otherwise, so the loop reads it as neither.`,
     );
   const leaves = loops.drain ? setAsideReason(c, now) : undefined;
   if (c.taxonomy !== "propulsion")
