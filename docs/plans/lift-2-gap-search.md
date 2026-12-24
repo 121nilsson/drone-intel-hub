@@ -29,8 +29,11 @@ would take most of the slots once a provider exists.
    each, by number of outlets, then posts, again without this loop's own. Without the scope first, the
    top of the list is "Patriot", "Contra", "AHEAD" and "POWER". Drop the class-share rule.
 3. **Which figure.** The first in `HEADLINE_ORDER_BY_KIND` (`src/entities/drone/headline-figure.ts`)
-   for what the entry is. Put the maker's name in the query when it is known. A target's id is tied to
-   `KEY_FIGURES` today, so its key and its yield change with this.
+   for what the entry is that has no confirmed claim and does not wait for the second reader or its
+   vote: that one may be settled without a search, so the next is asked for instead. The query never
+   carries the value we hold, or it finds the pages that repeat it. Put the maker's name in the query
+   when it is known. A target's id is tied to `KEY_FIGURES` today, so its key and its yield change
+   with this.
 4. **What counts as filled.** `gapYield` calls a search filled when the entry has any claim of that
    kind, also an old, unconfirmed or rejected one, and slots are shared out by that. Change it for
    `missing_figure`: filled means a headline claim, not rejected, from a post that this search stored.
@@ -42,7 +45,8 @@ would take most of the slots once a provider exists.
    `src/entities/dispatch/gap-collected.ts`), until
    - an independent outlet **that we also know from ordinary collection** states the same figure
      (`independentVoices` in `src/entities/drone/verification-sources.ts`, in its witness role), or
-   - the page is on the site of a maker we already have as a source (21 of 98 sources are).
+   - the page is on the site of a maker we already have as a source (21 of 98 sources are), or on a
+     maker's site that point 9 lets confirm.
 
    Two outlets that are both known only from our searches do not confirm each other. A page on the
    site of an outlet we already collect confirms as any other post.
@@ -53,6 +57,17 @@ would take most of the slots once a provider exists.
    settled. `claimGrade` reads it before the line that confirms an applied unit correction. The count
    of sources on a claim takes no role, so the witnesses need a count of their own.
 
+   **Which pages are opened.** Pages of outlets we monitor and of makers first, as for
+   `WITNESS_KINDS` today, since only they can confirm. Wikipedia and its copies are passed over for an
+   entry that has its Wikipedia import already (47 of the 155 systems with only unconfirmed figures);
+   for the others Wikipedia is one result among others.
+
+   **An unconfirmed figure we already hold is never the second witness**, also when the only doubt is
+   which system it is about. This was proposed and reviewed on 2026-12-23. It could reach 17 systems.
+   The posts of 11 were read, and in 7 the figure was something else's: SM-3 has a destroyer's range
+   and speed, Speartooth has the figures of Saab's underwater vehicle. A made-up page that repeats
+   such a figure passes the verifier.
+
 7. **Siblings.** For the same posts, a figure passed only by `identity.post` is `uncertain`. The page
    must name the system in the figure's sentence, or in the heading or sentence it leans on
    (`identity.antecedent`, which is how a maker's table of figures passes).
@@ -62,6 +77,37 @@ would take most of the slots once a provider exists.
    (`src/shared/infra/ingest/retraction.ts`); expose it, and follow the undo of merges in
    `src/shared/infra/ingest/undo-merge.ts`. It covers claims, activity and events only until
    [plan 3](lift-3-components.md) adds parts, payloads and sensors.
+9. **The maker's own site first.** A second change, built after the first proof below, and not needed to
+   switch the search on. The system knows no maker's address today, apart from 19 sources entered by
+   hand (21 maker sources, two of them Telegram channels). Wikidata has one (P856) on the maker's item.
+   The reference import reads that item for some makers, for the name only; the rest need a new lookup.
+   - **Finding it.** Match the maker's name, exactly, against labels and aliases. Keep an item when its
+     country is the origin of one of the maker's systems and its description or type is about defence,
+     aircraft, drones, ships or radar, or when the system's own item names it as maker. Take the site
+     only when one address is left, and never a host many bodies share (`gouv.fr`). A name alone is not
+     enough: "Kongsberg" is a municipality. Ask the query service for many names at once; one call per
+     name is throttled.
+   - **Using it.** The entry's first search is `site:<address> <name>`. The loop only stores pages, so it
+     does not know then whether they give the figure: the general search comes in a later run, under a
+     key of its own, once those pages are processed and gave none. An entry may take two of the day's
+     searches, so the pace below becomes slower. `docs/architecture.md` says that no `site:` operator is
+     sent and `plainWords` strips it: this is an exception, for a validated hostname added outside
+     `plainWords`, and the text there changes with it.
+   - **Which entries.** Only one whose own origin is the maker's country: our "Poseidon" is the Russian
+     torpedo with Boeing as maker, and Boeing's page is about the P-8 aircraft. An origin that was
+     filled in from the maker (`derivedFromManufacturer`) counts as none, here and when finding the
+     address, or a wrong maker vouches for itself. An entry without an origin is searched, but its
+     figure is not confirmed this way.
+   - **When it confirms.** The address steers the search and confirms nothing by itself, since anyone can
+     edit Wikidata, and Wikipedia too. A page there confirms under point 6 only with a second basis:
+     a post that names the maker with that address, from an outlet we monitor that is not on
+     probation. Stored posts keep text and seldom a link, so expect few. Also measure how many
+     addresses stood on the item a year ago: a condition against fresh edits, never a second basis.
+   - **Record.** Each address taken is a Ledger event with its basis and an undo, at most 10 a run, on the
+     same switch as the search. When one is undone or loses its basis, figures confirmed only through it
+     are unconfirmed again.
+   - **Not now.** Reading PDFs (3 of the 11 systems below need it). Never accept a certificate that
+     does not verify, or work around a bot check, to reach a page.
 
 Existing brakes stay: 40 searches a day (`GAP_DAILY_SEARCHES`), 10 targets a run, 3 pages a target,
 the guarded fetch, the relevance gate and the switch `gap_collection`. Add one: the kind
@@ -71,13 +117,74 @@ their figures rejected afterwards.
 Cost at the cap: up to 120 posts a day at about 3,700 weighted output tokens, some 3M of 62.5M a week.
 Pace: half the slots is about 20 systems a day, so all the targets take about five weeks.
 
+## Trial searches, 2026-12-23
+
+25 systems that hold only unconfirmed figures, one search each through our SearXNG container, nothing
+stored. "Holds the figure" means that a sentence names the system and has a number with the right kind
+of unit. Nobody read the pages, and tables are missed.
+
+| Of 25 searches                                                    | Count |
+| ----------------------------------------------------------------- | ----- |
+| An outlet we monitor among the ten results                        | 9     |
+| A page of such an outlet holds the figure (up to 3 opened)        | 1     |
+| Only another page holds it (up to 3 opened, Wikipedia not opened) | 8     |
+| Wikipedia or a copy of it among the first three results           | 10    |
+
+So searches may find figures for about a third of these systems (9 of 25: 18 to 57 %) and confirm few
+under point 6 (1 of 25: 0.1 to 20 %). That is too few to change point 6 on. If the first 40 searches
+say the same, turn to makers' sites before loosening anything (point 9): of 100 such systems 75 have a
+known maker, and 2 have one we follow.
+
+One of the three search engines began refusing at one search every two seconds. A run needs a longer
+pause between searches than that.
+
+## Makers' sites, measured 2026-12-24
+
+508 maker names of 1,090 systems, looked up in Wikidata:
+
+| Of 508 maker names                 | Count |
+| ---------------------------------- | ----- |
+| No company of that name            | 268   |
+| A company without a site           | 30    |
+| One company, with a site           | 145   |
+| Several companies of the same name | 65    |
+
+Of the 145, 132 were right, 10 wrong and 3 unclear, judged from name, description and address. The rule
+in point 9 lets 118 names through (87 from the 145, 31 from the 65), none of the 10 wrong ones among
+them, and refuses 46 right ones. It was written after reading the list, so expect it to do worse on new
+names. A few of the 118 lead to the owner or a ministry. All 12 of our maker sources that it could be
+checked against have the same address in Wikidata. The 118 names share 97 sites, 87 of them not among our
+sources.
+
+They reach 37 of the 157 systems with only unconfirmed headline figures. One search each on the maker's
+site, and the pages read by hand:
+
+| Of 37 systems                            | Count |
+| ---------------------------------------- | ----- |
+| Headline figures of the right system     | 11    |
+| Named, without a headline figure         | 6     |
+| Not found on the site                    | 6     |
+| Site could not be read (10 are Russian)  | 13    |
+| Figures of another system (Boeing's P-8) | 1     |
+
+In 6 of the 11 a figure agrees with one we hold. 3 of the 11 have theirs only in a PDF, and of the other
+8 the origin condition refuses GQM-163 (wrongly filed as Ukrainian) and does not confirm Saildrone (no
+origin). So the step finds figures for at most about 7 of 37, and confirms 6 of them if every address
+has its second basis, fewer otherwise. Nothing was run through the verifier, and the 214 systems with
+such a maker and no figure at all were not tried.
+
 ## First proof
 
 1. Without a provider: print the first 60 targets and read them. Go on if at least 45 are real
    systems.
 2. With one: 40 searches on scoped entries. Read every figure stored, against its page. Count how many
-   systems gain a figure, how many of those are confirmed under point 6, and how many are another
-   system's or a carried thing's (what plan 1 is for).
+   systems gain a figure, how many of those are confirmed under point 6, how many of the unconfirmed
+   ones are from a maker we do not follow, and how many are another system's or a carried thing's
+   (what plan 1 is for).
+3. Then for point 9, before it is built: count how many of the 97 sites are named with their maker in
+   a post from a monitored outlet. Under 30, build it to steer only.
+4. With point 9 built: the same reading of 40 searches on makers' sites, under the same stop rule for
+   wrong figures.
 
 **Stop:** fewer than 8 of the 40 systems gain a right figure (about 13 are expected), or more than a
 quarter of the stored figures are wrong, or more than 2 wrong ones are confirmed. In the first case try

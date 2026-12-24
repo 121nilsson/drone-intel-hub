@@ -89,7 +89,8 @@ The other scores have no stated scale, so there is nothing to check them against
   systems after 3 hours, 301 against 299 after 6.
 - **A loop of its own for Wikipedia.** Of 150 random entries without a figure 21 got one, about 15
   for the right system. It becomes one search result among others in plan 2.
-- **A loop per maker's site.** Search reached the makers' pages that had a figure.
+- **A loop per maker's site.** Search reached the makers' pages that had a figure. Plan 2 searches a
+  maker's site first instead (its point 9), without a loop of its own.
 - **War & Sanctions, Conflict Armament Research, GeoConfirmed, ACLED.** The first answers automated
   requests with 403, the second grants no reuse, the third's robots file refuses AI agents, the
   fourth's licence is restrictive.
