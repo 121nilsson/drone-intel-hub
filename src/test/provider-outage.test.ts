@@ -359,3 +359,26 @@ describe("cooldown scope", () => {
     ]);
   });
 });
+
+describe("a caller with its own next question", () => {
+  const timesOut = () => {
+    process.env["NVIDIA_API_KEY"] = "k";
+    const fetched = vi.fn(async () => {
+      throw Object.assign(new Error("slow"), { name: "TimeoutError" });
+    });
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
+  };
+
+  it("gives up on a pinned provider after one timeout, without parking the model", async () => {
+    const fetched = timesOut();
+    const asked = { provider: "nvidia", moveOn: true };
+    expect(await call(asked)).toMatchObject({ ok: false, outage: false, unanswered: true });
+    expect(fetched).toHaveBeenCalledTimes(1);
+    // The model was not parked, so the next question is sent; a second timeout in a row parks it.
+    await call(asked);
+    expect(fetched).toHaveBeenCalledTimes(2);
+    expect(await call(asked)).toMatchObject({ ok: false, outage: true });
+    expect(fetched).toHaveBeenCalledTimes(2);
+  });
+});

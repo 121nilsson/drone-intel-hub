@@ -489,8 +489,12 @@ export interface SecondReaderRun {
   contradicted: number;
   notFound: number;
   uncertain: number;
-  /** Posts left for a later run: the per-run cap, the ceiling, or no independent reader. */
+  /** Posts with a claim left for a later run, for whatever reason. */
   deferred: number;
+  /** Posts nothing was read of: readers took a question and none answered it. */
+  unanswered: number;
+  /** Posts nothing was read of: every reader that may read them was paused or turned them down. */
+  noReader: number;
   tokens: { input: number; output: number };
 }
 

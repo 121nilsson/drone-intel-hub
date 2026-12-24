@@ -35,6 +35,11 @@ export interface ChatInput {
    */
   routeAs?: AiPurpose;
   /**
+   * Give up on a pinned provider after one timeout, transport failure or rate limit, as a chain
+   * does when another provider follows. For a caller with its own next provider or next question.
+   */
+  moveOn?: boolean;
+  /**
    * Images sent with the prompt, for a vision model. Only `visionCompletion` sets it: the model
    * is then each provider's own vision model, never a tier model. The bytes are third-party
    * content; the caller has already checked their format and size.
