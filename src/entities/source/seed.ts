@@ -15,7 +15,7 @@ const SEED_ENTRIES: MonitoredSource[] = [
     id: "wildhornets",
     name: "Wild Hornets",
     platform: "Telegram",
-    handle: "@wildhornets",
+    handle: "@wild_hornets",
     domain: "Air",
     notes: "Maker of STING interceptor and Queen of Hornets bombers.",
     autoSync: true,
@@ -96,8 +96,8 @@ const SEED_ENTRIES: MonitoredSource[] = [
   {
     id: "frontelligence",
     name: "Frontelligence Insight",
-    platform: "Telegram",
-    handle: "@frontelligence",
+    platform: "RSS",
+    handle: "https://frontelligence.substack.com/feed",
     domain: "Multi",
     notes:
       "English-language OSINT analysis. Tracks drone innovations, EW tactics, and frontline technology deployments.",
@@ -107,7 +107,7 @@ const SEED_ENTRIES: MonitoredSource[] = [
     id: "astra-ukraine",
     name: "ASTRA",
     platform: "Telegram",
-    handle: "@astra_ukr",
+    handle: "@astrapress",
     domain: "Multi",
     notes:
       "Investigative journalism collective. Documents Russian military logistics and supply chain exposés (foreign components in Shahed, etc.).",
@@ -128,15 +128,6 @@ const SEED_ENTRIES: MonitoredSource[] = [
     domain: "Multi",
     notes:
       "Ukrainian intelligence-adjacent channel. Early leaks on new drone variants; cross-check unconfirmed claims.",
-  },
-  {
-    id: "ukraine-weapons",
-    name: "Ukraine Weapons Tracker",
-    platform: "Telegram",
-    handle: "@ukraine_weapons",
-    domain: "Multi",
-    notes:
-      "Documents and identifies captured/destroyed equipment with imagery. Good for component and hardware identification.",
   },
 
   // --- Telegram Channels (Russian Milbloggers - Low Reliability) ---
@@ -161,14 +152,6 @@ const SEED_ENTRIES: MonitoredSource[] = [
     autoSync: false,
   },
   {
-    id: "grey-zone",
-    name: "Grey Zone",
-    platform: "Telegram",
-    handle: "@grey_zone",
-    domain: "Multi",
-    notes: "Russian milblog. Early reports on new munitions and drone variants. Cross-check specs.",
-  },
-  {
     id: "wargonzo",
     name: "Wargonzo",
     platform: "Telegram",
@@ -182,19 +165,10 @@ const SEED_ENTRIES: MonitoredSource[] = [
   {
     id: "militaryland",
     name: "MilitaryLand.net",
-    platform: "Telegram",
-    handle: "@militaryland",
+    platform: "RSS",
+    handle: "https://militaryland.net/feed/",
     domain: "Multi",
     notes: "Maps and front-line documentation. Geotagged imagery of new drone/UGV deployments.",
-  },
-  {
-    id: "defense-blog-tg",
-    name: "Defence Blog (TG)",
-    platform: "Telegram",
-    handle: "@defence_blog",
-    domain: "Multi",
-    notes:
-      "International defence news aggregator. Global UAV developments and new platform announcements.",
   },
   {
     id: "osint-ua",
@@ -360,16 +334,6 @@ const SEED_ENTRIES: MonitoredSource[] = [
   },
 
   // --- Drone Manufacturers & DefenseTech (Ukrainian) ---
-  {
-    id: "brave1-tg",
-    name: "Brave1 Cluster (TG)",
-    platform: "Telegram",
-    handle: "@Brave1ua",
-    domain: "Multi",
-    notes:
-      "Official Ukrainian DefenseTech platform & marketplace. Tested UAV/UGV/USV/EW announcements.",
-    autoSync: true,
-  },
   {
     id: "brave1-web",
     name: "Brave1 DefenseTech Hub",
@@ -611,9 +575,9 @@ const SEED_ENTRIES: MonitoredSource[] = [
   },
   {
     id: "rebel44cz",
-    name: "Jakub Janovsky (Oryx)",
-    platform: "X",
-    handle: "@Rebel44CZ",
+    name: "Oryx Equipment Losses (Jakub Janovsky)",
+    platform: "Bluesky",
+    handle: "rebel44cz.bsky.social",
     domain: "Multi",
     notes: "Oryx contributor. Updates when equipment loss lists are refreshed.",
   },
@@ -828,6 +792,91 @@ const SEED_ENTRIES: MonitoredSource[] = [
     notes:
       "Ukrainian FPV manufacturer; interceptor and kamikaze-drone airframe updates and strike footage.",
   },
+
+  // --- Added 2026-12-24, each read through fetchOne first ---
+  // An outlet is told apart by its name without the parenthesis (outletKey), so a second feed of one
+  // outlet must carry the same name, or it counts as an independent witness.
+  {
+    id: "defense-express-ua",
+    name: "Defense Express (UA RSS)",
+    platform: "RSS",
+    handle: "https://defence-ua.com/rss/feed.xml",
+    domain: "Multi",
+    notes: "Ukrainian edition of Defense Express: reach, not a second witness.",
+  },
+  {
+    id: "defence24",
+    name: "Defence24",
+    platform: "RSS",
+    handle: "https://defence24.com/_rss",
+    domain: "Multi",
+    notes: "Polish defence news in English. Broad; filter with DRONE_HINT.",
+  },
+  {
+    id: "tectonic-defense",
+    name: "Tectonic Defense",
+    platform: "RSS",
+    handle: "https://www.tectonicdefense.com/feed/",
+    domain: "Multi",
+    notes: "Defence-technology companies, funding and product news.",
+  },
+  {
+    id: "defensescoop",
+    name: "DefenseScoop",
+    platform: "RSS",
+    handle: "https://defensescoop.com/feed/",
+    domain: "Multi",
+    notes: "US defence technology and procurement, including drone programmes.",
+  },
+  {
+    id: "forces-operations",
+    name: "Forces Operations Blog",
+    platform: "RSS",
+    handle: "https://www.forcesoperations.com/feed/",
+    domain: "Multi",
+    notes: "French land-forces equipment and drone programmes, in French.",
+  },
+  {
+    id: "opex360-drones",
+    name: "Zone Militaire (drones)",
+    platform: "RSS",
+    handle: "https://www.opex360.com/tag/drone/feed/",
+    domain: "Multi",
+    notes: "The drone tag of opex360.com, in French.",
+  },
+  {
+    id: "ares-difesa",
+    name: "Ares Osservatorio Difesa",
+    platform: "RSS",
+    handle: "https://aresdifesa.it/feed/",
+    domain: "Multi",
+    notes: "Italian defence news, in Italian.",
+  },
+  {
+    id: "usf-army",
+    name: "Unmanned Systems Forces of Ukraine",
+    platform: "Telegram",
+    handle: "@usf_army",
+    domain: "Multi",
+    notes:
+      "Official channel of Ukraine's Unmanned Systems Forces. Strike and unit reports, few figures.",
+  },
+  {
+    id: "taf-drones",
+    name: "TAF Industries",
+    platform: "Telegram",
+    handle: "@tafdrones",
+    domain: "Air",
+    notes: "Ukrainian FPV drone maker.",
+  },
+  {
+    id: "ano-cbst",
+    name: "ANO CBST",
+    platform: "Telegram",
+    handle: "@ANO_CBST",
+    domain: "Multi",
+    notes: "Russian centre for unmanned systems and technologies; news of its resident makers.",
+  },
 ];
 
 type SeedProfile = Pick<MonitoredSource, "kind" | "alignment">;
@@ -853,12 +902,9 @@ const SEED_PROFILES: Record<string, SeedProfile> = {
   "astra-ukraine": { kind: "media" },
   "war-translated": { kind: "aggregator" },
   "rezident-ua": { alignment: "UA" },
-  "ukraine-weapons": { kind: "analyst" },
   "fighter-bomber": { kind: "milblogger", alignment: "RU" },
   intelslava: { kind: "aggregator", alignment: "RU" },
-  "grey-zone": { kind: "milblogger", alignment: "RU" },
   wargonzo: { kind: "milblogger", alignment: "RU" },
-  "defense-blog-tg": { kind: "aggregator" },
   "osint-ua": { kind: "aggregator" },
   "breaking-defense": { kind: "media" },
   "defense-news-rss": { kind: "media" },
@@ -875,7 +921,6 @@ const SEED_PROFILES: Record<string, SeedProfile> = {
   "army-recognition": { kind: "media" },
   "ua-mod-press": { kind: "official", alignment: "UA" },
   "drone-below": { kind: "media" },
-  "brave1-tg": { kind: "official", alignment: "UA" },
   "brave1-web": { kind: "official", alignment: "UA" },
   ukrspecsystems: { kind: "manufacturer", alignment: "UA" },
   skyeton: { kind: "manufacturer", alignment: "UA" },
@@ -919,6 +964,16 @@ const SEED_PROFILES: Record<string, SeedProfile> = {
   "kyiv-post": { kind: "media" },
   "euromaidan-press": { kind: "media" },
   escadrone: { kind: "manufacturer", alignment: "UA" },
+  "defense-express-ua": { kind: "media" },
+  defence24: { kind: "media" },
+  "tectonic-defense": { kind: "media" },
+  defensescoop: { kind: "media" },
+  "forces-operations": { kind: "media" },
+  "opex360-drones": { kind: "media" },
+  "ares-difesa": { kind: "media" },
+  "usf-army": { kind: "official", alignment: "UA" },
+  "taf-drones": { kind: "manufacturer", alignment: "UA" },
+  "ano-cbst": { alignment: "RU" },
 };
 
 export const SEED_SOURCES: MonitoredSource[] = SEED_ENTRIES.map((s) => ({
@@ -945,7 +1000,8 @@ export function seedProfileFor(
 }
 
 /**
- * Seeded sources that have been removed because they duplicate another source's content.
+ * Seeded sources that have been removed: bellingcat-news duplicates another source's content; the
+ * others are Telegram channels that do not exist or belong to someone else (checked 2026-12-24).
  *
  * SEED_SOURCES only ever *adds* rows (see LocalSourceRepository.addMissingDefaults), so an install
  * that already stored a retired source keeps polling it. This list lets such an install drop them;
@@ -954,7 +1010,13 @@ export function seedProfileFor(
  *
  * A retired id must not come back through addMissingDefaults, hence ACTIVE_SEED_SOURCES below.
  */
-export const RETIRED_SOURCE_IDS = ["bellingcat-news"] as const;
+export const RETIRED_SOURCE_IDS = [
+  "bellingcat-news",
+  "brave1-tg",
+  "defense-blog-tg",
+  "grey-zone",
+  "ukraine-weapons",
+] as const;
 
 /** Seed rows that are still wanted, i.e. the seed minus anything retired. */
 export const ACTIVE_SEED_SOURCES: MonitoredSource[] = SEED_SOURCES.filter(

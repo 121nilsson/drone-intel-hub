@@ -5,6 +5,7 @@ import {
   SEED_SOURCES,
   seedProfileFor,
 } from "@/entities/source/seed";
+import { outletKey } from "@/entities/source/outlet-record";
 
 /**
  * Seed hygiene.
@@ -58,6 +59,13 @@ describe("seeded sources", () => {
     }
     const dupes = [...byHandle.entries()].filter(([, ids]) => ids.length > 1);
     expect(dupes.map(([handle, ids]) => `${handle} <- ${ids.join(", ")}`)).toEqual([]);
+  });
+
+  it("reads two channels of one outlet as one outlet", () => {
+    // Different hosts, one newsroom: under two names each would confirm the other's figures.
+    const key = (id: string) => outletKey(active.find((s) => s.id === id)!.name);
+    expect(key("defense-express-ua")).toBe(key("defense-express"));
+    expect(key("rebel44cz")).toBe(key("oryxspioenkop"));
   });
 
   it("does not point an RSS source at a page URL or a Web source at a feed-shaped path", () => {
