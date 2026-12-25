@@ -1,15 +1,18 @@
 import { Images } from "lucide-react";
 import { useMemo, useState } from "react";
-import { groupMembers } from "@/entities/drone/identity-group";
+import { groupMembers, retiredInForce } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
 import {
   groupPhotos,
+  groupRecord,
   isNotASighting,
   resemblanceOnly,
   resemblanceTo,
+  thumbCopies,
+  thumbHolder,
   type PhotoGroup,
 } from "@/entities/media/gallery";
-import { placementOf } from "@/entities/media/placement";
+import { filingOf, placementOf, type Filing } from "@/entities/media/placement";
 import {
   isEvidence,
   type DispatchMedia,
@@ -41,16 +44,18 @@ import { SectionLink } from "./dossier-navigation";
  *
  * A post is filed under every system it names, so its pictures reach each of them. Pictures the
  * reader places elsewhere (people, or another system the post is about) are set aside in a closed
- * row with the reason (entities/media/placement.ts). The thumbs under each picture are optional:
+ * row with the reason, and pictures of posts that only mention this system in another
+ * (entities/media/placement.ts). The thumbs under each picture are optional:
  * they override that placement on this page only.
  */
 const UNLINKED_SOURCE = "A post not linked to this system";
-const NONE: ReadonlySet<string> = new Set();
 
 interface Aside {
   asset: string;
   /** Where the thumb is kept: the group's first copy, or the picture itself. */
   thumbOn: string;
+  /** Every copy that holds one for this entry. */
+  thumbCopies?: readonly string[];
   item: LightboxItem;
   why: string;
 }
@@ -61,10 +66,18 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
   const dispatches = useDispatches();
   const [blur] = useImageBlur();
   // A merged entry answers to several ids; posts were filed under whichever one named the system.
-  const ids = useMemo(
-    () => new Set([drone.id, ...groupMembers(drone.id, svc.drones.list()).map((d) => d.id)]),
-    [svc, drone.id],
-  );
+  const { ids, names, inCatalogue } = useMemo(() => {
+    const catalog = svc.drones.list();
+    const members = [drone, ...groupMembers(drone.id, catalog)];
+    const live = new Set(catalog.filter((d) => !retiredInForce(d)).map((d) => d.id));
+    return {
+      inCatalogue: (id: string) => live.has(id),
+      ids: new Set(members.map((d) => d.id)),
+      names: [
+        ...new Set(members.flatMap((d) => [d.name, d.cyrillic ?? "", ...(d.aliases ?? [])])),
+      ].filter(Boolean),
+    };
+  }, [svc, drone]);
   const { hidden, onRemoved } = useRemovedImages();
   const posts = useMemo(() => {
     const linked = dispatches.filter((d) => d.droneIds?.some((id) => ids.has(id)));
@@ -76,11 +89,15 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
       : linked;
   }, [dispatches, ids, hidden]);
   const byPost = useMemo(() => new Map(posts.map((d) => [d.id, d])), [posts]);
-  const groups = useMemo(() => groupPhotos(posts), [posts]);
+  // Every copy's record, not only the shown one's: they say which pictures are crops of one photo.
+  const own = useMediaAssets(
+    useMemo(
+      () => posts.flatMap((d) => (d.media ?? []).filter(isEvidence).map((m) => m.asset!)),
+      [posts],
+    ),
+  );
+  const groups = useMemo(() => groupPhotos(posts, own), [posts, own]);
   const found = useResemblances(useMemo(() => (preview ? [] : [...ids]), [ids, preview]));
-  // The first copy is fetched too: the thumb is kept on it, because a larger copy arriving later
-  // replaces the copy shown but never the first one.
-  const own = useMediaAssets(groups.flatMap((g) => [g.asset, g.key]));
   // Thumbs given on this page since it loaded, laid over the records fetched with the pictures.
   const [thumbs, setThumbs] = useState<ReadonlyMap<string, Record<string, ImageVerdict>>>(
     new Map(),
@@ -88,10 +105,10 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
   const onThumb = (asset: string, verdicts: Record<string, ImageVerdict>) =>
     setThumbs((t) => new Map(t).set(asset, verdicts));
   const resembling = useMemo(
-    () => resemblanceOnly(found, new Set(groups.map((g) => g.asset)), ids),
+    () => resemblanceOnly(found, new Set(groups.flatMap((g) => g.assets)), ids),
     [found, groups, ids],
   );
-  const assets = useMemo(() => {
+  const records = useMemo(() => {
     const all = new Map<string, MediaAsset>([...own, ...resembling.map((a) => [a.id, a] as const)]);
     for (const [id, verdicts] of thumbs) {
       const a = all.get(id);
@@ -99,8 +116,18 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
     }
     return all;
   }, [own, resembling, thumbs]);
+  // The same records, with what any copy of a photo is known by on the copy its tile shows.
+  const assets = useMemo(() => {
+    const all = new Map(records);
+    for (const g of groups) {
+      const r = groupRecord(g, records);
+      if (r) all.set(g.asset, r);
+    }
+    return all;
+  }, [records, groups]);
   const [open, setOpen] = useState<number | null>(null);
   const [asideOpen, setAsideOpen] = useState(false);
+  const [mentionedOpen, setMentionedOpen] = useState(false);
 
   // The image record of the copy each group shows, from the post that carried it.
   const itemOf = (g: PhotoGroup): LightboxItem | undefined => {
@@ -110,19 +137,21 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
       ? { media, dispatchId: d.id, sourceName: d.sourceName, at: g.shownIn.at, postUrl: d.url }
       : undefined;
   };
-  // The other entries the posts that carried a picture are filed under.
-  const filedWith = (g: PhotoGroup): ReadonlySet<string> => {
-    const out = new Set<string>();
-    for (const p of g.posts)
-      for (const id of byPost.get(p.dispatchId)?.droneIds ?? []) if (!ids.has(id)) out.add(id);
-    return out;
-  };
-  // What is known about a group's picture: the copy shown, with the thumbs kept on its first copy.
-  const placedAsset = (g: PhotoGroup): MediaAsset | undefined => {
-    const shown = assets.get(g.asset);
-    const first = g.key === g.asset ? undefined : assets.get(g.key)?.verdicts;
-    return shown && first ? { ...shown, verdicts: { ...shown.verdicts, ...first } } : shown;
-  };
+  const filings = useMemo(
+    () =>
+      new Map<string, Filing>(
+        groups.map((g) => [
+          g.key,
+          filingOf(
+            g.posts.flatMap((p) => byPost.get(p.dispatchId) ?? []),
+            ids,
+            names,
+            inCatalogue,
+          ),
+        ]),
+      ),
+    [groups, byPost, ids, names, inCatalogue],
+  );
   const extraItem = (a: MediaAsset): LightboxItem => ({
     media: { url: "", kind: "photo", asset: a.id, width: a.width, height: a.height },
     dispatchId: a.firstDispatchId,
@@ -133,23 +162,31 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
 
   const visible = groups.filter((g) => !hidden.has(g.asset));
   const aside: Aside[] = [];
+  const mentioned: Aside[] = [];
   const kept: PhotoGroup[] = [];
   for (const g of visible) {
-    const p = placementOf(placedAsset(g), ids, filedWith(g));
+    const p = placementOf(assets.get(g.asset), ids, filings.get(g.key));
     const item = p.setAside ? itemOf(g) : undefined;
-    if (p.setAside && item) aside.push({ asset: g.asset, thumbOn: g.key, item, why: p.why });
+    if (p.setAside && item)
+      (p.by === "post" ? mentioned : aside).push({
+        asset: g.asset,
+        thumbOn: thumbHolder(g, drone.id, records),
+        thumbCopies: thumbCopies(g, drone.id, records),
+        item,
+        why: p.why,
+      });
     else kept.push(g);
   }
   const extra: MediaAsset[] = [];
   for (const a of resembling.filter((x) => !hidden.has(x.id))) {
-    const p = placementOf(assets.get(a.id) ?? a, ids, NONE);
+    const p = placementOf(assets.get(a.id) ?? a, ids);
     if (p.setAside) aside.push({ asset: a.id, thumbOn: a.id, item: extraItem(a), why: p.why });
     else extra.push(a);
   }
 
   // The section list links here, so the panel is always present and says when it is empty.
   if (preview && !kept.length) return null;
-  if (kept.length === 0 && extra.length === 0 && aside.length === 0)
+  if (kept.length === 0 && extra.length === 0 && aside.length === 0 && mentioned.length === 0)
     return (
       <Panel id="images" icon={Images} title="Images" className="lg:col-span-2">
         <p className="text-sm text-muted-foreground">
@@ -164,19 +201,21 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
   const items = [
     ...ordered.map(itemOf).filter((x): x is LightboxItem => !!x),
     ...extra.map(extraItem),
-    // Set-aside pictures join the viewer's sequence only while their row is open, so paging
+    // Pictures in a closed row join the viewer's sequence only while it is open, so paging
     // through this system's pictures never walks into them.
+    ...(mentionedOpen ? mentioned.map((x) => x.item) : []),
     ...(asideOpen ? aside.map((x) => x.item) : []),
   ];
   // Items are rebuilt each render, so a picture's place is found by its asset.
   const openAsset = (asset: string) => setOpen(items.findIndex((x) => x.media.asset === asset));
 
-  const thumbsFor = (thumbOn: string) =>
+  const thumbsFor = (thumbOn: string, copies?: readonly string[]) =>
     !preview && (
       <ImageVerdictButtons
         asset={thumbOn}
+        copies={copies ?? []}
         droneId={drone.id}
-        current={assets.get(thumbOn)?.verdicts?.[drone.id]?.verdict}
+        current={records.get(thumbOn)?.verdicts?.[drone.id]?.verdict}
         onChange={onThumb}
       />
     );
@@ -203,11 +242,11 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
                   <p className="min-w-0 text-xs text-muted-foreground">
                     First seen here {g.firstSeen.at.slice(0, 10)} · {g.firstSeen.sourceName}
                   </p>
-                  {thumbsFor(g.key)}
+                  {thumbsFor(thumbHolder(g, drone.id, records), thumbCopies(g, drone.id, records))}
                 </div>
                 <p className="font-mono text-2xs text-muted-foreground">
                   {g.outlets} {g.outlets === 1 ? "outlet" : "outlets"}
-                  {g.versions > 1 && ` · ${g.versions} versions`}
+                  {g.assets.length > 1 && ` · ${g.assets.length} versions`}
                 </p>
                 <ResemblanceNote asset={assets.get(g.asset)} ids={ids} />
               </li>
@@ -217,7 +256,45 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
       </div>
     );
 
-  const featured = ordered[0];
+  const closedRow = (
+    title: string,
+    description: string,
+    list: readonly Aside[],
+    isOpen: boolean,
+    onOpenChange: (open: boolean) => void,
+  ) =>
+    list.length > 0 && (
+      <DisclosureRow
+        as="div"
+        title={title}
+        count={list.length}
+        description={description}
+        open={isOpen}
+        onToggle={() => onOpenChange(!isOpen)}
+      >
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {list.map((x) => (
+            <li key={x.asset} className="min-w-0 space-y-1">
+              <Thumb
+                m={x.item.media}
+                sourceName={x.item.sourceName}
+                blur={blur}
+                asset={assets.get(x.asset)}
+                size="aspect-square w-full"
+                onOpen={() => openAsset(x.asset)}
+              />
+              <div className={captionClass}>
+                <p className="min-w-0 text-xs text-muted-foreground">{x.why}</p>
+                {thumbsFor(x.thumbOn, x.thumbCopies)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </DisclosureRow>
+    );
+
+  // The page's one main picture: the newest photograph a model says shows this system, else the newest.
+  const featured = photographs.find((g) => resemblanceTo(assets.get(g.asset), ids)) ?? ordered[0];
   const featureItem = featured && itemOf(featured);
   const viewer = open !== null && open >= 0 && (
     <MediaLightbox
@@ -287,34 +364,19 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
             </ul>
           </div>
         )}
-        {aside.length > 0 && (
-          <DisclosureRow
-            as="div"
-            title="Set aside: not pictures of this system"
-            count={aside.length}
-            description="Pictures a model reads as people or as another system, or that an analyst marked. Nothing is deleted; a thumb up brings one back."
-            open={asideOpen}
-            onToggle={() => setAsideOpen((o) => !o)}
-          >
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {aside.map((x) => (
-                <li key={x.asset} className="min-w-0 space-y-1">
-                  <Thumb
-                    m={x.item.media}
-                    sourceName={x.item.sourceName}
-                    blur={blur}
-                    asset={assets.get(x.asset)}
-                    size="aspect-square w-full"
-                    onOpen={() => openAsset(x.asset)}
-                  />
-                  <div className={captionClass}>
-                    <p className="min-w-0 text-xs text-muted-foreground">{x.why}</p>
-                    {thumbsFor(x.thumbOn)}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </DisclosureRow>
+        {closedRow(
+          "From posts that mention this system",
+          "The post names this system among others, and nothing says the picture shows it. A thumb up moves one to the pictures above.",
+          mentioned,
+          mentionedOpen,
+          setMentionedOpen,
+        )}
+        {closedRow(
+          "Set aside: not pictures of this system",
+          "Pictures a model reads as people or as another system, or that an analyst marked. Nothing is deleted; a thumb up brings one back.",
+          aside,
+          asideOpen,
+          setAsideOpen,
         )}
       </div>
       {viewer}

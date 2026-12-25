@@ -172,6 +172,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       'Lets a second vision model from another provider look at a stored picture blind (without the first reader\'s answer or the post) and say which catalogue entry it resembles. If it names the same entry the note is marked "second reader agrees"; if it names another entry or none, the note "resembles X" is struck and kept with the reason. At most ten pictures a run, within the image output ceiling. A resemblance is only ever a displayed say-so: no gate, consensus rule or identity loop reads it, so nothing in the catalogue changes. Needs a vision model for two providers. Every withdrawal is written to the ledger. Off reads nothing and spends nothing.',
   },
+  image_copies: {
+    env: "IMAGE_COPIES",
+    default: true,
+    description:
+      "Lets an hourly job compare the stored pictures that meet on one system's page by their content, so two crops of one photograph are one tile there. No model is asked and nothing is deleted, merged or taken off a post: only how a system's page groups its pictures changes, and the other versions stay reachable from the picture. Pictures a model has read as cards, tables, maps or screenshots are left to the hash. Each run that finds a copy writes one ledger event, with an undo that keeps those pictures apart for good. Off compares nothing, and every page shows the crops as pictures of their own again at once.",
+  },
   image_reader_vote: {
     env: "IMAGE_READER_VOTE",
     default: true,

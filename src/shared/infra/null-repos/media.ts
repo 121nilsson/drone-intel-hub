@@ -32,6 +32,16 @@ export const nullMediaRepo: MediaRepo = {
   },
   async setReading() {},
   async noteReadFailure() {},
+  async comparedPairs() {
+    return [];
+  },
+  async savePairs() {},
+  async copiesOf() {
+    return new Map();
+  },
+  async rejectPairs() {
+    return 0;
+  },
   async withResemblance() {
     return [];
   },

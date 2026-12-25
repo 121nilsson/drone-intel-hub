@@ -11,6 +11,7 @@ import {
   fetchLedgerPage,
   undoMergedReport,
 } from "@/shared/infra/autonomy/autonomy.functions";
+import { undoImageCopies } from "@/shared/infra/media/media.functions";
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
@@ -679,6 +680,14 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             question="Take back everything this run read? Its incidents leave the Events page and these posts are not read for incidents again."
             taken="Taken back. The incidents leave the Events page within a minute."
             run={() => changeIncidents(() => undoIncidentRun({ data: { target: e.targetId } }))}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "image_copies_found" && !e.reversedBy && (
+          <TakeBack
+            question="Take these matches apart? Each picture is a tile of its own again on the systems' pages, and these pairs are never matched again."
+            taken="Taken back. The pictures are apart when a page is next opened."
+            run={() => undoImageCopies({ data: { run: e.targetId } })}
             onDone={onReleased}
           />
         )}

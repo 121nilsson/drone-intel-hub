@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placementOf, verdictFor } from "@/entities/media/placement";
+import { filingOf, placementOf, verdictFor, type Filing } from "@/entities/media/placement";
 import type { ImageReading, MediaAsset } from "@/entities/media/types";
 
 const reading = (r: Partial<ImageReading>): ImageReading => ({
@@ -26,8 +26,16 @@ const asset = (extra: Partial<MediaAsset> = {}): MediaAsset => ({
 });
 
 const LANCET = new Set(["lancet"]);
-const SHAHED = new Set(["shahed"]);
-const NONE = new Set<string>();
+/** A post whose headline names this system and that is also filed under `others`. */
+const filed = (...others: string[]): Filing => ({
+  others: new Set(others),
+  only: others.length === 0,
+  headline: true,
+});
+const SHAHED = filed("shahed");
+const NONE = filed();
+/** A post that only mentions this system among others. */
+const MENTION: Filing = { others: new Set(["shahed"]), only: false, headline: false };
 const shows = (droneId: string, more: object = {}) => ({
   resembles: { droneId, name: droneId[0]!.toUpperCase() + droneId.slice(1), why: "wings", ...more },
 });
@@ -80,9 +88,7 @@ describe("placementOf: the reader places the picture", () => {
 
   it("treats a merged entry's ids as this system", () => {
     const a = asset({ reading: reading(shows("lancet-3")) });
-    expect(placementOf(a, new Set(["lancet", "lancet-3"]), new Set(["lancet-3"])).setAside).toBe(
-      false,
-    );
+    expect(placementOf(a, new Set(["lancet", "lancet-3"]), filed("lancet-3")).setAside).toBe(false);
   });
 });
 
@@ -112,5 +118,62 @@ describe("placementOf: the analyst's thumb outranks the reader on this page only
       },
     });
     expect(verdictFor(a, new Set(["lancet", "lancet-3"]))?.verdict).toBe("not_this");
+  });
+});
+
+describe("placementOf: a picture needs a reason to be on the page", () => {
+  it("lists a picture of a post that only mentions the system apart, read or not", () => {
+    for (const a of [undefined, asset(), asset({ reading: reading({}) })])
+      expect(placementOf(a, LANCET, MENTION)).toMatchObject({ setAside: true, by: "post" });
+  });
+
+  it("shows it when the reader names this system, or a thumb says so", () => {
+    expect(placementOf(asset({ reading: reading(shows("lancet")) }), LANCET, MENTION)).toEqual({
+      setAside: false,
+    });
+    const thumb = asset({ verdicts: { lancet: { verdict: "fits", at: "t" } } });
+    expect(placementOf(thumb, LANCET, MENTION)).toEqual({ setAside: false, by: "analyst" });
+  });
+
+  it("does not let a resemblance the second reader struck keep it", () => {
+    const a = asset({
+      reading: reading(shows("lancet", { withdrawn: { at: "x", by: "media:review", reason: "" } })),
+    });
+    expect(placementOf(a, LANCET, MENTION)).toMatchObject({ setAside: true, by: "post" });
+  });
+
+  it("keeps the reader's own reason when it has one", () => {
+    const a = asset({ reading: reading(shows("shahed")) });
+    expect(placementOf(a, LANCET, MENTION)).toMatchObject({ setAside: true, by: "reader" });
+  });
+
+  it("asks no post about a picture no post here carried", () => {
+    expect(placementOf(asset(), LANCET).setAside).toBe(false);
+  });
+});
+
+describe("filingOf", () => {
+  const post = (text: string, ...droneIds: string[]) => ({ text, droneIds });
+
+  it("one post about this system alone is enough, and a merged entry is this system", () => {
+    const ids = new Set(["lancet", "lancet-3"]);
+    const f = filingOf([post("x", "lancet", "shahed"), post("y", "lancet", "lancet-3")], ids, []);
+    expect(f).toEqual({ others: new Set(["shahed"]), only: true, headline: false });
+  });
+
+  it("does not count an entry that is retired or gone as another system", () => {
+    const f = filingOf([post("x", "lancet", "gone")], LANCET, [], (id) => id !== "gone");
+    expect(f).toMatchObject({ others: new Set(), only: true });
+  });
+
+  it("reads the first line only, whole words, in either script", () => {
+    const named = (text: string, name = "Lancet") =>
+      filingOf([post(text, "lancet", "shahed")], LANCET, [name]).headline;
+    expect(named("Lancet hits a radar\n\nBody")).toBe(true);
+    expect(named("\n Удар «Ланцетом» по РЛС\nBody")).toBe(true);
+    expect(named("A radar was hit\n\nIt was a Lancet.")).toBe(false);
+    expect(named("Geran-25 seen", "Geran-2")).toBe(false);
+    // A feed that puts title and text on one line: only its opening is a headline.
+    expect(named(`${"word ".repeat(60)}Lancet`)).toBe(false);
   });
 });

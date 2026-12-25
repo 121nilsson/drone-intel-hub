@@ -45,6 +45,8 @@ const toAsset = (r: Row): MediaAsset => ({
   ...(someVerdicts(r.verdicts) ? { verdicts: r.verdicts! } : {}),
 });
 
+const PAIR_SLICE = 1_000;
+
 /** PostgreSQL adapter for MediaRepo (migrations/036). */
 export function createPostgresMediaRepo(): MediaRepo {
   const sql = () => db();
@@ -176,6 +178,53 @@ export function createPostgresMediaRepo(): MediaRepo {
 
     async noteReadFailure(id) {
       await sql()`update media_assets set read_attempts = read_attempts + 1 where id = ${id}`;
+    },
+
+    async comparedPairs(ids, version) {
+      if (!ids.length) return [];
+      return await sql()<{ a: string; b: string }[]>`
+        select a, b from media_pairs
+         where (a = any(${[...ids]}) or b = any(${[...ids]}))
+           and (version = ${version} or rejected_at is not null)`;
+    },
+
+    async savePairs(pairs, version, run) {
+      // In slices: one statement takes at most 65,534 parameters, and a row has eight.
+      for (let i = 0; i < pairs.length; i += PAIR_SLICE) {
+        const rows = pairs.slice(i, i + PAIR_SLICE).map((p) => ({ ...p, version, run }));
+        await sql()`
+        insert into media_pairs ${sql()(rows, "a", "b", "same", "score", "detail", "cover", "version", "run")}
+        on conflict (a, b) do update
+           set same = excluded.same, score = excluded.score, detail = excluded.detail,
+               cover = excluded.cover, version = excluded.version, run = excluded.run,
+               compared_at = now()
+         where media_pairs.rejected_at is null`;
+      }
+    },
+
+    async copiesOf(ids) {
+      const out = new Map<string, string[]>();
+      if (!ids.length) return out;
+      const rows = await sql()<{ a: string; b: string }[]>`
+        select a, b from media_pairs
+         where same and rejected_at is null
+           and (a = any(${[...ids]}) or b = any(${[...ids]}))`;
+      const wanted = new Set(ids);
+      for (const { a, b } of rows)
+        for (const [x, y] of [
+          [a, b],
+          [b, a],
+        ] as const)
+          if (wanted.has(x)) out.set(x, [...(out.get(x) ?? []), y]);
+      return out;
+    },
+
+    async rejectPairs(run, at) {
+      const rows = await sql()`
+        update media_pairs set rejected_at = ${at}
+         where run = ${run} and same and rejected_at is null
+     returning a`;
+      return rows.length;
     },
 
     async withResemblance(limit) {

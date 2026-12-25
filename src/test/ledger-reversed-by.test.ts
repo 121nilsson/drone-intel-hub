@@ -58,6 +58,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       verifier_path_released: "verifier_path_held",
       external_answer_withdrawn: "external_answer_added",
       incidents_withdrawn: "incidents_read",
+      image_copies_withdrawn: "image_copies_found",
       candidate_merge_withdrawn: "candidate_auto_merged",
     });
     for (const [withdrawal, applied] of Object.entries(WITHDRAWAL_OF)) {

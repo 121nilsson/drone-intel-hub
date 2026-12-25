@@ -167,6 +167,11 @@ export interface MediaAsset {
    * other pages are untouched. Nothing waits for it: without one the reader places the picture.
    */
   verdicts?: Record<string, ImageVerdict>;
+  /**
+   * Other stored files that are the same photograph in another crop (media:copies). Filled when a
+   * page asks for its pictures; absent when none was found or the switch is off.
+   */
+  copies?: string[];
 }
 
 /** "fits": the picture shows this system. "not_this": it does not belong on this system's page. */

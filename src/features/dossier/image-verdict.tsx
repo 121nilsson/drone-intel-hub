@@ -12,11 +12,14 @@ import { Btn } from "@/shared/ui/primitives";
  */
 export function ImageVerdictButtons({
   asset,
+  copies = [],
   droneId,
   current,
   onChange,
 }: {
   asset: string;
+  /** Copies of the photo that hold a thumb too: taking it back clears those as well. */
+  copies?: readonly string[];
   droneId: string;
   current: ImageVerdictValue | undefined;
   onChange: (asset: string, verdicts: Record<string, ImageVerdict>) => void;
@@ -27,11 +30,16 @@ export function ImageVerdictButtons({
     setBusy(true);
     setError(undefined);
     try {
-      const res = await setImageVerdict({
-        data: { id: asset, droneId, verdict: current === v ? null : v },
-      });
-      if (res.ok) onChange(asset, res.verdicts);
-      else setError(res.reason);
+      const verdict = current === v ? null : v;
+      // An older thumb on another copy would otherwise come into force when this one goes.
+      for (const id of verdict ? [asset] : new Set([...copies, asset])) {
+        const res = await setImageVerdict({ data: { id, droneId, verdict } });
+        if (!res.ok) {
+          setError(res.reason);
+          return;
+        }
+        onChange(id, res.verdicts);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "the thumb was not saved");
     } finally {

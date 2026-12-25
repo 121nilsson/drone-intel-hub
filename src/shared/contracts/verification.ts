@@ -205,6 +205,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "image_removed",
   "image_verdict_set",
   "image_resemblance_withdrawn",
+  "image_copies_found",
+  "image_copies_withdrawn",
   "media_sweep_run",
   "image_reading_run",
   "image_text_added",
@@ -257,6 +259,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   verifier_path_released: "verifier_path_held",
   external_answer_withdrawn: "external_answer_added",
   incidents_withdrawn: "incidents_read",
+  image_copies_withdrawn: "image_copies_found",
   candidate_merge_withdrawn: "candidate_auto_merged",
 };
 

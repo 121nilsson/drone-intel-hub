@@ -68,7 +68,16 @@ export async function mediaStatus(): Promise<MediaStatus> {
 export async function lookupAssets(ids: readonly string[]): Promise<MediaAsset[]> {
   if (ids.length > MAX_ASSET_LOOKUP) throw new Error(`at most ${MAX_ASSET_LOOKUP} ids`);
   if (!ids.every(isAssetId)) throw new Error("not an asset id");
-  return await serverServices().media.getMany([...new Set(ids)]);
+  const media = serverServices().media;
+  const wanted = [...new Set(ids)];
+  const assets = await media.getMany(wanted);
+  if (!autonomySwitchEnabled("image_copies")) return assets;
+  // Best effort: without the comparisons a page only shows a crop as a picture of its own.
+  const copies = await media.copiesOf(wanted).catch(() => new Map<string, string[]>());
+  return assets.map((a) => {
+    const same = copies.get(a.id);
+    return same ? { ...a, copies: same } : a;
+  });
 }
 
 /**
