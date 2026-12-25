@@ -32,6 +32,7 @@ vi.mock("@/shared/infra/postgres/db.server", () => ({
 }));
 
 import { createPostgresAuditRepo } from "@/shared/infra/postgres/audit-repo.server";
+import { imageReaderKey, imageTextOf } from "@/entities/dispatch/post-text";
 import { createPostgresVerificationRepo } from "@/shared/infra/postgres/verification-repo.server";
 
 beforeEach(() => {
@@ -112,6 +113,24 @@ describe("the PostgreSQL verification adapter", () => {
     expect(await repo.usedToday(["verifier"])).toEqual({ input: 0, output: 0 });
     hoisted.setReply([]);
     expect(await repo.usedToday(["verifier"])).toEqual({ input: 0, output: 0 });
+  });
+
+  it("returns who read an image, model and provider: the image reader's vote is kept under both", async () => {
+    const repo = createPostgresVerificationRepo();
+    const read = {
+      asset: "a",
+      text: "Range 300 km",
+      model: "vendor/m",
+      provider: "relay",
+      at: "t",
+    };
+    const { provider: _none, ...older } = read;
+
+    hoisted.setReply([{ id: "p1", text: "", imageText: [read, older, { asset: 1 }] }]);
+    const [post] = await repo.postsForVerification(["p1"], []);
+
+    expect(post!.imageText).toEqual([read, older]);
+    expect(imageTextOf(post!)).toContain(`reader ${imageReaderKey("relay", "vendor/m")}`);
   });
 
   it("stores a control once per claim, kind and entailment version", async () => {

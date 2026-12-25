@@ -20,6 +20,8 @@ const imageTextFrom = (value: unknown): ImageText[] =>
             asset: o.asset,
             text: o.text,
             model: typeof o.model === "string" ? o.model : "",
+            // Part of the reader's key: without it no figure from an image keeps the reader's vote.
+            ...(typeof o.provider === "string" ? { provider: o.provider } : {}),
             at: typeof o.at === "string" ? o.at : "",
           },
         ]

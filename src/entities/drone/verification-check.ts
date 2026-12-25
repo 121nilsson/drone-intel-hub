@@ -87,8 +87,11 @@ import type { VerifierRule } from "./verification-rules";
  * because the sentence names it. No stored claim changed state by it; it guards the pages the gap
  * search will bring. A value with no figure in it is named as such before a plan is looked for, so
  * the second reader's vote cannot confirm "mid-range" as a range (claim-review.ts).
+ * 32: the rules are as in 31. The post is read back with the provider that read its images. Judged again
+ * under 31 without it, every figure from an image named a reader with no standing, and the image
+ * reader's 18 votes were taken back.
  */
-export const VERIFIER_VERSION = "deterministic-31";
+export const VERIFIER_VERSION = "deterministic-32";
 
 interface CheckInput {
   kind: VerificationKind;
