@@ -4,8 +4,10 @@ import {
 } from "@/entities/drone/relation-auto";
 import type { Drone, RelationKind } from "@/entities/drone/types";
 import {
+  groupLinkedKinds,
   relationProblem,
   withDeclinedRelation,
+  withoutDeclined,
   withRelation,
   withRelationReview,
   withUnlink,
@@ -23,14 +25,33 @@ export function linkSystems(
   at = new Date().toISOString(),
 ): Drone | undefined {
   // A merge group is one system: a link to or from a merged-away id is the kept entry's link.
-  const source = storedEntry(d.drones, sourceId);
-  const target = storedEntry(d.drones, targetId);
+  const sources = storedGroup(d.drones, sourceId);
+  const targets = storedGroup(d.drones, targetId);
+  const source = sources[0];
+  const target = targets[0];
   if (!source || !target) return undefined;
   if (relationProblem(source, target, kind, catalogueOf(d.drones))) return undefined;
+  const sourceIds = sources.map((m) => m.id);
+  const targetIds = targets.map((m) => m.id);
+  // An earlier unlink is recorded towards every member of the group, and would hide the new link.
   const apply = (fresh: Drone) =>
-    withRelation(fresh, target, kind, catalogueOf(d.drones), at, role);
+    withRelation(
+      withoutDeclined(fresh, targetIds, kind, at),
+      target,
+      kind,
+      catalogueOf(d.drones),
+      at,
+      role,
+    );
   const next = apply(source);
   d.drones.upsert(next, apply);
+  // A counterpart is turned down on both sides, and either side's word hides it.
+  if (kind === "counterpart_to")
+    for (const member of targets) {
+      const clear = (fresh: Drone) => withoutDeclined(fresh, sourceIds, kind, at);
+      const cleared = clear(member);
+      if (cleared !== member) d.drones.upsert(cleared, clear);
+    }
   return next;
 }
 
@@ -41,18 +62,42 @@ export function unlinkSystems(
   d: Pick<CatalogDeps, "drones">,
   at = new Date().toISOString(),
 ): Drone | undefined {
-  const source = storedEntry(d.drones, sourceId);
-  const target = storedEntry(d.drones, targetId);
-  if (!source || !target) return undefined;
+  // A merge group is shown as one entry, and the link it shows may be stored on a merged-away
+  // member or point at one: every member is cleared, on both sides.
+  const sources = storedGroup(d.drones, sourceId);
+  const targets = storedGroup(d.drones, targetId);
+  const source = sources[0];
+  if (!source || !targets[0] || source.id === targets[0].id) return undefined;
   // Both sides, each recording the unlink: a counterpart is listed on each, a parent may list its
   // variant, and a report naming both would otherwise bring the link back.
-  const unlinkSource = (fresh: Drone) => withUnlink(fresh, d.drones.get(target.id) ?? target, at);
-  const unlinkTarget = (fresh: Drone) => withUnlink(fresh, d.drones.get(source.id) ?? source, at);
-  const next = unlinkSource(source);
-  const t = unlinkTarget(target);
-  if (next !== source) d.drones.upsert(next, unlinkSource);
-  if (t !== target) d.drones.upsert(t, unlinkTarget);
-  return next;
+  const writes = [
+    ...unlinkGroup(sources, targets, d, at),
+    ...unlinkGroup(targets, sources, d, at),
+  ].filter((w) => w.next !== w.stored);
+  if (!writes.length) return undefined;
+  for (const w of writes) d.drones.upsert(w.next, w.apply);
+  return writes.find((w) => w.stored.id === source.id)?.next ?? source;
+}
+
+/**
+ * One side of an unlink: each member with its links to `others` turned down. The entry the group
+ * answers to records every kind too, because later reports are filed on it.
+ */
+function unlinkGroup(
+  group: readonly Drone[],
+  others: readonly Drone[],
+  d: Pick<CatalogDeps, "drones">,
+  at: string,
+) {
+  return group.map((stored, i) => {
+    // Read before anything is written: a replay on a changed document finds the others cleared.
+    const known = others.map((o, j) =>
+      i === 0 && j === 0 ? groupLinkedKinds(group, others) : groupLinkedKinds([stored], [o]),
+    );
+    const apply = (fresh: Drone) =>
+      others.reduce((next, o, j) => withUnlink(next, d.drones.get(o.id) ?? o, at, known[j]), fresh);
+    return { stored, next: apply(stored), apply };
+  });
 }
 
 /** See CatalogMutations.reviewRelation. */

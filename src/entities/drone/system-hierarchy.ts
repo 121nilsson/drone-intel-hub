@@ -45,6 +45,10 @@ export function isRelationActive(r: SystemRelationClaim): boolean {
   return r.review ? r.review.verdict === "confirmed" : r.status === "verified";
 }
 
+/** Whether a relation was turned down: the analyst's verdict first, else its status. */
+const isRelationRejected = (r: SystemRelationClaim): boolean =>
+  r.review ? r.review.verdict === "rejected" : r.status === "rejected";
+
 /** A stored edge, from its owner, whichever way it was written. */
 export interface Edge {
   from: string;
@@ -72,9 +76,7 @@ export function storedEdges(drone: Drone): Edge[] {
   // A link rejected as a typed claim is not revived from the legacy fields. A pending
   // suggestion is not a rejection: it leaves an existing link standing.
   const rejected = new Set(
-    (drone.relations ?? [])
-      .filter((r) => (r.review ? r.review.verdict === "rejected" : r.status === "rejected"))
-      .map((r) => `${r.targetSystemId}|${r.kind}`),
+    (drone.relations ?? []).filter(isRelationRejected).map((r) => `${r.targetSystemId}|${r.kind}`),
   );
   const legacy = (to: string, kind: RelationKind) => {
     if (!rejected.has(`${to}|${kind}`)) add({ from: drone.id, to, kind });
@@ -167,10 +169,7 @@ export function parentOf(drone: Drone, catalog: readonly Drone[]): Drone | undef
 /** Whether a relation of this kind to `targetId` was turned down on `drone`. */
 export function declined(drone: Drone, targetId: string, kind: RelationKind): boolean {
   return (drone.relations ?? []).some(
-    (r) =>
-      r.targetSystemId === targetId &&
-      r.kind === kind &&
-      (r.review ? r.review.verdict === "rejected" : r.status === "rejected"),
+    (r) => r.targetSystemId === targetId && r.kind === kind && isRelationRejected(r),
   );
 }
 
@@ -468,6 +467,21 @@ export function withDeclinedRelation(
   };
 }
 
+/** Relations of this kind turned down towards any of `targetIds`, dropped: the analyst links again. */
+export function withoutDeclined(
+  drone: Drone,
+  targetIds: readonly string[],
+  kind: RelationKind,
+  at: string,
+): Drone {
+  const relations = (drone.relations ?? []).filter(
+    (r) => !(r.kind === kind && targetIds.includes(r.targetSystemId) && isRelationRejected(r)),
+  );
+  return relations.length === (drone.relations ?? []).length
+    ? drone
+    : { ...drone, relations, updatedAt: at };
+}
+
 /** The analyst's "these are different systems", recorded on both entries. */
 export function withDistinct(drone: Drone, otherId: string, at: string): Drone {
   if (drone.distinctFrom?.includes(otherId) || drone.id === otherId) return drone;
@@ -536,7 +550,21 @@ export function legacyRelationsToMigrate(
  * Recorded, not just deleted: the pipeline writes legacy links again whenever a report names both
  * systems, and the repair would copy that back into a typed link, undoing the analyst's decision.
  */
-export function withUnlink(drone: Drone, other: Drone, at: string): Drone {
+export function withUnlink(
+  drone: Drone,
+  other: Drone,
+  at: string,
+  /** Kinds known to be linked before the unlink began: `other` may already be cleared. */
+  known: Iterable<RelationKind> = [],
+): Drone {
+  const kinds = new Set([...linkedKinds(drone, other), ...known]);
+  let next = withoutLegacyLinks(drone, other.id, at);
+  for (const kind of kinds) next = withDeclinedRelation(next, other.id, kind, at, true);
+  return next;
+}
+
+/** The kinds of link an unlink turns down on `drone`: what it states, and `other` listing it. */
+function linkedKinds(drone: Drone, other: Drone): Set<RelationKind> {
   const kinds = new Set<RelationKind>(
     (drone.relations ?? [])
       .filter((r) => r.targetSystemId === other.id && isRelationActive(r))
@@ -546,9 +574,18 @@ export function withUnlink(drone: Drone, other: Drone, at: string): Drone {
     kinds.add("variant_of");
   if (drone.counterpartIds.includes(other.id) || other.counterpartIds.includes(drone.id))
     kinds.add("counterpart_to");
-  let next = withoutLegacyLinks(drone, other.id, at);
-  for (const kind of kinds) next = withDeclinedRelation(next, other.id, kind, at, true);
-  return next;
+  return kinds;
+}
+
+/**
+ * Every kind of link between two merge groups, from the first one's side. A group is shown as one
+ * entry, and the link it shows may be held by any of its members.
+ */
+export function groupLinkedKinds(
+  group: readonly Drone[],
+  others: readonly Drone[],
+): Set<RelationKind> {
+  return new Set(group.flatMap((d) => others.flatMap((o) => [...linkedKinds(d, o)])));
 }
 
 /** The legacy links from `drone` to `otherId`, cleared; typed claims untouched. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  declined,
   legacyRelationsToMigrate,
   withDeclinedRelation,
   compileEffectiveSpecs,
@@ -13,6 +14,7 @@ import {
   withRelationReview,
   withoutRelationsTo,
 } from "@/entities/drone/system-hierarchy";
+import { catalogueView } from "@/entities/drone/identity-group";
 import { linkSystems, unlinkSystems } from "@/shared/infra/catalog-operations";
 import type { Drone, SystemRelationClaim } from "@/entities/drone/types";
 import type { DroneRepository } from "@/shared/contracts/repository";
@@ -243,6 +245,99 @@ describe("an unlink stays unlinked", () => {
     expect(storedEdges(a)).toEqual([]);
     expect(storedEdges(b)).toEqual([]);
     expect(legacyRelationsToMigrate([a, b], AT).size).toBe(0);
+  });
+
+  // The MQ-9A was filed as a variant of the Mk-82 bomb and later merged into the MQ-9A Reaper.
+  const merged = () =>
+    repo([
+      drone("reaper"),
+      drone("mq9a", {
+        mergedInto: "reaper",
+        mergedAt: AT,
+        variantOfId: "mk82",
+        relations: [rel("mk82", "variant_of")],
+      }),
+      drone("mk82", { variantIds: ["mq9a"] }),
+    ]);
+
+  it.each([
+    ["the variant", "reaper", "mk82"],
+    ["the parent", "mk82", "reaper"],
+  ])("removes a link a merged entry holds, from the page of %s", (_page, from, to) => {
+    const r = merged();
+    const view = () => catalogueView(r.drones.list());
+    const shown = (id: string) =>
+      resolveRelations(
+        view().find((d) => d.id === id)!,
+        view(),
+      );
+    expect(shown("reaper").map((e) => e.target.id)).toEqual(["mk82"]);
+    expect(unlinkSystems(from, to, r)?.id).toBe(from);
+    expect(shown("reaper")).toEqual([]);
+    expect(shown("mk82")).toEqual([]);
+    expect(r.byId.get("mk82")!.variantIds).toEqual([]);
+    expect(legacyRelationsToMigrate(r.drones.list(), AT).size).toBe(0);
+    // Taking the merge back does not bring the link back, and neither does a later report.
+    expect(storedEdges(r.byId.get("mq9a")!)).toEqual([]);
+    expect(storedEdges({ ...r.byId.get("reaper")!, variantOfId: "mk82" })).toEqual([]);
+  });
+
+  it("removes a link that points at an entry merged into the other system", () => {
+    const r = repo([
+      drone("a", { counterpartIds: ["old"] }),
+      drone("keep"),
+      drone("old", { mergedInto: "keep", mergedAt: AT, counterpartIds: ["a"] }),
+    ]);
+    unlinkSystems("a", "keep", r);
+    const view = catalogueView(r.drones.list());
+    expect(view.flatMap((d) => resolveRelations(d, view))).toEqual([]);
+  });
+
+  it("can be linked again, also when the unlinked entry was merged into the target", () => {
+    const r = repo([
+      drone("a", { variantOfId: "old", relations: [rel("old", "variant_of")] }),
+      drone("keep"),
+      drone("old", { mergedInto: "keep", mergedAt: AT }),
+    ]);
+    unlinkSystems("a", "keep", r);
+    linkSystems("a", "keep", "variant_of", r);
+    const view = catalogueView(r.drones.list());
+    expect(
+      resolveRelations(
+        view.find((d) => d.id === "a")!,
+        view,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("can make a counterpart again, though the unlink was recorded on both sides", () => {
+    const r = repo([drone("a", { counterpartIds: ["b"] }), drone("b", { counterpartIds: ["a"] })]);
+    unlinkSystems("a", "b", r);
+    linkSystems("a", "b", "counterpart_to", r);
+    for (const id of ["a", "b"])
+      expect(resolveRelations(r.byId.get(id)!, r.drones.list())).toHaveLength(1);
+  });
+
+  it("records the unlink again when a write is replayed on a changed document", () => {
+    const r = repo([
+      drone("p", { variantIds: ["don"] }),
+      drone("keep"),
+      drone("don", { mergedInto: "keep", mergedAt: AT }),
+    ]);
+    const before = new Map(r.byId);
+    const replays = new Map<string, (d: Drone) => Drone>();
+    const upsert = r.drones.upsert;
+    r.drones.upsert = (d, replay) => {
+      if (replay) replays.set(d.id, replay);
+      upsert(d);
+    };
+    unlinkSystems("p", "keep", r);
+    for (const id of ["don", "keep"])
+      expect(declined(replays.get(id)!(before.get(id)!), "p", "variant_of")).toBe(true);
+  });
+
+  it("says so when there was nothing to unlink", () => {
+    expect(unlinkSystems("a", "b", repo([drone("a"), drone("b")]))).toBeUndefined();
   });
 
   it("hides a turned-down variant though the parent still lists it", () => {

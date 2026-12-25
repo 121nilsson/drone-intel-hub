@@ -203,8 +203,9 @@ export interface CatalogMutations {
     role?: string,
   ): Drone | undefined;
   /**
-   * Remove every link between two entries, typed and legacy, on both sides - a legacy link left
-   * behind would be copied back by the repair. Returns the updated source entry.
+   * Remove every link between two entries, typed and legacy, on both sides and on every entry
+   * merged into either - a legacy link left behind would be copied back by the repair. Returns the
+   * source entry, or undefined when there was nothing to remove or either entry is gone.
    */
   unlinkSystems(sourceId: string, targetId: string): Drone | undefined;
   /** The analyst's verdict on a suggested relation, or null to clear it. */
