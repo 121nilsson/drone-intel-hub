@@ -102,8 +102,8 @@ export function EntryKindPanel({ id }: { id?: string }) {
           <p className="mt-2 text-xs text-muted-foreground">
             How often each was wrong when it gave that answer, on names whose kind Wikidata gives,
             in the last {status.bar.windowDays} days. An answer counts when both have given it at
-            least {status.bar.controls} times and their error is under {percent(status.bar.budget)}{" "}
-            with 95 % certainty.
+            least {status.bar.controls} times and are proven under {percent(status.bar.budget)}{" "}
+            wrong. The proof is 95 % sure for one look, and is read after every run.
           </p>
           <p className="mt-2 text-sm tabular-nums">
             Scopes set: <Taken {...status.scoped} />. Entries retired: <Taken {...status.retired} />

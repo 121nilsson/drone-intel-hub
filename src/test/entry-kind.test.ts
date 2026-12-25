@@ -6,6 +6,7 @@ import {
   ENTRY_KINDS,
   kindCase,
   kindControlNames,
+  kindControlsEnough,
   kindReadIsFresh,
   kindStanding,
   kindVerdict,
@@ -169,6 +170,15 @@ describe("reading a reply", () => {
     expect(kindStanding(t, "counter_uas")).toMatchObject({ decided: 5, errors: 5, votes: false });
     expect(kindStanding(t, "other")).toMatchObject({ decided: 25, errors: 0, votes: false });
   });
+  it("asks on while one wrong answer keeps the vote away", () => {
+    const enough = (decided: number, errors: number) =>
+      kindControlsEnough({ other: { decided, errors } }, "other");
+    expect(enough(40, 0)).toBe(true);
+    expect(enough(40, 1)).toBe(false);
+    expect(kindStanding({ other: { decided: 76, errors: 3 } }, "other").votes).toBe(true);
+    expect(enough(76, 3)).toBe(true);
+    expect(enough(100, 20)).toBe(true);
+  });
   it("gives a verdict only when both readers gave the same answer", () => {
     const yes = readKindReply({ answer: "unmanned", quote: KESTREL }, ["Kestrel K7"], posts);
     const tallies = new Map(READERS.map((r) => [r, { unmanned: { decided: 40, errors: 0 } }]));
@@ -197,10 +207,12 @@ describe("the names whose kind is known", () => {
       expect(items.every((q) => /^Q\d+$/.test(q))).toBe(true);
     }
   });
-  it("takes the answers in turn, in an order that changes by the day", () => {
+  it("takes the names asked least often first, in an order that changes by the day", () => {
     const first = kindControlNames("2026-12-25");
-    expect(first.slice(0, 4).map((c) => c.expect)).toEqual([...ENTRY_KINDS]);
-    expect(kindControlNames("2026-12-26").map((c) => c.name)).not.toEqual(first.map((c) => c.name));
+    expect(kindControlNames("2026-12-26").other).not.toEqual(first.other);
+    const again = kindControlNames("2026-12-25", new Map([[first.other[0]!, 1]]));
+    expect(again.other.at(-1)).toBe(first.other[0]);
+    expect(again.other[0]).toBe(first.other[1]);
   });
 });
 
@@ -274,6 +286,46 @@ describe("the loop", () => {
     });
   });
 
+  it("asks every kind as often while one answer still needs more", async () => {
+    // "other" is short of answers; a wrong "other" can only come from a name of another kind.
+    await identityLoopSetup([], {
+      reports: Object.fromEntries(
+        ENTRY_KINDS.flatMap((k) => Object.keys(ENTRY_KIND_ANSWERS[k])).map((n, i) => [
+          n,
+          [post(`c${i}`, `The ${n} was shown at the fair.`)],
+        ]),
+      ),
+      at: AT,
+      history: [past({ other: { decided: 40, errors: 1 } })],
+    });
+    say({ answer: "unclear", quote: "" });
+    expect(await runEntryKind({ now: NOW, maxControls: 12 })).toMatchObject({ controls: 12 });
+    const asked = vi.mocked(ask).mock.calls.map((c) => c[2]);
+    for (const kind of ENTRY_KINDS)
+      expect(
+        new Set(
+          asked.filter((p) =>
+            Object.keys(ENTRY_KIND_ANSWERS[kind]).some((n) => p.includes(`The ${n} was`)),
+          ),
+        ).size,
+      ).toBe(3);
+  });
+
+  it("records which known name a reader got wrong", async () => {
+    const name = Object.keys(ENTRY_KIND_ANSWERS.other)[0]!;
+    const text = `The ${name} was shown at the fair on Monday.`;
+    const w = await identityLoopSetup([], {
+      reports: { [name]: [post("c1", text)] },
+      at: AT,
+      history: [],
+    });
+    say({ answer: "unmanned", quote: text }, { answer: "other", quote: text });
+    await runEntryKind({ now: NOW });
+    expect(w.events[0]!.after).toMatchObject({
+      wrong: [{ name, postId: "c1", expect: "other", reader: READERS[0], answer: "unmanned" }],
+    });
+  });
+
   it("does not count the same known name with the same report twice", async () => {
     const name = Object.keys(ENTRY_KIND_ANSWERS.other)[0]!;
     const before = past();
@@ -323,7 +375,7 @@ describe("the loop", () => {
   });
 
   it("does not spend a known name on one reader, and stops when one is silent", async () => {
-    const names = Object.keys(ENTRY_KIND_ANSWERS.other);
+    const names = ENTRY_KINDS.flatMap((k) => Object.keys(ENTRY_KIND_ANSWERS[k]));
     const w = await identityLoopSetup([], {
       reports: Object.fromEntries(
         names.map((n, i) => [n, [post(`c${i}`, `The ${n} was shown at the fair.`)]]),

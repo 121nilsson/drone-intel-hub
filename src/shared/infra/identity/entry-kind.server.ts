@@ -6,10 +6,10 @@ import {
   ENTRY_KIND_ACTOR,
   ENTRY_KINDS,
   entryKindPrompt,
-  KIND_CONTROLS_WANTED,
-  KIND_POSTS,
+  KIND_QUESTIONS_MOST,
   kindCase,
   kindControlNames,
+  kindControlsEnough,
   kindReadIsFresh,
   kindStanding,
   kindVerdict,
@@ -128,6 +128,11 @@ interface RunRecord {
   controls: Record<string, KindTally>;
   /** The known names asked, each with its report: the same question twice is one answer. */
   asked: string[];
+  /**
+   * The wrong answers, to see what a reader gets wrong. A name is never taken out for it: a known
+   * answer is corrected from its Wikidata item only (entry-kind-answers.ts).
+   */
+  wrong: { name: string; postId: string; expect: EntryKind; reader: string; answer: string }[];
 }
 
 /** What the runs inside the window recorded: each reader's answers, and the questions asked. */
@@ -223,10 +228,11 @@ export async function runEntryKind(
     return report;
   }
   report.readers = readers.map(readerKey);
-  const thisRun: RunRecord = { controls: {}, asked: [] };
+  const thisRun: RunRecord = { controls: {}, asked: [], wrong: [] };
   const outcomes: Record<string, string> = {};
   let stop = "";
   let silent = 0;
+  const controlPosts = new Map<string, Post[]>();
 
   // 2. Names whose kind is known, first, so this run's answers count towards its own decisions.
   await askControls();
@@ -326,48 +332,79 @@ export async function runEntryKind(
     return silent === 0;
   }
 
+  /**
+   * One question of each kind at a time, for as long as any answer needs more. A wrong "unmanned"
+   * can only come from a name of another kind: asking only the kinds still short of answers would
+   * leave out the names that show the errors, and thin them out with easy ones.
+   */
   async function askControls() {
-    let tried = 0;
     const wanted = opts.maxControls ?? KIND_CONTROLS_PER_RUN;
-    const enough = (kind: EntryKind) =>
-      report.readers.every((r) => (tallies.get(r)?.[kind]?.decided ?? 0) >= KIND_CONTROLS_WANTED);
-    const postsOf = new Map<string, Post[]>();
-    // A name comes back with another report only once every name has had its turn.
-    for (let round = 0; round < KIND_POSTS; round++)
-      for (const { name, expect } of kindControlNames(at.slice(0, 10))) {
+    const enough = () =>
+      asked.size >= KIND_QUESTIONS_MOST ||
+      ENTRY_KINDS.every((k) =>
+        report.readers.every((r) => kindControlsEnough(tallies.get(r) ?? {}, k)),
+      );
+    const times = new Map<string, number>();
+    for (const key of asked) {
+      const name = key.slice(0, key.indexOf("|"));
+      times.set(name, (times.get(name) ?? 0) + 1);
+    }
+    const names = kindControlNames(at.slice(0, 10), times);
+    let tried = 0;
+    while (!enough()) {
+      let ranOut = false;
+      for (const expect of ENTRY_KINDS) {
         if (tried >= wanted || stop) return;
-        if (enough(expect)) continue;
-        const posts =
-          postsOf.get(name) ??
-          kindCase(
-            [name],
-            showable(await services.verification.postsMentioning(name, POSTS_PER_NAME)),
-            POSTS_PER_NAME,
-          )?.posts ??
-          [];
-        postsOf.set(name, posts);
-        const post = posts.find((p) => !asked.has(`${name}|${p.id}`));
-        if (!post) continue;
+        const next = await nextControl(names[expect]);
+        if (!next) {
+          ranOut = true;
+          continue;
+        }
         tried++;
-        const result = await askKind(readers!, name, [post]);
-        if ("stop" in result) {
-          stop = result.stop;
-          return;
-        }
-        // Asked is what both answered: a question spent on one reader is lost to the other.
-        if (!bothAnswered(result.answers)) continue;
-        report.controls++;
-        asked.add(`${name}|${post.id}`);
-        thisRun.asked.push(`${name}|${post.id}`);
-        for (const [reader, reading] of result.answers) {
-          tallies.set(reader, addKindAnswer(tallies.get(reader) ?? {}, expect, reading.answer));
-          thisRun.controls[reader] = addKindAnswer(
-            thisRun.controls[reader] ?? {},
-            expect,
-            reading.answer,
-          );
-        }
+        await askControl(next.name, next.post, expect);
       }
+      // Without a question of every kind the mix is no longer even.
+      if (ranOut) return;
+    }
+  }
+
+  /** The first name with a report it was not asked with, moved last so that the others come first. */
+  async function nextControl(names: string[]): Promise<{ name: string; post: Post } | undefined> {
+    for (let i = 0; i < names.length; i++) {
+      const name = names.shift()!;
+      names.push(name);
+      const posts =
+        controlPosts.get(name) ??
+        kindCase(
+          [name],
+          showable(await services.verification.postsMentioning(name, POSTS_PER_NAME)),
+          POSTS_PER_NAME,
+        )?.posts ??
+        [];
+      controlPosts.set(name, posts);
+      const post = posts.find((p) => !asked.has(`${name}|${p.id}`));
+      if (post) return { name, post };
+    }
+    return undefined;
+  }
+
+  async function askControl(name: string, post: Post, expect: EntryKind) {
+    const result = await askKind(readers!, name, [post]);
+    if ("stop" in result) {
+      stop = result.stop;
+      return;
+    }
+    // Asked is what both answered: a question spent on one reader is lost to the other.
+    if (!bothAnswered(result.answers)) return;
+    report.controls++;
+    asked.add(`${name}|${post.id}`);
+    thisRun.asked.push(`${name}|${post.id}`);
+    for (const [reader, { answer }] of result.answers) {
+      tallies.set(reader, addKindAnswer(tallies.get(reader) ?? {}, expect, answer));
+      thisRun.controls[reader] = addKindAnswer(thisRun.controls[reader] ?? {}, expect, answer);
+      if (answer !== expect && answer !== "unclear")
+        thisRun.wrong.push({ name, postId: post.id, expect, reader, answer });
+    }
   }
 
   async function readEntries() {

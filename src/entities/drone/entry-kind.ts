@@ -135,6 +135,12 @@ export function kindStanding(t: KindTally, kind: EntryKind): KindStanding {
   };
 }
 
+/** Whether a reader has given this answer often enough on the controls to be left alone. */
+export function kindControlsEnough(t: KindTally, kind: EntryKind): boolean {
+  const { decided, votes } = kindStanding(t, kind);
+  return decided >= (votes ? KIND_CONTROLS_WANTED : KIND_CONTROLS_MOST);
+}
+
 // -- the loop's rules ---------------------------------------------------------------------------
 
 /** The actor of every decision the two readers make, and of the run. */
@@ -143,6 +149,15 @@ export const ENTRY_KIND_ACTOR = "identity:kind";
 export const KIND_POSTS = 3;
 /** Controls per answer a run works towards, counted over the window. */
 export const KIND_CONTROLS_WANTED = 40;
+/**
+ * With one wrong of 40 the bound is still over the budget, so a reader without a vote is asked on:
+ * one wrong needs 46, three need 76, and 100 allows four. The standing is read after every run, and
+ * looking again costs certainty: simulated, a reader that is wrong one time in ten passes at some
+ * point in about 8 % of cases, not 5, and both must pass.
+ */
+export const KIND_CONTROLS_MOST = 100;
+/** Questions in the window at most, so that a reader that mostly says "unclear" is not asked for ever. */
+export const KIND_QUESTIONS_MOST = 500;
 /** An entry whose reports are the same is not asked again within this long. */
 export const KIND_READ_MS = JURY_WINDOW_MS;
 /** An entry with new reports waits this long: a name in the news has new ones every day. */
@@ -300,17 +315,21 @@ export function readBasisFailure(
   return undefined;
 }
 
-/** Controls to ask, the answers with the fewest first, names in an order that changes by the day. */
-export function kindControlNames(day: string): { name: string; expect: EntryKind }[] {
-  const lists = ENTRY_KINDS.map((expect) =>
-    Object.keys(ENTRY_KIND_ANSWERS[expect])
-      .map((name) => ({ name, expect, order: hash(`${day}:${name}`) }))
-      .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
-  );
-  const longest = Math.max(...lists.map((l) => l.length));
-  return Array.from({ length: longest }, (_, i) => lists.flatMap((l) => l.slice(i, i + 1)))
-    .flat()
-    .map(({ name, expect }) => ({ name, expect }));
+/**
+ * The known names of each kind, those asked least often first: the same name again, with another
+ * report, says less than a new one. Names asked equally often come in an order that changes by the
+ * day.
+ */
+export function kindControlNames(
+  day: string,
+  timesAsked: ReadonlyMap<string, number> = new Map(),
+): Record<EntryKind, string[]> {
+  const of = (kind: EntryKind) =>
+    Object.keys(ENTRY_KIND_ANSWERS[kind])
+      .map((name) => ({ name, times: timesAsked.get(name) ?? 0, order: hash(`${day}:${name}`) }))
+      .sort((a, b) => a.times - b.times || a.order - b.order || a.name.localeCompare(b.name))
+      .map((x) => x.name);
+  return Object.fromEntries(ENTRY_KINDS.map((k) => [k, of(k)])) as Record<EntryKind, string[]>;
 }
 
 const hash = (s: string): number => {
