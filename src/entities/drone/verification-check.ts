@@ -95,8 +95,15 @@ import type { VerifierRule } from "./verification-rules";
  * UAVs having … an operating altitude up to 18,000 ft" as a laser's altitude), the wrong end of
  * a span ("altitudes between 8 and 50 km" as a maximum of 8, or a minimum of 50), and what a part costs as the
  * price of the whole. "Extended Range" names no system (alias-policy.ts).
+ * 34: three doubts about whose figure it is that were not there (verification-identity.ts,
+ * verification-evidence.ts). A footnote mark no longer glues two sentences together ("2,500 km.15
+ * The Shahed-131 ..."). A system's own name in another spelling holds no second system: "Geran 3"
+ * and "Молнія-13" named Geran and Molniya beside Geran-3 and Molniya-13. An entry for several
+ * models ("Shahed-131/136/238") is no second system where the text names the claim's own. Stricter in one
+ * place: a figure after "while that of the G4" is not this system's (verification-foreign.ts). And
+ * what a guidance section costs is a part's price.
  */
-export const VERIFIER_VERSION = "deterministic-33";
+export const VERIFIER_VERSION = "deterministic-34";
 
 interface CheckInput {
   kind: VerificationKind;

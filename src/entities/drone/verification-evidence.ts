@@ -61,9 +61,19 @@ export function evidenceCheck(
 }
 
 /**
+ * A footnote mark right after a stop: "2,500 km.15", "engine.[15][16]". A bare number is one only
+ * after a measure: "Gen.3", "block.3", "Sept.15" and "No.5" do not end a sentence, and a split there
+ * would cut away the system the sentence is about.
+ */
+const FOOTNOTE = String.raw`(?:\d\s?(?:km|kg|mm|cm|m|ft|lbs?|mph|kph|km\/h|kts|hp|hours|meters|metres|км|кг|мм|см|м)[.!?…]\d{1,3}(?:,\d{1,3}){0,4}|\p{L}{2}[.!?…](?:\s?\[\d{1,3}\]){1,5})`;
+const SENTENCE_BREAK = new RegExp(String.raw`(?<=[.!?…]|${FOOTNOTE})\s+(?=[\p{Lu}«"“])|\n+`, "u");
+
+/**
  * Sentences of a post, split before folding (folding turns line breaks into spaces). A stop ends
  * a sentence only when a capital or an opening quote follows, so "1.5 km" and "approx. 2,000 km"
- * stay whole; a split that still lands inside a sentence is covered by the window pass below.
+ * stay whole; a split that still lands inside a sentence is covered by the window pass below. A
+ * footnote mark goes with the sentence it closes: a page that has them ("2,500 km.15 The Shahed-131
+ * and ...") was read as one sentence about every system it names.
  */
 export const sentencesOf = (text: string) => rawSentencesOf(text).map(fold);
 
@@ -71,8 +81,7 @@ export const sentencesOf = (text: string) => rawSentencesOf(text).map(fold);
  * The same sentences as the post writes them. Index for index those of `sentencesOf`, so a passage's
  * `at` finds its capitals again: folding drops the one mark that tells a name from a common word.
  */
-export const rawSentencesOf = (text: string) =>
-  text.split(/(?<=[.!?…])\s+(?=[\p{Lu}«"“])|\n+/u).filter((s) => fold(s));
+export const rawSentencesOf = (text: string) => text.split(SENTENCE_BREAK).filter((s) => fold(s));
 
 /** The longest run of consecutive sentences a quote is looked for in (a spec list over lines). */
 const MAX_WINDOW = 4;

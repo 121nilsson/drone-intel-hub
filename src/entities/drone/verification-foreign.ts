@@ -331,3 +331,42 @@ export function namedOnlyBeside(
   });
   return !isOwn(left);
 }
+
+/** "while that of the G4", "тоді як у": the same property, of something else. */
+const PROPERTY_OF_ANOTHER =
+  /(?<![\p{L}\p{N}])(?:(?:while|whereas) (?:that|those) of|(?:тоді|тогда) (?:як|как) (?:у|в)|в то время как у|в той час як у)(?![\p{L}\p{N}])/gu;
+/** The clause goes back to this system. */
+const BACK_TO_OWN = /(?<!\p{L})(?:its?|this|його|її|цей|его|её|ее|этот)(?!\p{L})/u;
+/** The figure stands within this many characters of the words; it also bounds the reading's cost. */
+const PROPERTY_REACH = 120;
+
+/**
+ * Whether the figure is given to what this system is set beside: "the Geran 3 cruise speed is around
+ * 370 km/h while that of the G4 is between 350 and 500 km/h". The other need not be a name the
+ * catalogue holds. The figure must stand after the words in the same clause, with none of this
+ * system's names between, wherever the passage has it. Folded text; it only holds a figure.
+ */
+export function figureOfAnother(
+  passage: string,
+  figure: string,
+  ownNames: readonly string[],
+): boolean {
+  if (!figure) return false;
+  const turns = [...passage.matchAll(PROPERTY_OF_ANOTHER)].map((m) => m.index + m[0].length);
+  if (!turns.length) return false;
+  let found = false;
+  let next = 0;
+  for (let at = passage.indexOf(figure); at >= 0; at = passage.indexOf(figure, at + 1)) {
+    // "5 km" is not in "15 km" or "2.5 km".
+    if (/^\d/.test(figure) && /\d[.,]?$/.test(passage.slice(Math.max(0, at - 2), at))) continue;
+    while (next < turns.length && turns[next]! <= at) next++;
+    const turn = turns[next - 1];
+    if (turn === undefined || at - turn > PROPERTY_REACH) return false;
+    const between = passage.slice(turn, at);
+    if (/[.;:](?!\d)|,(?!\d)/.test(between) || BACK_TO_OWN.test(between.replace(/^\s*its /, "")))
+      return false;
+    if (ownNames.some((n) => mentionsName(between, n))) return false;
+    found = true;
+  }
+  return found;
+}

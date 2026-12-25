@@ -127,7 +127,11 @@ const SPAN = new RegExp(
  * the subject: the drone "з тепловізійною камерою коштує" is the one that costs.
  */
 const PART_COSTS =
-  /(?<!(?<!\p{L})(?:with|without|plus|and|including|carrying|using|having|has|carries|uses|з|із|зі|с|со|без|та|і|и)\s(?:[\p{L}\d.-]{1,20}\s){0,6})(?<!\p{L})(?:electronics|avionics|engines?|motors?|batter(?:y|ies)|cameras?|components|електроніка|электроника|двигун|двигатель|двигуни|двигатели|батарея|камера|компоненти|компоненты|комплектуючі|комплектующие)\s(?:alone\s)?(?:costs?|(?:is|are) (?:priced|worth)|коштує|коштують|коштувала|коштував|стоит|стоят|стоила|стоил)(?!\p{L})[^.;:!?,]{0,40}$/iu;
+  /(?<!(?<!\p{L})(?:with|without|plus|and|including|carrying|using|having|has|carries|uses|з|із|зі|с|со|без|та|і|и)\s(?:[\p{L}\d.-]{1,20}\s){0,6})(?<!\p{L})(?:electronics|avionics|guidance sections?|engines?|motors?|batter(?:y|ies)|cameras?|components|електроніка|электроника|двигун|двигатель|двигуни|двигатели|батарея|камера|компоненти|компоненты|комплектуючі|комплектующие)\s(?:alone\s)?(?:costs?|(?:is|are) (?:priced|worth)|коштує|коштують|коштувала|коштував|стоит|стоят|стоила|стоил)(?!\p{L})[^.;:!?,]{0,40}$/iu;
+
+/** The guidance section of a guided rocket is sold by itself, and its price is reported as the round's. */
+const GUIDANCE_COSTS =
+  /(?<!\p{L})guidance sections? (?:has|have) an? (?:unit )?(?:cost|price)(?!\p{L})[^.;:!?,]{0,40}$/iu;
 
 /** What stands before the figure, at every place it stands in the passage. */
 function placesOf(digits: string, passage: string): string[] {
@@ -242,7 +246,10 @@ export function otherFigureVerdict(
       "attribute_words.other_end",
       `the figure is one end of a span, and ${end} is the one this attribute asks for`,
     );
-  if (/^(?:unit_)?(?:cost|price)$/.test(key) && everywhere(PART_COSTS))
+  if (
+    /^(?:unit_)?(?:cost|price)$/.test(key) &&
+    (everywhere(PART_COSTS) || everywhere(GUIDANCE_COSTS))
+  )
     return uncertain("attribute_words.part_price", "the price is a part's, not the whole system's");
   return { applicable: false };
 }

@@ -1,11 +1,12 @@
 import { carriedFigure } from "./carried-figure";
 import { catalogNames } from "./catalog-names";
-import { inflectedNumbered, mentionsName } from "./name-key";
+import { inflectedNumbered, mentionsName, phoneticText } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
 import { check } from "./verification-check";
 import type { VerifierRule } from "./verification-rules";
 import {
   bringsInAnother,
+  figureOfAnother,
   headsForeignList,
   lowerCaseWords,
   namedAsObject,
@@ -329,11 +330,57 @@ function distinctivelyNamed(passage: string, catalog: readonly Drone[]): Drone[]
 }
 
 /**
+ * What must follow a number that a space joins to a name, for the two to be one model: "Geran 3 has",
+ * "Geran 3 drone can", "Geran 3 cruise speed is". Everything else is held, also the end of a clause,
+ * because the number is as often the figure's ("the Geran 2,500 km range"), a count ("of the Geran 3
+ * drones reached", "shot down: Geran 3, Lancet 5") or a date ("the Geran 3 May raid").
+ */
+const ENDS_A_MODEL =
+  /^\s+(?:(?:is|was|has|uses|carries|flies|reaches|weighs|costs)|(?:drone|missile|munition|uav|interceptor|system|variant)\s+(?:is|was|has|had|can|could|will|would|uses|carries|flies|reaches|weighs|costs)|(?:(?:cruise|top|maximum)\s+)?(?:speed|range|wingspan|length|weight|payload|warhead|engine|altitude|endurance)\s+(?:is|was|reaches|weighs))(?![\p{L}\p{N}-])/iu;
+
+const lettersOf = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const isCyrillic = (s: string) => /\p{Script=Cyrillic}/u.test(s);
+
+/**
+ * The text with every other spelling of the names blanked: "geran 3" for "Geran-3", "молнія-13" for
+ * "Molniya-13", "apkws ii" for "APKWS-II", "locust® x3" for "LOCUST X3". Word by word, so only the
+ * whole name counts. In the name's own script the letters must be the same ("Viper 2" is not
+ * "Wiper-2"). A space before a number joins them only in Latin script and where `ENDS_A_MODEL` allows.
+ */
+function blankSpellings(text: string, names: readonly string[]): string {
+  const keys = new Map<string, string[]>();
+  for (const n of names) keys.set(phoneticText(n), [...(keys.get(phoneticText(n)) ?? []), n]);
+  keys.delete("");
+  const longest = Math.max(0, ...[...keys.keys()].map((k) => k.split(" ").length));
+  const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+  let out = text;
+  for (let i = 0; i < words.length; i++)
+    for (let n = Math.min(longest, words.length - i); n >= 1; n--) {
+      const from = words[i]!.index;
+      const last = words[i + n - 1]!;
+      const to = last.index + last[0].length;
+      const span = text.slice(from, to);
+      if (/[^\p{L}\p{N}\s®™‐‑-]/u.test(span)) continue;
+      const same = (name: string) =>
+        isCyrillic(name) !== isCyrillic(span) || lettersOf(name) === lettersOf(span);
+      if (!keys.get(phoneticText(span))?.some(same)) continue;
+      if (/\p{Script=Cyrillic}\s+\p{N}/u.test(span)) continue;
+      if (/\p{L}[®™]?\s+\p{N}+$/u.test(span) && !ENDS_A_MODEL.test(text.slice(to, to + 60)))
+        continue;
+      out = out.slice(0, from) + " ".repeat(to - from) + out.slice(to);
+      i += n - 1;
+      break;
+    }
+  return out;
+}
+
+/**
  * Whether the only way a passage names `other` is inside a longer name of this system: "Viper"
  * inside "Viper Shield", "Geran" inside "Geran-5", "Scout" inside "K3 SCOUT". That sentence names
  * this system and nothing else; counting the shorter entry as a second system held 153 claims
- * uncertain for a doubt that was not there. An entry that answers to the same name as this one,
- * or whose name is also found outside every such occurrence, is still another system.
+ * uncertain for a doubt that was not there. The longer name counts in any of its spellings
+ * (`blankSpellings`). An entry that answers to the same name as this one, or whose name is also found
+ * outside every such occurrence, is still another system.
  */
 function onlyInsideOwnName(passage: string, self: Drone, named: string[]): boolean {
   const lower = passage.toLowerCase();
@@ -342,7 +389,14 @@ function onlyInsideOwnName(passage: string, self: Drone, named: string[]): boole
     .filter(Boolean);
   const containing = (n: string) => {
     const short = n.trim().toLowerCase();
-    return own.filter((o) => o.length > short.length && o.includes(short));
+    const said = phoneticText(short);
+    return own.filter((o) => {
+      if (o.length > short.length && o.includes(short)) return true;
+      const whole = phoneticText(o);
+      if (!said || whole === said || !` ${whole} `.includes(` ${said} `)) return false;
+      // "Molnia" is in "Molniya-13"; "Viper" only sounds like the start of "Wiper-2".
+      return isCyrillic(o) !== isCyrillic(short) || lettersOf(o)[0] === lettersOf(short)[0];
+    });
   };
   if (!named.every((n) => containing(n).length)) return false;
   let masked = lower;
@@ -351,6 +405,7 @@ function onlyInsideOwnName(passage: string, self: Drone, named: string[]): boole
   const inflected = longer.flatMap((o) => inflectedNumbered(lower, o));
   for (const o of [...longer, ...inflected].sort((x, y) => y.length - x.length))
     masked = masked.split(o).join(" ");
+  masked = blankSpellings(masked, longer);
   return !named.some((n) => mentionsName(masked, n));
 }
 
@@ -361,6 +416,32 @@ function onlyInsideOwnName(passage: string, self: Drone, named: string[]): boole
  */
 const selfOf = (drone: Drone, catalog: readonly Drone[]) =>
   catalog.find((d) => d.id === drone.id || d.viewOf?.includes(drone.id)) ?? drone;
+
+/** An entry for several models at once: "Shahed-131/136/238", "Kh-59/69". */
+const GROUP_NAME = /\d\p{L}{0,2}(?:\/\d+\p{L}{0,2})+$/u;
+
+/**
+ * Whether `name` is one model of a group entry, and that model is this system: "Shahed-131" of
+ * "Shahed-131/136/238". The group is no second system where the text names the model. Its other
+ * models still are, by full name or by number alone: "the Shahed-136", "The Orlan-10 and 30".
+ */
+const ownModelOfGroup = (
+  name: string,
+  group: Drone,
+  ownNames: readonly string[],
+  passage: string,
+) => {
+  if (!GROUP_NAME.test(group.name) || name === group.name) return false;
+  const models = group.name.split("/");
+  if (!models.includes(name)) return false;
+  if (!ownNames.some((o) => phoneticText(o) === phoneticText(name))) return false;
+  const number = (model: string) => model.match(/\d+(?=\p{L}{0,2}$)/u)?.[0];
+  return models.every((m) => {
+    const other = number(m);
+    if (m === name) return true;
+    return !!other && !new RegExp(`(?<![\\d.,])${other}(?!\\d|[.,]\\d)`, "u").test(passage);
+  });
+};
 
 /**
  * Whether a passage names this system, and which other distinctive catalog system it names.
@@ -373,11 +454,16 @@ function naming(
   ordinary: OrdinaryNames,
 ): Naming {
   const self = selfOf(drone, catalog);
-  const own = catalogNames(self).some((n) => !ordinary.own.has(n) && mentionsName(passage, n));
+  const ownNames = catalogNames(self);
+  const own = ownNames.some((n) => !ordinary.own.has(n) && mentionsName(passage, n));
   const other = distinctivelyNamed(passage, catalog).find((d) => {
     if (d.id === self.id) return false;
     const named = catalogNames(d).filter(
-      (n) => distinctive(n) && !ordinary.other.has(n) && mentionsName(passage, n),
+      (n) =>
+        distinctive(n) &&
+        !ordinary.other.has(n) &&
+        !ownModelOfGroup(n, d, ownNames, passage) &&
+        mentionsName(passage, n),
     );
     return named.length > 0 && !onlyInsideOwnName(passage, self, named);
   });
@@ -416,14 +502,24 @@ function evaluateIdentity(
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const passages = text ? evidencePassagesWithContext(text, quote).map((p) => p.passage) : [];
   const self = selfOf(drone, catalog);
-  const things = (passages.length ? passages : [fold(quote)]).map((p) =>
-    carriedFigure(
-      self,
-      semantic,
-      fold(claim.raw ?? String(claim.value)),
-      p,
-      found.resolutionPath === "direct",
-    ),
+  const read = passages.length ? passages : [fold(quote)];
+  const figure = fold(claim.raw ?? String(claim.value));
+  if (read.every((p) => figureOfAnother(p, figure, catalogNames(self)))) {
+    const { confidence: _pass, detail: _named, ...rest } = found.check;
+    return {
+      check: {
+        ...rest,
+        rule: "identity.subject_shift",
+        verdict: "uncertain",
+        confidence: 0.3,
+        detail: "the sentence sets this system beside another, and the figure is the other's",
+      },
+      hasContextAnchor: found.hasContextAnchor,
+      blockReasons: [],
+    };
+  }
+  const things = read.map((p) =>
+    carriedFigure(self, semantic, figure, p, found.resolutionPath === "direct"),
   );
   // A quote that stands in several places is the system's own where one of them says so.
   const [thing] = things;

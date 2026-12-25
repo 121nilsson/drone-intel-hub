@@ -394,6 +394,14 @@ describe("figures that are no property of the system, from searched pages", () =
       ),
     ).toBe("attribute_words.part_price");
     expect(
+      rule(
+        "unit_cost",
+        undefined,
+        "$15,000",
+        "The APKWS II guidance section has a unit cost between $15,000 and $20,000, with the rocket motor and warhead adding a few thousand dollars more.",
+      ),
+    ).toBe("attribute_words.part_price");
+    expect(
       rule("unit_cost", undefined, "$20,000", "The drone costs $20,000 and its engine costs $900."),
     ).toBeUndefined();
   });
@@ -437,6 +445,12 @@ describe("figures that are no property of the system, from searched pages", () =
         "A drone with an uncooled infrared thermal imaging camera costs $800.",
       ],
       ["unit_cost", undefined, "800", "A drone carrying a thermal camera costs $800."],
+      [
+        "unit_cost",
+        undefined,
+        "800",
+        "The drone built from cheap components has a unit price of $800.",
+      ],
       ["max_range", "km", "1500", "It reaches 1500 km; others say 1,500 to 2,000 km."],
     ];
     for (const [key, unit, value, passage] of own)
