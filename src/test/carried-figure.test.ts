@@ -118,6 +118,16 @@ describe("a figure of something the system carries", () => {
     ["Kestrel K7 применяется как ударный дрон с дальностью 80 км.", "range.max", "80 км", "km"],
     ["Kestrel K7 використовується як ударний дрон з дальністю 80 км.", "range.max", "80 км", "km"],
     ["The launch of the Kestrel K7, a drone with a range of 80 km.", "range.max", "80 km", "km"],
+    ["The Kestrel K7 was fired as a missile with a range of 80 km.", "range.max", "80 km", "km"],
+    [
+      "The Kestrel K7 fired by Iran is a missile with a range of 80 km.",
+      "range.max",
+      "80 km",
+      "km",
+    ],
+    ["Kestrel K7 используют как ударный дрон с дальностью 80 км.", "range.max", "80 км", "km"],
+    ["Kestrel K7 застосовують як дрон з дальністю 80 км.", "range.max", "80 км", "km"],
+    ["Kestrel K7 запускається як дрон з дальністю 80 км.", "range.max", "80 км", "km"],
     [
       "Kestrel K7 is powered by an electric motor with a takeoff weight of 80 kg.",
       "weight.launch",
@@ -128,6 +138,17 @@ describe("a figure of something the system carries", () => {
     ["Kestrel K7 несёт ракеты и имеет дальность 80 км.", "range.max", "80 км", "km"],
   ])("is the system's own: %s", (text, semantic, raw, unit) => {
     expect(verdict(text, semantic, raw, unit)).toBe("identity.direct");
+  });
+
+  it.each([
+    "The Kestrel K7 will launch missiles with a range of 8 km.",
+    "The Kestrel K7 is designed to launch missiles with a range of 8 km.",
+    "The Kestrel K7 is using missiles with a range of 8 km.",
+    "The Kestrel K7, using a missile with a range of 8 km, hit a tank.",
+    "The Kestrel K7 carries missiles as well as bombs with a range of 8 km.",
+    "The Kestrel K7 uses missiles as armament with a range of 8 km.",
+  ])("is the munition's: %s", (text) => {
+    expect(verdict(text, "range.max", "8 km", "km")).toBe("identity.carried");
   });
 
   it("is held where the sentence before names the system, too", () => {
@@ -213,16 +234,19 @@ describe("the second reader's vote", () => {
     expect(claimReason(judged)?.waitsFor).toBe("new_report");
   });
 
-  it.each(["hundreds of millions of dollars", "less than half the cost of other interceptors"])(
-    "does not take %s for a figure",
-    (raw) => {
-      const text = `The Talon has a unit cost of ${raw}.`;
-      const c = claim({ raw, value: raw, evidence: text, sourceId: "p" });
-      const judged = read(spec("unit_cost", undefined, [c], "unit_cost"), c, "Talon", text);
-      expect(judged.verification!.decidedBy).toBe("attribute_words.no_figure");
-      expect(claimGrade(judged)).toBe("unconfirmed");
-    },
-  );
+  it.each([
+    "hundreds of millions of dollars",
+    "several million dollars",
+    "a few hundred thousand dollars",
+    "multi-million dollars",
+    "less than half the cost of other interceptors",
+  ])("does not take %s for a figure", (raw) => {
+    const text = `The Talon has a unit cost of ${raw}.`;
+    const c = claim({ raw, value: raw, evidence: text, sourceId: "p" });
+    const judged = read(spec("unit_cost", undefined, [c], "unit_cost"), c, "Talon", text);
+    expect(judged.verification!.decidedBy).toBe("attribute_words.no_figure");
+    expect(claimGrade(judged)).toBe("unconfirmed");
+  });
 
   it("does not confirm a carried thing's figure", () => {
     const text = "The Talon is powered by an engine that weighs 8 kg.";

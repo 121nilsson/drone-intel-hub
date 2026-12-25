@@ -24,7 +24,7 @@ const end = String.raw`(?![\p{L}\p{N}])`;
  */
 const active = (stems: string) => `(?!\\p{L}+с[яь]${end})(?:${stems})\\p{L}*`;
 const CARRIES = [
-  String.raw`carr(?:y|ies|ied|ying)|(?:can|could|to|will|may|and) (?:fire(?! point)|drop|use)|(?:can|could) launch|fir(?:es|ed|ing)|launch(?:es|ing)(?! of)|drops|dropping|uses`,
+  String.raw`carr(?:y|ies|ied|ying)|(?:can|could|to|will|may|and) (?:fire(?! point)|launch|drop|use)|fir(?:es|ed|ing)|launch(?:es|ing)(?! of)|drops|dropping|uses|using`,
   String.raw`armed with|(?:re-?)?equipped with|(?:out)?fitted with|integrates?`,
   String.raw`нес(?:е|уть|ти)|несуч\p{L}*|озбро[єю]\p{L}*|оснащ\p{L}*|обладна\p{L}*|запуска[єю]\p{L}*`,
   active("використову|застосову|использу|применя"),
@@ -82,6 +82,14 @@ const CARRIED: readonly Carried[] = [
 const AFTER_COMMA = String.raw`which|that|whose|each|як(?:ий|а|е|і|их|ими|ою|им)|котор\p{L}+|(?:дальність|вага|маса|довжина|швидкість) як(?:их|ої|ого)|(?:дальность|вес|масса|длина|скорость) котор(?:ых|ой|ого)`;
 const TIE = String.raw`with|having|weighing|measuring|з|із|зі|що|вагою|масою|довжиною|дальністю|швидкістю|с|со|весом|массой|длиной|дальностью|скоростью`;
 
+/**
+ * After the verb: what the system is itself used as, or who uses it ("launched as a drone", "fired by
+ * Iran", "используют как ударный дрон"). Then nothing is carried. One word may stand between, but not
+ * the thing: "uses missiles as" is about the missiles.
+ */
+const usedAs = (nouns: string) =>
+  String.raw`(?!(?:\s+(?!(?:${nouns})${end})[\p{L}-]+)?\s+(?:as(?! well)|by|як|как)${end})`;
+
 /** Between two parts: nothing that ends the clause or hands the sentence back to the system. */
 const within = (max: number) =>
   String.raw`(?:(?!${start}(?:it|its|and (?:has|can|is|flies)|while|but|він|вона|воно|його|її|он|она|оно|его|её|ее)${end}|${start}(?:allow|enabl|giv|let|дозвол|позвол|да[єею])\p{L}*)(?!,(?!\d))[^.;:!?]){0,${max}}?`;
@@ -91,7 +99,7 @@ const PATTERNS = CARRIED.map((c) => ({
   verb: new RegExp(`${start}(?:${c.verbs})${end}`, "giu"),
   // Read from the verb to the figure.
   tail: new RegExp(
-    `^(?:${c.verbs})${end}${within(80)}${start}(?:${c.nouns})${end}` +
+    `^(?:${c.verbs})${end}${usedAs(c.nouns)}${within(80)}${start}(?:${c.nouns})${end}` +
       `(?:\\s+(?!(?:and|та|і|й|и)${end})[\\p{L}\\p{N}"'“”«»-]+){0,2}?\\s*` +
       `(?:\\(|,?\\s*${start}(?:${AFTER_COMMA})${end}|${start}(?:${TIE})${end})${within(80)}$`,
     "isu",
