@@ -1,3 +1,4 @@
+import { carriedFigure } from "./carried-figure";
 import { catalogNames } from "./catalog-names";
 import { inflectedNumbered, mentionsName } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
@@ -398,7 +399,50 @@ export interface IdentityDiagnosis {
   blockReasons: AntecedentBlockReason[];
 }
 
+/**
+ * A pass, unless the sentence it rests on gives the figure to something the system carries: the
+ * sentence is about this system and the figure is not.
+ */
 function evaluateIdentity(
+  drone: Drone,
+  claim: SpecClaim,
+  text: string | undefined,
+  catalog: readonly Drone[],
+  at: string,
+  semantic?: string,
+): IdentityDiagnosis {
+  const found = resolveIdentity(drone, claim, text, catalog, at, semantic);
+  if (found.check.verdict !== "pass" || !semantic) return found;
+  const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
+  const passages = text ? evidencePassagesWithContext(text, quote).map((p) => p.passage) : [];
+  const self = selfOf(drone, catalog);
+  const what = (passages.length ? passages : [fold(quote)])
+    .map((p) =>
+      carriedFigure(
+        self,
+        semantic,
+        fold(claim.raw ?? String(claim.value)),
+        p,
+        found.resolutionPath === "direct",
+      ),
+    )
+    .find((w) => w !== undefined);
+  if (!what) return found;
+  const { confidence: _pass, detail: _named, ...rest } = found.check;
+  return {
+    check: {
+      ...rest,
+      rule: "identity.carried",
+      verdict: "uncertain",
+      confidence: 0.3,
+      detail: `the sentence gives the figure to ${what}, not to the system`,
+    },
+    hasContextAnchor: found.hasContextAnchor,
+    blockReasons: [],
+  };
+}
+
+function resolveIdentity(
   drone: Drone,
   claim: SpecClaim,
   text: string | undefined,
@@ -747,7 +791,8 @@ export function diagnoseIdentity(
  * catalogued one anywhere. None of the three crosses a sentence that brings in a subject the
  * catalogue cannot see (verification-subject.ts, verification-foreign.ts): that is how a post about
  * one system shows it is also talking about something else. A sentence that names this system only
- * beside such a subject ("the Zarnitsa, which outranges the Shahed-136, has ...") is uncertain too.
+ * beside such a subject ("the Zarnitsa, which outranges the Shahed-136, has ...") is uncertain too, and
+ * so is one that gives the figure to something the system carries (carried-figure.ts).
  */
 export function identityCheck(
   drone: Drone,

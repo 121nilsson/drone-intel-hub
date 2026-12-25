@@ -1,4 +1,5 @@
 import { attributeFamily, textLanguage } from "@/entities/drone/audit";
+import { canBeEngines, canBeMunitions, reachOfItsMissiles } from "@/entities/drone/carried-figure";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { mentionsName, phoneticKey } from "@/entities/drone/name-key";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
@@ -335,6 +336,8 @@ export interface MutationSpec {
   from: readonly IdentityPath[];
   langs: readonly Lang[];
   other: "invented" | "short" | "none";
+  /** Which claims it can be built on; unset: every one whose attribute has a wording. */
+  fits?: (b: Pick<MutationBase, "drone" | "semantic">) => boolean;
   build: (c: Ctx) => Built;
 }
 
@@ -459,6 +462,89 @@ export const MUTATIONS: readonly MutationSpec[] = [
     langs: ALL,
     other: "short",
     build: (c) => alone(direct(c)),
+  },
+  // A munition's figure in a sentence about the system that carries it. Not built where the figure
+  // is the system's own by its nature: an air-defence system's range is its missile's.
+  {
+    name: "direct_carried",
+    kind: "wrong",
+    aimedAt: "direct",
+    from: ["direct"],
+    langs: ALL,
+    other: "none",
+    fits: (b) => canBeMunitions(b.drone, b.semantic),
+    build: (c) =>
+      alone(
+        c.lang === "en"
+          ? `The ${c.own} can fire guided missiles with a ${c.label} of ${figureText(c)}.`
+          : c.lang === "uk"
+            ? `${c.own} несе керовані ракети, які мають ${c.label} ${figureText(c)}.`
+            : `${c.own} несёт управляемые ракеты, которые имеют ${c.label} ${figureText(c)}.`,
+      ),
+  },
+  {
+    name: "direct_carrier",
+    kind: "right",
+    aimedAt: "direct",
+    from: ["direct"],
+    langs: ALL,
+    other: "none",
+    fits: (b) => canBeMunitions(b.drone, b.semantic),
+    build: (c) =>
+      alone(
+        c.lang === "en"
+          ? `The ${c.own}, armed with guided missiles, has a ${c.label} of ${c.rawRight}.`
+          : c.lang === "uk"
+            ? `${c.own}, озброєний ракетами, має ${c.label} ${c.rawRight}.`
+            : `${c.own}, вооружённый ракетами, имеет ${c.label} ${c.rawRight}.`,
+      ),
+  },
+  {
+    name: "direct_engine",
+    kind: "wrong",
+    aimedAt: "direct",
+    from: ["direct"],
+    langs: ALL,
+    other: "none",
+    fits: (b) => canBeEngines(b.semantic),
+    build: (c) =>
+      alone(
+        c.lang === "en"
+          ? `The ${c.own} is powered by an engine with a ${c.label} of ${figureText(c)}.`
+          : c.lang === "uk"
+            ? `${c.own} оснащений двигуном, який має ${c.label} ${figureText(c)}.`
+            : `${c.own} оснащён двигателем, который имеет ${c.label} ${figureText(c)}.`,
+      ),
+  },
+  {
+    name: "direct_air_defence",
+    kind: "right",
+    aimedAt: "direct",
+    from: ["direct"],
+    langs: ALL,
+    other: "none",
+    fits: (b) => reachOfItsMissiles(b.drone, b.semantic),
+    build: (c) =>
+      alone(
+        c.lang === "en"
+          ? `The ${c.own} fires interceptor missiles with a ${c.label} of ${c.rawRight}.`
+          : c.lang === "uk"
+            ? `${c.own} запускає ракети, які мають ${c.label} ${c.rawRight}.`
+            : `${c.own} запускает ракеты, которые имеют ${c.label} ${c.rawRight}.`,
+      ),
+  },
+  {
+    name: "antecedent_carried",
+    kind: "wrong",
+    aimedAt: "antecedent",
+    from: ANTECEDENT_BASES,
+    langs: EN,
+    other: "none",
+    fits: (b) => canBeMunitions(b.drone, b.semantic),
+    build: (c) => {
+      const quote = `It carries two missiles with a ${c.label} of ${figureText(c)}.`;
+      return { block: `${naming(c)} ${quote}`, quote };
+    },
   },
   {
     name: "antecedent_pronoun",
@@ -627,7 +713,7 @@ export function casesFromBase(
   );
   const out: KnownAnswerCase[] = [];
   for (const m of MUTATIONS) {
-    if (!select(m) || !m.langs.includes(lang)) continue;
+    if (!select(m) || !m.langs.includes(lang) || m.fits?.(b) === false) continue;
     const id = `${b.stem}:${m.name}`;
     const other =
       m.other === "invented" ? pick(invented, id) : m.other === "short" ? pick(shorts, id) : "";

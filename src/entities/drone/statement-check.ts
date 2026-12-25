@@ -151,6 +151,11 @@ export function statementVerdict(
       "attribute_words.program_figure",
       "a program or order figure, not a property of the system: it says what was ordered, built or planned",
     );
+  // Before the rules about the sentence: this one says the value is wrong whatever it is about, and
+  // no reader's vote confirms it (`ABOUT_THE_FIGURE` in claim-review.ts).
+  const numeric = Boolean(expectedUnit(spec)) || /price|cost|budget/.test(key);
+  if (numeric && latinOnly(value) && !/\d/.test(value) && !NUMBER_WORD.test(value))
+    return uncertain("attribute_words.no_figure", "the value has no figure in it");
   const plan = PLAN.exec(passage);
   if (plan && /\d|\p{L}/u.test(value))
     return uncertain(
@@ -233,7 +238,6 @@ export function statementVerdict(
   if (!spec.unit && !expectedUnit(spec) && MEASURE_KEY.test(key) && BARE_COUNT.test(value))
     return uncertain("attribute_words.bare_count", "a bare count with no unit, not a measurement");
 
-  const numeric = Boolean(expectedUnit(spec)) || /price|cost|budget/.test(key);
   if (numeric && latinOnly(value)) {
     if (/^\s*(?:long|wide|high|tall|heavy)(?!\p{L})/iu.test(value))
       return uncertain(
@@ -245,8 +249,6 @@ export function statementVerdict(
         "attribute_words.covers_whole",
         "the figure covers a whole, and the value names a part of it",
       );
-    if (!/\d/.test(value) && !NUMBER_WORD.test(value))
-      return uncertain("attribute_words.no_figure", "the value has no figure in it");
   }
   return { applicable: false };
 }

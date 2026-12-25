@@ -3,6 +3,7 @@ import { attributeSemantic } from "./spec-engine";
 import { canonicalJsonStringify } from "./claim-fingerprint";
 import type { ClaimReview, Drone, SpecAttribute, SpecClaim } from "./types";
 import { effectiveVerdict } from "./verification-check";
+import type { VerifierRule } from "./verification-rules";
 
 /**
  * Analyst verdicts on individual spec claims. A verdict never deletes or rewrites the claim -
@@ -139,11 +140,36 @@ export function claimCounts(c: SpecClaim): boolean {
 export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
 
 /**
+ * Rules that say the value is no property of the system, whoever the sentence is about: no figure in
+ * it, an ordered count, a programme's number, a carried thing's range. The second reader was built to
+ * settle whom a figure belongs to. Asked about these it answers that the post says so, which is true
+ * and beside the point: it had confirmed ten such claims on 2026-12-25, all wrong ("less than 24
+ * months" to build as endurance, 400 ordered missiles as a load).
+ */
+const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
+  "attribute_words.no_figure",
+  "attribute_words.sentence_tail",
+  "attribute_words.traded_count",
+  "attribute_words.program_figure",
+  "identity.carried",
+]);
+
+/** The claim is held by a rule no reader's vote lifts. */
+export const heldForItsFigure = (c: SpecClaim): boolean =>
+  !!c.verification?.checks.some(
+    (k) =>
+      k.applicable &&
+      !!k.rule &&
+      ABOUT_THE_FIGURE.has(k.rule) &&
+      effectiveVerdict(k) === "uncertain",
+  );
+
+/**
  * The second reader found the claim in the post and holds a vote where it did (reader-vote.ts).
- * Only a "supported" carries the vote.
+ * Only a "supported" carries the vote, and not past a rule about the figure itself.
  */
 export const readerVouches = (c: SpecClaim): boolean =>
-  c.entailment?.vote === true && c.entailment.verdict === "supported";
+  c.entailment?.vote === true && c.entailment.verdict === "supported" && !heldForItsFigure(c);
 
 /**
  * The second reader contradicted an uncertain claim, quoting the post, and holds an objection

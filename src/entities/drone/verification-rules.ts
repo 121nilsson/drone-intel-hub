@@ -42,7 +42,8 @@ export const VERIFIER_RULES = [
 
   // identity: which system the quote is about. `direct`, `anchor`, `antecedent` and `post` are the
   // four pass paths (`IdentityDiagnosis.resolutionPath`, with `anchor` for `context_anchor`); the
-  // rest end uncertain or failed. From `blocked_by_other` on, the uncertain ones are listed in the
+  // rest end uncertain or failed. `carried` takes a pass back when the sentence gives the figure to
+  // something the system carries (carried-figure.ts). From `blocked_by_other` on, the uncertain ones are listed in the
   // precedence `evaluateIdentity` gives them.
   "identity.no_text",
   "identity.direct",
@@ -58,6 +59,7 @@ export const VERIFIER_RULES = [
   "identity.price",
   "identity.quote_not_located",
   "identity.subject_shift",
+  "identity.carried",
   "identity.post_names_this",
 
   // target: the figure's clause against the target the attribute is about.

@@ -1,5 +1,5 @@
 import { suspectVoice } from "@/entities/dispatch/injection-scan";
-import { claimCounts, claimGrade, fromImage } from "./claim-review";
+import { claimCounts, claimGrade, fromImage, heldForItsFigure } from "./claim-review";
 import { readerStance } from "./entailment-verdict";
 import { withoutReport } from "./starting-data";
 import type { SpecAttribute, SpecClaim, VerificationCheck } from "./types";
@@ -45,6 +45,8 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
       case "identity.quote_not_located":
       case "identity.post_names_this":
         return "the quoted sentence does not name this system";
+      case "identity.carried":
+        return "the report gives the figure to something the system carries";
       case "identity.price":
         return "the price may be for something else";
       default:
@@ -66,6 +68,9 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
     case "attribute_words":
       if (check.rule === "attribute_words.plan") return "the report describes a plan";
       if (check.rule === "attribute_words.one_flight") return "the report describes one flight";
+      if (check.rule === "attribute_words.no_figure") return "the report gives no figure";
+      if (check.rule === "attribute_words.traded_count")
+        return "the report counts what was ordered or delivered";
       return "the wording may describe something else";
     default:
       return "the checks could not settle it";
@@ -89,6 +94,8 @@ function waitOf(claim: SpecClaim, undecided: readonly VerificationCheck[]) {
         ? ("image_vote" as const)
         : ("new_report" as const),
     };
+  // No reader's vote lifts a rule about the figure itself.
+  if (heldForItsFigure(claim)) return { waitsFor: "new_report" as const };
   const reading = claim.entailment;
   if (!reading) {
     // A post that has left the archive cannot be read again.

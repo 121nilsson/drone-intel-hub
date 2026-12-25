@@ -497,8 +497,8 @@ export const HAND_CASES: HandCase[] = [
     rule: "attribute_words.sentence_tail",
     input: input(
       range,
-      claim({ value: "long", raw: "long", evidence: "is long enough to reach 40 km" }),
-      "Shahed-136 is long enough to reach 40 km.",
+      claim({ value: "long as 40 km", raw: "long as 40 km", evidence: "is as long as 40 km" }),
+      "Shahed-136 has a range that is as long as 40 km.",
     ),
   },
   {

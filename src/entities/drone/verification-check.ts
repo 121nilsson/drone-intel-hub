@@ -82,8 +82,13 @@ import type { VerifierRule } from "./verification-rules";
  * "smaller than the Shahed-136"), take the figure from this system on every pass path
  * (verification-foreign.ts). A system's own name written only as a common word ("за один рейс")
  * vouches for nothing.
+ * 31: a figure the sentence gives to something the system carries is uncertain (carried-figure.ts):
+ * "The Kestrel K7 carries the MAM-L missile with a range of 8 km" passed as the K7's own range,
+ * because the sentence names it. No stored claim changed state by it; it guards the pages the gap
+ * search will bring. A value with no figure in it is named as such before a plan is looked for, so
+ * the second reader's vote cannot confirm "mid-range" as a range (claim-review.ts).
  */
-export const VERIFIER_VERSION = "deterministic-30";
+export const VERIFIER_VERSION = "deterministic-31";
 
 interface CheckInput {
   kind: VerificationKind;

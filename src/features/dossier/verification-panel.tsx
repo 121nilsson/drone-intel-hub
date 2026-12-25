@@ -1,4 +1,4 @@
-import { readerObjects } from "@/entities/drone/claim-review";
+import { readerObjects, readerVouches } from "@/entities/drone/claim-review";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { heldPathOf, isPassPathRule, PASS_PATH_INFO } from "@/entities/drone/verifier-paths";
 import { Tag, Eyebrow } from "@/shared/ui/primitives";
@@ -16,7 +16,7 @@ function ReaderLine({ claim }: { claim: SpecClaim }) {
     <p className={`mt-2 text-xs ${objected ? "text-destructive" : "text-muted-foreground"}`}>
       {objected
         ? "Contradicted by the second reader; shown here, not counted"
-        : `Second reader: ${e.verdict.replace("_", " ")}${e.vote ? " (confirms the claim)" : ""}`}
+        : `Second reader: ${e.verdict.replace("_", " ")}${readerVouches(claim) ? " (confirms the claim)" : ""}`}
       {e.span && <span className="text-muted-foreground"> — &ldquo;{e.span}&rdquo;</span>}
     </p>
   );
