@@ -53,6 +53,8 @@ describe("a figure of something the system carries", () => {
       "8 km",
       "km",
     ],
+    ["The Kestrel K7 fired a missile with a range of 5-8 km.", "range.max", "8 km", "km"],
+    ["Kestrel K7 несе бомби, вага яких 22 кг.", "weight.total", "22 кг", "kg"],
     [
       "The Kestrel K7 can fire the MAM-L missile, which has a range of 8 km.",
       "range.max",
@@ -95,6 +97,26 @@ describe("a figure of something the system carries", () => {
       "80 km",
       "km",
     ],
+    [
+      "The Kestrel K7 by Kestrel and Fire Point is a drone with a range of 80 km.",
+      "range.max",
+      "80 km",
+      "km",
+    ],
+    [
+      "The Kestrel K7 is equipped with a camera and flies with a range of 80 km.",
+      "range.max",
+      "80 km",
+      "km",
+    ],
+    [
+      "The Kestrel K7 is set to launch as a drone with a range of 80 km.",
+      "range.max",
+      "80 km",
+      "km",
+    ],
+    ["Kestrel K7 применяется как ударный дрон с дальностью 80 км.", "range.max", "80 км", "km"],
+    ["Kestrel K7 використовується як ударний дрон з дальністю 80 км.", "range.max", "80 км", "km"],
     ["The launch of the Kestrel K7, a drone with a range of 80 km.", "range.max", "80 km", "km"],
     [
       "Kestrel K7 is powered by an electric motor with a takeoff weight of 80 kg.",
@@ -123,9 +145,13 @@ describe("a figure of something the system carries", () => {
     expect(verdict(text, "range.max", "80 km", "km", { flightProfile: "ballistic" })).toBe(
       "identity.direct",
     );
-    // A launcher on land that nobody has classed (Buk, HIMARS).
-    expect(verdict(text, "range.max", "80 km", "km", { domain: "Land", scope: "other" })).toBe(
-      "identity.direct",
+    // Only the range: what its missile weighs is the missile's.
+    const launcher = { domain: "Land", scope: "other" } as const;
+    expect(verdict(text, "range.max", "80 km", "km", launcher)).toBe("identity.direct");
+    const heavy = "The Kestrel K7 fires missiles that weigh 690 kg.";
+    expect(verdict(heavy, "weight.total", "690 kg", "kg", launcher)).toBe("identity.carried");
+    expect(verdict(heavy, "weight.total", "690 kg", "kg", { scope: "counter_uas" })).toBe(
+      "identity.carried",
     );
     expect(verdict(text, "range.max", "80 km", "km")).toBe("identity.carried");
   });
@@ -138,6 +164,14 @@ describe("a figure of something the system carries", () => {
     expect(judged.verification!.decidedBy).toBe("identity.carried_or_own");
     expect(claimGrade(judged)).toBe("confirmed");
     expect(claimGrade({ ...judged, entailment: undefined as never })).toBe("unconfirmed");
+    // The same for an unmanned boat and a launcher nobody has given a scope.
+    const boat = { ...drone("b", "Raptor USV"), domain: "Sea" as const };
+    expect(
+      carriedFigure(boat, "range.max", "8 km", "raptor usv carries missiles with a range of 8 km"),
+    ).toEqual({ what: "a munition it carries", mayBeOwn: true });
+    expect(
+      carriedFigure(boat, "weight.total", "8 kg", "raptor usv carries missiles that weigh 8 kg"),
+    ).toEqual({ what: "a munition it carries", mayBeOwn: false });
   });
 
   it("holds nothing where another place in the post gives the figure to the system", () => {
@@ -178,6 +212,17 @@ describe("the second reader's vote", () => {
     // Said as what it is: no answer of the reader is awaited.
     expect(claimReason(judged)?.waitsFor).toBe("new_report");
   });
+
+  it.each(["hundreds of millions of dollars", "less than half the cost of other interceptors"])(
+    "does not take %s for a figure",
+    (raw) => {
+      const text = `The Talon has a unit cost of ${raw}.`;
+      const c = claim({ raw, value: raw, evidence: text, sourceId: "p" });
+      const judged = read(spec("unit_cost", undefined, [c], "unit_cost"), c, "Talon", text);
+      expect(judged.verification!.decidedBy).toBe("attribute_words.no_figure");
+      expect(claimGrade(judged)).toBe("unconfirmed");
+    },
+  );
 
   it("does not confirm a carried thing's figure", () => {
     const text = "The Talon is powered by an engine that weighs 8 kg.";

@@ -18,12 +18,17 @@ import type { Drone } from "./types";
 const start = String.raw`(?<![\p{L}\p{N}])`;
 const end = String.raw`(?![\p{L}\p{N}])`;
 
-/** "fire" and "launch" only as verbs: "Fire Point" is a maker and "the launch of" an event. */
+/**
+ * "fire" and "launch" only as verbs: "Fire Point" is a maker and "the launch of" an event. The
+ * Slavic words for "use" only in the active: "застосовується як дрон" is what the system is used as.
+ */
+const active = (stems: string) => `(?!\\p{L}+с[яь]${end})(?:${stems})\\p{L}*`;
 const CARRIES = [
-  String.raw`carr(?:y|ies|ied|ying)|(?:can|could|to|will|may|and) (?:fire|launch|drop|use)|fir(?:es|ing)|launch(?:es|ing)(?! of)|drops|dropping|uses|using`,
+  String.raw`carr(?:y|ies|ied|ying)|(?:can|could|to|will|may|and) (?:fire(?! point)|drop|use)|(?:can|could) launch|fir(?:es|ed|ing)|launch(?:es|ing)(?! of)|drops|dropping|uses`,
   String.raw`armed with|(?:re-?)?equipped with|(?:out)?fitted with|integrates?`,
-  String.raw`нес(?:е|уть|ти)|несуч\p{L}*|озбро[єю]\p{L}*|оснащ\p{L}*|обладна\p{L}*|запуска[єю]\p{L}*|використову\p{L}*|застосову\p{L}*`,
-  String.raw`нес[её]т|несут|нести|несущ\p{L}*|вооруж\p{L}*|оборудова\p{L}*|запуска[ею]\p{L}*|использу\p{L}*|применя\p{L}*`,
+  String.raw`нес(?:е|уть|ти)|несуч\p{L}*|озбро[єю]\p{L}*|оснащ\p{L}*|обладна\p{L}*|запуска[єю]\p{L}*`,
+  active("використову|застосову|использу|применя"),
+  String.raw`нес[её]т|несут|нести|несущ\p{L}*|вооруж\p{L}*|оборудова\p{L}*|запуска[ею]\p{L}*`,
 ].join("|");
 const POWERED = String.raw`powered by|driven by|приводиться в рух|приводится в движение`;
 const MOUNTED = String.raw`(?:mounted|installed|based|carried) on|встановл\p{L}* на|розміщ\p{L}* на|установл\p{L}* на|размещ\p{L}* на|на базі|на базе`;
@@ -74,7 +79,7 @@ const CARRIED: readonly Carried[] = [
  * What ties the figure to the thing named just before it. After a comma only a word that points
  * back at that thing: "equipped with a camera, with a range of 40 km" goes on about the system.
  */
-const AFTER_COMMA = String.raw`which|that|whose|each|як(?:ий|а|е|і|их|ими|ою|им)|котор\p{L}+|дальність яких|дальность которых|дальність якої|дальность которой`;
+const AFTER_COMMA = String.raw`which|that|whose|each|як(?:ий|а|е|і|их|ими|ою|им)|котор\p{L}+|(?:дальність|вага|маса|довжина|швидкість) як(?:их|ої|ого)|(?:дальность|вес|масса|длина|скорость) котор(?:ых|ой|ого)`;
 const TIE = String.raw`with|having|weighing|measuring|з|із|зі|що|вагою|масою|довжиною|дальністю|швидкістю|с|со|весом|массой|длиной|дальностью|скоростью`;
 
 /** Between two parts: nothing that ends the clause or hands the sentence back to the system. */
@@ -87,11 +92,11 @@ const PATTERNS = CARRIED.map((c) => ({
   // Read from the verb to the figure.
   tail: new RegExp(
     `^(?:${c.verbs})${end}${within(80)}${start}(?:${c.nouns})${end}` +
-      `(?:\\s+[\\p{L}\\p{N}"'“”«»-]+){0,2}?\\s*` +
+      `(?:\\s+(?!(?:and|та|і|й|и)${end})[\\p{L}\\p{N}"'“”«»-]+){0,2}?\\s*` +
       `(?:\\(|,?\\s*${start}(?:${AFTER_COMMA})${end}|${start}(?:${TIE})${end})${within(80)}$`,
     "isu",
   ),
-  counted: new RegExp(String.raw`^(?:\s+[\p{L}-]+)?\s+(?:${c.nouns})${end}`, "iu"),
+  counted: new RegExp(String.raw`^(?:\s+[\p{L}-]+){0,2}\s+(?:${c.nouns})${end}`, "iu"),
 }));
 
 /** The verb, the thing and the tie stand within this many characters before the figure. */
@@ -99,32 +104,34 @@ const REACH = 260;
 /** Places the figure is looked for: post text is the writer's, and a figure can be repeated at will. */
 const MAX_PLACES = 20;
 
-/** Air defence and munitions: their range is that of what they fire, or of what they are. */
-const firesItsOwn = (d: Drone) =>
-  d.systemClass === "effector" ||
+/** The entry is itself the thing fired: every figure of it is its own. */
+const isMunition = (d: Drone) => d.systemClass === "effector" || d.flightProfile === "ballistic";
+
+/** An air-defence system or a launcher: its range, and only that, is that of the missiles it fires. */
+const isLauncher = (d: Drone) =>
   d.systemClass === "complex" ||
   d.scope === "counter_uas" ||
-  d.flightProfile === "ballistic" ||
-  // A launcher on land or at sea (Buk, HIMARS): nothing says so on most entries, and what fires
-  // missiles there without being an unmanned vehicle is called after them.
-  (d.domain !== "Air" && d.scope !== "unmanned");
+  (d.scope === "other" && d.domain !== "Air");
+
+const ownByNature = (d: Drone, semantic: string) =>
+  isMunition(d) || (semantic.startsWith("range") && isLauncher(d));
 
 /** Whether a figure of this kind can be a carried munition's and is not the entry's own by its nature. */
 export const canBeMunitions = (drone: Drone, semantic: string): boolean =>
-  MUNITION.figures.test(semantic) && !firesItsOwn(drone);
+  MUNITION.figures.test(semantic) && !ownByNature(drone, semantic);
 
 /** Whether a figure of this kind can be the engine's own rather than the system's. */
 export const canBeEngines = (semantic: string): boolean => ENGINE.figures.test(semantic);
 
 /** Whether an entry's reach is that of the missiles it fires: an air-defence system's own figure. */
 export const reachOfItsMissiles = (drone: Drone, semantic: string): boolean =>
-  semantic === "range.engagement" || (semantic.startsWith("range.") && firesItsOwn(drone));
+  semantic === "range.engagement" || (semantic.startsWith("range") && isLauncher(drone));
 
 export interface CarriedFigure {
   what: string;
   /**
-   * The entry may itself be a launcher, whose figure this then is: a munition's, on an entry nobody
-   * has scoped as an unmanned vehicle (С-400 is filed as "Air" with no scope).
+   * The entry may itself be a launcher, whose range this then is: most entries have no scope, and
+   * Buk, С-400 and an unmanned boat look alike there. Then the second reader may settle it.
    */
   mayBeOwn: boolean;
 }
@@ -145,16 +152,20 @@ export function carriedFigure(
   const digits = figureDigits(value);
   if (!digits) return undefined;
   const kinds = PATTERNS.filter(
-    (p) => p.figures.test(semantic) && !(p.what === MUNITION.what && firesItsOwn(drone)),
+    (p) => p.figures.test(semantic) && !(p.what === MUNITION.what && ownByNature(drone, semantic)),
   );
   if (!kinds.length) return undefined;
-  const figure = new RegExp(`(?<![\\d.,\\p{L}-])${digits.replace(/[.,]/g, "[.,]")}(?!\\d)`, "gu");
+  const figure = new RegExp(
+    `(?<![\\d.,\\p{L}]|\\p{L}-)${digits.replace(/[.,]/g, "[.,]")}(?!\\d)`,
+    "gu",
+  );
   // "carries 8 missiles with a range of 8 km": the first is how many.
   const at = [...passage.matchAll(figure)]
     .map((m) => ({ from: m.index, after: passage.slice(m.index + m[0].length) }))
     .filter(({ after }) => !kinds.some((p) => p.counted.test(after)))
-    .map((m) => m.from);
-  if (!at.length || at.length > MAX_PLACES) return undefined;
+    .map((m) => m.from)
+    .slice(0, MAX_PLACES);
+  if (!at.length) return undefined;
   const names = catalogNames(drone);
   let what: string | undefined;
   for (const i of at) {
@@ -171,5 +182,8 @@ export function carriedFigure(
     what ??= thing;
   }
   if (!what) return undefined;
-  return { what, mayBeOwn: what === MUNITION.what && drone.scope !== "unmanned" };
+  return {
+    what,
+    mayBeOwn: what === MUNITION.what && semantic.startsWith("range") && drone.scope !== "unmanned",
+  };
 }

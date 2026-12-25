@@ -95,7 +95,7 @@ const WIDER =
   /(?<!\p{L})(?:broader|wider|overall|entire|whole|general)\s+[\p{L}\d-]+\s+(?:platform|family|series|programme|program)(?!\p{L})|platform specifications?/iu;
 
 const NUMBER_WORD =
-  /(?<!\p{L})(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|half|quarter|dozens?|hundreds?|thousands?|million|billion)(?!\p{L})/iu;
+  /(?<!\p{L})(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|(?:half an?|quarter of an?|(?:a )?dozen) (?:hours?|minutes?|kilomet(?:er|re)s?|km|miles?|met(?:er|re)s?|tons?|tonnes?|kilograms?|kg))(?!\p{L})/iu;
 
 /** Latin script only: a Cyrillic or other value is not judged for English words. */
 const latinOnly = (s: string) => !/[^\s\p{P}\p{S}\p{N}\p{Script=Latin}]/u.test(s);

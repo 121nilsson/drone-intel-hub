@@ -525,6 +525,30 @@
       "content": "452rho"
     },
     {
+      "id": "1660ef39:speed.max:15km/h:direct_carried",
+      "kind": "wrong",
+      "aimedAt": "direct",
+      "mutation": "direct_carried",
+      "state": "uncertain",
+      "identity": "uncertain",
+      "path": null,
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
+      "content": "19tjecm"
+    },
+    {
+      "id": "1660ef39:speed.max:15km/h:direct_carrier",
+      "kind": "right",
+      "aimedAt": "direct",
+      "mutation": "direct_carrier",
+      "state": "verified",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
+      "content": "1wfknv8"
+    },
+    {
       "id": "1660ef39:speed.max:15km/h:direct_invented",
       "kind": "wrong",
       "aimedAt": "direct",
@@ -697,6 +721,18 @@
       "content": "zq4nsl"
     },
     {
+      "id": "2bae759b:speed.cruise:46km/h:antecedent_carried",
+      "kind": "wrong",
+      "aimedAt": "antecedent",
+      "mutation": "antecedent_carried",
+      "state": "uncertain",
+      "identity": "uncertain",
+      "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
+      "content": "11q1sjq"
+    },
+    {
       "id": "2bae759b:speed.cruise:46km/h:antecedent_continuation",
       "kind": "wrong",
       "aimedAt": "antecedent",
@@ -731,6 +767,30 @@
       "rule": "identity.post_names_other",
       "decidedBy": "identity.post_names_other",
       "content": "eg6yx6"
+    },
+    {
+      "id": "2bae759b:speed.cruise:46km/h:direct_carried",
+      "kind": "wrong",
+      "aimedAt": "direct",
+      "mutation": "direct_carried",
+      "state": "uncertain",
+      "identity": "uncertain",
+      "path": null,
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
+      "content": "16rqg0k"
+    },
+    {
+      "id": "2bae759b:speed.cruise:46km/h:direct_carrier",
+      "kind": "right",
+      "aimedAt": "direct",
+      "mutation": "direct_carrier",
+      "state": "verified",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
+      "content": "1xpmvxv"
     },
     {
       "id": "2bae759b:speed.cruise:46km/h:direct_invented",
@@ -832,8 +892,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
-      "rule": "identity.carried_or_own",
-      "decidedBy": "identity.carried_or_own",
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
       "content": "1gb1d25"
     },
     {
@@ -1072,8 +1132,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
-      "rule": "identity.carried_or_own",
-      "decidedBy": "identity.carried_or_own",
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
       "content": "zn2bgp"
     },
     {
@@ -2364,8 +2424,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
-      "rule": "identity.carried_or_own",
-      "decidedBy": "identity.carried_or_own",
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
       "content": "1tcy3on"
     },
     {
@@ -2471,6 +2531,30 @@
       "rule": "identity.post_names_other",
       "decidedBy": "identity.post_names_other",
       "content": "452rho"
+    },
+    {
+      "id": "82fe61e2:speed.max:15km/h:direct_carried",
+      "kind": "wrong",
+      "aimedAt": "direct",
+      "mutation": "direct_carried",
+      "state": "uncertain",
+      "identity": "uncertain",
+      "path": null,
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
+      "content": "19tjecm"
+    },
+    {
+      "id": "82fe61e2:speed.max:15km/h:direct_carrier",
+      "kind": "right",
+      "aimedAt": "direct",
+      "mutation": "direct_carrier",
+      "state": "verified",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
+      "content": "1wfknv8"
     },
     {
       "id": "82fe61e2:speed.max:15km/h:direct_invented",
@@ -3108,8 +3192,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
-      "rule": "identity.carried_or_own",
-      "decidedBy": "identity.carried_or_own",
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
       "content": "nd5w09"
     },
     {
@@ -3272,8 +3356,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
-      "rule": "identity.carried_or_own",
-      "decidedBy": "identity.carried_or_own",
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
       "content": "wc4rhy"
     },
     {
@@ -4396,8 +4480,8 @@
       "state": "uncertain",
       "identity": "uncertain",
       "path": null,
-      "rule": "identity.carried_or_own",
-      "decidedBy": "identity.carried_or_own",
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
       "content": "vvh2hv"
     },
     {
@@ -4725,6 +4809,18 @@
       "content": "aak4cn"
     },
     {
+      "id": "f84da712:dimension.length:38m:antecedent_carried",
+      "kind": "wrong",
+      "aimedAt": "antecedent",
+      "mutation": "antecedent_carried",
+      "state": "uncertain",
+      "identity": "uncertain",
+      "path": null,
+      "rule": "identity.post_names_other",
+      "decidedBy": "identity.post_names_other",
+      "content": "fcfpkv"
+    },
+    {
       "id": "f84da712:dimension.length:38m:antecedent_continuation",
       "kind": "wrong",
       "aimedAt": "antecedent",
@@ -4759,6 +4855,30 @@
       "rule": "identity.post_names_other",
       "decidedBy": "identity.post_names_other",
       "content": "1fdqyck"
+    },
+    {
+      "id": "f84da712:dimension.length:38m:direct_carried",
+      "kind": "wrong",
+      "aimedAt": "direct",
+      "mutation": "direct_carried",
+      "state": "uncertain",
+      "identity": "uncertain",
+      "path": null,
+      "rule": "identity.carried",
+      "decidedBy": "identity.carried",
+      "content": "emg81x"
+    },
+    {
+      "id": "f84da712:dimension.length:38m:direct_carrier",
+      "kind": "right",
+      "aimedAt": "direct",
+      "mutation": "direct_carrier",
+      "state": "verified",
+      "identity": "pass",
+      "path": "direct",
+      "rule": "identity.direct",
+      "decidedBy": "identity.direct",
+      "content": "10w19jb"
     },
     {
       "id": "f84da712:dimension.length:38m:direct_engine",
