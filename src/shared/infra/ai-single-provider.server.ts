@@ -13,6 +13,7 @@ import {
   outputOptions,
   reasoningOptions,
   resendsUncut,
+  retryReasoning,
   rejectsOutputLimit,
   rejectsReasoning,
   rejectsTemperature,
@@ -69,7 +70,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  *
  * `fallThrough` is set when another provider can take the call: a 429, a timeout or any transport
  * failure then gives up after one attempt, because the next provider is a better use of the wait
- * than this one's retries.
+ * than this one's retries. A first reading that timed out is the exception (`retryReasoning`).
  */
 export async function callSingleProvider(
   d: ChatInput,
@@ -168,6 +169,24 @@ export async function callSingleProvider(
     body = bodyWith(limit);
   };
 
+  /** The effort for one more try after the model thought until the ceiling or the timeout. */
+  const calmer = baseUrl === configuredUrl ? retryReasoning(name, d.routeAs ?? d.purpose) : {};
+  // Remembered apart from `mk`: a model that refuses this level may take the one tier 2 asks with.
+  const calmerKey = `${mk} ${calmer.reasoning_effort}`;
+  let triesLeft =
+    calmer.reasoning_effort && !reasoningRejected.has(mk) && !reasoningRejected.has(calmerKey);
+  /** Whether that try is due; it can be had once, also when another provider could take the call. */
+  const thinksLess = (why: string, attempt: number) => {
+    if (!triesLeft || attempt >= ATTEMPTS - 1) return false;
+    console.warn(
+      `[ai-proxy] ${why}; sending once more at reasoning effort "${calmer.reasoning_effort}" — ${label}`,
+    );
+    reasoning = calmer;
+    triesLeft = false;
+    body = bodyWith(limit);
+    return true;
+  };
+
   /** A reply that arrived but cannot be used. Not retried here: the next provider may do better. */
   const unusable = (error: string): ChatResult => {
     console.warn(`[ai-proxy] unusable reply — ${label} — ${error}`);
@@ -231,6 +250,11 @@ export async function callSingleProvider(
         timedOut = true;
         const streak = (consecutiveTimeouts.get(mk) ?? 0) + 1;
         consecutiveTimeouts.set(mk, streak);
+        // Before the cooldown: the timeout ahead of this one may have been another post's.
+        if (thinksLess("no answer in time", attempt)) {
+          owed = 0;
+          continue;
+        }
         if (streak >= TIMEOUTS_BEFORE_COOLDOWN) {
           // An overloaded model times out on every post; without this each one waits the full
           // timeout before the chain moves on.
@@ -254,9 +278,16 @@ export async function callSingleProvider(
     // Read once: the body is needed for the success path, and the error path deliberately
     // ignores it (see below).
     const text = await res.text().catch(async (e: unknown) => {
-      await meter.finish(transportError(e) === "Provider timeout" ? "timeout" : "transport");
+      const late = transportError(e) === "Provider timeout";
+      await meter.finish(late ? "timeout" : "transport");
+      if (late && thinksLess("the reply did not end in time", attempt)) return undefined;
       throw e;
     });
+    if (text === undefined) {
+      timedOut = true;
+      owed = 0;
+      continue;
+    }
     meter.stop();
     if (res.ok) {
       type Message = { content?: string | null; reasoning_content?: string | null };
@@ -278,7 +309,17 @@ export async function callSingleProvider(
         // Settle its actual usage before letting the normal provider chain continue.
         if (reply.choices?.[0]?.finish_reason === "length") {
           await finish(false);
-          if (limited() && resendsUncut(d.purpose) && attempt < ATTEMPTS - 1) {
+          if (thinksLess("reply hit the output limit", attempt)) {
+            lastFailure = "truncated at the output limit";
+            owed = 0;
+            continue;
+          }
+          if (
+            limited() &&
+            reasoning !== calmer &&
+            resendsUncut(d.purpose) &&
+            attempt < ATTEMPTS - 1
+          ) {
             lastFailure = "truncated at the output limit";
             dropLimit("reply hit the output limit");
             owed = 0;
@@ -373,7 +414,7 @@ export async function callSingleProvider(
       rejectsReasoning(res.status, said) &&
       attempt < ATTEMPTS - 1
     ) {
-      reasoningRejected.add(mk);
+      reasoningRejected.add(reasoning === calmer ? calmerKey : mk);
       console.warn(
         `[ai-proxy] provider refused the reasoning effort (${lastFailure}); sending once more without it — ${label}`,
       );

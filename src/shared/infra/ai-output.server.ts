@@ -6,7 +6,8 @@ import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 // 11,138 for tier 2 extraction on GLM), so a ceiling stops a runaway reply without cutting
 // an ordinary one. A reply cut at the ceiling, or a request a provider rejects because of
 // it, is sent once more without it (ai-single-provider.server.ts): a low ceiling costs an attempt,
-// never the answer. A system review cut there is the exception, see `resendsUncut`.
+// never the answer. A system review (`resendsUncut`) and a first reading (`retryReasoning`) cut
+// there are the exceptions.
 function outputLimit(purpose: AiPurpose | undefined, promptChars: number) {
   switch (purpose) {
     case "requote":
@@ -90,6 +91,23 @@ export function reasoningOptions(
     .toLowerCase();
   const effort = setting || DEEP_EFFORT[provider];
   return effort && effort !== "default" ? { reasoning_effort: effort } : {};
+}
+
+/**
+ * The effort to ask with once more when a first reading (tier 1) thought until the output ceiling
+ * or the timeout. DeepSeek V4.1 Flash on DeepRelay did that on 27 of 61 long posts on 2026-12-25,
+ * those with the most figures, and 7 of the 16 cut replies sent again without a ceiling timed out.
+ * Asked not to think it answered eleven of eleven such posts in 7 to 30 s; at "high" none of three.
+ * Only the retry: on 37 known-answer posts it found 39 of 49 figures without thinking, 43 with it.
+ */
+const RETRY_EFFORT: Readonly<Record<string, string>> = { deeprelay: "none" };
+
+export function retryReasoning(
+  provider: string,
+  purpose: AiPurpose | undefined,
+): { reasoning_effort?: string } {
+  const effort = purpose === "extraction_tier1" ? RETRY_EFFORT[provider] : undefined;
+  return effort ? { reasoning_effort: effort } : {};
 }
 
 /** The provider rejected the request because of the reasoning effort it was given. */

@@ -36,7 +36,8 @@ export interface ChatInput {
   routeAs?: AiPurpose;
   /**
    * Give up on a pinned provider after one timeout, transport failure or rate limit, as a chain
-   * does when another provider follows. For a caller with its own next provider or next question.
+   * does when another provider follows (a first reading on DeepRelay gets one more try, see
+   * `retryReasoning`). For a caller with its own next provider or next question.
    */
   moveOn?: boolean;
   /**

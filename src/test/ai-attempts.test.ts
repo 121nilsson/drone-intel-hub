@@ -288,6 +288,128 @@ describe("physical AI attempt metering", () => {
     expect(body(5).reasoning_effort).toBe("medium");
   });
 
+  describe("a first reading that thought until it was stopped", () => {
+    const cut = () =>
+      new Response(
+        JSON.stringify({ choices: [{ finish_reason: "length", message: { content: "" } }] }),
+      );
+    const late = () => Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    // Not pinned to a provider: with NVIDIA behind it, the call still gets its second try here.
+    const { provider: _pinned, ...chained } = data;
+    const first = { ...chained, tier: "tier1" as const, purpose: "extraction_tier1" as const };
+    const sent = (fetch: { mock: { calls: unknown[][] } }) =>
+      fetch.mock.calls.map((c) => {
+        const b = JSON.parse(String((c[1] as RequestInit).body)) as Record<string, unknown>;
+        return [b["reasoning_effort"], b["max_tokens"]];
+      });
+    const answering = () => vi.fn(async (_url: string, _init: RequestInit) => reply());
+
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.stubEnv("GROQ_API_KEY", "synthetic");
+    });
+
+    it.each([
+      ["its reply was cut", (f: ReturnType<typeof answering>) => f.mockResolvedValueOnce(cut())],
+      ["it timed out", (f: ReturnType<typeof answering>) => f.mockRejectedValueOnce(late())],
+      [
+        "its reply stopped halfway",
+        (f: ReturnType<typeof answering>) => {
+          const stalled = reply();
+          vi.spyOn(stalled, "text").mockRejectedValue(late());
+          return f.mockResolvedValueOnce(stalled);
+        },
+      ],
+    ])("is asked once more without thinking when %s", async (_why, fail) => {
+      const fetch = fail(answering());
+      vi.stubGlobal("fetch", fetch);
+      expect(await chatCompletionOnce(first)).toMatchObject({ ok: true, provider: "deeprelay" });
+      expect(sent(fetch)).toEqual([
+        [undefined, 16384],
+        ["none", 16384],
+      ]);
+      // Only that call: the next post is read with the model's own thinking again.
+      await chatCompletionOnce(first);
+      expect(sent(fetch)[2]).toEqual([undefined, 16384]);
+    });
+
+    it("has that try once, and is then not sent again without a limit", async () => {
+      const fetch = vi.fn(async (_url: string, _init: RequestInit) => cut());
+      vi.stubGlobal("fetch", fetch);
+      expect(await chatCompletionOnce({ ...first, provider: "deeprelay" })).toMatchObject({
+        ok: false,
+        unanswered: true,
+      });
+      expect(sent(fetch)).toEqual([
+        [undefined, 16384],
+        ["none", 16384],
+      ]);
+    });
+
+    it("still gets it when the post before it timed out, and parks a model that is late twice", async () => {
+      const nvidia = (url: string) => url.includes("nvidia");
+      const calls: string[] = [];
+      let lateLeft = 3;
+      const fetch = vi.fn(async (url: string, _init: RequestInit) => {
+        calls.push(nvidia(url) ? "nvidia" : "deeprelay");
+        if (!nvidia(url) && lateLeft-- > 0) throw late();
+        return reply();
+      });
+      vi.stubGlobal("fetch", fetch);
+      // Another purpose's timeout, one short of the cooldown.
+      await chatCompletionOnce({ ...first, purpose: "entailment" });
+      expect(calls).toEqual(["deeprelay", "nvidia"]);
+      // Late with and without thinking: the next provider answers, and the model rests.
+      await chatCompletionOnce(first);
+      expect(calls.slice(2)).toEqual(["deeprelay", "deeprelay", "nvidia"]);
+      await chatCompletionOnce(first);
+      expect(calls.slice(5)).toEqual(["nvidia"]);
+      // One row per send.
+      await vi.waitFor(() => expect(attempts).toHaveLength(6));
+      expect(attempts.map((a) => a.outcome)).toEqual([
+        "timeout",
+        "success",
+        "timeout",
+        "timeout",
+        "success",
+        "success",
+      ]);
+    });
+
+    it("remembers a refused effort without taking tier 2's own level away", async () => {
+      const refused = new Response(
+        JSON.stringify({ error: { message: "reasoning_effort 'none' is not supported" } }),
+        { status: 400 },
+      );
+      const fetch = answering().mockResolvedValueOnce(cut()).mockResolvedValueOnce(refused);
+      vi.stubGlobal("fetch", fetch);
+      expect(await chatCompletionOnce(first)).toMatchObject({ ok: true, provider: "deeprelay" });
+      expect(sent(fetch).map((s) => s[0])).toEqual([undefined, "none", undefined]);
+      await chatCompletionOnce({ ...data, purpose: "extraction_tier2" });
+      expect(sent(fetch)[3]?.[0]).toBe("high");
+      // The next cut reply goes the old way, once more without a limit.
+      fetch.mockClear();
+      fetch.mockResolvedValueOnce(cut());
+      await chatCompletionOnce(first);
+      expect(sent(fetch)).toEqual([
+        [undefined, 16384],
+        [undefined, undefined],
+      ]);
+    });
+
+    it("goes for the probe that stands in for one, and for no other provider", async () => {
+      const probe = { ...data, purpose: "probe" as const, routeAs: "extraction_tier1" as const };
+      const fetch = answering().mockResolvedValueOnce(cut());
+      vi.stubGlobal("fetch", fetch);
+      await chatCompletionOnce(probe);
+      expect(sent(fetch)[1]?.[0]).toBe("none");
+      const other = answering().mockResolvedValueOnce(cut());
+      vi.stubGlobal("fetch", other);
+      await chatCompletionOnce({ ...first, provider: "groq", model: "m" });
+      expect(sent(other).map((s) => s[0])).toEqual([undefined, undefined]);
+    });
+  });
+
   it("drops a reasoning effort the model refuses and remembers it, keeping the rest", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const message = "`reasoning_effort` is not supported with this model";

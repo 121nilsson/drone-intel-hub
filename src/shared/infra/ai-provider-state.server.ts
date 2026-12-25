@@ -76,7 +76,10 @@ export const limitRejected = new Set<string>();
 /** Provider + model pairs that refused `temperature: 0`; sent without it from then on. */
 export const temperatureRejected = new Set<string>();
 
-/** Provider + model pairs that refused a reasoning effort; sent without one from then on. */
+/**
+ * Provider + model pairs that refused a reasoning effort; sent without one from then on. A refused
+ * retry effort (`retryReasoning`) is held with its level, and only that retry stops.
+ */
 export const reasoningRejected = new Set<string>();
 
 /** Consecutive timeouts per provider + model; any HTTP response resets the count. */
