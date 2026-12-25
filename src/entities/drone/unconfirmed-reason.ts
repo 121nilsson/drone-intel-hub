@@ -1,5 +1,12 @@
 import { suspectVoice } from "@/entities/dispatch/injection-scan";
-import { claimCounts, claimGrade, fromImage, heldForItsFigure } from "./claim-review";
+import {
+  claimCounts,
+  claimGrade,
+  fromImage,
+  heldForItsFigure,
+  isSearchOnly,
+  waitsForKnownOutlet,
+} from "./claim-review";
 import { readerStance } from "./entailment-verdict";
 import { withoutReport } from "./starting-data";
 import type { SpecAttribute, SpecClaim, VerificationCheck } from "./types";
@@ -20,10 +27,18 @@ export type ConfirmedBy =
   | "image_vote"
   /** The second reader has not read it. */
   | "reader"
+  /** Our own search found it, and no outlet we follow states it. */
+  | "known_outlet"
   /** Nothing about this claim will: it takes a report that passes the checks. */
   | "new_report";
 
-const NEAREST: readonly ConfirmedBy[] = ["reader_vote", "image_vote", "reader", "new_report"];
+const NEAREST: readonly ConfirmedBy[] = [
+  "reader_vote",
+  "image_vote",
+  "reader",
+  "known_outlet",
+  "new_report",
+];
 
 export interface UnconfirmedReason {
   /** Why, as part of a sentence: "the sentence may be about another system". */
@@ -95,6 +110,8 @@ function waitOf(claim: SpecClaim, undecided: readonly VerificationCheck[]) {
         ? ("image_vote" as const)
         : ("new_report" as const),
     };
+  // The checks left it open, and no reader's vote confirms a page only our own search knows.
+  if (isSearchOnly(claim)) return { waitsFor: "new_report" as const };
   // No reader's vote lifts a rule about the figure itself.
   if (heldForItsFigure(claim)) return { waitsFor: "new_report" as const };
   const reading = claim.entailment;
@@ -120,6 +137,11 @@ function waitOf(claim: SpecClaim, undecided: readonly VerificationCheck[]) {
 /** Why one claim is unconfirmed; undefined when it is not, or does not count. */
 export function claimReason(claim: SpecClaim): UnconfirmedReason | undefined {
   if (!claimCounts(claim) || claimGrade(claim) !== "unconfirmed") return undefined;
+  if (waitsForKnownOutlet(claim))
+    return {
+      why: "found by our own search, on a site the system does not follow",
+      waitsFor: "known_outlet",
+    };
   const undecided = (claim.verification?.checks ?? []).filter(
     (c) => c.applicable && effectiveVerdict(c) === "uncertain",
   );
@@ -144,6 +166,7 @@ const WAITS: Record<ConfirmedBy, string> = {
     "The second reader found it in the report; its word counts once it has earned a vote on such figures.",
   image_vote: "Waits for the image reader to earn a vote.",
   reader: "Waits for the second reader.",
+  known_outlet: "Waits for an outlet the system follows to state the same figure.",
   new_report: "Waits for a report that passes the checks.",
 };
 

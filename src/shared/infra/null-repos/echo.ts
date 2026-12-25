@@ -8,4 +8,7 @@ export const nullEchoRepo: EchoRepo = {
   async echoPosts() {
     return [];
   },
+  async collectedPosts() {
+    return [];
+  },
 };

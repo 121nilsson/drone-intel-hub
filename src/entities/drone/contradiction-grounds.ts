@@ -1,5 +1,5 @@
 import { toleranceFor } from "@/entities/normalization/core-registry";
-import { claimGrade, readerObjects } from "./claim-review";
+import { claimGrade, isSearchOnly, readerObjects } from "./claim-review";
 import { rawPoint } from "./consensus";
 import { attributeSemantic } from "./spec-engine";
 import { clusterObservations } from "./verification-sources";
@@ -21,7 +21,8 @@ import type { SpecAttribute, SpecClaim } from "./types";
  * a vote or an objection, the same rule consensus follows (reader-vote.ts).
  *  - sources: at least two independent observations give the picked figure and only the set-aside
  *    report's own gives its figure. An observation is what verification-sources.ts groups as one
- *    voice: one outlet, or posts that are reposts or near-duplicates of each other.
+ *    voice: one outlet, or posts that are reposts or near-duplicates of each other. A page only our
+ *    own search knows is none.
  *
  * Where none holds, both reports are faithful to their own sources and the honest outcome is an
  * unresolved dispute, shown as such: entailment cannot say which spec sheet is right. Outlet
@@ -89,11 +90,14 @@ export function groundAgainst(
     return "checks";
   if (readerObjects(other)) return "reader";
   if (claimGrade(picked) === "confirmed" && claimGrade(other) !== "confirmed") return "confirmed";
-  const groups = clusterObservations(among);
+  // A page only our own search knows is no observation: two of them would outvote a followed outlet.
+  if (isSearchOnly(picked) && !isSearchOnly(other)) return undefined;
+  const groups = clusterObservations(among.filter((c) => !isSearchOnly(c)));
   const forPicked = observationsFor(spec, picked, groups);
   const forOther = observationsFor(spec, other, groups);
   const ownGroup = groups.findIndex((g) => g.includes(other));
-  if (forPicked.size >= 2 && forOther.size === 1 && !forPicked.has(ownGroup)) return "sources";
+  // A searched page has no observation of its own, and must not keep the others' dispute open.
+  if (forPicked.size >= 2 && forOther.size <= 1 && !forPicked.has(ownGroup)) return "sources";
   return undefined;
 }
 

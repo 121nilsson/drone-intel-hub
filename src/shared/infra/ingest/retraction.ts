@@ -216,7 +216,7 @@ export function stageReanalysisCandidates(original: CandidateRepository) {
 export function supersedeCandidates(
   d: RawDispatch,
   replacements: readonly string[],
-  deps: PipelineDeps,
+  deps: Pick<PipelineDeps, "candidates">,
 ) {
   const current = new Set(replacements);
   const byId = new Map(deps.candidates.list().map((c) => [c.id, c]));

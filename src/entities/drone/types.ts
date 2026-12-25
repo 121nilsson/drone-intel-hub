@@ -61,6 +61,12 @@ export type SourceUnitBasis =
   "value_text" | "quote" | "extractor_unverified" | "conflict" | "unknown";
 
 export interface SpecClaim {
+  /**
+   * For a claim from a page our own search found on a site we do not follow: what confirms it all the
+   * same (search-only.ts), set and taken off by the hourly verification run. Absent, the figure is
+   * unconfirmed whatever the checks and the readers say.
+   */
+  searchWitness?: { by: "outlet_followed" | "known_outlet"; at: string };
   processingLineage?: import("../dispatch/processing-lineage").ClaimProcessingV1;
   /** Survives clearing the review so an earlier submission cannot recreate it. */
   correctionRevision?: number;

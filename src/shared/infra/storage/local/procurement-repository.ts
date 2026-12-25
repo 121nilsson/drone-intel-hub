@@ -19,6 +19,10 @@ export class LocalProcurementRepository extends CachedRepository<"procurements">
     this.items = [p, ...this.items];
     this.save(p);
   }
+  remove(id: string) {
+    this.items = this.items.filter((p) => p.id !== id);
+    this.drop(id);
+  }
   update(p: Procurement, replay?: (fresh: Procurement) => Procurement) {
     if (!this.items.some((x) => x.id === p.id)) return;
     this.items = this.items.map((x) => (x.id === p.id ? p : x));

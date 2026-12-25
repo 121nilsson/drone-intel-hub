@@ -7,6 +7,12 @@ import type { RawDispatch } from "./types";
  * a page a search engine ranked, not one it has followed.
  */
 
+/**
+ * How the id of a post starts that our own search stored under a site we do not follow (`outletFor`
+ * in gap-collection.server.ts). A page on a followed site is filed under that source instead.
+ */
+export const SEARCHED_SOURCE_PREFIX = "gap-";
+
 /** Whether the system's own search stored this post, as opposed to a monitored source's feed. */
 export const gapCollected = (d: Pick<RawDispatch, "collectedBy">): boolean =>
   d.collectedBy?.loop === "gap";

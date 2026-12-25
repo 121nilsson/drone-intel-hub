@@ -1,4 +1,4 @@
-import { ANALYST_SOURCE } from "./claim-review";
+import { ANALYST_SOURCE, isSearchOnly } from "./claim-review";
 import { rawPoint } from "./consensus";
 import { attributeSemantic } from "./spec-engine";
 import { withoutReport } from "./starting-data";
@@ -159,6 +159,8 @@ const clean = (n: number) => Number(n.toPrecision(6));
  */
 function independent(c: SpecClaim): boolean {
   if (withoutReport(c)) return false;
+  // Nor is a page only our own search knows a witness against another report.
+  if (isSearchOnly(c)) return false;
   if (c.review) return c.review.verdict === "confirmed";
   if (c.autoCorrection?.applied) return false;
   return c.adjudication?.verdict !== "outlier";

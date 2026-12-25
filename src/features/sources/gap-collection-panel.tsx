@@ -13,6 +13,7 @@ const OUTCOME: Record<GapOutcome, string> = {
   not_filled: "not filled",
   nothing_kept: "nothing kept",
   waiting: "waiting",
+  taken_back: "taken back",
 };
 
 const KIND: Record<string, string> = {
@@ -68,6 +69,23 @@ export function GapCollectionPanel() {
             </span>
           )}
         </div>
+        {summary.figures.searched > 0 && (
+          <div>
+            Figures:{" "}
+            <span className="font-mono">
+              {summary.figures.gained}/{summary.figures.searched}{" "}
+              <span className="text-muted-foreground">
+                systems searched for gained one, {summary.figures.confirmed} confirmed ·{" "}
+                {summary.figures.pages} pages kept · {summary.figures.takenBack} searches taken back
+              </span>
+            </span>
+          </div>
+        )}
+        {view.brake && (
+          <div className="text-warning">
+            No figures are searched for now: {view.brake}, and the limit is one in ten.
+          </div>
+        )}
         <div className="text-xs text-muted-foreground">
           {view.provider === "none"
             ? "No search provider configured (set BRAVE_SEARCH_API_KEY or SEARXNG_URL): nothing is searched."
@@ -95,14 +113,17 @@ export function GapCollectionPanel() {
         )}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
-        Every few hours the system searches the web for a key figure a recently reported system
-        lacks, a check its own brief lists, a reference system no kept post has ever named, and a
-        second outlet for a new name in the queue that only one outlet has reported. A page is kept
-        only if it passes the relevance gate and names the system (and, for a new name, comes from
-        another outlet); the ordinary pipeline then reads it like any post. A second-outlet search
-        counts as filled when a post it kept was read under that name and the name was promoted or
-        merged. An outlet found only this way is not counted as an established witness for identity
-        decisions.
+        Every few hours the system searches the web. Half the searches are for a figure of a system
+        that was in the news in the last 60 days and has no confirmed one, unmanned and
+        counter-drone systems first. A figure from a site the system does not follow is shown
+        unconfirmed until an outlet it follows states the same one. The other searches are for a
+        propulsion, a check its own brief lists, a reference system no kept post has ever named, and
+        a second outlet for a new name in the queue that only one outlet has reported. A page is
+        kept only if it passes the relevance gate and names the system (and, for a new name, comes
+        from another outlet); the ordinary pipeline then reads it like any post. A second-outlet
+        search counts as filled when a post it kept was read under that name and the name was
+        promoted or merged. An outlet found only this way is not counted as an established witness
+        for identity decisions. A search can be taken back from its row on the Ledger.
       </p>
     </Panel>
   );

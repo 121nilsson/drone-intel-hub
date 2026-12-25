@@ -1,6 +1,14 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { SEARCHED_SOURCE_PREFIX } from "@/entities/dispatch/gap-collected";
 import { simHash64 } from "@/entities/dispatch/simhash";
 import { canonicalUrl } from "@/entities/dispatch/url-key";
+
+/**
+ * A page our own search stored from a site we do not follow. It holds no key here: a followed
+ * outlet's own copy of the same text must be read, since only that one can confirm a figure.
+ */
+export const searchedPage = (d: Pick<RawDispatch, "id">): boolean =>
+  d.id.startsWith(SEARCHED_SOURCE_PREFIX);
 
 /**
  * The two dispatch indexes behind dedupe, owned together because they must be dropped together.
@@ -40,6 +48,7 @@ export class DispatchIndex {
     // stub for dedupe: it must not suppress a later copy the gate might keep.
     if (!d.text || d.status === "irrelevant") return null;
     const fp = d.contentHash ?? simHash64(d.text);
+    if (searchedPage(d)) return fp;
     this.fingerprints.set(fp, d.id);
     this.fingerprintIds.set(d.id, fp);
     return fp;
@@ -53,7 +62,7 @@ export class DispatchIndex {
    */
   indexUrl(d: RawDispatch): string | null {
     const key = canonicalUrl(d.url);
-    if (!key) return null;
+    if (!key || searchedPage(d)) return key || null;
     this.urlKeys.set(key, d.id);
     this.urlKeyIds.set(d.id, key);
     return key;

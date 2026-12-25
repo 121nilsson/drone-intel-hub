@@ -1,3 +1,4 @@
+import { SEARCHED_SOURCE_PREFIX } from "@/entities/dispatch/gap-collected";
 import { normalizeQuantity } from "@/entities/normalization/units";
 import { attributeSemantic } from "./spec-engine";
 import { canonicalJsonStringify } from "./claim-fingerprint";
@@ -209,6 +210,20 @@ export const imageVouches = (c: SpecClaim): boolean =>
 
 export function claimGrade(c: SpecClaim): ClaimGrade {
   if (c.review?.verdict === "confirmed") return "confirmed";
+  const grade = gradeOfChecks(c);
+  // A page a search engine found can be written to be found: its figure waits for a known outlet.
+  return grade === "confirmed" && isSearchOnly(c) ? "unconfirmed" : grade;
+}
+
+/** Whether a claim comes from a page only our own search knows, with nobody else vouching for it. */
+export const isSearchOnly = (c: SpecClaim): boolean =>
+  !!c.sourceId?.startsWith(SEARCHED_SOURCE_PREFIX) && !c.searchWitness;
+
+/** Whether everything but a known outlet vouches for the claim. */
+export const waitsForKnownOutlet = (c: SpecClaim): boolean =>
+  c.review?.verdict !== "confirmed" && isSearchOnly(c) && gradeOfChecks(c) === "confirmed";
+
+function gradeOfChecks(c: SpecClaim): ClaimGrade {
   if (c.autoCorrection?.applied && c.autoCorrection.kind === "unit") return "confirmed";
   if (c.verification?.state === "verified") return "confirmed";
   if (c.verification?.state === "uncertain") {

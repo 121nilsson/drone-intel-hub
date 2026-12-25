@@ -1,25 +1,31 @@
+import { gapCollected } from "@/entities/dispatch/gap-collected";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { outletKey } from "@/entities/source/outlet-record";
 import { aliasNameIndex, aliasStandings, isSetAside } from "./alias-standing";
 import { catalogNames } from "./catalog-names";
-import { retiredInForce } from "./identity-group";
+import { claimGrade, isSearchOnly } from "./claim-review";
+import { headlineMeasures, HEADLINE_MEASURES, inCatalogueScope } from "./headline-count";
+import { HEADLINE_ORDER_BY_KIND, headlineKind } from "./headline-figure";
+import { canonicalId, retiredInForce } from "./identity-group";
 import { mentionsName, phoneticKey } from "./name-key";
 import { scopeAutoInForce } from "./scope-class";
 import { attributeSemantic } from "./spec-engine";
-import type { Drone, DroneScope } from "./types";
+import type { Drone, DroneScope, SpecClaim } from "./types";
+import { claimReason } from "./unconfirmed-reason";
 
 /**
  * What the system knows it is missing, as things to search the web for. Pure: the loop
  * (shared/infra/sources/gap-collection.server.ts) supplies the catalogue, the briefs' next checks,
  * the recall report's missing systems and its own ledger events, and does every fetch and write.
  *
- * Seven kinds. Four are about what the catalogue lacks: a key figure a live entry has no value
- * for, a brief's own next check, a reference system no kept post ever named, and a propulsion
+ * Seven kinds. Four are about what the catalogue lacks: a figure for an entry in the news that has
+ * no confirmed one, a brief's own next check, a reference system no kept post ever named, and a propulsion
  * that is still "Unknown". Three are about what a loop waits for: a second outlet for a new name
  * only one outlet has reported (the queue), a second independent source for an alias one source
  * ties to an entry (the alias loop), and a second for a scope one source gives an entry (the
- * scope loop). Every kind with something to search keeps one slot a run; the rest go to the
- * kinds whose searches have filled their gaps (`kindRates`).
+ * scope loop). Half of a run's slots go to missing figures while there are any; every other kind
+ * with something to search keeps one, and the rest go to the kinds whose searches have filled their
+ * gaps (`kindRates`).
  */
 
 export const GAP_KINDS = [
@@ -62,6 +68,8 @@ export interface GapTarget {
    * result from one of them proves nothing, so the loop skips it.
    */
   outletKeys?: string[];
+  /** The entry has its Wikipedia article already: another copy of it says nothing new. */
+  skipWikipedia?: boolean;
 }
 
 /** The figures a reader looks for first, as the attribute families they are filed under. */
@@ -71,18 +79,19 @@ export const KEY_FIGURES = [
   { id: "endurance", prefix: "endurance.", label: "endurance", words: "endurance flight time" },
   { id: "payload", prefix: "payload.", label: "payload", words: "warhead payload kg" },
   { id: "weight", prefix: "weight.", label: "weight", words: "weight kg" },
+  { id: "altitude", prefix: "altitude.", label: "ceiling", words: "ceiling altitude m" },
+  { id: "dimension", prefix: "dimension.", label: "size", words: "wingspan length m" },
 ] as const;
 export type KeyFigureId = (typeof KEY_FIGURES)[number]["id"];
 
 /** An entry reported this recently is live: its figures are findable. */
 export const LIVE_WINDOW_MS = 30 * 86_400_000;
+/** A system named in a post this recently is one whose figures are worth a search. */
+export const REPORTED_WINDOW_MS = 60 * 86_400_000;
 /** A target searched this recently is left alone. */
 export const SEARCH_AGAIN_MS = 14 * 86_400_000;
 /** Two searches that gave nothing put a target away for this long. */
 export const UNPRODUCTIVE_REST_MS = 60 * 86_400_000;
-/** A figure needs this share of its class to be one worth searching for. */
-const MIN_CLASS_SHARE = 0.5;
-const MIN_CLASS_SIZE = 3;
 export const MAX_QUERY_WORDS = 12;
 
 const DAY_MS = 86_400_000;
@@ -185,11 +194,6 @@ export function newNameTargets(candidates: readonly NewNameCandidate[]): GapTarg
   return out.sort((a, b) => b.at - a.at || a.t.key.localeCompare(b.t.key)).map((x) => x.t);
 }
 
-const classOf = (d: Drone) => `${d.domain}|${d.systemClass ?? "platform"}`;
-
-const hasFigure = (d: Drone, prefix: string): boolean =>
-  d.specs.some((s) => s.claims.length > 0 && attributeSemantic(s).startsWith(prefix));
-
 /** The newest date a claim of the entry carries, in ms. */
 function lastReported(d: Drone): number | undefined {
   let latest: number | undefined;
@@ -206,57 +210,135 @@ function bestAlias(d: Drone): string | undefined {
   const own = plainWords(d.name, 6).toLowerCase();
   return catalogNames(d)
     .map((n) => plainWords(n, 4))
-    .find((n) => n.length > 2 && n.toLowerCase() !== own && !own.includes(n.toLowerCase()));
+    .find((n) => {
+      const other = n.toLowerCase();
+      return n.length > 2 && !own.includes(other) && !other.includes(own);
+    });
 }
 
-/** Why a figure was chosen, and how common it is in the entry's class. */
-interface FigureChoice {
-  id: KeyFigureId;
-  words: string;
-  label: string;
-  share: number;
-  classSize: number;
+/** The posts that name an entry lately, as `missingFigureTargets` ranks them. */
+export interface EntryReports {
+  outlets: number;
+  posts: number;
 }
 
-export function missingFigureTargets(drones: readonly Drone[], now: number): GapTarget[] {
-  const pool = drones.filter((d) => !d.mergedInto && d.systemClass !== "family");
-  const byClass = new Map<string, Drone[]>();
-  for (const d of pool) {
-    if (d.specs.length === 0) continue;
-    byClass.set(classOf(d), [...(byClass.get(classOf(d)) ?? []), d]);
-  }
-  const out: { t: GapTarget; share: number; reportedAt: number }[] = [];
-  for (const d of pool) {
-    const reportedAt = lastReported(d);
-    if (reportedAt === undefined || now - reportedAt > LIVE_WINDOW_MS) continue;
-    const peers = byClass.get(classOf(d)) ?? [];
-    if (peers.length < MIN_CLASS_SIZE) continue;
-    let best: FigureChoice | undefined;
-    for (const f of KEY_FIGURES) {
-      if (hasFigure(d, f.prefix)) continue;
-      const share = peers.filter((p) => hasFigure(p, f.prefix)).length / peers.length;
-      if (share >= MIN_CLASS_SHARE && (!best || share > best.share))
-        best = { id: f.id, words: f.words, label: f.label, share, classSize: peers.length };
+/**
+ * How many posts and outlets named each entry in the last REPORTED_WINDOW_MS. Posts our own searches
+ * stored are left out, or a search would keep its own target alive.
+ */
+export function recentReports(
+  drones: readonly Drone[],
+  posts: readonly Pick<
+    RawDispatch,
+    "droneIds" | "sourceName" | "createdAt" | "publishedAt" | "collectedBy"
+  >[],
+  now: number,
+): Map<string, EntryReports> {
+  const byId = new Map(drones.map((d) => [d.id, d]));
+  const outlets = new Map<string, Set<string>>();
+  const count = new Map<string, number>();
+  for (const p of posts) {
+    if (gapCollected(p) || !p.droneIds?.length) continue;
+    if (!(now - Date.parse(p.publishedAt ?? p.createdAt) <= REPORTED_WINDOW_MS)) continue;
+    for (const id of new Set(p.droneIds.map((d) => canonicalId(d, byId)))) {
+      count.set(id, (count.get(id) ?? 0) + 1);
+      outlets.set(id, (outlets.get(id) ?? new Set()).add(outletKey(p.sourceName)));
     }
-    if (!best) continue;
+  }
+  return new Map([...count].map(([id, n]) => [id, { posts: n, outlets: outlets.get(id)!.size }]));
+}
+
+/** The figure a semantic belongs to, among the ones that say what a system can do. */
+const keyFigureOf = (semantic: string) =>
+  HEADLINE_MEASURES.has(semantic)
+    ? KEY_FIGURES.find((f) => semantic.startsWith(f.prefix))
+    : undefined;
+
+/** What a claim is waiting for that a search is not needed for: the second reader or its vote. */
+const waitsForReader = (c: SpecClaim) => {
+  // No reader's vote confirms a figure from a page only our own search knows.
+  if (isSearchOnly(c)) return false;
+  const w = claimReason(c)?.waitsFor;
+  return w === "reader" || w === "reader_vote";
+};
+
+/**
+ * The figure to search for: the first in the order for what the entry is. One the second reader may
+ * still settle is passed by, and so is one two searches in a row did not find.
+ */
+function figureToSeek(d: Drone, barren: (figure: KeyFigureId) => boolean) {
+  const seen = new Set<KeyFigureId>();
+  for (const semantic of HEADLINE_ORDER_BY_KIND[headlineKind(d)]) {
+    const f = keyFigureOf(semantic);
+    if (!f || seen.has(f.id)) continue;
+    seen.add(f.id);
+    const waiting = d.specs.some(
+      (s) => keyFigureOf(attributeSemantic(s))?.id === f.id && s.claims.some(waitsForReader),
+    );
+    if (!waiting && !barren(f.id)) return f;
+  }
+  return undefined;
+}
+
+/**
+ * Systems in the news without a confirmed headline figure (the count on the Engine health page).
+ * Those known to be unmanned or counter-drone come first: an unclassed entry is often an aircraft, a
+ * company or a word. Then the ones not searched for yet, or longest ago, or the first few would take
+ * every slot; among them the most reported.
+ */
+export function missingFigureTargets(
+  view: readonly Drone[],
+  reports: ReadonlyMap<string, EntryReports>,
+  memory: ReadonlyMap<string, { lastAt: number; barren: number }>,
+  now: number,
+): GapTarget[] {
+  const out: { t: GapTarget; scoped: boolean; seen: EntryReports; searchedAt: number }[] = [];
+  const searchedAt = new Map<string, number>();
+  for (const [key, m] of memory) {
+    const id = /^figure:(.+):[^:]+$/.exec(key)?.[1];
+    if (id) searchedAt.set(id, Math.max(searchedAt.get(id) ?? 0, m.lastAt));
+  }
+  for (const d of view) {
+    if (!inCatalogueScope(d) || d.systemClass === "family" || retiredInForce(d)) continue;
+    const seen = reports.get(d.id);
+    if (!seen || headlineMeasures(d).confirmed.size > 0) continue;
+    const key = (figure: KeyFigureId) => `figure:${d.id}:${figure}`;
+    const figure = figureToSeek(d, (f) => {
+      const m = memory.get(key(f));
+      return !!m && m.barren >= 2 && now - m.lastAt < UNPRODUCTIVE_REST_MS;
+    });
     const name = plainWords(d.name, 6);
-    if (!name) continue;
-    const alias = bestAlias(d);
+    if (!figure || !name) continue;
+    // Never the value we hold: that finds the pages that repeat it.
+    const maker = d.manufacturer ? plainWords(d.manufacturer, 3) : "";
+    const known = maker && !mentionsName(name, maker) && !/^unknown/i.test(maker) ? maker : "";
     out.push({
       t: {
         kind: "missing_figure",
         droneId: d.id,
         name: d.name,
-        query: [name, alias, best.words].filter(Boolean).join(" "),
-        reason: `${d.name} was reported in the last 30 days and has no ${best.label} figure; ${Math.round(best.share * 100)}% of ${best.classSize} similar entries have one`,
-        key: `figure:${d.id}:${best.id}`,
-        figure: best.id,
+        // The maker tells a common name apart; without one a second name does.
+        query: [name, known || bestAlias(d), figure.words].filter(Boolean).join(" "),
+        reason: `${d.name} was named in ${seen.posts} post(s) by ${seen.outlets} outlet(s) in the last 60 days and has no confirmed key figure; looking for its ${figure.label}`,
+        key: key(figure.id),
+        figure: figure.id,
+        ...(d.reference ? { skipWikipedia: true } : {}),
       },
-      share: best.share,
-      reportedAt,
+      scoped: d.scope === "unmanned" || d.scope === "counter_uas",
+      seen,
+      searchedAt: searchedAt.get(d.id) ?? 0,
     });
   }
-  return out.sort((a, b) => b.share - a.share || b.reportedAt - a.reportedAt).map((x) => x.t);
+  return out
+    .sort(
+      (a, b) =>
+        Number(b.scoped) - Number(a.scoped) ||
+        a.searchedAt - b.searchedAt ||
+        b.seen.outlets - a.seen.outlets ||
+        b.seen.posts - a.seen.posts ||
+        a.t.key.localeCompare(b.t.key),
+    )
+    .map((x) => x.t);
 }
 
 /** How an entry says nobody has reported its propulsion: promotion writes "Unknown". */
@@ -439,6 +521,8 @@ export interface GapEventView {
   id: string;
   at: string;
   after: unknown;
+  /** The search was taken back. */
+  undone?: boolean;
 }
 
 export interface GapSearched {
@@ -483,7 +567,7 @@ export function readGapSearched(after: unknown): GapSearched | null {
   };
 }
 
-export type GapOutcome = "filled" | "not_filled" | "nothing_kept" | "waiting";
+export type GapOutcome = "filled" | "not_filled" | "nothing_kept" | "waiting" | "taken_back";
 
 export interface GapYieldRow extends GapSearched {
   eventId: string;
@@ -492,12 +576,22 @@ export interface GapYieldRow extends GapSearched {
   outcome: GapOutcome;
   /** Stored posts the pipeline has finished with. */
   processed: number;
+  /** For a missing figure: whether the figure it gave is confirmed now. */
+  confirmed?: boolean;
 }
 
 export interface GapYieldSummary {
   /** Searches old enough to judge (a day or more, posts processed). */
   judged: number;
   filled: number;
+  /** The searches for a figure, whatever their age: systems searched for, and what they gained. */
+  figures: {
+    searched: number;
+    pages: number;
+    gained: number;
+    confirmed: number;
+    takenBack: number;
+  };
 }
 
 /** What `gapYield` reads of a candidate to credit a new-name search. */
@@ -521,9 +615,59 @@ function keeperOf(d: Drone, byId: ReadonlyMap<string, Drone>): string {
   return at.id;
 }
 
+/** Every key figure read from a page a search stored, with the entry it is read on. */
+function searchedFigures(drones: readonly Drone[], byId: ReadonlyMap<string, Drone>) {
+  return drones.flatMap((d) =>
+    d.specs.flatMap((spec) => {
+      const figure = keyFigureOf(attributeSemantic(spec))?.id;
+      return figure
+        ? spec.claims.flatMap((claim) =>
+            claim.sourceId ? [{ claim, figure, droneId: keeperOf(d, byId) }] : [],
+          )
+        : [];
+    }),
+  );
+}
+
+/** The figures a search looked for that its own pages gave its entry. */
+const givenFigures = (s: GapSearched, figures: ReturnType<typeof searchedFigures>) =>
+  figures
+    .filter(
+      (f) =>
+        f.droneId === s.droneId && f.figure === s.figure && s.stored.includes(f.claim.sourceId!),
+    )
+    .map((f) => f.claim);
+
+/** Searches the brake looks back over, how many it needs, and the share taken back that stops it. */
+export const BRAKE_WINDOW = 40;
+export const BRAKE_MIN = 20;
+export const BRAKE_SHARE = 0.1;
+
+/**
+ * Why no more figures are searched for: of the last 40 searches that gave one, more than a tenth were
+ * taken back, or had their figure rejected by an analyst. Under 20 it is too few to tell. Only the last
+ * 30 days count, so a stopped kind, which makes no new record, starts again when they have passed.
+ */
+export function figureBrake(rows: readonly GapYieldRow[], now: number): string | undefined {
+  const decided = rows
+    .filter(
+      (r) =>
+        r.kind === "missing_figure" &&
+        (r.outcome === "filled" || r.outcome === "taken_back") &&
+        now - Date.parse(r.at) <= YIELD_WINDOW_MS,
+    )
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, BRAKE_WINDOW);
+  const wrong = decided.filter((r) => r.outcome === "taken_back").length;
+  return decided.length >= BRAKE_MIN && wrong / decided.length > BRAKE_SHARE
+    ? `${wrong} of the last ${decided.length} searches that gave a figure or were taken back were wrong`
+    : undefined;
+}
+
 /**
  * Did a search work? For each `gap_searched` event a day old: whether the posts it stored were
- * processed, and whether the figure it looked for is now on the entry (missing_figure), the system
+ * processed, and whether a post it stored gave the entry the figure it looked for (missing_figure;
+ * one an analyst or the checks rejected is not given), the system
  * now has an entry (never_seen), or a stored post now carries claims for the entry (next_check).
  * A new_name search is filled when a candidate read from a post it stored, under that name, was
  * promoted or merged: the second outlet did its work. A name promoted on other reports, with none
@@ -542,6 +686,7 @@ export function gapYield(
 ): { rows: GapYieldRow[]; summary: GapYieldSummary } {
   const droneById = new Map(drones.map((d) => [d.id, d]));
   const post = new Map(dispatches.map((d) => [d.id, d]));
+  const figureClaims = searchedFigures(drones, droneById);
   const rows: GapYieldRow[] = [];
   for (const e of events) {
     const s = readGapSearched(e.after);
@@ -553,13 +698,22 @@ export function gapYield(
     }).length;
     const age = now - Date.parse(e.at);
     let outcome: GapOutcome;
-    if (!(age >= YIELD_AFTER_MS)) outcome = "waiting";
+    let confirmed: boolean | undefined;
+    if (e.undone) outcome = "taken_back";
+    else if (!(age >= YIELD_AFTER_MS)) outcome = "waiting";
     else if (kept === 0) outcome = "nothing_kept";
     else if (processed < kept) outcome = "waiting";
     else if (s.kind === "missing_figure") {
-      const prefix = KEY_FIGURES.find((f) => f.id === s.figure)?.prefix;
-      const d = s.droneId ? droneById.get(s.droneId) : undefined;
-      outcome = prefix && d && hasFigure(d, prefix) ? "filled" : "not_filled";
+      const given = givenFigures(s, figureClaims);
+      const standing = given.filter(
+        (c) => c.review?.verdict !== "rejected" && c.verification?.state !== "rejected",
+      );
+      outcome = standing.length
+        ? "filled"
+        : given.some((c) => c.review?.verdict === "rejected")
+          ? "taken_back"
+          : "not_filled";
+      confirmed = standing.some((c) => claimGrade(c) === "confirmed");
     } else if (s.kind === "new_name") {
       const want = phoneticKey(s.name);
       const mine = new Set(s.stored);
@@ -613,12 +767,32 @@ export function gapYield(
         ? "filled"
         : "not_filled";
     }
-    rows.push({ ...s, eventId: e.id, at: e.at, kept, outcome, processed });
+    rows.push({
+      ...s,
+      eventId: e.id,
+      at: e.at,
+      kept,
+      outcome,
+      processed,
+      ...(confirmed === undefined ? {} : { confirmed }),
+    });
   }
   const judged = rows.filter((r) => r.outcome !== "waiting");
+  const figures = rows.filter((r) => r.kind === "missing_figure");
+  const systems = (of: readonly GapYieldRow[]) => new Set(of.map((r) => r.droneId)).size;
   return {
     rows,
-    summary: { judged: judged.length, filled: judged.filter((r) => r.outcome === "filled").length },
+    summary: {
+      judged: judged.length,
+      filled: judged.filter((r) => r.outcome === "filled").length,
+      figures: {
+        searched: systems(figures),
+        pages: figures.reduce((n, r) => n + r.kept, 0),
+        gained: systems(figures.filter((r) => r.outcome === "filled")),
+        confirmed: systems(figures.filter((r) => r.confirmed)),
+        takenBack: figures.filter((r) => r.outcome === "taken_back").length,
+      },
+    },
   };
 }
 
@@ -636,9 +810,12 @@ export function gapMemory(
     const s = readGapSearched(e.after);
     const at = Date.parse(e.at);
     if (!s || !Number.isFinite(at)) continue;
-    const barren = s.stored.length === 0 || outcomes.get(e.id) === "not_filled";
+    const outcome = outcomes.get(e.id);
+    const undone = outcome === "taken_back";
+    const barren = undone || s.stored.length === 0 || outcome === "not_filled";
     const held = out.get(s.key);
-    if (!held) out.set(s.key, { lastAt: at, barren: barren ? 1 : 0 });
+    // One that was taken back rests as long as two that found nothing.
+    if (!held) out.set(s.key, { lastAt: at, barren: undone ? 2 : barren ? 1 : 0 });
     else if (!done.has(s.key) && barren) held.barren++;
     // The run of barren searches ends at the first search that gave something.
     if (!barren) done.add(s.key);
@@ -685,6 +862,8 @@ export function kindRates(y: KindYield = {}): Record<GapKind, number> {
 
 export interface CollectionInput {
   drones: readonly Drone[];
+  /** Who was in the news (`recentReports`); absent means no missing-figure targets. */
+  reports?: ReadonlyMap<string, EntryReports>;
   /** The catalogue as readers see it, for the alias kind; absent means no alias targets. */
   view?: readonly Drone[];
   /** What each kind's searches came to lately; absent means every kind counts the same. */
@@ -712,8 +891,9 @@ export function restingTarget(
 
 /**
  * The search targets for one run, at most `limit`. One target per entry per run, and none the
- * loop searched lately or searched twice for nothing. Every kind with a target gets one slot
- * before any gets a second; after that each slot goes to the kind with the highest rate for the
+ * loop searched lately or searched twice for nothing. Half the slots go to missing figures while
+ * there are any. Of the others every kind with a target gets one slot before any gets a second; after
+ * that each slot goes to the kind with the highest rate for the
  * slots it already holds (its rate divided by one more than them), so the slots follow what
  * filled gaps and no kind is starved. With no record every kind counts the same and the kinds
  * are taken in turn.
@@ -722,7 +902,14 @@ export function collectionTargets(input: CollectionInput): GapTarget[] {
   const { memory, now } = input;
   const ready = (list: GapTarget[]) => list.filter((t) => !restingTarget(memory, t.key, now));
   const lists: Record<GapKind, GapTarget[]> = {
-    missing_figure: ready(missingFigureTargets(input.drones, now)),
+    missing_figure: ready(
+      missingFigureTargets(
+        input.view ?? input.drones,
+        input.reports ?? new Map(),
+        input.memory,
+        now,
+      ),
+    ),
     next_check: ready(nextCheckTargets(input.drones, input.nextChecks)),
     never_seen: ready(neverSeenTargets(input.missing)),
     new_name: ready(newNameTargets(input.newNames ?? [])),
@@ -753,11 +940,24 @@ export function collectionTargets(input: CollectionInput): GapTarget[] {
   };
   while (out.length < input.limit) {
     let best: { kind: GapKind; target: GapTarget; score: number } | undefined;
+    const figuresFirst = held.get("missing_figure")! < Math.ceil(input.limit / 2);
     for (const kind of GAP_KINDS) {
       const target = next(kind);
       if (!target) continue;
       const have = held.get(kind)!;
-      const score = have === 0 ? Infinity : rates[kind] / (have + 1);
+      // Past its half, a missing figure takes only a slot no other kind has a use for.
+      const score =
+        kind === "missing_figure"
+          ? figuresFirst
+            ? Infinity
+            : 0
+          : have === 0
+            ? Infinity
+            : rates[kind] / (have + 1);
+      if (kind === "missing_figure" && figuresFirst) {
+        best = { kind, target, score };
+        break;
+      }
       // A tie goes to the kind with fewer slots, then to the one that filled more (so a run with
       // fewer slots than kinds drops the kinds that yield least), then to the earlier kind.
       const ahead =

@@ -5,6 +5,7 @@ import {
   fromImage,
   heldForItsFigure,
   readerObjects,
+  isSearchOnly,
 } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
 import {
@@ -77,7 +78,7 @@ export const WAIT: Record<Wait, { label: string; what: string; settled: boolean 
   },
   another_source: {
     label: "Waits for another source",
-    what: "The second reader could not find it in the post, could not say, or may be the model that extracted it. A new post that states the figure settles it",
+    what: "The second reader could not find it in the post, could not say, or may be the model that extracted it, or the figure is from a page only our own search found. A new post that states the figure settles it",
     settled: false,
   },
   no_post: {
@@ -91,6 +92,8 @@ export const WAIT: Record<Wait, { label: string; what: string; settled: boolean 
 export function waitOf(c: SpecClaim): Wait {
   if (c.review || c.autoCorrection?.applied) return "ruled";
   if (claimGrade(c) === "confirmed") return "confirmed";
+  // No reader's vote confirms a page only our own search knows.
+  if (isSearchOnly(c)) return "another_source";
   if (readerObjects(c)) return "objected";
   if (fromImage(c)) return "image_vote";
   if (heldForItsFigure(c)) return "not_a_figure";

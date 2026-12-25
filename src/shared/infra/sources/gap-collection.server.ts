@@ -3,8 +3,12 @@ import { outletNameOfHost } from "@/entities/dispatch/gap-collected";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   collectionTargets,
+  figureBrake,
   gapMemory,
   kindYield,
+  readGapSearched,
+  recentReports,
+  REPORTED_WINDOW_MS,
   WITNESS_KINDS,
   type NewNameCandidate,
   gapYield,
@@ -66,9 +70,9 @@ export { checkFetchUrl, isPrivateAddress, safeGet } from "./safe-fetch.server";
  * only, a public dotted host that resolves to a public address, no redirect to anywhere that fails
  * the same test, a size cap and a timeout.
  *
- * The loop's memory is its own `gap_searched` events. There is no withdrawal event: what it adds
- * is posts, and a post's part in the catalogue is withdrawn by re-analysis or retraction, and an
- * analyst can discard it in the feed.
+ * The loop's memory is its own `gap_searched` events. The owner takes a search back from its Ledger
+ * row (gap-undo.server.ts). A figure from a site we do not follow is unconfirmed until an outlet we
+ * follow states it (entities/drone/search-only.ts).
  */
 export const GAP_CATEGORY = "source:gaps";
 const ACTOR = "sources:gaps";
@@ -78,6 +82,8 @@ export const MAX_TARGETS_PER_RUN = 10;
 export const MAX_FETCHES_PER_TARGET = 3;
 const SEARCH_RESULTS = 10;
 const EVENTS_READ = 2000;
+/** Between two searches: one of the engines began to refuse at one every two seconds. */
+const SEARCH_PAUSE_MS = 10_000;
 const DAY_MS = 86_400_000;
 
 export interface GapCollectionReport {
@@ -170,6 +176,13 @@ export function fromMonitoredOutlet(url: string, sources: readonly MonitoredSour
   return sources.includes(outlet) && !onProbation(outlet);
 }
 
+/**
+ * Whether a site we do not follow has a name that spells a followed outlet's. Outlets are told apart
+ * by name, so it would count as that outlet wherever witnesses are counted.
+ */
+const borrowsName = (outlet: MonitoredSource, sources: readonly MonitoredSource[]) =>
+  !sources.includes(outlet) && sources.some((s) => outletKey(s.name) === outletKey(outlet.name));
+
 /** Stamps what `collectSource` builds, and never stores a duplicate stub (it would name an outlet). */
 function stamped(base: DispatchRepository, collectedBy: RawDispatch["collectedBy"]) {
   const w: DispatchRepository = {
@@ -215,6 +228,10 @@ interface Context {
 /** The provider failed on one query. Anything else that throws is ours, storage most likely. */
 class SearchFailed extends Error {}
 
+/** Wikipedia and sites that copy it. */
+const WIKI =
+  /(?:^|\.)(?:wikipedia|wikiwand|wikizero|alchetron|everybodywiki|dbpedia|wiki2|infogalactic|military-history\.fandom)\.(?:org|com)$/;
+
 /**
  * Failed searches in a row that end a run. One query a provider always fails on is not remembered,
  * so it comes back every run: passing it by keeps it from holding up the targets behind it.
@@ -227,13 +244,15 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
     .catch((e: unknown) => {
       throw new SearchFailed(e instanceof Error ? e.message : String(e));
     });
-  // A witness search fetches established outlets first, in the provider's order otherwise.
-  const found = WITNESS_KINDS.has(target.kind)
-    ? [
-        ...results.filter((r) => fromMonitoredOutlet(r.url, ctx.sources)),
-        ...results.filter((r) => !fromMonitoredOutlet(r.url, ctx.sources)),
-      ]
-    : results;
+  // Only a page of an outlet we follow (a maker among them) can confirm: those are fetched first, in
+  // the provider's order otherwise.
+  const found =
+    WITNESS_KINDS.has(target.kind) || target.kind === "missing_figure"
+      ? [
+          ...results.filter((r) => fromMonitoredOutlet(r.url, ctx.sources)),
+          ...results.filter((r) => !fromMonitoredOutlet(r.url, ctx.sources)),
+        ]
+      : results;
   const rejected: Record<string, number> = {};
   const stored: string[] = [];
   const drone = target.droneId
@@ -263,6 +282,14 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
       target.outletKeys?.includes(outletKey(outletFor(resultHost, ctx.sources).name))
     ) {
       bump(rejected, "same_outlet");
+      continue;
+    }
+    if (resultHost && borrowsName(outletFor(resultHost, ctx.sources), ctx.sources)) {
+      bump(rejected, "named_as_a_followed_outlet");
+      continue;
+    }
+    if (target.skipWikipedia && resultHost && WIKI.test(resultHost)) {
+      bump(rejected, "wikipedia");
       continue;
     }
     if (fetched >= MAX_FETCHES_PER_TARGET) {
@@ -300,6 +327,10 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
       continue;
     }
     const outlet = outletFor(new URL(page.url).hostname, ctx.sources);
+    if (borrowsName(outlet, ctx.sources)) {
+      bump(rejected, "named_as_a_followed_outlet");
+      continue;
+    }
     // The same outlet again is the same report: it cannot be the second one (a redirect may have
     // landed there).
     if (target.outletKeys?.includes(outletKey(outlet.name))) {
@@ -357,7 +388,22 @@ export function newNameCandidates(all: readonly Candidate[]): NewNameCandidate[]
   });
 }
 
-const afterOf = (e: AutonomyEvent): GapEventView => ({ id: e.id, at: e.at, after: e.after });
+const afterOf = (e: AutonomyEvent): GapEventView => ({
+  id: e.id,
+  at: e.at,
+  after: e.after,
+  ...(e.reversedBy ? { undone: true } : {}),
+});
+
+/**
+ * The posts since `since` and every post a search stored, from the whole archive: the repository
+ * holds only the newest 3,000 posts, about ten days of them.
+ */
+const postsBehind = (events: readonly AutonomyEvent[], since: Date) =>
+  serverServices().echo.collectedPosts(
+    since.toISOString(),
+    events.flatMap((e) => readGapSearched(e.after)?.stored ?? []),
+  );
 
 /** Searches the ledger holds for the 24 hours before `now`: a rolling day, not a UTC day. */
 const searchesInLastDay = (events: readonly AutonomyEvent[], now: Date) =>
@@ -379,6 +425,8 @@ export interface GapRunOptions {
   search?: WebSearch;
   isPublic?: (host: string) => Promise<boolean>;
   extract?: (html: string, url: string) => Promise<string | null>;
+  /** The wait between two searches. */
+  pauseMs?: number;
 }
 
 export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCollectionReport> {
@@ -414,7 +462,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     candidates.attach(store),
   ]);
   const catalogue = drones.list();
-  const archive = dispatches.list();
+  const archive = await postsBehind(events, new Date(now.getTime() - REPORTED_WINDOW_MS));
   const queue = candidates.list();
 
   const views = events.map(afterOf);
@@ -427,9 +475,11 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     console.error("[sources:gaps] could not read the recall report", e);
   }
   const view = catalogueView(catalogue);
+  const braked = figureBrake(judged, now.getTime());
   const targets = collectionTargets({
     drones: catalogue,
     view,
+    ...(braked ? {} : { reports: recentReports(catalogue, archive, now.getTime()) }),
     yield: kindYield(judged, now.getTime()),
     nextChecks: catalogue
       .filter((d) => !d.mergedInto)
@@ -449,7 +499,8 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     rejected: {},
   };
   if (targets.length === 0) {
-    report.reason = "nothing to search for";
+    report.reason = braked ? `missing figures stopped: ${braked}` : "nothing to search for";
+    if (braked) report.cutShort = true;
     return report;
   }
 
@@ -470,7 +521,8 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   let failedSearches = 0;
   let failedInARow = 0;
   let lastSearchError = "";
-  for (const target of targets) {
+  for (const [i, target] of targets.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, opts.pauseMs ?? SEARCH_PAUSE_MS));
     let r: TargetResult;
     try {
       r = await searchTarget(target, ctx);
@@ -496,7 +548,8 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
       actor: ACTOR,
       actorKind: "system",
       targetCollection: "dispatches",
-      targetId: target.key,
+      // One row a search, so an undo names the search and not every one of its target.
+      targetId: `${target.key}#${now.toISOString()}`,
       category: GAP_CATEGORY,
       verdict: r.stored.length ? "stored" : "nothing_kept",
       before: null,
@@ -514,7 +567,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
         rejected: r.rejected,
       },
       reason: `${target.reason}; ${r.results} result(s), ${r.stored.length} stored`,
-      reversible: false,
+      reversible: r.stored.length > 0,
     });
   }
   // Fewer targets than it takes to stop, and every search failed: that run did not work either.
@@ -522,7 +575,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   if (failure) report.cutShort = true;
   report.reason = failure
     ? `stopped: ${failure}`
-    : `${report.searched} searched, ${report.stored} stored${failedSearches ? `, ${failedSearches} failed (${lastSearchError})` : ""}`;
+    : `${braked ? `missing figures stopped: ${braked}; ` : ""}${report.searched} searched, ${report.stored} stored${failedSearches ? `, ${failedSearches} failed (${lastSearchError})` : ""}`;
   return report;
 }
 
@@ -531,23 +584,24 @@ export async function readGapView(now = new Date()): Promise<GapCollectionView> 
   const services = serverServices();
   const events = await services.ledger.byActions(["gap_searched"], EVENTS_READ);
   const store = await services.backend.documents();
-  const dispatches = new LocalDispatchRepository();
   const drones = new LocalDroneRepository();
   const candidates = new LocalCandidateRepository();
-  await Promise.all([dispatches.attach(store), drones.attach(store), candidates.attach(store)]);
+  await Promise.all([drones.attach(store), candidates.attach(store)]);
   const { rows, summary } = gapYield(
     events.map(afterOf),
     drones.list(),
-    dispatches.list(),
+    await postsBehind(events, now),
     now.getTime(),
     candidates.list(),
   );
+  const brake = figureBrake(rows, now.getTime());
   return {
     enabled: autonomySwitchEnabled("gap_collection"),
     provider: services.webSearch.provider,
     dailyBudget: gapDailySearches(),
     usedToday: searchesInLastDay(events, now),
     summary,
+    ...(brake ? { brake } : {}),
     rows: rows.slice(0, 25),
   };
 }

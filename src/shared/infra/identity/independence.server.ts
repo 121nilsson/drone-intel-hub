@@ -69,7 +69,8 @@ export async function loadIndependence(
   }
   const ctx = independenceContext(sources, snapshot, now.getTime(), gapOnly);
   return {
-    ctx,
+    // An empty set is an answer: every outlet with a searched page is followed.
+    ctx: gapOnly ? { ...ctx, gapOnly } : ctx,
     ...(snapshot ? { snapshot } : {}),
     get note() {
       const aside = [

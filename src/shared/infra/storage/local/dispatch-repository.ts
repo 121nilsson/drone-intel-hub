@@ -4,7 +4,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { DocumentStore } from "@/shared/contracts/store";
 import { CachedRepository } from "./cached-repository";
-import { DispatchIndex } from "./dispatch-index";
+import { DispatchIndex, searchedPage } from "./dispatch-index";
 
 /** Newest dispatches only: a duplicate almost always lands in the current or the next sync. */
 const DUP_SCAN_WINDOW = 2000;
@@ -92,7 +92,7 @@ export class LocalDispatchRepository
     const exact = this.index.holderOfFingerprint(fingerprint);
     if (exact !== undefined) return exact;
     for (const d of this.items.slice(0, DUP_SCAN_WINDOW)) {
-      if (!d.text) continue;
+      if (!d.text || searchedPage(d)) continue;
       const fp = this.index.fingerprint(d);
       if (fp && isNearDuplicate(fingerprint, fp)) return d.id;
     }

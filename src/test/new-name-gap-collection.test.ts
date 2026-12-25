@@ -7,6 +7,7 @@ import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { WebSearch, WebSearchResult } from "@/shared/contracts/web-search";
+import { nullEchoRepo } from "@/shared/infra/null-repos/echo";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullRecallRepo } from "@/shared/infra/null-repos/recall";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -79,6 +80,11 @@ function setup(candidates: Candidate[], web: WebSearch) {
           return events.filter((e) => actions.includes(e.action)).slice(0, limit);
         },
       },
+      echo: {
+        ...nullEchoRepo,
+        collectedPosts: async () =>
+          ((await store.load("dispatches")) ?? []).map((d) => d.doc as RawDispatch),
+      },
       recall: { ...nullRecallRepo, missing: async () => [] },
       webSearch: web,
     });
@@ -99,6 +105,7 @@ const html = (body: string) =>
 const run = () =>
   runGapCollection({
     now: NOW,
+    pauseMs: 0,
     isPublic: async () => true,
     extract: async (h) => (h.length > 20 ? h : null),
   });

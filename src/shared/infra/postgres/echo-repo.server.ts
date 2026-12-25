@@ -1,5 +1,5 @@
 import type { EchoPost } from "@/entities/source/echo-network";
-import type { EchoRepo } from "@/shared/contracts/echo-repo";
+import type { CollectedPost, EchoRepo } from "@/shared/contracts/echo-repo";
 import { db } from "@/shared/infra/postgres/db.server";
 
 /** The ends of a post's text are kept: an attribution is a cue near the top or a credit at the end. */
@@ -50,6 +50,18 @@ export function createPostgresEchoRepo(): EchoRepo {
         createdAt: new Date(r.createdAt).toISOString(),
         text: r.text,
       }));
+    },
+
+    async collectedPosts(sinceIso, ids) {
+      const rows = await db()<{ doc: CollectedPost }[]>`
+        select jsonb_strip_nulls(jsonb_build_object(
+                 'id', id, 'status', status, 'droneIds', data->'droneIds',
+                 'sourceName', data->'sourceName', 'createdAt', data->'createdAt',
+                 'publishedAt', data->'publishedAt', 'url', data->'url',
+                 'collectedBy', data->'collectedBy')) as doc
+          from dispatches
+         where created_at >= ${sinceIso}::timestamptz or id = any(${[...ids]}::text[])`;
+      return rows.map((r) => r.doc);
     },
   };
 }

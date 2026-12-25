@@ -115,6 +115,23 @@ describe("the dispatch cache is a window onto the newest posts", () => {
     expect(store.conflicts).toBe(0);
   });
 
+  it("reads a followed outlet's copy of a page our own search stored, but not the other way", async () => {
+    const { store, repo } = setup();
+    await repo.attach(store);
+    const copy = Array.from({ length: 60 }, (_, i) => `sentence ${i} of the release`).join(" ");
+    const from = (id: string, url: string): Promise<{ stored: number; duplicates: number }> =>
+      collectSource(
+        { ...source, id },
+        async () => ({ ok: true, posts: [{ id: url, url, text: copy }] }),
+        repo,
+      );
+    expect(await from("gap-shop-example", "https://shop.example/a")).toMatchObject({ stored: 1 });
+    expect(await from("src", "https://example.com/a")).toMatchObject({ stored: 1 });
+    expect(await from("gap-blog-example", "https://blog.example/a")).toMatchObject({
+      duplicates: 1,
+    });
+  });
+
   it("still stores a post that is genuinely new", async () => {
     const { store, repo } = setup();
     await repo.attach(store);

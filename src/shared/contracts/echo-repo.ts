@@ -1,3 +1,4 @@
+import type { RawDispatch } from "@/entities/dispatch/types";
 import type { EchoPost } from "@/entities/source/echo-network";
 
 /**
@@ -13,6 +14,12 @@ export interface OutletCollection {
   other: number;
 }
 
+/** What a post is without its text: enough to count who named what, and how a search came out. */
+export type CollectedPost = Pick<
+  RawDispatch,
+  "id" | "status" | "droneIds" | "sourceName" | "createdAt" | "publishedAt" | "url" | "collectedBy"
+>;
+
 export interface EchoRepo {
   /**
    * Every outlet with at least one gap-collected post, with how many of its posts came by each
@@ -21,4 +28,6 @@ export interface EchoRepo {
   outletCollection(): Promise<OutletCollection[]>;
   /** The posts stored since `sinceIso`, newest first, at most `limit`. */
   echoPosts(sinceIso: string, limit: number): Promise<EchoPost[]>;
+  /** The posts stored since `sinceIso` and those with these ids, however old, without their text. */
+  collectedPosts(sinceIso: string, ids: readonly string[]): Promise<CollectedPost[]>;
 }

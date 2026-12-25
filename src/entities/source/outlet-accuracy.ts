@@ -4,6 +4,7 @@ import {
   ANALYST_SOURCE,
   claimCounts,
   correctedPoint,
+  isSearchOnly,
   readerObjects,
 } from "@/entities/drone/claim-review";
 import { consensus, rawPoint, type ConsensusOptions } from "@/entities/drone/consensus";
@@ -96,7 +97,7 @@ function judgeSpec(
     const regime = regimeOf(claim);
     if (step && regime === undefined) continue;
     const pool = spec.claims.filter(
-      (c) => c !== claim && claimCounts(c) && (!step || regimeOf(c) === regime),
+      (c) => c !== claim && claimCounts(c) && !isSearchOnly(c) && (!step || regimeOf(c) === regime),
     );
     const agreed = agreedFigure(spec, claim, pool, tau);
     if (!agreed) continue;

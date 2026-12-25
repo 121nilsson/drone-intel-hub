@@ -8,6 +8,7 @@ import { readHeldSet } from "@/shared/infra/evaluation/verifier-path-brake.serve
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import { needsVerification } from "./backfill";
+import { stampSearched } from "./search-witness.server";
 import { runCatalogueVerification, verificationReport } from "./run";
 
 /**
@@ -71,35 +72,45 @@ export async function postsFor(drones: readonly Drone[]): Promise<RawDispatch[]>
 const needsMarker = (held: ReadonlySet<string> | undefined) => (c: SpecClaim) =>
   !!held && applyHeldToClaim(c, held) !== c;
 
+const verifyPending = async (
+  drones: LocalDroneRepository,
+  held: ReadonlySet<string> | undefined,
+) => {
+  const posts = await postsFor(drones.list());
+  return runCatalogueVerification(
+    { drones, dispatches: { list: () => posts }, ...(held ? { held } : {}) },
+    recordVerificationRunEvent,
+  );
+};
+
 export async function runServerVerification(): Promise<VerificationRunReport> {
   const { backend } = serverServices();
   if (!backend.capabilities.sql)
     throw new Error("Server verification needs DATABASE_URL (PostgreSQL)");
   const drones = new LocalDroneRepository();
-  await drones.attach(await backend.documents());
+  const documents = await backend.documents();
+  await drones.attach(documents);
   // Undefined when the ledger cannot be read: the markers then stay as they are.
   const held = await readHeldSet();
   const marker = needsMarker(held);
-  if (
-    !drones.list().some((d) => d.specs.some((s) => s.claims.some((c) => pending(c) || marker(c))))
-  )
-    // Nothing for this verifier to judge or mark: report the stored coverage, read nothing, write
-    // nothing.
-    return verificationReport(drones.list(), {
-      at: new Date().toISOString(),
-      checked: 0,
-      changed: 0,
-      missingText: 0,
-    });
+  // Nothing for this verifier to judge or mark: the stored coverage, nothing read, nothing written.
+  const settled = !drones
+    .list()
+    .some((d) => d.specs.some((s) => s.claims.some((c) => pending(c) || marker(c))));
   // In the browser the shell shows a rejected write; here nothing would, so the run collects them.
   const failures: string[] = [];
   const off = drones.onStorageError((message) => failures.push(message));
   try {
-    const posts = await postsFor(drones.list());
-    const report = await runCatalogueVerification(
-      { drones, dispatches: { list: () => posts }, ...(held ? { held } : {}) },
-      recordVerificationRunEvent,
-    );
+    const report = settled
+      ? verificationReport(drones.list(), {
+          at: new Date().toISOString(),
+          checked: 0,
+          changed: 0,
+          missingText: 0,
+        })
+      : await verifyPending(drones, held);
+    // Also over settled claims: another report may have come to vouch for a searched figure.
+    await stampSearched(drones, documents);
     // The writes are queued by the repository; the task is not done until they have landed.
     await drones.flush();
     if (failures.length)

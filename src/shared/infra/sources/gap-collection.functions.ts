@@ -10,6 +10,8 @@ export interface GapCollectionView {
   usedToday: number;
   /** Searches a day old or more: how many of them filled what they looked for. */
   summary: GapYieldSummary;
+  /** Why no more figures are searched for, while the brake holds. */
+  brake?: string;
   /** Newest first. */
   rows: GapYieldRow[];
 }
@@ -21,3 +23,15 @@ export const fetchGapCollection = createServerFn({ method: "GET" }).handler(
     return readGapView();
   },
 );
+
+/** The owner's undo of one search, from its Ledger row. */
+export const undoGapSearch = createServerFn({ method: "POST" })
+  .validator((d: { targetId: string }) => {
+    if (!d || typeof d.targetId !== "string" || !d.targetId || d.targetId.length > 300)
+      throw new Error("targetId must name a search");
+    return { targetId: d.targetId };
+  })
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { undoGapSearch: undo } = await import("./gap-undo.server");
+    return undo(data.targetId);
+  });

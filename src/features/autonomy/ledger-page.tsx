@@ -11,6 +11,7 @@ import {
   fetchLedgerPage,
   undoMergedReport,
 } from "@/shared/infra/autonomy/autonomy.functions";
+import { undoGapSearch } from "@/shared/infra/sources/gap-collection.functions";
 import { undoImageCopies } from "@/shared/infra/media/media.functions";
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
@@ -698,6 +699,14 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             question="Put these readings back? Their incidents return to the Events page and the check after each run leaves them alone."
             taken="Put back. The incidents return to the Events page within a minute."
             run={() => changeIncidents(() => restoreIncidentRun({ data: { target: e.targetId } }))}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "gap_searched" && e.reversible && !e.reversedBy && (
+          <TakeBack
+            question="Take this search back? The figures, events, parts, contracts and queued names its pages gave are removed, and the pages are set aside. An entry a page created stays, and so may a maker or an operator only that page named. The same thing is not searched for again for 60 days from the search."
+            taken="Taken back. The pages are set aside."
+            run={() => undoGapSearch({ data: { targetId: e.targetId } })}
             onDone={onReleased}
           />
         )}

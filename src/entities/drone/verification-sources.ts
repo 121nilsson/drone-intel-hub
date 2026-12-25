@@ -209,7 +209,7 @@ export function clusterObservations(
  * The claims that speak for the same figure as `claim`, with their voices, `claim` first. Starting
  * data has no voice, its own included: only reports that give its figure do.
  */
-function figureVoices(
+export function figureVoices(
   spec: SpecAttribute,
   claim: SpecClaim,
 ): { voices: Voice[]; claims: SpecClaim[] } {

@@ -8,6 +8,7 @@ import type { LedgerRecord } from "@/shared/contracts/ledger-repo";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
 import type { VerificationPostRow } from "@/shared/contracts/verification-repo";
 import { runAliasPromotion } from "@/shared/infra/identity/alias-promotion.server";
+import { nullEchoRepo } from "@/shared/infra/null-repos/echo";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -97,7 +98,7 @@ async function setup(
     backend,
     verification: { ...nullVerificationRepo, postsMentioning: async () => rows },
     ledger: { ...nullLedgerRepo, append: async (e) => (events.push(e), null) },
-    echo: { echoPosts: echo, outletCollection: async () => collection },
+    echo: { ...nullEchoRepo, echoPosts: echo, outletCollection: async () => collection },
   });
   return {
     events,

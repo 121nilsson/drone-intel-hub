@@ -57,6 +57,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       duplicate_distinct_withdrawn: "duplicate_marked_distinct",
       verifier_path_released: "verifier_path_held",
       external_answer_withdrawn: "external_answer_added",
+      gap_search_undone: "gap_searched",
       incidents_withdrawn: "incidents_read",
       image_copies_withdrawn: "image_copies_found",
       candidate_merge_withdrawn: "candidate_auto_merged",

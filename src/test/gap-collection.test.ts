@@ -9,6 +9,7 @@ import type { ServerDocumentStore } from "@/shared/contracts/store";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { WebSearch, WebSearchResult } from "@/shared/contracts/web-search";
 import { AUTONOMY_SWITCH_NAMES } from "@/shared/infra/autonomy/switches.server";
+import { nullEchoRepo } from "@/shared/infra/null-repos/echo";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullRecallRepo } from "@/shared/infra/null-repos/recall";
 import { nullWebSearch } from "@/shared/infra/null-repos/webSearch";
@@ -122,6 +123,13 @@ function provider(results: WebSearchResult[]) {
 
 const hit = (url: string): WebSearchResult => ({ url, title: "t", snippet: "s" });
 
+/** Every stored post, as the SQL read gives them. */
+const archiveOf = (store: LocalStorageStore) => ({
+  ...nullEchoRepo,
+  collectedPosts: async () =>
+    ((await store.load("dispatches")) ?? []).map((d) => d.doc as RawDispatch),
+});
+
 async function setup(
   opts: {
     dispatches?: RawDispatch[];
@@ -147,6 +155,7 @@ async function setup(
   setServerServices({
     backend,
     ledger: ledger.repo,
+    echo: archiveOf(store),
     recall: { ...nullRecallRepo, missing: async () => (opts.missing ?? NEVER_SEEN) as never },
     webSearch: opts.web ?? nullWebSearch,
   });
@@ -157,7 +166,7 @@ async function setup(
 }
 
 const run = (over: Parameters<typeof runGapCollection>[0] = {}) =>
-  runGapCollection({ now: NOW, isPublic: async () => true, extract, ...over });
+  runGapCollection({ now: NOW, isPublic: async () => true, extract, pauseMs: 0, ...over });
 
 beforeEach(() => vi.unstubAllEnvs());
 afterEach(() => {
@@ -359,7 +368,7 @@ describe("a search for a second source", () => {
     ]);
     expect(h.events[0]).toMatchObject({
       action: "gap_searched",
-      targetId: "alias:geran:alias-harpya1",
+      targetId: `alias:geran:alias-harpya1#${NOW.toISOString()}`,
       after: {
         kind: "alias_second_source",
         droneId: "geran",
@@ -432,9 +441,9 @@ describe("storing a result", () => {
     expect(h.events).toHaveLength(1);
     expect(h.events[0]).toMatchObject({
       action: "gap_searched",
-      targetId: "never_seen:Q1",
+      targetId: `never_seen:Q1#${NOW.toISOString()}`,
       verdict: "stored",
-      reversible: false,
+      reversible: true,
       after: {
         kind: "never_seen",
         provider: "brave",
@@ -452,6 +461,14 @@ describe("storing a result", () => {
     expect(outletFor("droneinsider.net", [ALPHA]).id).toBe(
       outletFor("www.droneinsider.net", [ALPHA]).id,
     );
+  });
+
+  it("stores nothing from a site whose name spells a followed outlet's", async () => {
+    const lookalike = "https://alpha.wire/zephyr";
+    stubFetch((url) => (url === lookalike ? html(ARTICLE("Zephyr Strike")) : undefined));
+    const h = await setup({ web: provider([hit(lookalike)]).p });
+    expect(await run()).toMatchObject({ stored: 0, rejected: { named_as_a_followed_outlet: 1 } });
+    expect(await h.stored()).toHaveLength(0);
   });
 
   it("rejects, and counts, a private host, plain http, a blocklisted host, an archived URL and a page that does not name the system", async () => {
@@ -650,7 +667,7 @@ describe("registry", () => {
       switch: "gap_collection",
     });
     expect(AUTONOMY_SWITCH_NAMES).toContain("gap_collection");
-    expect(task!.does).toMatch(/no withdrawal event/);
+    expect(task!.does).toMatch(/takes a search back from its Ledger row/);
   });
 
   it("formats a run for the task log", () => {

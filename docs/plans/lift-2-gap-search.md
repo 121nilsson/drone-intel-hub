@@ -3,6 +3,10 @@
 Part of the [lift plan](lift-plan.md). The largest effect. Plan 1 (carried figures),
 which it waited for, was built 2026-12-25. The search provider is our own SearXNG container.
 
+**Status 2026-12-25:** points 1 to 8 are built. First proof 1 passed: at least 55 of the first 60
+targets are real systems, of 736 in all, 107 of them with a scope. Proof 2 runs in operation, since a
+search can be taken back and its figures are unconfirmed. Point 9 waits for it.
+
 ## Problem
 
 `sources:gaps` has never stored a post. Two causes, either one enough:
@@ -32,7 +36,7 @@ would take most of the slots once a provider exists.
    for what the entry is that has no confirmed claim and does not wait for the second reader or its
    vote: that one may be settled without a search, so the next is asked for instead. The query never
    carries the value we hold, or it finds the pages that repeat it. Put the maker's name in the query
-   when it is known. A target's id is tied to `KEY_FIGURES` today, so its key and its yield change
+   when it is known, else a second name of the system. A target's id is tied to `KEY_FIGURES` today, so its key and its yield change
    with this.
 4. **What counts as filled.** `gapYield` calls a search filled when the entry has any claim of that
    kind, also an old, unconfirmed or rejected one, and slots are shared out by that. Change it for
@@ -115,7 +119,8 @@ the guarded fetch, the relevance gate and the switch `gap_collection`. Add one: 
 their figures rejected afterwards.
 
 Cost at the cap: up to 120 posts a day at about 3,700 weighted output tokens, some 3M of 62.5M a week.
-Pace: half the slots is about 20 systems a day, so all the targets take about five weeks.
+Pace: half the slots is about 20 systems a day. Simulated on 2026-12-25 with a constant catalogue, 677
+of 736 targets have been searched once after 60 days (280 before the ones never searched went first).
 
 ## Trial searches, 2026-12-23
 
