@@ -5,3 +5,4 @@ export { useImageBlur } from "./use-image-blur";
 export { useMediaAssets } from "./use-media-assets";
 export { usePicturePosts } from "./use-picture-posts";
 export { useResemblances } from "./use-resemblances";
+export { useSystemPicture } from "./use-system-picture";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
-import { cardImages, filedPosts, makerChoices, systemLine } from "@/features/catalog/catalog-list";
+import { picturesBySystem } from "@/entities/media/system-picture";
+import { filedPosts, makerChoices, systemLine } from "@/features/catalog/catalog-list";
 import { fromSearchParams, toCatalogSearch } from "@/features/catalog/catalog-state";
 
 const post = (id: string, day: number, droneIds: string[], width = 800): RawDispatch =>
@@ -13,27 +14,11 @@ const post = (id: string, day: number, droneIds: string[], width = 800): RawDisp
     media: [{ url: "", kind: "photo", asset: "img-" + id, width, height: width }],
   }) as unknown as RawDispatch;
 
-describe("a system's picture on its card", () => {
-  it("is the newest from a post that names only that system", () => {
-    const images = cardImages([
-      post("old", 1, ["a"]),
-      post("new", 5, ["a"]),
-      post("both", 9, ["a", "b"]),
-    ]);
-    expect(images.get("a")?.media.asset).toBe("img-new");
-    expect(images.get("b")).toBeUndefined();
-  });
-
-  it("is never an icon-sized picture", () => {
-    expect(cardImages([post("tiny", 1, ["a"], 20)]).size).toBe(0);
-  });
-});
-
 describe("posts filed under a merged entry", () => {
   it("count for the entry the list shows, once", () => {
     const [p] = filedPosts([post("x", 1, ["a", "a-old"])], [{ id: "a", viewOf: ["a", "a-old"] }]);
     expect(p!.droneIds).toEqual(["a"]);
-    expect(cardImages([p!]).has("a")).toBe(true);
+    expect(picturesBySystem([p!]).has("a")).toBe(true);
   });
 });
 

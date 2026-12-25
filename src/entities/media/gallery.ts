@@ -64,7 +64,7 @@ const TEMPLATED: readonly ImageKind[] = [
 ];
 
 /** Whether the content comparison (media:copies) found these two to be one photograph. */
-function isCopy(
+export function isCopy(
   a: string,
   b: string,
   assets: ReadonlyMap<string, MediaAsset> | undefined,
@@ -139,7 +139,7 @@ export function groupPhotos(
  * per entry whichever copy it was given on, since which copy is shown changes as more arrive.
  */
 export function groupRecord(
-  g: PhotoGroup,
+  g: Pick<PhotoGroup, "asset" | "assets">,
   assets: ReadonlyMap<string, MediaAsset>,
 ): MediaAsset | undefined {
   const shown = assets.get(g.asset);

@@ -3,7 +3,6 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import { evidenceOf, type EvidenceLevel } from "@/entities/drone/evidence";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { organizationKey, type Drone } from "@/entities/drone/types";
-import { isEvidence, type DispatchMedia } from "@/entities/media/types";
 import { byFrequency } from "@/shared/ui/facets";
 
 /** Under a system's name: who makes it and what it is, as far as the entry says. */
@@ -46,25 +45,4 @@ export function filedPosts(
       ? [{ ...d, droneIds: [...new Set(d.droneIds.map((id) => shown.get(id) ?? id))] }]
       : [],
   );
-}
-
-export interface CardImage {
-  media: DispatchMedia;
-  sourceName: string;
-}
-
-/**
- * The newest picture for each system out of the posts that name that system and no other: a post
- * about several systems does not say which of them its picture shows.
- */
-export function cardImages(dispatches: readonly RawDispatch[]): ReadonlyMap<string, CardImage> {
-  const best = new Map<string, CardImage & { at: string }>();
-  for (const d of dispatches) {
-    const id = d.droneIds?.length === 1 ? d.droneIds[0] : undefined;
-    const media = id && d.media?.find(isEvidence);
-    if (!id || !media) continue;
-    const at = postedAt(d);
-    if (at > (best.get(id)?.at ?? "")) best.set(id, { media, sourceName: d.sourceName, at });
-  }
-  return best;
 }

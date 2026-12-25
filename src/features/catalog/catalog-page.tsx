@@ -5,16 +5,12 @@ import { headlineFigure } from "@/entities/drone/headline-figure";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
+import { picturesBySystem } from "@/entities/media/system-picture";
 import { ieeeLabel } from "@/entities/normalization/bands";
 import { effectiveIeeeBands } from "@/entities/normalization/rf";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
 import { bandChoices } from "@/features/catalog/band-choices";
-import {
-  cardImages,
-  evidenceCounts,
-  filedPosts,
-  makerChoices,
-} from "@/features/catalog/catalog-list";
+import { evidenceCounts, filedPosts, makerChoices } from "@/features/catalog/catalog-list";
 import {
   CatalogCard,
   EvidenceCell,
@@ -253,7 +249,11 @@ export function CatalogPage({
     () => (search.evidence ? found.filter((d) => evidenceOf(d).level === search.evidence) : found),
     [found, search],
   );
-  const images = useMemo(() => cardImages(posts), [posts]);
+  // Only the cards carry pictures, and grouping them reads every post.
+  const pictures = useMemo(
+    () => (view === "cards" ? picturesBySystem(posts) : undefined),
+    [view, posts],
+  );
   // One pass over the catalogue for every card's counterpart, not one resolution per card.
   const counterparts = useMemo(() => firstCounterparts(drones), [drones]);
   const sorted = useMemo(() => {
@@ -343,11 +343,11 @@ export function CatalogPage({
         <CardGrid>
           {sorted.map((d) => {
             const cp = counterparts.get(d.id);
-            return <CatalogCard key={d.id} d={d} cp={cp} image={images.get(d.id)} />;
+            return <CatalogCard key={d.id} d={d} cp={cp} pictures={pictures?.get(d.id)} />;
           })}
         </CardGrid>
       ),
-    [view, columns, sorted, headlines, lastReport, counterparts, images],
+    [view, columns, sorted, headlines, lastReport, counterparts, pictures],
   );
 
   // The repositories fill asynchronously after SSR; until then every list reads empty, which

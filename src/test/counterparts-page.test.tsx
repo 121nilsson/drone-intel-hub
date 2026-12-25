@@ -34,7 +34,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => nav,
 }));
 vi.mock("@/shared/ui/media", () => ({
-  useMediaAssets: () => new Map(),
+  useSystemPicture: () => ({ picture: undefined, ready: true }),
   useImageBlur: () => [false, () => undefined],
 }));
 afterEach(() => {

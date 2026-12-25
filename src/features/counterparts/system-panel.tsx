@@ -4,14 +4,14 @@ import { evidenceOf, evidenceText } from "@/entities/drone/evidence";
 import { headlineFigures } from "@/entities/drone/headline-figure";
 import type { Drone } from "@/entities/drone/types";
 import { imageAlt, startsBlurred } from "@/entities/media/gallery";
-import { systemPicture } from "@/entities/media/system-picture";
+import { systemPictures } from "@/entities/media/system-picture";
 import { mediaUrl } from "@/entities/media/types";
 import { cn } from "@/lib/utils";
 import { useDispatches } from "@/shared/infra/use-services";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { SearchInput } from "@/shared/ui/fields";
 import { grouped } from "@/shared/ui/format";
-import { useImageBlur, useMediaAssets } from "@/shared/ui/media";
+import { useImageBlur, useSystemPicture } from "@/shared/ui/media";
 import { Btn, Panel, StandingTag, Tag } from "@/shared/ui/primitives";
 import { findSystems } from "./find-systems";
 
@@ -72,23 +72,25 @@ function SystemPicker({
 
 function Picture({ d }: { d: Drone }) {
   const dispatches = useDispatches();
-  const picture = useMemo(() => systemPicture(dispatches, d), [dispatches, d]);
-  const asset = picture?.media.asset;
-  const known = useMediaAssets(asset ? [asset] : []).get(asset ?? "");
+  const choices = useMemo(() => systemPictures(dispatches, d), [dispatches, d]);
+  const { picture } = useSystemPicture(d, choices);
   const [blur] = useImageBlur();
-  if (!picture || !asset || known?.removed) return null;
+  if (!picture) return null;
   return (
     <div
       title={`From a report by ${picture.sourceName} that names only this system`}
       className="aspect-[4/3] w-28 shrink-0 overflow-hidden rounded-md border border-border bg-muted sm:w-36"
     >
       <img
-        src={mediaUrl(asset, "thumb")}
-        alt={imageAlt(picture.sourceName, known)}
+        src={mediaUrl(picture.media.asset!, "thumb")}
+        alt={imageAlt(picture.sourceName, picture.known)}
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
-        className={cn("h-full w-full object-cover", startsBlurred(blur, known) && "blur-md")}
+        className={cn(
+          "h-full w-full object-cover",
+          startsBlurred(blur, picture.known) && "blur-md",
+        )}
       />
     </div>
   );

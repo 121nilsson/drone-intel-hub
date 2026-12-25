@@ -5,15 +5,16 @@ import type { HeadlineFigure } from "@/entities/drone/headline-figure";
 import type { Drone } from "@/entities/drone/types";
 import { linkIsFiber } from "@/entities/normalization/rf";
 import { imageAlt, startsBlurred } from "@/entities/media/gallery";
+import type { SystemPicture } from "@/entities/media/system-picture";
 import { mediaUrl } from "@/entities/media/types";
 import { cn } from "@/lib/utils";
 import { CountryBadge } from "@/shared/ui/country-badge";
-import { useImageBlur, useMediaAssets } from "@/shared/ui/media";
+import { useImageBlur, useSystemPicture } from "@/shared/ui/media";
 import { Card, Eyebrow, Num, Sparkline, Tag } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { useSeen } from "@/shared/ui/use-seen";
 import { cardFigures, figureState, figureText } from "./card-figures";
-import { systemLine, type CardImage } from "./catalog-list";
+import { systemLine } from "./catalog-list";
 
 /** The system's best figure for its kind, with how firmly it stands. */
 export function Headline({ h }: { h: HeadlineFigure | undefined }) {
@@ -103,28 +104,31 @@ export function SystemRow({
   );
 }
 
-/** A system's picture, asked for only once its card is near the screen. */
-function CardPicture({ image }: { image: CardImage }) {
+/**
+ * A system's picture, asked for only once its card is near the screen. The space is kept until it
+ * is known whether any of the pictures can stand for the system, and given up when none can.
+ */
+function CardPicture({ d, choices }: { d: Drone; choices: readonly SystemPicture[] }) {
   const [ref, seen] = useSeen<HTMLDivElement>();
-  const asset = image.media.asset!;
-  const known = useMediaAssets(seen ? [asset] : []).get(asset);
+  const { picture, ready } = useSystemPicture(d, choices, seen);
   const [blur] = useImageBlur();
+  if (ready && !picture) return null;
   return (
     <div
       ref={ref}
-      title={`From a report by ${image.sourceName} that names only this system`}
+      title={picture && `From a report by ${picture.sourceName} that names only this system`}
       className="relative w-24 shrink-0 overflow-hidden border-r border-border bg-muted sm:w-28"
     >
-      {seen && !known?.removed && (
+      {picture && (
         <img
-          src={mediaUrl(asset, "thumb")}
-          alt={imageAlt(image.sourceName, known)}
+          src={mediaUrl(picture.media.asset!, "thumb")}
+          alt={imageAlt(picture.sourceName, picture.known)}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
           className={cn(
             "absolute inset-0 h-full w-full object-cover",
-            startsBlurred(blur, known) && "blur-md",
+            startsBlurred(blur, picture.known) && "blur-md",
           )}
         />
       )}
@@ -139,17 +143,17 @@ function CardPicture({ image }: { image: CardImage }) {
 export const CatalogCard = memo(function CatalogCard({
   d,
   cp,
-  image,
+  pictures,
 }: {
   d: Drone;
   cp: Drone | undefined;
-  image: CardImage | undefined;
+  pictures: readonly SystemPicture[] | undefined;
 }) {
   const top = cardFigures(d);
   const alias = [d.cyrillic, ...d.aliases].filter(Boolean).join(" · ");
   return (
     <Card interactive as="article" className="relative flex-row">
-      {image && <CardPicture image={image} />}
+      {pictures && <CardPicture d={d} choices={pictures} />}
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-(--panel-pad)">
         <div className="min-w-0">
           <h3 className="break-words font-semibold">
