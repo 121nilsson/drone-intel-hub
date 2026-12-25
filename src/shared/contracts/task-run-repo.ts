@@ -23,6 +23,9 @@ export interface TaskRunFinish {
 }
 
 /** Port for the task-run log. Methods throw on a storage failure; callers log and carry on. */
+/** How the summary of a run starts that had work and finished none of it. */
+export const NOTHING_DONE = "Nothing done: ";
+
 export interface TaskRunRepo {
   /** Close silent runs and prune completed history. */
   maintain(days: number, silentMs: number): Promise<void>;
@@ -37,4 +40,11 @@ export interface TaskRunRepo {
    * history can be all skips while the runs that matter sit further back. Newest first.
    */
   recent(): Promise<TaskRunRow[]>;
+  /**
+   * Per job, its first kept run and its newest one that did its work, however far back: a job that has
+   * only skipped for a month has none among the recent ones. Ending "ok" is work, and so is an alert
+   * about what was found (a regression); one that starts with NOTHING_DONE is not. `lastOffAt` is the
+   * newest run that skipped for being switched off: an environment switch leaves no other record.
+   */
+  productive(): Promise<{ task: string; firstAt: Date; lastOkAt?: Date; lastOffAt?: Date }[]>;
 }

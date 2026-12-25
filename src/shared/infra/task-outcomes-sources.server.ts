@@ -1,6 +1,6 @@
 /** How collection, media and upkeep jobs' runs are summarised. */
 
-import type { TaskOutcome } from "./task-run-record.server";
+import { nothingDone, workOutcome, type TaskOutcome } from "./task-run-record.server";
 
 /** The usual outcome of a job that reports `{ ran, reason }`. */
 export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => ({
@@ -15,10 +15,22 @@ export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => 
 export const syncOutcome = (r: { ran: boolean; reason: string; alert?: string }): TaskOutcome =>
   r.ran && r.alert ? { status: "alert", summary: `${r.alert}. ${r.reason}` } : ranOutcome(r);
 
+/** The Wikidata loop: a run Wikidata cut short is an alert whatever it got to (it was always ok). */
+export const externalOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  /** Items read: a night whose searches ran and whose reads all failed did nothing. */
+  items: number;
+  cutShort?: boolean;
+}): TaskOutcome => {
+  const outcome = workOutcome({ ...r, nightly: true }, r.items, r.reason);
+  return r.cutShort && outcome.status === "ok" ? { ...outcome, status: "alert" } : outcome;
+};
+
 /** A heartbeat not sent because the server is unhealthy is something a person should look at. */
 export const heartbeatOutcome = (r: { pinged: boolean; reason: string }): TaskOutcome => ({
   status: r.pinged ? "ok" : "alert",
-  summary: r.reason,
+  summary: r.pinged ? r.reason : nothingDone(r.reason),
 });
 
 export const discoveryOutcome = (r: {
@@ -38,12 +50,13 @@ export const gapsOutcome = (r: {
   reason: string;
   searched: number;
   stored: number;
-}): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
-  summary: r.ran
-    ? `${r.searched} search(es), ${r.stored} post(s) stored for analysis (${r.reason})`
-    : `skipped: ${r.reason}`,
-});
+  cutShort?: boolean;
+}): TaskOutcome =>
+  workOutcome(
+    r,
+    r.searched,
+    `${r.searched} search(es), ${r.stored} post(s) stored for analysis (${r.reason})`,
+  );
 
 export const mediaSweepOutcome = (r: {
   ran: boolean;
@@ -64,12 +77,13 @@ export const imageReviewOutcome = (r: {
   reviewed: number;
   kept: number;
   withdrawn: number;
-}): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
-  summary: r.ran
-    ? `${r.reviewed} image(s) reviewed, ${r.kept} kept, ${r.withdrawn} struck (${r.reason})`
-    : r.reason,
-});
+  cutShort?: boolean;
+}): TaskOutcome =>
+  workOutcome(
+    { ...r, nightly: true },
+    r.reviewed,
+    `${r.reviewed} image(s) reviewed, ${r.kept} kept, ${r.withdrawn} struck (${r.reason})`,
+  );
 
 export const imageCopiesOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => ({
   status: r.ran ? "ok" : "skipped",
@@ -83,12 +97,13 @@ export const imageReadingOutcome = (r: {
   failed: number;
   textAdded: number;
   requeued: number;
-}): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
-  summary: r.ran
-    ? `${r.read} image(s) read, ${r.failed} failed, text added to ${r.textAdded} post(s), ${r.requeued} sent back for analysis (${r.reason})`
-    : r.reason,
-});
+  cutShort?: boolean;
+}): TaskOutcome =>
+  workOutcome(
+    r,
+    r.read,
+    `${r.read} image(s) read, ${r.failed} failed, text added to ${r.textAdded} post(s), ${r.requeued} sent back for analysis (${r.reason})`,
+  );
 
 export const incidentReadingOutcome = (r: {
   ran: boolean;
@@ -98,12 +113,13 @@ export const incidentReadingOutcome = (r: {
   unreadable: number;
   incidents: number;
   withdrawn: number;
-}): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
-  summary: r.ran
-    ? `${r.read} new post(s) read, ${r.backfilled} from the archive, ${r.incidents} incident(s) found, ${r.unreadable} unreadable repl(ies), ${r.withdrawn} reading(s) withdrawn (${r.reason})`
-    : r.reason,
-});
+  cutShort?: boolean;
+}): TaskOutcome =>
+  workOutcome(
+    r,
+    r.read + r.backfilled,
+    `${r.read} new post(s) read, ${r.backfilled} from the archive, ${r.incidents} incident(s) found, ${r.unreadable} unreadable repl(ies), ${r.withdrawn} reading(s) withdrawn (${r.reason})`,
+  );
 
 export const relevanceOutcome = (r: {
   ran: boolean;
@@ -115,12 +131,13 @@ export const relevanceOutcome = (r: {
   learned: string[];
   withdrawn: string[];
   tokens: { input: number; output: number };
-}): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
-  summary: r.ran
-    ? `${r.sampled} dropped post(s) read, ${r.recovered} sent back, ${r.controlsSaidNo} of ${r.controls} control(s) wrongly said no; ${r.learned.length} term(s) learned, ${r.withdrawn.length} withdrawn (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`
-    : r.reason,
-});
+  cutShort?: boolean;
+}): TaskOutcome =>
+  workOutcome(
+    r,
+    r.sampled + r.controls,
+    `${r.sampled} dropped post(s) read, ${r.recovered} sent back, ${r.controlsSaidNo} of ${r.controls} control(s) wrongly said no; ${r.learned.length} term(s) learned, ${r.withdrawn.length} withdrawn (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`,
+  );
 
 /** A health check that found a regression ran fine, and still needs a person. */
 export const healthOutcome = (r: {
@@ -144,7 +161,7 @@ export const recallOutcome = (r: {
     overall: { recall: { num: number; den: number }; seen: { num: number; den: number } };
   };
 }): TaskOutcome => {
-  if (r.failure) return { status: "alert", summary: `${r.failure}; nothing stored` };
+  if (r.failure) return { status: "alert", summary: nothingDone(r.failure) };
   if (!r.ran || !r.report) return { status: "skipped", summary: r.reason };
   const { recall, seen } = r.report.overall;
   return {
@@ -158,7 +175,9 @@ export const notifyOutcome = (r: {
   ran: boolean;
   reason: string;
   failed: string[];
+  alertsSent: number;
+  digestSent: boolean;
 }): TaskOutcome => ({
   status: !r.ran ? "skipped" : r.failed.length ? "alert" : "ok",
-  summary: r.reason,
+  summary: r.failed.length && !r.alertsSent && !r.digestSent ? nothingDone(r.reason) : r.reason,
 });

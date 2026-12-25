@@ -20,7 +20,7 @@ import type { EvalFixture } from "./evaluation-types";
  *
  * Matching is deterministic and conservative: a name key of at least four characters shared by the
  * Wikidata item and exactly one catalogue entry, the item a drone or counter-drone class (directly
- * or up to three superclass steps), and, where both name a manufacturer, the two agreeing. A
+ * at any depth when the search found the item, else up to three superclass steps), and, where both name a manufacturer, the two agreeing. A
  * statement is used only when it is the single value of its best rank, carries no qualifier and
  * has a unit this module converts.
  */

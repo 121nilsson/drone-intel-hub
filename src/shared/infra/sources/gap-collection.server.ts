@@ -86,6 +86,8 @@ export interface GapCollectionReport {
   searched: number;
   stored: number;
   rejected: Record<string, number>;
+  /** Work was waiting and something other than the run's own cap stopped it. */
+  cutShort?: boolean;
 }
 
 const skipped = (reason: string): GapCollectionReport => ({
@@ -517,6 +519,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   }
   // Fewer targets than it takes to stop, and every search failed: that run did not work either.
   if (!failure && failedSearches > 0 && report.searched === 0) failure = lastSearchError;
+  if (failure) report.cutShort = true;
   report.reason = failure
     ? `stopped: ${failure}`
     : `${report.searched} searched, ${report.stored} stored${failedSearches ? `, ${failedSearches} failed (${lastSearchError})` : ""}`;

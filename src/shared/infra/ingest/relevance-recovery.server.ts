@@ -56,6 +56,8 @@ export interface RelevanceReport {
   learned: string[];
   withdrawn: string[];
   tokens: { input: number; output: number };
+  /** Work was waiting and something other than the run's own cap stopped it. */
+  cutShort?: boolean;
 }
 
 const none = (ran: boolean, reason: string): RelevanceReport => ({
@@ -151,7 +153,7 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
     const env = await readProviderEnvConfig();
     if (!env.hasKey) {
       await commit(decisions, dispatches, failures, report);
-      return { ...report, reason: "no AI provider configured" };
+      return { ...report, ran: false, reason: "no AI provider configured" };
     }
     const verified = new Set<string>();
     for (const d of drones.list())
@@ -173,6 +175,7 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
       const stop = await outputStop("readers", { others: true });
       if (stop) {
         report.reason = stop;
+        report.cutShort = true;
         break;
       }
       const res = await chatCompletionOnce({
@@ -191,6 +194,7 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
         }
         if (res.outage) {
           report.reason = "loopSpent" in res && res.loopSpent ? SHARE_SPENT : "provider outage";
+          report.cutShort = true;
           break;
         }
         continue;
@@ -234,6 +238,10 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
           relevanceCheck: check,
         });
       } else dispatches.update(d.id, { relevanceCheck: { at, verdict: "no", model } });
+    }
+    if (queue.length && !report.cutShort && !report.sampled && !report.controls) {
+      report.cutShort = true;
+      report.reason = `no usable reply about any of ${queue.length} post(s)`;
     }
     for (const { d, check } of recovered)
       decisions.push({

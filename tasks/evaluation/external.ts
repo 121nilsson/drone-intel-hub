@@ -2,7 +2,7 @@ import { defineTask } from "nitro/task";
 import { ensureMigrated } from "../../src/shared/infra/postgres/migrate.server";
 import { serverServices } from "../../src/shared/infra/server-services.server";
 import { runExternalAnswers } from "../../src/shared/infra/evaluation/external-answers.server";
-import { ranOutcome, recordTaskRun } from "../../src/shared/infra/task-runs.server";
+import { externalOutcome, recordTaskRun } from "../../src/shared/infra/task-runs.server";
 
 export default defineTask({
   meta: {
@@ -20,7 +20,7 @@ export default defineTask({
       "evaluation:external",
       "schedule",
       () => runExternalAnswers(),
-      ranOutcome,
+      externalOutcome,
     );
     console.log(`[evaluation:external] ${r.ran ? "ran" : "skipped"} - ${r.reason}`);
     return { result: r.reason };

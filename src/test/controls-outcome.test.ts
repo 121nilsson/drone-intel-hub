@@ -31,9 +31,12 @@ it("counts the wrong answers by kind", () => {
   expect(summary).toContain("2 false support(s), 1 false objection(s)");
 });
 
-it("is a skip with its reason when nothing was asked", () => {
-  expect(controlsOutcome({ ...run, asked: 0, reason: "no claim to control" })).toEqual({
-    status: "skipped",
+it("is a skip when no reader answered, and ok when no control was due", () => {
+  const none = { ...run, asked: 0 };
+  const reason = "asked every control due; asked 0, 4 had no reader answer";
+  expect(controlsOutcome({ ...none, reason })).toEqual({ status: "skipped", summary: reason });
+  expect(controlsOutcome({ ...none, nothingDue: true, reason: "no claim to control" })).toEqual({
+    status: "ok",
     summary: "no claim to control",
   });
 });

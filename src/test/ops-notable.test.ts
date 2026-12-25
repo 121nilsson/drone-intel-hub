@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   notableAlerts,
@@ -17,7 +17,9 @@ import {
 } from "@/shared/contracts/verification";
 import { AUTONOMY_SWITCHES } from "@/shared/infra/autonomy/switches.server";
 import { EVENT_CATEGORY, EVENT_LABELS } from "@/features/autonomy/event-labels";
-import { stallFrom } from "@/shared/infra/notify/notable.server";
+import { readJobs, stallFrom } from "@/shared/infra/notify/notable.server";
+import { nullTaskRunRepo } from "@/shared/infra/null-repos/taskRuns";
+import { setServerServices } from "@/shared/infra/server-services.server";
 import { syncOutcome } from "@/shared/infra/task-runs.server";
 
 const NOW = new Date("2026-12-12T10:00:00Z");
@@ -72,6 +74,86 @@ describe("alerts", () => {
     expect(notableAlerts(input({ jobs: [job({ lastStartedAt: at(2) })] }))).toEqual([]);
     const [a] = notableAlerts(input({ jobs: [job({ lastStartedAt: at(3) })] }));
     expect(a!.id).toBe("alert:job-overdue:identity:merges");
+  });
+
+  it("raises one for a job that is on and has done no work for a week and a period", () => {
+    const at = (h: number) => new Date(NOW.getTime() - h * HOUR).toISOString();
+    const idle = (output: JobHealth["output"], o: Partial<JobHealth> = {}) =>
+      notableAlerts(input({ jobs: [job({ ...o, ...(output ? { output } : {}) })] }));
+    expect(idle({ firstAt: at(700), lastOkAt: at(168) })).toEqual([]);
+    expect(idle({ firstAt: at(168) })).toEqual([]);
+    expect(idle(undefined)).toEqual([]);
+    const [a] = idle({ firstAt: at(700), lastSaid: "no search provider configured" });
+    expect(a).toMatchObject({ id: "alert:job-idle:identity:merges", link: "/operations#jobs" });
+    expect(a!.summary).toContain("has done no work in any run since");
+    expect(a!.summary).toContain("no search provider configured");
+    expect(idle({ firstAt: at(700), lastOkAt: at(170) })[0]!.summary).toContain(
+      "last did its work",
+    );
+    // One cause is one alert, whatever the number of jobs it stops.
+    const same = ["a", "b"].map((name) =>
+      job({ name, output: { firstAt: at(700), lastSaid: "no AI key" } }),
+    );
+    const one = notableAlerts(input({ jobs: same }));
+    expect(one).toHaveLength(1);
+    expect(one[0]!.summary).toMatch(/^b too\. a is on/);
+    // One alert a job: a failing one is not also idle.
+    expect(idle({ firstAt: at(700) }, { failedStreak: 2 }).map((x) => x.id)).toEqual([
+      "alert:job-failing:identity:merges",
+    ]);
+  });
+
+  it("reads what each job has given, and leaves out one that is off, paused or not set up", async () => {
+    vi.stubEnv("NOTIFY_WEBHOOK_URL", "");
+    const merges = SCHEDULED_TASKS.find((t) => t.name === "identity:merges")!;
+    vi.stubEnv(AUTONOMY_SWITCHES[merges.switch as keyof typeof AUTONOMY_SWITCHES].env, "off");
+    const firstAt = new Date("2026-11-12T00:00:00Z");
+    const lastOkAt = new Date("2026-12-12T09:00:00Z");
+    const lastOffAt = new Date("2026-12-20T02:17:00Z");
+    const run = (task: string, summary: string) => ({
+      task,
+      trigger: "schedule" as const,
+      startedAt: lastOkAt,
+      durationMs: 1,
+      status: "skipped" as const,
+      summary,
+      error: null,
+    });
+    setServerServices({
+      taskRuns: {
+        ...nullTaskRunRepo,
+        recent: async () => [
+          run("spec-keys:review", "asking paused: 14 of the last 20 applied were reversed; paused"),
+          run("sources:sync", "every source is resting"),
+        ],
+        // The Wikidata loop's environment switch was off until the 20th.
+        productive: async () =>
+          SCHEDULED_TASKS.map((t) => ({
+            task: t.name,
+            firstAt,
+            lastOkAt,
+            ...(t.name === "evaluation:external" ? { lastOffAt } : {}),
+          })),
+      },
+    });
+    try {
+      const jobs = await readJobs();
+      const of = (name: string) => jobs.find((j) => j.name === name);
+      expect(of("sources:sync")!.output).toEqual({
+        firstAt: firstAt.toISOString(),
+        lastOkAt: lastOkAt.toISOString(),
+        lastSaid: "every source is resting",
+      });
+      expect(of("evaluation:external")!.output).toEqual({ firstAt: lastOffAt.toISOString() });
+      expect(of("identity:merges")!.output).toBeUndefined();
+      expect(of("spec-keys:review")!.output).toBeUndefined();
+      expect(of("ops:notify")).toBeUndefined();
+      // Off until its button is pressed, and nobody has pressed it.
+      expect(of("incidents:read")!.output).toBeUndefined();
+    } finally {
+      setServerServices(null);
+      vi.unstubAllEnvs();
+    }
   });
 
   it("raises one for a loop paused by its reversal rate", () => {

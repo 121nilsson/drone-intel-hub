@@ -7,6 +7,7 @@ import {
   pollIntervalMs,
   yieldBySource,
 } from "@/entities/source/cadence";
+import { healthAfterFetch, isDead, silenceNotice } from "@/entities/source/health";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { RawDispatch } from "@/entities/dispatch/types";
 
@@ -69,6 +70,29 @@ describe("isDue", () => {
     const noise = { stored: NO_SIGNAL_STORED, relevant: 0 };
     expect(isDue(source({ lastFetched: iso(NOW - 30 * 60_000) }), noise, NOW)).toBe(false);
     expect(isDue(source({ lastFetched: iso(NOW - 61 * 60_000) }), noise, NOW)).toBe(true);
+  });
+
+  it("asks a dead address once a day, and as before once it gives a post", () => {
+    const day = 86_400_000;
+    const dead = source({ emptyStreak: 1300, emptySince: iso(NOW - 14 * day) });
+    expect(isDead(dead, NOW)).toBe(true);
+    expect(isDue({ ...dead, lastFetched: iso(NOW - day / 2) }, undefined, NOW)).toBe(false);
+    expect(isDue({ ...dead, lastFetched: iso(NOW - day) }, undefined, NOW)).toBe(true);
+    expect(silenceNotice(dead, NOW)).toContain("asked once a day");
+
+    const back = { ...dead, ...healthAfterFetch(dead, undefined, NOW, 3) };
+    expect(isDead(back, NOW + 60 * day)).toBe(false);
+    expect(back.emptySince).toBeUndefined();
+  });
+
+  it("takes no address for dead on a few fetches, or before 14 days", () => {
+    const old = iso(NOW - 40 * 86_400_000);
+    expect(isDead(source({ emptyStreak: 3, emptySince: old }), NOW)).toBe(false);
+    expect(isDead(source({ emptyStreak: 900, emptySince: iso(NOW - 13 * 86_400_000) }), NOW)).toBe(
+      false,
+    );
+    // A streak from before its start was kept.
+    expect(isDead(source({ emptyStreak: 4281 }), NOW)).toBe(true);
   });
 
   it("fetches again when the stored timestamp is unusable", () => {

@@ -553,17 +553,6 @@ const SEED_ENTRIES: MonitoredSource[] = [
     notes: "Autonomous waypoint navigation and return-to-home software for fixed-wing UAVs.",
   },
 
-  // --- Defense Procurement & Arms Sales Feeds ---
-  {
-    id: "dsca-arms-sales",
-    name: "US DSCA Major Arms Sales",
-    platform: "RSS",
-    handle: "https://www.dsca.mil/press-media/major-arms-sales/feed",
-    domain: "Multi",
-    notes: "Official US DSCA Foreign Military Sales (FMS) notifications including UAV systems.",
-    autoSync: true,
-  },
-
   // --- X / Twitter Sources ---
   {
     id: "osint-technical",
@@ -941,7 +930,6 @@ const SEED_PROFILES: Record<string, SeedProfile> = {
   droneshield: { kind: "manufacturer" },
   dedrone: { kind: "manufacturer" },
   epirus: { kind: "manufacturer", alignment: "US" },
-  "dsca-arms-sales": { kind: "official", alignment: "US" },
   "osint-technical": { kind: "analyst" },
   rebel44cz: { kind: "analyst" },
   ralee85: { kind: "analyst" },
@@ -1001,11 +989,13 @@ export function seedProfileFor(
 
 /**
  * Seeded sources that have been removed: bellingcat-news duplicates another source's content; the
- * others are Telegram channels that do not exist or belong to someone else (checked 2026-12-24).
+ * others are Telegram channels that do not exist or belong to someone else (checked 2026-12-24),
+ * and the DSCA feed, which is gone: the notices moved to a State Department page without a feed that
+ * answers 403 to us (2026-12-23 and 25).
  *
  * SEED_SOURCES only ever *adds* rows (see LocalSourceRepository.addMissingDefaults), so an install
- * that already stored a retired source keeps polling it. This list lets such an install drop them;
- * it is deliberately a separate list rather than inferred from the seed, so removing an entry from
+ * that already stored a retired source keeps polling it until a migration switches it off (007, 055).
+ * This list keeps a retired source from being added to a new install; it is deliberately a separate list rather than inferred from the seed, so removing an entry from
  * SEED_SOURCES is never silently treated as a delete.
  *
  * A retired id must not come back through addMissingDefaults, hence ACTIVE_SEED_SOURCES below.
@@ -1016,6 +1006,7 @@ export const RETIRED_SOURCE_IDS = [
   "defense-blog-tg",
   "grey-zone",
   "ukraine-weapons",
+  "dsca-arms-sales",
 ] as const;
 
 /** Seed rows that are still wanted, i.e. the seed minus anything retired. */

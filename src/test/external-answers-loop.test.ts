@@ -12,9 +12,13 @@ import {
   externalAnswersStatus,
   externalProbeFixtures,
   runExternalAnswers,
+  spellings,
   undoExternalAnswer,
 } from "@/shared/infra/evaluation/external-answers.server";
+import { externalOutcome } from "@/shared/infra/task-runs.server";
 import {
+  searchQuery,
+  WikidataRateLimitedError,
   WikidataTooLargeError,
   type WikidataClient,
 } from "@/shared/infra/evaluation/wikidata.server";
@@ -84,14 +88,13 @@ function fakeWikidata(
 ) {
   const calls: string[] = [];
   const client: WikidataClient = {
-    async search(name) {
-      calls.push(`search:${name}`);
-      return Object.values(entities)
-        .filter((e) => JSON.stringify(e).includes(`"${name}"`))
-        .map((e) => {
-          const x = e as { id: string; labels: { en: { value: string } } };
-          return { id: x.id, texts: [x.labels.en.value] };
-        });
+    async search(names) {
+      calls.push(`search:${names.join(",")}`);
+      return Object.values(entities).flatMap((e) => {
+        const x = e as { id: string };
+        const name = names.find((n) => JSON.stringify(e).includes(`"${n}"`));
+        return name ? [{ id: x.id, name }] : [];
+      });
     },
     async entities(ids, props) {
       calls.push(`entities:${props}:${ids.join(",")}`);
@@ -304,6 +307,40 @@ describe("the nightly external-answers loop", () => {
     expect(corpus.rows[0]!.status).toBe("approved");
   });
 
+  it("withdraws nothing for not matching when the search for the entry failed", async () => {
+    // Its class is five steps up: only the search, which knows an item's class, can tell.
+    const chain = Object.fromEntries(
+      ["Q71", "Q72", "Q73", "Q74"].map((q, i, all) => [
+        q,
+        wd.entity(q, q, { p279: [all[i + 1] ?? "Q484000"] }),
+      ]),
+    );
+    const { client } = fakeWikidata({
+      Q1: wd.entity("Q1", "Bayraktar TB2", {
+        p279: ["Q71"],
+        figures: { P2052: [wd.qty(70, "Q128822")] },
+      }),
+      ...chain,
+    });
+    const { corpus } = await setup([DRONES[0]!]);
+    expect((await runExternalAnswers({ now: NOW, client })).added).toHaveLength(1);
+    const failing: WikidataClient = {
+      ...client,
+      search: async () => Promise.reject(new Error("Wikidata answered 500")),
+    };
+    const r = await runExternalAnswers({ now: NOW, client: failing });
+    expect(r).toMatchObject({ withdrawn: [], cutShort: true });
+    expect(corpus.rows[0]!.status).toBe("approved");
+  });
+
+  it("asks for a name however it is spaced, so a twin written otherwise is seen", () => {
+    expect(spellings("Orlan-10")).toEqual(["Orlan-10", "Orlan10", "Orlan 10"]);
+    expect(spellings("Bayraktar TB2")).toEqual(
+      expect.arrayContaining(["Bayraktar TB-2", "Bayraktar TB 2", "Bayraktar-TB2"]),
+    );
+    expect(spellings("Орлан 10")).toContain("Орлан-10");
+  });
+
   it("reads around an item too large to read, and leaves it unread", async () => {
     const items = {
       ...ITEMS(),
@@ -319,6 +356,36 @@ describe("the nightly external-answers loop", () => {
     const r = await runExternalAnswers({ now: NOW, client });
     expect(r).toMatchObject({ items: 1, matched: 1, failures: 0 });
     expect(r.added).toHaveLength(1);
+  });
+
+  it("searches the whole catalogue in one query, and stops asking once Wikidata limits it", async () => {
+    await setup();
+    const { client, calls } = fakeWikidata(ITEMS());
+    const r = await runExternalAnswers({ now: NOW, client });
+    expect(calls.filter((c) => c.startsWith("search:"))).toHaveLength(1);
+    expect(calls[0]).toContain("Orlan-10,Orlan10,Orlan 10,Bayraktar TB2");
+    expect(r.cutShort).toBeUndefined();
+    expect(externalOutcome(r).status).toBe("ok");
+
+    let asked = 0;
+    const limited: WikidataClient = {
+      search: client.search,
+      entities: async () => {
+        asked++;
+        throw new WikidataRateLimitedError("Wikidata answered 429");
+      },
+    };
+    const cut = await runExternalAnswers({ now: NOW, client: limited });
+    expect(asked).toBe(1);
+    expect(cut).toMatchObject({ cutShort: true, withdrawn: [] });
+    expect(externalOutcome(cut)).toMatchObject({ status: "alert" });
+    expect(externalOutcome(cut).summary).toMatch(/^Nothing done: Wikidata limited the requests/);
+  });
+
+  it("asks for a name as data, whatever it holds", () => {
+    const query = searchQuery(['X" } DELETE { ?s ?p ?o } #\\', "Орлан-10"]);
+    expect(query).toContain('"X\\" } DELETE { ?s ?p ?o } #\\\\"@en');
+    expect(query).toContain('"Орлан-10"@ru "Орлан-10"@uk');
   });
 
   it("lets the owner take an answer back, and never pairs that item and post again", async () => {

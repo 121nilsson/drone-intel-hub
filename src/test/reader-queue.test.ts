@@ -274,7 +274,7 @@ describe("a post no reader is free for", () => {
     answers(() => ({ ...REFUSED, loopSpent: true }));
     const r = await run();
     expect(r).toMatchObject({ posts: 0, noReader: 0, unanswered: 0, deferred: 2 });
-    expect(entailmentOutcome(r).status).toBe("ok");
+    expect(entailmentOutcome(r).status).toBe("skipped");
   });
 
   it("the cap still counts every question a reader was asked", async () => {

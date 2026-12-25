@@ -1,4 +1,4 @@
-import type { TaskRunRepo, TaskRunRow } from "@/shared/contracts/task-run-repo";
+import { NOTHING_DONE, type TaskRunRepo, type TaskRunRow } from "@/shared/contracts/task-run-repo";
 import { db } from "@/shared/infra/postgres/db.server";
 
 interface Row {
@@ -45,6 +45,26 @@ export function createPostgresTaskRunRepo(): TaskRunRepo {
          set finished_at = now(), duration_ms = ${outcome.durationMs}, status = ${outcome.status},
              summary = ${outcome.summary}, error = ${outcome.error}
        where id = ${id} and status in ('running', 'interrupted')`;
+    },
+
+    async productive() {
+      const rows = await db()<
+        { task: string; first_at: Date; last_ok_at: Date | null; last_off_at: Date | null }[]
+      >`
+        select task, min(started_at) as first_at,
+               max(started_at) filter (
+                 where status = 'ok'
+                    or (status = 'alert' and not starts_with(coalesce(summary, ''), ${NOTHING_DONE}))
+               ) as last_ok_at,
+               max(started_at) filter (where status = 'skipped' and summary ~ '\\moff$')
+                 as last_off_at
+          from task_runs group by task`;
+      return rows.map((r) => ({
+        task: r.task,
+        firstAt: r.first_at,
+        ...(r.last_ok_at ? { lastOkAt: r.last_ok_at } : {}),
+        ...(r.last_off_at ? { lastOffAt: r.last_off_at } : {}),
+      }));
     },
 
     async recent() {

@@ -25,6 +25,22 @@ export const PAUSE_MS = 7 * 86_400_000;
  */
 export const SILENT_RUNS = 36; // ~6h at the 10-minute cron
 
+/** An address that has answered with nothing at all for this long is taken for a dead one. */
+export const DEAD_AFTER_MS = 14 * 86_400_000;
+/** The same, for a streak begun before `emptySince` was kept: 14 days on the 15-minute lane. */
+const DEAD_STREAK = 14 * 96;
+
+/**
+ * A source that answers, and has given no post in 14 days of polling: a feed that moved, a channel
+ * that does not exist (Telegram answers 200 for those). A feed that publishes seldom is not one: its
+ * old posts are still in every answer. It is asked once a day instead of on every run (cadence.ts)
+ * and is back in its lane with its first post.
+ */
+export const isDead = (s: MonitoredSource, now = Date.now()): boolean =>
+  (s.emptyStreak ?? 0) >= SILENT_RUNS &&
+  (s.emptyStreak! >= DEAD_STREAK ||
+    (!!s.emptySince && now - Date.parse(s.emptySince) >= DEAD_AFTER_MS));
+
 export function isPaused(s: MonitoredSource, now = Date.now()): boolean {
   return !!s.pausedUntil && Date.parse(s.pausedUntil) > now;
 }
@@ -55,12 +71,14 @@ export function healthAfterFetch(
         pausedUntil: undefined,
         pausedOnce: false,
         emptyStreak: (s.emptyStreak ?? 0) + 1,
+        emptySince: s.emptyStreak && s.emptySince ? s.emptySince : new Date(now).toISOString(),
       };
     return {
       failStreak: 0,
       pausedUntil: undefined,
       pausedOnce: false,
       emptyStreak: 0,
+      emptySince: undefined,
       lastPostAt: new Date(now).toISOString(),
     };
   }
@@ -186,6 +204,7 @@ export function reenable(): Partial<MonitoredSource> {
     pausedUntil: undefined,
     pausedOnce: false,
     emptyStreak: 0,
+    emptySince: undefined,
     // Cleared so a later turn-off by an analyst is not mistaken for a system one (see probeDue).
     disabledReason: undefined,
   };
@@ -228,8 +247,10 @@ export function afterProbe(
 }
 
 /** Shown next to a source that keeps answering 200 with no posts; null while it is within bounds. */
-export function silenceNotice(s: MonitoredSource): string | null {
+export function silenceNotice(s: MonitoredSource, now = Date.now()): string | null {
   const n = s.emptyStreak ?? 0;
+  if (isDead(s, now))
+    return `Nothing at this address: ${n} fetches in a row, over 14 days or more, came back without a post. It is now asked once a day, and as often as before from its first post`;
   if (n < SILENT_RUNS) return null;
   return `The last ${n} fetches came back without a single post: its format changed, or it is empty`;
 }

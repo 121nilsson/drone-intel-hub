@@ -1,11 +1,16 @@
 /** How the runs of jobs that measure, verify and learn are summarised. */
 
 import type { SecondReaderRun, VerifierControlRun } from "@/shared/contracts/verification";
-import type { TaskOutcome } from "./task-run-record.server";
+import {
+  nothingDone,
+  stoppedByBudget,
+  workOutcome,
+  type TaskOutcome,
+} from "./task-run-record.server";
 
 /**
  * A probe run is ok when it graded posts; wrong checks are the measurement, shown on the Autonomy
- * page, not a fault of the job. Every probe throwing is.
+ * page, not a fault of the job. Every probe throwing is, and so is a run that graded none.
  */
 export const probeOutcome = (r: {
   ran: boolean;
@@ -15,12 +20,12 @@ export const probeOutcome = (r: {
   wrong: number;
   missed: number;
   failed: number;
-}): TaskOutcome => ({
-  status: !r.ran ? "skipped" : r.failed && !r.probed ? "alert" : "ok",
-  summary: r.ran
-    ? `${r.probed} posts, ${r.checks} checks: ${r.wrong} wrong, ${r.missed} missed${r.failed ? `, ${r.failed} failed` : ""}; ${r.reason}`
-    : r.reason,
-});
+}): TaskOutcome =>
+  workOutcome(
+    { ...r, cutShort: true, nightly: true },
+    r.probed,
+    `${r.probed} posts, ${r.checks} checks: ${r.wrong} wrong, ${r.missed} missed${r.failed ? `, ${r.failed} failed` : ""}; ${r.reason}`,
+  );
 
 export const challengerOutcome = (r: {
   ran: boolean;
@@ -29,12 +34,13 @@ export const challengerOutcome = (r: {
   claims: number;
   contradicted: number;
   controls: number;
-}): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
-  summary: r.ran
-    ? `${r.posts} posts, ${r.claims} claims challenged (${r.contradicted} contradicted), ${r.controls} controls; ${r.reason}`
-    : r.reason,
-});
+  cutShort?: boolean;
+}): TaskOutcome =>
+  workOutcome(
+    r,
+    r.claims,
+    `${r.posts} posts, ${r.claims} claims challenged (${r.contradicted} contradicted), ${r.controls} controls; ${r.reason}`,
+  );
 
 export const juryOutcome = (r: {
   ran: boolean;
@@ -126,21 +132,24 @@ export const shadowOutcome = (r: {
 /**
  * The second reader: how much it read, what it said, and what it spent. A run that left more posts
  * for want of an answer than it read is an alert: from 2026-12-23 it read 0 to 2 posts in most hours
- * with over 25 waiting, and every run said "ok".
+ * with over 25 waiting, and every run said "ok". One the day's allowance stopped before its first
+ * answer is a skip.
  */
-export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => ({
-  status: !r.ran ? "skipped" : r.unanswered + r.noReader > r.posts ? "alert" : "ok",
-  summary: r.ran
-    ? `${r.posts} post(s), ${r.claims} claim(s): ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.deferred} post(s) deferred (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`
-    : r.reason,
-});
+export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => {
+  if (!r.ran) return { status: "skipped", summary: r.reason };
+  const summary = `${r.posts} post(s), ${r.claims} claim(s): ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.deferred} post(s) deferred (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`;
+  if (r.unanswered + r.noReader > r.posts)
+    return { status: "alert", summary: r.posts ? summary : nothingDone(r.reason, summary) };
+  return { status: !r.posts && stoppedByBudget(r.reason) ? "skipped" : "ok", summary };
+};
 
 /**
  * The verifier controls: what was asked by kind, and how many answers were wrong. A "supported" is
- * right on a true claim, so the errors are counted by kind and not read off the verdicts.
+ * right on a true claim, so the errors are counted by kind and not read off the verdicts. With no
+ * control due the run did what there was to do.
  */
 export const controlsOutcome = (r: VerifierControlRun): TaskOutcome => ({
-  status: r.ran && r.asked + r.realErrors.asked > 0 ? "ok" : "skipped",
+  status: r.ran && (r.nothingDue || r.asked + r.realErrors.asked > 0) ? "ok" : "skipped",
   summary:
     r.ran && r.asked + r.realErrors.asked > 0
       ? `${r.asked} control(s): ${r.byKind.altered} altered, ${r.byKind.true} true, ${r.byKind.wrong_system} wrong system; ${r.falseSupports} false support(s), ${r.falseObjections} false objection(s); ${r.realErrors.supported} of ${r.realErrors.asked} real-error control(s) supported; answers: ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`

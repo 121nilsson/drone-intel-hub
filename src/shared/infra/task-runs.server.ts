@@ -27,6 +27,7 @@ export {
 export {
   ranOutcome,
   syncOutcome,
+  externalOutcome,
   heartbeatOutcome,
   discoveryOutcome,
   gapsOutcome,

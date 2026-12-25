@@ -44,6 +44,8 @@ export interface ImageReviewReport {
   reviewed: number;
   kept: number;
   withdrawn: number;
+  /** Work was waiting and something other than the run's own cap stopped it. */
+  cutShort?: boolean;
 }
 
 const skipped = (reason: string): ImageReviewReport => ({
@@ -95,11 +97,6 @@ export async function runImageReview(
       "a second opinion needs a second provider with a vision model: set <PROVIDER>_VISION_MODEL for another provider",
     );
 
-  // The one budget the image loops share. The second opinion comes from another provider than the
-  // reading, so a share spent on the account that read does not stop it.
-  const spentUp = await outputStop("images", { others: true });
-  if (spentUp) return skipped(spentUp);
-
   const now = opts.now ?? Date.now();
   const at = new Date(now).toISOString();
   const max = opts.max ?? MAX_PER_RUN;
@@ -116,6 +113,8 @@ export async function runImageReview(
 
   const report: ImageReviewReport = { ran: true, reason: "", reviewed: 0, kept: 0, withdrawn: 0 };
   let attempted = 0;
+  /** Resemblances a second reader could have been asked about: not one whose entry or file is gone. */
+  let askable = 0;
   let stop = "";
   for (const asset of due) {
     if (attempted >= max) break;
@@ -134,10 +133,13 @@ export async function runImageReview(
       reading.provider ? r.provider !== reading.provider : r.model !== reading.model,
     );
     if (!others.length) continue;
+    askable++;
 
     const prompt = imageReadPrompt(candidates);
     const estimate =
       Math.ceil((IMAGE_READ_SYSTEM.length + prompt.length) / CHARS_PER_TOKEN) + IMAGE_INPUT_TOKENS;
+    // The one budget the image loops share. The second opinion comes from another provider than the
+    // reading, so a share spent on the account that read does not stop it.
     const spentNow = await outputStop("images", { others: true });
     if (spentNow) {
       stop = spentNow;
@@ -209,6 +211,7 @@ export async function runImageReview(
     await withdrawalEvent(asset, resembles.name, next, reading, { provider, model });
   }
 
+  if (stop || askable) report.cutShort = report.reviewed === 0;
   report.reason =
     stop ||
     `${report.reviewed} reviewed of ${due.length} waiting (${report.kept} agree, ${report.withdrawn} struck)`;

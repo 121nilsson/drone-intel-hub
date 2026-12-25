@@ -34,6 +34,18 @@ export interface JobHealth {
   failedStreak: number;
   lastFailedAt?: string;
   lastError?: string;
+  /**
+   * What it has given, for a job that is switched on: absent for one that is off, not configured or
+   * paused by its reversal rate (which has an alert of its own).
+   */
+  output?: {
+    /** The first run on record, or when the job was switched on if that is later. */
+    firstAt: string;
+    /** The newest run since then that did its work; one with nothing to do is one. */
+    lastOkAt?: string;
+    /** What the newest finished run said. */
+    lastSaid?: string;
+  };
 }
 
 export interface PausedLoop {
@@ -95,6 +107,8 @@ export interface NotableItem {
 /** A job is late when its newest start is older than this many of its own periods. */
 export const OVERDUE_PERIODS = 2;
 export const FAILED_STREAK_ALERT = 2;
+/** A job that is on and has given nothing for this long, and one period more, has stopped working. */
+export const IDLE_MS = 7 * 86_400_000;
 
 const SUMMARY_MAX = 300;
 
@@ -110,9 +124,37 @@ const minutes = (ms: number) => {
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} days`;
 };
 
+/**
+ * A job that runs on time and achieves nothing: gap collection skipped 28 of 28 runs in a week for
+ * want of a search provider, and no page said so. One rule for every job. A job that already has an
+ * alert of its own is left to that one.
+ */
+function idleAlert(j: JobHealth, now: Date): NotableItem | undefined {
+  if (!j.output) return undefined;
+  const { firstAt, lastOkAt, lastSaid } = j.output;
+  const from = Date.parse(lastOkAt ?? firstAt);
+  const limit = IDLE_MS + j.periodMs;
+  if (!Number.isFinite(from) || now.getTime() - from <= limit) return undefined;
+  const since = `${(lastOkAt ?? firstAt).slice(0, 16).replace("T", " ")} UTC`;
+  return {
+    id: `alert:job-idle:${j.name}`,
+    key: `alert:job-idle:${j.name}`,
+    class: "alert",
+    at: new Date(from + limit).toISOString(),
+    title: `Job gives nothing: ${j.label}`,
+    summary: clip(
+      `${j.name} is on and ${lastOkAt ? `last did its work ${since}` : `has done no work in any run since ${since}`}.${lastSaid ? ` Its last run said: ${lastSaid}` : ""}`,
+    ),
+    link: "/operations#jobs",
+  };
+}
+
 export function jobAlerts(jobs: readonly JobHealth[], now: Date): NotableItem[] {
   const out: NotableItem[] = [];
+  /** One cause is one alert: without an AI key every job that asks a model says the same thing. */
+  const saying = new Map<string, NotableItem>();
   for (const j of jobs) {
+    const before = out.length;
     if (j.failedStreak >= FAILED_STREAK_ALERT) {
       out.push({
         id: `alert:job-failing:${j.name}`,
@@ -141,6 +183,15 @@ export function jobAlerts(jobs: readonly JobHealth[], now: Date): NotableItem[] 
           link: "/operations#jobs",
         });
       }
+    }
+    const idle = out.length === before ? idleAlert(j, now) : undefined;
+    if (!idle) continue;
+    const said = j.output?.lastSaid ?? "";
+    const same = said ? saying.get(said) : undefined;
+    if (same) same.summary = clip(`${j.name} too. ${same.summary}`);
+    else {
+      out.push(idle);
+      if (said) saying.set(said, idle);
     }
   }
   return out;

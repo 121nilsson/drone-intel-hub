@@ -14,7 +14,14 @@ import {
 import { cronPeriodMs } from "@/shared/contracts/catch-up";
 import { readCeilings } from "@/shared/infra/autonomy/cost-report.server";
 import { loopCap } from "@/shared/infra/autonomy/loop-cap";
+import { storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
+import {
+  autonomySwitchEnabled,
+  isButtonSwitch,
+  type AutonomySwitchName,
+} from "@/shared/infra/autonomy/switches.server";
 import { heartbeatUrl } from "@/shared/infra/ops/env.server";
+import { notifyEnv } from "./env.server";
 import { BREAKER_CATEGORIES } from "@/shared/infra/identity/invariants.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { isRunning } from "@/shared/infra/task-run-status.server";
@@ -36,10 +43,31 @@ const CAP_EVENTS_READ = 2000;
 export const WITHDRAWAL_TABLE: Readonly<Record<string, string | undefined>> = WITHDRAWAL_OF;
 
 /** Jobs that record no run when unset, so an old run is not read as a late one. */
-const jobConfigured = (name: string) => name !== "ops:heartbeat" || !!heartbeatUrl();
+const jobConfigured = (name: string) =>
+  name === "ops:heartbeat"
+    ? !!heartbeatUrl()
+    : name === "ops:notify"
+      ? !!notifyEnv().webhookUrl
+      : true;
 
-async function readJobs(): Promise<JobHealth[]> {
-  const rows = await serverServices().taskRuns.recent();
+/** A loop its reversal rate has paused says so in its own words; the pause is its own alert. */
+const PAUSED = /\bpaused\b/i;
+
+/** Exported for its test. */
+export async function readJobs(): Promise<JobHealth[]> {
+  const { taskRuns } = serverServices();
+  const [rows, outputs, on] = await Promise.all([
+    taskRuns.recent(),
+    taskRuns.productive(),
+    Promise.all(
+      SCHEDULED_TASKS.map(async (t) => {
+        const name = t.switch as AutonomySwitchName | undefined;
+        if (!name) return { on: true };
+        return isButtonSwitch(name) ? storedSwitch(name) : { on: autonomySwitchEnabled(name) };
+      }),
+    ),
+  ]);
+  const switched = new Map(SCHEDULED_TASKS.map((t, i) => [t.name, on[i]!]));
   return SCHEDULED_TASKS.filter((t) => jobConfigured(t.name)).map((task) => {
     const runs = rows
       .filter((r) => r.task === task.name)
@@ -51,6 +79,15 @@ async function readJobs(): Promise<JobHealth[]> {
       failedStreak++;
     }
     const failed = runs.find((r) => r.status === "failed");
+    const output = outputs.find((o) => o.task === task.name);
+    const setting: { on: boolean; changedAt?: string } = switched.get(task.name)!;
+    // A loop switched on today has not been idle for the month it was off, whether by its button or by
+    // the environment, which shows only as runs that said "off".
+    const onSince = [output?.lastOffAt?.toISOString() ?? "", setting.changedAt ?? ""]
+      .sort()
+      .at(-1)!;
+    const since = [output?.firstAt.toISOString() ?? "", onSince].sort().at(-1)!;
+    const said = runs.find((r) => r.status !== "running" && r.status !== "interrupted")?.summary;
     return {
       name: task.name,
       label: task.label,
@@ -62,6 +99,17 @@ async function readJobs(): Promise<JobHealth[]> {
       failedStreak,
       ...(failed ? { lastFailedAt: failed.startedAt.toISOString() } : {}),
       ...(failed?.error ? { lastError: failed.error } : {}),
+      ...(output && setting.on && !PAUSED.test(said ?? "")
+        ? {
+            output: {
+              firstAt: since,
+              ...(output.lastOkAt && output.lastOkAt.toISOString() > onSince
+                ? { lastOkAt: output.lastOkAt.toISOString() }
+                : {}),
+              ...(said ? { lastSaid: said } : {}),
+            },
+          }
+        : {}),
     };
   });
 }

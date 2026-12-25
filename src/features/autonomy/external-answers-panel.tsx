@@ -192,9 +192,9 @@ export function ExternalAnswersPanel() {
       <div className="mt-4">
         <Explain>
           <p>
-            Where they come from: every night (job evaluation:external, 02:17 UTC) about 250
-            catalogue entries are looked up on Wikidata, in turn. An item counts as the entry when
-            it is a drone or counter-drone class, a label or alias shares a name of at least four
+            Where they come from: every night (job evaluation:external, 02:17 UTC) the names of
+            every catalogue entry are looked up on Wikidata. An item counts as the entry when it is
+            a drone or counter-drone class, a label or alias shares a name of at least four
             characters with that entry and no other, and, when both name a manufacturer, the two
             agree. A figure it states once, without qualifiers (range, speed, ceiling, payload,
             wingspan, length, height, width, diameter), is converted to the catalogue&apos;s unit.

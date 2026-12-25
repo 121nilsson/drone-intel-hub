@@ -55,6 +55,8 @@ export interface ImageReadingReport {
   failed: number;
   textAdded: number;
   requeued: number;
+  /** Work was waiting and something other than the run's own cap stopped it. */
+  cutShort?: boolean;
 }
 
 const skipped = (reason: string): ImageReadingReport => ({
@@ -264,6 +266,7 @@ export async function runImageReading(
       return report;
     }
     for (const e of decisions) await recordAutonomyEvent(e);
+    if (stop || (report.failed && !report.read)) report.cutShort = true;
     if (stop) report.reason = stop;
     else if (report.failed)
       report.reason = `${report.failed} picture(s) could not be read; each is tried twice`;

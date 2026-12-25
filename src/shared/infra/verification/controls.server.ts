@@ -410,6 +410,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   const base = stop || (asking ? done : "no claim to control");
   return {
     ran: true,
+    ...(asking ? {} : { nothingDue: true }),
     reason: asking
       ? `${base}; asked ${counts.asked + realErrors.asked}, ${noAnswer} had no reader answer`
       : base,

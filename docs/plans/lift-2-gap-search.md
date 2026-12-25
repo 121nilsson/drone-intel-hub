@@ -1,7 +1,7 @@
 # Plan 2: gap search that searches
 
-Part of the [lift plan](lift-plan.md). The largest effect. Switch it on after
-[plan 1](lift-1-carried-figures.md). The search provider is our own SearXNG container.
+Part of the [lift plan](lift-plan.md). The largest effect. Plan 1 (carried figures),
+which it waited for, was built 2026-12-25. The search provider is our own SearXNG container.
 
 ## Problem
 

@@ -218,6 +218,8 @@ export interface IncidentReadingReport {
   unreadable: number;
   incidents: number;
   withdrawn: number;
+  /** Work was waiting and something other than the run's own cap stopped it. */
+  cutShort?: boolean;
 }
 
 export async function runIncidentReading(
@@ -253,6 +255,8 @@ export async function runIncidentReading(
   /** Earlier answers this run replaced with another, for the ledger. */
   const replaced: { postId: string; items: ReadIncident[] }[] = [];
   const spent: string[] = [];
+  /** The archive was left for the queue: nothing wrong. */
+  let behind = false;
   const read = async (posts: IncidentPost[], purpose: typeof PURPOSE | typeof BACKFILL_PURPOSE) => {
     for (const post of posts) {
       if (stop || report.read + report.backfilled + report.unreadable >= MAX_POSTS_PER_RUN) return;
@@ -296,7 +300,8 @@ export async function runIncidentReading(
     if (!stop) {
       await read((await unreadPosts(now, NEW_DAYS)).fresh, PURPOSE);
       const queued = stop ? 0 : await incidentReads.queued();
-      if (queued > MAX_QUEUED) stop = `the archive waits for ${queued} queued post(s)`;
+      behind = queued > MAX_QUEUED;
+      if (behind) stop = `the archive waits for ${queued} queued post(s)`;
       if (!stop && report.read + report.unreadable < MAX_POSTS_PER_RUN)
         await read(
           await behindEventsFirst((await unreadPosts(now, BACKFILL_DAYS)).older),
@@ -322,8 +327,14 @@ export async function runIncidentReading(
     }
   }
   report.withdrawn = await withdrawFaulty(now);
+  // Waiting for the queue is a choice, not a stop.
+  if (spent.length || report.unreadable || (stop && !behind)) report.cutShort = true;
   // Both, when both are used: the archive's must not hide that new posts have stopped.
-  report.reason = [stop, ...spent].filter(Boolean).join("; ") || "read every post it had room for";
+  report.reason =
+    [stop, ...spent].filter(Boolean).join("; ") ||
+    (report.unreadable && !(report.read + report.backfilled)
+      ? `none of ${report.unreadable} repl(ies) could be read`
+      : "read every post it had room for");
 
   if (!changed.length && !report.withdrawn)
     await recordAutonomyEvent({

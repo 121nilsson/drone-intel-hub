@@ -1,4 +1,5 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { isDead } from "@/entities/source/health";
 import type { MonitoredSource } from "@/entities/source/types";
 
 /** Matches the cron in vite.config.ts: the default lane polls on every tick. */
@@ -8,6 +9,8 @@ export const FAST_INTERVAL_MS = 10 * 60_000;
  * yields nothing. Polling it hourly keeps its coverage while freeing the lanes.
  */
 export const SLOW_INTERVAL_MS = 60 * 60_000;
+/** A dead address (isDead) is asked this often: just under a day, so the hour does not drift. */
+export const DEAD_INTERVAL_MS = 23.5 * 60 * 60_000;
 /** The same bar the Sources page uses to tag a source "no signal", so both read one measure. */
 export const NO_SIGNAL_STORED = 20;
 
@@ -36,7 +39,7 @@ export function isDue(s: MonitoredSource, y: SourceYield | undefined, now = Date
   if (!s.lastFetched) return true;
   const last = Date.parse(s.lastFetched);
   if (!Number.isFinite(last)) return true;
-  return now - last >= pollIntervalMs(y);
+  return now - last >= (isDead(s, now) ? DEAD_INTERVAL_MS : pollIntervalMs(y));
 }
 
 /**

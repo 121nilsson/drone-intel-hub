@@ -20,6 +20,7 @@ import {
   WIKIDATA_PROPERTIES,
   analystRejected,
   describeEntry,
+  entryNames,
   isDroneClass,
   isExternalFixture,
   matchItem,
@@ -40,6 +41,7 @@ import { externalProbeTally } from "./probes-report.server";
 import {
   CLASS_BATCH,
   ENTITY_BATCH,
+  SEARCH_BATCH,
   WikidataRateLimitedError,
   WikidataTooLargeError,
   wikidataClient,
@@ -49,8 +51,8 @@ import { phoneticKey } from "@/entities/drone/name-key";
 
 /**
  * The nightly loop `evaluation:external` (switch `external_answers`): the server side of
- * external-answers.ts. In order: the catalogue entries of tonight's turn are searched on Wikidata,
- * the items found and the items of the answers in force are read, every answer in force whose
+ * external-answers.ts. In order: the names of the whole catalogue are searched on Wikidata, a few
+ * hundred in a query, the items found and the items of the answers in force are read, every answer in force whose
  * reason has stopped holding is withdrawn, and new answers are added up to the run's cap. Each
  * addition and withdrawal is one ledger event; the stored answer is the state.
  *
@@ -59,12 +61,9 @@ import { phoneticKey } from "@/entities/drone/name-key";
  */
 
 export const EXTERNAL_ANSWERS_SWITCH = "external_answers" as const;
-/** Entries searched a night: the catalogue is covered in turn, about once a week. */
-export const SEARCHES_PER_RUN = 250;
 /** The most answers a run may add once the cap has grown (it starts at 1, loop-cap.ts). */
 export const EXTERNAL_CAP_MAX = 40;
 const TEXT_BATCH = 150;
-const DAY_MS = 24 * 3_600_000;
 
 export interface ExternalRunReport {
   ran: boolean;
@@ -77,6 +76,8 @@ export interface ExternalRunReport {
   cap: number;
   /** Calls that failed; the items they would have read are neither matched nor withdrawn. */
   failures: number;
+  /** Work was waiting and something other than the run's own cap stopped it. */
+  cutShort?: boolean;
 }
 
 const skipped = (reason: string): ExternalRunReport => ({
@@ -91,20 +92,67 @@ const skipped = (reason: string): ExternalRunReport => ({
   failures: 0,
 });
 
-const CYRILLIC = /\p{Script=Cyrillic}/u;
-
 const chunks = <T>(xs: readonly T[], n: number): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
   return out;
 };
 
-/** Tonight's turn of the catalogue: a window of `n` entries by id, moving on each day. */
-export function entriesTonight(catalogue: readonly Drone[], now: Date, n = SEARCHES_PER_RUN) {
-  const sorted = [...catalogue].sort((a, b) => a.id.localeCompare(b.id));
-  if (sorted.length <= n) return sorted;
-  const start = (Math.floor(now.getTime() / DAY_MS) * n) % sorted.length;
-  return [...sorted.slice(start), ...sorted.slice(0, start)].slice(0, n);
+/**
+ * The client, answering "limited" for every call after the first one Wikidata limited: each further
+ * call would wait and fail too.
+ */
+function stopAtLimit(client: WikidataClient): { client: WikidataClient; limited: () => boolean } {
+  let limit: WikidataRateLimitedError | undefined;
+  const guard = async <T>(call: () => Promise<T>): Promise<T> => {
+    if (limit) throw limit;
+    try {
+      return await call();
+    } catch (e) {
+      if (e instanceof WikidataRateLimitedError) {
+        limit = e;
+        console.error("[evaluation:external] Wikidata is limiting requests; the run stops asking");
+      }
+      throw e;
+    }
+  };
+  return {
+    client: {
+      search: (names) => guard(() => client.search(names)),
+      entities: (ids, props) => guard(() => client.entities(ids, props)),
+    },
+    limited: () => !!limit,
+  };
+}
+
+/**
+ * The ways a name is written that all give the catalogue's key: "Orlan-10", "Orlan 10", "Orlan10". The
+ * query matches letter by letter, so each is asked for. One that differs in its capitals is not.
+ */
+export function spellings(name: string): string[] {
+  const n = name.trim().replace(/\s+/g, " ");
+  const out = new Set([n]);
+  for (const sep of ["", "-", " "])
+    out.add(n.replace(/(?<=\p{L})[\s-]?(?=\d)|(?<=\d)-(?=\p{L})/gu, sep));
+  for (const s of [...out])
+    for (const sep of ["-", " "]) out.add(s.replace(/(?<=\p{L})[\s-](?=\p{L})/gu, sep));
+  return [...out];
+}
+
+/** The catalogue in batches whose names fit one query. Only a name that could match is asked for. */
+function searchBatches(catalogue: readonly Drone[], index: ReturnType<typeof nameIndex>) {
+  const out: { entries: Drone[]; names: Set<string> }[] = [];
+  for (const d of [...catalogue].sort((a, b) => a.id.localeCompare(b.id))) {
+    const names = entryNames(d)
+      .filter((n) => index.has(phoneticKey(n)))
+      .flatMap(spellings);
+    let batch = out.at(-1);
+    if (!batch || batch.names.size + names.length > SEARCH_BATCH)
+      out.push((batch = { entries: [], names: new Set() }));
+    batch.entries.push(d);
+    for (const n of names) batch.names.add(n);
+  }
+  return out;
 }
 
 const stored = (rows: readonly ExternalAnswerRow[]) =>
@@ -157,8 +205,15 @@ async function readSplit(
   }
 }
 
-/** Read items, then their superclasses (up to CLASS_DEPTH steps), then their makers' labels. */
-async function readItems(client: WikidataClient, ids: readonly string[]): Promise<Reads> {
+/**
+ * Read items, then the superclasses (up to CLASS_DEPTH steps) of those the search did not already
+ * find by class, then their makers' labels.
+ */
+async function readItems(
+  client: WikidataClient,
+  ids: readonly string[],
+  classed: ReadonlySet<string>,
+): Promise<Reads> {
   const r: Reads = {
     items: new Map(),
     unread: new Set(),
@@ -176,9 +231,13 @@ async function readItems(client: WikidataClient, ids: readonly string[]): Promis
   }
   const items = [...r.items.values()].filter((i): i is WikidataItem => !!i);
   for (let step = 0; step < CLASS_DEPTH; step++) {
-    const todo = [...new Set(items.flatMap((i) => unknownClasses(i.classes, r.parents)))].filter(
-      (c) => !r.parents.has(c),
-    );
+    const todo = [
+      ...new Set(
+        items
+          .filter((i) => !classed.has(i.id))
+          .flatMap((i) => unknownClasses(i.classes, r.parents)),
+      ),
+    ].filter((c) => !r.parents.has(c));
     if (!todo.length) break;
     for (const batch of chunks(todo, CLASS_BATCH)) {
       const got = await readSplit(client, batch, "claims");
@@ -207,6 +266,7 @@ function matchAll(
   reads: Reads,
   catalogue: ReadonlyMap<string, Drone>,
   index: ReturnType<typeof nameIndex>,
+  classed: ReadonlySet<string>,
 ): Map<string, MatchResult> {
   const out = new Map<string, MatchResult>();
   const itemsPerEntry = new Map<string, string[]>();
@@ -220,7 +280,13 @@ function matchAll(
     const m =
       labels.length < item.manufacturers.length
         ? ({ matched: false, why: "its manufacturer could not be read" } as const)
-        : matchItem(item, catalogue, index, labels, isDroneClass(item.classes, reads.parents));
+        : matchItem(
+            item,
+            catalogue,
+            index,
+            labels,
+            classed.has(id) || isDroneClass(item.classes, reads.parents),
+          );
     out.set(id, m);
     if (m.matched) itemsPerEntry.set(m.drone.id, [...(itemsPerEntry.get(m.drone.id) ?? []), id]);
   }
@@ -279,7 +345,7 @@ export async function runExternalAnswers(
   const services = serverServices();
   if (!services.backend.capabilities.sql) return skipped("no database configured");
   const now = opts.now ?? new Date();
-  const client = opts.client ?? wikidataClient;
+  const { client, limited } = stopAtLimit(opts.client ?? wikidataClient);
 
   const repo = new LocalDroneRepository();
   await repo.attach(await services.backend.documents());
@@ -295,56 +361,28 @@ export async function runExternalAnswers(
       .map((a) => pairKey(a.fx.external.item, a.fx.external.postId)),
   );
 
-  // 1. Search tonight's entries and the entries of the answers in force; read what was found and
-  // what is in force. Then search the entries the items found matched that were not searched yet,
-  // so a match is always decided with its entry's own search, whatever night it is: a second item
-  // with that entry's name, which only that search may find, then shows up as a twin.
-  const tonight = entriesTonight(catalog, now);
+  // 1. Search the names of the whole catalogue, then read what was found and what is in force. An
+  // item can only match through a name of its entry, so with the entry's own names searched, however
+  // they are spaced, a second item of that name is found too and shows up as a twin.
   const searched = new Set<string>();
   const found = new Set<string>();
   let failures = 0;
-  let limited = false;
-  const search = async (entries: readonly Drone[]) => {
-    for (const d of entries) {
-      if (limited || searched.has(d.id)) continue;
-      try {
-        const language = CYRILLIC.test(d.name) ? "ru" : "en";
-        // Only an item found by a catalogue name can match; reading the rest (a country, a
-        // journal) costs calls and answers over the body cap.
-        for (const hit of await client.search(d.name, language))
-          if (hit.texts.some((t) => index.has(phoneticKey(t)))) found.add(hit.id);
-        searched.add(d.id);
-      } catch (e) {
-        failures++;
-        if (e instanceof WikidataRateLimitedError) {
-          // Every further call would wait and fail too: stop searching, keep what was read.
-          limited = true;
-          console.error("[evaluation:external] Wikidata is limiting requests; searching stops");
-        } else console.error(`[evaluation:external] search failed for ${d.id}`, e);
-      }
+  for (const { entries, names } of searchBatches(catalog, index)) {
+    if (limited()) break;
+    try {
+      for (const hit of await client.search([...names])) found.add(hit.id);
+      for (const d of entries) searched.add(d.id);
+    } catch (e) {
+      failures++;
+      if (!limited()) console.error("[evaluation:external] a search failed", e);
     }
-  };
-  const inForce = active.flatMap((a) => byId.get(a.fx.external.droneId) ?? []);
-  await search([...tonight, ...inForce]);
-  const reads = await readItems(client, [...found, ...active.map((a) => a.fx.external.item)]);
-  let matches = matchAll(reads, byId, index);
-  const unsearched = [...matches.values()].flatMap((m) =>
-    m.matched && !searched.has(m.drone.id) ? [m.drone] : [],
-  );
-  if (unsearched.length) {
-    await search(unsearched);
-    const extra = [...found].filter((id) => !reads.items.has(id) && !reads.unread.has(id));
-    if (extra.length) {
-      const more = await readItems(client, extra);
-      for (const [k, v] of more.items) reads.items.set(k, v);
-      for (const k of more.unread) reads.unread.add(k);
-      for (const [k, v] of more.parents) reads.parents.set(k, v);
-      for (const [k, v] of more.makers) reads.makers.set(k, v);
-      reads.partial ||= more.partial;
-      reads.failures += more.failures;
-    }
-    matches = matchAll(reads, byId, index);
   }
+  const reads = await readItems(
+    client,
+    [...found, ...active.map((a) => a.fx.external.item)],
+    found,
+  );
+  const matches = matchAll(reads, byId, index, found);
   failures += reads.failures;
   const report: ExternalRunReport = {
     ...skipped("ok"),
@@ -364,7 +402,11 @@ export async function runExternalAnswers(
       continue;
     }
     const m = matches.get(item);
-    if (reads.items.get(item) && !m?.matched && reads.partial) {
+    // Not matching says nothing when a class could not be read, or when the search for the entry's
+    // names, which knows an item's class at any depth, did not run.
+    const entry = fx.external.droneId;
+    const unsure = reads.partial || (byId.has(entry) && !searched.has(entry));
+    if (reads.items.get(item) && !m?.matched && unsure) {
       standing.add(pairKey(item, fx.external.postId));
       continue;
     }
@@ -451,11 +493,12 @@ export async function runExternalAnswers(
     }
   }
   report.failures = failures;
+  if (limited() || failures) report.cutShort = true;
   report.reason =
-    `${report.searched} entries searched, ${report.items} items read, ${report.matched} matched; ` +
+    (limited() ? "Wikidata limited the requests and the run stopped early. " : "") +
+    `${report.searched} of ${catalog.length} entries searched, ${report.items} items read, ${report.matched} matched; ` +
     `${report.added.length} answer(s) added (cap ${report.cap}), ${report.withdrawn.length} withdrawn` +
-    (failures ? `; ${failures} Wikidata call(s) failed` : "") +
-    (limited ? "; Wikidata limited the requests, searching stopped early" : "");
+    (failures ? `; ${failures} Wikidata call(s) failed` : "");
   return report;
 }
 

@@ -1,12 +1,44 @@
 /** Running a scheduled job and writing down how it went. */
 
-import type { TaskRunStatus, TaskTrigger } from "@/shared/contracts/task-run-repo";
+import { SHARE_SPENT } from "@/entities/ops/loop-shares";
+import {
+  NOTHING_DONE,
+  type TaskRunStatus,
+  type TaskTrigger,
+} from "@/shared/contracts/task-run-repo";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 export interface TaskOutcome {
   status: "ok" | "skipped" | "alert";
   summary: string;
 }
+
+/** The day's AI allowance is used: a stop with an alert of its own, over by itself tomorrow. */
+export const stoppedByBudget = (reason: string) =>
+  reason.includes(SHARE_SPENT) ||
+  /daily (?:output share|token ceiling)|AI budget deferred/.test(reason);
+
+/**
+ * How a run of a loop that works through a queue went. One that had work waiting and finished none
+ * of it is an alert with the reason first: such runs used to end "ok", and nobody could tell a loop
+ * that had stopped from a quiet night. `cutShort`: something other than the end of the queue or the
+ * run's own cap stopped it. Waiting for the day's AI allowance is a skip, except for a job that runs
+ * once a day (`nightly`), which loses its day. A job with nothing to do is ok, and says so.
+ */
+export const workOutcome = (
+  r: { ran: boolean; reason: string; cutShort?: boolean; nightly?: boolean },
+  done: number,
+  summary: string,
+): TaskOutcome => {
+  if (!r.ran) return { status: "skipped", summary: r.reason };
+  if (!r.cutShort || done > 0) return { status: "ok", summary };
+  if (!r.nightly && stoppedByBudget(r.reason)) return { status: "skipped", summary: r.reason };
+  return { status: "alert", summary: nothingDone(r.reason, summary) };
+};
+
+/** An alert's summary that says no work was done, which the idle rule reads (`productive`). */
+export const nothingDone = (reason: string, summary = "") =>
+  `${NOTHING_DONE}${reason}${summary && summary !== reason ? `. ${summary}` : ""}`;
 
 /** Rows older than this are dropped as new runs are recorded; the sync alone writes 144 a day. */
 const KEEP_DAYS = 30;

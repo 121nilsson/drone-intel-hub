@@ -244,7 +244,7 @@ describe("when nothing may be searched", () => {
     );
     expect(gapsOutcome(report)).toEqual({
       status: "skipped",
-      summary: `skipped: ${NO_PROVIDER_REASON}`,
+      summary: NO_PROVIDER_REASON,
     });
     expect(calls).toEqual([]);
     expect(h.events).toEqual([]);

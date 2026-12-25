@@ -505,6 +505,8 @@ export interface SecondReaderRun {
 export interface VerifierControlRun {
   ran: boolean;
   reason: string;
+  /** No control was due: the run did what there was to do. */
+  nothingDue?: boolean;
   asked: number;
   supported: number;
   unsupported: number;

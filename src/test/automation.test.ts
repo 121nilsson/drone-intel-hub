@@ -209,8 +209,8 @@ describe("source health", () => {
   });
 
   it("says nothing about a source inside the silence bounds", () => {
-    const s = runFetched(source(), Array(SILENT_RUNS - 1).fill(undefined), Array(40).fill(0));
-    expect(silenceNotice(s)).toBeNull();
+    const s = runFetched(source(), Array(SILENT_RUNS - 1).fill(undefined), Array(40).fill(0), NOW);
+    expect(silenceNotice(s, NOW + 86_400_000)).toBeNull();
   });
 });
 

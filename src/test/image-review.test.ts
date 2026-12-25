@@ -203,7 +203,7 @@ describe("runImageReview", () => {
     vision.ceilingReached = true;
     records.set(hex("a"), asset("a", reading("shahed-136")));
     const r = await runImageReview({ now: NOW });
-    expect(r.ran).toBe(false);
+    expect(r).toMatchObject({ ran: true, reviewed: 0, cutShort: true });
     expect(r.reason).toContain("ceiling");
     expect(vision.calls).toEqual([]);
   });

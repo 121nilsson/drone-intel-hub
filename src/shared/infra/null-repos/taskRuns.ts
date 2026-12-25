@@ -11,4 +11,7 @@ export const nullTaskRunRepo: TaskRunRepo = {
   async recent() {
     return [];
   },
+  async productive() {
+    return [];
+  },
 };

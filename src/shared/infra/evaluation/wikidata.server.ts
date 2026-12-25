@@ -5,6 +5,7 @@ import {
   readCapped,
 } from "@/shared/infra/sources/safe-fetch.server";
 import { FETCH_TIMEOUT_MS } from "@/shared/infra/sources/fetch-posts";
+import { DRONE_CLASSES } from "./external-answers";
 
 /**
  * Wikidata's public API, as the external-answers loop reads it. Every request goes through the
@@ -16,6 +17,7 @@ import { FETCH_TIMEOUT_MS } from "@/shared/infra/sources/fetch-posts";
  */
 
 const API = "https://www.wikidata.org/w/api.php";
+const SPARQL = "https://query.wikidata.org/sparql";
 const USER_AGENT = "research-bot/1.0 (catalogue cross-check; read-only)";
 /**
  * Wikimedia asks automated clients for a User-Agent with contact details and throttles generic
@@ -25,16 +27,23 @@ const userAgent = () => process.env["WIKIDATA_USER_AGENT"]?.trim() || USER_AGENT
 /** wbgetentities takes at most 50 ids; fewer keep an answer under the body cap. */
 export const ENTITY_BATCH = 20;
 export const CLASS_BATCH = 10;
-/** Pause between calls, so a night's run is a trickle and never a burst (about 5 minutes). */
-const PAUSE_MS = 1000;
+/** Names asked for in one search query: about 3 to 8 seconds of the query service's time. */
+export const SEARCH_BATCH = 200;
+/** The query service gives an answer or gives up within a minute. */
+const SPARQL_TIMEOUT_MS = 65_000;
+/**
+ * Pause between calls, so a night's run is a trickle and never a burst. A client without contact
+ * details may make about ten calls a minute (measured 2026-12-23: limited after some nine).
+ */
+const pauseMs = () => (process.env["WIKIDATA_USER_AGENT"]?.trim() ? 1000 : 6500);
 /** A 429 or 503 is retried once, after Retry-After (at most this long). */
 const MAX_RETRY_WAIT_MS = 20_000;
 const RETRIES = 1;
 
-/** One search hit: the item and the texts it was found by (its label and the matched text). */
+/** One search hit: the item and the name asked for that is its label or alias. */
 export interface SearchHit {
   id: string;
-  texts: string[];
+  name: string;
 }
 
 /** Wikidata still refused after the retry: the run stops searching. */
@@ -48,8 +57,12 @@ export class WikidataTooLargeError extends Error {
 }
 
 export interface WikidataClient {
-  /** Items whose label or alias matches `name`, best first. */
-  search(name: string, language: "en" | "ru" | "uk"): Promise<SearchHit[]>;
+  /**
+   * The items of a drone or counter-drone class (DRONE_CLASSES, at any depth) whose label or alias
+   * is one of `names`, at most SEARCH_BATCH of them. Asked in one query: one call a name was
+   * limited after about nine of a night's 250.
+   */
+  search(names: readonly string[]): Promise<SearchHit[]>;
   /**
    * The entities, keyed by id as Wikidata returns them (a missing one carries `missing`). Throws
    * when the call fails, so a failure is never read as "Wikidata no longer says so".
@@ -62,17 +75,20 @@ export interface WikidataClient {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function getJson(params: Record<string, string>, attempt = 0): Promise<unknown> {
-  const url = `${API}?${new URLSearchParams({ ...params, format: "json", maxlag: "5" })}`;
+const getJson = (params: Record<string, string>) =>
+  request(`${API}?${new URLSearchParams({ ...params, format: "json", maxlag: "5" })}`);
+
+async function request(url: string, init: RequestInit = {}, attempt = 0): Promise<unknown> {
   const check = currentHostCheck();
   let res: Response;
-  await sleep(PAUSE_MS);
+  await sleep(pauseMs());
   try {
     ({ res } = await guardedFetch(
       url,
       {
-        headers: { "User-Agent": userAgent(), Accept: "application/json" },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        ...init,
+        headers: { Accept: "application/json", ...init.headers, "User-Agent": userAgent() },
+        signal: AbortSignal.timeout(init.method ? SPARQL_TIMEOUT_MS : FETCH_TIMEOUT_MS),
       },
       { httpsOnly: true, ...(check ? { isPublic: check } : {}) },
     ));
@@ -87,7 +103,7 @@ async function getJson(params: Record<string, string>, attempt = 0): Promise<unk
     await sleep(
       Math.min(Number.isFinite(after) && after > 0 ? after * 1000 : 5000, MAX_RETRY_WAIT_MS),
     );
-    return getJson(params, attempt + 1);
+    return request(url, init, attempt + 1);
   }
   if (res.status === 429) throw new WikidataRateLimitedError("Wikidata answered 429");
   if (!res.ok) throw new Error(`Wikidata answered ${res.status}`);
@@ -99,26 +115,48 @@ async function getJson(params: Record<string, string>, attempt = 0): Promise<unk
   return json;
 }
 
+/** A name as a SPARQL string: a catalogue name can come from a post, so nothing in it may end it. */
+const literal = (s: string) =>
+  `"${s
+    .slice(0, 120)
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/[\\"]/g, "\\$&")}"`;
+
+/**
+ * The joins run in the order written: the names first, then each item's classes. Left to itself the
+ * service walks the class tree first and takes 8 to 25 seconds a batch instead of 2 to 8.
+ */
+export function searchQuery(names: readonly string[]): string {
+  const values = names.flatMap((n) =>
+    (/\p{Script=Cyrillic}/u.test(n) ? ["ru", "uk"] : ["en", "mul"]).map(
+      (language) => `${literal(n)}@${language}`,
+    ),
+  );
+  const classes = [...DRONE_CLASSES].map((c) => `wd:${c}`).join(", ");
+  return (
+    `SELECT DISTINCT ?item ?name WHERE { hint:Query hint:optimizer "None" . ` +
+    `VALUES ?name { ${values.join(" ")} } ?item rdfs:label|skos:altLabel ?name . ` +
+    `?item (wdt:P31|wdt:P279)/wdt:P279* ?class . FILTER(?class IN (${classes})) }`
+  );
+}
+
 export const wikidataClient: WikidataClient = {
-  async search(name, language) {
-    const json = (await getJson({
-      action: "wbsearchentities",
-      search: name.slice(0, 120),
-      language,
-      uselang: language,
-      type: "item",
-      limit: "7",
-    })) as { search?: { id?: unknown; label?: unknown; match?: { text?: unknown } }[] };
-    return (json.search ?? []).flatMap((r) =>
-      typeof r.id === "string" && /^Q\d+$/.test(r.id)
-        ? [
-            {
-              id: r.id,
-              texts: [r.label, r.match?.text].filter((t): t is string => typeof t === "string"),
-            },
-          ]
-        : [],
-    );
+  async search(names) {
+    if (!names.length) return [];
+    const json = (await request(SPARQL, {
+      method: "POST",
+      headers: {
+        Accept: "application/sparql-results+json",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ query: searchQuery(names) }).toString(),
+    })) as {
+      results?: { bindings?: { item?: { value?: unknown }; name?: { value?: unknown } }[] };
+    };
+    return (json.results?.bindings ?? []).flatMap((b) => {
+      const id = /\/(Q\d+)$/.exec(String(b.item?.value ?? ""))?.[1];
+      return id && typeof b.name?.value === "string" ? [{ id, name: b.name.value }] : [];
+    });
   },
 
   async entities(ids, props) {
@@ -127,7 +165,7 @@ export const wikidataClient: WikidataClient = {
       action: "wbgetentities",
       ids: ids.join("|"),
       props,
-      languages: "en|ru|uk",
+      languages: "en|mul|ru|uk",
     })) as { entities?: Record<string, unknown> };
     return json.entities ?? {};
   },

@@ -1,7 +1,7 @@
 # Plan 4: what is this entry
 
-Part of the [lift plan](lift-plan.md). Needs the owner's yes: it gives two model readers a say in an
-identity question. Until then, build it to measure only.
+Part of the [lift plan](lift-plan.md). It gives two model readers a say in an
+identity question; the owner said yes on 2026-12-25.
 
 ## Problem
 

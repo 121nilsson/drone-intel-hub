@@ -12,13 +12,13 @@ already done: parts are read and then thrown away, and loops that achieve nothin
 
 ## The plans, in order
 
-| Order    | Plan                                                                    | Why now                                                                                                                                       | Size   | First proof                                                   |
-| -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
-| Built    | [3. Keep the parts the model reads](lift-3-components.md)               | Built 2026-12-25: 45 of 52 parts kept in a replay of 43 posts, 2 before; 64 posts wait to be read again once the app is rebuilt               | small  | replay of archived posts                                      |
-| 2nd      | [1. Figures of something the system carries](lift-1-carried-figures.md) | The verifier confirms "carries the missile with a range of 8 km" as the drone's range, and the second reader confirms figures a rule had held | small  | constructed cases, and a diff over stored claims for the cost |
-| 3rd      | [2. Gap search that searches](lift-2-gap-search.md)                     | 28 of 28 runs in 7 days skipped, and the figure picker finds 0 targets                                                                        | medium | 40 searches, every stored figure read                         |
-| 4th      | [4. What is this entry](lift-4-entry-kind.md)                           | 1,218 of 1,530 entries have no scope; "POWER" and "Ukrinform" are entries                                                                     | medium | enough outside controls, then two readers acting on nothing   |
-| Any time | [5. A loop that did nothing says so](lift-5-silent-loops.md)            | Four jobs and ten sources give nothing; three of the jobs report `ok`, and an `alert` run reaches nobody                                      | small  | known empty runs show as alerts                               |
+| Order | Plan                                                      | Why now                                                                                                                         | Size   | First proof                                                   |
+| ----- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
+| Built | [3. Keep the parts the model reads](lift-3-components.md) | Built 2026-12-25: 45 of 52 parts kept in a replay of 43 posts, 2 before; 64 posts wait to be read again once the app is rebuilt | small  | replay of archived posts                                      |
+| Built | 1. Figures of something the system carries                | Built 2026-12-25: 10 confirmed figures taken back in 4,562 stored claims, all read and wrong; 40 known answers added            | small  | constructed cases, and a diff over stored claims for the cost |
+| Next  | [2. Gap search that searches](lift-2-gap-search.md)       | 28 of 28 runs in 7 days skipped, and the figure picker finds 0 targets                                                          | medium | 40 searches, every stored figure read                         |
+| Then  | [4. What is this entry](lift-4-entry-kind.md)             | 1,218 of 1,530 entries have no scope; "POWER" and "Ukrinform" are entries                                                       | medium | enough outside controls, then two readers acting on nothing   |
+| Built | 5. A loop that did nothing says so                        | Built 2026-12-25: a run that finished nothing is an alert, a job idle for a week is one, and Wikidata is searched in batches    | small  | known empty runs show as alerts                               |
 
 Dependencies: 1 before 2 is switched on, and 3 before 2, since the undo of a search needs parts to be
 removable. 5 depends on nothing. 2 starts with entries that already have a scope (106 of its 675
@@ -38,8 +38,10 @@ met and write the number here.
    confirmed figure: every search was answered, and for 21 of them at least one of the first three
    pages passed the loop's text, relevance and name checks (42 of 75 pages). Nobody read whether
    those pages hold the figure. Three engines gave the answers: Keenable, Yahoo and Google's custom search.
-2. **Whether two model readers may set scope and retire an entry** (plan 4). Today a model's reading
-   decides an identity question only in the duplicate jury (skill `autonomy-change`).
+2. **Whether two model readers may set scope and retire an entry** (plan 4): **decided 2026-12-25, yes.**
+   Two readers from different model families, each with a vote earned on controls, must agree. The
+   other place where a model's reading decides an identity question is the duplicate jury (skill
+   `autonomy-change`).
 3. **A contact for Wikidata** (`WIKIDATA_USER_AGENT`), an address the owner is willing to send.
    Without it the limit is about 10 calls a minute against 200.
 4. **Somewhere for alarms to go** (`NOTIFY_WEBHOOK_URL`, `HEARTBEAT_URL`). Both are unset, so an

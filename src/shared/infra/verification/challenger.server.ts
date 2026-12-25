@@ -57,6 +57,8 @@ export interface ChallengerRun {
   /** Posts no configured model could challenge: every family was the reader's or an extractor's. */
   noChallenger: number;
   controls: number;
+  /** Stopped by something other than the per-run cap, with posts waiting. */
+  cutShort?: boolean;
   tokens: { input: number; output: number };
 }
 
@@ -269,8 +271,14 @@ export async function runChallenger(): Promise<ChallengerRun> {
   // The stamping applies what the challenges and the record now say, at once.
   await stampVotes(drones);
 
+  // A few posts every model of another family has written wait quietly; a run's worth of them means
+  // that no challenger is set up.
+  const barred = report.noChallenger >= CHALLENGE_POSTS_PER_RUN;
+  if (!report.claims && (stop ? queue.length : report.posts || barred)) report.cutShort = true;
   report.reason =
-    stop ||
+    (report.posts && !report.claims
+      ? `no challenger answered about any of ${report.posts} post(s)${stop ? `; ${stop}` : ""}`
+      : stop) ||
     (queue.length
       ? `challenged every post that was due${report.noChallenger ? ` but ${report.noChallenger} with no model of another family` : ""}`
       : "nothing to challenge");

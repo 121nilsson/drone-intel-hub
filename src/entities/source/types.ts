@@ -66,6 +66,8 @@ export interface MonitoredSource {
    * change from a quiet day. See SILENT_RUNS in features/sources/source-health.ts.
    */
   emptyStreak?: number | undefined;
+  /** The first fetch of the present empty streak: how long the address has given nothing. */
+  emptySince?: string | undefined;
   /** Last fetch that returned at least one post: proof this source's parser still works. */
   lastPostAt?: string | undefined;
   /** Last probe fetch of a system-disabled source. See probeDue in entities/source/health.ts. */
