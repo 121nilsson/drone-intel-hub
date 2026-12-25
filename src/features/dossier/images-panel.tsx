@@ -27,6 +27,7 @@ import {
   Thumb,
   useImageBlur,
   useMediaAssets,
+  usePicturePosts,
   useResemblances,
   type LightboxItem,
 } from "@/shared/ui/media";
@@ -49,6 +50,7 @@ import { SectionLink } from "./dossier-navigation";
  * they override that placement on this page only.
  */
 const UNLINKED_SOURCE = "A post not linked to this system";
+const OLDER_FAILED = "Images from earlier posts could not be loaded. Reload the page to try again.";
 
 interface Aside {
   asset: string;
@@ -79,15 +81,20 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
     };
   }, [svc, drone]);
   const { hidden, onRemoved } = useRemovedImages();
+  const archive = usePicturePosts(useMemo(() => [...ids], [ids]));
   const posts = useMemo(() => {
-    const linked = dispatches.filter((d) => d.droneIds?.some((id) => ids.has(id)));
+    // A post the browser holds is shown from its own copy, as on the rest of the page.
+    const held = new Set(dispatches.map((d) => d.id));
+    const linked = [...dispatches, ...archive.posts.filter((d) => !held.has(d.id))].filter((d) =>
+      d.droneIds?.some((id) => ids.has(id)),
+    );
     return hidden.size
       ? linked.map((d) => ({
           ...d,
           media: (d.media ?? []).filter((m) => !m.asset || !hidden.has(m.asset)),
         }))
       : linked;
-  }, [dispatches, ids, hidden]);
+  }, [dispatches, archive.posts, ids, hidden]);
   const byPost = useMemo(() => new Map(posts.map((d) => [d.id, d])), [posts]);
   // Every copy's record, not only the shown one's: they say which pictures are crops of one photo.
   const own = useMediaAssets(
@@ -190,8 +197,11 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
     return (
       <Panel id="images" icon={Images} title="Images" className="lg:col-span-2">
         <p className="text-sm text-muted-foreground">
-          No stored image from a post about this system. Images are kept from posts collected after
-          image collection was turned on.
+          {archive.state === "loading"
+            ? "Loading images from earlier posts."
+            : archive.state === "failed"
+              ? OLDER_FAILED
+              : "No stored image from a post about this system. Images are kept from posts collected after image collection was turned on."}
         </p>
       </Panel>
     );
@@ -336,6 +346,9 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
       right={<ImageBlurToggle />}
     >
       <div className="space-y-4">
+        {archive.state === "failed" && (
+          <p className="text-sm text-muted-foreground">{OLDER_FAILED}</p>
+        )}
         {section(graphics.length > 0 ? "Photographs" : null, photographs)}
         {section("Renders and graphics", graphics)}
         {extra.length > 0 && (

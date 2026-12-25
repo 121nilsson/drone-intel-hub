@@ -8,7 +8,7 @@ import { nullMediaRepo } from "@/shared/infra/null-repos/media";
 import { analyseImage, MAX_DECODE_PIXELS } from "@/shared/infra/media/image-kit.server";
 import { setMediaStore } from "@/shared/infra/media/select.server";
 import { runMediaSweep, type SweepPosts } from "@/shared/infra/media/sweep.server";
-import { setServerServices } from "@/shared/infra/server-services.server";
+import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
 
 const NOW = Date.parse("2026-12-11T12:00:00Z");
 const hex = (c: string) => c.repeat(64);
@@ -317,3 +317,34 @@ async function hashOf(b: Uint8Array): Promise<string> {
   if ("error" in r || !r.phash) throw new Error("no hash");
   return r.phash;
 }
+
+describe("posts older than the ones the store loads", () => {
+  it("takes a removed picture off them too, and leaves the other old posts unread", async () => {
+    const A = hex("a");
+    records.set(A, { ...asset(A, 90, true), removed: { at: "x", by: "analyst" } });
+    const old = post("old", [item(A, 800)], { createdAt: "2026-11-01T00:00:00Z" });
+    const other = post("other", [item(hex("b"), 800)], { createdAt: "2026-11-01T00:00:00Z" });
+    const loaded: string[][] = [];
+    const written: RawDispatch[] = [];
+    const services = serverServices();
+    setServerServices({
+      ledger: services.ledger,
+      backend: {
+        capabilities: { sql: true },
+        documents: async () => ({
+          load: async () => [],
+          loadByIds: async (_c: string, ids: string[]) => {
+            loaded.push(ids);
+            return [old, other].filter((d) => ids.includes(d.id)).map((doc) => ({ doc, rev: 1 }));
+          },
+          put: async (_c: string, doc: RawDispatch) => (written.push(doc), 2),
+        }),
+      } as never,
+      media: { ...services.media, postsWithPictures: async () => [old, other] },
+    });
+    expect(await runMediaSweep({ now: NOW })).toMatchObject({ unlinked: 1 });
+    expect(loaded).toEqual([["old"]]);
+    expect(written).toHaveLength(1);
+    expect(written[0]!.media).toEqual([expect.objectContaining({ error: "removed" })]);
+  });
+});

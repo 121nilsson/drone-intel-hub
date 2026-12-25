@@ -9,10 +9,11 @@ import { serveMedia } from "@/shared/infra/media/serve-media.server";
 import { encodePng } from "@/shared/infra/media/image-kit.server";
 import {
   lookupAssets,
+  picturePosts,
   removeImageAsset,
   setImageVerdict,
 } from "@/shared/infra/media/media-status.server";
-import { setServerServices } from "@/shared/infra/server-services.server";
+import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
 
 const ID = "a".repeat(64);
 const OTHER = "b".repeat(64);
@@ -189,5 +190,38 @@ describe("media server functions", () => {
     expect((await setImageVerdict(ID, "lancet", "fits")).ok).toBe(false);
     expect((await setImageVerdict(OTHER, "lancet", "fits")).ok).toBe(false);
     expect(events).toHaveLength(0);
+  });
+});
+
+describe("picturePosts", () => {
+  it("leaves out a removed picture that an old post still lists", async () => {
+    records.set(ID, asset(ID, { at: "2026-12-02T00:00:00Z", by: "analyst" }));
+    records.set(OTHER, asset(OTHER));
+    // The same photo in other bytes: only its record holds the hash, and nobody marked it.
+    const COPY = "c".repeat(64);
+    records.set(COPY, { ...asset(COPY), phash: "0f1e2d3c4b5a6978" });
+    const pic = (id: string) => ({ url: id, kind: "photo" as const, asset: id });
+    const services = serverServices();
+    setServerServices({
+      ledger: services.ledger,
+      media: {
+        ...services.media,
+        removedPhotos: async () => ["0f1e2d3c4b5a6978"],
+        postsWithPictures: async (ids) => [
+          {
+            id: "p",
+            sourceName: "S",
+            url: "u",
+            text: "t",
+            createdAt: "2026-11-01T00:00:00Z",
+            droneIds: [...(ids ?? [])],
+            media: [pic(ID), pic(COPY), pic(OTHER)],
+          },
+        ],
+      },
+    });
+    const [post] = await picturePosts(["d1", "d1"]);
+    expect(post!.droneIds).toEqual(["d1"]);
+    expect(post!.media!.map((m) => m.asset)).toEqual([OTHER]);
   });
 });

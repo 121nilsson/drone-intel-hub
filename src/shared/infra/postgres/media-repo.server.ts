@@ -1,4 +1,5 @@
 import type { JSONValue } from "postgres";
+import type { PicturePost } from "@/entities/media/gallery";
 import type { ImageMime, ImageReading, ImageVerdict, MediaAsset } from "@/entities/media/types";
 import type { MediaRepo } from "@/shared/contracts/media-store";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
@@ -46,6 +47,8 @@ const toAsset = (r: Row): MediaAsset => ({
 });
 
 const PAIR_SLICE = 1_000;
+/** Of a post's text, what `filingOf` can read as a headline and then some. */
+const OPENING_CHARS = 400;
 
 /** PostgreSQL adapter for MediaRepo (migrations/036). */
 export function createPostgresMediaRepo(): MediaRepo {
@@ -55,6 +58,29 @@ export function createPostgresMediaRepo(): MediaRepo {
       const rows = await sql()<Row[]>`
         select ${sql().unsafe(COLUMNS)} from media_assets where id = ${id}`;
       return rows[0] ? toAsset(rows[0]) : null;
+    },
+
+    async postsWithPictures(droneIds) {
+      if (droneIds && !droneIds.length) return [];
+      // One containment test per entry, which the index on `data` answers.
+      const filed = droneIds
+        ? sql()`and data @> any(${droneIds.map((id) => JSON.stringify({ droneIds: [id] }))}::text[]::jsonb[])`
+        : sql()``;
+      const rows = await sql()<
+        (Omit<PicturePost, "publishedAt" | "createdAt"> & { published: string | null; at: Date })[]
+      >`
+        select id, coalesce(data->>'sourceName', '') as "sourceName", coalesce(data->>'url', '') as url,
+               left(ltrim(coalesce(data->>'text', ''), E' \\t\\r\\n'), ${OPENING_CHARS}) as text,
+               data->>'publishedAt' as published, created_at as at,
+               coalesce(data->'droneIds', '[]'::jsonb) as "droneIds", data->'media' as media
+          from dispatches
+         where jsonb_path_exists(data, '$.media[*].asset') ${filed}
+         order by created_at desc, id`;
+      return rows.map(({ published, at, ...post }) => ({
+        ...post,
+        ...(published ? { publishedAt: published } : {}),
+        createdAt: new Date(at).toISOString(),
+      }));
     },
 
     async getMany(ids) {

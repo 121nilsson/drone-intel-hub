@@ -7,6 +7,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDispatchRepository } from "@/shared/infra/storage/local-repository";
+import { archivePictures, removedByAnalyst } from "./archive-pictures.server";
 import { analyseImage, MAX_DECODE_PIXELS } from "./image-kit.server";
 import { mediaStore } from "./select.server";
 
@@ -139,9 +140,20 @@ async function tidyPosts(
   return { unlinked, folded };
 }
 
-async function openPosts(): Promise<SweepPosts> {
+/** The newest posts, and of the older ones those with something to put right. */
+async function openPosts(
+  media: MediaRepo,
+  hashed: ReadonlyMap<string, string>,
+): Promise<SweepPosts> {
   const dispatches = new LocalDispatchRepository();
   await dispatches.attach(await serverServices().backend.documents());
+  const { posts, records } = await archivePictures(media);
+  const gone = await removedByAnalyst(media, records);
+  await dispatches.hydrate(
+    posts
+      .filter((p) => p.media!.some((m) => hashed.has(m.asset ?? "") || gone(m)))
+      .map((p) => p.id),
+  );
   return dispatches;
 }
 
@@ -164,7 +176,11 @@ export async function runMediaSweep(
 
   const hashes = await hashBacklog(media, store);
   const hashed = hashes.size;
-  const { unlinked, folded } = await tidyPosts(opts.posts ?? (await openPosts()), media, hashes);
+  const { unlinked, folded } = await tidyPosts(
+    opts.posts ?? (await openPosts(media, hashes)),
+    media,
+    hashes,
+  );
 
   const ids = await media.orphans(new Date(now - GRACE_MS).toISOString(), MAX_REMOVED_PER_RUN);
   const records = new Map((await media.getMany(ids)).map((a) => [a.id, a]));

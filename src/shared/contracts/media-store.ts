@@ -1,3 +1,4 @@
+import type { PicturePost } from "@/entities/media/gallery";
 import type {
   ImageMime,
   ImageReading,
@@ -95,6 +96,12 @@ export interface MediaRepo {
   setReading(id: string, reading: ImageReading): Promise<void>;
   /** Counts a failed reading, so an image no model can read is not asked for ever. */
   noteReadFailure(id: string): Promise<void>;
+  /**
+   * Every post that carries a stored picture, newest first, filed under one of these entries when
+   * they are given. Reads the whole archive, not the newest posts `DocumentStore.load` returns.
+   * `text` is only the opening of the post, enough for its headline.
+   */
+  postsWithPictures(droneIds?: readonly string[]): Promise<PicturePost[]>;
   /** The pairs with one of these assets in them that this version of the method has compared. */
   comparedPairs(ids: readonly string[], version: string): Promise<{ a: string; b: string }[]>;
   /**

@@ -32,6 +32,9 @@ export const nullMediaRepo: MediaRepo = {
   },
   async setReading() {},
   async noteReadFailure() {},
+  async postsWithPictures() {
+    return [];
+  },
   async comparedPairs() {
     return [];
   },

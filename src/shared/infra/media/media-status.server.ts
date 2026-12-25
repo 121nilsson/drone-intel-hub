@@ -1,3 +1,4 @@
+import type { PicturePost } from "@/entities/media/gallery";
 import { samePhoto } from "@/entities/media/phash";
 import { unlinkImages } from "@/entities/media/same-picture";
 import { isAssetId, type DispatchMedia, type ImageVerdictValue } from "@/entities/media/types";
@@ -13,6 +14,7 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { visionReaders } from "@/shared/infra/ai-proxy.server";
 import { isSpent, outputBudget } from "@/shared/infra/loop-budget.server";
+import { archivePictures, removedByAnalyst } from "@/shared/infra/media/archive-pictures.server";
 import { mediaBudgets, mediaStore } from "@/shared/infra/media/select.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDispatchRepository } from "@/shared/infra/storage/local-repository";
@@ -94,7 +96,14 @@ async function unlinkFromPosts(
   if (!services.backend.capabilities.sql) return { assets: [id], posts: 0, flush: async () => {} };
   const dispatches = new LocalDispatchRepository();
   await dispatches.attach(await services.backend.documents());
-  const gone = (m: DispatchMedia) => m.asset === id || samePhoto(m.phash, phash);
+  // A page shows pictures of posts older than the newest ones loaded here, so those are cut as well.
+  const { posts: carrying } = await archivePictures(services.media);
+  const same = (m: DispatchMedia) => m.asset === id || samePhoto(m.phash, phash);
+  const copies = new Set(
+    carrying.flatMap((p) => p.media!.filter((m) => m.asset && same(m)).map((m) => m.asset!)),
+  );
+  const gone = (m: DispatchMedia) => !!m.asset && (copies.has(m.asset) || same(m));
+  await dispatches.hydrate(carrying.filter((p) => p.media!.some(gone)).map((p) => p.id));
   let posts = 0;
   for (const d of dispatches.list()) {
     const cut = unlinkImages(d, gone);
@@ -110,6 +119,20 @@ async function unlinkFromPosts(
       dispatches.update(d.id, { imageText: rest.length ? rest : undefined });
     }
   return { assets: [...assets], posts, flush: () => dispatches.flush() };
+}
+
+/**
+ * The posts filed under one of these entries that carry a stored picture, from the whole archive.
+ * A picture that was removed is left out, also where the post still lists it.
+ */
+export async function picturePosts(droneIds: readonly string[]): Promise<PicturePost[]> {
+  const media = serverServices().media;
+  const { posts, records } = await archivePictures(media, [...new Set(droneIds)]);
+  const byAnalyst = await removedByAnalyst(media, records);
+  return posts.map((p) => ({
+    ...p,
+    media: p.media!.filter((m) => !m.asset || !(records.get(m.asset)?.removed || byAnalyst(m))),
+  }));
 }
 
 /** Pictures a model says resemble one of these entries (a merged entry answers to several), newest first. */

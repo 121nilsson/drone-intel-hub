@@ -13,9 +13,11 @@ const B = "b".repeat(64);
 const fetchMediaAssets = vi.hoisted(() => vi.fn());
 const fetchResemblances = vi.hoisted(() => vi.fn());
 const setImageVerdict = vi.hoisted(() => vi.fn());
+const fetchPicturePosts = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/infra/media/media.functions", () => ({
   fetchMediaAssets,
   fetchResemblances,
+  fetchPicturePosts,
   fetchMediaStatus: vi.fn(),
   removeImage: vi.fn(),
   setImageVerdict,
@@ -63,6 +65,7 @@ beforeEach(() => {
   more.posts = [];
   fetchMediaAssets.mockReset().mockResolvedValue([]);
   fetchResemblances.mockReset().mockResolvedValue([]);
+  fetchPicturePosts.mockReset().mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -80,7 +83,8 @@ describe("ImagesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
     await screen.findByText(/No stored image/);
     rerender(panel("second"));
-    expect(screen.getByText(/No stored image/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open Image from/ })).toBeNull();
+    expect(await screen.findByText(/No stored image/)).toBeInTheDocument();
   });
 
   it("opens the picture a tile shows when it is clicked", () => {
@@ -197,5 +201,46 @@ describe("ImagesPanel: posts that only mention the system, and crops of one phot
       [A, null],
       [C, null],
     ]);
+  });
+});
+
+describe("ImagesPanel: posts older than the ones the browser holds", () => {
+  const older = {
+    ...post,
+    id: "p-old",
+    sourceName: "Archive",
+    createdAt: "2026-11-01T10:00:00Z",
+    media: [{ ...post.media![0]!, asset: B, phash: "f0".repeat(8) }],
+  };
+
+  it("shows their pictures, and never a post twice or against the browser's fresher copy", async () => {
+    // The archive's copy of p1 still lists a picture the browser's copy no longer has.
+    const stale = {
+      ...post,
+      sourceName: "Stale",
+      media: [{ ...older.media[0]!, asset: "d".repeat(64) }],
+    };
+    fetchPicturePosts.mockResolvedValue([stale, older]);
+    render(<ImagesPanel drone={drone} />);
+    expect(await screen.findByRole("button", { name: "Open Image from Archive" })).toBeTruthy();
+    expect(fetchPicturePosts).toHaveBeenCalledWith({ data: { droneIds: ["d1"] } });
+    expect(screen.queryByRole("button", { name: "Open Image from Stale" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Open Image from/ })).toHaveLength(2);
+  });
+
+  it("says so when they cannot be loaded, and keeps the newer pictures", async () => {
+    fetchPicturePosts.mockRejectedValue(new Error("down"));
+    render(<ImagesPanel drone={drone} />);
+    expect(await screen.findByText(/earlier posts could not be loaded/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Image from Channel" })).toBeTruthy();
+  });
+
+  it("does not claim there is no image before the archive has answered", async () => {
+    let answer: (v: unknown[]) => void = () => {};
+    fetchPicturePosts.mockReturnValue(new Promise((done) => (answer = done)));
+    render(<ImagesPanel drone={{ id: "d9", name: "Other" } as Drone} />);
+    expect(screen.queryByText(/No stored image/)).toBeNull();
+    answer([]);
+    expect(await screen.findByText(/No stored image/)).toBeTruthy();
   });
 });

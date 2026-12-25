@@ -1,5 +1,5 @@
 import { postTime } from "@/entities/dispatch/post-time";
-import type { RawDispatch } from "@/entities/dispatch/types";
+import type { PicturePost } from "./gallery";
 import { isEvidence } from "./types";
 
 /**
@@ -23,7 +23,7 @@ export interface CopyWork {
  * @returns newest picture first, so the pages people open today are right first
  */
 export function copyWork(
-  dispatches: readonly RawDispatch[],
+  dispatches: readonly PicturePost[],
   pageOf: (droneId: string) => string,
 ): CopyWork[] {
   const pages = new Map<string, Set<string>>();

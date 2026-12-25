@@ -145,8 +145,7 @@ describe("media:copies", () => {
       backend: {
         capabilities: { sql: true },
         documents: async () => ({
-          load: async (c: string) =>
-            c === "dispatches" ? posts.map((doc) => ({ doc, rev: 1 })) : [],
+          load: async () => [],
         }),
       } as never,
       ledger: {
@@ -159,6 +158,7 @@ describe("media:copies", () => {
       },
       media: {
         ...nullMediaRepo,
+        postsWithPictures: async () => posts,
         getMany: async (ids) => ids.map((id) => ({ id }) as never),
         comparedPairs: async () => [...pairs.values()],
         savePairs: async (list, _version, run) =>

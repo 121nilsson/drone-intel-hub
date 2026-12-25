@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { IMAGE_VERDICT_VALUES, isAssetId, type ImageVerdictValue } from "@/entities/media/types";
+import type { PicturePost } from "@/entities/media/gallery";
 import {
   MAX_ASSET_LOOKUP,
   MAX_RESEMBLING_IDS,
@@ -56,6 +57,14 @@ export const fetchResemblances = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<MediaAsset[]> => {
     const { resemblingAssets } = await import("./media-status.server");
     return await resemblingAssets(data.droneIds);
+  });
+
+/** The posts under these entries that carry a stored picture, however old. */
+export const fetchPicturePosts = createServerFn({ method: "POST" })
+  .validator(checkEntries)
+  .handler(async ({ data }): Promise<PicturePost[]> => {
+    const { picturePosts } = await import("./media-status.server");
+    return await picturePosts(data.droneIds);
   });
 
 const checkVerdict = (

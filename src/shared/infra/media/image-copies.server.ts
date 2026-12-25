@@ -11,10 +11,7 @@ import type { ComparedPair } from "@/shared/contracts/media-store";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
-import {
-  LocalDispatchRepository,
-  LocalDroneRepository,
-} from "@/shared/infra/storage/local-repository";
+import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 import { greyImage } from "./image-kit.server";
 import { mediaStore } from "./select.server";
 
@@ -70,12 +67,14 @@ export async function runImageCopies(
   const run = `copies:${new Date(opts.now ?? Date.now()).toISOString()}`;
   const budget = opts.budgetMs ?? BUDGET_MS;
 
-  const documents = await services.backend.documents();
-  const dispatches = new LocalDispatchRepository();
+  // A page shows the pictures of every post under its system, however old, so all of them meet.
   const drones = new LocalDroneRepository();
-  await Promise.all([dispatches.attach(documents), drones.attach(documents)]);
+  const [posts] = await Promise.all([
+    media.postsWithPictures(),
+    services.backend.documents().then((documents) => drones.attach(documents)),
+  ]);
   const byId = new Map(drones.list().map((d) => [d.id, d]));
-  const work = copyWork(dispatches.list(), (id) => canonicalId(id, byId));
+  const work = copyWork(posts, (id) => canonicalId(id, byId));
 
   const prepared = new Map<string, PreparedImage | null>();
   /** Null for a picture that is gone or cannot be decoded: its pairs are left for another run. */

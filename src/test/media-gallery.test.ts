@@ -53,10 +53,11 @@ describe("groupPhotos", () => {
   });
 
   it("groups the same asset even without a hash, and counts a stub as a carrier", () => {
-    const g = groupPhotos([
-      post("one", "A", "2026-12-01T00:00:00Z", [pic(sha("c"))]),
-      { ...post("stub", "B", "2026-12-02T00:00:00Z", [pic(sha("c"))]), status: "duplicate" },
-    ]);
+    const stub: RawDispatch = {
+      ...post("stub", "B", "2026-12-02T00:00:00Z", [pic(sha("c"))]),
+      status: "duplicate",
+    };
+    const g = groupPhotos([post("one", "A", "2026-12-01T00:00:00Z", [pic(sha("c"))]), stub]);
     expect(g).toHaveLength(1);
     expect(g[0]!.outlets).toBe(2);
   });

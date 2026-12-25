@@ -19,6 +19,12 @@ export const storedImages = (d: RawDispatch): DispatchMedia[] =>
 export const unstoredCount = (d: RawDispatch): number =>
   (d.media ?? []).filter((m) => !m.asset).length;
 
+/** What a page needs of a post to show its pictures: a post without its full text and analysis. */
+export type PicturePost = Pick<
+  RawDispatch,
+  "id" | "sourceName" | "url" | "text" | "createdAt" | "publishedAt" | "droneIds" | "media"
+>;
+
 export interface PhotoPost {
   dispatchId: string;
   sourceName: string;
@@ -77,7 +83,7 @@ function isCopy(
  * counts as a post that carried the photo.
  */
 export function groupPhotos(
-  dispatches: readonly RawDispatch[],
+  dispatches: readonly PicturePost[],
   assets?: ReadonlyMap<string, MediaAsset>,
 ): PhotoGroup[] {
   type Item = { asset: string; phash?: string; area: number; post: PhotoPost };

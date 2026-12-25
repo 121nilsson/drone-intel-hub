@@ -9,7 +9,7 @@ import type { ServerDocumentStore } from "@/shared/contracts/store";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
-import { setServerServices } from "@/shared/infra/server-services.server";
+import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
 
 const vision = vi.hoisted(() => ({
@@ -381,5 +381,29 @@ describe("analyst removal", () => {
     expect((await stored(b.id)).media![1]!.asset).toBe(ID[1]);
     expect((await stored(b.id)).imageText).toHaveLength(1);
     expect((await stored(a.id)).imageText ?? []).toHaveLength(0);
+  });
+
+  it("reaches a post older than the ones the store loads", async () => {
+    const old = post({ createdAt: ago(40) }, ID[0]!);
+    await setup([post({}, ID[1]!), old]);
+    // The store's own window: only the newest post, as the 3,000 newest are in the database.
+    const all = (await docs.load("dispatches"))!;
+    const windowed = Object.assign(Object.create(docs) as LocalStorageStore, {
+      load: async (c: "dispatches") =>
+        c === "dispatches" ? all.filter((d) => d.doc.id !== old.id) : docs.load(c),
+      loadByIds: async (_c: "dispatches", ids: string[]) =>
+        all.filter((d) => ids.includes(d.doc.id)),
+    });
+    const services = serverServices();
+    setServerServices({
+      backend: { ...services.backend, documents: async () => windowed as never },
+      ledger: services.ledger,
+      media: {
+        ...services.media,
+        postsWithPictures: async () => all.map((d) => d.doc),
+      },
+    });
+    expect(await removeImageAsset(ID[0]!)).toMatchObject({ ok: true, posts: 1 });
+    expect((await stored(old.id)).media![0]).toMatchObject({ error: "removed" });
   });
 });
