@@ -866,6 +866,20 @@ const SEED_ENTRIES: MonitoredSource[] = [
     domain: "Multi",
     notes: "Russian centre for unmanned systems and technologies; news of its resident makers.",
   },
+  {
+    // Followed for its reference pages, which the gap search finds: a page on a followed site can
+    // confirm a figure (search-only.ts). Not collected: the site's feed is events, and now and then
+    // another outlet's article. Named so its key is the one a post citing CSIS gets (attribution.ts):
+    // such a post relays CSIS and is no second source.
+    id: "csis-missile-threat",
+    name: "CSIS (Missile Threat)",
+    platform: "Web",
+    handle: "https://missilethreat.csis.org/",
+    domain: "Multi",
+    notes:
+      "US think tank CSIS. Not collected: its reference pages on missiles and one-way attack drones confirm figures when the gap search finds them.",
+    autoSync: false,
+  },
 ];
 
 type SeedProfile = Pick<MonitoredSource, "kind" | "alignment">;
@@ -962,6 +976,7 @@ const SEED_PROFILES: Record<string, SeedProfile> = {
   "usf-army": { kind: "official", alignment: "UA" },
   "taf-drones": { kind: "manufacturer", alignment: "UA" },
   "ano-cbst": { alignment: "RU" },
+  "csis-missile-threat": { kind: "analyst", alignment: "independent" },
 };
 
 export const SEED_SOURCES: MonitoredSource[] = SEED_ENTRIES.map((s) => ({

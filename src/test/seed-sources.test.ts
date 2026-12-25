@@ -6,6 +6,8 @@ import {
   seedProfileFor,
 } from "@/entities/source/seed";
 import { outletKey } from "@/entities/source/outlet-record";
+import { attributedOrigins } from "@/entities/dispatch/attribution";
+import { fromMonitoredOutlet } from "@/shared/infra/sources/gap-collection.server";
 
 /**
  * Seed hygiene.
@@ -66,6 +68,19 @@ describe("seeded sources", () => {
     const key = (id: string) => outletKey(active.find((s) => s.id === id)!.name);
     expect(key("defense-express-ua")).toBe(key("defense-express"));
     expect(key("rebel44cz")).toBe(key("oryxspioenkop"));
+  });
+
+  it("follows CSIS for its reference pages, and reads a post that cites it as its echo", () => {
+    const csis = active.find((s) => s.id === "csis-missile-threat")!;
+    const followed = (url: string) => fromMonitoredOutlet(url, active);
+    expect(followed("https://missilethreat.csis.org/missile/shahed-131-and-136/")).toBe(true);
+    // The parent site is the same publisher.
+    expect(followed("https://www.csis.org/analysis/a")).toBe(true);
+    // Another site the search found, and one that only looks like it, still confirm nothing.
+    expect(followed("https://www.globalsecurity.org/a")).toBe(false);
+    expect(followed("https://missilethreat-csis.org/a")).toBe(false);
+    for (const text of ["According to CSIS, it flies 2,500 km.", "see https://www.csis.org/a"])
+      expect(attributedOrigins(text, "Defence Blog"), text).toEqual([outletKey(csis.name)]);
   });
 
   it("does not point an RSS source at a page URL or a Web source at a feed-shaped path", () => {
