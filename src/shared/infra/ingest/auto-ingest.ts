@@ -41,5 +41,6 @@ export {
   isStale,
   requeueDegraded,
   requeueFailed,
+  requeueForParts,
   requeueStale,
 } from "@/shared/infra/ingest/requeue";

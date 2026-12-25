@@ -1,6 +1,7 @@
 import type { Candidate, Drone } from "@/entities/drone/types";
 import { isActivitySpec } from "@/entities/drone/activity";
-import { factKeys, without, withoutFacts } from "@/entities/drone/intake-record";
+import { factKeys, statedFact, without, withoutFacts } from "@/entities/drone/intake-record";
+import { withObservations } from "@/entities/drone/merge-intelligence";
 import { mergeFacts } from "./pipeline-actions";
 import { applyNormalization } from "./pipeline-internal";
 
@@ -54,24 +55,36 @@ export function undoMerges(
   let facts: Drone = { ...bare, specs: [] };
   const had: Drone = { ...entry, specs: [] };
   const hadKeys = factKeys(had);
+  // A part the entry has only as the undone report's was not removed by anybody: until 2026-12-25
+  // the row did not say which other reports state it.
+  const hadStated = new Set([...hadKeys].map(statedFact));
+  // A report a person only recorded as a mention is stored as merged too, by "analyst", and put
+  // nothing here.
+  const isLater = (c: Candidate) =>
+    c.status === "merged" &&
+    (later.has(c.id) || (c.resolvedBy === "auto" && Date.parse(c.createdAt) > since));
+  // Another reading of the same post, whose own word for a part the undone one had replaced with a
+  // fuller one. Only its parts, payloads and sensors are looked at again.
+  const samePost = (c: Candidate) =>
+    !!c.dispatchId &&
+    posts.has(c.dispatchId) &&
+    (c.status === "promoted" ||
+      (c.status === "merged" && c.resolvedBy === "auto") ||
+      entry.evolution.some((e) => e.intake?.candidateId === c.id));
   if ([...without(hadKeys, factKeys(facts))].some((k) => SHARED.test(k))) {
     const others = candidates
-      .filter(
-        (c) =>
-          c.resolvedInto === entry.id &&
-          c.status === "merged" &&
-          !ids.has(c.id) &&
-          // A report a person only recorded as a mention is stored as merged too, by "analyst",
-          // and put nothing here.
-          (later.has(c.id) || (c.resolvedBy === "auto" && Date.parse(c.createdAt) > since)),
-      )
+      .filter((c) => c.resolvedInto === entry.id && !ids.has(c.id) && (isLater(c) || samePost(c)))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     for (const c of others) {
       const read = applyNormalization(c.extraction).extraction;
       const e = { ...read, specs: read.specs.filter(isActivitySpec) };
-      const lacked = without(factKeys(mergeFacts(had, c, e)), hadKeys);
+      const merge = (d: Drone): Drone =>
+        isLater(c) ? mergeFacts(d, c, e) : { ...d, ...withObservations(d, e, c.dispatchId) };
+      const lacked = new Set(
+        [...without(factKeys(merge(had)), hadKeys)].filter((k) => !hadStated.has(statedFact(k))),
+      );
       const before = factKeys(facts);
-      facts = withoutFacts({ ...mergeFacts(facts, c, e), specs: [] }, lacked);
+      facts = withoutFacts({ ...merge(facts), specs: [] }, lacked);
       const kept = [...without(factKeys(facts), before)];
       // Now this report's own, so undoing that merge later takes them out.
       if (kept.length)

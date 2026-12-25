@@ -2,6 +2,7 @@ import type { Domain, Drone, Extraction, SystemExtraction } from "@/entities/dro
 import type { BriefingSummarizer, IntelExtractor } from "@/shared/contracts/ai";
 import { getActiveRuleSnapshot, type RuleSnapshot } from "@/shared/contracts/rules";
 import { catalogNames } from "@/entities/drone/catalog-names";
+import { isEngineMisread, systemNameKeys } from "@/entities/drone/named-part";
 import { extractFacts, extractRfBands, resolveSystems } from "./heuristics";
 import { clausesOf } from "./heuristics/attribution";
 
@@ -21,7 +22,18 @@ export {
 
 function scan(raw: string, catalog: Drone[], deep: boolean, rules?: RuleSnapshot): Extraction {
   const t = raw.toLowerCase();
-  const facts = extractFacts(raw, rules);
+  // What the engine rule took for an engine and is the aircraft (named-part.ts). The catalogue's names are only read when the rule found something.
+  let keys: ReadonlySet<string> | undefined;
+  const read = (text: string) => {
+    const found = extractFacts(text, rules);
+    if (found.components.length) {
+      keys ??= systemNameKeys(catalog);
+      const systems = keys;
+      found.components = found.components.filter((c) => !isEngineMisread(c, systems));
+    }
+    return found;
+  };
+  const facts = read(raw);
   const specs = facts.specs;
   const rfBands = extractRfBands(raw);
   const domain: Domain | undefined = /usv|boat|naval|sea drone|maritime|катер|човен|морськ/.test(t)
@@ -81,7 +93,7 @@ function scan(raw: string, catalog: Drone[], deep: boolean, rules?: RuleSnapshot
   const systemExtractions: SystemExtraction[] = systems.map((system, i) => {
     const context = contexts[i]!;
     const local = context
-      ? extractFacts(context, rules)
+      ? read(context)
       : { specs: [], payloads: [], sensors: [], components: [], guidance: [] };
     return {
       ...system,

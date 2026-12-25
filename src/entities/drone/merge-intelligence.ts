@@ -11,64 +11,97 @@ import {
 import { declined, relationProblem, storedEdges } from "./system-hierarchy";
 import { intakeAliasClaims, type AliasIntakeContext } from "./alias-claims";
 import { addReportedEvents } from "./reported-events";
+import { componentKey } from "./component-key";
+import { partSays, sameMaker } from "./named-part";
+import { addObservations, withoutReadings, type ObservationRules } from "./observation-sources";
 
 const norm = (s: string) => s.trim().toLowerCase();
 
-function uniqueBy<T>(current: T[], incoming: T[], key: (value: T) => string): T[] {
-  const out = [...current];
-  const seen = new Set(current.map(key));
-  for (const value of incoming) {
-    const id = key(value);
-    if (!seen.has(id)) {
-      seen.add(id);
-      out.push(value);
-    }
-  }
-  return out;
-}
-
 /** What makes two observations one; the record of a merge names them the same way. */
-export const componentKey = (c: SupplyComponent) =>
-  `${norm(c.part)}|${norm(c.manufacturer)}|${norm(c.model ?? "")}`;
 export const payloadKey = (p: PayloadObservation) =>
   `${norm(p.name)}|${p.weightKg ?? ""}|${p.quantity ?? ""}`;
 export const sensorKey = (s: SensorObservation) =>
   `${s.category}|${norm(s.name)}|${norm(s.model ?? "")}`;
 
-function components(
-  current: SupplyComponent[],
-  incoming: SupplyComponent[],
+/** How the parts, payloads and sensors of an entry are told apart. */
+export const PARTS: ObservationRules<SupplyComponent> = {
+  key: componentKey,
+  says: partSays,
+  joins: (a, b) => sameMaker(a.manufacturer, b.manufacturer),
+};
+const PAYLOADS: ObservationRules<PayloadObservation> = { key: payloadKey };
+const SENSORS: ObservationRules<SensorObservation> = { key: sensorKey };
+
+type Observations = Pick<Drone, "components" | "payloads" | "sensors">;
+
+/**
+ * An entry's parts, payloads and sensors with a reading's added: what it lacks as new rows, and the
+ * post recorded on the rows it has. For a new entry too, whose first post is a post like any other.
+ */
+export function withObservations(
+  held: Partial<Observations>,
+  read: Partial<Observations>,
   sourceId?: string,
-): SupplyComponent[] {
-  return uniqueBy(
-    current,
-    incoming.map((c) => ({ ...c, ...(sourceId && !c.sourceId ? { sourceId } : {}) })),
-    componentKey,
-  );
+): Required<Observations> {
+  return {
+    components: addObservations(held.components ?? [], read.components ?? [], PARTS, sourceId),
+    payloads: addObservations(held.payloads ?? [], read.payloads ?? [], PAYLOADS, sourceId),
+    sensors: addObservations(held.sensors ?? [], read.sensors ?? [], SENSORS, sourceId),
+  };
 }
 
-function payloads(
-  current: PayloadObservation[],
-  incoming: PayloadObservation[],
-  sourceId?: string,
-): PayloadObservation[] {
-  return uniqueBy(
-    current,
-    incoming.map((p) => ({ ...p, ...(sourceId && !p.sourceId ? { sourceId } : {}) })),
-    payloadKey,
-  );
+type Mine = (o: { sourceId?: string; evidence?: string }) => boolean;
+
+/** The entry without the readings of its parts, payloads and sensors that `mine` names. */
+export function withoutObservations(d: Drone, mine: Mine): Drone {
+  const components = withoutReadings(d.components, mine, partSays);
+  const payloads = d.payloads && withoutReadings(d.payloads, mine);
+  const sensors = d.sensors && withoutReadings(d.sensors, mine);
+  if (components === d.components && payloads === d.payloads && sensors === d.sensors) return d;
+  return {
+    ...d,
+    components,
+    ...(payloads ? { payloads } : {}),
+    ...(sensors ? { sensors } : {}),
+  };
 }
 
-function sensors(
-  current: SensorObservation[],
-  incoming: SensorObservation[],
-  sourceId?: string,
-): SensorObservation[] {
-  return uniqueBy(
-    current,
-    incoming.map((s) => ({ ...s, ...(sourceId && !s.sourceId ? { sourceId } : {}) })),
-    sensorKey,
-  );
+/**
+ * The entry a post was read for again (`after`), with what the post's earlier reading said and the
+ * new one says nothing about. A model lists a warhead in one reading and leaves the list out of the
+ * next, and that is no word against the warhead: such a list takes back only what the post does not
+ * hold the quote of. `answered` names the lists the new reading fills for any system. Those stand
+ * alone, or a warhead now filed on the right system would stay on the wrong one too. `mine` names the
+ * post's readings and `holds` whether it still has a quote.
+ */
+export function withUnansweredObservations(
+  before: Drone,
+  after: Drone,
+  answered: ReadonlySet<keyof Observations>,
+  mine: Mine,
+  holds: (quote: string) => boolean,
+  sourceId: string,
+): Drone {
+  const old = <T extends { kept?: unknown; also?: T[]; sourceId?: string; evidence?: string }>(
+    list: keyof Observations,
+    was: readonly T[] | undefined,
+  ): T[] =>
+    answered.has(list)
+      ? []
+      : (was ?? []).flatMap((row) =>
+          row.kept
+            ? []
+            : [row, ...(row.also ?? [])]
+                .filter((r) => mine(r) && !!r.evidence?.trim() && holds(r.evidence))
+                .map(({ also: _others, ...r }) => r as T),
+        );
+  const back = {
+    components: old("components", before.components),
+    payloads: old("payloads", before.payloads),
+    sensors: old("sensors", before.sensors),
+  };
+  if (!back.components.length && !back.payloads.length && !back.sensors.length) return after;
+  return { ...after, ...withObservations(after, back, sourceId) };
 }
 
 function mergeOrganizationLinks(
@@ -168,9 +201,7 @@ export function mergeDroneIntelligence(
     ...(drone.installation || !extraction.installation
       ? {}
       : { installation: extraction.installation }),
-    components: components(drone.components, extraction.components ?? [], sourceId),
-    payloads: payloads(drone.payloads ?? [], extraction.payloads ?? [], sourceId),
-    sensors: sensors(drone.sensors ?? [], extraction.sensors ?? [], sourceId),
+    ...withObservations(drone, extraction, sourceId),
     updatedAt: new Date().toISOString(),
   };
 }

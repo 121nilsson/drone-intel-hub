@@ -74,8 +74,8 @@ describe("supplyPivot", () => {
         operators: ["RU"],
         components: [part({ part: "Gimbal", manufacturer: "Unknown" })],
       }),
-      drone("c", { operators: ["RU"], components: [part({ manufacturer: "Rotax" })] }),
-      drone("d", { operators: ["UA"], components: [part({ manufacturer: "Rotax" })] }),
+      drone("c", { operators: ["RU"], components: [part({ sourceId: "s1" })] }),
+      drone("d", { operators: ["UA"], components: [part({ sourceId: "s2" })] }),
     ]);
     const last = p.makers[p.makers.length - 1]!;
     expect(last.unknown).toBe(true);
@@ -86,8 +86,8 @@ describe("supplyPivot", () => {
 
   it("flags a component used by a Russian-operated and a Ukrainian-operated system, not by one side", () => {
     const p = supplyPivot([
-      drone("a", { origin: "CN", operators: ["UA"], components: [part()] }),
-      drone("b", { origin: "CN", operators: ["RU"], components: [part()] }),
+      drone("a", { origin: "CN", operators: ["UA"], components: [part({ sourceId: "s1" })] }),
+      drone("b", { origin: "CN", operators: ["RU"], components: [part({ sourceId: "s2" })] }),
       drone("c", { origin: "UA", components: [part({ part: "Servo" })] }),
       drone("d", { origin: "UA", components: [part({ part: "Servo" })] }),
     ]);

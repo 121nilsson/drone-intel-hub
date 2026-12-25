@@ -77,7 +77,7 @@ const repairHolds = () => {
   const sql = db();
   const lists = (side: ReturnType<typeof sql>) =>
     sql`exists (select 1 from jsonb_each(case when jsonb_typeof(${side}) = 'object' then ${side} else '{}'::jsonb end) f
-      where f.key = any(${["counterparts", "payloads", "startingLabels", "eventDates", "restored"]})
+      where f.key = any(${["counterparts", "payloads", "components", "startingLabels", "eventDates", "restored"]})
         and jsonb_typeof(f.value) = 'array' and f.value <> '[]'::jsonb)`;
   return sql`(${lists(sql`before`)} or ${lists(sql`after`)})`;
 };

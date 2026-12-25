@@ -110,16 +110,20 @@ export function brakeEvents(raw: string, extraction: Extraction): number {
 
 /**
  * The same brake for the observation arrays (components, payloads, sensors), on the whole
- * extraction and every system slice. Their quote is optional in the schema, so the spec rule
- * applies: one with no quote passes, one whose quote is not in the post is dropped. No repair call:
- * the repair asks for a figure's value, and these are named parts, not figures. Mutates in place.
+ * extraction and every system slice. One whose quote is not in the post is dropped. A payload or
+ * sensor with no quote passes, as a figure does; a part must have one, since nothing else checks a
+ * part later and a stored one does not say whether a model or a rule read it. No repair call: the
+ * repair asks for a figure's value, and these are named parts, not figures. Mutates in place.
  */
 export function brakeObservations(raw: string, extraction: Extraction): number {
   const folded = fold(raw);
   let dropped = 0;
-  const keep = <T extends { evidence?: string }>(list: T[] | undefined): T[] | undefined =>
+  const keep = <T extends { evidence?: string }>(
+    list: T[] | undefined,
+    quoteOwed = false,
+  ): T[] | undefined =>
     list?.filter((o) => {
-      const ok = !o.evidence?.trim() || folded.includes(fold(o.evidence));
+      const ok = o.evidence?.trim() ? folded.includes(fold(o.evidence)) : !quoteOwed;
       if (!ok) dropped++;
       return ok;
     });
@@ -133,11 +137,11 @@ export function brakeObservations(raw: string, extraction: Extraction): number {
     e: E,
   ): E => ({
     ...e,
-    ...(e.components ? { components: keep(e.components) } : {}),
+    ...(e.components ? { components: keep(e.components, true) } : {}),
     ...(e.payloads ? { payloads: keep(e.payloads) } : {}),
     ...(e.sensors ? { sensors: keep(e.sensors) } : {}),
   });
-  if (extraction.components) extraction.components = keep(extraction.components)!;
+  if (extraction.components) extraction.components = keep(extraction.components, true)!;
   if (extraction.payloads) extraction.payloads = keep(extraction.payloads)!;
   if (extraction.sensors) extraction.sensors = keep(extraction.sensors)!;
   if (extraction.systemExtractions)

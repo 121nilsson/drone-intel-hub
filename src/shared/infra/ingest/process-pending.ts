@@ -28,6 +28,14 @@ import { injectionStamp, isSuspectPost } from "@/entities/dispatch/injection-sca
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { beginProcessingLineage, finishProcessingLineage } from "./processing-lineage";
 
+/** The entries a post's candidates were filed on. */
+const entriesOf = (d: RawDispatch, deps: Pick<PipelineDeps, "candidates">): Set<string> =>
+  new Set(
+    deps.candidates
+      .list()
+      .flatMap((c) => (c.dispatchId === d.id && c.resolvedInto ? [c.resolvedInto] : [])),
+  );
+
 /** The outlets a post attributes its content to, for each claim's lineage (independence reads it). */
 const originsField = (d: RawDispatch): { origins?: string[] } => {
   const origins = attributedOrigins(d.text, d.sourceName);
@@ -130,7 +138,9 @@ export async function processPending(
       if (stamp) dispatches.update(d.id, { injectionSuspect: stamp });
       const suspect = stamp !== undefined || isSuspectPost(d);
       const processingAttempt = beginProcessingLineage(d, opts.claimLineage);
-      const reanalysis = d.reanalyze ? stageReanalysis(d, deps.drones) : undefined;
+      const reanalysis = d.reanalyze
+        ? stageReanalysis(d, deps.drones, entriesOf(d, deps))
+        : undefined;
       // A post the relevance recovery sent back (a reader named a system in it) is analysed
       // whatever the gate says: the gate is what it is correcting, and the pipeline's own verdict
       // on it stands.
@@ -195,7 +205,7 @@ export async function processPending(
               : {}),
           },
         );
-        await reanalysis?.commit();
+        await reanalysis?.commit(outputs?.outputs());
         outputs?.commit();
         if (d.reanalyze)
           supersedeCandidates(

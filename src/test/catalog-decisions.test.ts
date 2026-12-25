@@ -98,7 +98,7 @@ const noRepair: CatalogRepairReport = {
   procurementsAdded: 0,
   linksNarrowed: 0,
   counterpartsRemoved: 0,
-  removed: { counterparts: [], payloads: [], startingLabels: [], eventDates: [] },
+  removed: { counterparts: [], payloads: [], components: [], startingLabels: [], eventDates: [] },
   restored: [],
   entries: [],
   deferred: 0,
@@ -119,6 +119,7 @@ it("writes one event for a repair run, with what it took out, and none when noth
     removed: {
       counterparts: [{ droneId: "geran", name: "Geran", ids: ["geran-2", "geran-3"] }],
       payloads: [{ droneId: "geran", name: "Geran", observations: [dropped] }],
+      components: [],
       startingLabels: [],
       eventDates: [],
     },
@@ -144,6 +145,7 @@ it("writes one event for a repair run, with what it took out, and none when noth
       byKind: { relations: 1, payloads: 1, propulsion: 1 },
       counterpartsRemoved: 2,
       payloadsDropped: 1,
+      componentsDropped: 0,
       touched: [
         { droneId: "geran", name: "Geran", kinds: ["relations", "payloads"] },
         { droneId: "fp-1", name: "FP-1", kinds: ["propulsion"] },

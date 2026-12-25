@@ -12,6 +12,9 @@ import { withActivity } from "./activity";
 import { withReportedEvents } from "./reported-events";
 import { canonicalJsonStringify } from "./claim-fingerprint";
 import { sameAttribute } from "./spec-engine";
+import { componentKey } from "./component-key";
+import { partSays, sameMaker } from "./named-part";
+import { addObservations } from "./observation-sources";
 import { cleanRelations } from "./system-hierarchy";
 import { mergeLinks } from "@/entities/normalization/apply";
 
@@ -339,17 +342,26 @@ export function virtualEntry(
     ...(english ? { summaryEnglish: english } : {}),
     specs: unionSpecs(members),
     rf: members.reduce((rf, m) => mergeLinks(rf, m.rf ?? []), [] as Drone["rf"]),
-    components: dedupe(
-      members.flatMap((m) => m.components ?? []),
-      (c) => `${c.part.toLowerCase()}|${c.manufacturer.toLowerCase()}`,
+    // One row per part, payload and sensor, with every member's posts on it.
+    components: addObservations(
+      [],
+      // The reading that names the maker first, for those without a post, where the first stands.
+      members.flatMap((m) => m.components ?? []).sort((a, b) => partSays(b) - partSays(a)),
+      {
+        key: componentKey,
+        says: partSays,
+        joins: (a, b) => sameMaker(a.manufacturer, b.manufacturer),
+      },
     ),
-    payloads: dedupe(
+    payloads: addObservations(
+      [],
       members.flatMap((m) => m.payloads ?? []),
-      (p) => `${p.name}|${p.weightKg}`,
+      { key: (p) => `${p.name}|${p.weightKg}` },
     ),
-    sensors: dedupe(
+    sensors: addObservations(
+      [],
       members.flatMap((m) => m.sensors ?? []),
-      (s) => `${s.name}|${s.model}`,
+      { key: (s) => `${s.name}|${s.model}` },
     ),
     evolution: dedupe(
       members.flatMap((m) => m.evolution ?? []),

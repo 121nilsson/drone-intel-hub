@@ -19,12 +19,16 @@ const what = (r: RepairRemoval): string => {
     const joined = n > 1 ? `, which made ${n} events one` : "";
     return `${r.name}: event dated ${changedDate(r.dated)}${joined}`;
   }
+  if (r.kind === "component") {
+    const { part, model, evidence } = r.part;
+    return `${r.name}: part "${part}${model ? ` (${model})` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
+  }
   const { name, quantity, evidence } = r.observation;
   return `${r.name}: payload "${name}${quantity !== undefined ? ` × ${quantity}` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
 };
 
 /**
- * The way back for a catalogue repair: each counterpart link, payload observation and set of
+ * The way back for a catalogue repair: each counterpart link, payload observation, part and set of
  * starting data labels the run took out, and each event whose date it changed, with a button that puts it back as
  * it was, as the analyst's. A link put back is an analyst's relation and the others are marked kept, so the repair leaves them from
  * then on.
@@ -45,7 +49,9 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
           ? svc.catalog.restoreStartingLabels(r.droneId, r.labels)
           : r.kind === "event_date"
             ? svc.catalog.restoreEventDate(r.droneId, r.dated)
-            : svc.catalog.restorePayload(r.droneId, r.observation);
+            : r.kind === "component"
+              ? svc.catalog.restoreComponent(r.droneId, r.part)
+              : svc.catalog.restorePayload(r.droneId, r.observation);
     if (!back) {
       toast.error(
         r.kind === "counterpart"

@@ -1,13 +1,13 @@
 import { countryCode } from "@/entities/normalization/country";
+import { componentKey, foldSupplyName } from "./component-key";
 import { catalogueView } from "./identity-group";
+import { readingsOf, reportsOf } from "./observation-sources";
 import {
   organisationIndex,
   type OrganisationCountry,
   type OrganisationIndex,
 } from "./organisation-country";
-import { catalogNames } from "./catalog-names";
-import { phoneticKey } from "./name-key";
-import { isNamedPart } from "./named-part";
+import { isAirframeFeature, isNamedPart, systemNameKeys } from "./named-part";
 import { spellingGroups } from "./spelling-groups";
 import { type Drone, type OrganizationRole, organizationKey } from "./types";
 
@@ -18,6 +18,8 @@ import { type Drone, type OrganizationRole, organizationKey } from "./types";
  * names are never joined by similarity, because a wrong join here is an identity error. A page may
  * ask for spellings of one name in two alphabets as one row (spelling-groups.ts).
  */
+
+export { componentKey, foldSupplyName };
 
 export type PivotKind = "component" | "maker" | "organisation";
 
@@ -66,13 +68,16 @@ export interface PivotRow {
   systems: PivotSystem[];
   /** Countries the component/maker is stated to come from (not the systems'). */
   originCountries: string[];
+  /** Components only: every reading of it is structure of the airframe (named-part.ts). */
+  feature?: boolean;
   /** Distinct reports backing it, or null when nothing it was read from carries a source. */
   reportCount: number | null;
   /** Organisations: the union of roles over its systems. */
   roles: OrganizationRole[];
   /**
    * Used by both sides of the war: at least one system only Russia's side operates and at least
-   * one only Ukraine's side operates. A system both operate counts for neither.
+   * one only Ukraine's side operates. A system both operate counts for neither. For a component or
+   * a maker a report must stand behind the part on both: the starting data names parts and no report.
    */
   sharedAcrossSides: boolean;
   /** Systems of two or more known origin countries, said quietly: it is not a sides finding. */
@@ -92,22 +97,6 @@ export interface SupplyPivot {
 const UNKNOWN_KEY = "unknown";
 const noOrigin = (c: string | undefined) => !c || c === "??" || c === "-";
 
-/** Lower-case, trimmed, punctuation and runs of space collapsed to one space. */
-export function foldSupplyName(s: string | undefined): string {
-  return (s ?? "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
-/** Part and model together: a different model of the same part is a different row. */
-export function componentKey(c: { part: string; model?: string | undefined }): string {
-  const part = foldSupplyName(c.part);
-  const model = foldSupplyName(c.model);
-  return model ? `${part} | ${model}` : part;
-}
-
 export function makerKey(name: string | undefined): string {
   return foldSupplyName(name) || UNKNOWN_KEY;
 }
@@ -125,6 +114,10 @@ interface Acc {
   roles: Set<OrganizationRole>;
   spellings: { key: string; label: string }[];
   named: boolean;
+  /** Components: something that is no feature of the airframe is among its readings. */
+  part: boolean;
+  /** The systems on which a report states it. */
+  reported: Set<string>;
 }
 
 function touch(
@@ -148,6 +141,8 @@ function touch(
       roles: new Set(),
       spellings: [],
       named: false,
+      part: false,
+      reported: new Set(),
     };
     map.set(key, a);
   }
@@ -188,6 +183,7 @@ function joinSpellings(map: Map<string, Acc>): Map<string, Acc> {
     for (const field of ["makers", "parts", "countries", "evidence"] as const)
       for (const v of from[field]) into[field].add(v);
     for (const r of from.roles) into.roles.add(r);
+    for (const id of from.reported) into.reported.add(id);
     map.delete(from.key);
   }
   return map;
@@ -202,7 +198,9 @@ function countryOf(a: Acc, orgs: OrganisationIndex): OrganisationCountry | undef
 function finish(a: Acc, orgs: OrganisationIndex): PivotRow {
   const systems = [...a.systems.values()].sort((x, y) => x.name.localeCompare(y.name));
   const origins = [...new Set(systems.map((s) => s.origin).filter((o) => !noOrigin(o)))].sort();
-  const bothSides = systems.some((s) => s.side === "RU") && systems.some((s) => s.side === "UA");
+  // An organisation is the entry's own maker or operator, which carries no report of its own.
+  const counted = a.kind === "organisation" ? systems : systems.filter((s) => a.reported.has(s.id));
+  const bothSides = counted.some((s) => s.side === "RU") && counted.some((s) => s.side === "UA");
   const country = a.kind === "organisation" ? countryOf(a, orgs) : undefined;
   const unknown = a.key === UNKNOWN_KEY && a.kind !== "component";
   return {
@@ -210,7 +208,7 @@ function finish(a: Acc, orgs: OrganisationIndex): PivotRow {
     key: a.key,
     label: mostWritten(a),
     spellings: a.spellings,
-    ...(a.kind === "component" ? { named: a.named } : {}),
+    ...(a.kind === "component" ? { named: a.named, feature: !a.part } : {}),
     ...(a.category ? { category: a.category } : {}),
     makers: [...a.makers].sort(),
     parts: [...a.parts].sort(),
@@ -244,13 +242,17 @@ export function supplyPivot(
   opts: { joinSpellings?: boolean } = {},
 ): SupplyPivot {
   const drones = catalogueView(raw);
-  const systemKeys = new Set(drones.flatMap((d) => catalogNames(d).map(phoneticKey)));
+  const systemKeys = systemNameKeys(drones);
   const components = new Map<string, Acc>();
   const makers = new Map<string, Acc>();
   const orgs = new Map<string, Acc>();
 
   for (const d of drones) {
-    for (const c of d.components ?? []) {
+    const readings = (d.components ?? []).map(readingsOf);
+    // Every reading says what the part is and who makes it; not every one is a report more.
+    const counted = new Set(readings.flatMap(reportsOf));
+    for (const c of readings.flat()) {
+      const ev = counted.has(c) ? evidenceOf(c.sourceId, c.evidence) : undefined;
       const key = componentKey(c);
       if (key) {
         const a = touch(
@@ -261,18 +263,23 @@ export function supplyPivot(
           d,
         );
         if (isNamedPart(c, systemKeys)) a.named = true;
+        if (!isAirframeFeature(c)) a.part = true;
         if (c.category && !a.category) a.category = c.category;
         if (c.manufacturer) a.makers.add(c.manufacturer.trim());
         if (c.origin) a.countries.add(c.origin.trim().toUpperCase());
-        const ev = evidenceOf(c.sourceId, c.evidence);
-        if (ev) a.evidence.add(ev);
+        if (ev) {
+          a.evidence.add(ev);
+          a.reported.add(d.id);
+        }
       }
       const mk = makerKey(c.manufacturer);
       const m = touch(makers, "maker", mk, c.manufacturer || "Unknown", d);
       if (c.origin) m.countries.add(c.origin.trim().toUpperCase());
       if (key) m.parts.add(c.model ? `${c.part} (${c.model})` : c.part);
-      const ev = evidenceOf(c.sourceId, c.evidence);
-      if (ev) m.evidence.add(ev);
+      if (ev) {
+        m.evidence.add(ev);
+        m.reported.add(d.id);
+      }
     }
 
     // Organisations: the system's own manufacturer plus every link; roles are kept per system.

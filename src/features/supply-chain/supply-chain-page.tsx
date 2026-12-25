@@ -121,9 +121,12 @@ function Signals({ r }: { r: PivotRow }) {
 /** Who makes a part, without the reports that do not say when another does. */
 const madeBy = (r: PivotRow): string => r.makers.filter((m) => m !== "Unknown").join(", ");
 
+/** A part or maker without a report is from the starting data, which was entered by hand. */
+const noReport = (r: PivotRow) => (r.kind === "organisation" ? "sources unknown" : "no source");
+
 const reports = (r: PivotRow) =>
   r.reportCount === null ? (
-    <span className="text-muted-foreground">sources unknown</span>
+    <span className="text-muted-foreground">{noReport(r)}</span>
   ) : (
     r.reportCount
   );
@@ -165,7 +168,7 @@ function PivotCard({
           <span className="whitespace-nowrap">
             ·{" "}
             {r.reportCount === null
-              ? "sources unknown"
+              ? noReport(r)
               : `${r.reportCount} report${r.reportCount === 1 ? "" : "s"}`}
           </span>
         </p>
@@ -173,6 +176,30 @@ function PivotCard({
       {(r.sharedAcrossSides || r.mixedOrigins.length > 0 || r.unknown) && <Signals r={r} />}
       {r.kind === "maker" ? <Sides r={r} sides={ALL_SIDES} /> : <Systems systems={r.systems} />}
     </div>
+  );
+}
+
+/** Rows held out of the table, as a number that opens. */
+function Apart({ title, rows }: { title: string; rows: PivotRow[] }) {
+  const [open, setOpen] = useState(false);
+  if (!rows.length) return null;
+  return (
+    <DisclosureRow
+      as="div"
+      title={title}
+      count={rows.length}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <ul className="space-y-1.5 text-sm">
+        {rows.map((r) => (
+          <li key={r.key} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words">{r.label}</span>
+            <Systems systems={r.systems} />
+          </li>
+        ))}
+      </ul>
+    </DisclosureRow>
   );
 }
 
@@ -202,11 +229,11 @@ export function SupplyChainPage({
     [all, q, url.multi],
   );
   // A component no report names, on one system, says only that the system has such a part.
+  // A radome or a weapons bay is no part of its own, on however many systems.
   const listed = (r: PivotRow) =>
-    r.kind !== "component" || r.named === true || r.systems.length >= 2;
+    r.kind !== "component" || (!r.feature && (r.named === true || r.systems.length >= 2));
   const rows = found.filter(listed);
-  const unnamed = found.filter((r) => !listed(r));
-  const [unnamedOpen, setUnnamedOpen] = useState(false);
+  const apart = found.filter((r) => !listed(r));
   const selected = rowFor(all, url.sel);
   const pick = (r: PivotRow) => set({ sel: r === selected ? undefined : r.key });
 
@@ -380,24 +407,14 @@ export function SupplyChainPage({
           Nothing matches. Components and organisations appear as reports name them.
         </EmptyNote>
       )}
-      {unnamed.length > 0 && (
-        <DisclosureRow
-          as="div"
-          title="Parts without a model name, each on one system"
-          count={unnamed.length}
-          open={unnamedOpen}
-          onToggle={() => setUnnamedOpen((o) => !o)}
-        >
-          <ul className="space-y-1.5 text-sm">
-            {unnamed.map((r) => (
-              <li key={r.key} className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 break-words">{r.label}</span>
-                <Systems systems={r.systems} />
-              </li>
-            ))}
-          </ul>
-        </DisclosureRow>
-      )}
+      <Apart
+        title="Parts without a model name, each on one system"
+        rows={apart.filter((r) => !r.feature)}
+      />
+      <Apart
+        title="Features of the airframe: radomes, bays, intakes"
+        rows={apart.filter((r) => r.feature)}
+      />
     </div>
   );
 }

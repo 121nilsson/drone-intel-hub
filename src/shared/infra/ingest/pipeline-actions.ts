@@ -11,7 +11,11 @@ import {
 } from "./pipeline-internal";
 import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
-import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
+import {
+  linkVariant,
+  mergeDroneIntelligence,
+  withObservations,
+} from "@/entities/drone/merge-intelligence";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { addReportedEvents } from "@/entities/drone/reported-events";
 import { organizationKey } from "@/entities/drone/types";
@@ -79,6 +83,7 @@ export function promote(
     e.name ||
     `Uncataloged ${e.domain ?? "system"} ${c.id.slice(0, 4).toUpperCase()}`;
   const now = new Date().toISOString();
+  const observed = withObservations({}, e, c.dispatchId);
   const base: Drone = {
     id: `${systemSlug(name)}-${c.id.slice(0, 4)}`,
     name,
@@ -111,9 +116,9 @@ export function promote(
     summary: c.raw.slice(0, 200),
     specs: [],
     rf: (e.rf ?? []).map(toRFLink),
-    components: e.components ?? [],
-    ...(e.payloads?.length ? { payloads: e.payloads } : {}),
-    ...(e.sensors?.length ? { sensors: e.sensors } : {}),
+    components: observed.components,
+    ...(observed.payloads.length ? { payloads: observed.payloads } : {}),
+    ...(observed.sensors.length ? { sensors: observed.sensors } : {}),
     evolution: [
       { date: now, kind: "other", description: "Promoted from intake queue", source: c.source },
     ],

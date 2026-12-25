@@ -5,11 +5,18 @@ import type {
   ReportedEventSource,
   SpecClaim,
 } from "@/entities/drone/types";
+import { canonicalId } from "@/entities/drone/identity-group";
 import { retractEventSources } from "@/entities/drone/reported-events";
 import { keepsItsPlace } from "@/entities/drone/candidate-repeats";
 import { heldReviews, restoreReviews } from "@/entities/drone/claim-review";
+import {
+  withoutObservations,
+  withUnansweredObservations,
+} from "@/entities/drone/merge-intelligence";
+import { fold } from "@/entities/drone/verification-evidence";
 import { keepRuled } from "@/entities/drone/reread-keep";
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { postText } from "@/entities/dispatch/post-text";
 import type { CandidateRepository, DroneRepository } from "@/shared/contracts/repository";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
 
@@ -18,7 +25,12 @@ import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
  * retraction with its replacement so a failed extraction keeps the original placements and reviews
  * in storage throughout.
  */
-export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
+export function stageReanalysis(
+  d: RawDispatch,
+  original: DroneRepository,
+  /** Entries the post's candidates went into: one filed from the queue is not in `d.droneIds`. */
+  filedOn: ReadonlySet<string> = new Set(),
+) {
   const source = d.sourceName + " · " + d.url;
   const at = new Date().toISOString();
   const mine = (c: SpecClaim) =>
@@ -27,14 +39,25 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
 
   const mineEvent = (s: ReportedEventSource) => s.sourceId === d.id || s.source === source;
 
-  function retract(drone: Drone): Drone {
+  // A new entry's parts, payloads and sensors were stored without their post until 2026-12-25. One
+  // is this post's when the post was filed on the entry and holds its quote.
+  let folded: string | undefined;
+  const holds = (quote: string) => (folded ??= fold(postText(d))).includes(fold(quote));
+  const mineObservation = (o: { sourceId?: string; evidence?: string }, droneId: string) => {
+    if (o.sourceId) return o.sourceId === d.id;
+    if (!d.droneIds?.includes(droneId) && !filedOn.has(droneId)) return false;
+    return !!o.evidence?.trim() && holds(o.evidence);
+  };
+
+  function retract(stored: Drone): Drone {
+    const drone = withoutObservations(stored, (o) => mineObservation(o, stored.id));
     const events = drone.reportedEvents && retractEventSources(drone.reportedEvents, mineEvent);
     if (
       !drone.specs.some((s) => s.claims.some(mine)) &&
       !drone.activity?.some(mineActivity) &&
       events === drone.reportedEvents
     )
-      return drone;
+      return drone === stored ? stored : { ...drone, updatedAt: at };
     return {
       ...drone,
       specs: drone.specs.flatMap((s) => {
@@ -83,7 +106,14 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
     search: original.search.bind(original),
   };
 
-  async function publish(id: string, entry: Staged) {
+  // A reading is filed on the entry others were merged into, and the old one may sit on one of them.
+  const canon = (id: string) => canonicalId(id, baseline);
+  const isAbout = (id: string, reading: readonly Candidate[]) =>
+    reading.some((c) =>
+      [c.resolvedInto, c.extraction.matchId].some((on) => !!on && canon(on) === canon(id)),
+    );
+
+  async function publish(id: string, entry: Staged, reading: readonly Candidate[]) {
     if (entry.isNew) {
       if (original.confirmed) await original.confirmed.create(entry.doc);
       else {
@@ -95,10 +125,21 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
     }
     const apply = (fresh: Drone) => {
       const reviews = heldReviews(fresh, mine);
-      const updated =
+      const read =
         fresh === baseline.get(id)
           ? entry.doc
           : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
+      // Only where the new reading is about this entry too: elsewhere all of the old one goes.
+      const updated = isAbout(id, reading)
+        ? withUnansweredObservations(
+            fresh,
+            read,
+            answeredBy(reading),
+            (o) => mineObservation(o, id),
+            holds,
+            d.id,
+          )
+        : read;
       return keepRuled(fresh, restoreReviews(updated, reviews, mine), mine);
     };
     if (original.confirmed) {
@@ -121,12 +162,21 @@ export function stageReanalysis(d: RawDispatch, original: DroneRepository) {
 
   return {
     drones,
-    async commit() {
+    /** `reading` is what the new reading gave, one candidate per system; none when it gave none. */
+    async commit(reading: readonly Candidate[] = []) {
       const order = [...staged.entries()].sort(([, a], [, b]) => rank(a) - rank(b));
-      for (const [id, entry] of order) await publish(id, entry);
+      for (const [id, entry] of order) await publish(id, entry, reading);
     },
   };
 }
+
+/** The lists a reading fills for any system it names. */
+const answeredBy = (reading: readonly Candidate[]) =>
+  new Set(
+    (["components", "payloads", "sensors"] as const).filter((list) =>
+      reading.some((c) => c.extraction[list]?.length),
+    ),
+  );
 
 /** Reanalysis only stages new outputs. The previous candidates stay visible until commit. */
 export function stageReanalysisCandidates(original: CandidateRepository) {
@@ -147,6 +197,8 @@ export function stageReanalysisCandidates(original: CandidateRepository) {
   };
   return {
     candidates,
+    /** The new reading's candidates, as they stand now. */
+    outputs: (): Candidate[] => [...outputs.values()],
     commit() {
       for (const candidate of outputs.values()) original.add(candidate);
     },

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EVENT_KINDS } from "@/entities/drone/types";
+import { REPLY_LISTS, type ReplyItems, type ReplyList } from "@/entities/drone/reply-items";
 import { countryCode } from "@/entities/normalization/country";
 import extractionPrompt from "./extraction-prompt.json";
 
@@ -74,13 +75,34 @@ const normalizeSpecKey = (v: unknown) => {
   return cleaned || v.trim();
 };
 
+/** A list item with the first of its other names for a field moved to the one the schema reads. */
+function renamed(v: unknown, names: Readonly<Record<string, readonly string[]>>): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const item = { ...(v as Record<string, unknown>) };
+  for (const [field, others] of Object.entries(names)) {
+    if (blank(item[field]) !== undefined) continue;
+    const other = others.find((o) => blank(item[o]) !== undefined);
+    if (other) item[field] = item[other];
+  }
+  return item;
+}
+
+/**
+ * The prompt never names the fields of these lists, so a model picks its own: in 43 replies of
+ * 2026-12-25 a part was called `name` in 43 of 45, and the quote `quote` or `evidenceQuote` in 17
+ * of 95 events, which were all dropped for it.
+ */
+const QUOTE = { evidence: ["quote", "evidenceQuote"] } as const;
+const quoted = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => renamed(v, QUOTE), schema);
+
 // Parses model output only (AIExtractionSchema in openai-compatible-ai.ts): a reply cannot supply
 // ruleIds or matchedVia, which only the heuristic path sets.
 export const ExtractedSpecSchema = z.preprocess(
   // `label` is display text; a model that gives only `key` has still reported the fact.
   (v) => {
     if (!v || typeof v !== "object" || Array.isArray(v)) return v;
-    const spec = { ...(v as Record<string, unknown>) };
+    const spec = renamed(v, QUOTE) as Record<string, unknown>;
     if (!spec["label"]) spec["label"] = spec["key"];
     spec["key"] = normalizeSpecKey(spec["key"]);
     return spec;
@@ -97,53 +119,62 @@ export const ExtractedSpecSchema = z.preprocess(
   }),
 );
 
-export const SupplyComponentSchema = z.object({
-  part: z.string().trim().min(1).max(200),
-  manufacturer: z.preprocess(blank, z.string().trim().max(200).default("Unknown")),
-  origin: country("??"),
-  category: optionalText,
-  model: optionalText,
-  evidence: lenient(z.string().trim().min(1).max(1_000)),
-  confidence: lenient(confidence),
-});
+export const SupplyComponentSchema = z.preprocess(
+  (v) => renamed(v, { ...QUOTE, part: ["component", "name"] }),
+  z.object({
+    part: z.string().trim().min(1).max(200),
+    manufacturer: z.preprocess(blank, z.string().trim().max(200).default("Unknown")),
+    origin: country("??"),
+    category: optionalText,
+    model: optionalText,
+    evidence: lenient(z.string().trim().min(1).max(1_000)),
+    confidence: lenient(confidence),
+  }),
+);
 
-export const PayloadObservationSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  category: optionalText,
-  quantity: lenient(z.coerce.number().int().positive()),
-  weightKg: lenient(z.coerce.number().finite().positive()),
-  evidence: lenient(z.string().trim().min(1).max(1_000)),
-  confidence: lenient(confidence),
-});
+export const PayloadObservationSchema = quoted(
+  z.object({
+    name: z.string().trim().min(1).max(200),
+    category: optionalText,
+    quantity: lenient(z.coerce.number().int().positive()),
+    weightKg: lenient(z.coerce.number().finite().positive()),
+    evidence: lenient(z.string().trim().min(1).max(1_000)),
+    confidence: lenient(confidence),
+  }),
+);
 
 const SENSOR_CATEGORIES = ["camera", "eo", "ir", "thermal", "radar", "lidar", "other"] as const;
 
-export const SensorObservationSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  category: z
-    .preprocess(
-      (v) => (typeof v === "string" ? v.trim().toLowerCase() : v),
-      z.enum(SENSOR_CATEGORIES),
-    )
-    .catch("other"),
-  model: optionalText,
-  manufacturer: optionalText,
-  quantity: lenient(z.coerce.number().int().positive()),
-  evidence: lenient(z.string().trim().min(1).max(1_000)),
-  confidence: lenient(confidence),
-});
+export const SensorObservationSchema = quoted(
+  z.object({
+    name: z.string().trim().min(1).max(200),
+    category: z
+      .preprocess(
+        (v) => (typeof v === "string" ? v.trim().toLowerCase() : v),
+        z.enum(SENSOR_CATEGORIES),
+      )
+      .catch("other"),
+    model: optionalText,
+    manufacturer: optionalText,
+    quantity: lenient(z.coerce.number().int().positive()),
+    evidence: lenient(z.string().trim().min(1).max(1_000)),
+    confidence: lenient(confidence),
+  }),
+);
 
 /** An event with no quote cannot be checked against the post, so it is no event. */
-export const ReportedEventSchema = z.object({
-  kind: z
-    .preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.enum(EVENT_KINDS))
-    .catch("other"),
-  date: lenient(z.string().trim().min(1).max(100)),
-  place: lenient(z.string().trim().min(1).max(200)),
-  country: optionalCountry,
-  evidence: z.string().trim().min(1).max(1_000),
-  confidence: lenient(confidence),
-});
+export const ReportedEventSchema = quoted(
+  z.object({
+    kind: z
+      .preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.enum(EVENT_KINDS))
+      .catch("other"),
+    date: lenient(z.string().trim().min(1).max(100)),
+    place: lenient(z.string().trim().min(1).max(200)),
+    country: optionalCountry,
+    evidence: z.string().trim().min(1).max(1_000),
+    confidence: lenient(confidence),
+  }),
+);
 
 export const DetectedSystemSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -197,6 +228,42 @@ export const AIExtractionSchema = z.object({
   confidence: z.preprocess(blank, confidence.default(0)),
   rationale: z.preprocess(blank, z.string().max(2_000).default("")).catch(""),
 });
+
+const ITEM_SCHEMA: Readonly<Record<ReplyList, z.ZodTypeAny>> = {
+  specs: ExtractedSpecSchema,
+  components: SupplyComponentSchema,
+  payloads: PayloadObservationSchema,
+  sensors: SensorObservationSchema,
+  events: ReportedEventSchema,
+  systems: detectedSystem,
+  systemExtractions: SystemExtractionSchema,
+};
+
+/**
+ * How many items each list of a reply holds, at the top and under each system, and how many of them
+ * the schema above drops. Read from the reply itself, since the parsed one no longer has them.
+ */
+export function countReplyItems(reply: unknown): ReplyItems {
+  const out: ReplyItems = {};
+  const record = (v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  const items = (v: unknown): unknown[] =>
+    Array.isArray(v) ? v : v === null || v === undefined ? [] : [v];
+  const top = record(reply);
+  // What a system lists goes with it when the system itself cannot be read.
+  const count = (part: Record<string, unknown> | undefined, lost: boolean) => {
+    for (const list of REPLY_LISTS)
+      for (const item of items(part?.[list])) {
+        const n = (out[list] ??= { listed: 0, dropped: 0 });
+        n.listed++;
+        if (lost || !ITEM_SCHEMA[list].safeParse(item).success) n.dropped++;
+      }
+  };
+  count(top, false);
+  for (const system of items(top?.["systemExtractions"]))
+    count(record(system), !SystemExtractionSchema.safeParse(system).success);
+  return out;
+}
 
 export const EXTRACTION_SCHEMA_VERSION = 2;
 export const EXTRACTION_PROMPT_VERSION = extractionPrompt.version;

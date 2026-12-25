@@ -186,12 +186,12 @@ describe("evidence brake: every system of a multi-system post", () => {
     const d = deps(aiTier(twoSystems()));
     const res = await runTwoTier(TWO, "src", d);
     expect(res.trace?.droppedForEvidence).toBe(1);
-    expect(res.trace?.droppedObservations).toBe(2);
+    expect(res.trace?.droppedObservations).toBe(3);
     const lancet = d.candidates.list().find((c) => c.extraction.name === "Lancet-3");
     expect(lancet?.extraction.specs.map((s) => s.value)).toEqual([3]);
     expect(lancet?.extraction.sensors).toEqual([]);
-    // No quote is no claim of one: an observation without evidence passes, as a spec does.
-    expect(lancet?.extraction.components).toHaveLength(1);
+    // A part without a quote goes too: nothing checks a part after this.
+    expect(lancet?.extraction.components).toEqual([]);
     const zala = d.candidates.list().find((c) => c.extraction.name === "Zala-421");
     expect(zala?.extraction.specs).toHaveLength(1);
     expect(zala?.extraction.payloads).toEqual([]);

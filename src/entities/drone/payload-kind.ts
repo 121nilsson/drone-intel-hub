@@ -1,4 +1,5 @@
 import { foldName, kindOf, type KindEntry } from "./kind-lexicon";
+import { readingsOf, reportsOf } from "./observation-sources";
 import type { PayloadObservation } from "./types";
 
 /**
@@ -286,7 +287,7 @@ export function groupPayloads(payloads: readonly PayloadObservation[]): PayloadG
     const kind = payloadKind(p);
     const g = by.get(kind) ?? { obs: [], reports: new Set<string>() };
     g.obs.push(p);
-    g.reports.add(reportKey(p, i));
+    for (const r of reportsOf(readingsOf(p))) g.reports.add(reportKey(r, i));
     by.set(kind, g);
   });
   const rank = (k: PayloadKind) => (k === "other" ? 2 : k === "unstated" ? 1 : 0);

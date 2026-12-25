@@ -50,6 +50,7 @@ export type RepairKind =
   | "propulsion"
   | "sensors"
   | "payloads"
+  | "components"
   | "starting_data"
   | "event_date";
 
@@ -171,6 +172,8 @@ export function repairDrone(
   originEvidence?: OriginEvidence,
   /** Nothing on record gives the stored origin (origin-audit.ts `withholdOrigin`). */
   unsupportedOrigin = false,
+  /** Every name the catalogue knows a system by (named-part.ts); unset: no part is judged. */
+  systemKeys?: ReadonlySet<string>,
 ): DroneRepair {
   const changes: RepairChange[] = [];
   const financial: SpecAttribute[] = [];
@@ -367,8 +370,8 @@ export function repairDrone(
   const poisoned = hasPoisonedBrief(drone);
   if (poisoned) changes.push({ kind: "brief", detail: "brief held [object Object]: dropped" });
 
-  // Propulsion id, sensor category and payload counts (category-repair.ts).
-  const categories = repairCategories(drone, terms);
+  // Propulsion id, sensor category, payload counts and misread engines (category-repair.ts).
+  const categories = repairCategories(drone, terms, systemKeys);
   changes.push(...categories.changes);
 
   // Starting data that names an outlet and a date no report gave.
@@ -408,6 +411,7 @@ export function repairDrone(
       ...(categories.propulsionId ? { propulsionId: categories.propulsionId } : {}),
       ...(categories.sensors ? { sensors: categories.sensors } : {}),
       ...(categories.payloads ? { payloads: categories.payloads } : {}),
+      ...(categories.components ? { components: categories.components } : {}),
     },
     financial,
     changes,

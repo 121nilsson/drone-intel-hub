@@ -861,6 +861,10 @@ export interface SupplyComponent {
   evidence?: string;
   confidence?: number;
   sourceId?: string;
+  /** Set when an analyst put back a part the catalogue repair had dropped (`isEngineMisread`). */
+  kept?: { by: "analyst"; at: string };
+  /** The same part as other posts state it (observation-sources.ts). */
+  also?: SupplyComponent[];
 }
 
 export interface PayloadObservation {
@@ -876,6 +880,8 @@ export interface PayloadObservation {
    * weapons (`isWeaponCount`): the repair leaves it from then on.
    */
   kept?: { by: "analyst"; at: string };
+  /** The same payload as other posts state it (observation-sources.ts). */
+  also?: PayloadObservation[];
 }
 
 export interface SensorObservation {
@@ -887,6 +893,8 @@ export interface SensorObservation {
   evidence?: string;
   confidence?: number;
   sourceId?: string;
+  /** The same sensor as other posts state it (observation-sources.ts). */
+  also?: SensorObservation[];
 }
 
 export type EvolutionKind = "frequency" | "motor" | "payload" | "airframe" | "mention" | "other";
@@ -1271,6 +1279,8 @@ export interface ExtractionMetadata {
    * server's extractor whichever arm it is (extraction-hints.ts). The hint loop compares the arms.
    */
   hints?: import("./extraction-hints").HintStamp;
+  /** What the model's replies listed and how much of it had no readable form (reply-items.ts). */
+  replyItems?: import("./reply-items").ReplyItems;
 }
 
 export interface Extraction {
