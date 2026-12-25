@@ -12,11 +12,13 @@ const A = "a".repeat(64);
 const B = "b".repeat(64);
 const fetchMediaAssets = vi.hoisted(() => vi.fn());
 const fetchResemblances = vi.hoisted(() => vi.fn());
+const setImageVerdict = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/infra/media/media.functions", () => ({
   fetchMediaAssets,
   fetchResemblances,
   fetchMediaStatus: vi.fn(),
   removeImage: vi.fn(),
+  setImageVerdict,
 }));
 const post = {
   id: "p1",
@@ -29,7 +31,7 @@ const post = {
 const more = vi.hoisted(() => ({ posts: [] as unknown[] }));
 vi.mock("@/shared/infra/use-services", () => ({
   useDispatches: () => [post, ...more.posts],
-  useServices: () => ({ drones: { list: () => [] } }),
+  useServices: () => ({ drones: { list: () => [{ id: "d2" }, { id: "d3" }] } }),
 }));
 
 const reading = (droneId: string, extra = {}) => ({
@@ -143,5 +145,57 @@ describe("ImagesPanel resemblance", () => {
     render(<ImagesPanel drone={drone} />);
     await waitFor(() => expect(fetchResemblances).toHaveBeenCalled());
     expect(screen.queryByText(/these resemble this system/)).toBeNull();
+  });
+});
+
+describe("ImagesPanel: posts that only mention the system, and crops of one photo", () => {
+  const C = "c".repeat(64);
+  const mention = {
+    ...post,
+    id: "p3",
+    sourceName: "Roundup",
+    text: "Weekly news\n\nAmong others a Shahed-136 was seen.",
+    droneIds: ["d1", "d2", "d3"],
+    media: [{ ...post.media![0]!, asset: C }],
+  };
+
+  it("lists them in a closed row of their own, and the viewer does not walk into it", async () => {
+    more.posts = [mention];
+    render(<ImagesPanel drone={drone} />);
+    const row = await screen.findByRole("button", { name: /From posts that mention this system/ });
+    expect(screen.queryByRole("button", { name: "Open Image from Roundup" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Image from Channel" }));
+    expect(screen.getByText("Image 1 of 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(row);
+    expect(screen.getByRole("button", { name: "Open Image from Roundup" })).toBeTruthy();
+  });
+
+  it("shows two crops as one tile with its versions", async () => {
+    more.posts = [{ ...mention, text: "Shahed-136 over the city" }];
+    fetchMediaAssets.mockResolvedValue([
+      { ...asset(A, reading("d1")), copies: [C] },
+      { ...asset(C, reading("d1")), copies: [A] },
+    ]);
+    render(<ImagesPanel drone={drone} />);
+    expect(await screen.findByText("2 outlets · 2 versions")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Open Image from/ })).toHaveLength(1);
+  });
+
+  it("taking a thumb back clears it on every copy of the photo", async () => {
+    more.posts = [{ ...mention, text: "Shahed-136 over the city" }];
+    const thumb = (verdict: string, at: string) => ({ verdicts: { d1: { verdict, at } } });
+    fetchMediaAssets.mockResolvedValue([
+      { ...asset(A, reading("d1")), copies: [C], ...thumb("not_this", "2026-12-01") },
+      { ...asset(C, reading("d1")), copies: [A], ...thumb("fits", "2026-12-02") },
+    ]);
+    setImageVerdict.mockResolvedValue({ ok: true, verdicts: {} });
+    render(<ImagesPanel drone={drone} />);
+    fireEvent.click(await screen.findByRole("button", { name: /press again to take it back/ }));
+    await waitFor(() => expect(setImageVerdict).toHaveBeenCalledTimes(2));
+    expect(setImageVerdict.mock.calls.map(([c]) => [c.data.id, c.data.verdict]).sort()).toEqual([
+      [A, null],
+      [C, null],
+    ]);
   });
 });

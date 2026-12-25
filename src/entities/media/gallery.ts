@@ -4,7 +4,9 @@ import {
   isEvidence,
   NOT_A_SIGHTING,
   type DispatchMedia,
+  type ImageKind,
   type ImageResemblance,
+  type ImageVerdict,
   type MediaAsset,
 } from "./types";
 import { samePhoto } from "./phash";
@@ -38,18 +40,46 @@ export interface PhotoGroup {
   posts: PhotoPost[];
   /** Distinct source names among the posts. */
   outlets: number;
-  /** Distinct stored files of the photo (other sizes or encodings). */
-  versions: number;
+  /** The distinct stored files of the photo: other sizes, encodings and crops. Earliest first. */
+  assets: string[];
 }
 
 /**
- * Every evidence image of the given posts, one group per photo: the same asset, or a hash that
- * `samePhoto` calls the group's first photo (a flat hash never does, so it groups only by asset).
+ * Kinds made from a template: two daily report cards differ in a few digits and match by content
+ * like two crops of one photo, and so do two days' maps on one base map. Only the hash and the
+ * bytes say such pictures are the same. Known only once a model has read the picture.
+ */
+const TEMPLATED: readonly ImageKind[] = [
+  "infographic",
+  "spec_card",
+  "document",
+  "screenshot",
+  "map",
+];
+
+/** Whether the content comparison (media:copies) found these two to be one photograph. */
+function isCopy(
+  a: string,
+  b: string,
+  assets: ReadonlyMap<string, MediaAsset> | undefined,
+): boolean {
+  const [x, y] = [assets?.get(a), assets?.get(b)];
+  if (!x?.copies?.includes(b) && !y?.copies?.includes(a)) return false;
+  return ![x, y].some((r) => r?.reading && TEMPLATED.includes(r.reading.kind));
+}
+
+/**
+ * Every evidence image of the given posts, one group per photo: the same asset, a hash that
+ * `samePhoto` calls the group's first photo (a flat hash never does), or, with the pictures'
+ * records, another crop of that first photo.
  * A picture joins a group by matching its first member, not any member, so a run of pictures that
  * each differ a little from the last never chains two different photos into one. A duplicate stub
  * counts as a post that carried the photo.
  */
-export function groupPhotos(dispatches: readonly RawDispatch[]): PhotoGroup[] {
+export function groupPhotos(
+  dispatches: readonly RawDispatch[],
+  assets?: ReadonlyMap<string, MediaAsset>,
+): PhotoGroup[] {
   type Item = { asset: string; phash?: string; area: number; post: PhotoPost };
   const items: Item[] = [];
   for (const d of dispatches)
@@ -68,7 +98,10 @@ export function groupPhotos(dispatches: readonly RawDispatch[]): PhotoGroup[] {
   const buckets: Item[][] = [];
   for (const it of items) {
     const home = buckets.find(
-      (g) => g.some((m) => m.asset === it.asset) || samePhoto(g[0]!.phash, it.phash),
+      (g) =>
+        g.some((m) => m.asset === it.asset) ||
+        samePhoto(g[0]!.phash, it.phash) ||
+        isCopy(g[0]!.asset, it.asset, assets),
     );
     if (home) home.push(it);
     else buckets.push([it]);
@@ -88,11 +121,52 @@ export function groupPhotos(dispatches: readonly RawDispatch[]): PhotoGroup[] {
       firstSeen: first.post,
       posts,
       outlets: new Set(posts.map((p) => p.sourceName)).size,
-      versions: new Set(members.map((m) => m.asset)).size,
+      assets: [...new Set(members.map((m) => m.asset))],
     };
   });
   return groups.sort((a, b) => b.firstSeen.at.localeCompare(a.firstSeen.at));
 }
+
+/**
+ * What is known about a group's photo, on the record of the copy shown: that copy's own reading or,
+ * when nobody has read it, another copy's; graphic when any copy was read so; and the newest thumb
+ * per entry whichever copy it was given on, since which copy is shown changes as more arrive.
+ */
+export function groupRecord(
+  g: PhotoGroup,
+  assets: ReadonlyMap<string, MediaAsset>,
+): MediaAsset | undefined {
+  const shown = assets.get(g.asset);
+  if (!shown || g.assets.length === 1) return shown;
+  const all = g.assets.flatMap((id) => assets.get(id) ?? []);
+  const reading = shown.reading ?? all.find((a) => a.reading)?.reading;
+  const verdicts: Record<string, ImageVerdict> = {};
+  for (const a of all)
+    for (const [id, v] of Object.entries(a.verdicts ?? {}))
+      if (!verdicts[id] || v.at > verdicts[id].at) verdicts[id] = v;
+  return {
+    ...shown,
+    ...(reading ? { reading: { ...reading, graphic: all.some((a) => a.reading?.graphic) } } : {}),
+    ...(Object.keys(verdicts).length ? { verdicts } : {}),
+  };
+}
+
+/** The copy whose thumb for this entry is in force, else the first copy, where a new one is kept. */
+export function thumbHolder(
+  g: PhotoGroup,
+  droneId: string,
+  assets: ReadonlyMap<string, MediaAsset>,
+): string {
+  const at = (id: string) => assets.get(id)?.verdicts?.[droneId]?.at ?? "";
+  return g.assets.reduce((best, id) => (at(id) > at(best) ? id : best), g.key);
+}
+
+/** Every copy that holds a thumb for this entry: taking the thumb back clears them all. */
+export const thumbCopies = (
+  g: PhotoGroup,
+  droneId: string,
+  assets: ReadonlyMap<string, MediaAsset>,
+): string[] => g.assets.filter((id) => !!assets.get(id)?.verdicts?.[droneId]);
 
 /** A reading says the picture is not a photograph of a real object: a render, a card, a map. */
 export const isNotASighting = (a: MediaAsset | undefined): boolean =>

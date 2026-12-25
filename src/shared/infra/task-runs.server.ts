@@ -32,6 +32,7 @@ export {
   gapsOutcome,
   mediaSweepOutcome,
   imageReviewOutcome,
+  imageCopiesOutcome,
   imageReadingOutcome,
   incidentReadingOutcome,
   relevanceOutcome,

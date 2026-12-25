@@ -135,6 +135,30 @@ function Remove({
   );
 }
 
+/** The other stored files of one photo: another size, encoding or crop, each opened on its own. */
+function OtherVersions({ assets }: { assets: readonly string[] }) {
+  if (assets.length === 0) return null;
+  return (
+    <p className="text-muted-foreground">
+      Other versions:{" "}
+      {assets.map((a, i) => (
+        <span key={a}>
+          {i > 0 && ", "}
+          <a
+            href={mediaUrl(a)}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Open version ${i + 2}`}
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            {i + 2}
+          </a>
+        </span>
+      ))}
+    </p>
+  );
+}
+
 export function MediaLightbox({
   items,
   index,
@@ -166,9 +190,9 @@ export function MediaLightbox({
   const it = list[i]!;
   const m = it.media;
   const asset = assets?.get(m.asset!);
-  const group = groups?.find(
-    (g) => g.asset === m.asset || (!!m.phash && samePhoto(g.phash, m.phash)),
-  );
+  const group =
+    groups?.find((g) => g.asset === m.asset) ??
+    groups?.find((g) => !!m.phash && samePhoto(g.phash, m.phash));
   const step = (d: number) => setAt((i + d + list.length) % list.length);
   const hidden = startsBlurred(blur, asset) && !shown.has(m.asset!);
 
@@ -259,8 +283,9 @@ export function MediaLightbox({
               </p>
               <p className="text-muted-foreground">
                 Carried by {group.outlets} {group.outlets === 1 ? "outlet" : "outlets"}
-                {group.versions > 1 && ` · ${group.versions} versions`}
+                {group.assets.length > 1 && ` · ${group.assets.length} versions`}
               </p>
+              <OtherVersions assets={group.assets.filter((a) => a !== m.asset)} />
               <AlsoPublished group={group} />
             </div>
           )}

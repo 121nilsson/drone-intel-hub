@@ -78,6 +78,21 @@ export const setImageVerdict = createServerFn({ method: "POST" })
     return await set(data.id, data.droneId, data.verdict);
   });
 
+const checkRun = (d: unknown): { run: string } => {
+  const run = (d as { run?: unknown } | null)?.run;
+  if (typeof run !== "string" || !/^copies:[\d:.TZ-]{20,30}$/.test(run))
+    throw new Error("run must be a run of the image comparison");
+  return { run };
+};
+
+/** The owner's undo of one run of the image comparison, from its Ledger row. */
+export const undoImageCopies = createServerFn({ method: "POST" })
+  .validator(checkRun)
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackCopies } = await import("./image-copies.server");
+    return await takeBackCopies(data.run);
+  });
+
 /** An analyst deletes an image for good; it is not stored again. */
 export const removeImage = createServerFn({ method: "POST" })
   .validator(checkId)

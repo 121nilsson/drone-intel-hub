@@ -71,6 +71,11 @@ export const imageReviewOutcome = (r: {
     : r.reason,
 });
 
+export const imageCopiesOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.reason,
+});
+
 export const imageReadingOutcome = (r: {
   ran: boolean;
   reason: string;

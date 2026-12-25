@@ -1,3 +1,5 @@
+import type { RawDispatch } from "@/entities/dispatch/types";
+import { mentionsName } from "@/entities/drone/name-key";
 import type { ImageVerdict, MediaAsset } from "./types";
 
 /**
@@ -15,13 +17,61 @@ import type { ImageVerdict, MediaAsset } from "./types";
  *     another entry is set aside when something besides that reader backs it: the post is also
  *     filed under that entry (the extractor read the post's text, the reader only the picture), or
  *     a second reader of another provider named the same entry blind.
- *  3. Otherwise shown. A reader alone naming another entry is a say-so, not enough to move a
- *     picture, and a picture nobody has read is shown with no claim about it.
+ *  3. The post: a picture needs a reason to be here. It is shown when the reader names this entry,
+ *     when a post that carried it is about this entry alone, or when that post's headline names it.
+ *     Otherwise the post only mentions the system, and its pictures are listed as that (`by`
+ *     "post"). Measured 2026-12-25: 1,234 of 2,589 pictures not set aside by 1 or 2 had no such
+ *     reason, and about 5 of 30 looked at showed the system of the page; pictures on three or more
+ *     pages went from 267 to 13.
+ * A reader alone naming another entry is a say-so: it neither moves a picture nor keeps it.
  * Pure.
  */
 
 export type Placement =
-  { setAside: false; by?: "analyst" } | { setAside: true; by: "analyst" | "reader"; why: string };
+  | { setAside: false; by?: "analyst" }
+  | { setAside: true; by: "analyst" | "reader" | "post"; why: string };
+
+/** What the posts that carried a picture say about whose picture it is. */
+export interface Filing {
+  /** The other entries those posts are filed under. */
+  others: ReadonlySet<string>;
+  /** One of them is filed under this entry alone. */
+  only: boolean;
+  /** One of them names this entry in its headline. */
+  headline: boolean;
+}
+
+/** A headline is the first line; a feed that writes title and text on one line is cut here. */
+const HEADLINE_CHARS = 200;
+const headlineOf = (text: string) =>
+  (text.trimStart().split("\n", 1)[0] ?? "").slice(0, HEADLINE_CHARS);
+
+/**
+ * @param ids this entry and the entries merged into it
+ * @param names every name those entries go by
+ * @param inCatalogue false for an entry that is retired or gone: a post that also named one of
+ *   those is not about another system
+ */
+export function filingOf(
+  posts: readonly Pick<RawDispatch, "droneIds" | "text">[],
+  ids: ReadonlySet<string>,
+  names: readonly string[],
+  inCatalogue: (id: string) => boolean = () => true,
+): Filing {
+  const others = new Set<string>();
+  let only = false;
+  let headline = false;
+  for (const p of posts) {
+    const rest = (p.droneIds ?? []).filter((id) => !ids.has(id) && inCatalogue(id));
+    for (const id of rest) others.add(id);
+    only ||= rest.length === 0;
+    if (!headline) {
+      const line = headlineOf(p.text ?? "");
+      headline = names.some((n) => mentionsName(line, n));
+    }
+  }
+  return { others, only, headline };
+}
 
 /** The analyst's newest thumb on any of these entries, or none. */
 export function verdictFor(
@@ -36,12 +86,12 @@ export function verdictFor(
 
 /**
  * @param ids this entry and the entries merged into it
- * @param alsoFiledUnder the other entries the posts that carried the picture are filed under
+ * @param filing what the posts that carried it say; absent for a picture no post here carried
  */
 export function placementOf(
   asset: MediaAsset | undefined,
   ids: ReadonlySet<string>,
-  alsoFiledUnder: ReadonlySet<string>,
+  filing?: Filing,
 ): Placement {
   const thumb = verdictFor(asset, ids);
   if (thumb?.verdict === "not_this")
@@ -49,17 +99,16 @@ export function placementOf(
   if (thumb?.verdict === "fits") return { setAside: false, by: "analyst" };
 
   const r = asset?.reading;
-  if (!r || asset?.removed) return { setAside: false };
-  const other = r.resembles && !r.resembles.withdrawn ? r.resembles : undefined;
+  const other = r?.resembles && !r.resembles.withdrawn ? r.resembles : undefined;
   // A soldier holding the drone is read as people, but the reader still names the system.
-  if (r.kind === "people" && !(other && ids.has(other.droneId)))
+  if (r?.kind === "people" && !(other && ids.has(other.droneId)))
     return {
       setAside: true,
       by: "reader",
       why: "A model reads this as a picture of people, not of a system",
     };
   if (other && !ids.has(other.droneId)) {
-    if (alsoFiledUnder.has(other.droneId))
+    if (filing?.others.has(other.droneId))
       return {
         setAside: true,
         by: "reader",
@@ -72,5 +121,11 @@ export function placementOf(
         why: `A model says this shows ${other.name}, and a second reader agrees`,
       };
   }
-  return { setAside: false };
+  if (!filing || filing.only || filing.headline || (other && ids.has(other.droneId)))
+    return { setAside: false };
+  return {
+    setAside: true,
+    by: "post",
+    why: "The post mentions this system among others; nothing says the picture shows it",
+  };
 }

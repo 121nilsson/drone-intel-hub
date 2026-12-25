@@ -28,7 +28,7 @@ const group: PhotoGroup = {
   firstSeen: earlier,
   posts: [],
   outlets: 3,
-  versions: 1,
+  assets: ["a".repeat(64)],
 };
 const asset = (withdrawn: boolean): MediaAsset =>
   ({
@@ -122,11 +122,17 @@ describe("MediaLightbox", () => {
       at: "2026-12-16T09:34:54Z",
       url: "https://defence-blog.com/?p=105263",
     };
-    const shared = { ...group, posts: [earlier, later], outlets: 2, versions: 2 };
+    const shared = {
+      ...group,
+      posts: [earlier, later],
+      outlets: 2,
+      assets: ["a".repeat(64), "b".repeat(64)],
+    };
     render(
       <MediaLightbox items={[item]} index={0} onClose={() => {}} groups={[shared]} blur={false} />,
     );
     expect(screen.getByText("Carried by 2 outlets · 2 versions")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /^Open version/ })).toHaveLength(1);
     expect(screen.getByText("Also published by")).toBeTruthy();
     const link = screen.getByText("2026-12-16 · Defence Blog (RSS)").closest("a");
     expect(link?.getAttribute("href")).toBe(later.url);

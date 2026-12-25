@@ -193,6 +193,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "image_reading",
   },
   {
+    name: "media:copies",
+    cron: "37 * * * *",
+    label: "Image copies",
+    every: "hourly at :37",
+    does: "Compares the stored pictures that meet on one system's page by their content, at several scales and positions, so two crops of one photograph are found where the hash of the whole picture misses them. A system's page then shows them as one tile with the other versions behind it. Newest pictures first, each pair once, about 45 seconds a run. Asks no model, deletes nothing and changes no post; the count of outlets behind a claim still uses the hash alone. One ledger event per run that found a copy, with an undo that keeps those pictures apart for good.",
+    switch: "image_copies",
+  },
+  {
     name: "incidents:read",
     cron: "4,19,34,49 * * * *",
     label: "Incident reading",

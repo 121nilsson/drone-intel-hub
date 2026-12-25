@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
-import { groupPhotos, startsBlurred, storedImages, unstoredCount } from "@/entities/media/gallery";
+import {
+  groupPhotos,
+  groupRecord,
+  startsBlurred,
+  storedImages,
+  thumbCopies,
+  thumbHolder,
+  unstoredCount,
+} from "@/entities/media/gallery";
 import type { DispatchMedia, MediaAsset } from "@/entities/media/types";
 
 // Two different, non-flat hashes: 16 bits set / 32 bits set; far apart from each other.
@@ -92,7 +100,7 @@ describe("groupPhotos", () => {
       shownIn: { dispatchId: "blog" },
       firstSeen: { dispatchId: "die" },
       outlets: 2,
-      versions: 2,
+      assets: expect.objectContaining({ length: 2 }),
     });
   });
 
@@ -101,7 +109,7 @@ describe("groupPhotos", () => {
       post("one", "A", "2026-12-01T00:00:00Z", [pic(sha("c"), HASH_A)]),
       post("two", "B", "2026-12-02T00:00:00Z", [pic(sha("c"), HASH_A)]),
     ]);
-    expect(g!.versions).toBe(1);
+    expect(g!.assets).toHaveLength(1);
   });
 
   it("leaves out images that are not evidence", () => {
@@ -131,5 +139,71 @@ describe("startsBlurred", () => {
     expect(startsBlurred(true, asset("wreckage", false))).toBe(true);
     expect(startsBlurred(false, undefined)).toBe(false);
     expect(startsBlurred(false, asset("wreckage", true))).toBe(true);
+  });
+});
+
+describe("groupPhotos with the content comparison", () => {
+  const rec = (id: string, extra: Partial<MediaAsset> = {}): [string, MediaAsset] => [
+    id,
+    { id, width: 800, height: 600, ...extra } as MediaAsset,
+  ];
+  const kind = (k: string, graphic = false) =>
+    ({ kind: k, graphic, text: "", regions: [] }) as unknown as MediaAsset["reading"] & object;
+  const posts = [
+    post("one", "A", "2026-12-01T00:00:00Z", [pic(sha("a"), HASH_A)]),
+    post("two", "B", "2026-12-02T00:00:00Z", [pic(sha("b"), HASH_B)]),
+  ];
+
+  it("shows two crops of one photo as one tile, whichever record names the other", () => {
+    expect(groupPhotos(posts)).toHaveLength(2);
+    for (const records of [
+      new Map([rec(sha("a"), { copies: [sha("b")] }), rec(sha("b"))]),
+      new Map([rec(sha("a")), rec(sha("b"), { copies: [sha("a")] })]),
+    ]) {
+      const g = groupPhotos(posts, records);
+      expect(g).toHaveLength(1);
+      expect(g[0]).toMatchObject({ outlets: 2, assets: [sha("a"), sha("b")] });
+    }
+  });
+
+  it.each(["infographic", "map"])("keeps two pictures on one template apart: %s", (template) => {
+    const records = new Map([
+      rec(sha("a"), { copies: [sha("b")] }),
+      rec(sha("b"), { copies: [sha("a")], reading: kind(template) }),
+    ]);
+    expect(groupPhotos(posts, records)).toHaveLength(2);
+  });
+
+  it("does not chain through a crop of a crop", () => {
+    const three = [...posts, post("three", "C", "2026-12-03T00:00:00Z", [pic(sha("c"))])];
+    const records = new Map([
+      rec(sha("a"), { copies: [sha("b")] }),
+      rec(sha("b"), { copies: [sha("a"), sha("c")] }),
+      rec(sha("c"), { copies: [sha("b")] }),
+    ]);
+    expect(groupPhotos(three, records)).toHaveLength(2);
+  });
+
+  it("a tile carries what any copy is known by: a reading, a graphic mark, the newest thumb", () => {
+    const records = new Map([
+      rec(sha("a"), {
+        copies: [sha("b")],
+        verdicts: { d: { verdict: "fits", at: "2026-12-01T00:00:00Z" } },
+      }),
+      rec(sha("b"), {
+        reading: kind("wreckage", true),
+        verdicts: { d: { verdict: "not_this", at: "2026-12-02T00:00:00Z" } },
+      }),
+    ]);
+    const [g] = groupPhotos(posts, records);
+    expect(groupRecord(g!, records)).toMatchObject({
+      id: sha("a"),
+      reading: { kind: "wreckage", graphic: true },
+      verdicts: { d: { verdict: "not_this" } },
+    });
+    // Taking the thumb back has to reach the copy that holds it.
+    expect(thumbHolder(g!, "d", records)).toBe(sha("b"));
+    expect(thumbCopies(g!, "d", records)).toEqual([sha("a"), sha("b")]);
+    expect(thumbHolder(g!, "other", records)).toBe(sha("a"));
   });
 });

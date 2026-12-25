@@ -50,6 +50,16 @@ export interface MediaStats {
   byDay: MediaDayRow[];
 }
 
+/** Two stored pictures compared by content (entities/media/crop-match.ts), `a` < `b`. */
+export interface ComparedPair {
+  a: string;
+  b: string;
+  same: boolean;
+  score: number;
+  detail: number;
+  cover: number;
+}
+
 export interface MediaRepo {
   get(id: string): Promise<MediaAsset | null>;
   getMany(ids: readonly string[]): Promise<MediaAsset[]>;
@@ -85,6 +95,17 @@ export interface MediaRepo {
   setReading(id: string, reading: ImageReading): Promise<void>;
   /** Counts a failed reading, so an image no model can read is not asked for ever. */
   noteReadFailure(id: string): Promise<void>;
+  /** The pairs with one of these assets in them that this version of the method has compared. */
+  comparedPairs(ids: readonly string[], version: string): Promise<{ a: string; b: string }[]>;
+  /**
+   * Records comparisons. A pair compared before by another version is replaced, except one the
+   * owner rejected, which stays rejected.
+   */
+  savePairs(pairs: readonly ComparedPair[], version: string, run: string): Promise<void>;
+  /** For each of these assets, the assets that are the same photograph and not rejected. */
+  copiesOf(ids: readonly string[]): Promise<Map<string, string[]>>;
+  /** The owner's undo of one run: its matches are never called one photograph again. How many. */
+  rejectPairs(run: string, at: string): Promise<number>;
   /** Assets whose reading names a resemblance that is not withdrawn, newest reading first. */
   withResemblance(limit: number): Promise<MediaAsset[]>;
   /** Stored assets whose reading resembles this entry and is not withdrawn, newest reading first. */

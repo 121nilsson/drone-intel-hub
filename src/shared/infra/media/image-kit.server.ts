@@ -3,6 +3,7 @@ import { PNG } from "pngjs";
 import sharp from "sharp";
 import { readImageHeader, type ImageHeader } from "@/entities/media/image-format";
 import { perceptualHash } from "@/entities/media/phash";
+import type { Grey } from "@/entities/media/crop-match";
 import { MAX_MEDIA_PIXELS, MIN_MEDIA_SIDE, type ImageMime } from "@/entities/media/types";
 
 /**
@@ -180,6 +181,25 @@ export async function analyseImage(
     // No thumbnail: the original is served.
   }
   return out;
+}
+
+/** Long side of the grey copy two pictures are compared on (entities/media/crop-match.ts). */
+const GREY_SIDE = 128;
+
+/** A small grey copy of a stored picture or its thumbnail, or null when it cannot be decoded. */
+export async function greyImage(bytes: Uint8Array): Promise<Grey | null> {
+  const header = readImageHeader(bytes);
+  if (!header) return null;
+  const p = await decodePixels(bytes, header);
+  if (!p) return null;
+  const scale = Math.min(1, GREY_SIDE / Math.max(p.width, p.height));
+  const w = Math.max(1, Math.round(p.width * scale));
+  const h = Math.max(1, Math.round(p.height * scale));
+  const rgba = resizeRgba(p.data, p.width, p.height, w, h);
+  const d = new Float32Array(w * h);
+  for (let i = 0; i < d.length; i++)
+    d[i] = rgba[i * 4]! * 0.299 + rgba[i * 4 + 1]! * 0.587 + rgba[i * 4 + 2]! * 0.114;
+  return { w, h, d };
 }
 
 /** A JPEG no larger than `maxSide` on its long edge, for a vision model; else the original or null. */
