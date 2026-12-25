@@ -310,6 +310,8 @@ describe("the null adapter reproduces the old no-database behaviour", () => {
       notFound: 0,
       uncertain: 0,
       deferred: 0,
+      unanswered: 0,
+      noReader: 0,
       tokens: { input: 0, output: 0 },
     };
     expect(await runEntailment()).toEqual({

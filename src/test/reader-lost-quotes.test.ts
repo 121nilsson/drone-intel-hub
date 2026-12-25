@@ -35,7 +35,7 @@ import type { ServerDocumentStore } from "@/shared/contracts/store";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
 import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
 import { claimFingerprint } from "@/shared/infra/verification/audit-freeze.server";
-import { runEntailment } from "@/shared/infra/verification/entailment.server";
+import { resetReaderRun, runEntailment } from "@/shared/infra/verification/entailment.server";
 
 const NOTE = "the passage the reader quoted is not in the post";
 
@@ -275,6 +275,7 @@ describe("a claim whose answer was lost to its quote is asked again", () => {
     });
     void runEntailment();
     await restart;
+    resetReaderRun();
     ids.length = 3;
     expect(claims().filter((c) => c.entailment?.verdict === "supported")).toHaveLength(5);
   });

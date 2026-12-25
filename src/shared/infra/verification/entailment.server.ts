@@ -9,6 +9,7 @@ import {
   independentReader,
   lostQuote,
   needsEntailment,
+  questionsOf,
   readEntailmentReply,
   readingOrder,
   textHash,
@@ -24,6 +25,7 @@ import type { SecondReaderRun } from "@/shared/contracts/verification";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { transportError } from "@/shared/infra/ai-provider-errors.server";
 import { chatCompletionOnce } from "@/shared/infra/ai-proxy.server";
+import { cooling } from "@/shared/infra/ai-provider-state.server";
 import { getAvailableProviders, getProviderModel } from "@/shared/infra/ai-providers";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { outputStop } from "@/shared/infra/loop-budget.server";
@@ -40,8 +42,9 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { stampImageReaderVotes } from "@/shared/infra/verification/image-vote.server";
 
 /**
- * The second reader on the server (plan §4.3, step 5; §9 Phase 2, step 3): for each post, one call
- * to a model that extracted none of its claims, asking which of them the post states.
+ * The second reader on the server (plan §4.3, step 5; §9 Phase 2, step 3): for each post, one or
+ * more questions of a few claims to a model that extracted none of them, asking which of them the post
+ * states.
  *
  * The answers land on `SpecClaim.entailment`; the deterministic state does not change. The reader
  * holds a vote where its injected controls earn it (reader-vote.ts): every run re-stamps
@@ -67,16 +70,44 @@ function positiveFromEnv(name: string, fallback: number): number {
   return fallback;
 }
 
-/** Posts read per run: the backlog spreads over a few hourly runs instead of one long one. */
-const POSTS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
 /**
- * Of those, the posts read again only because an earlier answer was lost to its quote (119 on
+ * Questions asked per run, a question being up to `CLAIMS_PER_QUESTION` claims of one post: the
+ * backlog spreads over a few hourly runs instead of one long one. Only a question some reader
+ * took counts. Until 2026-12-25 one that every reader refused counted too, so with 80 posts waiting a
+ * run could end after one real question, and the posts another reader could have taken stood behind
+ * the cap.
+ */
+const QUESTIONS_PER_RUN = positiveFromEnv("VERIFIER_POSTS_PER_RUN", 40);
+/**
+ * The claims whose last question got no answer. Each is asked about alone and after the others. One
+ * that `rests` is not asked for `UNANSWERED_WAIT_MS`: every reader that may read it took the question
+ * and failed on it, while answering others. Without that, the reader or the hour may be at fault and
+ * not the question. Kept in memory, like the providers' cooldowns: a restart only means it is asked
+ * again sooner.
+ */
+const UNANSWERED_WAIT_MS = 86_400_000;
+const unansweredClaims = new Map<string, { at: number; rests: boolean }>();
+/**
+ * How long this loop leaves a reader alone that refused without a cooldown of its own (a budget, a
+ * network that is down): asked for every post, it would refuse the whole backlog one by one.
+ */
+const REFUSED_PAUSE_MS = 60_000;
+/**
+ * How long one run waits, in all, for a reader that is cooling down: two of the five-minute pauses
+ * a model gets after two timeouts in a row. Without it such a pause ended the run for every post
+ * only that reader may read.
+ */
+const COOLDOWN_WAIT_MS = 10 * 60_000;
+/** The shortest wait, so a cooldown about to end cannot turn the run into a busy loop. */
+const MIN_WAIT_MS = 5_000;
+/**
+ * The posts a run reads again only because an earlier answer was lost to its quote (119 on
  * 2026-12-22, one call each, about 3,200 weighted output tokens): 48 a day, so the repair takes
  * days and about 2 % of the provider account's daily allowance.
  */
 const REREAD_POSTS_PER_RUN = 2;
-/** Posts answered between writes: what a restart in the middle of a run can lose. */
-const POSTS_PER_WRITE = 5;
+/** Questions answered between writes: what a restart in the middle of a run can lose. */
+const QUESTIONS_PER_WRITE = 5;
 
 /** Characters per token, for a provider that reports no usage. Conservative for Cyrillic. */
 export const CHARS_PER_TOKEN = 3;
@@ -122,10 +153,30 @@ interface Target {
 const isMachineClaim = (c: SpecClaim) =>
   c.source !== ANALYST_SOURCE && c.extractionEngine !== "analyst";
 
+/** One question of a run: some of the claims one post is due for. */
+interface Question {
+  post: { id: string; text: string; hash: string; due: Target[] };
+  due: Target[];
+  /** The readers that took it and gave no usable answer. */
+  failed: Set<ReaderOption>;
+  /**
+   * The readers that turned down this question and not the others (too large, a rejected request).
+   * Like the failed ones they are not sent it again in this run, or it would go out every few seconds.
+   */
+  declined: Set<ReaderOption>;
+}
+
 /** What one call to one reader came to: an answer, or a reason it gave none. */
 type Attempt =
   | { ok: true; content: string; usage?: { input: number; output: number } }
-  | { ok: false; outage: boolean; error?: string; loopSpent?: boolean; unanswered?: boolean };
+  | {
+      ok: false;
+      outage: boolean;
+      error?: string;
+      loopSpent?: boolean;
+      unanswered?: boolean;
+      oversized?: boolean;
+    };
 
 /**
  * One call, never throwing. A pinned provider is called directly, and that path throws on a bad
@@ -137,6 +188,8 @@ export async function ask(
   system: string,
   prompt: string,
   purpose: AiPurpose = "entailment",
+  /** Give up after one timeout or rate limit: the caller has another reader or question to go to. */
+  moveOn = false,
 ): Promise<Attempt> {
   try {
     const res = await chatCompletionOnce({
@@ -147,6 +200,7 @@ export async function ask(
       json: true,
       tier: "tier2",
       purpose,
+      ...(moveOn ? { moveOn } : {}),
     });
     return res.ok
       ? { ok: true, content: res.content, ...(res.usage ? { usage: res.usage } : {}) }
@@ -156,6 +210,7 @@ export async function ask(
           error: res.error,
           ...(res.loopSpent ? { loopSpent: true } : {}),
           ...(res.unanswered ? { unanswered: true } : {}),
+          ...(res.oversized ? { oversized: true } : {}),
         };
   } catch (e) {
     console.warn(`[verification:ai] ${reader.provider} threw`, e);
@@ -169,7 +224,23 @@ export async function ask(
   }
 }
 
-export async function runEntailment(): Promise<SecondReaderRun> {
+let running: Promise<SecondReaderRun> | undefined;
+
+/** One run at a time: the button joins the hourly run under way, or both would ask the same. */
+export function runEntailment(): Promise<SecondReaderRun> {
+  running ??= readDueClaims().finally(() => {
+    running = undefined;
+  });
+  return running;
+}
+
+/** What a restart forgets: the run under way and which claims got no answer. For tests. */
+export function resetReaderRun(): void {
+  running = undefined;
+  unansweredClaims.clear();
+}
+
+async function readDueClaims(): Promise<SecondReaderRun> {
   const empty = {
     posts: 0,
     claims: 0,
@@ -179,6 +250,8 @@ export async function runEntailment(): Promise<SecondReaderRun> {
     notFound: 0,
     uncertain: 0,
     deferred: 0,
+    unanswered: 0,
+    noReader: 0,
   };
   const tokens = { input: 0, output: 0 };
   const { backend, verification, audit } = serverServices();
@@ -226,6 +299,13 @@ export async function runEntailment(): Promise<SecondReaderRun> {
   );
   // Only what still needs reading against the post as it stands: audited claims first, because
   // they are what the reader is measured on, then the newest posts.
+  const now = Date.now();
+  const rests = (t: Target) => {
+    const last = unansweredClaims.get(t.claim.id);
+    return !!last?.rests && now - last.at < UNANSWERED_WAIT_MS;
+  };
+  /** Posts with a claim that rests after a question nobody answered. */
+  const resting = new Set<string>();
   const waiting = [...byPost.entries()]
     .flatMap(([id, targets]) => {
       const post = posts.get(id);
@@ -242,9 +322,20 @@ export async function runEntailment(): Promise<SecondReaderRun> {
           text.length,
         ),
       );
-      const due = targets.filter((t) => stale.includes(t) || lostQuote(t.claim));
+      const wanted = targets.filter((t) => stale.includes(t) || lostQuote(t.claim));
+      const due = wanted.filter((t) => !rests(t));
+      if (due.length < wanted.length) resting.add(id);
       return due.length
-        ? [{ id, text: post.text, at: +post.created_at, hash, due, again: !stale.length }]
+        ? [
+            {
+              id,
+              text: post.text,
+              at: +post.created_at,
+              hash,
+              due,
+              again: !due.some((t) => stale.includes(t)),
+            },
+          ]
         : [];
     })
     .sort(
@@ -252,137 +343,229 @@ export async function runEntailment(): Promise<SecondReaderRun> {
         Number(b.due.some((t) => audited.has(t.claim.id))) -
           Number(a.due.some((t) => audited.has(t.claim.id))) || b.at - a.at,
     );
-  const queue = readingOrder(waiting, REREAD_POSTS_PER_RUN, Math.floor(Date.now() / 3_600_000));
+  const queue = readingOrder(waiting, REREAD_POSTS_PER_RUN, Math.floor(now / 3_600_000));
   const later = waiting.length - queue.length;
 
   const verdicts = new Map<string, ClaimEntailment>();
   const postTexts = new Map<string, string>();
-  // Answers paid for and not yet stored. A run takes up to twenty minutes and a restart ends it
-  // without the `finally`, so they are written every few posts, not once at the end.
+  // Answers paid for and not yet stored. A run can take half an hour or more and a restart
+  // ends it without the `finally`, so they are written every few questions, not once at the end.
   let unwritten = new Map<string, ClaimEntailment>();
-  let postsUnwritten = 0;
+  let questionsUnwritten = 0;
   const write = async () => {
     const batch = unwritten;
     await writeVerdicts(drones, batch);
     // Not written twice, and kept for the last write when this one failed.
     unwritten = new Map();
-    postsUnwritten = 0;
+    questionsUnwritten = 0;
     // A new reading carries no vote: stamped with every write, or a claim read again would lose the
     // vote or objection it held until the run ends.
     await stampVotes(drones);
     await appendAuditHistory(batch, postTexts);
   };
-  let attempted = 0;
+  let asked = 0;
   let stop = "";
   /** Providers that refused because this loop's share of their account's day is used. */
   const spentProviders = new Set<string>();
-  try {
-    for (const post of queue) {
-      if (!options.length) {
-        stop = SHARE_SPENT;
-        break;
-      }
-      // Attempts count, not answers: a reader returning unusable replies must not turn a capped
-      // run into one call per post of the whole backlog.
-      if (attempted >= POSTS_PER_RUN) {
-        stop = `tried ${POSTS_PER_RUN} posts, the per-run cap`;
-        break;
-      }
-      // entailmentQuestion uses the clean reading, not the raw clipping: a fragment like "ssia
-      // Developing 800km/h" made the reader say "unsupported" for a figure the post plainly states.
-      const questions: EntailmentQuestion[] = post.due.map((t, i) =>
-        entailmentQuestion(String(i + 1), t.drone, t.spec, t.claim),
-      );
-      const { system, prompt, truncated } = entailmentPrompt(post.text, questions);
-      const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
-      const spentUp = await outputStop("readers", { others: true });
-      if (spentUp) {
-        stop = spentUp;
-        break;
-      }
-      const extractors = new Set(post.due.flatMap((t) => extractorModels(t.claim)));
-      // Its only readers have no tokens left today: it waits, and takes no place in the run.
-      if (spentProviders.size && !independentReader(options, extractors)) continue;
-      attempted++;
-      // A failed reader moves the post to the next independent one, never to a model that
-      // extracted it.
-      let remaining = options;
-      for (;;) {
-        const reader = independentReader(remaining, extractors);
-        if (!reader) break;
-        remaining = remaining.filter((o) => o !== reader);
-        const res = await ask(reader, system, prompt);
-        if (!res.ok) {
-          if (res.loopSpent) {
-            spentProviders.add(reader.provider);
-            options = options.filter((o) => o.provider !== reader.provider);
-          }
-          // A refusal (rate limit, auth, outage) cost nothing; any other failure may have been a
-          // reply that was paid for and unusable, so the prompt is counted against the ceiling.
-          if (!res.outage) {
-            await recordUsage("verifier", { input: estimate, output: 0 });
-            tokens.input += estimate;
-          }
-          continue;
+  let planned: Question[] = [];
+  /** Questions every reader that may read them took and none answered. */
+  const unanswered: Question[] = [];
+  /** Questions no reader took and no reader is left for in this run. */
+  const declined: Question[] = [];
+  /** Questions that wait for a reader that is paused or refused. */
+  let passedOver: Question[] = [];
+  /** Readers that answered a question in this run, so one they failed on is at fault itself. */
+  const answering = new Set<ReaderOption>();
+  const refusedUntil = new Map<ReaderOption, number>();
+
+  const extractorsOf = (due: readonly Target[]) =>
+    new Set(due.flatMap((t) => extractorModels(t.claim)));
+  /** The readers that extracted none of the claims. */
+  const readersOf = (due: readonly Target[]) => {
+    const extractors = extractorsOf(due);
+    return options.filter((o) => !extractors.has(o.model));
+  };
+  /** The readers that may still answer a question: independent, and not yet tried in vain. */
+  const readersFor = (q: Question) =>
+    readersOf(q.due).filter((o) => !q.failed.has(o) && !q.declined.has(o));
+  /** How long a reader is still paused, 0 when it can be asked. */
+  const pausedFor = (o: ReaderOption) =>
+    Math.max(cooling(o.provider, o.model)?.ms ?? 0, (refusedUntil.get(o) ?? 0) - Date.now(), 0);
+
+  /** Ask the free readers in turn until one answers. */
+  const read = async (question: Question): Promise<void> => {
+    const { post, due } = question;
+    // entailmentQuestion uses the clean reading, not the raw clipping: a fragment like "ssia
+    // Developing 800km/h" made the reader say "unsupported" for a figure the post plainly states.
+    const questions: EntailmentQuestion[] = due.map((t, i) =>
+      entailmentQuestion(String(i + 1), t.drone, t.spec, t.claim),
+    );
+    const { system, prompt, truncated } = entailmentPrompt(post.text, questions);
+    const estimate = Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN);
+    let counted = false;
+    const count = () => {
+      if (!counted) asked++;
+      counted = true;
+    };
+    // A failed reader moves the question to the next independent one, never to a model that
+    // extracted a claim in it.
+    let remaining = readersFor(question).filter((o) => !pausedFor(o));
+    for (;;) {
+      const reader = independentReader(remaining, extractorsOf(due));
+      if (!reader) break;
+      remaining = remaining.filter((o) => o !== reader);
+      const res = await ask(reader, system, prompt, "entailment", true);
+      if (!res.ok) {
+        if (res.unanswered) question.failed.add(reader);
+        if (res.unanswered || !res.outage) count();
+        if (res.loopSpent) {
+          spentProviders.add(reader.provider);
+          options = options.filter((o) => o.provider !== reader.provider);
+        } else if (res.outage && !res.oversized && !pausedFor(reader))
+          refusedUntil.set(reader, Date.now() + REFUSED_PAUSE_MS);
+        else if (!res.unanswered && !pausedFor(reader)) question.declined.add(reader);
+        // A refusal (rate limit, auth, outage) cost nothing; any other failure may have been a
+        // reply that was paid for and unusable, so the prompt is counted against the ceiling.
+        if (!res.outage) {
+          await recordUsage("verifier", { input: estimate, output: 0 });
+          tokens.input += estimate;
         }
-        const spent = res.usage ?? {
-          input: estimate,
-          output: Math.ceil(res.content.length / CHARS_PER_TOKEN),
-        };
-        await recordUsage("verifier", spent);
-        tokens.input += spent.input;
-        tokens.output += spent.output;
-        const answers = readEntailmentReply(
-          parseModelJson(res.content),
-          questions.map((q) => q.ref),
-          post.text,
-          truncated,
-        );
-        const at = new Date().toISOString();
-        // One call can carry several claims, so they share the input hash; each keeps its own
-        // fingerprint.
-        const inputHash = readerInputHash(system, prompt);
-        post.due.forEach((t, i) => {
-          const answer = answers.get(String(i + 1))!;
-          const known = !!t.claim.model || !isAiExtracted(t.claim);
-          const verdict: ClaimEntailment = {
-            ...toEntailment(answer, reader, post.hash, at, known, {
-              claimFingerprint: claimFingerprint(t.drone, t.spec, t.claim, post.text),
-              readerInputHash: inputHash,
-              truncated,
-            }),
-            stratum: claimStratum(t.spec, t.claim, post.text),
-          };
-          verdicts.set(t.claim.id, verdict);
-          unwritten.set(t.claim.id, verdict);
-          postTexts.set(t.claim.id, post.text);
-        });
-        if (++postsUnwritten >= POSTS_PER_WRITE) await write();
-        break;
+        continue;
       }
+      count();
+      answering.add(reader);
+      const spent = res.usage ?? {
+        input: estimate,
+        output: Math.ceil(res.content.length / CHARS_PER_TOKEN),
+      };
+      await recordUsage("verifier", spent);
+      tokens.input += spent.input;
+      tokens.output += spent.output;
+      const answers = readEntailmentReply(
+        parseModelJson(res.content),
+        questions.map((q) => q.ref),
+        post.text,
+        truncated,
+      );
+      const at = new Date().toISOString();
+      // One call can carry several claims, so they share the input hash; each keeps its own
+      // fingerprint.
+      const inputHash = readerInputHash(system, prompt);
+      due.forEach((t, i) => {
+        const answer = answers.get(String(i + 1))!;
+        const known = !!t.claim.model || !isAiExtracted(t.claim);
+        const verdict: ClaimEntailment = {
+          ...toEntailment(answer, reader, post.hash, at, known, {
+            claimFingerprint: claimFingerprint(t.drone, t.spec, t.claim, post.text),
+            readerInputHash: inputHash,
+            truncated,
+          }),
+          stratum: claimStratum(t.spec, t.claim, post.text),
+        };
+        verdicts.set(t.claim.id, verdict);
+        unwritten.set(t.claim.id, verdict);
+        postTexts.set(t.claim.id, post.text);
+        unansweredClaims.delete(t.claim.id);
+      });
+      if (++questionsUnwritten >= QUESTIONS_PER_WRITE) await write();
+      return;
+    }
+    if (readersFor(question).length) passedOver.push(question);
+    else if (question.failed.size) unanswered.push(question);
+    else if (question.declined.size) declined.push(question);
+    // Neither: its last reader has no tokens left today, which the run reports by itself.
+  };
+
+  /** Remember the claims a reader failed on, once the run has shown which readers work. */
+  const markUnanswered = () => {
+    const at = Date.now();
+    const mark = (q: Question, rests: boolean) => {
+      for (const t of q.due) unansweredClaims.set(t.claim.id, { at, rests });
+    };
+    for (const q of planned)
+      if (q.failed.size + q.declined.size && !q.due.some((t) => verdicts.has(t.claim.id)))
+        mark(q, unanswered.includes(q) && [...q.failed].every((o) => answering.has(o)));
+  };
+
+  /** The shortest pause among the readers the passed-over questions could go to. */
+  const nextReaderIn = () => {
+    const waits = passedOver.flatMap((q) => readersFor(q).map(pausedFor));
+    return waits.length ? Math.max(MIN_WAIT_MS, Math.min(...waits)) : undefined;
+  };
+
+  try {
+    const failedBefore = (t: Target) => unansweredClaims.has(t.claim.id);
+    const inOrder = queue.flatMap((post) =>
+      questionsOf(post.due, failedBefore)
+        // Claims that no one reader may read together can each have one.
+        .flatMap((due) => (readersOf(due).length ? [due] : due.map((t) => [t])))
+        .map((due): Question => ({ post, due, failed: new Set(), declined: new Set() })),
+    );
+    planned = [
+      ...inOrder.filter((q) => !q.due.some(failedBefore)),
+      ...inOrder.filter((q) => q.due.some(failedBefore)),
+    ];
+    let round = planned;
+    let waited = 0;
+    while (round.length && !stop) {
+      passedOver = [];
+      for (const question of round) {
+        if (!options.length) stop = SHARE_SPENT;
+        // Questions asked count, not answers: a reader returning unusable replies must not turn a
+        // capped run into one call per question of the whole backlog.
+        else if (asked >= QUESTIONS_PER_RUN)
+          stop = `asked ${QUESTIONS_PER_RUN} questions, the per-run cap`;
+        else stop = (await outputStop("readers", { others: true })) ?? "";
+        if (stop) break;
+        // Its only readers have no tokens left today, or each of them extracted a claim in it: it
+        // waits, and takes no place in the run.
+        if (readersFor(question).length) await read(question);
+      }
+      const pause = stop ? undefined : nextReaderIn();
+      if (pause === undefined || waited + pause > COOLDOWN_WAIT_MS) break;
+      waited += pause;
+      // What is paid for is stored before the wait, not after it.
+      if (questionsUnwritten) await write();
+      await new Promise((r) => setTimeout(r, pause));
+      round = passedOver;
     }
     if (!stop && spentProviders.size)
       stop = `${[...spentProviders].join(", ")}: ${SHARE_SPENT}; the other readers went on`;
   } finally {
+    markUnanswered();
     // Whatever stopped the loop, the verdicts already paid for are written.
     await write();
   }
 
   const all = [...verdicts.values()];
   const count = (v: ClaimEntailment["verdict"]) => all.filter((e) => e.verdict === v).length;
-  const answeredPosts = new Set(
-    queue.filter((p) => p.due.some((t) => verdicts.has(t.claim.id))).map((p) => p.id),
-  ).size;
+  const answered = (p: (typeof waiting)[number]) => p.due.filter((t) => verdicts.has(t.claim.id));
+  // Posts nothing was read of, each counted once.
+  const unread = (list: readonly Question[]) =>
+    new Set(
+      list.filter((q) => !q.post.due.some((t) => verdicts.has(t.claim.id))).map((q) => q.post.id),
+    );
+  const noAnswer = unread(unanswered);
+  const noReader = [...unread([...passedOver, ...declined])].filter(
+    (id) => !noAnswer.has(id),
+  ).length;
+  const notes = [
+    noAnswer.size ? `${noAnswer.size} post(s) got no answer` : "",
+    noReader ? `${noReader} found no reader free or willing` : "",
+    resting.size ? `${resting.size} rest a day after a question no reader answered` : "",
+  ].filter(Boolean);
   return {
     ran: true,
-    reason:
+    reason: [
       stop ||
-      (later
-        ? `tried every new post that was due; ${later} to read again wait for a later run`
-        : queue.length
-          ? "tried every post that was due"
-          : "nothing due"),
-    posts: answeredPosts,
+        (later
+          ? `tried every new post that was due; ${later} to read again wait for a later run`
+          : queue.length
+            ? "tried every post that was due"
+            : "nothing due"),
+      ...notes,
+    ].join("; "),
+    posts: queue.filter((p) => answered(p).length).length,
     claims: all.length,
     supported: count("supported"),
     // Opposed the claim, however it said so; the two kinds are also reported apart.
@@ -390,7 +573,12 @@ export async function runEntailment(): Promise<SecondReaderRun> {
     contradicted: count("contradicted"),
     notFound: count("not_found"),
     uncertain: count("uncertain"),
-    deferred: waiting.length - answeredPosts,
+    deferred: new Set([
+      ...resting,
+      ...waiting.filter((p) => answered(p).length < p.due.length).map((p) => p.id),
+    ]).size,
+    unanswered: noAnswer.size,
+    noReader,
     tokens,
   };
 }

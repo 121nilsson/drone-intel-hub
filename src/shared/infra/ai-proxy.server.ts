@@ -46,7 +46,8 @@ export async function chatCompletionOnce(d: ChatInput): Promise<ChatResult> {
   const specificProvider = d.provider ? getProvider(d.provider) : undefined;
 
   // A pinned provider is used alone: the caller asked for that one.
-  if (specificProvider) return callSingleProvider(d, specificProvider);
+  if (specificProvider)
+    return callSingleProvider(d, specificProvider, { fallThrough: d.moveOn === true });
 
   if (isMultiProviderEnabled()) {
     // The one place a tier's chain is built. A stored route or an exploration call may move

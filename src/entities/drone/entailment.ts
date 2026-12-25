@@ -96,6 +96,24 @@ export function readingOrder<T extends { again: boolean }>(
   ];
 }
 
+/**
+ * Claims asked about in one question. A post with more is asked about in several. The answer grows
+ * with the claims: of the questions NVIDIA's reader answered from 2026-12-20 to 12-25, those with one
+ * claim took 16 s on average (142), with three 37 s (38), with six 66 s (10), and a call ends at
+ * 90 s. On 2026-12-25 it answered 21 of 24 questions of three claims from posts with five or more, in
+ * 29 s at the median. The controls the votes are earned on carry one claim, so fewer is also closer to them.
+ */
+export const CLAIMS_PER_QUESTION = 3;
+
+/** The questions a post's due claims are asked in, in their order; one that asks `alone` gets its own. */
+export function questionsOf<T>(due: readonly T[], alone: (claim: T) => boolean): T[][] {
+  const together = due.filter((t) => !alone(t));
+  const out: T[][] = [];
+  for (let i = 0; i < together.length; i += CLAIMS_PER_QUESTION)
+    out.push(together.slice(i, i + CLAIMS_PER_QUESTION));
+  return [...out, ...due.filter(alone).map((t) => [t])];
+}
+
 /** One claim as the reader sees it: no quote, no confidence, no rationale. */
 export interface EntailmentQuestion {
   ref: string;

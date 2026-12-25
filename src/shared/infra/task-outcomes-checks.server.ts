@@ -123,9 +123,13 @@ export const shadowOutcome = (r: {
     : r.reason,
 });
 
-/** The second reader: how much it read, what it said, and what it spent. */
+/**
+ * The second reader: how much it read, what it said, and what it spent. A run that left more posts
+ * for want of an answer than it read is an alert: from 2026-12-23 it read 0 to 2 posts in most hours
+ * with over 25 waiting, and every run said "ok".
+ */
 export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => ({
-  status: r.ran ? "ok" : "skipped",
+  status: !r.ran ? "skipped" : r.unanswered + r.noReader > r.posts ? "alert" : "ok",
   summary: r.ran
     ? `${r.posts} post(s), ${r.claims} claim(s): ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.deferred} post(s) deferred (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`
     : r.reason,
