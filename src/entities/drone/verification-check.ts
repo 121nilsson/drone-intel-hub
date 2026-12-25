@@ -90,8 +90,13 @@ import type { VerifierRule } from "./verification-rules";
  * 32: the rules are as in 31. The post is read back with the provider that read its images. Judged again
  * under 31 without it, every figure from an image named a reader with no standing, and the image
  * reader's 18 votes were taken back.
+ * 33: three more figures that are no property of the system are uncertain (statement-check.ts), each
+ * found confirmed on the pages of the first 40 searches: the limits of a class of drones ("Group 3
+ * UAVs having … an operating altitude up to 18,000 ft" as a laser's altitude), the wrong end of
+ * a span ("altitudes between 8 and 50 km" as a maximum of 8, or a minimum of 50), and what a part costs as the
+ * price of the whole. "Extended Range" names no system (alias-policy.ts).
  */
-export const VERIFIER_VERSION = "deterministic-32";
+export const VERIFIER_VERSION = "deterministic-33";
 
 interface CheckInput {
   kind: VerificationKind;

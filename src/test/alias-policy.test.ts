@@ -66,6 +66,8 @@ describe("isGenericAlias", () => {
     "drones",
     "FPV drones",
     "aerial targets",
+    "Extended Range",
+    "long-range version",
   ])("bars a bare class phrase: %s", (alias) => {
     expect(isGenericAlias(alias)).toBe(true);
   });
@@ -80,6 +82,8 @@ describe("isGenericAlias", () => {
     "БАРС",
     "Shahed-136",
     "Optoviolokno FPV",
+    "Extended Range Attack Munition",
+    "Long Range Anti-Ship Missile",
   ])("keeps a distinctive alias: %s", (alias) => {
     expect(isGenericAlias(alias)).toBe(false);
   });

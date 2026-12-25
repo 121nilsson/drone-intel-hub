@@ -1,3 +1,4 @@
+import { figureDigits } from "./target-check";
 import { expectedUnit } from "./unit-policy";
 import type { SpecAttribute } from "./types";
 import type { VerifierRule } from "./verification-rules";
@@ -101,6 +102,73 @@ const NUMBER_WORD = new RegExp(
   "iu",
 );
 
+/**
+ * A class of drones and its limits: "Group 3 UAVs having a take-off mass between 25 and 600 kg, an
+ * operating altitude up to 18,000 ft". A definition opens with the weight; without that the words
+ * are as often about the system ("a Group 3 UAS with a range of 500 km", "defeats Group 1-3 UAS with
+ * a range of 15 km"). It ends where the sentence, a bracket or a turn back to the system does.
+ */
+const CLASS_LIMITS =
+  /(?<!\p{L})(?:groups?|class(?:es)?|category|categories) (?:[1-5]|i{1,3}|iv|v)(?:\s?(?:-|–|to|and|through)\s?(?:[1-5]|i{1,3}|iv|v))?\s(?:uavs|drones|unmanned (?:aircraft systems|aerial vehicles|air vehicles)|threats|targets)(?:,?\s(?:having|with|weighing|that weigh|which weigh)|\s?\()\s?(?:(?:an?|the|maximum|max|gross|take-?off|launch|combined)\s){0,4}(?:mass|weight|mtow|(?:between |from |up to )?\d[\d.,]{0,8}(?:\s?(?:-|–|to|and)\s?\d[\d.,]{0,8})?\s?(?:kg|lbs?|pounds|kilograms)(?!\p{L}))(?:(?!(?<!\p{L})(?:it|its|while|but|at|out|has|have|can|within)(?!\p{L}))[^.;:!?)]|[.](?=\d)){0,200}$/iu;
+
+/**
+ * A span written out, both ends: "between 8 and 50", "from 8 km to 50 km", "8-50". "And" only after
+ * "between": "a range of 300 and 500 km respectively" is two systems' figures. Bounded throughout,
+ * since the text is anyone's.
+ */
+const NUM = String.raw`(?<![\d.,])(\d{1,12}(?:[.,]\d{1,6}){0,4})(?:\s?(\p{L}{1,3}(?:\/\p{L}{1,3})?))?`;
+const SPAN = new RegExp(
+  String.raw`(?<!\p{L})(?:between|між|между)\s${NUM}\s?(?:and|і|й|та|и)\s?${NUM}|${NUM}\s?(?:-|–|—|…|to|до)\s?${NUM}`,
+  "giu",
+);
+
+/**
+ * A part as what costs: "the electronics cost no more than $200", "вся електроніка коштує". Only as
+ * the subject: the drone "з тепловізійною камерою коштує" is the one that costs.
+ */
+const PART_COSTS =
+  /(?<!(?<!\p{L})(?:with|without|plus|and|including|carrying|using|having|has|carries|uses|з|із|зі|с|со|без|та|і|и)\s(?:[\p{L}\d.-]{1,20}\s){0,6})(?<!\p{L})(?:electronics|avionics|engines?|motors?|batter(?:y|ies)|cameras?|components|електроніка|электроника|двигун|двигатель|двигуни|двигатели|батарея|камера|компоненти|компоненты|комплектуючі|комплектующие)\s(?:alone\s)?(?:costs?|(?:is|are) (?:priced|worth)|коштує|коштують|коштувала|коштував|стоит|стоят|стоила|стоил)(?!\p{L})[^.;:!?,]{0,40}$/iu;
+
+/** What stands before the figure, at every place it stands in the passage. */
+function placesOf(digits: string, passage: string): string[] {
+  const figure = new RegExp(`(?<![\\d.,])${digits.replace(/[.,]/g, "[.,]")}(?!\\d|[.,]\\d)`, "gu");
+  return [...passage.matchAll(figure)]
+    .slice(0, 20)
+    .map((m) => passage.slice(Math.max(0, m.index - 300), m.index));
+}
+
+/** The number as written, for telling which end of a span is the higher: "1,500" is above "200". */
+const magnitude = (s: string) =>
+  Number(/^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(s) ? s.replace(/[.,]/g, "") : s.replace(",", "."));
+
+/** The other end of the span a lone figure was taken from, when it is on the wrong side of it. */
+function otherEnd(key: string, value: string, passage: string): string | undefined {
+  const highest = /(?:^|_)max(?:imum)?(?:_|$)/.test(key);
+  const lowest = /(?:^|_)min(?:imum)?(?:_|$)/.test(key);
+  // "Mach 5 - 6,100 km/h" is one speed in two units.
+  if (highest === lowest || /(?<!\p{L})(?:mach|мах)/iu.test(value)) return undefined;
+  const figures = value.match(/\d+(?:[.,]\d+)*/g) ?? [];
+  if (figures.length !== 1) return undefined;
+  const own = magnitude(figures[0]!);
+  // "Up to 8 km, and between 8 and 50" says both: only a figure that stands once is judged.
+  const all = (passage.match(/(?<![\d.,])\d{1,12}(?:[.,]\d{1,6}){0,4}/g) ?? []).map(magnitude);
+  if (all.filter((n) => n === own).length !== 1) return undefined;
+  for (const m of passage.matchAll(SPAN)) {
+    const [low, unit, high, highUnit] = (m[1] ? m.slice(1, 5) : m.slice(5)) as [
+      string,
+      string | undefined,
+      string,
+      string | undefined,
+    ];
+    // "50 kg to 300 km" is a load and a distance, not a span.
+    if (unit && unit !== highUnit) continue;
+    if (!(magnitude(low) < magnitude(high))) continue;
+    if (highest && own === magnitude(low)) return high;
+    if (lowest && own === magnitude(high)) return low;
+  }
+  return undefined;
+}
+
 /** Latin script only: a Cyrillic or other value is not judged for English words. */
 const latinOnly = (s: string) => !/[^\s\p{P}\p{S}\p{N}\p{Script=Latin}]/u.test(s);
 
@@ -135,6 +203,50 @@ function numberInName(value: string, written: string): boolean {
   );
 }
 
+const keyOf = (spec: SpecAttribute) => spec.key.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+/**
+ * Whether the sentence says the figure is another thing's than the attribute asks for: the limit of
+ * a class of drones, the other end of a span, or a part's price. Asked also of a figure whose words
+ * fit the attribute: "altitudes between 8 and 50 km" is an altitude, and 8 is not the highest.
+ */
+export function otherFigureVerdict(
+  spec: SpecAttribute,
+  value: string,
+  passage: string,
+): StatementVerdict {
+  const digits = figureDigits(value);
+  if (!digits) return { applicable: false };
+  const key = keyOf(spec);
+  const uncertain = (rule: VerifierRule, detail: string): StatementVerdict => ({
+    applicable: true,
+    rule,
+    verdict: "uncertain",
+    detail,
+    clause: passage.slice(0, 300),
+  });
+  const places = placesOf(digits, passage);
+  const everywhere = (re: RegExp) => places.length > 0 && places.every((p) => re.test(p));
+  if (
+    /weight|mass|mtow|altitude|ceiling|height|speed/.test(key) &&
+    !/target|group|class/.test(key) &&
+    everywhere(CLASS_LIMITS)
+  )
+    return uncertain(
+      "attribute_words.class_figure",
+      "the figure is the limit of a class of drones, not the system's own",
+    );
+  const end = otherEnd(key, value, passage);
+  if (end)
+    return uncertain(
+      "attribute_words.other_end",
+      `the figure is one end of a span, and ${end} is the one this attribute asks for`,
+    );
+  if (/^(?:unit_)?(?:cost|price)$/.test(key) && everywhere(PART_COSTS))
+    return uncertain("attribute_words.part_price", "the price is a part's, not the whole system's");
+  return { applicable: false };
+}
+
 export function statementVerdict(
   spec: SpecAttribute,
   value: string,
@@ -149,7 +261,7 @@ export function statementVerdict(
     detail,
     clause: clause.slice(0, 300),
   });
-  const key = spec.key.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const key = keyOf(spec);
   if (PROGRAM_KEY.test(key))
     return uncertain(
       "attribute_words.program_figure",

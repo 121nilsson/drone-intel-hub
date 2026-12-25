@@ -7,6 +7,22 @@ which it waited for, was built 2026-12-25. The search provider is our own SearXN
 targets are real systems, of 736 in all, 107 of them with a scope. Proof 2 runs in operation, since a
 search can be taken back and its figures are unconfirmed. Point 9 waits for it.
 
+**Proof 2, first half, 2026-12-25.** 40 searches, 20 of them for a figure, stored 63 pages; 59 were read
+by the pipeline within four hours and every figure was read against its page by one session.
+
+- **Gained:** 7 of the 20 figure searches gave the right range of the system searched for (Geran-2,
+  Shahed-131, Guardian 3, PAC-3, Parody, Piorun, Giraffe 1X), 1 of them confirmed (Piorun). The rule asks
+  for 8 of 40. The pages also gave confirmed figures to others: THAAD, Arrow 2, Anka 3, MQ-25A, FP-7.
+- **Wrong:** about 50 of 390 distinct figures (13 %, limit a quarter), nearly all of them unconfirmed.
+- **Wrong and confirmed: 6, limit 2. So the stop rule was met.** Three were the limits of the drones a
+  laser is made for (LOCUST X3), one the low end of a span as the highest (Arrow 2), one the price of the
+  electronics as the drone's (Gerbera), and one the MQ-9A's endurance under Erieye ER, through the
+  alias "Extended Range". All six stood on pages of sources we follow, so
+  ordinary collection had the same gaps. Verifier 33 holds all six and changes no other of 5,609 stored figures by its new rules.
+- The day's 40 searches were spent before the figures were read, so no search ran in between.
+
+The second half (20 more figure searches) is read the same way, under the same rule.
+
 ## Problem
 
 `sources:gaps` has never stored a post. Two causes, either one enough:
@@ -80,7 +96,7 @@ would take most of the slots once a provider exists.
    the target. The code that takes a reading back is private to `stageReanalysis`
    (`src/shared/infra/ingest/retraction.ts`); expose it, and follow the undo of merges in
    `src/shared/infra/ingest/undo-merge.ts`. It covers claims, activity and events only until
-   [plan 3](lift-3-components.md) adds parts, payloads and sensors.
+   plan 3 adds parts, payloads and sensors.
 9. **The maker's own site first.** A second change, built after the first proof below, and not needed to
    switch the search on. The system knows no maker's address today, apart from 19 sources entered by
    hand (21 maker sources, two of them Telegram channels). Wikidata has one (P856) on the maker's item.

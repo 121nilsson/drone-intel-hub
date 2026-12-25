@@ -75,8 +75,17 @@ export function aliasStem(alias: string): string {
     .join(" ");
 }
 
+/**
+ * What a variant is called whoever makes it. "Extended Range", the long form of "ER" on Erieye ER,
+ * filed the MQ-9A Extended Range's 34 hours under the radar aircraft (2026-12-25). Whole phrase
+ * only: "Extended Range Attack Munition" is one system's name.
+ */
+const VARIANT_PHRASE =
+  /^(?:extended|increased|enhanced|long(?:er)?|short|medium)[\s-]+(?:range|endurance)(?:\s+(?:variant|version|model|uav|drone|\([a-z]{1,4}\)))?$/i;
+
 /** True when the alias is a bare generic class phrase with no distinctive stem. */
 export function isGenericAlias(alias: string): boolean {
+  if (VARIANT_PHRASE.test(alias.trim())) return true;
   const stem = aliasStem(alias);
   return stem === "" && words(alias).length > 0;
 }

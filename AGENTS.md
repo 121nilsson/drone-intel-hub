@@ -91,8 +91,9 @@ their order, first proofs and stop rules, and what only the owner can do.
 
 Ordered by what removes the most human dependence. Done means built, acting, and shown in the UI.
 
-What limits the catalogue, measured 2026-12-22: 252 of 1,404 systems have a confirmed headline
-figure. Of the 936 with none, about half (53 %, 44 to 61, sample of 120) are only mentioned in our
+363 of 1,526 systems have a confirmed headline figure (2026-12-25), and 89 of the 216 known to be
+unmanned or counter-drone. What limits it was measured on 2026-12-22, at 252 of 1,404. Of the 936 with
+none, about half (53 %, 44 to 61, sample of 120) are only mentioned in our
 posts, 22 % are not systems of their own, and about 9 % have a figure that was not read or was lost.
 Of the 216 with only unconfirmed ones, 70 wait for the second reader's vote in their stratum. So
 votes and new sources move the number; reading the whole archive again does not.

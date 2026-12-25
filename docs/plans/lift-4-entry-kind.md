@@ -22,6 +22,12 @@ thing ("BLADE, the robotics company"). Only reports filed under the entry are sh
 
 Votes are earned again in operation. What is left is the 7 days under the switch.
 
+**First four runs, 2026-12-25:** 194 questions. Votes for `counter_uas` and `not a system`, none yet for
+`unmanned` (1 wrong of 44 and 2 of 38) and `other` (3 of 48 and 1 of 40). Every wrong answer in a replay
+came from two names: Geran-5, which reports call a small cruise missile, and JLENS. Both stay, since a
+name is never taken out for what a reader answered; a reader without a vote is asked on to 100 answers.
+Two decisions, both right: Ukrinform retired, Gobi set to `counter_uas`. 24 agreed answers wait for votes.
+
 Not built: showing how often a reader agrees with the scopes already stored (point 3).
 
 ## Problem

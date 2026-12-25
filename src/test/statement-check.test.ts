@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { statementVerdict } from "@/entities/drone/statement-check";
+import { otherFigureVerdict, statementVerdict } from "@/entities/drone/statement-check";
 import type { SpecAttribute } from "@/entities/drone/types";
 
 const spec = (key: string, unit?: string): SpecAttribute => ({
@@ -340,5 +340,131 @@ describe("statementVerdict", () => {
     expect(statementVerdict(attribute, value, passage.toLowerCase(), passage)).toEqual({
       applicable: false,
     });
+  });
+});
+
+/** What the first 40 searches brought and the verifier passed as confirmed (2026-12-25). */
+describe("figures that are no property of the system, from searched pages", () => {
+  const rule = (key: string, unit: string | undefined, value: string, passage: string) => {
+    const v = otherFigureVerdict(spec(key, unit), value, passage.toLowerCase());
+    return v.applicable ? v.rule : undefined;
+  };
+  const locust =
+    "The X3 was designed to be a Group 3 killer, Group 3 UAVs having a take-off mass between 25 and 600 kg, an operating altitude up to 18,000 ft and an operating speed under 250 kts (463 km/h).";
+
+  it("holds the limits of a class of drones, and not those of the target it is made for", () => {
+    expect(rule("altitude", "m", "operating altitude up to 18,000 ft", locust)).toBe(
+      "attribute_words.class_figure",
+    );
+    expect(rule("speed", "km/h", "250", locust)).toBe("attribute_words.class_figure");
+    expect(rule("weight_launch", "kg", "600", locust)).toBe("attribute_words.class_figure");
+    expect(rule("target_weight_max", "kg", "600", locust)).toBeUndefined();
+  });
+
+  it("leaves the system's own figure when it is itself of the class", () => {
+    expect(
+      rule("range", "km", "500", "VICTOR is a Group 3 UAS with a range of 500 km."),
+    ).toBeUndefined();
+    expect(
+      rule("range", "km", "9", "Made for Group 3 UAVs with small engines, but it reaches 9 km."),
+    ).toBeUndefined();
+    expect(
+      rule("range", "km", "15", "It defeats Group 1-3 drones at a range of 15 km."),
+    ).toBeUndefined();
+  });
+
+  it("holds the low end of a span as the highest, and the high end as the lowest", () => {
+    const arrow = "Its envelope covered distances of 100 km and altitudes between 8 and 50 km.";
+    expect(rule("target_altitude_max", "km", "8", arrow)).toBe("attribute_words.other_end");
+    expect(rule("target_altitude_max", "km", "50", arrow)).toBeUndefined();
+    expect(rule("target_altitude_min", "km", "50", arrow)).toBe("attribute_words.other_end");
+    expect(rule("target_altitude_min", "km", "8", arrow)).toBeUndefined();
+    expect(rule("altitude", "km", "8", arrow)).toBeUndefined();
+    expect(rule("max_speed", "km/h", "180-200", "It flies at 180-200 km/h.")).toBeUndefined();
+    expect(rule("payload_max", "kg", "1,500", "It lifts 900 to 1,500 kg.")).toBeUndefined();
+  });
+
+  it("holds what a part costs as the price of the whole", () => {
+    expect(
+      rule(
+        "unit_cost",
+        undefined,
+        "200",
+        'У "Гербері" вся електроніка коштує не більше 100-200 доларів, а двигун дорожчий.',
+      ),
+    ).toBe("attribute_words.part_price");
+    expect(
+      rule("unit_cost", undefined, "$20,000", "The drone costs $20,000 and its engine costs $900."),
+    ).toBeUndefined();
+  });
+
+  it("leaves the system's own figure in sentences that only look like these", () => {
+    const own: [string, string | undefined, string, string][] = [
+      ["range", "km", "500", "VICTOR is a runway-independent Group 3 UAS with a range of 500 km."],
+      ["endurance", "h", "10", "It is a VTOL Group 3 UAS that can stay aloft for 10 hours."],
+      ["range", "km", "15", "Coyote is designed to defeat Group 1-3 UAS with a range of 15 km."],
+      ["range", "km", "5", "It shoots down Group 3 drones that threaten bases at up to 5 km."],
+      ["range", "km", "4", "It engages Group 2 drones with 30 mm rounds out to 4 km."],
+      ["unit_cost", undefined, "500", "FPV-дрон з тепловізійною камерою коштує 500 доларів."],
+      ["unit_cost", undefined, "1000", "Дрон с тепловизионной камерой стоит 1000 долларов."],
+      ["unit_cost", undefined, "20,000", "The drone with its two engines costs $20,000."],
+      ["unit_cost", undefined, "800", "The interceptor without batteries costs $800."],
+      [
+        "max_range",
+        "km",
+        "300",
+        "The A and B have a maximum range of 300 and 500 km respectively.",
+      ],
+      ["max_speed", "km/h", "150", "Orlan-10 and Orlan-30 reach 150 and 180 km/h."],
+      [
+        "speed",
+        "km/h",
+        "90",
+        "It stops class 1 drones weighing up to 25 kg and has a speed of 90 km/h.",
+      ],
+      ["altitude", "km", "5", "It defeats Group 3 drones (up to 600 kg) at altitudes up to 5 km."],
+      ["altitude", "km", "8", "It hits class 1 drones weighing up to 25 kg out to 8 km."],
+      ["range", "km", "8", "It destroys Group 1-2 drones (up to 55 lb) with a laser at 8 km."],
+      ["max_payload", "kg", "50", "It can deliver 50 kg to 300 km."],
+      ["max_payload", "kg", "5", "Дрон доставляє 5 кг до 20 км."],
+      ["max_speed", "km/h", "Mach 5", "It flies at Mach 5 - 6,100 km/h."],
+      ["unit_cost", undefined, "800", "The FPV drone with 2 batteries costs $800."],
+      ["unit_cost", undefined, "800", "A drone with a 640x512 thermal camera costs $800."],
+      [
+        "unit_cost",
+        undefined,
+        "800",
+        "A drone with an uncooled infrared thermal imaging camera costs $800.",
+      ],
+      ["unit_cost", undefined, "800", "A drone carrying a thermal camera costs $800."],
+      ["max_range", "km", "1500", "It reaches 1500 km; others say 1,500 to 2,000 km."],
+    ];
+    for (const [key, unit, value, passage] of own)
+      expect(rule(key, unit, value, passage), passage).toBeUndefined();
+  });
+
+  it("reads a span with the unit after both ends, and small decimals as decimals", () => {
+    for (const s of ["between 8 km and 50 km", "від 8 км до 50 км", "8…50 km"])
+      expect(rule("altitude_max", "km", "8", `It works at ${s}.`), s).toBe(
+        "attribute_words.other_end",
+      );
+    expect(rule("max_speed", "km/h", "180", "It flies from 180 km/h to 250 km/h.")).toBe(
+      "attribute_words.other_end",
+    );
+    expect(rule("altitude_max", "km", "0.125", "It works from 0.125 to 0.5 km.")).toBe(
+      "attribute_words.other_end",
+    );
+  });
+
+  it("stays fast on text written to slow it down", () => {
+    const at = performance.now();
+    for (const junk of [
+      "1".repeat(50_000),
+      "1,".repeat(25_000),
+      "group 3 uavs with ".repeat(3_000),
+    ])
+      for (const key of ["altitude_max", "altitude", "unit_cost"])
+        rule(key, "km", "8", `${junk} between 8 and 50 km`);
+    expect(performance.now() - at).toBeLessThan(1_000);
   });
 });

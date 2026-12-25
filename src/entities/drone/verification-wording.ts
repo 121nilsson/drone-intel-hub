@@ -1,6 +1,6 @@
 import { altitudeVerdict } from "./altitude-check";
 import { speedVerdict } from "./speed-check";
-import { statementVerdict } from "./statement-check";
+import { otherFigureVerdict, statementVerdict } from "./statement-check";
 import { targetVerdict } from "./target-check";
 import { attributeSemantic } from "./spec-engine";
 import type { SpecAttribute, SpecClaim, VerificationCheck } from "./types";
@@ -72,8 +72,15 @@ export function wordsCheck(
   const value = String(claim.raw ?? claim.value);
   const altitude = altitudeVerdict(semantic, value, passage);
   const measured = altitude.applicable ? altitude : speedVerdict(semantic, value, passage);
+  // Fitting words do not make a figure the system's own; words that do not fit keep their verdict.
+  const other = otherFigureVerdict(spec, value, passage);
   // Last, because it only ever doubts: a figure the words above judged keeps that judgement.
-  const v = measured.applicable ? measured : statementVerdict(spec, value, passage, written);
+  const v =
+    other.applicable && !(measured.applicable && measured.verdict === "fail")
+      ? other
+      : measured.applicable
+        ? measured
+        : statementVerdict(spec, value, passage, written);
   if (!v.applicable)
     return check({
       kind: "attribute_words",

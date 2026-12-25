@@ -87,6 +87,11 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
       if (check.rule === "attribute_words.no_figure") return "the report gives no figure";
       if (check.rule === "attribute_words.traded_count")
         return "the report counts what was ordered or delivered";
+      if (check.rule === "attribute_words.class_figure")
+        return "the report gives the limit of a class of drones";
+      if (check.rule === "attribute_words.other_end")
+        return "the figure is the wrong end of the span the report gives";
+      if (check.rule === "attribute_words.part_price") return "the price is for a part of it";
       return "the wording may describe something else";
     default:
       return "the checks could not settle it";

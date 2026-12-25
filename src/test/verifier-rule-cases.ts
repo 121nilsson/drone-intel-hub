@@ -514,6 +514,30 @@ export const HAND_CASES: HandCase[] = [
     ),
   },
   {
+    rule: "attribute_words.class_figure",
+    input: input(
+      spec("altitude", "km", [], "altitude"),
+      claim({ value: "5 km", raw: "5 km", evidence: "an altitude of 5 km" }),
+      "Shahed-136 is flown against Group 3 UAVs having a mass of 600 kg and an altitude of 5 km.",
+    ),
+  },
+  {
+    rule: "attribute_words.other_end",
+    input: input(
+      spec("altitude_max", "km", [], "altitude_max"),
+      claim({ value: "1 km", raw: "1 km", evidence: "altitudes between 1 and 4 km" }),
+      "The Shahed-136 flies at altitudes between 1 and 4 km.",
+    ),
+  },
+  {
+    rule: "attribute_words.part_price",
+    input: input(
+      spec("unit_cost", undefined, [], "unit_cost"),
+      claim({ value: "$200", raw: "$200", evidence: "the electronics cost $200" }),
+      "In the Shahed-136 the electronics cost $200.",
+    ),
+  },
+  {
     rule: "attribute_words.no_figure",
     input: input(
       range,
