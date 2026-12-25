@@ -1,4 +1,5 @@
 import { foldName, kindOf, type KindEntry } from "./kind-lexicon";
+import { readingsOf, reportsOf } from "./observation-sources";
 import type { SensorObservation } from "./types";
 
 /**
@@ -283,7 +284,7 @@ export function groupSensors(sensors: readonly SensorObservation[]): SensorGroup
     const kind = sensorKind(s);
     const g = by.get(kind) ?? { obs: [], reports: new Set<string>() };
     g.obs.push(s);
-    g.reports.add(reportKey(s, i));
+    for (const r of reportsOf(readingsOf(s))) g.reports.add(reportKey(r, i));
     by.set(kind, g);
   });
   return [...by.entries()]

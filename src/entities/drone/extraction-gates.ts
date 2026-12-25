@@ -1,4 +1,5 @@
 import type { ExtractedSpec, Extraction, SystemExtraction } from "@/entities/drone/types";
+import { addReplyItems } from "./reply-items";
 import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalization/semantic";
 import { normalizeQuantity, rebaseQuantity } from "@/entities/normalization/units";
 
@@ -238,6 +239,7 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
   const refinement = withPrimarySlice(second);
   const aiJudged = refinement.metadata?.engine === "ai";
   const models = [...new Set([...modelsOf(base), ...modelsOf(refinement)])];
+  const replyItems = addReplyItems([base.metadata?.replyItems, refinement.metadata?.replyItems]);
   const confirmed = new Set(
     [...(refinement.systems ?? []), ...(refinement.systemExtractions ?? [])].flatMap(keysOf),
   );
@@ -307,6 +309,7 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
         : base.metadata?.hints
           ? { hints: base.metadata.hints }
           : {}),
+      ...(replyItems ? { replyItems } : {}),
       analyzedAt: new Date().toISOString(),
     },
   };

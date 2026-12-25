@@ -107,6 +107,8 @@ export interface RawDispatch {
   imageText?: ImageText[] | undefined;
   /** When the image reader's text sent this post back for analysis. Once per post. */
   imageTextRequeuedAt?: string;
+  /** When the post was handed back to have its parts read (requeueForParts). Once per post. */
+  partsRequeuedAt?: string;
   /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
   provenance?: DispatchProvenance;
   /** Forward capture declaration written at scheduled collection time. */
@@ -150,6 +152,8 @@ export interface RawDispatch {
     requoted?: number;
     /** Components, payloads and sensors dropped because their quote is not in the post. */
     droppedObservations?: number;
+    /** What the replies listed and how much of it the schema dropped (entities/drone/reply-items.ts). */
+    replyItems?: import("../drone/reply-items").ReplyItems;
     /** The post's arm per extraction hint (entities/drone/extraction-hints.ts). */
     hints?: import("../drone/extraction-hints").HintStamp;
   };

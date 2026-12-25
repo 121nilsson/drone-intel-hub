@@ -34,7 +34,7 @@ export function SupplyPanel({ drone: d }: { drone: Drone }) {
           return (
             <li key={i}>
               <p>
-                {c.part}
+                {c.model ? `${c.part} (${c.model})` : c.part}
                 {n > 0 && (
                   <>
                     {" "}
@@ -57,6 +57,7 @@ export function SupplyPanel({ drone: d }: { drone: Drone }) {
                   c.manufacturer
                 )}{" "}
                 · <CountryBadge code={c.origin} />
+                {!c.sourceId && !c.evidence?.trim() && " · no source"}
               </p>
             </li>
           );

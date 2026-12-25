@@ -4,6 +4,7 @@ import { mergeDrones, unmergeDrone } from "./merge";
 import { removalImpact, removeDrone } from "./removal";
 import { restoreEntry } from "./retirement";
 import {
+  restoreComponent,
   restoreCounterpart,
   restoreEventDate,
   restorePayload,
@@ -46,6 +47,7 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     unmerge: (donorId) => unmergeDrone(donorId, d),
     restoreEntry: (id) => restoreEntry(id, d),
     restorePayload: (droneId, observation) => restorePayload(droneId, observation, d),
+    restoreComponent: (droneId, part) => restoreComponent(droneId, part, d),
     restoreStartingLabels: (droneId, labels) => restoreStartingLabels(droneId, labels, d),
     restoreEventDate: (droneId, dated) => restoreEventDate(droneId, dated, d),
     restoreCounterpart: (droneId, otherId) => restoreCounterpart(droneId, otherId, d),

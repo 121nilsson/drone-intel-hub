@@ -1,5 +1,14 @@
-import { componentKey, payloadKey, sensorKey } from "./merge-intelligence";
-import type { Drone, RFLink } from "./types";
+import { componentKey, foldSupplyName, formerComponentKey } from "./component-key";
+import { payloadKey, sensorKey } from "./merge-intelligence";
+import { isNamedMaker, partSays } from "./named-part";
+import { readingsOf, withoutReadings } from "./observation-sources";
+import type {
+  Drone,
+  PayloadObservation,
+  RFLink,
+  SensorObservation,
+  SupplyComponent,
+} from "./types";
 
 /**
  * What one queued reading put into an entry, as the names of facts, so exactly that can be taken
@@ -10,6 +19,27 @@ import type { Drone, RFLink } from "./types";
  */
 
 const key = (...parts: unknown[]) => parts.map((p) => String(p ?? "")).join("|");
+
+/**
+ * A part, payload or sensor is one row however many posts state it (observation-sources.ts), so its
+ * fact is one post's reading of it: undoing a merge takes out what that report said and leaves the
+ * row to the others. A record made before 2026-12-25 names the row alone (the `former` keys).
+ */
+const OF_POST = "§";
+const reading = (row: string, sourceId?: string, maker = "") =>
+  [row, maker, sourceId ?? ""].join(OF_POST);
+const partFact = (c: SupplyComponent) =>
+  reading(
+    key("component", componentKey(c)),
+    c.sourceId,
+    isNamedMaker(c.manufacturer) ? foldSupplyName(c.manufacturer) : "",
+  );
+const payloadFact = (p: PayloadObservation) => reading(key("payload", payloadKey(p)), p.sourceId);
+const sensorFact = (s: SensorObservation) => reading(key("sensor", sensorKey(s)), s.sourceId);
+
+/** The fact without which post says it: the part, payload or sensor itself; any other as it is. */
+export const statedFact = (fact: string): string =>
+  /^(?:component|payload|sensor)\|/.test(fact) ? fact.split(OF_POST)[0]! : fact;
 
 /** What a later report may fill in on a radio link the entry already has (`mergeLinks`). */
 const RF_FILLED = [
@@ -34,9 +64,9 @@ export function factKeys(d: Drone): Set<string> {
     keys.add(key("organization", l.organizationId, l.role));
     if (l.evidence) keys.add(key("organization", l.organizationId, l.role, "evidence"));
   }
-  for (const c of d.components) keys.add(key("component", componentKey(c)));
-  for (const p of d.payloads ?? []) keys.add(key("payload", payloadKey(p)));
-  for (const s of d.sensors ?? []) keys.add(key("sensor", sensorKey(s)));
+  for (const c of d.components.flatMap(readingsOf)) keys.add(partFact(c));
+  for (const p of (d.payloads ?? []).flatMap(readingsOf)) keys.add(payloadFact(p));
+  for (const s of (d.sensors ?? []).flatMap(readingsOf)) keys.add(sensorFact(s));
   for (const l of d.rf) {
     keys.add(key("rf", l.role, l.band));
     for (const p of RF_FILLED) if (l[p] !== undefined) keys.add(key("rf", l.role, l.band, p));
@@ -51,8 +81,8 @@ export const without = (a: ReadonlySet<string>, b: ReadonlySet<string>): Set<str
   new Set([...a].filter((k) => !b.has(k)));
 
 /**
- * The entry without the named facts. What a person ruled on stays: a reviewed claim, a payload put
- * back by hand, an alias with a verdict. So does an alias the system approved or demoted, which
+ * The entry without the named facts. What a person ruled on stays: a reviewed claim, a payload or
+ * part put back by hand, an alias with a verdict. So does an alias the system approved or demoted, which
  * rests on the reports it read and has a withdrawal of its own.
  */
 export function withoutFacts(d: Drone, facts: ReadonlySet<string>): Drone {
@@ -65,7 +95,11 @@ export function withoutFacts(d: Drone, facts: ReadonlySet<string>): Drone {
       return claims.length ? [{ ...s, claims }] : [];
     }),
     operators: d.operators.filter((o) => !has("operator", o)),
-    components: d.components.filter((c) => !has("component", componentKey(c))),
+    components: withoutReadings(
+      d.components,
+      (c) => facts.has(partFact(c)) || has("component", formerComponentKey(c)),
+      partSays,
+    ),
     rf: d.rf.flatMap((l) => {
       if (has("rf", l.role, l.band)) return [];
       const link = { ...l };
@@ -98,8 +132,15 @@ export function withoutFacts(d: Drone, facts: ReadonlySet<string>): Drone {
       return [link];
     });
   if (d.payloads)
-    next.payloads = d.payloads.filter((p) => p.kept || !has("payload", payloadKey(p)));
-  if (d.sensors) next.sensors = d.sensors.filter((s) => !has("sensor", sensorKey(s)));
+    next.payloads = withoutReadings(
+      d.payloads,
+      (p) => facts.has(payloadFact(p)) || has("payload", payloadKey(p)),
+    );
+  if (d.sensors)
+    next.sensors = withoutReadings(
+      d.sensors,
+      (s) => facts.has(sensorFact(s)) || has("sensor", sensorKey(s)),
+    );
   if (has("manufacturer", d.manufacturer)) delete next.manufacturer;
   // The ids are read from the text by the taxonomy, so they go with it.
   if (has("propulsion", d.propulsion)) {

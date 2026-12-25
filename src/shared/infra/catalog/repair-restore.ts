@@ -1,4 +1,10 @@
-import type { Drone, PayloadObservation, SystemRelationClaim } from "@/entities/drone/types";
+import type {
+  Drone,
+  PayloadObservation,
+  SupplyComponent,
+  SystemRelationClaim,
+} from "@/entities/drone/types";
+import { componentKey } from "@/entities/drone/component-key";
 import { withDatePutBack, type DatedEvent } from "@/entities/drone/event-date-repair";
 import { withInventedLabels, type StartingLabels } from "@/entities/drone/starting-data";
 import { recountSources } from "@/entities/drone/verification-sources";
@@ -46,6 +52,43 @@ export function restorePayload(
       updatedAt: at,
     };
   };
+  const next = apply(drone);
+  d.drones.upsert(next, apply);
+  return next;
+}
+
+/**
+ * See CatalogMutations.restoreComponent. As a payload: the part goes back marked `kept`, which is
+ * what stops the repair (`isMisreadPart`), a re-reading of its post and an undo from taking it out.
+ */
+export function restoreComponent(
+  droneId: string,
+  part: SupplyComponent,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  const drone = storedEntry(d.drones, droneId);
+  if (!drone || !part.part) return undefined;
+  const kept = { by: "analyst" as const, at };
+  const back: SupplyComponent = {
+    part: part.part,
+    manufacturer: part.manufacturer,
+    origin: part.origin,
+    ...(part.category ? { category: part.category } : {}),
+    ...(part.model ? { model: part.model } : {}),
+    ...(part.evidence ? { evidence: part.evidence } : {}),
+    ...(part.confidence !== undefined ? { confidence: part.confidence } : {}),
+    ...(part.sourceId ? { sourceId: part.sourceId } : {}),
+    kept,
+  };
+  const key = componentKey(back);
+  const apply = (fresh: Drone): Drone => ({
+    ...fresh,
+    components: fresh.components.some((c) => componentKey(c) === key)
+      ? fresh.components.map((c) => (componentKey(c) === key ? { ...c, kept: c.kept ?? kept } : c))
+      : [...fresh.components, back],
+    updatedAt: at,
+  });
   const next = apply(drone);
   d.drones.upsert(next, apply);
   return next;

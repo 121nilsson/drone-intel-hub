@@ -5,6 +5,7 @@ import {
   type PayloadObservation,
   type ReportedEvent,
   type ReportedEventSource,
+  type SupplyComponent,
 } from "@/entities/drone/types";
 
 /** One thing a catalogue repair took out of an entry, as its ledger event kept it. */
@@ -17,6 +18,7 @@ export type RepairRemoval =
       name: string;
       observation: PayloadObservation;
     }
+  | { kind: "component"; key: string; droneId: string; name: string; part: SupplyComponent }
   | { kind: "labels"; key: string; droneId: string; name: string; labels: StartingLabels }
   | { kind: "event_date"; key: string; droneId: string; name: string; dated: DatedEvent };
 
@@ -54,6 +56,23 @@ function observation(v: unknown): PayloadObservation | undefined {
     ...(evidence ? { evidence } : {}),
     ...(confidence !== undefined ? { confidence } : {}),
     ...(sourceId ? { sourceId } : {}),
+  };
+}
+
+function component(v: unknown): SupplyComponent | undefined {
+  const c = fields<keyof SupplyComponent>(v);
+  const part = text(c?.part);
+  if (!c || !part) return undefined;
+  const optional = (["category", "model", "evidence", "sourceId"] as const)
+    .map((k) => [k, text(c[k])] as const)
+    .filter(([, value]) => value);
+  const confidence = count(c.confidence);
+  return {
+    part,
+    manufacturer: text(c.manufacturer) ?? "Unknown",
+    origin: text(c.origin) ?? "??",
+    ...Object.fromEntries(optional),
+    ...(confidence !== undefined ? { confidence } : {}),
   };
 }
 
@@ -138,15 +157,19 @@ function datedEvent(v: unknown): DatedEvent | undefined {
 
 /**
  * What a `catalog_repaired` event's `before` holds, one row per counterpart link, per payload
- * observation, per entry whose starting data lost its labels and per event it gave another date. The ledger
+ * observation, per misread engine, per entry whose starting data lost its labels and per event it gave another date. The ledger
  * event is the system's own record, but it is read as data: anything that is not in the shape the
  * repair writes is left out.
  */
 export function repairRemovals(before: unknown): RepairRemoval[] {
-  const b = fields<"counterparts" | "payloads" | "startingLabels" | "eventDates">(before);
+  const b = fields<"counterparts" | "payloads" | "components" | "startingLabels" | "eventDates">(
+    before,
+  );
   const list = (v: unknown) =>
     Array.isArray(v)
-      ? v.map((x) => fields<"droneId" | "name" | "ids" | "observations" | "labels" | "events">(x))
+      ? v.map((x) =>
+          fields<"droneId" | "name" | "ids" | "observations" | "parts" | "labels" | "events">(x),
+        )
       : [];
   const out: RepairRemoval[] = [];
   for (const c of list(b?.counterparts)) {
@@ -176,6 +199,21 @@ export function repairRemovals(before: unknown): RepairRemoval[] {
           droneId,
           name: text(p.name) ?? droneId,
           observation: obs,
+        });
+    });
+  }
+  for (const c of list(b?.components)) {
+    const droneId = text(c?.droneId);
+    if (!c || !droneId || !Array.isArray(c.parts)) continue;
+    c.parts.forEach((raw, i) => {
+      const part = component(raw);
+      if (part)
+        out.push({
+          kind: "component",
+          key: `m|${droneId}|${i}`,
+          droneId,
+          name: text(c.name) ?? droneId,
+          part,
         });
     });
   }

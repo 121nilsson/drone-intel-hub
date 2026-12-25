@@ -11,6 +11,7 @@ import { CeilingsPanel } from "./ceilings-panel";
 import { CostPanel } from "./cost-panel";
 import { IncidentReaderPanel } from "./incident-reader-panel";
 import { MediaPanel } from "./media-panel";
+import { ReplyItemsPanel } from "./reply-items-panel";
 import { SourceHealthPanel } from "./source-health-panel";
 import { SwitchesPanel } from "./switches-panel";
 import { useCostReport, useOpsStatus, useSwitches } from "./use-operations-status";
@@ -30,6 +31,7 @@ const BEFORE = [
   { id: "switches", label: "Switches" },
 ];
 const AFTER = [
+  { id: "reading", label: "What reading lost" },
   { id: "cost", label: "Tokens and cost" },
   { id: "images", label: "Images" },
   { id: "source-health", label: "Source health" },
@@ -145,6 +147,7 @@ export function OperationsPage() {
       <IncidentReaderPanel id="incident-reading" />
       <SwitchesPanel id="switches" />
       {!ceilingsFirst && <CeilingsPanel id="ceilings" />}
+      <ReplyItemsPanel id="reading" />
       <CostPanel id="cost" />
       <MediaPanel id="images" />
       <ContextChart id={51} label="Image budgets" />

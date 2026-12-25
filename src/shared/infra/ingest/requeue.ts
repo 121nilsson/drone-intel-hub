@@ -1,5 +1,6 @@
 import { newestFirst } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { ENGINE_MAKERS } from "@/entities/drone/named-part";
 import type { Candidate } from "@/entities/drone/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
@@ -54,6 +55,56 @@ export function requeueStale(dispatches: DispatchRepository, limit: number): num
   for (const d of stale)
     dispatches.update(d.id, { status: "pending", attempts: 0, error: undefined, reanalyze: true });
   return stale.length;
+}
+
+/** Words of a report on what is inside a system: electronics, or a maker of engines or electronics. */
+const NAMES_PARTS = new RegExp(
+  [
+    String.raw`(?:electronic|foreign|western|chinese) components?|microchips?|microcontrollers?|microelectronics`,
+    String.raw`м[иі]кросхем\p{L}*|м[иі]кроконтрол+ер\p{L}*|(?:[еэ]лектронн|іноземн|иностранн)\p{L}* компонент\p{L}*`,
+    String.raw`Jetson|Raspberry Pi|STM32\p{L}?\d*|Texas Instruments|Analog Devices|STMicroelectronics|NVIDIA|Infineon|NXP|Xilinx|u-blox|Kometa|Комета`,
+    ENGINE_MAKERS,
+  ]
+    .map((words) => `(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`)
+    .join("|"),
+  "iu",
+);
+
+/**
+ * A post read under the present version by a reading that lost its parts: until 2026-12-25 every part
+ * a model named was dropped, and the version was not raised for the fix, so the stale sweep passes
+ * these by. Such a reading has no item counts (reply-items.ts). Once per post, and only one that
+ * names electronics or a maker of engines: 64 of the 2,542 read by then.
+ */
+export function lostItsParts(d: RawDispatch): boolean {
+  return (
+    d.status === "processed" &&
+    d.pipelineVersion === PIPELINE_VERSION &&
+    !d.partsRequeuedAt &&
+    !!d.analysis &&
+    d.analysis.engine !== "heuristic" &&
+    !d.analysis.replyItems &&
+    // Without `postText`'s own headers, which name the image reader's provider ("nvidia/...").
+    [d.text, ...(d.imageText ?? []).map((i) => i.text)].some((t) => NAMES_PARTS.test(t))
+  );
+}
+
+/** Hand up to `limit` such posts back, newest first, as the stale sweep does. */
+export function requeueForParts(
+  dispatches: DispatchRepository,
+  limit: number,
+  at = new Date().toISOString(),
+): number {
+  const due = newestFirst(dispatches.list().filter(lostItsParts)).slice(0, Math.max(0, limit));
+  for (const d of due)
+    dispatches.update(d.id, {
+      status: "pending",
+      attempts: 0,
+      error: undefined,
+      reanalyze: true,
+      partsRequeuedAt: at,
+    });
+  return due.length;
 }
 
 /** How often one post is handed back because a model did not answer; after that it stays as read. */

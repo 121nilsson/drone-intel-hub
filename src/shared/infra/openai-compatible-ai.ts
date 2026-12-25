@@ -27,6 +27,7 @@ import {
   EXTRACTION_PROMPT_HASH,
   EXTRACTION_PROMPT_VERSION,
   EXTRACTION_SCHEMA_VERSION,
+  countReplyItems,
 } from "@/shared/contracts/extraction.schema";
 import { mentionsName } from "./heuristic-ai";
 import { preferredKeys } from "@/entities/drone/spec-key-healing";
@@ -208,6 +209,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
         promptVersion: EXTRACTION_PROMPT_VERSION,
         promptHash: EXTRACTION_PROMPT_HASH,
         analyzedAt: new Date().toISOString(),
+        replyItems: countReplyItems(decoded),
         ...(hints ? { hints: hints.stamp } : {}),
       },
     };

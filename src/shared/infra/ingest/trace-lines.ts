@@ -1,3 +1,4 @@
+import { REPLY_LISTS } from "@/entities/drone/reply-items";
 import { MAX_ATTEMPTS, type RawDispatch } from "@/entities/dispatch/types";
 import { type PipelineDeps, type PipelineResult } from "@/shared/infra/ingest/pipeline";
 import { traceLevel } from "@/shared/infra/pipeline-trace";
@@ -52,6 +53,11 @@ export function describeItem(
     added = "queued for review";
   }
 
+  const unread = REPLY_LISTS.flatMap((list) => {
+    const n = e.metadata?.replyItems?.[list];
+    return n?.dropped ? [`${list} ${n.dropped}/${n.listed}`] : [];
+  });
+
   return [
     `${index}/${total}`,
     d.sourceName,
@@ -59,6 +65,7 @@ export function describeItem(
     e.metadata?.model ? `model=${e.metadata.model}` : undefined,
     `conf=${Math.round(e.confidence * 100)}%`,
     `found ${found}`,
+    ...(unread.length ? [`unreadable=${unread.join(",")}`] : []),
     ...(t?.reasons.length ? [`why=${t.reasons.join(",")}`] : []),
     ...(t?.degraded.length ? [`degraded=${t.degraded.join(";")}`] : []),
     ...(r.relatedCandidates?.length ? [plural(r.relatedCandidates.length, "related")] : []),

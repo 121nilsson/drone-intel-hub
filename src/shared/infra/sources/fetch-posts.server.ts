@@ -53,6 +53,7 @@ import {
   fetchingProgress,
   processPending,
   REANALYSIS_BATCH,
+  requeueForParts,
   progressFromItem,
   type SyncReport,
   type WorkProgress,
@@ -388,6 +389,10 @@ export async function fetchAllSources(
       console.log(
         `[sources:sync] queued ${rereadCount} post(s) read without a model to be read again`,
       );
+    // Then posts whose parts were read and dropped (requeue.ts), while a model is there to read them.
+    const forParts = useRemote ? requeueForParts(dispatches, REANALYSIS_BATCH - rereadCount) : 0;
+    rereadCount += forParts;
+    if (forParts) console.log(`[sources:sync] queued ${forParts} post(s) to have their parts read`);
     const reread = await requeueStaleWhenClear(dispatches, REANALYSIS_BATCH - rereadCount);
     if (reread.requeued)
       console.log(`[sources:sync] queued ${reread.requeued} older post(s) for re-analysis`);

@@ -1,7 +1,9 @@
 import { propulsionIdFor, type TaxonomyTerm } from "@/entities/normalization/taxonomy";
+import { isEngineMisread } from "./named-part";
+import { readingsOf } from "./observation-sources";
 import { isWeaponCount } from "./payload-kind";
 import { sensorCategoryFor } from "./sensor-kind";
-import type { Drone, PayloadObservation, SensorObservation } from "./types";
+import type { Drone, PayloadObservation, SensorObservation, SupplyComponent } from "./types";
 
 /**
  * The categorical values of one entry brought to one form (called by repairDrone). Nothing the
@@ -16,11 +18,27 @@ export interface CategoryRepair {
   propulsionId?: string;
   sensors?: SensorObservation[];
   payloads?: PayloadObservation[];
-  changes: Array<{ kind: "propulsion" | "sensors" | "payloads"; detail: string }>;
+  components?: SupplyComponent[];
+  changes: Array<{ kind: "propulsion" | "sensors" | "payloads" | "components"; detail: string }>;
 }
 
-/** `terms` is the stored taxonomy, so an alias mapped on the Taxonomy page fills a missing id. */
-export function repairCategories(drone: Drone, terms?: readonly TaxonomyTerm[]): CategoryRepair {
+/** Whether a stored payload is a count of weapons in every post that states it. */
+export const isCountedPayload = (p: PayloadObservation): boolean =>
+  !p.kept && readingsOf(p).every(isWeaponCount);
+
+/** Whether a stored part is what the engine rule took for an engine, in every post that states it. */
+export const isMisreadPart = (c: SupplyComponent, systemKeys: ReadonlySet<string>): boolean =>
+  !c.kept && readingsOf(c).every((r) => isEngineMisread(r, systemKeys));
+
+/**
+ * `terms` is the stored taxonomy, so an alias mapped on the Taxonomy page fills a missing id.
+ * `systemKeys` are the catalogue's names (named-part.ts); without them no part is judged.
+ */
+export function repairCategories(
+  drone: Drone,
+  terms?: readonly TaxonomyTerm[],
+  systemKeys?: ReadonlySet<string>,
+): CategoryRepair {
   const changes: CategoryRepair["changes"] = [];
   const out: CategoryRepair = { changes };
 
@@ -55,7 +73,7 @@ export function repairCategories(drone: Drone, terms?: readonly TaxonomyTerm[]):
 
   // A count of weapons used or held in stock, filed as a payload by a post that only names the system.
   const payloads = drone.payloads ?? [];
-  const kept = payloads.filter((p) => !isWeaponCount(p));
+  const kept = payloads.filter((p) => !isCountedPayload(p));
   if (kept.length !== payloads.length) {
     out.payloads = kept;
     for (const p of payloads)
@@ -64,6 +82,20 @@ export function repairCategories(drone: Drone, terms?: readonly TaxonomyTerm[]):
           kind: "payloads",
           detail: `dropped "${p.name} × ${p.quantity}": a count of weapons, not a payload (“${p.evidence}”)`,
         });
+  }
+
+  // The aircraft, its class or its builder, stored as an engine by the rule (named-part.ts).
+  if (systemKeys) {
+    const parts = drone.components.filter((c) => !isMisreadPart(c, systemKeys));
+    if (parts.length !== drone.components.length) {
+      out.components = parts;
+      for (const c of drone.components)
+        if (!parts.includes(c))
+          changes.push({
+            kind: "components",
+            detail: `dropped engine "${c.model}": the words name the aircraft, not its engine (“${c.evidence}”)`,
+          });
+    }
   }
   return out;
 }

@@ -17,7 +17,14 @@ const drone = (id: string, origin: string, operators: string[], over = {}): Dron
     specs: [],
     rf: [],
     components: [
-      { part: "Motor", model: "2807", manufacturer: "T-Motor", category: "Motor", origin: "CN" },
+      {
+        part: "Motor",
+        model: "2807",
+        manufacturer: "T-Motor",
+        category: "Motor",
+        origin: "CN",
+        sourceId: `post|${id}`,
+      },
     ],
     evolution: [],
     counterpartIds: [],
@@ -32,6 +39,15 @@ describe("shared across sides", () => {
     expect(motor([drone("a", "CN", ["RU"]), drone("b", "CN", ["UA"])]).sharedAcrossSides).toBe(
       true,
     );
+  });
+
+  it("is not set by a part no report states, as the starting data's", () => {
+    const seeded = drone("b", "CN", ["UA"]);
+    const { sourceId: _none, ...bare } = seeded.components[0]!;
+    void _none;
+    const pivot = supplyPivot([drone("a", "CN", ["RU"]), { ...seeded, components: [bare] }]);
+    expect(pivot.components[0]).toMatchObject({ sharedAcrossSides: false, reportCount: 1 });
+    expect(pivot.makers[0]!.sharedAcrossSides).toBe(false);
   });
 
   it("is not set by systems of several origins that are not on both sides", () => {

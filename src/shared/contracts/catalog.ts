@@ -4,6 +4,7 @@ import type {
   DroneScope,
   FlightProfile,
   PayloadObservation,
+  SupplyComponent,
   RelationKind,
   SpecAttribute,
   SpecClaim,
@@ -61,6 +62,12 @@ export interface CatalogMutations {
    * leaves it from then on. Returns the entry, or undefined when the entry is gone.
    */
   restorePayload(droneId: string, observation: PayloadObservation): Drone | undefined;
+  /**
+   * Put back a part the catalogue repair dropped as a misread engine, as the ledger's
+   * `catalog_repaired` event kept it. It is marked kept, so neither the repair nor a re-reading of
+   * its post takes it out again. Returns the entry, or undefined when the entry is gone.
+   */
+  restoreComponent(droneId: string, part: SupplyComponent): Drone | undefined;
   /**
    * Put back the outlets and dates the catalogue repair took off an entry's starting data, as the
    * `catalog_repaired` event kept them. They are marked kept, so the repair leaves them from then

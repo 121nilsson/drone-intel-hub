@@ -3,6 +3,7 @@ import type {
   SensorObservation,
   SupplyComponent,
 } from "@/entities/drone/types";
+import { ENGINE_RULE_PART } from "@/entities/drone/component-key";
 import { NAME_STOPWORDS } from "@/entities/drone/catalog-names";
 import { alt, type CountedNoun, type GuidanceMode } from "@/shared/lexicons";
 import { extractCountedNouns, type AddSpec } from "./common";
@@ -179,7 +180,7 @@ const PROPULSION = new RegExp(
 export function extractPropulsion(raw: string, sink: ObservationSink) {
   for (const m of raw.matchAll(PROPULSION)) {
     sink.components.push({
-      part: "Engine / motor",
+      part: ENGINE_RULE_PART,
       manufacturer: "Unknown",
       origin: "??",
       model: m[1]!.trim(),
