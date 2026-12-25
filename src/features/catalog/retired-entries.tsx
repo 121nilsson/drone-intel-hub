@@ -7,7 +7,7 @@ import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn, Tag } from "@/shared/ui/primitives";
 
 /**
- * The entries the system retired because their name is not a system's (entities/drone/
+ * The entries the system retired because they are not systems (entities/drone/
  * entry-retirement.ts), with the reason and the way back. A retired entry keeps every claim; the
  * only thing the system did was leave it out of the catalogue readers see.
  */
@@ -39,8 +39,9 @@ export function RetiredEntries() {
       onToggle={() => setOpen((o) => !o)}
     >
       <p className="text-xs text-muted-foreground">
-        These names are not systems by the rules that keep such names out of the catalogue. Each
-        entry keeps its claims. Restoring one puts it back and the system never retires it again.
+        These are not systems, by the rules that keep such names out of the catalogue or by two AI
+        readers that agreed on it from the reports. Each entry keeps its claims. Restoring one puts
+        it back and the system never retires it again.
       </p>
       <ul className="mt-3 space-y-2">
         {retired.map((d) => (

@@ -6,7 +6,7 @@ import { SourceRef } from "@/shared/ui/links";
 import { Btn, Eyebrow } from "@/shared/ui/primitives";
 
 /**
- * What the dossier shows for an entry the system retired (its name is not a system's): the entry
+ * What the dossier shows for an entry the system retired (it is not a system): the entry
  * is left out of the catalogue, so the page says so, with the reason and the way back. Nothing of
  * the entry was deleted.
  */
@@ -23,6 +23,11 @@ export function RetiredNotice({ drone }: { drone: Drone }) {
         <p className="mt-1">
           {auto?.reason ?? "The system retired this entry because its name is not a system's."}
         </p>
+        {auto?.basis?.quotes.map((q) => (
+          <p key={q.reader} className="mt-1 [overflow-wrap:anywhere]">
+            “{q.quote}”
+          </p>
+        ))}
         <p className="mt-1 text-muted-foreground">
           It keeps its {held.length} claim(s) and {events.length} event(s), and is not in the
           catalogue until it is restored.

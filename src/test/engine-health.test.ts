@@ -35,8 +35,15 @@ describe("systems with a confirmed headline figure", () => {
         system("c", [claim("rejected")]),
         system("d", [claim("verified")], { scope: "other" }),
         system("e", [claim("verified")], { mergedInto: "a" }),
+        system("f", [claim("verified")], { scope: "unmanned" }),
+        system("g", [claim("uncertain")], { scope: "counter_uas" }),
       ]),
-    ).toEqual({ systems: 3, withFigure: 2, confirmed: 1 });
+    ).toEqual({
+      systems: 5,
+      withFigure: 4,
+      confirmed: 2,
+      scoped: { systems: 2, confirmed: 1 },
+    });
   });
 });
 
@@ -47,7 +54,12 @@ describe("the count against an earlier one", () => {
     confirmed,
     systems: 300,
   });
-  const now = { systems: 310, withFigure: 60, confirmed: 40 };
+  const now = {
+    systems: 310,
+    withFigure: 60,
+    confirmed: 40,
+    scoped: { systems: 80, confirmed: 30 },
+  };
 
   it("holds today against the last count a week old, not the newest or the oldest", () => {
     expect(headlineTrend(now, [point(20, 5), point(8, 30), point(1, 39)], at)).toBe(

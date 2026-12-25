@@ -71,6 +71,10 @@ export async function identityLoopSetup(
     reports?: ReportsByName;
     dispatches?: RawDispatch[];
     at: string;
+    /** The posts filed under each entry. */
+    filed?: ReportsByName;
+    /** The posts still in the archive, by id; without it none is found by id. */
+    texts?: () => { id: string; text: string; status?: string }[];
     /** Earlier ledger events, as byActions returns them. */
     history?: AutonomyEvent[];
   },
@@ -98,7 +102,11 @@ export async function identityLoopSetup(
     backend,
     verification: {
       ...nullVerificationRepo,
-      postTexts: async () => [],
+      postTexts: async (ids) =>
+        (opts.texts?.() ?? [])
+          .filter((p) => ids.includes(p.id))
+          .map((p) => ({ ...p, created_at: new Date(opts.at) })),
+      postsFiledUnder: async (droneId) => opts.filed?.[droneId] ?? [],
       recordUsage: async () => {},
       postsMentioning: async (name: string) => {
         read.push(name);

@@ -16,7 +16,7 @@ import {
  * the source of truth; this is how the loop's behaviour is audited and rolled back.
  */
 
-/** Heartbeats kept. Decisions are never pruned: `reversed_by` links point into them. */
+/** Heartbeats kept of each kind, so a busy loop never shortens another's memory. Decisions are never pruned: `reversed_by` links point into them. */
 const KEEP_HEARTBEATS = 2000;
 
 export interface AutonomyEventInput {
@@ -59,7 +59,7 @@ export async function recordAutonomyEvent(input: AutonomyEventInput): Promise<st
     });
     if ((HEARTBEAT_EVENT_KINDS as readonly string[]).includes(input.action)) {
       // Only heartbeat kinds, by explicit list, and never a row another event points back at.
-      await ledger.pruneHeartbeats([...HEARTBEAT_EVENT_KINDS], KEEP_HEARTBEATS);
+      await ledger.pruneHeartbeats([input.action], KEEP_HEARTBEATS);
     }
   } catch (e) {
     console.error("[autonomy] could not record event", e);

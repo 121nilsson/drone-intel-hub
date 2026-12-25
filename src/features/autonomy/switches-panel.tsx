@@ -182,8 +182,8 @@ export function SwitchesPanel({ id }: { id?: string }) {
       <p className="text-xs text-muted-foreground">
         A switch is read from its environment variable each time its loop runs, so changing one
         takes a restart or redeploy with the variable set (the value off turns it off; unset or
-        empty keeps the default; any other value counts as on). incident_reading has a button above
-        instead, and its variable can only turn it off.
+        empty keeps the default; any other value counts as on). incident_reading and identity_kind
+        have a button above instead, and their variables can only turn them off.
       </p>
       {error && (
         <p role="alert" className="mt-2 text-xs text-destructive">

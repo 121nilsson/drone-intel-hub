@@ -163,6 +163,12 @@ export async function runScopePromotion(
       await save({ ...doc, scopeAuto: { ...doc.scopeAuto!, checkedAt: at } });
       continue;
     }
+    // Two readers gave it because too few sources write a class word (entry-kind.server.ts), so
+    // that the sources still do not settle it says nothing: only another class from them does.
+    if (doc.scopeAuto?.basis && !gate.pass) {
+      await save({ ...doc, scopeAuto: { ...doc.scopeAuto, checkedAt: at } });
+      continue;
+    }
     const reason = gate.pass
       ? `the reports now settle it as ${gate.scope}, not ${doc.scope}`
       : gate.blocks.join("; ");

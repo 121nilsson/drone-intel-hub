@@ -26,7 +26,10 @@ export function ConfirmedToday() {
         {trend} {n(s.withFigure - s.confirmed)} more have one that is not confirmed, and{" "}
         {n(s.systems - s.withFigure)} have none. A headline figure is range, speed, endurance,
         payload, weight, size or altitude; systems that are neither unmanned nor counter-drone are
-        left out.{" "}
+        left out. Of the {n(s.scoped.systems)} known to be one of those two, {n(s.scoped.confirmed)}{" "}
+        have a confirmed one
+        {s.scoped.systems > 0 && ` (${pct(s.scoped.confirmed / s.scoped.systems)})`}; for the rest
+        the system does not know yet what they are.{" "}
         <Link to="/catalog" search={{ ev: "confirmed" }} className="text-primary hover:underline">
           Systems with any confirmed figure
         </Link>

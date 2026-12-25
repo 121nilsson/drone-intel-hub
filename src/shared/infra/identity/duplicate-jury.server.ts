@@ -51,8 +51,9 @@ import { decisionWithdrawal } from "./withdraw-decision.server";
 /**
  * The duplicate jury: possible-duplicate pairs the deterministic gate cannot decide
  * (`duplicateStanding` "undecided") are read blind by the AI brake's two readers
- * (entities/drone/duplicate-jury.ts says what counts as agreement). It is the one place a model's
- * reading lets a loop act, and only because:
+ * (entities/drone/duplicate-jury.ts says what counts as agreement). With what an entry is
+ * (entry-kind.server.ts) it is one of two places where a model's reading lets a loop act, and only
+ * because:
  * - a reader counts only while its control error is within the brake's budget (the same controls,
  *   the same minimum): until both have earned a vote the run asks controls and decides nothing;
  * - both must agree and each quote a report they were shown;

@@ -119,13 +119,21 @@ both been monitored long enough, are two witnesses. The gates then rest on the h
 numbered sibling, an analyst's rejection, figures far apart), the per-run caps, the daily recheck,
 the invariants job and the AI jury, all of which withdraw rather than prevent.
 
-The duplicate jury (`src/shared/infra/identity/duplicate-jury.server.ts`) is the one loop where two
-models' reading of posts decides an identity question. One post that says "X, also known as Y" can
+Two loops let two models' reading of posts decide an identity question. One is the duplicate jury
+(`src/shared/infra/identity/duplicate-jury.server.ts`). One post that says "X, also known as Y" can
 be quoted by both readers, so a single planted post can carry a merge the two-source rule would
 refuse. What limits it: a flagged post is not shown, the quote must be in a shown post and name
 both entries, every hard block of the merge gate still refuses, the merge is cautioned, one a run,
 rechecked daily and sampled by the brake, and an analyst's unmerge rejects the pair for good. A
 planted "X is not Y" can likewise keep a true duplicate apart until the mark is withdrawn.
+
+The other says what an entry is (`src/shared/infra/identity/entry-kind.server.ts`). Most entries it
+reads have one post, so a planted post can give an entry the wrong scope, which moves it between
+lists and counts, or have it retired. What limits it: a flagged post is not shown, nor one that is not filed under
+the entry, both models must quote a sentence that names the entry, a scope files nothing, an entry with a figure that counts, a
+relation or an analyst's touch is never retired, a retired entry keeps everything and is listed on
+the Systems page with a way back, at most three are retired a run, and two independent sources that
+write another class replace a scope the readers set.
 
 ### A channel getting itself adopted as a source
 

@@ -9,6 +9,7 @@ import { BackupPanel } from "./backup-panel";
 import { nearCeilings } from "./ceilings";
 import { CeilingsPanel } from "./ceilings-panel";
 import { CostPanel } from "./cost-panel";
+import { EntryKindPanel } from "./entry-kind-panel";
 import { IncidentReaderPanel } from "./incident-reader-panel";
 import { MediaPanel } from "./media-panel";
 import { ReplyItemsPanel } from "./reply-items-panel";
@@ -19,7 +20,8 @@ import { useCostReport, useOpsStatus, useSwitches } from "./use-operations-statu
 /**
  * Whether the engine is running: which loops are switched on, when each job last ran and what it
  * said, what the AI work costs against its daily ceilings, which sources fail to fetch, and whether
- * the backups would restore. Read-only but for the incident reader's button. What the loops decided
+ * the backups would restore. Read-only but for the buttons of the incident
+ * reader and of the readers that say what an entry is. What the loops decided
  * is on the Ledger page, how well the checks are measured on the Autonomy page, and what the
  * providers and models have left on the AI performance page.
  */
@@ -28,6 +30,7 @@ const CEILINGS = { id: "ceilings", label: "Daily ceilings" };
 const BEFORE = [
   { id: "jobs", label: "Jobs" },
   { id: "incident-reading", label: "Incident reading" },
+  { id: "entry-kind", label: "What each entry is" },
   { id: "switches", label: "Switches" },
 ];
 const AFTER = [
@@ -119,7 +122,7 @@ export function OperationsPage() {
           <>
             Whether the engine is running: which loops are on, when each job last ran, what the AI
             work costs, which sources fail, and whether the backups restore. Only incident reading
-            is switched on and off here.
+            and what each entry is are switched on and off here.
             <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
               <Link to="/ledger" className="hover:text-foreground">
                 Ledger: what it decided →
@@ -145,6 +148,7 @@ export function OperationsPage() {
 
       <JobStatusView id="jobs" status={jobs} />
       <IncidentReaderPanel id="incident-reading" />
+      <EntryKindPanel id="entry-kind" />
       <SwitchesPanel id="switches" />
       {!ceilingsFirst && <CeilingsPanel id="ceilings" />}
       <ReplyItemsPanel id="reading" />

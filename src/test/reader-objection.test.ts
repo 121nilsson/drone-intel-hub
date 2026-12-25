@@ -287,6 +287,7 @@ describe("the vote and the objection on the server: ledger and switch", () => {
     postsForVerification: async () => [],
     postTexts: async () => [],
     postsMentioning: async () => [],
+    postsFiledUnder: async () => [],
     askedClaimIds: async () => [],
     realErrorVerdicts: async () => [],
     challengerVerdicts: async () => [],

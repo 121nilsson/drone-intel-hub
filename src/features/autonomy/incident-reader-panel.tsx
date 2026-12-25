@@ -1,12 +1,8 @@
-import { useState } from "react";
-import { Switch } from "@/components/ui/switch";
 import type { OutputBudget } from "@/shared/contracts/ai-budget";
 import type { IncidentReaderStatus } from "@/shared/contracts/incidents";
-import type { SwitchState } from "@/shared/contracts/switches-report";
-import { setSwitch } from "@/shared/infra/autonomy/switches.functions";
 import { fetchIncidentReader } from "@/shared/infra/incidents/reader.functions";
-import { Panel, Tag } from "@/shared/ui/primitives";
-import { useSwitches } from "./use-operations-status";
+import { Panel } from "@/shared/ui/primitives";
+import { ButtonSwitch, type SwitchSays } from "./button-switch";
 import { useShared } from "./use-shared-load";
 
 /**
@@ -14,19 +10,10 @@ import { useShared } from "./use-shared-load";
  * how it did on posts whose answer is known, and what it has left to read and to spend.
  */
 
-const SWITCH = "incident_reading";
 const n = (v: number) => v.toLocaleString("en-US");
 
-function stateOf(s: SwitchState, status: IncidentReaderStatus | null) {
-  if (s.button?.offBecause === "environment")
-    return { tag: "off", tone: "warning", why: `${s.env}=off in the environment overrides this.` };
-  if (s.button?.offBecause === "unreadable")
-    return {
-      tag: "unknown",
-      tone: "warning",
-      why: "Its setting could not be read from the database. Nothing is read until it can be.",
-    };
-  if (!s.on) return { tag: "off", tone: "muted", why: "It has not been switched on." };
+/** What the loop does while it is on. */
+function saysOf(status: IncidentReaderStatus | null): SwitchSays {
   if (status?.stopped)
     return { tag: "on, not reading", tone: "warning", why: `Not reading: ${status.stopped}.` };
   if (status?.newPostsWait)
@@ -69,28 +56,8 @@ function Controls({ status }: { status: IncidentReaderStatus }) {
 }
 
 export function IncidentReaderPanel({ id }: { id?: string }) {
-  const switches = useSwitches();
   const reader = useShared("ops:incident-reader", fetchIncidentReader);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const setting = switches.data?.switches.find((s) => s.name === SWITCH);
   const status = reader.data;
-  const state = setting && stateOf(setting, status);
-  const failed = error ?? switches.error ?? reader.error;
-
-  const change = async (on: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await setSwitch({ data: { name: SWITCH, on } });
-      switches.reload();
-      reader.reload();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <Panel id={id} title="Incident reading">
@@ -98,29 +65,13 @@ export function IncidentReaderPanel({ id }: { id?: string }) {
         A model reads reports worded like an attack and copies out strikes, shootdowns, sightings
         and captures for the Events page.
       </p>
-      {failed && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {error ? "Not changed" : "Could not be read"}: {failed}
-        </p>
-      )}
-      {!setting && !failed && <p className="mt-2 text-xs text-muted-foreground">Loading…</p>}
-      {setting && state && (
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-          <Switch
-            aria-label="Read incidents"
-            checked={setting.on}
-            disabled={
-              busy ||
-              (!!setting.button?.offBecause && setting.button.offBecause !== "not_switched_on")
-            }
-            onCheckedChange={change}
-          />
-          <Tag tone={state.tone as "success" | "warning" | "muted"} mono>
-            {state.tag}
-          </Tag>
-          <span className="min-w-0">{state.why}</span>
-        </div>
-      )}
+      <ButtonSwitch
+        name="incident_reading"
+        label="Read incidents"
+        says={saysOf(status)}
+        failed={reader.error}
+        onChanged={reader.reload}
+      />
       {status && (
         <dl className="mt-3 text-sm">
           <Row label="Reads with">

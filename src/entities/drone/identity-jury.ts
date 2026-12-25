@@ -17,9 +17,9 @@ import type { Drone } from "./types";
  * It only ever takes back: when both readers that have earned a vote give the answer that says
  * the decision was wrong, each quoting a sentence that is in the reports, the decision is withdrawn
  * through its loop's own withdrawal and counts as a reversal. Any other outcome changes nothing.
- * The brake itself never lets a loop act; the one place the same readers do is the duplicate jury
- * (duplicate-jury.ts), for pairs the merge gate cannot decide, and its decisions are in this
- * brake's sample too.
+ * The brake itself never lets a loop act. The same readers do in two places: the duplicate jury
+ * (duplicate-jury.ts), for pairs the merge gate cannot decide, whose decisions are in this brake's
+ * sample too, and what an entry is (entry-kind.ts).
  */
 
 export type JuryAnswer = "same" | "variant" | "different" | "unclear";

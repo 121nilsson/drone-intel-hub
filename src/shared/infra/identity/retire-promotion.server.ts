@@ -177,7 +177,9 @@ export async function runRetirePromotion(
     if (!retiredInForce(doc)) continue;
     const failure = entryNameFailure(doc, collective);
     const protection = retireProtection(doc, context(), failure?.about);
-    if (failure && !protection) {
+    // Two readers retired it for what the reports say it is (entry-kind.server.ts): a name that
+    // passes the rules is why it came to them. A protection restores it like any other.
+    if ((failure || doc.retiredAuto?.rule === "readers") && !protection) {
       if (olderThan(doc.retiredAuto?.checkedAt, now.getTime()))
         await save({ ...doc, retiredAuto: { ...doc.retiredAuto!, checkedAt: at } });
       continue;

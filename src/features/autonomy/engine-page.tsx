@@ -231,6 +231,11 @@ function IsItImproving() {
           {num(n.systems - n.withFigure)} have none. A headline figure is range, speed, endurance,
           payload, weight, size or altitude.
         </p>
+        <p className="text-xs text-muted-foreground">
+          Of the {num(n.scoped.systems)} known to be unmanned or counter-drone,{" "}
+          {num(n.scoped.confirmed)} have a confirmed one
+          {n.scoped.systems > 0 && ` (${pct(n.scoped.confirmed / n.scoped.systems)})`}.
+        </p>
         <p className="text-xs text-muted-foreground">{trend}</p>
       </div>
     </Panel>

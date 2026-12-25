@@ -3,6 +3,27 @@
 Part of the [lift plan](lift-plan.md). It gives two model readers a say in an
 identity question; the owner said yes on 2026-12-25.
 
+**Status 2026-12-25:** built. The first proof passed:
+
+- Controls with a report, by Wikidata's class: 40 names unmanned, 25 counter-UAS, 36 other, 45 that
+  are no system.
+- 206 control questions to each reader. Neither gave a wrong `unmanned` or `other` in 31 to 54
+  answers each (bounds 5.4 to 9.2 %). `counter_uas` had 2 wrong of 47 and 1 of 42. Both called a known
+  system "not a system" 3 times of 147 (bound 5.2 %), all where a post used a common word spelled like
+  the name ("a dedicated grant program" for the GrANT). A post must now name the entry (`namesEntry`),
+  for controls and entries alike.
+- 60 open entries: the readers agreed with quotes on 40. An independent agent read the same 40 without
+  seeing the answers and gave the same answer on all 40. None of the 40 was "not a system", so how
+  well that answer does on real entries is not known.
+
+The review found that the trial had shown the newest reports with the same _name_, also about another
+thing ("BLADE, the robotics company"). Only reports filed under the entry are shown now: 1,026 of the
+1,295 open entries have one that names them (2026-12-25), and the other 269 are left alone.
+
+Votes are earned again in operation. What is left is the 7 days under the switch.
+
+Not built: showing how often a reader agrees with the scopes already stored (point 3).
+
 ## Problem
 
 1,218 of 1,530 entries have no scope, so every list and percentage mixes drones with other things. In

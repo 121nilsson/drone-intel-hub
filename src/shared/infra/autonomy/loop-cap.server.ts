@@ -1,5 +1,5 @@
 import { WITHDRAWAL_OF, type AutonomyEventKind } from "@/shared/contracts/verification";
-import { loopCap, type LoopCap } from "@/shared/infra/autonomy/loop-cap";
+import { loopCap, ownEvents, type LoopCap } from "@/shared/infra/autonomy/loop-cap";
 import { serverServices } from "@/shared/infra/server-services.server";
 
 /** Events read per cap: far above what the largest ceiling needs (10 steps of 10 survivors). */
@@ -26,7 +26,7 @@ export async function readLoopCap(
       [...applied, ...withdrawals],
       EVENTS_READ,
     );
-    result = loopCap(events, now, { max });
+    result = loopCap(ownEvents(loop, events), now, { max });
   } catch (e) {
     console.error(`[${loop}] could not read the ledger for the cap`, e);
     result = { cap: 1, survived: 0, reversalRate: null, reason: "ledger unreadable" };

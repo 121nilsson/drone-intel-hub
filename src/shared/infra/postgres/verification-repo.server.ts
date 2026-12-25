@@ -26,6 +26,22 @@ const imageTextFrom = (value: unknown): ImageText[] =>
       : [],
   );
 
+type PostWithMedia = VerificationPostRow & { media: unknown };
+
+/** The columns of a post a loop reads, for a query over `dispatches`. */
+const postColumns = () => db()`id, data->>'sourceName' as "sourceName", data->>'url' as url,
+           data->>'text' as text, content_hash as "contentHash",
+           data->>'publishedAt' as "publishedAt", data->'media' as media,
+           (data->'injectionSuspect' is not null) as "injectionSuspect",
+           (data->'injectionReview'->>'verdict' = 'cleared') as "injectionCleared"`;
+
+/** Reduced in TypeScript, so the rule for what counts as an evidence image is entities/media's. */
+const withPhotos = (rows: readonly PostWithMedia[]): VerificationPostRow[] =>
+  rows.map(({ media, ...row }) => {
+    const photos = evidencePhotos(Array.isArray(media) ? (media as DispatchMedia[]) : undefined);
+    return photos.length ? { ...row, photos } : row;
+  });
+
 /** PostgreSQL adapter for VerificationRepo. */
 export function createPostgresVerificationRepo(): VerificationRepo {
   return {
@@ -48,30 +64,33 @@ export function createPostgresVerificationRepo(): VerificationRepo {
 
     async postTexts(ids) {
       return await db()<PostTextRow[]>`
-            select id, data->>'text' as text, created_at from dispatches where id = any(${[...ids]})`;
+            select id, data->>'text' as text, created_at, status from dispatches where id = any(${[...ids]})`;
     },
 
     async postsMentioning(term, limit) {
       // LIKE metacharacters in the term are literal: an alias may contain "_" or "%".
       const pattern = `%${term.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
-      const rows = await db()<(VerificationPostRow & { media: unknown })[]>`
-    select id, data->>'sourceName' as "sourceName", data->>'url' as url, data->>'text' as text,
-           content_hash as "contentHash", data->>'publishedAt' as "publishedAt",
-           data->'media' as media,
-           (data->'injectionSuspect' is not null) as "injectionSuspect",
-           (data->'injectionReview'->>'verdict' = 'cleared') as "injectionCleared"
+      return withPhotos(
+        await db()<PostWithMedia[]>`
+    select ${postColumns()}
       from dispatches
      where coalesce(data->>'text', '') <> '' and data->>'text' ilike ${pattern}
        and status <> 'irrelevant'
      order by created_at desc
-     limit ${limit}`;
-      // Reduced in TypeScript, so the rule for what counts as an evidence image is entities/media's.
-      return rows.map(({ media, ...row }) => {
-        const photos = evidencePhotos(
-          Array.isArray(media) ? (media as DispatchMedia[]) : undefined,
-        );
-        return photos.length ? { ...row, photos } : row;
-      });
+     limit ${limit}`,
+      );
+    },
+
+    async postsFiledUnder(droneId, limit) {
+      return withPhotos(
+        await db()<PostWithMedia[]>`
+    select ${postColumns()}
+      from dispatches
+     where data @> ${JSON.stringify({ droneIds: [droneId] })}::text::jsonb
+       and coalesce(data->>'text', '') <> '' and status <> 'irrelevant'
+     order by created_at desc
+     limit ${limit}`,
+      );
     },
 
     async askedClaimIds(entailmentVersion, kind) {

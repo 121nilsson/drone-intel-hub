@@ -13,7 +13,7 @@ import {
 } from "@/entities/ops/notable";
 import { cronPeriodMs } from "@/shared/contracts/catch-up";
 import { readCeilings } from "@/shared/infra/autonomy/cost-report.server";
-import { loopCap } from "@/shared/infra/autonomy/loop-cap";
+import { loopCap, ownEvents } from "@/shared/infra/autonomy/loop-cap";
 import { storedSwitch } from "@/shared/infra/autonomy/stored-switches.server";
 import {
   autonomySwitchEnabled,
@@ -147,7 +147,7 @@ async function readPaused(now: Date): Promise<PausedLoop[]> {
       [c.applied, ...withdrawals] as AutonomyEventKind[],
       CAP_EVENTS_READ,
     );
-    const cap = loopCap(events, now, { max: c.max });
+    const cap = loopCap(ownEvents(c.loop, events), now, { max: c.max });
     if (cap.cap === 0) out.push({ category: c.name, reason: cap.reason });
   }
   return out;

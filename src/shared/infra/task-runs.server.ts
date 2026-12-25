@@ -23,6 +23,7 @@ export {
   flightProfileOutcome,
   taxonomyOutcome,
   duplicateJuryOutcome,
+  entryKindOutcome,
 } from "./task-outcomes-catalogue.server";
 export {
   ranOutcome,

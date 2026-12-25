@@ -189,6 +189,24 @@ export const taxonomyOutcome = (r: {
     : r.reason,
 });
 
+export const entryKindOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  controls: number;
+  read: number;
+  scoped: string[];
+  retired: string[];
+  kept: number;
+  rested: number;
+  noReports: number;
+  withdrawn: string[];
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.read} read, ${r.scoped.length} scoped, ${r.retired.length} retired, ${r.kept} kept as they were, ${r.rested} left open, ${r.noReports} without reports; ${r.controls} known name(s) asked; ${r.withdrawn.length} withdrawn (${r.reason})`
+    : r.reason,
+});
+
 export const duplicateJuryOutcome = (r: {
   ran: boolean;
   reason: string;

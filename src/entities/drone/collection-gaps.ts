@@ -744,9 +744,10 @@ export function gapYield(
         ? "filled"
         : "not_filled";
     } else if (s.kind === "scope_second_source") {
-      // Filled is a scope the scope loop set and that stands: an analyst's is not the search's doing.
+      // Filled is a scope the scope loop set and that stands: an analyst's is not the search's doing,
+      // nor is one two readers gave from the reports already filed.
       const d = s.droneId ? droneById.get(s.droneId) : undefined;
-      outcome = d && scopeAutoInForce(d) ? "filled" : "not_filled";
+      outcome = d && scopeAutoInForce(d) && !d.scopeAuto?.basis ? "filled" : "not_filled";
     } else if (s.kind === "missing_propulsion") {
       const d = s.droneId ? droneById.get(s.droneId) : undefined;
       outcome =

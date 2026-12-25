@@ -1,3 +1,4 @@
+import { ENTRY_KIND_ACTOR } from "@/entities/drone/entry-kind";
 import { WITHDRAWAL_OF, type AutonomyEvent } from "@/shared/contracts/verification";
 
 /**
@@ -30,6 +31,17 @@ export interface LoopCap {
   reversalRate: number | null;
   reason: string;
 }
+
+/**
+ * A loop's own events among those of the kinds it writes. Scopes and retirements are made by two
+ * loops, a rule and a pair of readers: neither may live on the other's record, nor be stopped for
+ * the other's mistakes. The withdrawals are kept for both, since they only date a reversal.
+ */
+export const ownEvents = (loop: string, events: readonly AutonomyEvent[]): AutonomyEvent[] =>
+  events.filter(
+    (e) =>
+      WITHDRAWAL_OF[e.action] || (e.actor === ENTRY_KIND_ACTOR) === (loop === ENTRY_KIND_ACTOR),
+  );
 
 /**
  * `events` are one loop's applied events and, optionally, its withdrawal events (the kinds in

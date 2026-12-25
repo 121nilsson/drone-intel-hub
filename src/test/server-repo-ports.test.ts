@@ -95,7 +95,7 @@ describe("ledger over its port", () => {
       targetCollection: "drones",
       targetId: "x",
     });
-    expect(pruned).toEqual([{ kinds: [...HEARTBEAT_EVENT_KINDS], keep: 2000 }]);
+    expect(pruned).toEqual([{ kinds: [HEARTBEAT_EVENT_KINDS[0]], keep: 2000 }]);
   });
 
   it("logs and drops a failed write, and clamps the read limit", async () => {

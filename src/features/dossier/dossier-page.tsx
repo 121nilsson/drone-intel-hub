@@ -3,7 +3,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { ExternalSourceLink } from "@/shared/ui/links";
 import { OriginControl } from "./origin-control";
-import { ScopeBadge } from "./scope-badge";
+import { ScopeBadge, ScopeQuotes } from "./scope-badge";
 import { Panel, PageTitle, Tag, Loading } from "@/shared/ui/primitives";
 import {
   useDrones,
@@ -162,6 +162,7 @@ export function DossierPage({ id }: { id: string }) {
                 </span>
               )}
             </div>
+            <ScopeQuotes drone={d} />
             <FamilyBreadcrumb drone={d} catalog={drones} />
             <MergedEntries drone={d} />
           </div>

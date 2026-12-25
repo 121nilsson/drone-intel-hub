@@ -54,16 +54,29 @@ export interface HeadlineCount {
   /** Systems with at least one headline figure, confirmed or not. */
   withFigure: number;
   confirmed: number;
+  /**
+   * The same among the systems known to be unmanned or counter-drone. Shown beside the count of all:
+   * classing what is neither shrinks `systems`, and that must not read as knowing more.
+   */
+  scoped: { systems: number; confirmed: number };
 }
 
 export function headlineCount(drones: readonly Drone[]): HeadlineCount {
-  const n: HeadlineCount = { systems: 0, withFigure: 0, confirmed: 0 };
+  const n: HeadlineCount = {
+    systems: 0,
+    withFigure: 0,
+    confirmed: 0,
+    scoped: { systems: 0, confirmed: 0 },
+  };
   for (const d of drones) {
     if (!inCatalogueScope(d)) continue;
     n.systems++;
     const { held, confirmed } = headlineMeasures(d);
     if (held.size) n.withFigure++;
     if (confirmed.size) n.confirmed++;
+    if (!d.scope) continue;
+    n.scoped.systems++;
+    if (confirmed.size) n.scoped.confirmed++;
   }
   return n;
 }

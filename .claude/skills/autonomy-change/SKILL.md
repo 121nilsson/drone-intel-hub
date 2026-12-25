@@ -46,12 +46,14 @@ a loop may hold a verifier path as principle 7 in `AGENTS.md` says. A learner
 is never scored on data it was fitted on. Identity changes (aliases, families, origin, merges) apply
 unattended only with a switch, a deterministic evidence gate, a marker, a ledger event, a reversal
 that re-files the claims and a per-run cap (aliases do: `shared/infra/identity/alias-promotion.server.ts`);
-without a gate of their own they are proposed. A model's reading decides an identity question in one
-place only, opened by the owner on 2026-12-11: the duplicate jury (`identity_duplicate_jury`,
-`shared/infra/identity/duplicate-jury.server.ts`). Two readers from different model families, each
-with a vote earned on the controls, must agree and quote the reports; "same" is a reason the merge
-gate accepts (always cautioned, no hard block lifted), "different" writes `Drone.distinctAuto`, and
-both have withdrawals. The AI brake itself only withdraws. Do not give a model a say anywhere else
+without a gate of their own they are proposed. A model's reading decides an identity question in two
+places only, both opened by the owner: since 2026-12-11 the duplicate jury (`identity_duplicate_jury`,
+`shared/infra/identity/duplicate-jury.server.ts`) and since 2026-12-25 what an entry is
+(`identity_kind`, `shared/infra/identity/entry-kind.server.ts`). Two readers from different model
+families, each with a vote earned on the controls, must agree and quote the reports. In the first,
+"same" is a reason the merge gate accepts (always cautioned, no hard block lifted) and "different"
+writes `Drone.distinctAuto`; in the second they set a scope or retire an entry without figures. All
+of it has withdrawals. The AI brake itself only withdraws. Do not give a model a say anywhere else
 without the owner opening it.
 
 The Queue is worked by rules (`entities/drone/queue-standing.ts`, switch `queue_drain`). A new rule

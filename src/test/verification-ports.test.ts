@@ -95,6 +95,7 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
     postsForVerification: async () => [],
     postTexts: async (ids) => posts.filter((p) => ids.includes(p.id)),
     postsMentioning: async () => [],
+    postsFiledUnder: async () => [],
     askedClaimIds: async (version, kind) => {
       asked.push(version);
       return controls

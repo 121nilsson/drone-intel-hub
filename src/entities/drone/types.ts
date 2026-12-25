@@ -586,8 +586,10 @@ export interface FamilyClassAuto {
 /** The marker of an entry the system retired (entities/drone/entry-retirement.ts). */
 export interface EntryRetiredAuto {
   at: string;
-  /** The name rule that fired. */
-  rule: "organisation" | "generic" | "collective";
+  /** The name rule that fired, or `readers`: two model readers called it no system. */
+  rule: "organisation" | "generic" | "collective" | "readers";
+  /** For `readers`: who read it and what they quoted (entry-kind.ts). */
+  basis?: KindBasis;
   /** The sentence the ledger and the Catalog page show. */
   reason: string;
   /** The name (and Cyrillic name) it was judged on. */
@@ -610,6 +612,27 @@ export interface EntryRetiredAuto {
  */
 export type DroneScope = "unmanned" | "counter_uas" | "other";
 
+/** What two model readers may call an entry (entities/drone/entry-kind.ts): a scope, or no system. */
+export type EntryKind = DroneScope | "not_a_system";
+
+/** What a decision of those two readers rests on: each one's sentence from a report it was shown. */
+export interface KindBasis {
+  /** `provider:model` of each. */
+  readers: string[];
+  quotes: { reader: string; postId: string; quote: string }[];
+}
+
+/** The latest time the two readers looked at an entry: a note, not a decision. */
+export interface EntryKindRead {
+  at: string;
+  /** The reports shown, as a hash of their ids. */
+  signature: string;
+  answers: Record<string, string>;
+  outcome: "scoped" | "retired" | "kept" | "waiting" | "rested" | "unanswered" | "no_reports";
+  /** For `kept` and `waiting` (the run had done as many as it may): why an answer both gave was not acted on. */
+  why?: string;
+}
+
 /**
  * The marker of a scope the system set (entities/drone/scope-class.ts): what it rested on. A
  * withdrawal clears the scope and keeps the marker with `revokedAt`, so the same evidence does not
@@ -618,8 +641,12 @@ export type DroneScope = "unmanned" | "counter_uas" | "other";
 export interface ScopeAuto {
   at: string;
   scope: DroneScope;
-  /** Independent sources behind the scope it set. */
+  /** Independent sources behind the scope it set; 0 when two readers set it (`basis`). */
   sources: number;
+  /** Set when two model readers gave the scope, not the count of sources (entry-kind.ts). */
+  basis?: KindBasis;
+  /** Set once the ledger has the event for an analyst's other scope (the loop writes it). */
+  reversalRecorded?: boolean;
   /** Independent sources behind each scope when it was set. */
   counts: Record<DroneScope, number>;
   quotes: { postId: string; passage: string }[];
@@ -1122,6 +1149,8 @@ export interface Drone {
    * The newest few only. Not a change to the entry: `updatedAt` stays.
    */
   duplicateReads?: DuplicateJuryRead[];
+  /** When two model readers last said what the entry is (entry-kind.ts). */
+  kindRead?: EntryKindRead;
   reference?: DroneReference;
   /**
    * This entry is retired into another: it holds its own claims, aliases and relations as before

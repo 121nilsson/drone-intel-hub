@@ -6,6 +6,7 @@ import {
   type Violation,
 } from "@/entities/drone/catalog-invariants";
 import { canonicalId, catalogueView } from "@/entities/drone/identity-group";
+import { ENTRY_KIND_ACTOR } from "@/entities/drone/entry-kind";
 import type { OriginEvidence } from "@/entities/drone/origin-audit";
 import type { Drone } from "@/entities/drone/types";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
@@ -13,6 +14,7 @@ import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { originEvidence } from "@/shared/infra/identity/origin-evidence";
 import type { AutonomyEventKind } from "@/shared/contracts/verification";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
+import { ownEvents } from "@/shared/infra/autonomy/loop-cap";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { MAX_ORIGIN_FILLS_PER_RUN } from "@/shared/infra/ingest/repair-catalog";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -31,6 +33,7 @@ import { MAX_KEYS_PER_RUN } from "@/shared/infra/identity/spec-key-healing.serve
 import { MAX_SPLITS_PER_RUN, SPLITS_ACTOR } from "@/shared/infra/identity/split-promotion.server";
 import { DUPLICATE_JURY_ACTOR } from "@/entities/drone/duplicate-jury";
 import { MAX_DISTINCT_PER_RUN } from "./duplicate-jury.server";
+import { MAX_READ_RETIREMENTS_PER_RUN, MAX_READ_SCOPES_PER_RUN } from "./entry-kind.server";
 import { FAMILIES_ACTOR, MAX_FAMILY_CLASSES_PER_RUN } from "./family-promotion.server";
 import { MAX_SCOPES_PER_RUN, SCOPE_ACTOR } from "./scope-promotion.server";
 import { FLIGHT_PROFILE_ACTOR, MAX_PROFILES_PER_RUN } from "./flight-profile-promotion.server";
@@ -74,6 +77,8 @@ interface Category {
   name:
     | "aliases"
     | "alias_demotions"
+    | "scope_read"
+    | "retire_read"
     | "relations"
     | "relation_demotions"
     | "merges"
@@ -173,6 +178,14 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     refOf: (id) => ({ kind: "scope", droneId: id }),
   },
   {
+    // The same decisions made by two readers (entry-kind.server.ts), on a record of their own.
+    name: "scope_read",
+    loop: ENTRY_KIND_ACTOR,
+    applied: "scope_auto_applied",
+    max: MAX_READ_SCOPES_PER_RUN,
+    refOf: (id) => ({ kind: "scope", droneId: id }),
+  },
+  {
     name: "flight_profile",
     loop: FLIGHT_PROFILE_ACTOR,
     applied: "flight_profile_auto_applied",
@@ -184,6 +197,13 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     loop: RETIRE_ACTOR,
     applied: "entry_auto_retired",
     max: MAX_RETIRE_PER_RUN,
+    refOf: (id) => ({ kind: "retire", droneId: id }),
+  },
+  {
+    name: "retire_read",
+    loop: ENTRY_KIND_ACTOR,
+    applied: "entry_auto_retired",
+    max: MAX_READ_RETIREMENTS_PER_RUN,
     refOf: (id) => ({ kind: "retire", droneId: id }),
   },
   {
@@ -318,7 +338,10 @@ export async function runInvariantsAndBreaker(
     report.paused.push(category.name);
     const paused = { category: category.name, reason: cap.reason, withdrawn: [] as string[] };
     pausedCaps.push(paused);
-    const recent = (await services.ledger.byActions([category.applied], 2000))
+    const recent = ownEvents(
+      category.loop,
+      await services.ledger.byActions([category.applied], 2000),
+    )
       .filter((e) => {
         const age = now.getTime() - Date.parse(e.at);
         return !e.reversedBy && age <= BREAKER_WINDOW_MS;
