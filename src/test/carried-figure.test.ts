@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { carriedFigure } from "@/entities/drone/carried-figure";
 import { claimGrade } from "@/entities/drone/claim-review";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { claimReason } from "@/entities/drone/unconfirmed-reason";
@@ -7,7 +8,7 @@ import { AT, claim, drone, spec } from "./verifier-rule-cases";
 
 /** Figures of something the system carries, and figures no reader's vote can make its own. */
 
-const k7 = drone("k7", "Kestrel K7");
+const k7: Drone = { ...drone("k7", "Kestrel K7"), scope: "unmanned" };
 const verdict = (
   text: string,
   semantic: string,
@@ -27,6 +28,17 @@ const verdict = (
   return v.checks.find((k) => k.kind === "identity")!.rule;
 };
 
+/** A claim as the second reader left it: supported, and holding a vote. */
+const read = (s: SpecAttribute, c: SpecClaim, name: string, text: string): SpecClaim => ({
+  ...c,
+  verification: verifyClaim({ drone: drone("d", name), spec: s, claim: c, text, at: AT })!,
+  entailment: {
+    verdict: "supported",
+    vote: true,
+    independence: "checked",
+  } as unknown as NonNullable<SpecClaim["entailment"]>,
+});
+
 describe("a figure of something the system carries", () => {
   it.each([
     ["The Kestrel K7 carries the MAM-L missile with a range of 8 km.", "range.max", "8 km", "km"],
@@ -34,6 +46,27 @@ describe("a figure of something the system carries", () => {
     ["The Kestrel K7 carries missiles that fly at 900 km/h.", "speed.max", "900 km/h", "km/h"],
     ["The Kestrel K7 is powered by an engine that weighs 8 kg.", "weight.total", "8 kg", "kg"],
     ["The Kestrel K7 is mounted on a truck with a range of 500 km.", "range.max", "500 km", "km"],
+    ["The Kestrel K7 carries 8 missiles with a range of 8 km.", "range.max", "8 km", "km"],
+    [
+      "The Kestrel K7 has four Hellfires and fires missiles, each with a range of 8 km.",
+      "range.max",
+      "8 km",
+      "km",
+    ],
+    [
+      "The Kestrel K7 can fire the MAM-L missile, which has a range of 8 km.",
+      "range.max",
+      "8 km",
+      "km",
+    ],
+    [
+      "Ukraine is launching the Kestrel K7 armed with missiles with a range of 8 km.",
+      "range.max",
+      "8 km",
+      "km",
+    ],
+    ["Kestrel K7 озброєний ракетами, дальність яких становить 8 км.", "range.max", "8 км", "km"],
+    ["Kestrel K7 вооружён ракетами, дальность которых составляет 8 км.", "range.max", "8 км", "km"],
     ["Kestrel K7 несе ракету з дальністю 8 км.", "range.max", "8 км", "km"],
     ["Kestrel K7 озброєний ракетами, які мають дальність 8 км.", "range.max", "8 км", "km"],
     ["Kestrel K7 несёт ракету с дальностью 8 км.", "range.max", "8 км", "km"],
@@ -50,6 +83,25 @@ describe("a figure of something the system carries", () => {
     ["The Kestrel K7 carries a missile that lets it strike at 80 km.", "range.max", "80 km", "km"],
     ["The Kestrel K7 carries a warhead with a weight of 8 kg.", "payload.warhead", "8 kg", "kg"],
     ["The Kestrel K7 has an engine with a top speed of 80 km/h.", "speed.max", "80 km/h", "km/h"],
+    [
+      "The Kestrel K7 is equipped with a camera, with a range of 80 km.",
+      "range.max",
+      "80 km",
+      "km",
+    ],
+    [
+      "The Kestrel K7 from Fire Point is a missile with a range of 80 km.",
+      "range.max",
+      "80 km",
+      "km",
+    ],
+    ["The launch of the Kestrel K7, a drone with a range of 80 km.", "range.max", "80 km", "km"],
+    [
+      "Kestrel K7 is powered by an electric motor with a takeoff weight of 80 kg.",
+      "weight.launch",
+      "80 kg",
+      "kg",
+    ],
     ["Kestrel K7, озброєний ракетами, має дальність 80 км.", "range.max", "80 км", "km"],
     ["Kestrel K7 несёт ракеты и имеет дальность 80 км.", "range.max", "80 км", "km"],
   ])("is the system's own: %s", (text, semantic, raw, unit) => {
@@ -71,19 +123,37 @@ describe("a figure of something the system carries", () => {
     expect(verdict(text, "range.max", "80 km", "km", { flightProfile: "ballistic" })).toBe(
       "identity.direct",
     );
+    // A launcher on land that nobody has classed (Buk, HIMARS).
+    expect(verdict(text, "range.max", "80 km", "km", { domain: "Land", scope: "other" })).toBe(
+      "identity.direct",
+    );
     expect(verdict(text, "range.max", "80 km", "km")).toBe("identity.carried");
   });
-});
 
-/** A claim as the second reader left it: supported, and holding a vote. */
-const read = (s: SpecAttribute, c: SpecClaim, name: string, text: string): SpecClaim => ({
-  ...c,
-  verification: verifyClaim({ drone: drone("d", name), spec: s, claim: c, text, at: AT })!,
-  entailment: {
-    verdict: "supported",
-    vote: true,
-    independence: "checked",
-  } as unknown as NonNullable<SpecClaim["entailment"]>,
+  it("asks the reader where the entry may itself be the launcher", () => {
+    const text = "The Kestrel K7 fires ballistic missiles with a range of up to 500 km.";
+    const c = claim({ raw: "500 km", value: 500, evidence: text, sourceId: "p" });
+    const s = spec("range.max", "km", [c]);
+    const judged = read(s, c, "Kestrel K7", text);
+    expect(judged.verification!.decidedBy).toBe("identity.carried_or_own");
+    expect(claimGrade(judged)).toBe("confirmed");
+    expect(claimGrade({ ...judged, entailment: undefined as never })).toBe("unconfirmed");
+  });
+
+  it("holds nothing where another place in the post gives the figure to the system", () => {
+    const quote = "a range of 80 km";
+    const text = `The Kestrel K7 has ${quote}.\n\nThe Kestrel K7 carries missiles with ${quote}.`;
+    expect(verdict(text, "range.max", "80 km", "km", {}, quote)).toBe("identity.direct");
+  });
+
+  it("reads a long hostile sentence in little time", () => {
+    const text = `kestrel k7 ${"несе ракети з 8 ".repeat(700)}, 8 км`;
+    const from = performance.now();
+    carriedFigure(k7, "range.max", "8 км", text);
+    const once = `kestrel k7 ${"несе ракети з ".repeat(700)}, 8 км`;
+    carriedFigure(k7, "range.max", "8 км", once);
+    expect(performance.now() - from).toBeLessThan(500);
+  });
 });
 
 describe("the second reader's vote", () => {
@@ -110,9 +180,9 @@ describe("the second reader's vote", () => {
   });
 
   it("does not confirm a carried thing's figure", () => {
-    const text = "The Talon carries a missile with a range of 8 km.";
-    const c = claim({ raw: "8 km", value: 8, evidence: text, sourceId: "p" });
-    const judged = read(spec("range.max", "km", [c]), c, "Talon", text);
+    const text = "The Talon is powered by an engine that weighs 8 kg.";
+    const c = claim({ raw: "8 kg", value: 8, evidence: text, sourceId: "p" });
+    const judged = read(spec("weight.total", "kg", [c]), c, "Talon", text);
     expect(claimGrade(judged)).toBe("unconfirmed");
     expect(claimReason(judged)?.why).toContain("something the system carries");
   });
@@ -127,7 +197,9 @@ describe("the second reader's vote", () => {
       "uncertain",
       "confirmed",
     ]);
-    const words = "The Talon is expected to have an endurance of eight hours.";
-    expect(grade(words, "eight hours", "endurance", "h")).toEqual(["uncertain", "confirmed"]);
+    for (const raw of ["eight hours", "thirty minutes", "fifteen minutes", "half an hour"])
+      expect(
+        grade(`The Talon is expected to have an endurance of ${raw}.`, raw, "endurance", "h"),
+      ).toEqual(["uncertain", "confirmed"]);
   });
 });

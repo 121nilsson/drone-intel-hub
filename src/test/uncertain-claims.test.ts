@@ -26,6 +26,12 @@ describe("what an uncertain claim waits for", () => {
     expect(waitOf(claim(reading("supported")))).toBe("vote");
     expect(waitOf(claim(reading("contradicted", { span: "a quote" })))).toBe("challenger");
     expect(waitOf(claim(reading("not_found")))).toBe("another_source");
+    // The reader's vote cannot confirm it, so it does not wait for one.
+    const ordered = claim(reading("supported"));
+    ordered.verification!.checks = [
+      { kind: "attribute_words", rule: "attribute_words.traded_count", verdict: "uncertain" },
+    ].map((k) => ({ ...k, applicable: true }) as never);
+    expect(waitOf(ordered)).toBe("not_a_figure");
     expect(waitOf(claim(reading("supported", { independence: "unknown" })))).toBe("another_source");
   });
 

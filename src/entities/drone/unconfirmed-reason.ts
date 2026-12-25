@@ -46,6 +46,7 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
       case "identity.post_names_this":
         return "the quoted sentence does not name this system";
       case "identity.carried":
+      case "identity.carried_or_own":
         return "the report gives the figure to something the system carries";
       case "identity.price":
         return "the price may be for something else";

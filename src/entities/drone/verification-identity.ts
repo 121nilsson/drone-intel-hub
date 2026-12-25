@@ -416,26 +416,26 @@ function evaluateIdentity(
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const passages = text ? evidencePassagesWithContext(text, quote).map((p) => p.passage) : [];
   const self = selfOf(drone, catalog);
-  const what = (passages.length ? passages : [fold(quote)])
-    .map((p) =>
-      carriedFigure(
-        self,
-        semantic,
-        fold(claim.raw ?? String(claim.value)),
-        p,
-        found.resolutionPath === "direct",
-      ),
-    )
-    .find((w) => w !== undefined);
-  if (!what) return found;
+  const things = (passages.length ? passages : [fold(quote)]).map((p) =>
+    carriedFigure(
+      self,
+      semantic,
+      fold(claim.raw ?? String(claim.value)),
+      p,
+      found.resolutionPath === "direct",
+    ),
+  );
+  // A quote that stands in several places is the system's own where one of them says so.
+  const [thing] = things;
+  if (!thing || things.some((t) => !t)) return found;
   const { confidence: _pass, detail: _named, ...rest } = found.check;
   return {
     check: {
       ...rest,
-      rule: "identity.carried",
+      rule: thing.mayBeOwn ? "identity.carried_or_own" : "identity.carried",
       verdict: "uncertain",
       confidence: 0.3,
-      detail: `the sentence gives the figure to ${what}, not to the system`,
+      detail: `the sentence gives the figure to ${thing.what}${thing.mayBeOwn ? ", which is the system's own only if it is a launcher" : ", not to the system"}`,
     },
     hasContextAnchor: found.hasContextAnchor,
     blockReasons: [],

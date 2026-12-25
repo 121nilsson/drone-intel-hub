@@ -3,6 +3,7 @@ import {
   claimCounts,
   claimGrade,
   fromImage,
+  heldForItsFigure,
   readerObjects,
 } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
@@ -29,6 +30,7 @@ export type Wait =
   | "challenger"
   | "to_read"
   | "image_vote"
+  | "not_a_figure"
   | "another_source"
   | "no_post";
 
@@ -68,6 +70,11 @@ export const WAIT: Record<Wait, { label: string; what: string; settled: boolean 
     what: "The figure is only in text read from a picture, and the image reader's controls have not earned it a vote",
     settled: false,
   },
+  not_a_figure: {
+    label: "Not a figure for the system",
+    what: "The report gives no number, or counts an order, a delivery or a programme, or gives the figure to something the system carries. No reader's vote changes that. A new post that states the figure settles it",
+    settled: false,
+  },
   another_source: {
     label: "Waits for another source",
     what: "The second reader could not find it in the post, could not say, or may be the model that extracted it. A new post that states the figure settles it",
@@ -86,6 +93,7 @@ export function waitOf(c: SpecClaim): Wait {
   if (claimGrade(c) === "confirmed") return "confirmed";
   if (readerObjects(c)) return "objected";
   if (fromImage(c)) return "image_vote";
+  if (heldForItsFigure(c)) return "not_a_figure";
   const e = c.entailment;
   if (!e) return c.sourceId ? "to_read" : "no_post";
   if (e.independence === "checked") {

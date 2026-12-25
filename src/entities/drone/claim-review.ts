@@ -145,6 +145,7 @@ export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
  * settle whom a figure belongs to. Asked about these it answers that the post says so, which is true
  * and beside the point: it had confirmed ten such claims on 2026-12-25, all wrong ("less than 24
  * months" to build as endurance, 400 ordered missiles as a load).
+ * `identity.carried_or_own` is not here: whether the entry is a launcher is whose figure it is.
  */
 const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
   "attribute_words.no_figure",
