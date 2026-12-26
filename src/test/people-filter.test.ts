@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   fieldRecord,
+  isAnalystsAnswer,
   isSample,
   judge,
   mayReplace,
@@ -20,6 +21,7 @@ import { imagesToRead } from "@/entities/media/reading-work";
 import { pickPicture, withAllLinked } from "@/entities/media/system-picture";
 import type { ImageReading, MediaAsset, PeopleScreen } from "@/entities/media/types";
 import { seedVersion } from "@/shared/infra/media/people-filter-seed";
+import { answersSince } from "@/shared/infra/media/people-filter-training.server";
 
 const T0 = "2026-12-26T00:00:00.000Z";
 const T1 = "2026-12-26T06:00:00.000Z";
@@ -75,6 +77,34 @@ describe("what a picture is, for the filter to learn from", () => {
   it("does not learn that a map is a picture of people because it was hidden", () => {
     const down = { value: "hide", at: T2 } as const;
     expect(peopleLabel({ reading: reading("map"), mark: down })).toBeUndefined();
+  });
+});
+
+describe("a picture marked not relevant", () => {
+  const mark = { value: "irrelevant", at: T2 } as const;
+
+  it("teaches the filter what the reader or a link says, never that it is of people", () => {
+    expect(peopleLabel({ mark })).toBeUndefined();
+    expect(peopleLabel({ mark, reading: reading("wreckage") })).toBe(false);
+    expect(peopleLabel({ mark, reading: reading("people") })).toBe(true);
+    expect(peopleLabel({ mark, verdicts: { d1: { verdict: "fits", at: T2 } } })).toBe(false);
+    expect(isAnalystsAnswer({ mark })).toBe(false);
+    expect(isAnalystsAnswer({ mark: { value: "hide", at: T2 } })).toBe(true);
+  });
+
+  it("does not count towards a training, though the reader's answer on it does", () => {
+    expect(answersSince([{ mark }, { mark, reading: reading("wreckage") }], T0)).toEqual({
+      all: 1,
+      thumbs: 0,
+    });
+  });
+
+  it("is hidden on every page, except where a system's own page says it fits", () => {
+    const bus = asset("a", { mark });
+    expect(placementOf(bus, ids)).toMatchObject({ setAside: true, by: "analyst" });
+    expect(
+      placementOf({ ...bus, verdicts: { d1: { verdict: "fits", at: T2 } } }, ids).setAside,
+    ).toBe(false);
   });
 });
 

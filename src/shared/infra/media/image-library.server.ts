@@ -35,7 +35,8 @@ export async function imagePage(query: ImageQuery): Promise<ImagePage> {
 
 const MARK_WORDS: Record<ImageMarkValue, string> = {
   system: "shows a system, whatever a model takes it for",
-  hide: "is hidden on every system's page",
+  hide: "is of people, and hides it on every system's page",
+  irrelevant: "is not relevant, and hides it on every system's page",
 };
 
 /**

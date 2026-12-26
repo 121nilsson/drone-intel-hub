@@ -221,7 +221,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "48 4 * * *",
     label: "People filter training",
     every: "daily 04:48",
-    does: "Trains a new version of the people filter when 50 pictures have been read, or 10 given a thumb, since the last one. It learns from the image reader's answers and the analysts' thumbs, never from its own. One picture in five is held out: no version learns from it. The new version acts only when, on those, it finds at least as many pictures of people and calls no more of the others people than the acting one; otherwise it is kept as refused. Same limit on the processor as the filter. One ledger event per version taken into use, with an undo that puts the previous one back.",
+    does: 'Trains a new version of the people filter when 50 pictures have been read, or 10 marked as a system or people or linked to a system by an analyst, since the last one. It learns from the image reader\'s answers and those of the analysts, never from its own; "not relevant" teaches it nothing. One picture in five is held out: no version learns from it. The new version acts only when, on those, it finds at least as many pictures of people and calls no more of the others people than the acting one; otherwise it is kept as refused. Same limit on the processor as the filter. One ledger event per version taken into use, with an undo that puts the previous one back.',
     switch: "people_filter",
   },
   {

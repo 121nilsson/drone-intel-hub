@@ -144,7 +144,7 @@ const checkMark = (d: unknown): { id: string; value: ImageMarkValue | null } => 
   const o = (d ?? {}) as { id?: unknown; value?: unknown };
   if (!isAssetId(o.id)) throw new Error("not an asset id");
   if (o.value !== null && !IMAGE_MARK_VALUES.includes(o.value as ImageMarkValue))
-    throw new Error("value must be system, hide or null");
+    throw new Error("value must be system, hide, irrelevant or null");
   return { id: o.id, value: o.value as ImageMarkValue | null };
 };
 

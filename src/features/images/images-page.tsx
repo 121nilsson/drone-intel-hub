@@ -27,18 +27,18 @@ const VIEW_LABEL: Record<ImageView, string> = {
   unsure: "Filter least sure",
   people: "Read as people",
   unread: "Not read yet",
-  marked: "With your thumb",
+  marked: "Marked by you",
   linked: "Linked to a system",
 };
 const VIEW_HINT: Record<ImageView, string> = {
   all: "Every stored picture, newest first.",
   set_aside:
-    "Pictures the people filter takes for pictures of people. They are listed apart on the systems' pages and read last. The ones it was least sure of come first; a thumb up brings one back.",
+    "Pictures the people filter takes for pictures of people. They are listed apart on the systems' pages and read last. The right ones need nothing from you. The ones it was least sure of come first: mark a wrong one as a system or not relevant.",
   unsure:
-    "Pictures nobody has read, the ones nearest the filter's limit first. A thumb here teaches the next version the most.",
-  people: "Pictures a model read as people, and those you hid.",
+    "Pictures nobody has read, the ones nearest the filter's limit first. Saying system or people here teaches the next version the most.",
+  people: "Pictures a model read as people, and those you marked as people.",
   unread: "Pictures no model has read yet, newest first.",
-  marked: "Pictures you gave a thumb up or down.",
+  marked: "Pictures you marked as a system, people or not relevant.",
   linked: "Pictures you said show a system. They are on that system's page and can be its card.",
 };
 

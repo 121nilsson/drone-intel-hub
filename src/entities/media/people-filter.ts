@@ -68,15 +68,26 @@ export function withScreenInForce<T extends Pick<MediaAsset, "screen">>(
 // What a picture is, according to somebody else than the filter
 
 /**
- * Whether the picture is one of people, or undefined when nobody has said. The analyst's thumb
- * outranks the reader. A thumb down on a map or a document says "hide it", not "these are people",
- * so it teaches nothing. Neither does a reading of people that also names a system: a soldier
+ * What an analyst said the picture is, when that answers whether it is one of people. "Not relevant"
+ * only takes it off the pages.
+ */
+const saidKind = (a: Known) => (a.mark?.value === "irrelevant" ? undefined : a.mark?.value);
+
+/** The answer the filter learns from is an analyst's own: a mark that says what it is, or a link. */
+export const isAnalystsAnswer = (a: Known) => !!saidKind(a) || isLinked(a);
+
+/**
+ * Whether the picture is one of people, or undefined when nobody has said. The analyst's mark
+ * outranks the reader, except "not relevant", which leaves the reader's answer as it is. "People" on
+ * a map or a document teaches nothing: before there was a "not relevant", it was how one was hidden.
+ * Neither does a reading of people that also names a system: a soldier
  * holding a drone is a picture of both.
  */
 export function peopleLabel(a: Known): boolean | undefined {
-  if (a.mark?.value === "system" || (!a.mark && isLinked(a))) return false;
+  const said = saidKind(a);
+  if (said === "system" || (!said && isLinked(a))) return false;
   const r = a.reading;
-  if (a.mark?.value === "hide")
+  if (said === "hide")
     return r && (NOT_A_SIGHTING.includes(r.kind) || r.kind === "other") ? undefined : true;
   if (!r) return undefined;
   if (r.kind !== "people") return false;

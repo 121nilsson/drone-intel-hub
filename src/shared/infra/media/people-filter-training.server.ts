@@ -1,5 +1,6 @@
 import {
   IMAGE_VECTOR_MODEL,
+  isAnalystsAnswer,
   judge,
   mayReplace,
   peopleLabel,
@@ -53,13 +54,13 @@ const labelled = (rows: readonly VectorRow[]): LabelledPicture[] =>
         storedAt: r.storedAt,
         people,
         hardware: !people && showsHardware(r),
-        byAnalyst: !!r.mark || Object.values(r.verdicts ?? {}).some((v) => v.verdict === "fits"),
+        byAnalyst: isAnalystsAnswer(r),
         vector: r.vector,
       },
     ];
   });
 
-/** Answers given after `since`, and how many of them are an analyst's. */
+/** Answers given after `since`, and how many of them are an analyst's. "Not relevant" is no answer. */
 export function answersSince(
   rows: readonly Pick<VectorRow, "reading" | "mark" | "verdicts">[],
   since: string,
@@ -69,7 +70,7 @@ export function answersSince(
   for (const r of rows) {
     if (peopleLabel(r) === undefined) continue;
     const thumb =
-      (r.mark?.at ?? "") > since ||
+      (r.mark && r.mark.value !== "irrelevant" && r.mark.at > since) ||
       Object.values(r.verdicts ?? {}).some((v) => v.verdict === "fits" && v.at > since);
     if (thumb) thumbs++;
     if (thumb || (r.reading?.at ?? "") > since) all++;

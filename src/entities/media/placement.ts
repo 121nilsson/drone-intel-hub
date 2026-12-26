@@ -100,7 +100,7 @@ export function placementOf(
   if (thumb?.verdict === "not_this")
     return { setAside: true, by: "analyst", why: "An analyst marked this as not this system" };
   if (thumb?.verdict === "fits") return { setAside: false, by: "analyst" };
-  if (asset?.mark?.value === "hide")
+  if (asset?.mark && asset.mark.value !== "system")
     return { setAside: true, by: "analyst", why: "An analyst hid this picture on every page" };
 
   const r = asset?.reading;

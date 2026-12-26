@@ -65,7 +65,8 @@ export function imagesToRead(
       seen.add(m.asset);
       const a = assets.get(m.asset);
       if (!a || a.reading || a.removed || (a.readAttempts ?? 0) >= MAX_READ_ATTEMPTS) continue;
-      const waits = !isSample(m.asset) && (a.mark?.value === "hide" || screenedOut(a));
+      const hidden = !!a.mark && a.mark.value !== "system";
+      const waits = !isSample(m.asset) && (hidden || screenedOut(a));
       (waits ? last : out).push({ asset: m.asset, dispatchId: d.id });
     }
   return [...out, ...last];

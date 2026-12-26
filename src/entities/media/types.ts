@@ -189,12 +189,16 @@ export interface ImageVerdict {
   at: string;
 }
 
-export type ImageMarkValue = "system" | "hide";
+/**
+ * What an analyst says a picture is. "system": it shows one. "hide": it is one of people. "irrelevant":
+ * neither, and of no use here (a burnt bus, a bridge). The last two hide it on every system's page.
+ */
+export type ImageMarkValue = "system" | "hide" | "irrelevant";
 export interface ImageMark {
   value: ImageMarkValue;
   at: string;
 }
-export const IMAGE_MARK_VALUES: readonly ImageMarkValue[] = ["system", "hide"];
+export const IMAGE_MARK_VALUES: readonly ImageMarkValue[] = ["system", "hide", "irrelevant"];
 
 /** One version's answer on one picture. Kept as it was when the picture is read or marked. */
 export interface PeopleScreen {
