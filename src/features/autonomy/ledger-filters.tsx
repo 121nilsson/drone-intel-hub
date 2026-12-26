@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Search } from "lucide-react";
 import type { LedgerState } from "@/shared/contracts/ledger-repo";
 import { useDrones } from "@/shared/infra/use-services";
 import { Field, Input, Select } from "@/shared/ui/fields";
@@ -42,14 +43,23 @@ function SystemField({
     >
       {(id) => (
         <>
-          <Input
-            id={id}
-            type="search"
-            list={`${id}-names`}
-            placeholder="Any system"
-            value={typed ?? known ?? target ?? ""}
-            onChange={(e) => pick(e.target.value)}
-          />
+          <div className="relative">
+            {/* The icon gives way to a browser's clear button, and replaces its arrow for the list
+                (Chromium's picker indicator, Safari's list button). */}
+            <Input
+              id={id}
+              type="search"
+              list={`${id}-names`}
+              placeholder="Any system"
+              className="peer placeholder-shown:pr-8 [&::-webkit-calendar-picker-indicator]:hidden! [&::-webkit-list-button]:hidden!"
+              value={typed ?? known ?? target ?? ""}
+              onChange={(e) => pick(e.target.value)}
+            />
+            <Search
+              className="pointer-events-none absolute top-1/2 right-2.5 hidden size-4 -translate-y-1/2 text-muted-foreground peer-placeholder-shown:block"
+              aria-hidden
+            />
+          </div>
           <datalist id={`${id}-names`}>
             {names.map((n) => (
               <option key={n} value={n} />
