@@ -222,11 +222,14 @@ html[data-density="analyst"] {
   }
 }
 
-/* Keep the OS picker on touch devices. A native select retains form, keyboard and label behavior. */
-@media (pointer: fine) and (forced-colors: none) {
+/* The closed control looks the same with a mouse and on touch: a browser's own arrow sits against the
+   edge, and its own padding pushes the value out of line with the text fields. The arrow is as far
+   from the edge as the text is. A data URI cannot read a variable, so each theme's
+   --muted-foreground is written out. */
+@media (forced-colors: none) {
   .app-select:not([multiple]) {
     appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2371818c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a0abb6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.625rem center;
     background-size: 1rem;
@@ -234,6 +237,14 @@ html[data-density="analyst"] {
     text-overflow: ellipsis;
   }
 
+  :root.light .app-select:not([multiple]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23475967' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  }
+}
+
+/* Only the list is left to the OS on touch devices. A native select retains form, keyboard and label
+   behavior. */
+@media (pointer: fine) and (forced-colors: none) {
   @supports (appearance: base-select) and selector(::picker(select)) {
     .app-select:not([multiple]),
     .app-select:not([multiple])::picker(select) {
