@@ -1,4 +1,4 @@
-import { samePhoto } from "@/entities/media/phash";
+import { surelySamePhoto } from "@/entities/media/phash";
 import { foldSamePicture, unlinkImages } from "@/entities/media/same-picture";
 import type { DispatchMedia, ImageMime } from "@/entities/media/types";
 import type { MediaRepo, MediaStore } from "@/shared/contracts/media-store";
@@ -120,7 +120,7 @@ async function tidyPosts(
       if (a.removed?.by === "analyst") removed.add(a.id);
   const hashes = await media.removedPhotos();
   const gone = (m: DispatchMedia) =>
-    removed.has(m.asset!) || hashes.some((h) => samePhoto(h, m.phash));
+    removed.has(m.asset!) || hashes.some((h) => surelySamePhoto(h, m.phash));
   let unlinked = 0;
   let folded = 0;
   let filledAny = false;

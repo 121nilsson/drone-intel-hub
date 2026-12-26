@@ -3,7 +3,7 @@ import { suggestedFor, suggestedPairs } from "@/entities/drone/comparison-pairs"
 import { comparisonSummary, compareSystems } from "@/entities/drone/spec-difference";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { threatConclusion } from "@/features/counterparts/ew-conclusion";
-import { findSystems } from "@/features/counterparts/find-systems";
+import { findSystems } from "@/entities/drone/find-systems";
 
 let n = 0;
 const claim = (value: string, over: Partial<SpecClaim> = {}): SpecClaim =>

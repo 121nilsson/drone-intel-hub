@@ -2,7 +2,7 @@ import type { AuditStatus } from "@/shared/contracts/verification";
 import { Btn, CardGrid } from "@/shared/ui/primitives";
 import { pctPrecise } from "@/shared/ui/format";
 import { periodText } from "./error-rates";
-import { Stat } from "./stat";
+import { Stat } from "@/shared/ui/stat";
 
 /**
  * The formal evaluation: one fixed probability sample of the verified claims, answered by a

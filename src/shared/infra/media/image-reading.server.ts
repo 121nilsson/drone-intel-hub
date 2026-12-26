@@ -20,6 +20,7 @@ import {
   LocalDroneRepository,
 } from "@/shared/infra/storage/local-repository";
 import { outputStop } from "@/shared/infra/loop-budget.server";
+import { screensInForce } from "./people-filter.server";
 import { mediaStore } from "./select.server";
 import { imageForModel } from "./image-kit.server";
 
@@ -103,7 +104,7 @@ export async function runImageReading(
     const wanted = new Set<string>();
     for (const d of posts) for (const m of d.media ?? []) if (m.asset) wanted.add(m.asset);
     const records = new Map<string, MediaAsset>(
-      (await media.getMany([...wanted])).map((a) => [a.id, a]),
+      (await screensInForce(await media.getMany([...wanted]))).map((a) => [a.id, a]),
     );
     const work = imagesToRead(posts, records, now).slice(0, max);
     const report: ImageReadingReport = { ...skipped("nothing to read"), ran: true };

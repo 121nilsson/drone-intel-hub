@@ -1,5 +1,6 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { mentionsName } from "@/entities/drone/name-key";
+import { screenedOut } from "./people-filter";
 import type { ImageVerdict, MediaAsset } from "./types";
 
 /**
@@ -13,10 +14,12 @@ import type { ImageVerdict, MediaAsset } from "./types";
  *
  * Who decides, in order:
  *  1. The analyst's thumb on this page (any entry of a merge group), newest first.
+ *     Then the thumb on the picture itself: hidden, or shows a system, whatever a model says.
  *  2. The reader: a picture of people is not a picture of a system; a picture it says resembles
  *     another entry is set aside when something besides that reader backs it: the post is also
  *     filed under that entry (the extractor read the post's text, the reader only the picture), or
  *     a second reader of another provider named the same entry blind.
+ *     Until a reader has looked, the people filter (people-filter.ts) stands in for the first half.
  *  3. The post: a picture needs a reason to be here. It is shown when the reader names this entry,
  *     when a post that carried it is about this entry alone, or when that post's headline names it.
  *     Otherwise the post only mentions the system, and its pictures are listed as that (`by`
@@ -29,7 +32,7 @@ import type { ImageVerdict, MediaAsset } from "./types";
 
 export type Placement =
   | { setAside: false; by?: "analyst" }
-  | { setAside: true; by: "analyst" | "reader" | "post"; why: string };
+  | { setAside: true; by: "analyst" | "reader" | "filter" | "post"; why: string };
 
 /** What the posts that carried a picture say about whose picture it is. */
 export interface Filing {
@@ -97,15 +100,24 @@ export function placementOf(
   if (thumb?.verdict === "not_this")
     return { setAside: true, by: "analyst", why: "An analyst marked this as not this system" };
   if (thumb?.verdict === "fits") return { setAside: false, by: "analyst" };
+  if (asset?.mark?.value === "hide")
+    return { setAside: true, by: "analyst", why: "An analyst hid this picture on every page" };
 
   const r = asset?.reading;
   const other = r?.resembles && !r.resembles.withdrawn ? r.resembles : undefined;
   // A soldier holding the drone is read as people, but the reader still names the system.
-  if (r?.kind === "people" && !(other && ids.has(other.droneId)))
+  const markedSystem = asset?.mark?.value === "system";
+  if (r?.kind === "people" && !markedSystem && !(other && ids.has(other.droneId)))
     return {
       setAside: true,
       by: "reader",
       why: "A model reads this as a picture of people, not of a system",
+    };
+  if (screenedOut(asset))
+    return {
+      setAside: true,
+      by: "filter",
+      why: "The people filter takes this for a picture of people; no reader has looked at it yet",
     };
   if (other && !ids.has(other.droneId)) {
     if (filing?.others.has(other.droneId))

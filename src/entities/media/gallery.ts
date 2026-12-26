@@ -5,6 +5,7 @@ import {
   NOT_A_SIGHTING,
   type DispatchMedia,
   type ImageKind,
+  type ImageMark,
   type ImageResemblance,
   type ImageVerdict,
   type MediaAsset,
@@ -18,6 +19,18 @@ export const storedImages = (d: RawDispatch): DispatchMedia[] =>
 /** Pictures the post carried that the app does not hold: shown as a note, never as a picture. */
 export const unstoredCount = (d: RawDispatch): number =>
   (d.media ?? []).filter((m) => !m.asset).length;
+
+/** A stored picture as a post would carry it, for one shown on its own. */
+export const mediaOf = (a: MediaAsset): DispatchMedia => ({
+  url: "",
+  kind: "photo",
+  asset: a.id,
+  mime: a.mime,
+  bytes: a.bytes,
+  width: a.width,
+  height: a.height,
+  ...(a.phash ? { phash: a.phash } : {}),
+});
 
 /** What a page needs of a post to show its pictures: a post without its full text and analysis. */
 export type PicturePost = Pick<
@@ -146,6 +159,9 @@ export function groupRecord(
   if (!shown || g.assets.length === 1) return shown;
   const all = g.assets.flatMap((id) => assets.get(id) ?? []);
   const reading = shown.reading ?? all.find((a) => a.reading)?.reading;
+  const mark = all
+    .flatMap((a) => a.mark ?? [])
+    .reduce<ImageMark | undefined>((best, m) => (best && best.at >= m.at ? best : m), undefined);
   const verdicts: Record<string, ImageVerdict> = {};
   for (const a of all)
     for (const [id, v] of Object.entries(a.verdicts ?? {}))
@@ -154,6 +170,7 @@ export function groupRecord(
     ...shown,
     ...(reading ? { reading: { ...reading, graphic: all.some((a) => a.reading?.graphic) } } : {}),
     ...(Object.keys(verdicts).length ? { verdicts } : {}),
+    ...(mark ? { mark } : {}),
   };
 }
 

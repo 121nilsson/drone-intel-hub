@@ -7,8 +7,8 @@ import { SplitBar } from "./split-bar";
 import type { OutputBudget } from "@/shared/contracts/ai-budget";
 import { shortCount } from "@/shared/ui/format";
 import { Btn, Panel } from "@/shared/ui/primitives";
-import { Figures, Stat } from "./stat";
-import { Explain } from "./explain";
+import { Figures, Stat } from "@/shared/ui/stat";
+import { Explain } from "@/shared/ui/explain";
 
 /**
  * The second reader (plan §4.3, step 5): what an independent model said about the claims the

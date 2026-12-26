@@ -1,5 +1,5 @@
 import { pctPrecise } from "@/shared/ui/format";
-import { Stat } from "./stat";
+import { Stat } from "@/shared/ui/stat";
 
 export function Tally({
   label,

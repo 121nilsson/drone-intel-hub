@@ -12,7 +12,7 @@ import { ChainOverview } from "./autonomy-overview";
 import { ChallengerPanel } from "./challenger-panel";
 import { ErrorBudgets } from "./error-budgets";
 import { auditRates, chainRates, type ErrorRate } from "./error-rates";
-import { Explain } from "./explain";
+import { Explain } from "@/shared/ui/explain";
 import { ExternalAnswersPanel } from "./external-answers-panel";
 import { FinderPanel } from "./finder-panel";
 import { OpenClaims } from "./open-claims";

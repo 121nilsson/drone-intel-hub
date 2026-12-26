@@ -3,6 +3,7 @@ import { textExpired } from "@/entities/dispatch/relevance-sample";
 import { mentions } from "@/entities/drone/name-key";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_RESEMBLANCE_CANDIDATES, type ResemblanceCandidate } from "./image-reading";
+import { isSample, screenedOut } from "./people-filter";
 import { isEvidence, type MediaAsset } from "./types";
 
 /**
@@ -14,7 +15,10 @@ import { isEvidence, type MediaAsset } from "./types";
 /** A reading is tried this many times; an image no model can read is then left alone. */
 export const MAX_READ_ATTEMPTS = 2;
 
-type ReadState = Pick<MediaAsset, "reading" | "removed" | "readAttempts">;
+type ReadState = Pick<
+  MediaAsset,
+  "reading" | "removed" | "readAttempts" | "mark" | "verdicts" | "screen"
+>;
 
 export interface ReadingWork {
   asset: string;
@@ -36,7 +40,9 @@ function worthReading(d: RawDispatch, now: number): boolean {
 /**
  * The images to read, in order: processed posts before the others, the newest post first, each
  * asset once. An asset that has a reading, was removed, has no record or failed
- * `MAX_READ_ATTEMPTS` times is skipped.
+ * `MAX_READ_ATTEMPTS` times is skipped. A picture the people filter set aside or an analyst hid is
+ * read after all others, except the filter's sample (`isSample`), which keeps its place whatever
+ * anybody said of it: what the reader says there is how the filter's mistakes are counted.
  */
 export function imagesToRead(
   dispatches: readonly RawDispatch[],
@@ -52,15 +58,17 @@ export function imagesToRead(
     });
   const seen = new Set<string>();
   const out: ReadingWork[] = [];
+  const last: ReadingWork[] = [];
   for (const d of posts)
     for (const m of d.media ?? []) {
       if (!m.asset || !isEvidence(m) || seen.has(m.asset)) continue;
       seen.add(m.asset);
       const a = assets.get(m.asset);
       if (!a || a.reading || a.removed || (a.readAttempts ?? 0) >= MAX_READ_ATTEMPTS) continue;
-      out.push({ asset: m.asset, dispatchId: d.id });
+      const waits = !isSample(m.asset) && (a.mark?.value === "hide" || screenedOut(a));
+      (waits ? last : out).push({ asset: m.asset, dispatchId: d.id });
     }
-  return out;
+  return [...out, ...last];
 }
 
 const specCount = (d: Drone) => d.specs.reduce((n, s) => n + s.claims.length, 0);

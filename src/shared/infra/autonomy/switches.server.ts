@@ -178,6 +178,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets an hourly job compare the stored pictures that meet on one system's page by their content, so two crops of one photograph are one tile there. No model is asked and nothing is deleted, merged or taken off a post: only how a system's page groups its pictures changes, and the other versions stay reachable from the picture. Pictures a model has read as cards, tables, maps or screenshots are left to the hash. Each run that finds a copy writes one ledger event, with an undo that keeps those pictures apart for good. Off compares nothing, and every page shows the crops as pictures of their own again at once.",
   },
+  people_filter: {
+    env: "PEOPLE_FILTER",
+    default: true,
+    description:
+      "Lets a small image model on this machine set aside stored pictures of people (a minister, a press conference) before a reader has looked at them. A set-aside picture is listed apart on the systems' pages, is no system's card picture and is read last; it is never deleted, and the reader's answer or an analyst's thumb outranks the filter at once. One in five is read at its ordinary place, and a version is stopped when those answers prove more than one in ten wrong. Every night a new version is trained when enough new answers have come in, and it acts only when it does at least as well on pictures no version has learned from. Works on at most a quarter of one processor core (PEOPLE_FILTER_CPU_PERCENT), the image model at the lowest priority. Every run that sets a picture aside and every new version is one ledger event with an undo. Off runs nothing, and everything it set aside is back at once.",
+  },
   image_reader_vote: {
     env: "IMAGE_READER_VOTE",
     default: true,

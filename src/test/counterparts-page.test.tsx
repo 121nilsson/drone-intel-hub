@@ -36,6 +36,7 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/shared/ui/media", () => ({
   useSystemPicture: () => ({ picture: undefined, ready: true }),
   useImageBlur: () => [false, () => undefined],
+  useLinkedPictures: () => [],
 }));
 afterEach(() => {
   cleanup();

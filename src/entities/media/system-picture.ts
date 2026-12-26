@@ -27,6 +27,16 @@ export interface SystemPicture {
   copies: readonly string[];
   /** Every picture of the system's posts, by asset: where a crop of this photo is looked up. */
   filed: ReadonlyMap<string, FiledPicture>;
+  linked?: boolean;
+}
+
+/** A picture an analyst says shows a system, as `fetchLinkedPictures` lists them. */
+export interface PictureLink {
+  droneId: string;
+  asset: string;
+  width: number;
+  height: number;
+  sourceName: string;
 }
 
 /** The picture chosen, with what is known about it whichever copy that is kept on. */
@@ -34,7 +44,15 @@ export interface PickedPicture {
   media: DispatchMedia;
   sourceName: string;
   known: MediaAsset | undefined;
+  /** An analyst linked it to the system; no post about the system alone carries it. */
+  linked?: boolean;
 }
+
+/** Where a system's picture comes from, for the note on it. */
+export const pictureNote = (p: PickedPicture) =>
+  p.linked
+    ? `Linked to this system by an analyst${p.sourceName ? `; from a report by ${p.sourceName}` : ""}`
+    : `From a report by ${p.sourceName} that names only this system`;
 
 /** Photos looked at per system, newest first. Half the systems have three or fewer. */
 export const MAX_PICTURE_CHOICES = 12;
@@ -98,6 +116,51 @@ export function systemPictures(
     dispatches.filter((p) => p.droneIds?.some((id) => ids.has(id))),
     ids,
   );
+}
+
+/** A system's photos with the ones an analyst linked to it first. */
+export function withLinked(
+  choices: readonly SystemPicture[],
+  links: readonly PictureLink[],
+  ids: ReadonlySet<string>,
+): readonly SystemPicture[] {
+  const there = new Set(choices.flatMap((c) => c.copies));
+  const more = new Map<string, SystemPicture>();
+  for (const l of links) {
+    if (!ids.has(l.droneId) || there.has(l.asset)) continue;
+    const media: DispatchMedia = {
+      url: "",
+      kind: "photo",
+      asset: l.asset,
+      width: l.width,
+      height: l.height,
+    };
+    more.set(l.asset, {
+      media,
+      sourceName: l.sourceName,
+      copies: [l.asset],
+      filed: new Map([[l.asset, { media, others: new Set<string>() }]]),
+      linked: true,
+    });
+  }
+  return more.size ? [...more.values(), ...choices] : choices;
+}
+
+/** The same for every system of the catalogue that has a link. */
+export function withAllLinked(
+  bySystem: ReadonlyMap<string, readonly SystemPicture[]>,
+  links: readonly PictureLink[],
+  drones: readonly Pick<Drone, "id" | "viewOf">[],
+): ReadonlyMap<string, readonly SystemPicture[]> {
+  if (!links.length) return bySystem;
+  const linked = new Set(links.map((l) => l.droneId));
+  const out = new Map(bySystem);
+  for (const d of drones) {
+    const ids = entryIds(d);
+    if (![...ids].some((id) => linked.has(id))) continue;
+    out.set(d.id, withLinked(out.get(d.id) ?? [], links, ids));
+  }
+  return out;
 }
 
 /** An entry and the entries merged into it. */
@@ -172,7 +235,15 @@ export function pickPicture(
     const { media, others, record } = wholePhoto(choice, assets);
     const at = standing(record, others, ids);
     if (at !== undefined && at > (best?.at ?? -1))
-      best = { picture: { media, sourceName: choice.sourceName, known: record }, at };
+      best = {
+        picture: {
+          media,
+          sourceName: choice.sourceName,
+          known: record,
+          ...(choice.linked ? { linked: true } : {}),
+        },
+        at,
+      };
   }
   return best?.picture;
 }

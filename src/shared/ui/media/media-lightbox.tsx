@@ -5,11 +5,11 @@ import { samePhoto } from "@/entities/media/phash";
 import { mediaUrl, type DispatchMedia, type MediaAsset } from "@/entities/media/types";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { removeImage } from "@/shared/infra/media/media.functions";
 import { DisclosureRow } from "../disclosure-row";
 import { dateTime } from "../format";
 import { ExternalSourceLink } from "../links";
 import { Btn } from "../primitives";
+import { RemoveImage } from "./remove-image";
 
 /** One picture of one post, with what the lightbox says about where it came from. */
 export interface LightboxItem {
@@ -82,55 +82,6 @@ function Reading({ asset }: { asset: MediaAsset }) {
         </DisclosureRow>
       )}
       {!!r.injectionPatterns?.length && <p className="text-warning">{IMAGE_INJECTION_NOTE}</p>}
-    </div>
-  );
-}
-
-function Remove({
-  asset,
-  onRemoved,
-}: {
-  asset: string;
-  /** Every asset that went: the picture's other stored sizes go with it. */
-  onRemoved: (removed: readonly string[]) => void;
-}) {
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function go() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await removeImage({ data: { id: asset } });
-      if (res.ok) onRemoved(res.removed);
-      else setError(res.reason);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (!confirm)
-    return (
-      <Btn size="sm" variant="danger" onClick={() => setConfirm(true)}>
-        Remove image
-      </Btn>
-    );
-  return (
-    <div className="space-y-2 border border-destructive/50 p-2 text-xs">
-      <p>
-        This picture is deleted in every size stored, taken off every post that carries it, and
-        never stored again.
-      </p>
-      <div className="flex gap-2">
-        <Btn size="sm" variant="danger" disabled={busy} onClick={go}>
-          Delete for good
-        </Btn>
-        <Btn size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
-          Cancel
-        </Btn>
-      </div>
-      {error && <p className="text-destructive">Not removed: {error}</p>}
     </div>
   );
 }
@@ -297,7 +248,7 @@ export function MediaLightbox({
           )}
           {m.asset && (
             <div>
-              <Remove
+              <RemoveImage
                 key={m.asset}
                 asset={m.asset!}
                 onRemoved={(removed) => {

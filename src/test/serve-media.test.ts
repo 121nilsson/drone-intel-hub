@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isAssetId, type MediaAsset } from "@/entities/media/types";
+import {
+  isAssetId,
+  type ImageKind,
+  type ImageReading,
+  type MediaAsset,
+} from "@/entities/media/types";
 import { MAX_ASSET_LOOKUP } from "@/shared/contracts/media-report";
 import type { MediaStore, MediaVariant } from "@/shared/contracts/media-store";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
+import { nullPeopleFilterRepo } from "@/shared/infra/null-repos/peopleFilter";
 import { setMediaStore } from "@/shared/infra/media/select.server";
 import { serveMedia } from "@/shared/infra/media/serve-media.server";
 import { encodePng } from "@/shared/infra/media/image-kit.server";
@@ -56,19 +62,27 @@ const asset = (id: string, removed?: MediaAsset["removed"]): MediaAsset => ({
 let store: ReturnType<typeof memoryStore>;
 let records: Map<string, MediaAsset>;
 let events: Record<string, unknown>[];
+/** Removed photographs whose copies are refused as well. */
+let refused: string[];
 
 beforeEach(() => {
   store = memoryStore();
   records = new Map();
   events = [];
+  refused = [];
   setMediaStore(store);
   setServerServices({
     ledger: { ...nullLedgerRepo, append: async (e) => (events.push({ ...e }), "e1") },
+    peopleFilter: {
+      ...nullPeopleFilterRepo,
+      records: async () => [...records.values()].map((a) => ({ ...a, removed: !!a.removed })),
+    },
     media: {
       ...nullMediaRepo,
       get: async (id) => records.get(id) ?? null,
       getMany: async (ids) => ids.flatMap((i) => records.get(i) ?? []),
-      markRemoved: async (id, by, at) => {
+      markRemoved: async (id, by, at, copies) => {
+        if (copies) refused.push(id);
         const a = records.get(id);
         if (a) records.set(id, { ...a, removed: { at, by } });
       },
@@ -142,6 +156,36 @@ describe("media server functions", () => {
       targetId: ID,
       reversible: false,
     });
+  });
+
+  it("removeImage takes another size of a photograph along, and nothing that only looks alike by hash", async () => {
+    const [size, portrait, fighter] = ["c", "d", "e"].map((c) => c.repeat(64)) as [
+      string,
+      string,
+      string,
+    ];
+    const read = (kind: ImageKind) => ({ reading: { kind } as ImageReading });
+    records.set(ID, { ...asset(ID), phash: "8f3a5c71e2946b0d", ...read("people") });
+    records.set(size, { ...asset(size), phash: "8f3a5c71e2946b0e" });
+    // Two pictures lit in the middle on black: nearly the same hash, nothing else in common.
+    records.set(portrait, { ...asset(portrait), phash: "0f0f0f0f0f0f0f2f", ...read("people") });
+    records.set(fighter, { ...asset(fighter), phash: "0f0f0f0f0b0f0f0f" });
+    // Two days of one daily card: the same hash, other figures.
+    const [monday, tuesday] = ["1".repeat(64), "2".repeat(64)];
+    for (const [day, more] of [
+      [monday, read("infographic")],
+      [tuesday, {}],
+    ] as const)
+      records.set(day, { ...asset(day), phash: "33cc5a96e1b4872d", ...more });
+    for (const a of records.keys()) await store.put(a, "original", png);
+    expect(await removeImageAsset(ID)).toMatchObject({ removed: [ID, size] });
+    expect(await removeImageAsset(portrait)).toMatchObject({ removed: [portrait] });
+    expect(await store.get(size, "original")).toBeNull();
+    expect(await store.get(fighter, "original")).toEqual(png);
+    expect(records.get(fighter)?.removed).toBeUndefined();
+    expect(await removeImageAsset(tuesday)).toMatchObject({ removed: [tuesday] });
+    expect(records.get(monday)?.removed).toBeUndefined();
+    expect(refused).toEqual([ID, size, portrait]);
   });
 
   it("removeImage refuses a bad id and an unknown image without a ledger event", async () => {

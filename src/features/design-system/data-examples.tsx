@@ -8,7 +8,12 @@ import { Sparkline } from "@/shared/ui/primitives";
 import { ExternalSourceLink, SystemChip, SourceRef } from "@/shared/ui/links";
 import { ReviewSource } from "@/shared/ui/review-source";
 import { TranslateButton } from "@/shared/ui/translate-button";
-import { ImageBlurToggle, MediaThumbs } from "@/shared/ui/media";
+import type { Drone } from "@/entities/drone/types";
+import { Explain, PageLinks } from "@/shared/ui/explain";
+import { ImageBlurToggle, MediaThumbs, RemoveImage } from "@/shared/ui/media";
+import { Figures, Stat } from "@/shared/ui/stat";
+import { SystemPicker } from "@/shared/ui/system-picker";
+import { TakeBack } from "@/shared/ui/take-back";
 import {
   RelatedRail,
   RelatedToast,
@@ -18,6 +23,23 @@ import {
 import type { Example } from "./examples";
 import { Charts, Correction, ImagePreview } from "./data-controls";
 const day = "2025-03-01";
+const system = (id: string, name: string): Drone => ({
+  id,
+  name,
+  aliases: [],
+  domain: "Air",
+  origin: "SE",
+  operators: [],
+  propulsion: "",
+  summary: "",
+  specs: [],
+  rf: [],
+  components: [],
+  evolution: [],
+  counterpartIds: [],
+  createdAt: day,
+  updatedAt: day,
+});
 const edges: GraphEdge[] = [
   {
     type: "lineage",
@@ -153,6 +175,53 @@ export const data: Example[] = [
         blur
         onOpen={() => {}}
       />
+    </>,
+  ],
+  [
+    "Stat · Figures",
+    "One figure with what it is measured against, alone or side by side in a band.",
+    <div className="space-y-4 [--panel-pad:0px]">
+      <Stat label="Read correctly" value="48 of 50" hint="At most 12 % wrong at 95 %." />
+      <Figures cols={2}>
+        <Stat flat label="Acting" value="3" />
+        <Stat flat label="Held" value="1" hint="By its own mistakes." />
+      </Figures>
+    </div>,
+  ],
+  [
+    "Explain · PageLinks",
+    "The long explanation of a panel, closed until asked for, and links to a page's sections.",
+    <>
+      <PageLinks>
+        <a href="#sample-start">Overview</a>
+      </PageLinks>
+      <Explain>
+        <p>What the numbers above are measured on.</p>
+      </Explain>
+    </>,
+  ],
+  [
+    "SystemPicker",
+    "Finds a system by name. Type “sample”.",
+    <SystemPicker
+      label="Sample system"
+      placeholder="Name of the system…"
+      options={[system("a", "Sample One"), system("b", "Sample Two")]}
+      onPick={() => {}}
+    />,
+  ],
+  [
+    "TakeBack · RemoveImage",
+    "Two steps: the first says what happens, the second does it.",
+    <>
+      <TakeBack
+        question="Take the sample back?"
+        taken="Taken back."
+        run={async () => ({ withdrawn: true, reason: "" })}
+      />
+      <div inert>
+        <RemoveImage asset="" onRemoved={() => {}} onCancel={() => {}} />
+      </div>
     </>,
   ],
 ];

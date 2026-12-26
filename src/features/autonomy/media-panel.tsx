@@ -8,8 +8,8 @@ import { useDispatches } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { bytes } from "@/shared/ui/format";
 import { Panel, Tag } from "@/shared/ui/primitives";
-import { Explain } from "./explain";
-import { Figures, Stat } from "./stat";
+import { Explain } from "@/shared/ui/explain";
+import { Figures, Stat } from "@/shared/ui/stat";
 
 /**
  * Whether pictures are being kept, and what they cost in disk. The server's counts come from the

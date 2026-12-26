@@ -6,8 +6,8 @@ import { DataTable, type Column } from "@/shared/ui/data-table";
 import { pct, pctPrecise } from "@/shared/ui/format";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, Tag } from "@/shared/ui/primitives";
-import { Explain } from "./explain";
-import { Figures, Stat } from "./stat";
+import { Explain } from "@/shared/ui/explain";
+import { Figures, Stat } from "@/shared/ui/stat";
 import { useChallenger } from "./use-autonomy-status";
 
 /**

@@ -1,84 +1,32 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { evidenceOf, evidenceText } from "@/entities/drone/evidence";
 import { headlineFigures } from "@/entities/drone/headline-figure";
 import type { Drone } from "@/entities/drone/types";
 import { imageAlt, startsBlurred } from "@/entities/media/gallery";
-import { systemPictures } from "@/entities/media/system-picture";
+import { entryIds, pictureNote, systemPictures, withLinked } from "@/entities/media/system-picture";
 import { mediaUrl } from "@/entities/media/types";
 import { cn } from "@/lib/utils";
 import { useDispatches } from "@/shared/infra/use-services";
 import { CountryBadge } from "@/shared/ui/country-badge";
-import { SearchInput } from "@/shared/ui/fields";
 import { grouped } from "@/shared/ui/format";
-import { useImageBlur, useSystemPicture } from "@/shared/ui/media";
-import { Btn, Panel, StandingTag, Tag } from "@/shared/ui/primitives";
-import { findSystems } from "./find-systems";
-
-/** Finds another system by name: a list of 1,500 names is searched, not scrolled. */
-function SystemPicker({
-  label,
-  options,
-  onPick,
-}: {
-  label: string;
-  options: readonly Drone[];
-  onPick: (id: string) => void;
-}) {
-  const [typed, setTyped] = useState("");
-  const found = useMemo(() => findSystems(options, typed), [options, typed]);
-  return (
-    <div className="space-y-1.5">
-      <SearchInput
-        label={label}
-        value={typed}
-        onChange={setTyped}
-        placeholder="Name of another system…"
-      />
-      {typed.trim() && (
-        <ul aria-label={`${label}: matches`} className="divide-y divide-border inset-panel">
-          {found.map((d) => (
-            <li key={d.id}>
-              <Btn
-                variant="quiet"
-                onClick={() => {
-                  setTyped("");
-                  onPick(d.id);
-                }}
-                className="h-auto w-full flex-wrap justify-between gap-x-3 py-1.5 text-left whitespace-normal"
-              >
-                <span className="min-w-0 font-medium">
-                  {d.name}
-                  {d.cyrillic && (
-                    <span className="ml-2 font-mono text-xs text-muted-foreground">
-                      {d.cyrillic}
-                    </span>
-                  )}
-                </span>
-                <span className="font-mono text-xs text-muted-foreground">
-                  {d.domain} · {evidenceText(evidenceOf(d))}
-                </span>
-              </Btn>
-            </li>
-          ))}
-          {!found.length && (
-            <li className="px-3 py-2 text-sm text-muted-foreground">No system by that name.</li>
-          )}
-        </ul>
-      )}
-    </div>
-  );
-}
+import { useImageBlur, useLinkedPictures, useSystemPicture } from "@/shared/ui/media";
+import { Panel, StandingTag, Tag } from "@/shared/ui/primitives";
+import { SystemPicker } from "@/shared/ui/system-picker";
 
 function Picture({ d }: { d: Drone }) {
   const dispatches = useDispatches();
-  const choices = useMemo(() => systemPictures(dispatches, d), [dispatches, d]);
+  const linked = useLinkedPictures();
+  const choices = useMemo(
+    () => withLinked(systemPictures(dispatches, d), linked, entryIds(d)),
+    [dispatches, linked, d],
+  );
   const { picture } = useSystemPicture(d, choices);
   const [blur] = useImageBlur();
   if (!picture) return null;
   return (
     <div
-      title={`From a report by ${picture.sourceName} that names only this system`}
+      title={pictureNote(picture)}
       className="aspect-[4/3] w-28 shrink-0 overflow-hidden rounded-md border border-border bg-muted sm:w-36"
     >
       <img

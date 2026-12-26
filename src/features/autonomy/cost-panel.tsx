@@ -10,8 +10,8 @@ import { DataTable, type Column } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { shortCount } from "@/shared/ui/format";
 import { Btn, Panel, Segmented, Tag } from "@/shared/ui/primitives";
-import { Explain } from "./explain";
-import { Figures, Stat } from "./stat";
+import { Explain } from "@/shared/ui/explain";
+import { Figures, Stat } from "@/shared/ui/stat";
 import { useCostReport } from "./use-operations-status";
 
 /**

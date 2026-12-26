@@ -7,7 +7,7 @@ import { STRATUM_MIN } from "@/entities/drone/verifier-controls";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { useVerifierPaths } from "./use-autonomy-status";
-import { Explain } from "./explain";
+import { Explain } from "@/shared/ui/explain";
 import { ReleasePathHold } from "./release-path-hold";
 import {
   auditLine,

@@ -10,6 +10,13 @@ COPY . .
 ENV NITRO_PRESET=node-server
 RUN npm run build
 
+# The people filter's image model (src/entities/media/people-filter.ts): the picture half of CLIP
+# ViT-B/32 (MIT), 89 MB. Pinned to a revision and to its bytes; the build stops if either changed.
+FROM node:24-alpine AS vision
+ADD --checksum=sha256:b95448754a6ae56964ec80c570c80bb9863787ee85f51b664abed8c0e5f22a7a \
+    https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_uint8.onnx \
+    /models/clip-vit-b32-vision-u8.onnx
+
 FROM node:24-alpine
 WORKDIR /app
 # Build identity is injected at image build time and baked into the image. These values are
@@ -30,6 +37,13 @@ COPY --from=build /app/migrations ./migrations
 COPY --from=build /app/src/test/fixtures ./src/test/fixtures
 # Docker's healthcheck (docker-compose.yml): restarts a server that stops answering.
 COPY --from=build /app/scripts/healthcheck.mjs ./scripts/healthcheck.mjs
+# The people filter runs its model in a process of its own, outside the server bundle, on the WASM
+# build of ONNX Runtime: the native one does not load on Alpine. Two files of the package are enough.
+COPY --from=build /app/scripts/people-filter-worker.mjs ./scripts/people-filter-worker.mjs
+COPY --from=build /app/node_modules/onnxruntime-web/package.json ./node_modules/onnxruntime-web/package.json
+COPY --from=build /app/node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs /app/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm ./node_modules/onnxruntime-web/dist/
+COPY --from=vision /models ./models
+ENV PEOPLE_FILTER_MODEL=/app/models/clip-vit-b32-vision-u8.onnx
 # Where stored images go; docker-compose mounts a named volume here.
 RUN mkdir -p /app/media
 ENV NODE_ENV=production PORT=3010

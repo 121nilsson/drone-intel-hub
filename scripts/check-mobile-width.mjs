@@ -38,6 +38,7 @@ const ROUTES = [
   "/autonomy",
   "/sources",
   "/specs",
+  "/images",
   "/spectrum",
   "/taxonomy",
   "/counterparts",

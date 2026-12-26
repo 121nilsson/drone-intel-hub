@@ -209,6 +209,22 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "image_copies",
   },
   {
+    name: "media:people",
+    cron: "9,24,39,54 * * * *",
+    label: "People filter",
+    every: "every 15 min at :09",
+    does: "Shows new stored pictures to a small image model on this machine and sets aside those of people that nobody has said anything about: they are listed apart on the systems' pages and read last, never deleted. Pictures nobody has read come first, then those already read, which the filter learns from. Works for at most four minutes a run, on one thread at the lowest priority and at most a quarter of one processor core, so a backlog spreads over many runs; a few new pictures wait for each other up to an hour. First it checks what the reader has said since about the pictures it set aside, and stops the version when more than one in ten are proven wrong. Needs the image model in the Docker image; without it the run says so. One ledger event per run that set a picture aside, with an undo.",
+    switch: "people_filter",
+  },
+  {
+    name: "media:people-train",
+    cron: "48 4 * * *",
+    label: "People filter training",
+    every: "daily 04:48",
+    does: "Trains a new version of the people filter when 50 pictures have been read, or 10 given a thumb, since the last one. It learns from the image reader's answers and the analysts' thumbs, never from its own. One picture in five is held out: no version learns from it. The new version acts only when, on those, it finds at least as many pictures of people and calls no more of the others people than the acting one; otherwise it is kept as refused. Same limit on the processor as the filter. One ledger event per version taken into use, with an undo that puts the previous one back.",
+    switch: "people_filter",
+  },
+  {
     name: "incidents:read",
     cron: "4,19,34,49 * * * *",
     label: "Incident reading",

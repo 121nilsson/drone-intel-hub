@@ -7,7 +7,7 @@ import {
   unfetchedIndices,
   type MediaPhase,
 } from "@/entities/media/media-step";
-import { samePhoto } from "@/entities/media/phash";
+import { surelySamePhoto } from "@/entities/media/phash";
 import { foldSamePicture } from "@/entities/media/same-picture";
 import type { DispatchMedia, MediaAsset, MediaFetchError } from "@/entities/media/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
@@ -127,7 +127,8 @@ export async function storePendingMedia(
   ): Promise<"stored" | "reused" | "removed"> => {
     const existing = await media.get(id);
     if (existing?.removed?.by === "analyst") return "removed";
-    if (analysis.phash && removedPhotos.some((h) => samePhoto(h, analysis.phash))) return "removed";
+    if (analysis.phash && removedPhotos.some((h) => surelySamePhoto(h, analysis.phash)))
+      return "removed";
     if (existing && !existing.removed) return "reused";
     const at = new Date(now).toISOString();
     await store.put(id, "original", bytes);

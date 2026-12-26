@@ -35,6 +35,8 @@ export const LEDGER_UNDO_KINDS: readonly AutonomyEventKind[] = [
   "incidents_put_back",
   "incidents_withdrawn",
   "image_copies_found",
+  "people_filter_set_aside",
+  "people_filter_version_adopted",
   "catalog_repaired",
 ];
 

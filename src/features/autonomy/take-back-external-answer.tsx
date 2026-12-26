@@ -1,5 +1,5 @@
 import { undoExternalAnswer } from "@/shared/infra/evaluation/external-answers.functions";
-import { TakeBack } from "./take-back";
+import { TakeBack } from "@/shared/ui/take-back";
 
 /**
  * The owner's way back from a known answer the system took from Wikidata, on the Autonomy panel and

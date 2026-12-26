@@ -386,7 +386,7 @@ export function ImagesPanel({ drone, preview = false }: { drone: Drone; preview?
         )}
         {closedRow(
           "Set aside: not pictures of this system",
-          "Pictures a model reads as people or as another system, or that an analyst marked. Nothing is deleted; a thumb up brings one back.",
+          "Pictures a model takes for people or for another system, or that an analyst marked. Nothing is deleted; a thumb up brings one back.",
           aside,
           asideOpen,
           setAsideOpen,

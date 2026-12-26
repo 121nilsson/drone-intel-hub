@@ -55,6 +55,9 @@ import { nullModelRouteRepo } from "@/shared/infra/null-repos/modelRoutes";
 import type { MediaRepo } from "@/shared/contracts/media-store";
 import { createPostgresMediaRepo } from "@/shared/infra/postgres/media-repo.server";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
+import type { PeopleFilterRepo } from "@/shared/contracts/people-filter-repo";
+import { createPostgresPeopleFilterRepo } from "@/shared/infra/postgres/people-filter-repo.server";
+import { nullPeopleFilterRepo } from "@/shared/infra/null-repos/peopleFilter";
 import type { OpsRepo } from "@/shared/contracts/ops-repo";
 import type { ProbeRepo } from "@/shared/contracts/probe-repo";
 import { createPostgresProbeRepo } from "@/shared/infra/postgres/probe-repo.server";
@@ -98,6 +101,8 @@ export interface ServerServices {
   modelRoutes: ModelRouteRepo;
   /** What is recorded about each stored image; the bytes are in shared/infra/media. */
   media: MediaRepo;
+  /** The people filter's versions, the numbers it judges a picture by, and what its runs cost. */
+  peopleFilter: PeopleFilterRepo;
   /** Database ping and the backup service's run log. */
   ops: OpsRepo;
   /** Known-answer probe results (evaluation:probes). */
@@ -130,6 +135,7 @@ function build(kind: BackendKind): ServerServices {
         seedAudit: createPostgresSeedAuditReader(),
         modelRoutes: createPostgresModelRouteRepo(),
         media: createPostgresMediaRepo(),
+        peopleFilter: createPostgresPeopleFilterRepo(),
         ops: createPostgresOpsRepo(),
         probes: createPostgresProbeRepo(),
         webSearch: createWebSearch(),
@@ -155,6 +161,7 @@ function build(kind: BackendKind): ServerServices {
         seedAudit: nullSeedAuditReader,
         modelRoutes: nullModelRouteRepo,
         media: nullMediaRepo,
+        peopleFilter: nullPeopleFilterRepo,
         ops: nullOpsRepo,
         probes: nullProbeRepo,
         webSearch: createWebSearch(),

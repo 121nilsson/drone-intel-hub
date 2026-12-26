@@ -5,8 +5,8 @@ import type { OpsStatus } from "@/shared/contracts/ops-report";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { bytes, dateTime } from "@/shared/ui/format";
 import { Panel, Tag } from "@/shared/ui/primitives";
-import { Explain } from "./explain";
-import { Figures, Stat } from "./stat";
+import { Explain } from "@/shared/ui/explain";
+import { Figures, Stat } from "@/shared/ui/stat";
 import { NotifyLine } from "./notify-line";
 import { useOpsStatus } from "./use-operations-status";
 

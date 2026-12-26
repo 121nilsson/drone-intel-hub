@@ -79,6 +79,32 @@ export function samePhoto(a: string | undefined, b: string | undefined): boolean
   return hashDistance(a, b) <= SAME_PHOTO_BITS;
 }
 
+/** How many bits the rows of a hash differ from its most typical row, all together. */
+function rowSpread(h: string): number {
+  const rows = Array.from({ length: 8 }, (_, i) => parseInt(h.slice(i * 2, i * 2 + 2), 16));
+  const bits = (n: number) => POPCOUNT[n >> 4]! + POPCOUNT[n & 15]!;
+  return Math.min(...rows.map((a) => rows.reduce((sum, b) => sum + bits(a ^ b), 0)));
+}
+
+const TYPICAL_ROW_SPREAD = 8;
+const COPY_BITS = 4;
+
+/**
+ * Whether two hashes are one photo surely enough to delete or hide the one because of the other. A
+ * lit subject on a dark ground gives eight nearly equal rows whatever it shows: by `samePhoto` a
+ * portrait, a fighter and a submarine were one photo. Of 84 pairs `samePhoto` joins and the image
+ * model tells apart this one joins none, and of 599 pairs that do look alike it keeps 493
+ * (4,525 pictures, 2026-12-26). A copy it misses only stays.
+ */
+export function surelySamePhoto(a: string | undefined, b: string | undefined): boolean {
+  if (!samePhoto(a, b)) return false;
+  return (
+    hashDistance(a!, b!) <= COPY_BITS &&
+    rowSpread(a!) >= TYPICAL_ROW_SPREAD &&
+    rowSpread(b!) >= TYPICAL_ROW_SPREAD
+  );
+}
+
 /** Whether two sets of hashes share a photo. */
 export function sharePhoto(
   a: readonly string[] | undefined,

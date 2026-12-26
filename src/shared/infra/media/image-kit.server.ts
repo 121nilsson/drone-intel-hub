@@ -202,6 +202,23 @@ export async function greyImage(bytes: Uint8Array): Promise<Grey | null> {
   return { w, h, d };
 }
 
+/**
+ * The middle square of a stored picture or its thumbnail as RGB bytes, `side` pixels wide, or null
+ * when it cannot be decoded. sharp only shrinks here: it is given pixels, not the file.
+ */
+export async function squareRgb(bytes: Uint8Array, side: number): Promise<Uint8Array | null> {
+  const header = readImageHeader(bytes);
+  if (!header) return null;
+  const p = await decodePixels(bytes, header);
+  if (!p) return null;
+  const out = await sharp(p.data, { raw: { width: p.width, height: p.height, channels: 4 } })
+    .removeAlpha()
+    .resize(side, side, { fit: "cover", kernel: "cubic" })
+    .raw()
+    .toBuffer();
+  return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+}
+
 /** A JPEG no larger than `maxSide` on its long edge, for a vision model; else the original or null. */
 export async function imageForModel(
   bytes: Uint8Array,

@@ -12,7 +12,7 @@ import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Panel } from "@/shared/ui/primitives";
 import { useShared } from "./use-shared-load";
 import { eventLabel } from "./event-labels";
-import { Explain } from "./explain";
+import { Explain } from "@/shared/ui/explain";
 
 /**
  * Who found that a decision the system made on its own was wrong. Only a finder outside the system

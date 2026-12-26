@@ -12,7 +12,11 @@ import {
   undoMergedReport,
 } from "@/shared/infra/autonomy/autonomy.functions";
 import { undoGapSearch } from "@/shared/infra/sources/gap-collection.functions";
-import { undoImageCopies } from "@/shared/infra/media/media.functions";
+import {
+  undoImageCopies,
+  undoPeopleFilterRun,
+  undoPeopleFilterVersion,
+} from "@/shared/infra/media/media.functions";
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
@@ -37,7 +41,7 @@ import {
 } from "./ledger-view";
 import { RuleLifecycle } from "./rule-lifecycle";
 import { ReleasePathHold } from "./release-path-hold";
-import { TakeBack } from "./take-back";
+import { TakeBack } from "@/shared/ui/take-back";
 import { TakeBackExternalAnswer } from "./take-back-external-answer";
 import { PutBackRelation } from "./put-back-relation";
 import { RepairRemoved } from "./repair-removed";
@@ -689,6 +693,28 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             question="Take these matches apart? Each picture is a tile of its own again on the systems' pages, and these pairs are never matched again."
             taken="Taken back. The pictures are apart when a page is next opened."
             run={() => undoImageCopies({ data: { run: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "people_filter_set_aside" && !e.reversedBy && (
+          <TakeBack
+            label="Bring back"
+            failed="Not brought back"
+            question="Bring back the pictures this run set aside? They are shown on the systems' pages again, and the people filter leaves them alone from then on."
+            taken="Brought back. The pictures are there when a page is next opened."
+            run={() => undoPeopleFilterRun({ data: { run: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "people_filter_version_adopted" && !e.reversedBy && (
+          <TakeBack
+            question="Take this version out of use? The version it replaced acts again; when there is none, no picture is set aside until a better one is trained or one is put back in use on the Images page."
+            taken="Taken out of use."
+            run={() =>
+              undoPeopleFilterVersion({
+                data: { version: Number(e.targetId.replace("people-filter:", "")) },
+              })
+            }
             onDone={onReleased}
           />
         )}

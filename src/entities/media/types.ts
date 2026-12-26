@@ -168,6 +168,13 @@ export interface MediaAsset {
    */
   verdicts?: Record<string, ImageVerdict>;
   /**
+   * An analyst's thumb on the picture itself (the Images page), for every page it is on: it shows a
+   * system, or it is hidden everywhere. The thumb on one system's page still decides that page.
+   */
+  mark?: ImageMark;
+  /** What the people filter made of the picture before a reader had looked (people-filter.ts). */
+  screen?: PeopleScreen;
+  /**
    * Other stored files that are the same photograph in another crop (media:copies). Filled when a
    * page asks for its pictures; absent when none was found or the switch is off.
    */
@@ -180,6 +187,27 @@ export type ImageVerdictValue = "fits" | "not_this";
 export interface ImageVerdict {
   verdict: ImageVerdictValue;
   at: string;
+}
+
+export type ImageMarkValue = "system" | "hide";
+export interface ImageMark {
+  value: ImageMarkValue;
+  at: string;
+}
+export const IMAGE_MARK_VALUES: readonly ImageMarkValue[] = ["system", "hide"];
+
+/** One version's answer on one picture. Kept as it was when the picture is read or marked. */
+export interface PeopleScreen {
+  /** The version of the filter (table people_filter_versions). */
+  version: number;
+  score: number;
+  /** Above the version's threshold: a picture of people. */
+  people: boolean;
+  at: string;
+  /** The run that wrote it, as its ledger row names it. */
+  run: string;
+  /** When the owner took that run back: the picture is not set aside again. */
+  released?: string;
 }
 
 export const IMAGE_VERDICT_VALUES: readonly ImageVerdictValue[] = ["fits", "not_this"];

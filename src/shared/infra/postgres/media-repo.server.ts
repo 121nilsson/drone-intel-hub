@@ -1,7 +1,15 @@
 import type { JSONValue } from "postgres";
 import type { PicturePost } from "@/entities/media/gallery";
-import type { ImageMime, ImageReading, ImageVerdict, MediaAsset } from "@/entities/media/types";
-import type { MediaRepo } from "@/shared/contracts/media-store";
+import type {
+  ImageMark,
+  ImageMime,
+  ImageReading,
+  ImageVerdict,
+  MediaAsset,
+  PeopleScreen,
+} from "@/entities/media/types";
+import type { ImageView } from "@/shared/contracts/image-library";
+import type { FirstPost, MediaRepo } from "@/shared/contracts/media-store";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
 import { db } from "@/shared/infra/postgres/db.server";
 
@@ -20,10 +28,12 @@ interface Row {
   reading: ImageReading | null;
   read_attempts: number;
   verdicts: Record<string, ImageVerdict> | null;
+  mark: ImageMark | null;
+  screen: PeopleScreen | null;
 }
 
 const COLUMNS = `id, mime, bytes, width, height, phash, thumb, stored_at, first_dispatch_id,
-  removed_at, removed_by, reading, read_attempts, verdicts`;
+  removed_at, removed_by, reading, read_attempts, verdicts, mark, screen`;
 
 const someVerdicts = (v: Record<string, ImageVerdict> | null | undefined) =>
   v && Object.keys(v).length ? v : undefined;
@@ -44,15 +54,51 @@ const toAsset = (r: Row): MediaAsset => ({
   ...(r.reading ? { reading: r.reading } : {}),
   ...(r.read_attempts ? { readAttempts: r.read_attempts } : {}),
   ...(someVerdicts(r.verdicts) ? { verdicts: r.verdicts! } : {}),
+  ...(r.mark ? { mark: r.mark } : {}),
+  ...(r.screen ? { screen: r.screen } : {}),
 });
+
+/** The entries a picture has a thumb up for. */
+const fitting = (a: MediaAsset) =>
+  Object.entries(a.verdicts ?? {}).flatMap(([id, v]) => (v.verdict === "fits" ? [id] : []));
 
 const PAIR_SLICE = 1_000;
 /** Of a post's text, what `filingOf` can read as a headline and then some. */
 const OPENING_CHARS = 400;
 
+/** A feed writes a date its own way ("Thu, 24 Dec 2026 ..."). */
+const isoOr = (raw: string | undefined, otherwise: string): string => {
+  const at = Date.parse(raw ?? "");
+  return Number.isFinite(at) ? new Date(at).toISOString() : otherwise;
+};
+
 /** PostgreSQL adapter for MediaRepo (migrations/036). */
 export function createPostgresMediaRepo(): MediaRepo {
   const sql = () => db();
+
+  const firstPosts = async (assets: readonly MediaAsset[]): Promise<Map<string, FirstPost>> => {
+    const ids = [...new Set(assets.map((a) => a.firstDispatchId))];
+    if (!ids.length) return new Map();
+    const rows = await sql()<
+      (Omit<FirstPost, "publishedAt" | "createdAt"> & { published: string | null; at: Date })[]
+    >`
+      select id, coalesce(data->>'sourceName', '') as "sourceName", coalesce(data->>'url', '') as url,
+             left(ltrim(coalesce(data->>'text', ''), E' \\t\\r\\n'), ${OPENING_CHARS}) as text,
+             data->>'publishedAt' as published, created_at as at,
+             coalesce(data->'droneIds', '[]'::jsonb) as "droneIds"
+        from dispatches where id = any(${ids})`;
+    return new Map(
+      rows.map(({ published, at, ...post }) => [
+        post.id,
+        {
+          ...post,
+          ...(published ? { publishedAt: published } : {}),
+          createdAt: new Date(at).toISOString(),
+        },
+      ]),
+    );
+  };
+
   return {
     async get(id) {
       const rows = await sql()<Row[]>`
@@ -98,17 +144,20 @@ export function createPostgresMediaRepo(): MediaRepo {
         on conflict (id) do nothing`;
     },
 
-    async markRemoved(id, by, at) {
+    async markRemoved(id, by, at, refuseCopies = true) {
       // An analyst's removal also drops the reading: nothing read from a removed image stays shown.
       await sql()`update media_assets
-           set removed_at = ${at}, removed_by = ${by},
-               reading = case when ${by} = 'analyst' then null else reading end
+           set removed_at = ${at}, removed_by = ${by}, refuse_copies = ${refuseCopies},
+               reading = case when ${by} = 'analyst' then null else reading end,
+               screen = case when ${by} = 'analyst' then null else screen end
          where id = ${id}`;
+      if (by === "analyst") await sql()`delete from media_vectors where asset_id = ${id}`;
     },
 
     async removedPhotos() {
       const rows = await sql()<{ phash: string }[]>`
-        select phash from media_assets where removed_by = 'analyst' and phash is not null`;
+        select phash from media_assets 
+         where removed_by = 'analyst' and refuse_copies and phash is not null`;
       return rows.map((r) => r.phash);
     },
 
@@ -160,6 +209,9 @@ export function createPostgresMediaRepo(): MediaRepo {
       const rows = await sql()<{ id: string }[]>`
         select a.id from media_assets a
          where a.removed_at is null and a.stored_at < ${before}
+           -- One an analyst linked to a system stays on its page when the post goes.
+           and not coalesce(
+             jsonb_path_exists(a.verdicts, '$.* ? (@.verdict == "fits")'), false)
            and a.id not in (
              select m->>'asset'
                from dispatches d,
@@ -288,6 +340,95 @@ export function createPostgresMediaRepo(): MediaRepo {
              where id = ${id}
          returning verdicts`;
       return rows[0] ? (rows[0].verdicts ?? {}) : null;
+    },
+
+    async library({ view, droneIds, offset }, size, acting) {
+      const version = String(acting?.version ?? "");
+      const fits = () =>
+        sql()`coalesce(jsonb_path_exists(verdicts, '$.* ? (@.verdict == "fits")'), false)`;
+      const unsaid = () => sql()`reading is null and mark is null and not ${fits()}`;
+      const screened = () => sql()`(${unsaid()} and screen->>'version' = ${version})`;
+      // One statement of what each view holds, for the counts and for the page.
+      const views: Record<ImageView, () => ReturnType<typeof unsaid>> = {
+        all: () => sql()`true`,
+        set_aside: () =>
+          sql()`(${screened()} and (screen->>'people')::boolean and not (screen ? 'released'))`,
+        unsure: screened,
+        people: () =>
+          sql()`(mark->>'value' = 'hide' or (mark is null and reading->>'kind' = 'people'))`,
+        unread: () => sql()`reading is null`,
+        marked: () => sql()`mark is not null`,
+        linked: fits,
+      };
+      const ids = [...(droneIds ?? [])];
+      const scope = droneIds
+        ? sql()`removed_at is null and (
+            id in (select m->>'asset'
+                     from dispatches d,
+                          jsonb_array_elements(
+                            case when jsonb_typeof(d.data->'media') = 'array'
+                                 then d.data->'media' else '[]'::jsonb end) m
+                    where d.data @> any(${ids.map((id) => JSON.stringify({ droneIds: [id] }))}::text[]::jsonb[]))
+            or exists (select 1 from unnest(${ids}::text[]) e
+                        where verdicts->e->>'verdict' = 'fits'))`
+        : sql()`removed_at is null`;
+      const doubt = sql()`abs((screen->>'score')::float8 - ${acting?.threshold ?? 0}::float8)`;
+      const order = view === "unsure" || view === "set_aside" ? sql()`${doubt},` : sql()``;
+      const [[n], rows] = await Promise.all([
+        sql()<Record<ImageView, string>[]>`
+          select count(*) as all,
+                 count(*) filter (where ${views.set_aside()}) as set_aside,
+                 count(*) filter (where ${views.unsure()}) as unsure,
+                 count(*) filter (where ${views.people()}) as people,
+                 count(*) filter (where ${views.unread()}) as unread,
+                 count(*) filter (where ${views.marked()}) as marked,
+                 count(*) filter (where ${views.linked()}) as linked
+            from media_assets where ${scope}`,
+        sql()<Row[]>`
+          select ${sql().unsafe(COLUMNS)} from media_assets
+           where ${scope} and ${views[view]()}
+           order by ${order} stored_at desc, id
+           limit ${size} offset ${offset}`,
+      ]);
+      const counts = Object.fromEntries(
+        Object.keys(views).map((v) => [v, Number(n?.[v as ImageView] ?? 0)]),
+      ) as Record<ImageView, number>;
+      const assets = rows.map(toAsset);
+      const posts = await firstPosts(assets);
+      return {
+        total: counts[view],
+        counts,
+        images: assets.map((asset) => {
+          const p = posts.get(asset.firstDispatchId);
+          return {
+            asset,
+            droneIds: p?.droneIds ?? [],
+            post: p
+              ? {
+                  id: p.id,
+                  sourceName: p.sourceName,
+                  url: p.url,
+                  at: isoOr(p.publishedAt, p.createdAt),
+                  opening: p.text,
+                }
+              : null,
+          };
+        }),
+      };
+    },
+
+    async linked(droneIds) {
+      const rows = await sql()<Row[]>`
+        select ${sql().unsafe(COLUMNS)} from media_assets
+         where removed_at is null
+           and jsonb_path_exists(verdicts, '$.* ? (@.verdict == "fits")')`;
+      const wanted = droneIds && new Set(droneIds);
+      const found = rows.map(toAsset).flatMap((asset) => {
+        const to = fitting(asset).filter((id) => !wanted || wanted.has(id));
+        return to.length ? [{ asset, droneIds: to }] : [];
+      });
+      const posts = await firstPosts(found.map((f) => f.asset));
+      return found.map((f) => ({ ...f, post: posts.get(f.asset.firstDispatchId) ?? null }));
     },
   };
 }

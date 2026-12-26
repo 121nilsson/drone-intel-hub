@@ -15,7 +15,7 @@ import type { AuditAnswer, AuditStatus } from "@/shared/contracts/verification";
 import { BoundMeter } from "@/shared/ui/bound-meter";
 import { Btn, CardGrid, EmptyNote, Loading, PageTitle, Panel, Tag } from "@/shared/ui/primitives";
 import { pct, pctPrecise } from "@/shared/ui/format";
-import { Stat } from "./stat";
+import { Stat } from "@/shared/ui/stat";
 import { DECISION } from "./audit-decision";
 import { AuditDisagreements } from "./audit-disagreements";
 import { FailedControls } from "./audit-failed-controls";

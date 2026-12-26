@@ -1,6 +1,21 @@
 import { createServerFn } from "@tanstack/react-start";
-import { IMAGE_VERDICT_VALUES, isAssetId, type ImageVerdictValue } from "@/entities/media/types";
+import {
+  IMAGE_MARK_VALUES,
+  IMAGE_VERDICT_VALUES,
+  isAssetId,
+  type ImageMarkValue,
+  type ImageVerdictValue,
+} from "@/entities/media/types";
+import {
+  IMAGE_VIEWS,
+  type ImageMarkResult,
+  type ImagePage,
+  type ImageQuery,
+  type ImageView,
+  type PeopleFilterReport,
+} from "@/shared/contracts/image-library";
 import type { PicturePost } from "@/entities/media/gallery";
+import type { PictureLink } from "@/entities/media/system-picture";
 import {
   MAX_ASSET_LOOKUP,
   MAX_RESEMBLING_IDS,
@@ -86,6 +101,96 @@ export const setImageVerdict = createServerFn({ method: "POST" })
     const { setImageVerdict: set } = await import("./media-status.server");
     return await set(data.id, data.droneId, data.verdict);
   });
+
+const checkFilterRun = (d: unknown): { run: string } => {
+  const run = (d as { run?: unknown } | null)?.run;
+  if (typeof run !== "string" || !/^people:[\d:.TZ-]{20,30}$/.test(run))
+    throw new Error("run must be a run of the people filter");
+  return { run };
+};
+
+/** The owner brings back what one run of the people filter set aside, from its Ledger row. */
+export const undoPeopleFilterRun = createServerFn({ method: "POST" })
+  .validator(checkFilterRun)
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackSetAside } = await import("./people-filter.server");
+    return await takeBackSetAside(data.run);
+  });
+
+const checkVersion = (d: unknown): { version: number } => {
+  const version = (d as { version?: unknown } | null)?.version;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1)
+    throw new Error("version must be a version of the people filter");
+  return { version };
+};
+
+/** The owner takes the acting version of the people filter out of use; the previous one acts again. */
+export const undoPeopleFilterVersion = createServerFn({ method: "POST" })
+  .validator(checkVersion)
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackVersion } = await import("./people-filter-training.server");
+    return await takeBackVersion(data.version);
+  });
+
+/** The owner puts a version of the people filter that acted before in use again. */
+export const reinstatePeopleFilterVersion = createServerFn({ method: "POST" })
+  .validator(checkVersion)
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { reinstateVersion } = await import("./people-filter-training.server");
+    return await reinstateVersion(data.version);
+  });
+
+const checkMark = (d: unknown): { id: string; value: ImageMarkValue | null } => {
+  const o = (d ?? {}) as { id?: unknown; value?: unknown };
+  if (!isAssetId(o.id)) throw new Error("not an asset id");
+  if (o.value !== null && !IMAGE_MARK_VALUES.includes(o.value as ImageMarkValue))
+    throw new Error("value must be system, hide or null");
+  return { id: o.id, value: o.value as ImageMarkValue | null };
+};
+
+/** An analyst's thumb on a picture for every page it is on, or null to take it back. */
+export const setImageMark = createServerFn({ method: "POST" })
+  .validator(checkMark)
+  .handler(async ({ data }): Promise<ImageMarkResult> => {
+    const { markImage } = await import("./image-library.server");
+    return await markImage(data.id, data.value);
+  });
+
+const checkQuery = (d: unknown): ImageQuery => {
+  const o = (d ?? {}) as { view?: unknown; droneIds?: unknown; offset?: unknown };
+  if (!IMAGE_VIEWS.includes(o.view as ImageView)) throw new Error("no such view");
+  if (typeof o.offset !== "number" || !Number.isInteger(o.offset) || o.offset < 0)
+    throw new Error("offset must be a whole number");
+  return {
+    view: o.view as ImageView,
+    offset: o.offset,
+    ...(o.droneIds === undefined ? {} : { droneIds: checkEntries(d).droneIds }),
+  };
+};
+
+/** One page of the Images page. */
+export const fetchImagePage = createServerFn({ method: "POST" })
+  .validator(checkQuery)
+  .handler(async ({ data }): Promise<ImagePage> => {
+    const { imagePage } = await import("./image-library.server");
+    return await imagePage(data);
+  });
+
+/** How the people filter is doing and what it costs. */
+export const fetchPeopleFilter = createServerFn({ method: "GET" }).handler(
+  async (): Promise<PeopleFilterReport> => {
+    const { peopleFilterReport } = await import("./image-library.server");
+    return await peopleFilterReport();
+  },
+);
+
+/** Every picture an analyst says shows a system, for the cards. */
+export const fetchLinkedPictures = createServerFn({ method: "GET" }).handler(
+  async (): Promise<PictureLink[]> => {
+    const { linkedPictures } = await import("./image-library.server");
+    return await linkedPictures();
+  },
+);
 
 const checkRun = (d: unknown): { run: string } => {
   const run = (d as { run?: unknown } | null)?.run;

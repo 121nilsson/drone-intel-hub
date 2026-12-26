@@ -73,6 +73,7 @@
     "jpeg-js": "0.4.4",
     "linkedom": "^0.18.15",
     "lucide-react": "^1.94.0",
+    "onnxruntime-web": "1.31.1",
     "pngjs": "7.0.0",
     "postgres": "^3.4.11",
     "react": "^19.3.1",

@@ -60,6 +60,8 @@ describe("a withdrawal event links back to the event it undoes", () => {
       gap_search_undone: "gap_searched",
       incidents_withdrawn: "incidents_read",
       image_copies_withdrawn: "image_copies_found",
+      people_filter_released: "people_filter_set_aside",
+      people_filter_version_withdrawn: "people_filter_version_adopted",
       candidate_merge_withdrawn: "candidate_auto_merged",
     });
     for (const [withdrawal, applied] of Object.entries(WITHDRAWAL_OF)) {

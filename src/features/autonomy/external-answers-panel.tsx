@@ -9,8 +9,8 @@ import { fetchExternalAnswers } from "@/shared/infra/evaluation/external-answers
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { dateTime, pct, pctPrecise } from "@/shared/ui/format";
 import { CardGrid, Eyebrow, Panel, Tag } from "@/shared/ui/primitives";
-import { Explain } from "./explain";
-import { Stat } from "./stat";
+import { Explain } from "@/shared/ui/explain";
+import { Stat } from "@/shared/ui/stat";
 import { TakeBackExternalAnswer } from "./take-back-external-answer";
 
 /**

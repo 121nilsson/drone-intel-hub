@@ -3,7 +3,7 @@ import type { ReplyList } from "@/entities/drone/reply-items";
 import { useDispatches } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { Panel } from "@/shared/ui/primitives";
-import { Explain } from "./explain";
+import { Explain } from "@/shared/ui/explain";
 import { replyItemRows, type ReplyListRow } from "./reply-items";
 
 const DAYS = 7;

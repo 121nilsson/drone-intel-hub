@@ -206,6 +206,11 @@ export const AUTONOMY_EVENT_KINDS = [
   "alias_set_aside",
   "image_removed",
   "image_verdict_set",
+  "image_mark_set",
+  "people_filter_set_aside",
+  "people_filter_released",
+  "people_filter_version_adopted",
+  "people_filter_version_withdrawn",
   "image_resemblance_withdrawn",
   "image_copies_found",
   "image_copies_withdrawn",
@@ -263,6 +268,8 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   gap_search_undone: "gap_searched",
   incidents_withdrawn: "incidents_read",
   image_copies_withdrawn: "image_copies_found",
+  people_filter_released: "people_filter_set_aside",
+  people_filter_version_withdrawn: "people_filter_version_adopted",
   candidate_merge_withdrawn: "candidate_auto_merged",
 };
 

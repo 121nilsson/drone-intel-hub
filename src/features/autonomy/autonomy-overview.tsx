@@ -7,7 +7,7 @@ import { readerCounts } from "./reader-counts";
 import { SplitBar } from "./split-bar";
 import { useChallenger, useControls, useVerifierPaths } from "./use-autonomy-status";
 import { uncertainWaits, WAIT } from "./uncertain-claims";
-import { Explain } from "./explain";
+import { Explain } from "@/shared/ui/explain";
 import { pathStatus } from "./verifier-paths-view";
 
 /**

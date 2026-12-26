@@ -5,7 +5,7 @@ import { headlineFigure } from "@/entities/drone/headline-figure";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
-import { picturesBySystem } from "@/entities/media/system-picture";
+import { picturesBySystem, withAllLinked } from "@/entities/media/system-picture";
 import { ieeeLabel } from "@/entities/normalization/bands";
 import { effectiveIeeeBands } from "@/entities/normalization/rf";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
@@ -43,7 +43,7 @@ import {
   type ActiveFilter,
 } from "@/shared/ui/filters";
 import { rfBandLabel } from "@/shared/ui/format";
-import { ImageBlurToggle } from "@/shared/ui/media";
+import { ImageBlurToggle, useLinkedPictures } from "@/shared/ui/media";
 import { Btn, CardGrid, EmptyState, Loading, PageTitle, Segmented } from "@/shared/ui/primitives";
 import { useRememberedChoice, useRememberedSearch } from "@/shared/ui/remembered";
 import { TimeAgo } from "@/shared/ui/time-ago";
@@ -250,9 +250,10 @@ export function CatalogPage({
     [found, search],
   );
   // Only the cards carry pictures, and grouping them reads every post.
+  const linked = useLinkedPictures(view === "cards");
   const pictures = useMemo(
-    () => (view === "cards" ? picturesBySystem(posts) : undefined),
-    [view, posts],
+    () => (view === "cards" ? withAllLinked(picturesBySystem(posts), linked, drones) : undefined),
+    [view, posts, linked, drones],
   );
   // One pass over the catalogue for every card's counterpart, not one resolution per card.
   const counterparts = useMemo(() => firstCounterparts(drones), [drones]);

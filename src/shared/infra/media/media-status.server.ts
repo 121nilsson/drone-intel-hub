@@ -1,5 +1,5 @@
-import type { PicturePost } from "@/entities/media/gallery";
-import { samePhoto } from "@/entities/media/phash";
+import { mediaOf, type PicturePost } from "@/entities/media/gallery";
+import { isPhotograph } from "@/entities/media/people-filter";
 import { unlinkImages } from "@/entities/media/same-picture";
 import { isAssetId, type DispatchMedia, type ImageVerdictValue } from "@/entities/media/types";
 import {
@@ -15,6 +15,8 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { visionReaders } from "@/shared/infra/ai-proxy.server";
 import { isSpent, outputBudget } from "@/shared/infra/loop-budget.server";
 import { archivePictures, removedByAnalyst } from "@/shared/infra/media/archive-pictures.server";
+import { copiesOf } from "@/shared/infra/media/photo-copies.server";
+import { screensInForce } from "@/shared/infra/media/people-filter.server";
 import { mediaBudgets, mediaStore } from "@/shared/infra/media/select.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalDispatchRepository } from "@/shared/infra/storage/local-repository";
@@ -72,7 +74,7 @@ export async function lookupAssets(ids: readonly string[]): Promise<MediaAsset[]
   if (!ids.every(isAssetId)) throw new Error("not an asset id");
   const media = serverServices().media;
   const wanted = [...new Set(ids)];
-  const assets = await media.getMany(wanted);
+  const assets = await screensInForce(await media.getMany(wanted));
   if (!autonomySwitchEnabled("image_copies")) return assets;
   // Best effort: without the comparisons a page only shows a crop as a picture of its own.
   const copies = await media.copiesOf(wanted).catch(() => new Map<string, string[]>());
@@ -83,32 +85,28 @@ export async function lookupAssets(ids: readonly string[]): Promise<MediaAsset[]
 }
 
 /**
- * Takes a removed picture off the posts: every item that is this asset or, by its hash, the same
- * photo in other bytes (another size, a re-encoded copy) says "removed" from now on, and nothing a
+ * Takes a removed picture off the posts: every item that is this asset or one of its copies
+ * (`copiesOf`: another size, a re-encoded file) says "removed" from now on, and nothing a
  * model read in it stays in a post's text. Returns the assets that went with it and the posts touched.
  */
 async function unlinkFromPosts(
-  id: string,
-  phash: string | undefined,
+  asset: MediaAsset,
 ): Promise<{ assets: string[]; posts: number; flush: () => Promise<void> }> {
   const services = serverServices();
-  const assets = new Set([id]);
-  if (!services.backend.capabilities.sql) return { assets: [id], posts: 0, flush: async () => {} };
+  // Looked for among the records: a linked picture is on a page without its post.
+  const assets = new Set([asset.id, ...(await copiesOf(asset))]);
+  if (!services.backend.capabilities.sql)
+    return { assets: [...assets], posts: 0, flush: async () => {} };
   const dispatches = new LocalDispatchRepository();
   await dispatches.attach(await services.backend.documents());
   // A page shows pictures of posts older than the newest ones loaded here, so those are cut as well.
   const { posts: carrying } = await archivePictures(services.media);
-  const same = (m: DispatchMedia) => m.asset === id || samePhoto(m.phash, phash);
-  const copies = new Set(
-    carrying.flatMap((p) => p.media!.filter((m) => m.asset && same(m)).map((m) => m.asset!)),
-  );
-  const gone = (m: DispatchMedia) => !!m.asset && (copies.has(m.asset) || same(m));
+  const gone = (m: DispatchMedia) => !!m.asset && assets.has(m.asset);
   await dispatches.hydrate(carrying.filter((p) => p.media!.some(gone)).map((p) => p.id));
   let posts = 0;
   for (const d of dispatches.list()) {
     const cut = unlinkImages(d, gone);
     if (!cut) continue;
-    for (const a of cut.assets) assets.add(a);
     dispatches.update(d.id, cut.patch);
     posts++;
   }
@@ -123,17 +121,39 @@ async function unlinkFromPosts(
 
 /**
  * The posts filed under one of these entries that carry a stored picture, from the whole archive.
- * A picture that was removed is left out, also where the post still lists it.
+ * A picture that was removed is left out, also where the post still lists it. A picture an analyst
+ * linked to one of these entries comes with the post it was first stored from, filed under that entry
+ * here and nowhere else: the post's text and figures stay where they are.
  */
 export async function picturePosts(droneIds: readonly string[]): Promise<PicturePost[]> {
   const media = serverServices().media;
-  const { posts, records } = await archivePictures(media, [...new Set(droneIds)]);
+  const wanted = [...new Set(droneIds)];
+  const { posts, records } = await archivePictures(media, wanted);
   const byAnalyst = await removedByAnalyst(media, records);
-  return posts.map((p) => ({
+  const filed = posts.map((p) => ({
     ...p,
     media: p.media!.filter((m) => !m.asset || !(records.get(m.asset)?.removed || byAnalyst(m))),
   }));
+  const there = new Set(filed.flatMap((p) => p.media.map((m) => m.asset)));
+  const linked = new Map<string, PicturePost>();
+  for (const { asset, droneIds: to, post } of await media.linked(wanted)) {
+    if (there.has(asset.id) || byAnalyst(mediaOf(asset))) continue;
+    const id = `linked:${asset.id}`;
+    linked.set(id, {
+      sourceName: post?.sourceName || LINKED_SOURCE,
+      url: post?.url ?? "",
+      text: post?.text ?? "",
+      createdAt: post?.createdAt ?? asset.storedAt,
+      ...(post?.publishedAt ? { publishedAt: post.publishedAt } : {}),
+      id,
+      droneIds: to,
+      media: [mediaOf(asset)],
+    });
+  }
+  return [...filed, ...linked.values()];
 }
+
+const LINKED_SOURCE = "a post no longer kept";
 
 /** Pictures a model says resemble one of these entries (a merged entry answers to several), newest first. */
 export async function resemblingAssets(droneIds: readonly string[]): Promise<MediaAsset[]> {
@@ -158,9 +178,9 @@ export async function removeImageAsset(id: string): Promise<RemoveImageResult> {
   const existing = await media.get(id);
   if (!existing) return { ok: false, reason: "no such image" };
   const at = new Date().toISOString();
-  const linked = await unlinkFromPosts(id, existing.phash);
+  const linked = await unlinkFromPosts(existing);
   for (const a of linked.assets) {
-    await media.markRemoved(a, "analyst", at);
+    await media.markRemoved(a, "analyst", at, isPhotograph(existing));
     await mediaStore().remove(a);
   }
   await linked.flush();

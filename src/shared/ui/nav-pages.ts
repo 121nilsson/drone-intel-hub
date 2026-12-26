@@ -33,6 +33,7 @@ export const NAV_GROUPS: readonly {
       { to: "/procurement", label: "Procurement", hint: "Contracts and production deals" },
       { to: "/counterparts", label: "Counterparts", hint: "Compare two systems" },
       { to: "/families", label: "Families", hint: "Families and their variants" },
+      { to: "/images", label: "Images", hint: "Sort the stored pictures" },
       { to: "/spectrum", label: "Spectrum", hint: "RF links, jammers and radars" },
       { to: "/supply", label: "Supply chain", hint: "Who uses which part, maker or organisation" },
     ],

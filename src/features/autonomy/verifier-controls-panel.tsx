@@ -9,7 +9,7 @@ import {
   STRATUM_MIN,
   type ControlStratum,
 } from "@/entities/drone/verifier-controls";
-import { Explain } from "./explain";
+import { Explain } from "@/shared/ui/explain";
 import { RealErrorControls } from "./real-error-controls-table";
 import { useControls } from "./use-autonomy-status";
 

@@ -1,5 +1,5 @@
 import type { PicturePost } from "@/entities/media/gallery";
-import { samePhoto } from "@/entities/media/phash";
+import { surelySamePhoto } from "@/entities/media/phash";
 import type { DispatchMedia, MediaAsset } from "@/entities/media/types";
 import type { MediaRepo } from "@/shared/contracts/media-store";
 
@@ -34,5 +34,6 @@ export async function removedByAnalyst(
   const hashes = await media.removedPhotos();
   return (m) =>
     !!m.asset &&
-    (records.get(m.asset)?.removed?.by === "analyst" || hashes.some((h) => samePhoto(h, m.phash)));
+    (records.get(m.asset)?.removed?.by === "analyst" ||
+      hashes.some((h) => surelySamePhoto(h, m.phash)));
 }

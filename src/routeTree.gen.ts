@@ -24,6 +24,7 @@ import { Route as EventsRouteImport } from './routes/events'
 import { Route as FamiliesRouteImport } from './routes/families'
 import { Route as FeedDotxmlRouteImport } from './routes/feed[.]xml'
 import { Route as HealthRouteImport } from './routes/health'
+import { Route as ImagesRouteImport } from './routes/images'
 import { Route as IntakeRouteImport } from './routes/intake'
 import { Route as LedgerRouteImport } from './routes/ledger'
 import { Route as OperationsRouteImport } from './routes/operations'
@@ -112,6 +113,11 @@ const HealthRoute = HealthRouteImport.update({
   path: '/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ImagesRoute = ImagesRouteImport.update({
+  id: '/images',
+  path: '/images',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IntakeRoute = IntakeRouteImport.update({
   id: '/intake',
   path: '/intake',
@@ -189,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/families': typeof FamiliesRoute
   '/feed.xml': typeof FeedDotxmlRoute
   '/health': typeof HealthRoute
+  '/images': typeof ImagesRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
   '/operations': typeof OperationsRoute
@@ -218,6 +225,7 @@ export interface FileRoutesByTo {
   '/families': typeof FamiliesRoute
   '/feed.xml': typeof FeedDotxmlRoute
   '/health': typeof HealthRoute
+  '/images': typeof ImagesRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
   '/operations': typeof OperationsRoute
@@ -248,6 +256,7 @@ export interface FileRoutesById {
   '/families': typeof FamiliesRoute
   '/feed.xml': typeof FeedDotxmlRoute
   '/health': typeof HealthRoute
+  '/images': typeof ImagesRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
   '/operations': typeof OperationsRoute
@@ -279,6 +288,7 @@ export interface FileRouteTypes {
     | '/families'
     | '/feed.xml'
     | '/health'
+    | '/images'
     | '/intake'
     | '/ledger'
     | '/operations'
@@ -308,6 +318,7 @@ export interface FileRouteTypes {
     | '/families'
     | '/feed.xml'
     | '/health'
+    | '/images'
     | '/intake'
     | '/ledger'
     | '/operations'
@@ -337,6 +348,7 @@ export interface FileRouteTypes {
     | '/families'
     | '/feed.xml'
     | '/health'
+    | '/images'
     | '/intake'
     | '/ledger'
     | '/operations'
@@ -367,6 +379,7 @@ export interface RootRouteChildren {
   FamiliesRoute: typeof FamiliesRoute
   FeedDotxmlRoute: typeof FeedDotxmlRoute
   HealthRoute: typeof HealthRoute
+  ImagesRoute: typeof ImagesRoute
   IntakeRoute: typeof IntakeRoute
   LedgerRoute: typeof LedgerRoute
   OperationsRoute: typeof OperationsRoute
@@ -488,6 +501,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/images': {
+      id: '/images'
+      path: '/images'
+      fullPath: '/images'
+      preLoaderRoute: typeof ImagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/intake': {
       id: '/intake'
       path: '/intake'
@@ -591,6 +611,7 @@ const rootRouteChildren: RootRouteChildren = {
   FamiliesRoute: FamiliesRoute,
   FeedDotxmlRoute: FeedDotxmlRoute,
   HealthRoute: HealthRoute,
+  ImagesRoute: ImagesRoute,
   IntakeRoute: IntakeRoute,
   LedgerRoute: LedgerRoute,
   OperationsRoute: OperationsRoute,

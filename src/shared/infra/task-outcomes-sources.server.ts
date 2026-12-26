@@ -90,6 +90,20 @@ export const imageCopiesOutcome = (r: { ran: boolean; reason: string }): TaskOut
   summary: r.reason,
 });
 
+export const peopleFilterOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  pictures: number;
+  stopped: boolean;
+  cutShort?: boolean;
+}): TaskOutcome =>
+  r.stopped ? { status: "alert", summary: r.reason } : workOutcome(r, r.pictures, r.reason);
+
+export const peopleFilterTrainingOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.reason,
+});
+
 export const imageReadingOutcome = (r: {
   ran: boolean;
   reason: string;

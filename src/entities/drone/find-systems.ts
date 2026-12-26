@@ -1,4 +1,4 @@
-import type { Drone } from "@/entities/drone/types";
+import type { Drone } from "./types";
 
 /** Systems by any of their names, the ones that start with what was typed first. */
 export function findSystems(drones: readonly Drone[], typed: string, limit = 8): Drone[] {

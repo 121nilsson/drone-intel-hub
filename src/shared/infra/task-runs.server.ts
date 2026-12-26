@@ -35,6 +35,8 @@ export {
   mediaSweepOutcome,
   imageReviewOutcome,
   imageCopiesOutcome,
+  peopleFilterOutcome,
+  peopleFilterTrainingOutcome,
   imageReadingOutcome,
   incidentReadingOutcome,
   relevanceOutcome,

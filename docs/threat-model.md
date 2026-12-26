@@ -227,6 +227,10 @@ The image link, the file behind it and the text in the picture are all written b
   `src/entities/media/phash.ts`). The rule only ever lowers a count, so reposting a photo cannot
   open a gate. Residual: a cropped, mirrored or heavily edited copy is a different picture to the
   hash, and counts on its own.
+- **The people filter.** Its model sees only a decoded square of pixels, in a separate process
+  without the server's environment (`src/shared/infra/media/image-vectors.server.ts`). A picture made
+  to look like people is listed apart and read last, never deleted, and a fifth of those are read
+  at once.
 - **Removal.** An analyst can remove an image for good. The file goes, the record stays, and the
   same picture is refused afterwards by its hash, also when it comes back re-encoded.
 

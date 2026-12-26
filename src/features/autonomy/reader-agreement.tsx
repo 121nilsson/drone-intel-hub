@@ -1,7 +1,7 @@
 import type { AuditStatus } from "@/shared/contracts/verification";
 import { pctPrecise } from "@/shared/ui/format";
 import { CardGrid, Panel, Tag } from "@/shared/ui/primitives";
-import { Stat } from "./stat";
+import { Stat } from "@/shared/ui/stat";
 import { useAuditStatus } from "./use-autonomy-status";
 
 type Reader = NonNullable<AuditStatus["reader"]>;

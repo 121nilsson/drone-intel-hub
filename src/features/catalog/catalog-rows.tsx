@@ -5,7 +5,7 @@ import type { HeadlineFigure } from "@/entities/drone/headline-figure";
 import type { Drone } from "@/entities/drone/types";
 import { linkIsFiber } from "@/entities/normalization/rf";
 import { imageAlt, startsBlurred } from "@/entities/media/gallery";
-import type { SystemPicture } from "@/entities/media/system-picture";
+import { pictureNote, type SystemPicture } from "@/entities/media/system-picture";
 import { mediaUrl } from "@/entities/media/types";
 import { cn } from "@/lib/utils";
 import { CountryBadge } from "@/shared/ui/country-badge";
@@ -116,7 +116,7 @@ function CardPicture({ d, choices }: { d: Drone; choices: readonly SystemPicture
   return (
     <div
       ref={ref}
-      title={picture && `From a report by ${picture.sourceName} that names only this system`}
+      title={picture && pictureNote(picture)}
       className="relative w-24 shrink-0 overflow-hidden border-r border-border bg-muted sm:w-28"
     >
       {picture && (

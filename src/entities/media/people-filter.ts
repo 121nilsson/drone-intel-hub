@@ -1,0 +1,412 @@
+import { binomialUpperTail, errorRateUpperBound } from "@/entities/drone/audit";
+import { isFlatHash, SAME_PHOTO_BITS } from "./phash";
+import { NOT_A_SIGHTING, type MediaAsset, type PeopleScreen } from "./types";
+
+/**
+ * The people filter: tells a picture of people (a minister, a press conference, a portrait) from
+ * the rest before a reader has looked at it, so it can be set aside on the systems' pages and read
+ * last. A small local image model turns a picture into 512 numbers; what is here is the classifier
+ * on top of them, how it is fitted, who decides whether a new version may act, and when one is
+ * stopped. Pure: the loops are in shared/infra/media/people-filter.server.ts and
+ * people-filter-training.server.ts.
+ */
+
+/** The image model behind the numbers. Another model or another way to run it is another name. */
+export const IMAGE_VECTOR_MODEL = "clip-vit-b32-u8/ort-web-1.31.1";
+export const VECTOR_LENGTH = 512;
+/** Side of the square the model sees. */
+export const VECTOR_IMAGE_SIDE = 224;
+
+export interface PeopleClassifier {
+  weights: Float32Array;
+  bias: number;
+  /** A score above this is a picture of people. */
+  threshold: number;
+}
+
+export function scoreOf(c: PeopleClassifier, vector: Float32Array): number {
+  let t = c.bias;
+  for (let i = 0; i < c.weights.length; i++) t += c.weights[i]! * vector[i]!;
+  return t;
+}
+
+/**
+ * One flagged picture in five is read at its ordinary place in the queue instead of last, so what
+ * the filter gets wrong keeps being measured. Drawn from the picture's own name: nothing about the
+ * picture or its score decides it.
+ */
+export const isSample = (assetId: string) => parseInt(assetId.slice(-8), 16) % 5 === 0;
+
+type Known = Pick<MediaAsset, "reading" | "mark" | "verdicts">;
+
+/** An analyst linked it to a system. */
+export const isLinked = (a: Known) =>
+  Object.values(a.verdicts ?? {}).some((v) => v.verdict === "fits");
+
+/** Nobody has said what the picture is: no reader, no thumb on it, no link to a system. */
+export const isUnsaid = (a: Known) => !a.reading && !a.mark && !isLinked(a);
+
+/** Set aside by the filter now: flagged, not brought back, and nobody has said what it is. */
+export function screenedOut(a: (Known & Pick<MediaAsset, "screen">) | undefined): boolean {
+  return !!a?.screen?.people && !a.screen.released && isUnsaid(a);
+}
+
+/**
+ * The record as the rest of the app may see it: a flag from another version than the one acting is
+ * no flag. Null: no version acts (the switch is off, or the version was stopped).
+ */
+export function withScreenInForce<T extends Pick<MediaAsset, "screen">>(
+  asset: T,
+  acting: number | null,
+): T {
+  if (!asset.screen || asset.screen.version === acting) return asset;
+  const { screen: _gone, ...rest } = asset;
+  return rest as T;
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a picture is, according to somebody else than the filter
+
+/**
+ * Whether the picture is one of people, or undefined when nobody has said. The analyst's thumb
+ * outranks the reader. A thumb down on a map or a document says "hide it", not "these are people",
+ * so it teaches nothing. Neither does a reading of people that also names a system: a soldier
+ * holding a drone is a picture of both.
+ */
+export function peopleLabel(a: Known): boolean | undefined {
+  if (a.mark?.value === "system" || (!a.mark && isLinked(a))) return false;
+  const r = a.reading;
+  if (a.mark?.value === "hide")
+    return r && (NOT_A_SIGHTING.includes(r.kind) || r.kind === "other") ? undefined : true;
+  if (!r) return undefined;
+  if (r.kind !== "people") return false;
+  return r.resembles && !r.resembles.withdrawn ? undefined : true;
+}
+
+const SHOWS_HARDWARE = new Set([
+  "system_photo",
+  "wreckage",
+  "component",
+  "data_plate",
+  "launch_or_flight",
+  "factory",
+  "render",
+]);
+/** Whether a picture that is not of people shows a system or a part of one: the costly mistake. */
+export const showsHardware = (a: Known) =>
+  a.mark?.value === "system" || isLinked(a) || (!!a.reading && SHOWS_HARDWARE.has(a.reading.kind));
+
+// ---------------------------------------------------------------------------------------------
+// Training
+
+/** A picture whose answer is known, with the numbers the image model gave it. */
+export interface LabelledPicture {
+  id: string;
+  phash?: string | undefined;
+  storedAt: string;
+  people: boolean;
+  hardware: boolean;
+  /** The answer is an analyst's own. */
+  byAnalyst: boolean;
+  vector: Float32Array;
+}
+
+// Thousands of pictures are compared pairwise here, so a hash is two numbers instead of a string.
+type HashBits = readonly [number, number];
+const hashBits = (h: string): HashBits => [
+  parseInt(h.slice(0, 8), 16) | 0,
+  parseInt(h.slice(8), 16) | 0,
+];
+const ones = (v: number) => {
+  const a = v - ((v >>> 1) & 0x55555555);
+  const b = (a & 0x33333333) + ((a >>> 2) & 0x33333333);
+  return (((b + (b >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+};
+const bitsApart = (a: HashBits, b: HashBits) => ones(a[0] ^ b[0]) + ones(a[1] ^ b[1]);
+
+/**
+ * Whether a model has said the picture is a photograph. Only then may what is done to it reach another
+ * picture by its hash: cards and maps made from one template have the same hash with other contents.
+ */
+export const isPhotograph = (a: Pick<MediaAsset, "reading" | "screen">): boolean =>
+  a.reading ? !NOT_A_SIGHTING.includes(a.reading.kind) : !!a.screen?.people;
+
+/** One picture in this many is held out: no version is ever fitted on it. */
+const HELD_OUT_EVERY = 5;
+
+/** A picture there is a record of, also one whose file is gone. */
+export type StoredPicture = Pick<LabelledPicture, "id" | "phash" | "storedAt">;
+
+/** Pictures looked up between two pauses. */
+const PHOTOS_AT_ONCE = 200;
+
+/**
+ * Splits the pictures into those a version may learn from and those it is judged on. Copies of one
+ * photograph stay together, and the side is drawn from the name of the oldest of them. The oldest is
+ * looked for in `records`, every picture ever stored, whatever is known about it: records are never
+ * deleted and new ones are newer, so a picture keeps its side for good.
+ */
+export async function splitPictures(
+  all: readonly LabelledPicture[],
+  records: readonly StoredPicture[],
+  breathe: Breathe,
+): Promise<{
+  train: LabelledPicture[];
+  heldOut: LabelledPicture[];
+  /** The photograph each picture is a copy of, by the name of its oldest copy. */
+  photoOf: Map<string, string>;
+}> {
+  const oldestFirst = [
+    ...new Map<string, StoredPicture>([...all, ...records].map((p) => [p.id, p])).values(),
+  ].sort((a, b) => a.storedAt.localeCompare(b.storedAt) || a.id.localeCompare(b.id));
+  const firsts: { id: string; hash: HashBits }[] = [];
+  const photoOf = new Map<string, string>();
+  for (const [i, p] of oldestFirst.entries()) {
+    if (i % PHOTOS_AT_ONCE === 0) await breathe();
+    const hash = p.phash && !isFlatHash(p.phash) ? hashBits(p.phash) : undefined;
+    const first = hash && firsts.find((f) => bitsApart(f.hash, hash) <= SAME_PHOTO_BITS);
+    if (hash && !first) firsts.push({ id: p.id, hash });
+    photoOf.set(p.id, first?.id ?? p.id);
+  }
+  const train: LabelledPicture[] = [];
+  const heldOut: LabelledPicture[] = [];
+  for (const p of all)
+    (parseInt(photoOf.get(p.id)!.slice(0, 8), 16) % HELD_OUT_EVERY === 0 ? heldOut : train).push(p);
+  return { train, heldOut, photoOf };
+}
+
+const ROUNDS = 250;
+const RATE = 0.02;
+const MOMENTUM = 0.9;
+const L2 = 0.1;
+const FOLDS = 5;
+/** The share of other pictures the threshold lets through as people, measured on held-back folds. */
+const AIMED_FALSE_RATE = 0.01;
+
+/** Called between short stretches of arithmetic, so the server can answer and the CPU can rest. */
+export type Breathe = () => Promise<void>;
+
+/** Logistic regression with an L2 penalty on centred numbers, by full-batch gradient descent. */
+async function fit(
+  rows: readonly LabelledPicture[],
+  breathe: Breathe,
+): Promise<{ weights: Float32Array; bias: number }> {
+  const D = rows[0]!.vector.length;
+  const n = rows.length;
+  const mean = new Float64Array(D);
+  for (const r of rows) for (let d = 0; d < D; d++) mean[d]! += r.vector[d]! / n;
+  let variance = 0;
+  for (const r of rows) for (let d = 0; d < D; d++) variance += (r.vector[d]! - mean[d]!) ** 2 / n;
+  const scale = 1 / Math.sqrt(variance / D || 1);
+  const x = new Float32Array(n * D);
+  rows.forEach((r, i) => {
+    for (let d = 0; d < D; d++) x[i * D + d] = (r.vector[d]! - mean[d]!) * scale;
+  });
+  const w = new Float64Array(D);
+  const step = new Float64Array(D);
+  const ahead = new Float64Array(D);
+  const grad = new Float64Array(D);
+  let b = 0;
+  let bStep = 0;
+  for (let round = 0; round < ROUNDS; round++) {
+    await breathe();
+    for (let d = 0; d < D; d++) ahead[d] = w[d]! + MOMENTUM * step[d]!;
+    const bAhead = b + MOMENTUM * bStep;
+    grad.fill(0);
+    let bGrad = 0;
+    for (let i = 0; i < n; i++) {
+      const at = i * D;
+      let t = bAhead;
+      for (let d = 0; d < D; d++) t += ahead[d]! * x[at + d]!;
+      const err = (1 / (1 + Math.exp(-t)) - (rows[i]!.people ? 1 : 0)) / n;
+      bGrad += err;
+      for (let d = 0; d < D; d++) grad[d]! += err * x[at + d]!;
+    }
+    for (let d = 0; d < D; d++) {
+      step[d] = MOMENTUM * step[d]! - RATE * (grad[d]! + L2 * ahead[d]!);
+      w[d]! += step[d]!;
+    }
+    bStep = MOMENTUM * bStep - RATE * bGrad;
+    b += bStep;
+  }
+  // Folded into the weights, so scoring a picture is one sum of products.
+  let bias = b;
+  const weights = new Float32Array(D);
+  for (let d = 0; d < D; d++) {
+    weights[d] = w[d]! * scale;
+    bias -= w[d]! * scale * mean[d]!;
+  }
+  return { weights, bias };
+}
+
+/** Fewest pictures of each kind a version is fitted on. */
+export const MIN_TRAIN_PEOPLE = 40;
+export const MIN_TRAIN_OTHERS = 200;
+
+/**
+ * Fits a version. The threshold comes from pictures each part-fit had not seen (five folds, copies
+ * of one photograph in the same fold): the score only one in a hundred other pictures is above.
+ */
+export async function trainClassifier(
+  train: readonly LabelledPicture[],
+  photoOf: ReadonlyMap<string, string>,
+  breathe: Breathe,
+): Promise<PeopleClassifier | { refused: string }> {
+  const people = train.filter((p) => p.people).length;
+  if (people < MIN_TRAIN_PEOPLE || train.length - people < MIN_TRAIN_OTHERS)
+    return {
+      refused: `too few pictures to learn from: ${people} of people and ${train.length - people} others, at least ${MIN_TRAIN_PEOPLE} and ${MIN_TRAIN_OTHERS} are needed`,
+    };
+  const foldOf = (p: LabelledPicture) =>
+    parseInt((photoOf.get(p.id) ?? p.id).slice(8, 16), 16) % FOLDS;
+  const others: number[] = [];
+  for (let k = 0; k < FOLDS; k++) {
+    const part = await fit(
+      train.filter((p) => foldOf(p) !== k),
+      breathe,
+    );
+    for (const p of train)
+      if (!p.people && foldOf(p) === k) others.push(scoreOf({ ...part, threshold: 0 }, p.vector));
+  }
+  others.sort((a, b) => b - a);
+  const threshold = others[Math.floor(others.length * AIMED_FALSE_RATE)]!;
+  return { ...(await fit(train, breathe)), threshold };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Judging a version
+
+/** A version's result on the held-out pictures. */
+export interface HeldOutResult {
+  people: number;
+  caught: number;
+  others: number;
+  /** Other pictures it calls people. */
+  wrong: number;
+  hardware: number;
+  /** Of those, pictures of a system or a part of one. */
+  hardwareWrong: number;
+}
+
+export function judge(c: PeopleClassifier, heldOut: readonly LabelledPicture[]): HeldOutResult {
+  const r: HeldOutResult = {
+    people: 0,
+    caught: 0,
+    others: 0,
+    wrong: 0,
+    hardware: 0,
+    hardwareWrong: 0,
+  };
+  for (const p of heldOut) {
+    const flagged = scoreOf(c, p.vector) > c.threshold;
+    if (p.people) {
+      r.people++;
+      if (flagged) r.caught++;
+      continue;
+    }
+    r.others++;
+    if (p.hardware) r.hardware++;
+    if (!flagged) continue;
+    r.wrong++;
+    if (p.hardware) r.hardwareWrong++;
+  }
+  return r;
+}
+
+export const MIN_HELD_OUT_PEOPLE = 20;
+export const MIN_HELD_OUT_OTHERS = 100;
+/** A version that calls more of the other pictures people than this never acts. */
+export const MAX_HELD_OUT_WRONG = 0.03;
+/** A version that finds fewer of the pictures of people than this is not worth acting. */
+export const MIN_HELD_OUT_CAUGHT = 0.5;
+
+/**
+ * Whether a new version may replace the acting one: at least as good on the same held-out pictures,
+ * both in what it finds and in what it gets wrong. A version stopped for its mistakes has to be
+ * beaten, not equalled.
+ */
+export function mayReplace(
+  candidate: HeldOutResult,
+  rival: { result: HeldOutResult; stopped: boolean } | null,
+): { ok: boolean; reason: string } {
+  const says = (r: HeldOutResult) =>
+    `finds ${r.caught} of ${r.people} pictures of people and calls ${r.wrong} of ${r.others} other pictures people`;
+  if (candidate.people < MIN_HELD_OUT_PEOPLE || candidate.others < MIN_HELD_OUT_OTHERS)
+    return {
+      ok: false,
+      reason: `too few held-out pictures to tell: ${candidate.people} of people and ${candidate.others} others`,
+    };
+  if (candidate.wrong / candidate.others > MAX_HELD_OUT_WRONG)
+    return { ok: false, reason: `too many mistakes: ${says(candidate)}` };
+  if (candidate.caught / candidate.people < MIN_HELD_OUT_CAUGHT)
+    return { ok: false, reason: `finds too little: ${says(candidate)}` };
+  if (!rival) return { ok: true, reason: `${says(candidate)}; no version was acting` };
+  const { result, stopped } = rival;
+  const compared = `${says(candidate)}; the ${stopped ? "stopped" : "acting"} version ${says(result)}`;
+  const notWorse = candidate.wrong <= result.wrong && candidate.caught >= result.caught;
+  const better = candidate.wrong < result.wrong || candidate.caught > result.caught;
+  return { ok: notWorse && (better || !stopped), reason: compared };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Judging the acting version on what came in after it
+
+/** The share of set-aside pictures that may turn out to be something else. */
+export const SET_ASIDE_ERROR_BUDGET = 0.1;
+export const MIN_DECIDED = 20;
+const CONFIDENCE = 0.95;
+
+/** What became of the pictures a version judged before anybody had said what they were. */
+export interface FieldRecord {
+  /** Flagged pictures of the sample the reader has answered for since, and those not of people. */
+  flagged: number;
+  wrong: number;
+  hardwareWrong: number;
+  /** Pictures of the sample not flagged, answered for since, and those that were of people. */
+  passed: number;
+  missed: number;
+}
+
+export type FilterStanding = "too few to tell" | "within budget" | "over budget" | "not decided";
+
+/**
+ * Counts only the sample (`isSample`), and there only pictures the reader has answered for: those
+ * are read at their ordinary place whatever the filter or an analyst said of them. Among the rest a
+ * mistake is read sooner than a hit, because a thumb up moves it forward, and a version that is right
+ * would be counted as wrong. Where both have answered, the analyst's answer holds.
+ */
+export function fieldRecord(
+  pictures: readonly (Known & { id: string; screen?: PeopleScreen | undefined })[],
+  version: number,
+  /** When the version began to act: a version put back in use is not judged on what it did before. */
+  since = "",
+): FieldRecord {
+  const r: FieldRecord = { flagged: 0, wrong: 0, hardwareWrong: 0, passed: 0, missed: 0 };
+  for (const p of pictures) {
+    if (!isSample(p.id) || p.screen?.version !== version || !p.reading) continue;
+    if (p.reading.at <= p.screen.at || p.reading.at <= since) continue;
+    const people = peopleLabel(p);
+    if (people === undefined && p.reading.kind !== "people") continue;
+    if (!p.screen.people) {
+      r.passed++;
+      if (people) r.missed++;
+      continue;
+    }
+    r.flagged++;
+    // People with a system in the picture: the filter should have left it, so it is a mistake.
+    if (people) continue;
+    r.wrong++;
+    if (people === undefined || showsHardware(p)) r.hardwareWrong++;
+  }
+  return r;
+}
+
+/** The highest share of mistakes the record still allows, at 95 %. */
+export const wrongBound = (r: FieldRecord) => errorRateUpperBound(r.flagged, r.wrong, CONFIDENCE);
+
+export function standingOf(r: FieldRecord): FilterStanding {
+  if (r.flagged < MIN_DECIDED) return "too few to tell";
+  if (binomialUpperTail(r.flagged, r.wrong, SET_ASIDE_ERROR_BUDGET) < 1 - CONFIDENCE)
+    return "over budget";
+  return wrongBound(r) <= SET_ASIDE_ERROR_BUDGET ? "within budget" : "not decided";
+}

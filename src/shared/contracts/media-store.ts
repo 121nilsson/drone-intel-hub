@@ -1,4 +1,5 @@
 import type { PicturePost } from "@/entities/media/gallery";
+import type { ImagePage, ImageQuery } from "./image-library";
 import type {
   ImageMime,
   ImageReading,
@@ -67,7 +68,13 @@ export interface MediaRepo {
   /** Inserts the record of newly stored bytes. An existing id is left as it is (first seen wins). */
   insert(asset: MediaAsset): Promise<void>;
   /** Marks the bytes as deleted. An analyst's removal is kept for good; a sweep's may be undone by a new store. */
-  markRemoved(id: string, by: "analyst" | "sweep", at: string): Promise<void>;
+  markRemoved(
+    id: string,
+    by: "analyst" | "sweep",
+    at: string,
+    /** Whether the same photograph in other bytes is refused from now on too. */
+    refuseCopies?: boolean,
+  ): Promise<void>;
   /**
    * Perceptual hashes of the images an analyst removed. A removal is of the picture, not of one
    * file: the same photo re-encoded has other bytes and another id, and is refused by its hash.
@@ -127,4 +134,23 @@ export interface MediaRepo {
     verdict: ImageVerdictValue | null,
     at: string,
   ): Promise<Record<string, ImageVerdict> | null>;
+  /**
+   * One page of the Images page. `acting` is the people filter's version in force with its
+   * threshold, or null: then no picture counts as set aside by it.
+   */
+  library(
+    query: ImageQuery,
+    size: number,
+    acting: { version: number; threshold: number } | null,
+  ): Promise<ImagePage>;
+  /**
+   * Stored pictures with a thumb up for one of these entries (every entry when none is given), each
+   * with the post it was first stored from, when that post is still kept.
+   */
+  linked(
+    droneIds?: readonly string[],
+  ): Promise<{ asset: MediaAsset; droneIds: string[]; post: FirstPost | null }[]>;
 }
+
+/** The post a picture was first stored from. `text` is its opening. */
+export type FirstPost = Omit<PicturePost, "media">;
