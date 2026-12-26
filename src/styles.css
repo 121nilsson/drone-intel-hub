@@ -223,8 +223,8 @@ html[data-density="analyst"] {
 }
 
 /* The closed control looks the same with a mouse and on touch: a browser's own arrow sits against the
-   edge, and its own padding pushes the value out of line with the text fields. The arrow is as far
-   from the edge as the text is. A data URI cannot read a variable, so each theme's
+   edge, and its own padding pushes the value out of line with the text fields. The arrow's
+   box sits 0.625rem in, like the text of a control of the usual size. A data URI cannot read a variable, so each theme's
    --muted-foreground is written out. */
 @media (forced-colors: none) {
   .app-select:not([multiple]) {
@@ -249,6 +249,11 @@ html[data-density="analyst"] {
     .app-select:not([multiple]),
     .app-select:not([multiple])::picker(select) {
       appearance: base-select;
+    }
+
+    /* A base-select is a flex box that puts its value at the top of the control's height. */
+    .app-select:not([multiple]) {
+      align-items: center;
     }
 
     .app-select::picker-icon {

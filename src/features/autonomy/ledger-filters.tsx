@@ -44,13 +44,14 @@ function SystemField({
       {(id) => (
         <>
           <div className="relative">
-            {/* The icon gives way to the browser's clear button, and replaces its arrow for the list. */}
+            {/* The icon gives way to a browser's clear button, and replaces its arrow for the list
+                (Chromium's picker indicator, Safari's list button). */}
             <Input
               id={id}
               type="search"
               list={`${id}-names`}
               placeholder="Any system"
-              className="peer placeholder-shown:pr-8 [&::-webkit-calendar-picker-indicator]:hidden!"
+              className="peer placeholder-shown:pr-8 [&::-webkit-calendar-picker-indicator]:hidden! [&::-webkit-list-button]:hidden!"
               value={typed ?? known ?? target ?? ""}
               onChange={(e) => pick(e.target.value)}
             />
