@@ -332,9 +332,21 @@ export const MAX_HELD_OUT_WRONG = 0.03;
 export const MIN_HELD_OUT_CAUGHT = 0.5;
 
 /**
- * Whether a new version may replace the acting one: at least as good on the same held-out pictures,
- * both in what it finds and in what it gets wrong. A version stopped for its mistakes has to be
- * beaten, not equalled.
+ * What one more mistake than the acting version has to buy, in pictures of people found. A mistake
+ * costs more than a find is worth: it puts a system last, where a miss leaves one picture too many.
+ */
+export const FINDS_PER_EXTRA_WRONG = 3;
+/**
+ * The mistakes a version may make and still be let past one that makes fewer: the share its
+ * threshold aims at. Versions are compared each with the last, so without this limit the mistakes
+ * could climb night by night to `MAX_HELD_OUT_WRONG`.
+ */
+export const MAX_TRADED_WRONG = AIMED_FALSE_RATE;
+
+/**
+ * Whether a new version may replace the acting one, on the same held-out pictures: it finds at least
+ * as many and gets no more wrong, or what it gets wrong beyond that is paid for in finds. A version
+ * stopped for its mistakes has to be beaten, not equalled, and nothing buys more mistakes than it made.
  */
 export function mayReplace(
   candidate: HeldOutResult,
@@ -354,7 +366,13 @@ export function mayReplace(
   if (!rival) return { ok: true, reason: `${says(candidate)}; no version was acting` };
   const { result, stopped } = rival;
   const compared = `${says(candidate)}; the ${stopped ? "stopped" : "acting"} version ${says(result)}`;
-  const notWorse = candidate.wrong <= result.wrong && candidate.caught >= result.caught;
+  const extraWrong = Math.max(0, candidate.wrong - result.wrong);
+  const paidFor =
+    extraWrong === 0 ||
+    (!stopped &&
+      candidate.wrong / candidate.others <= MAX_TRADED_WRONG &&
+      candidate.caught - result.caught >= extraWrong * FINDS_PER_EXTRA_WRONG);
+  const notWorse = candidate.caught >= result.caught && paidFor;
   const better = candidate.wrong < result.wrong || candidate.caught > result.caught;
   return { ok: notWorse && (better || !stopped), reason: compared };
 }
