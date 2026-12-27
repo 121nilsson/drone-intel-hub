@@ -5,6 +5,7 @@ import {
   readCapped,
 } from "@/shared/infra/sources/safe-fetch.server";
 import { FETCH_TIMEOUT_MS } from "@/shared/infra/sources/fetch-posts";
+import type { MakerItem } from "@/entities/drone/maker-site";
 import { DRONE_CLASSES } from "./external-answers";
 
 /**
@@ -122,16 +123,71 @@ const literal = (s: string) =>
     .replace(/\p{Cc}/gu, " ")
     .replace(/[\\"]/g, "\\$&")}"`;
 
+/** Each name as the label it may be, in the languages of its script. */
+const labels = (names: readonly string[]) =>
+  names.flatMap((n) =>
+    (/\p{Script=Cyrillic}/u.test(n) ? ["ru", "uk"] : ["en", "mul"]).map(
+      (language) => `${literal(n)}@${language}`,
+    ),
+  );
+
+/** One fact a row, so an item with two sites and three types is five rows and not a product. */
+export function makersQuery(names: readonly string[]): string {
+  const fact = (kind: string, pattern: string) => `{ ${pattern} BIND("${kind}" AS ?kind) }`;
+  return (
+    `SELECT DISTINCT ?item ?name ?kind ?value WHERE { hint:Query hint:optimizer "None" . ` +
+    `VALUES ?name { ${labels(names).join(" ")} } ?item rdfs:label|skos:altLabel ?name . ` +
+    `?item wdt:P856 ?anySite . ` +
+    [
+      fact("site", "?item wdt:P856 ?value ."),
+      fact("country", "?item wdt:P17/wdt:P297 ?value ."),
+      fact("about", '?item wdt:P31/rdfs:label ?value . FILTER(LANG(?value) = "en")'),
+      fact("about", '?item schema:description ?value . FILTER(LANG(?value) = "en")'),
+    ].join(" UNION ") +
+    " }"
+  );
+}
+
+type Binding = Record<string, { value?: unknown } | undefined>;
+
+async function sparql(query: string): Promise<Binding[]> {
+  const json = (await request(SPARQL, {
+    method: "POST",
+    headers: {
+      Accept: "application/sparql-results+json",
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({ query }).toString(),
+  })) as { results?: { bindings?: Binding[] } };
+  return json.results?.bindings ?? [];
+}
+
+const itemId = (b: Binding) => /\/(Q\d+)$/.exec(String(b["item"]?.value ?? ""))?.[1];
+
+/** The items with a website that carry one of these names (a run's makers, some twenty names). */
+export async function findMakers(names: readonly string[]): Promise<MakerItem[]> {
+  if (!names.length) return [];
+  const out = new Map<string, MakerItem>();
+  for (const b of await sparql(makersQuery(names.slice(0, SEARCH_BATCH)))) {
+    const id = itemId(b);
+    const [name, kind, value] = [b["name"]?.value, b["kind"]?.value, b["value"]?.value];
+    if (!id || typeof name !== "string" || typeof value !== "string") continue;
+    const key = `${id} ${name}`;
+    const item = out.get(key) ?? { id, name, sites: [], countries: [], about: [] };
+    out.set(key, item);
+    if (kind === "site") item.sites.push(value);
+    else if (kind === "country") item.countries.push(value);
+    else if (kind === "about") item.about.push(value);
+  }
+  return [...out.values()];
+}
+
 /**
  * The joins run in the order written: the names first, then each item's classes. Left to itself the
  * service walks the class tree first and takes 8 to 25 seconds a batch instead of 2 to 8.
  */
 export function searchQuery(names: readonly string[]): string {
-  const values = names.flatMap((n) =>
-    (/\p{Script=Cyrillic}/u.test(n) ? ["ru", "uk"] : ["en", "mul"]).map(
-      (language) => `${literal(n)}@${language}`,
-    ),
-  );
+  const values = labels(names);
   const classes = [...DRONE_CLASSES].map((c) => `wd:${c}`).join(", ");
   return (
     `SELECT DISTINCT ?item ?name WHERE { hint:Query hint:optimizer "None" . ` +
@@ -143,19 +199,10 @@ export function searchQuery(names: readonly string[]): string {
 export const wikidataClient: WikidataClient = {
   async search(names) {
     if (!names.length) return [];
-    const json = (await request(SPARQL, {
-      method: "POST",
-      headers: {
-        Accept: "application/sparql-results+json",
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ query: searchQuery(names) }).toString(),
-    })) as {
-      results?: { bindings?: { item?: { value?: unknown }; name?: { value?: unknown } }[] };
-    };
-    return (json.results?.bindings ?? []).flatMap((b) => {
-      const id = /\/(Q\d+)$/.exec(String(b.item?.value ?? ""))?.[1];
-      return id && typeof b.name?.value === "string" ? [{ id, name: b.name.value }] : [];
+    return (await sparql(searchQuery(names))).flatMap((b) => {
+      const id = itemId(b);
+      const name = b["name"]?.value;
+      return id && typeof name === "string" ? [{ id, name }] : [];
     });
   },
 

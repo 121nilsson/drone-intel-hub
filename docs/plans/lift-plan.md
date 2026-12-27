@@ -5,8 +5,8 @@ each other's proposals, then checked and corrected by a third. Counts are from a
 day unless they say otherwise. Delete this folder when the plans are done or dropped (AGENTS.md,
 "Working here").
 
-**Status 2026-12-27: all five plans are built and running.** What is left: plan 2's point 9 (makers'
-own sites), and a week of operation for plans 2 and 4. Among the systems
+**Status 2026-12-27: all five plans are built and running.** What is left: 40 searches on makers'
+own sites to read (plan 2, proof 4), and a week of operation for plans 2 and 4. Among the systems
 known to be unmanned or counter-drone, 89 of 216 (41 %) have a confirmed headline figure.
 
 **The catalogue lacks figures mainly because the loop that should look for them has never searched,

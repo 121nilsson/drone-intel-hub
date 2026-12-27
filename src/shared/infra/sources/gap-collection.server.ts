@@ -17,6 +17,7 @@ import {
   type GapTarget,
 } from "@/entities/drone/collection-gaps";
 import { catalogNames } from "@/entities/drone/catalog-names";
+import { onSite } from "@/entities/drone/maker-site";
 import { mentionsName } from "@/entities/drone/name-key";
 import { catalogueView } from "@/entities/drone/identity-group";
 import type { Drone } from "@/entities/drone/types";
@@ -46,6 +47,7 @@ import type { Candidate } from "@/entities/drone/types";
 import { phoneticKey } from "@/entities/drone/name-key";
 import { aiReviewed } from "@/entities/drone/queue-standing";
 import type { GapCollectionView } from "./gap-collection.functions";
+import { askMakersFirst, type MakerLookup } from "./maker-sites.server";
 import { checkFetchUrl, resolvePublic, safeGet } from "./safe-fetch.server";
 
 export { checkFetchUrl, isPrivateAddress, safeGet } from "./safe-fetch.server";
@@ -61,7 +63,8 @@ export { checkFetchUrl, isPrivateAddress, safeGet } from "./safe-fetch.server";
  * results from an outlet the system already monitors are fetched first, because a page from an
  * outlet known only through these searches is never the witness an identity gate counts; the
  * list of monitored hosts is never sent to the search provider. Each is searched on the web
- * with plain words only, at most three results are fetched, and a page is stored only as an
+ * with plain words only (a figure first on the maker's own site, where Wikidata has its address:
+ * maker-sites.server.ts), at most three results are fetched, and a page is stored only as an
  * ordinary pending dispatch (through `collectSource`) that passes the relevance gate and names the
  * system searched for. Nothing is analysed here and no model is called: the ordinary pipeline
  * reads the post like any other, so the evidence brake and the verifier apply to it.
@@ -150,6 +153,8 @@ const MULTI_TENANT_HOSTS = [
   "blogspot.com",
   "livejournal.com",
   "tumblr.com",
+  "dzen.ru",
+  "indiamart.com",
 ];
 
 /** Whether a host (lower case, no "www.") carries many authors' pages. */
@@ -271,6 +276,11 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
     const key = canonicalUrl(result.url);
     if (!key || seen.has(key)) continue;
     seen.add(key);
+    // An engine that does not know the operator answers with the open web.
+    if (target.site && !onSite(hostOf(result.url) ?? "", target.site)) {
+      bump(rejected, "off_site");
+      continue;
+    }
     if (ctx.archivedUrls.has(key)) {
       bump(rejected, "already_archived");
       continue;
@@ -300,6 +310,10 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
     const page = await safeGet(result.url, ctx.isPublic);
     if (!page.ok) {
       bump(rejected, page.reason);
+      continue;
+    }
+    if (target.site && !onSite(hostOf(page.url) ?? "", target.site)) {
+      bump(rejected, "off_site");
       continue;
     }
     // A redirect may have landed on a page the archive holds already.
@@ -425,6 +439,8 @@ export interface GapRunOptions {
   search?: WebSearch;
   isPublic?: (host: string) => Promise<boolean>;
   extract?: (html: string, url: string) => Promise<string | null>;
+  /** Where the makers' addresses are looked up; Wikidata unless a test says otherwise. */
+  makers?: MakerLookup;
   /** The wait between two searches. */
   pauseMs?: number;
 }
@@ -476,7 +492,8 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   }
   const view = catalogueView(catalogue);
   const braked = figureBrake(judged, now.getTime());
-  const targets = collectionTargets({
+  const memory = gapMemory(views, outcomes);
+  const chosen = collectionTargets({
     drones: catalogue,
     view,
     ...(braked ? {} : { reports: recentReports(catalogue, archive, now.getTime()) }),
@@ -487,9 +504,16 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
       .filter((c) => c.checks.length),
     missing,
     newNames: newNameCandidates(queue),
-    memory: gapMemory(views, outcomes),
+    memory,
     now: now.getTime(),
     limit: Math.min(opts.maxTargets ?? MAX_TARGETS_PER_RUN, remaining),
+  });
+  const targets = await askMakersFirst(chosen, {
+    view,
+    memory,
+    now: now.getTime(),
+    refused: multiTenant,
+    ...(opts.makers ? { lookup: opts.makers } : {}),
   });
   const report: GapCollectionReport = {
     ran: true,
@@ -521,11 +545,21 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   let failedSearches = 0;
   let failedInARow = 0;
   let lastSearchError = "";
-  for (const [i, target] of targets.entries()) {
-    if (i > 0) await new Promise((r) => setTimeout(r, opts.pauseMs ?? SEARCH_PAUSE_MS));
+  const pause = () => new Promise((r) => setTimeout(r, opts.pauseMs ?? SEARCH_PAUSE_MS));
+  for (const [i, asked] of targets.entries()) {
+    if (i > 0) await pause();
+    let target = asked;
     let r: TargetResult;
     try {
-      r = await searchTarget(target, ctx);
+      r = await searchTarget(target, ctx).catch(async (e: unknown) => {
+        if (!target.site || !(e instanceof SearchFailed)) throw e;
+        // Not remembered, a maker's site no engine answers for would be asked for every run and keep
+        // the entry from its ordinary search: that one is made at once instead.
+        console.error(`[sources:gaps] ${target.query} failed; searching the open web`, e.message);
+        target = chosen[i]!;
+        await pause();
+        return searchTarget(target, ctx);
+      });
       // The posts first, so an event never describes a write that did not land.
       await dispatches.flush();
     } catch (e) {
@@ -561,6 +595,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
         query: target.query,
         ...(target.figure ? { figure: target.figure } : {}),
         ...(target.alias ? { alias: target.alias } : {}),
+        ...(target.site ? { site: target.site, siteItem: target.siteItem } : {}),
         provider: search.provider,
         results: r.results,
         stored: r.stored,

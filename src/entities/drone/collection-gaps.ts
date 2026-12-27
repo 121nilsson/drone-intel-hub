@@ -54,7 +54,7 @@ export interface GapTarget {
   /** The catalogue entry the search is for; absent for a system the catalogue lacks. */
   droneId?: string;
   name: string;
-  /** Plain words only: this string is all that leaves the server. */
+  /** Plain words only, with a maker's address before them on a `site` search: all that leaves the server. */
   query: string;
   reason: string;
   /** What the loop remembers a search under (the ledger event's target id). */
@@ -70,6 +70,9 @@ export interface GapTarget {
   outletKeys?: string[];
   /** The entry has its Wikipedia article already: another copy of it says nothing new. */
   skipWikipedia?: boolean;
+  /** The maker's own site the search is kept to, and the Wikidata item it came from (maker-site.ts). */
+  site?: string;
+  siteItem?: string;
 }
 
 /** The figures a reader looks for first, as the attribute families they are filed under. */
@@ -533,6 +536,8 @@ export interface GapSearched {
   query: string;
   figure?: string;
   alias?: string;
+  /** The maker's own site the search was kept to. */
+  site?: string;
   provider: string;
   results: number;
   stored: string[];
@@ -558,6 +563,7 @@ export function readGapSearched(after: unknown): GapSearched | null {
     query: a["query"],
     ...(typeof a["figure"] === "string" ? { figure: a["figure"] } : {}),
     ...(typeof a["alias"] === "string" ? { alias: a["alias"] } : {}),
+    ...(typeof a["site"] === "string" ? { site: a["site"] } : {}),
     provider: typeof a["provider"] === "string" ? a["provider"] : "",
     results: typeof a["results"] === "number" ? a["results"] : 0,
     stored: Array.isArray(a["stored"])
@@ -591,6 +597,8 @@ export interface GapYieldSummary {
     gained: number;
     confirmed: number;
     takenBack: number;
+    /** Of them, the searches kept to a maker's own site. */
+    onMakerSites: { searched: number; gained: number };
   };
 }
 
@@ -629,12 +637,17 @@ function searchedFigures(drones: readonly Drone[], byId: ReadonlyMap<string, Dro
   );
 }
 
-/** The figures a search looked for that its own pages gave its entry. */
+/**
+ * The figures a search looked for that its own pages gave its entry. A search on the maker's own site
+ * asks with the name alone, so any key figure is what it looked for.
+ */
 const givenFigures = (s: GapSearched, figures: ReturnType<typeof searchedFigures>) =>
   figures
     .filter(
       (f) =>
-        f.droneId === s.droneId && f.figure === s.figure && s.stored.includes(f.claim.sourceId!),
+        f.droneId === s.droneId &&
+        (!!s.site || f.figure === s.figure) &&
+        s.stored.includes(f.claim.sourceId!),
     )
     .map((f) => f.claim);
 
@@ -792,6 +805,10 @@ export function gapYield(
         gained: systems(figures.filter((r) => r.outcome === "filled")),
         confirmed: systems(figures.filter((r) => r.confirmed)),
         takenBack: figures.filter((r) => r.outcome === "taken_back").length,
+        onMakerSites: {
+          searched: systems(figures.filter((r) => r.site)),
+          gained: systems(figures.filter((r) => r.site && r.outcome === "filled")),
+        },
       },
     },
   };
