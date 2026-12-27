@@ -4,6 +4,7 @@
  */
 export const EVENT_LABELS: Partial<Record<string, string>> = {
   verification_run: "Verification run",
+  verdicts_rejudged: "Verdicts changed with the catalogue's names",
   rule_probation_started: "Rule back on probation",
   rule_replay_requested: "Posts re-analysed after quarantine",
   verifier_control_run: "Verifier controls asked",
@@ -124,6 +125,7 @@ export type EventCategory = (typeof EVENT_CATEGORIES)[number];
 /** Every kind in AUTONOMY_EVENT_KINDS has one; a test fails when a new kind has none. */
 export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   verification_run: "Verification",
+  verdicts_rejudged: "Verification",
   verifier_control_run: "Verification",
   verifier_path_measured: "Verification",
   verifier_path_held: "Verification",

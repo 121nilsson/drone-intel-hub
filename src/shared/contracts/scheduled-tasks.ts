@@ -248,6 +248,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     does: "Checks claims against their posts over the whole archive: new claims, claims a verifier upgrade has to re-check, and claims linked back to a post. Rewrites only what changed.",
   },
   {
+    name: "verification:rejudge",
+    cron: "35 5 * * *",
+    label: "Verdicts against new names",
+    every: "daily 05:35",
+    does: "Judges every figure whose post is stored again, with the names the catalogue has now. The hourly run judges a figure once per verifier version, so a system added later, which the post may be about, was not seen. A figure can turn unconfirmed or pass again; the rules are the hourly run's, no model is called, and what changed is one ledger event. At most 50 verdicts change a night, and a run that leaves more is an alert. A figure on an entry that was merged into another keeps its verdict.",
+    switch: "verdict_rejudge",
+  },
+  {
     name: "verification:ai",
     cron: "55 * * * *",
     label: "Second reader",

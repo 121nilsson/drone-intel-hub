@@ -27,7 +27,7 @@ import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { LocalStorageStore } from "@/shared/infra/storage/local-store";
-import { runServerVerification } from "@/shared/infra/verification/verify.server";
+import { rejudgeCatalogue, runServerVerification } from "@/shared/infra/verification/verify.server";
 import {
   auditByRule,
   buildStatus,
@@ -740,6 +740,13 @@ describe("the hourly run applies the held set", () => {
     expect((await env.stored("lancet-3")).specs[0]!.claims.map((c) => c.verification)).toEqual(
       original,
     );
+  });
+
+  it("keeps the markers when every verdict is made again at night", async () => {
+    const env = await setup(catalogue(2), { ledger: [held(POST_RULE)] });
+    await runServerVerification();
+    expect(await rejudgeCatalogue()).toMatchObject({ checked: 2, lost: 0, gained: 0 });
+    expect(await states(env)).toEqual(["uncertain", "uncertain"]);
   });
 
   it("lifts every marker with the switch off, and puts them back with it on", async () => {

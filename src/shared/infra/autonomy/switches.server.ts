@@ -220,6 +220,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the loop hold a way the identity check passes claims when constructed errors pass it too often on real posts. Held claims turn unconfirmed and go to the second reader until a later verifier version measures within budget or the owner releases the path. Off: nothing is measured, held or released, and every marker comes off at the next hourly run.",
   },
+  verdict_rejudge: {
+    env: "VERDICT_REJUDGE",
+    default: true,
+    description:
+      "Lets the deterministic checks judge every stored figure again each night, against the names the catalogue has then. A figure whose post names a system that was added after the figure turns unconfirmed, and one held because of a name that is gone passes again. The figures that changed are written to the ledger. Off: a figure keeps the verdict it got when it was read, until the verifier itself changes.",
+  },
   external_answers: {
     env: "EXTERNAL_ANSWERS",
     default: true,
