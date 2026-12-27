@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { EVENT_KINDS } from "@/entities/drone/types";
+import { keysOf, restateKey } from "@/entities/drone/extraction-gates";
+import { EVENT_KINDS, type ExtractedSpec } from "@/entities/drone/types";
 import { REPLY_LISTS, type ReplyItems, type ReplyList } from "@/entities/drone/reply-items";
 import { countryCode } from "@/entities/normalization/country";
 import extractionPrompt from "./extraction-prompt.json";
@@ -205,9 +206,119 @@ export const SystemExtractionSchema = DetectedSystemSchema.extend({
   events: lenientArray(ReportedEventSchema),
   confidence: z.preprocess(blank, confidence.default(0)),
   rationale: lenient(z.string().max(2_000)),
+  /** Set by withFiledReadings; it only makes a reading easier to take figures back from. */
+  topLevel: lenient(z.literal(true)),
 });
 
-export const AIExtractionSchema = z.object({
+/** What makes a `systems[]` entry a reading of that system and not only its name. */
+const FACT_LISTS = ["specs", "rfBands", "components", "payloads", "sensors", "events"] as const;
+/** The lists the primary system's reading is put together from. */
+const TOP_LISTS = [...FACT_LISTS, "guidance"] as const;
+
+type Fields = Record<string, unknown>;
+const record = (v: unknown): Fields | undefined =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Fields) : undefined;
+const listed = (v: unknown): unknown[] =>
+  Array.isArray(v) ? v : blank(v) === undefined ? [] : [v];
+/** The fields that say something, so that an empty one hides nothing said elsewhere. */
+const filled = (v: Fields): Fields =>
+  Object.fromEntries(
+    Object.entries(v).filter(([, x]) => !(Array.isArray(x) && !x.length) && blank(x) !== undefined),
+  );
+
+/** One fact as a key, so that the same one stated in two places of a reply is taken once. */
+const factKey = (list: string, item: unknown): string => {
+  const spec = list === "specs" ? ExtractedSpecSchema.safeParse(item) : undefined;
+  return spec?.success ? restateKey(spec.data as ExtractedSpec) : JSON.stringify(item);
+};
+
+/** `more` added to `mine`, less what `mine` or `others` already state. */
+const withMissing = (list: string, mine: unknown[], more: unknown[], others: unknown[] = []) => {
+  const held = new Set([...mine, ...others].map((item) => factKey(list, item)));
+  return [...mine, ...more.filter((item) => !held.has(factKey(list, item)))];
+};
+
+/** The entries of `systems[]`; a bare string is a name. */
+const systemEntries = (top: Fields): Fields[] =>
+  listed(top["systems"]).flatMap((v): Fields[] => {
+    const entry = typeof v === "string" ? { name: v } : record(v);
+    return entry ? [entry] : [];
+  });
+const nameKeys = (names: unknown[]) =>
+  names.flatMap((name) => (typeof name === "string" ? keysOf({ name }) : []));
+const statesFacts = (s: Fields) => FACT_LISTS.some((list) => listed(s[list]).length > 0);
+
+/**
+ * The entry of the system the top level is about: by its name, by its id, or where one side's name
+ * is among the other's aliases. Never by an alias of both: "Geran" is one of Geran-2 and Geran-3.
+ */
+function primaryEntry(top: Fields, entries: Fields[]): Fields | undefined {
+  const names = (s: Fields) => nameKeys([s["name"]]);
+  const aliases = (s: Fields) => nameKeys(listed(s["aliases"]));
+  const shared = (x: string[], y: string[]) => x.some((k) => y.includes(k));
+  const id = blank(top["matchId"]);
+  return (
+    entries.find((s) => shared(names(s), names(top))) ??
+    entries.find((s) => id !== undefined && s["matchId"] === id) ??
+    entries.find((s) => shared(names(s), aliases(top)) || shared(aliases(s), names(top)))
+  );
+}
+
+/**
+ * A reply that filed its readings per system under `systems`, with them where the schema reads them.
+ *
+ * Asked not to think, DeepSeek V4.1 Flash did that in 14 of 20 replies on long posts (December
+ * 2026) and left `systemExtractions` out; what it said of every system but the primary was then
+ * dropped without a trace. In the ten asked the way production asks, 84 of 106 known figures got
+ * through before this and 96 with it.
+ *
+ * Only for a reply that names its primary system and has no `systemExtractions`, and only the
+ * entries that state something. One that gives no confidence has the reply's: the default of 0
+ * would discard it.
+ *
+ * The primary always gets a reading, or another system's could pass for the whole post's. It is the
+ * one withPrimarySlice (extraction-gates.ts) would make from the top level, on the same terms: no
+ * figure another entry states, and `topLevel`, so that the other tier's reading can take a figure
+ * back. Added is what its own entry says; the top level gets that too, since a post that is not
+ * split by system is read from there. Its aliases show that the catalogue has it under another name;
+ * one that another entry goes by too ("Geran") would join the two.
+ */
+function withFiledReadings(reply: unknown): unknown {
+  const top = record(reply);
+  if (!top || blank(top["name"]) === undefined || listed(top["systemExtractions"]).length)
+    return reply;
+  const entries = systemEntries(top);
+  if (!entries.some(statesFacts)) return reply;
+  const own = primaryEntry(top, entries);
+  const others = entries
+    .filter((s) => s !== own && statesFacts(s))
+    .map((s): Fields => ({ confidence: top["confidence"], ...filled(s) }));
+  const whole: Fields = { ...top };
+  const taken = new Set(
+    entries.filter((s) => s !== own).flatMap((s) => nameKeys([s["name"], ...listed(s["aliases"])])),
+  );
+  const primary: Fields = {
+    ...own,
+    ...filled(top),
+    aliases: [...new Set([...listed(top["aliases"]), ...listed(own?.["aliases"])])].filter(
+      (alias) => !nameKeys([alias]).some((k) => taken.has(k)),
+    ),
+    topLevel: true,
+  };
+  for (const list of TOP_LISTS) {
+    const said = listed(own?.[list]);
+    whole[list] = withMissing(list, listed(top[list]), said);
+    primary[list] = withMissing(
+      list,
+      said,
+      listed(top[list]),
+      others.flatMap((s) => listed(s[list])),
+    );
+  }
+  return { ...whole, systemExtractions: [primary, ...others] };
+}
+
+const ReplySchema = z.object({
   name: lenient(z.string().trim().min(1).max(200)),
   aliases: textList(200),
   domain,
@@ -229,6 +340,8 @@ export const AIExtractionSchema = z.object({
   rationale: z.preprocess(blank, z.string().max(2_000).default("")).catch(""),
 });
 
+export const AIExtractionSchema = z.preprocess(withFiledReadings, ReplySchema);
+
 const ITEM_SCHEMA: Readonly<Record<ReplyList, z.ZodTypeAny>> = {
   specs: ExtractedSpecSchema,
   components: SupplyComponentSchema,
@@ -245,23 +358,25 @@ const ITEM_SCHEMA: Readonly<Record<ReplyList, z.ZodTypeAny>> = {
  */
 export function countReplyItems(reply: unknown): ReplyItems {
   const out: ReplyItems = {};
-  const record = (v: unknown) =>
-    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
-  const items = (v: unknown): unknown[] =>
-    Array.isArray(v) ? v : v === null || v === undefined ? [] : [v];
   const top = record(reply);
   // What a system lists goes with it when the system itself cannot be read.
   const count = (part: Record<string, unknown> | undefined, lost: boolean) => {
     for (const list of REPLY_LISTS)
-      for (const item of items(part?.[list])) {
+      for (const item of listed(part?.[list])) {
         const n = (out[list] ??= { listed: 0, dropped: 0 });
         n.listed++;
         if (lost || !ITEM_SCHEMA[list].safeParse(item).success) n.dropped++;
       }
   };
   count(top, false);
-  for (const system of items(top?.["systemExtractions"]))
+  for (const system of listed(top?.["systemExtractions"]))
     count(record(system), !SystemExtractionSchema.safeParse(system).success);
+  // Readings filed under `systems` instead: kept by withFiledReadings, or lost with all they list.
+  if (top && !listed(top["systemExtractions"]).length) {
+    const kept = withFiledReadings(reply) !== reply;
+    for (const system of systemEntries(top).filter(statesFacts))
+      count(system, !kept || !SystemExtractionSchema.safeParse(system).success);
+  }
   return out;
 }
 

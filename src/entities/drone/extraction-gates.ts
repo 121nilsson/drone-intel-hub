@@ -46,7 +46,7 @@ const modelsOf = (e: Extraction): string[] =>
  * Looser identity for "did the AI restate this?": models rename keys ("max_range" for range) and
  * rewrite units ("120 km" as 120000 m), so compare semantic key + canonical quantity.
  */
-function restateKey(s: ExtractedSpec): string {
+export function restateKey(s: ExtractedSpec): string {
   const semantic = semanticKeyFor(s.key, s.label);
   const text = typeof s.value === "string" ? s.value : `${s.value} ${s.unit ?? ""}`;
   let q = normalizeQuantity(text, { semantic });
@@ -100,7 +100,7 @@ const nameKey = (s: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
 /** A system's own name and the aliases its reader gave it, as name keys. */
-const keysOf = (s: { name: string; aliases?: readonly string[] }) =>
+export const keysOf = (s: { name: string; aliases?: readonly string[] }) =>
   [s.name, ...(s.aliases ?? [])].map(nameKey).filter(Boolean);
 
 function mergeSystems(

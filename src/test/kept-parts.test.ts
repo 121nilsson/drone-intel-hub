@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { componentKey } from "@/entities/drone/component-key";
+import { combineExtractions } from "@/entities/drone/extraction-gates";
 import { factKeys, withoutFacts } from "@/entities/drone/intake-record";
 import { withObservations, withoutObservations } from "@/entities/drone/merge-intelligence";
 import { MAX_ALSO } from "@/entities/drone/observation-sources";
@@ -145,6 +146,145 @@ describe("what a reply may call its fields", () => {
     const items = countReplyItems({ ...reply, systemExtractions: [nameless] });
     expect(items.systemExtractions).toEqual({ listed: 1, dropped: 1 });
     expect(items.payloads).toEqual({ listed: 1, dropped: 1 });
+  });
+
+  describe("when it files its readings under systems", () => {
+    const range = { key: "range", value: 40, unit: "km", evidence: "40 km" };
+    const speed = { key: "speed", value: 185, unit: "km/h", evidence: "185 km/h" };
+    const mass = { key: "warhead", value: 50, unit: "kg", evidence: "50 kg" };
+    const strike = { kind: "strike", evidence: "struck Odesa" };
+    const read = (reply: object) => AIExtractionSchema.parse(reply);
+    const slices = (reply: object) =>
+      read(reply).systemExtractions.map((x) => [x.name, ...x.specs.map((s) => s.value)]);
+
+    it("reads those that state something, and counts what the reply itself lists", () => {
+      const filed = {
+        name: "Geran-2",
+        specs: [speed],
+        systems: [
+          { name: "Geran-2", confidence: 0.9, specs: [speed] },
+          { name: "Geran-3", confidence: 0.8, specs: [range, { value: 1 }] },
+          { name: "Gerbera", confidence: 0.8, specs: [], events: [] },
+          "Lancet",
+        ],
+      };
+      expect(slices(filed)).toEqual([
+        ["Geran-2", 185],
+        ["Geran-3", 40],
+      ]);
+      expect(read(filed).systems.map((x) => x.name)).toEqual([
+        "Geran-2",
+        "Geran-3",
+        "Gerbera",
+        "Lancet",
+      ]);
+      expect(countReplyItems(filed).specs).toEqual({ listed: 4, dropped: 1 });
+    });
+
+    it("leaves a reply that has readings of its own, or only names, as it is", () => {
+      const systems = [{ name: "Geran-2", specs: [speed] }];
+      const own = { name: "Geran-2", systems, systemExtractions: [{ name: "Geran-3" }] };
+      expect(slices(own)).toEqual([["Geran-3"]]);
+      expect(slices({ name: "Geran-2", systems: [{ name: "Geran-2" }, "Geran-3"] })).toEqual([]);
+    });
+
+    it("counts them as lost in a reply that names no primary system", () => {
+      const nameless = { name: null, systems: [{ name: "Geran-2", specs: [speed] }] };
+      expect(slices(nameless)).toEqual([]);
+      expect(countReplyItems(nameless).specs).toEqual({ listed: 1, dropped: 1 });
+    });
+
+    it("gives the primary what its entry and the top level say, but not another system's", () => {
+      const other = { name: "Geran-3", specs: [{ ...range, key: "max_range" }] };
+      const top = {
+        name: "Geran-2",
+        matchId: "geran-2",
+        origin: "RU",
+        events: [],
+        operators: [],
+        specs: [speed, range],
+      };
+      for (const own of [
+        { name: "Geran-2", specs: [speed, mass] },
+        { name: "GERAN 2", specs: [mass], events: [strike], operators: ["RU"] },
+        { name: "Герань-2", matchId: "geran-2", specs: mass },
+        { name: "Geranium", aliases: ["Geran-2"], specs: [{ value: 1 }, mass] },
+      ]) {
+        const reply = read({ ...top, systems: [other, own] });
+        const [mine, theirs] = reply.systemExtractions;
+        expect(mine).toMatchObject({ name: "Geran-2", origin: "RU", topLevel: true });
+        expect(mine!.specs.map((s) => s.value).sort()).toEqual([185, 50]);
+        expect(mine!.events).toHaveLength(own.events ? 1 : 0);
+        expect(mine!.operators).toEqual(own.operators ?? []);
+        expect(theirs!.specs).toHaveLength(1);
+        // A post that is not split is read from the top.
+        expect(reply.specs.map((s) => s.value).sort()).toEqual([185, 40, 50]);
+      }
+    });
+
+    it("does not take a system that shares a family alias for the primary", () => {
+      const other = { name: "Geran-3", aliases: ["Geran"], specs: [range] };
+      const top = { name: "Geran-2", aliases: ["Geran", "Geranium-2"], specs: [speed] };
+      for (const systems of [["Geran-2", other], [other], [{ name: "Geran-2" }, other]]) {
+        expect(slices({ ...top, systems })).toEqual([
+          ["Geran-2", 185],
+          ["Geran-3", 40],
+        ]);
+        // An alias both have would join the two again (mergeSystems).
+        expect(read({ ...top, systems }).systemExtractions[0]!.aliases).toEqual(["Geranium-2"]);
+      }
+    });
+
+    it("gives an entry without a confidence the reply's own", () => {
+      const systems = [
+        { name: "Geran-3", confidence: null, specs: [range] },
+        { name: "Gerbera", confidence: 0.4, specs: [range] },
+      ];
+      expect(
+        read({ name: "Geran-2", confidence: 0.95, systems }).systemExtractions.map(
+          (s) => s.confidence,
+        ),
+      ).toEqual([0.95, 0.95, 0.4]);
+    });
+
+    it("never leaves another system's reading alone, to pass for the whole post's", () => {
+      const other = { name: "Geran-3", specs: [range], events: [strike] };
+      for (const specs of [[], [range]])
+        for (const systems of [[other], [{ name: "Geran-2" }, other], ["Geran-2", other]])
+          expect(slices({ name: "Geran-2", specs, systems })).toEqual([
+            ["Geran-2"],
+            ["Geran-3", 40],
+          ]);
+    });
+
+    it("lets the other tier take back a figure that only the top level gave the primary", () => {
+      const extraction = (reply: object): Extraction =>
+        ({ ...read(reply), metadata: { schemaVersion: 2, engine: "ai", analyzedAt: "" } }) as never;
+      const first = extraction({
+        name: "Geran-2",
+        specs: [speed, range],
+        systems: [
+          { name: "Geran-2", specs: [speed] },
+          { name: "Geran-3", events: [strike] },
+        ],
+      });
+      const second = extraction({
+        name: "Geran-2",
+        systemExtractions: [
+          { name: "Geran-2", specs: [speed] },
+          { name: "Geran-3", specs: [range] },
+        ],
+      });
+      expect(
+        combineExtractions(first, second).systemExtractions!.map((s) => [
+          s.name,
+          ...s.specs.map((x) => x.value),
+        ]),
+      ).toEqual([
+        ["Geran-2", 185],
+        ["Geran-3", 40],
+      ]);
+    });
   });
 
   it("adds the counts up for the Operations page, for the days asked about", () => {
