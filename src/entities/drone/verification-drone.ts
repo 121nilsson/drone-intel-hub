@@ -1,6 +1,9 @@
-import type { Drone, SpecClaim } from "./types";
+import type { ClaimVerification, Drone, SpecClaim } from "./types";
 import { recheckBounds, sameVerification, verifyClaim } from "./verification-claim";
 import { applyHeldSet, applyHeldToClaim, carryHeld } from "./verification-held";
+
+const quoteFound = (v: ClaimVerification | undefined) =>
+  v?.checks.some((c) => c.kind === "evidence_span" && c.verdict === "pass") ?? false;
 
 export type ClaimTextResolver = (claim: SpecClaim) => string | undefined;
 
@@ -46,10 +49,27 @@ export function verifyDrone(
         verification = held
           ? applyHeldSet(verification, held)
           : carryHeld(claim.verification, verification);
-      if (!verification || sameVerification(claim.verification, verification)) return claim;
+      const stored = claim.verification;
+      // A quote this verifier found in the post was there. Not finding it now says that the text at
+      // hand is another one (a post cut or replaced since), which is nothing against the figure.
+      if (
+        stored?.verifierVersion === verification?.verifierVersion &&
+        quoteFound(stored) &&
+        !quoteFound(verification)
+      ) {
+        const marked = held ? applyHeldToClaim(claim, held) : claim;
+        if (marked !== claim) specChanged = changed = true;
+        return marked;
+      }
+      if (!verification || sameVerification(stored, verification)) return claim;
       specChanged = true;
       changed = true;
-      return { ...claim, verification };
+      // The same answer from the same verifier keeps its date, or a second look would read as work
+      // done today (the cost report counts verdicts by it).
+      const again =
+        stored?.state === verification.state &&
+        stored.verifierVersion === verification.verifierVersion;
+      return { ...claim, verification: again ? { ...verification, at: stored.at } : verification };
     });
     return specChanged ? { ...spec, claims } : spec;
   });

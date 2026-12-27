@@ -11,7 +11,7 @@ import type {
   VerificationRunReport,
 } from "@/shared/contracts/verification";
 import type { DispatchRepository, DroneRepository } from "@/shared/contracts/repository";
-import { backfillCatalogue } from "./backfill";
+import { backfillCatalogue, type VerdictMove } from "./backfill";
 
 /** How many exceptions are sent to the page; the count never is. */
 const MAX_EXCEPTIONS = 100;
@@ -134,12 +134,16 @@ export async function runCatalogueVerification(
     dispatches: Pick<DispatchRepository, "list">;
     /** The held pass paths the run applies (verification-held.ts); absent: markers stay as they are. */
     held?: ReadonlySet<string>;
+    /** Judge current claims again too (backfill.ts); `moved` hears which verdicts changed. */
+    rejudgeCap?: number;
   },
   record: (run: VerificationRunRecord) => Promise<void>,
+  moved: (moves: readonly VerdictMove[], over: number) => void = () => {},
 ): Promise<VerificationRunReport> {
   // Before the write, so the ledger row itself carries the drop a stricter verifier causes.
   const before = verificationCoverage(deps.drones.list());
   const result = await backfillCatalogue(deps);
+  moved(result.moves, result.over);
   const report = verificationReport(deps.drones.list(), {
     at: new Date().toISOString(),
     checked: result.checked,

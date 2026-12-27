@@ -339,6 +339,27 @@ describe("did a search work", () => {
     });
   });
 
+  it("counts a search on the maker's own site by any key figure it gave, and apart from the others", () => {
+    const search = (id: string, over: Record<string, unknown>) =>
+      event(id, 3, { key: id, droneId: "g2", figure: "speed", stored: ["d1"], ...over });
+    const { rows, summary } = gapYield(
+      [
+        search("site", { site: "acme.example.com" }),
+        search("open", {}),
+        search("range", { figure: "range" }),
+      ],
+      [filled],
+      posts,
+      NOW,
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.eventId, r.outcome]))).toEqual({
+      site: "filled",
+      open: "not_filled",
+      range: "filled",
+    });
+    expect(summary.figures.onMakerSites).toEqual({ searched: 1, gained: 1 });
+  });
+
   it("stops the figure searches when more than one in ten were taken back, for 30 days", () => {
     const rejected = claimOf("d3", { review: { verdict: "rejected" } as never });
     const searches = (n: number, back: number, age = 3) =>

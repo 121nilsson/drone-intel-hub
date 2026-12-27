@@ -130,6 +130,7 @@ export interface AutonomyEvent {
  */
 export const AUTONOMY_EVENT_KINDS = [
   "verification_run",
+  "verdicts_rejudged",
   "rule_probation_started",
   "rule_replay_requested",
   "verifier_control_run",

@@ -3,10 +3,11 @@
 Part of the [lift plan](lift-plan.md). The largest effect. Plan 1 (carried figures),
 which it waited for, was built 2026-12-25. The search provider is our own SearXNG container.
 
-**Status 2026-12-27:** points 1 to 8 are built. First proof 1 passed: at least 55 of the first 60
+**Status 2026-12-27:** all nine points are built. First proof 1 passed: at least 55 of the first 60
 targets are real systems, of 736 in all, 107 of them with a scope. Proof 2 is read: 19 of 40 figure
 searches gave the right range (8 asked for), and the stop rule for wrong confirmed figures was met in
-both halves, so the checks were fixed twice. Point 9 is open to start.
+both halves, so the checks were fixed twice. Proof 3 gave 6 of 97, so point 9 steers and does not
+confirm. Proof 4 is open: 40 searches on makers' sites, to be read when they have run.
 
 **Proof 2, first half, 2026-12-25.** 40 searches, 20 of them for a figure, stored 63 pages; 59 were read
 by the pipeline within four hours and every figure was read against its page by one session.
@@ -39,9 +40,15 @@ read by the pipeline, and every figure was read against its page by one session.
   Verifier 35 holds 21 of the 23. The two left are the tracking distance (Панцирь, 24 km) and ZIRKA's
   2 km. Of 6,091 stored figures its rules change 22 from confirmed to unconfirmed, two of them outside
   this proof (HERO 90), and all 22 were read and wrong.
-- Found on the way, not fixed: a verdict is not made again when the catalogue gains a name. 17 stored
+- Found on the way: a verdict was not made again when the catalogue gained a name. 17 stored
   figures were confirmed that the same rules no longer confirm, among them the Osa-AKM's, whose entry came
-  after the figure. A new verifier version clears them.
+  after the figure. Fixed the same day: `verification:rejudge` judges every figure again each night.
+
+**Proof 3, 2026-12-27.** Of the 97 sites 6 are named with their maker in a post from an outlet we
+monitor (rostec.ru, anduril.com, helsing.ai, iai.co.il, archer.com, smart-shooter.com), and 30 were
+asked for. Ten of the 97 are outlets we
+follow already, whose figures confirm without this.
+So point 9 is built to steer only.
 
 ## Problem
 
@@ -117,35 +124,30 @@ would take most of the slots once a provider exists.
    (`src/shared/infra/ingest/retraction.ts`); expose it, and follow the undo of merges in
    `src/shared/infra/ingest/undo-merge.ts`. It covers claims, activity and events only until
    plan 3 adds parts, payloads and sensors.
-9. **The maker's own site first.** A second change, built after the first proof below, and not needed to
-   switch the search on. The system knows no maker's address today, apart from 19 sources entered by
-   hand (21 maker sources, two of them Telegram channels). Wikidata has one (P856) on the maker's item.
-   The reference import reads that item for some makers, for the name only; the rest need a new lookup.
-   - **Finding it.** Match the maker's name, exactly, against labels and aliases. Keep an item when its
-     country is the origin of one of the maker's systems and its description or type is about defence,
-     aircraft, drones, ships or radar, or when the system's own item names it as maker. Take the site
-     only when one address is left, and never a host many bodies share (`gouv.fr`). A name alone is not
-     enough: "Kongsberg" is a municipality. Ask the query service for many names at once; one call per
-     name is throttled.
-   - **Using it.** The entry's first search is `site:<address> <name>`. The loop only stores pages, so it
-     does not know then whether they give the figure: the general search comes in a later run, under a
-     key of its own, once those pages are processed and gave none. An entry may take two of the day's
-     searches, so the pace below becomes slower. `docs/architecture.md` says that no `site:` operator is
-     sent and `plainWords` strips it: this is an exception, for a validated hostname added outside
-     `plainWords`, and the text there changes with it.
+9. **The maker's own site first.** Built 2026-12-27 to steer the search only (proof 3). The system knew no
+   maker's address, apart from 19 sources entered by hand (21 maker sources, two of them Telegram
+   channels). Wikidata has one (P856) on the maker's item.
+   - **Finding it.** `src/entities/drone/maker-site.ts`. Match the maker's name, exactly, against labels and
+     aliases. Keep an item when its country is the origin of the system and its description or type is
+     about defence, aircraft, drones, ships or radar. Take the site only when one address is left, and
+     never a host many bodies share (`gouv.fr`). A name alone is not enough: "Kongsberg" is a
+     municipality. One question to Wikidata covers a run's makers. The proposal also took an item that the
+     system's own Wikidata item names as maker; that is left out, since it needs a second question and
+     gave 9 of the 118 names.
+   - **Using it.** The entry's first search is `site:<address> <name>`, under a key of its own, and
+     results elsewhere are passed over. The general search is still due and comes at the next run. An
+     entry takes two of the day's searches, the first at most once in 60 days.
    - **Which entries.** Only one whose own origin is the maker's country: our "Poseidon" is the Russian
      torpedo with Boeing as maker, and Boeing's page is about the P-8 aircraft. An origin that was
-     filled in from the maker (`derivedFromManufacturer`) counts as none, here and when finding the
-     address, or a wrong maker vouches for itself. An entry without an origin is searched, but its
-     figure is not confirmed this way.
-   - **When it confirms.** The address steers the search and confirms nothing by itself, since anyone can
-     edit Wikidata, and Wikipedia too. A page there confirms under point 6 only with a second basis:
-     a post that names the maker with that address, from an outlet we monitor that is not on
-     probation. Stored posts keep text and seldom a link, so expect few. Also measure how many
-     addresses stood on the item a year ago: a condition against fresh edits, never a second basis.
-   - **Record.** Each address taken is a Ledger event with its basis and an undo, at most 10 a run, on the
-     same switch as the search. When one is undone or loses its basis, figures confirmed only through it
-     are unconfirmed again.
+     filled in from the maker (`derivedFromManufacturer`) counts as none. An entry without an origin is
+     searched when the maker's other systems say where it is.
+   - **When it confirms.** Never by itself, since anyone can edit Wikidata. A figure from such a page is
+     unconfirmed under point 6 unless we follow the site.
+   - **Record.** Nothing is stored but the search: its Ledger event carries the address and the Wikidata
+     item, and its undo rests that address for the entry. The proposal's event per address was for
+     addresses that confirm.
+   - **Today's targets.** 184 of 702 have an address, 25 of the first 60. Every address was looked over
+     by one session: none is another company's, and one is a navy's (Pyrpolitis). No page was read.
    - **Not now.** Reading PDFs (3 of the 11 systems below need it). Never accept a certificate that
      does not verify, or work around a bot check, to reach a page.
 
@@ -155,7 +157,7 @@ the guarded fetch, the relevance gate and the switch `gap_collection`. Add one: 
 their figures rejected afterwards.
 
 Cost at the cap: up to 120 posts a day at about 3,700 weighted output tokens, some 3M of 62.5M a week.
-Pace: half the slots is about 20 systems a day. Simulated on 2026-12-25 with a constant catalogue, 677
+Pace: half the slots is about 20 systems a day, fewer since point 9: about a quarter of the targets (184 of 702) now take two searches. Simulated on 2026-12-25 with a constant catalogue, 677
 of 736 targets have been searched once after 60 days (280 before the ones never searched went first).
 
 ## Trial searches, 2026-12-23

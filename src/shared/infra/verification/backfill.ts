@@ -1,4 +1,5 @@
-import type { Drone, SpecClaim } from "@/entities/drone/types";
+import { ANALYST_SOURCE } from "@/entities/drone/claim-review";
+import type { ClaimVerification, Drone, SpecClaim } from "@/entities/drone/types";
 import { attributedOrigins } from "@/entities/dispatch/attribution";
 import { imageTextOf } from "@/entities/dispatch/post-text";
 import type { RawDispatch } from "@/entities/dispatch/types";
@@ -17,7 +18,11 @@ import { yieldToEventLoop } from "@/shared/infra/event-loop";
  * - a claim whose source post has scrolled out of the (bounded) archive is never downgraded by a
  *   later attach that can no longer find its text;
  * - repeated attaches are idempotent and rewrite nothing;
- * - bumping `VERIFIER_VERSION` is the single switch that re-runs the catalogue.
+ * - bumping `VERIFIER_VERSION` re-runs the catalogue.
+ *
+ * With `rejudge` a current claim is judged again too, where its post can be found. A verdict says
+ * which system a figure is about as the catalogue stood that day: a system added, renamed or merged
+ * since can be the one the post named ("Osa-AKM" filed under Osa before it had an entry of its own).
  *
  * The one thing it does to a claim that is already current is the held set (verification-held.ts):
  * given, it puts the marker of a held pass path on a claim and takes it off one that is not on a
@@ -189,6 +194,10 @@ export function linkSourcePosts(
   return changed ? { ...drone, specs } : drone;
 }
 
+/** Not a figure the analyst entered: those carry no machine verdict. */
+export const byMachine = (c: SpecClaim) =>
+  c.source !== ANALYST_SOURCE && c.extractionEngine !== "analyst";
+
 /** A claim the run should look at: never checked, or checked by an older verifier. */
 export const needsVerification = (claim: SpecClaim) =>
   claim.verification?.verifierVersion !== VERIFIER_VERSION;
@@ -203,13 +212,59 @@ const checkedAgainstPost = (claim: SpecClaim) =>
  * (evidence uncertain), so a verifier upgrade would read as a coverage drop it did not cause. That
  * covers a post pruned from the archive and a pasted text that was never archived, which ingest
  * verified against the paste. It stays on its older verifier version, visibly. A verdict that
- * never had the post loses nothing by being re-run, so it takes the current wording.
+ * never had the post loses nothing by being re-run, so it takes the current wording. With
+ * `rejudge`, a claim that is current is judged again when its post is found.
  */
 export const reverifiable =
-  (textFor: ClaimTextResolver, imageFor?: ClaimTextResolver) =>
+  (textFor: ClaimTextResolver, imageFor?: ClaimTextResolver, rejudge = false) =>
   (claim: SpecClaim): boolean =>
-    needsVerification(claim) &&
-    (!checkedAgainstPost(claim) || !!textFor(claim) || !!imageFor?.(claim));
+    byMachine(claim) &&
+    (needsVerification(claim)
+      ? !checkedAgainstPost(claim) || !!textFor(claim) || !!imageFor?.(claim)
+      : rejudge && (!!textFor(claim) || !!imageFor?.(claim)));
+
+/**
+ * A figure whose verdict came out differently though the verifier is the same: what it is judged
+ * against changed, most often a name in the catalogue.
+ */
+export interface VerdictMove {
+  droneId: string;
+  droneName: string;
+  specKey: string;
+  claimId?: string;
+  value: string;
+  from: ClaimVerification["state"];
+  to: ClaimVerification["state"];
+  /** What the check that decides it says now. */
+  detail?: string;
+}
+
+/** The verdicts of the current verifier that differ between two copies of an entry. */
+export function verdictMoves(before: Drone, after: Drone): VerdictMove[] {
+  return after.specs.flatMap((spec, i) =>
+    spec.claims.flatMap((claim, j) => {
+      const was = before.specs[i]?.claims[j]?.verification;
+      const now = claim.verification;
+      if (!was || !now || was.state === now.state || was.verifierVersion !== VERIFIER_VERSION)
+        return [];
+      const detail = now.checks.find(
+        (c) => c.rule !== undefined && c.rule === now.decidedBy,
+      )?.detail;
+      return [
+        {
+          droneId: after.id,
+          droneName: after.name,
+          specKey: spec.key,
+          ...(claim.id ? { claimId: claim.id } : {}),
+          value: claim.raw ?? String(claim.value),
+          from: was.state,
+          to: now.state,
+          ...(detail ? { detail } : {}),
+        },
+      ];
+    }),
+  );
+}
 
 export interface BackfillResult {
   /** The catalogue with verification applied, entries unchanged where nothing changed. */
@@ -220,6 +275,16 @@ export interface BackfillResult {
   checked: number;
   /** Claims whose source post is not in the archive (checked without it, or kept as they were). */
   missingText: number;
+  /** Verdicts that came out differently under the same verifier. */
+  moves: VerdictMove[];
+  /** Such verdicts left as they were, over the cap. */
+  over: number;
+}
+
+/** Judging current claims again: how many verdicts may change, and how many have in this run. */
+export interface Rejudge {
+  cap: number;
+  used: number;
 }
 
 /**
@@ -239,11 +304,14 @@ export function backfillDrones(
   photosFor: (claim: SpecClaim) => string[] | undefined = () => undefined,
   imageFor?: ClaimTextResolver,
   held?: ReadonlySet<string>,
+  rejudge?: Rejudge,
 ): BackfillResult {
+  let over = 0;
   let checked = 0;
   let missingText = 0;
   const changed: Drone[] = [];
-  const shouldVerify = reverifiable(textFor, imageFor);
+  const moves: VerdictMove[] = [];
+  const shouldVerify = reverifiable(textFor, imageFor, !!rejudge);
   const next = drones.map((stored) => {
     const drone = stampPhotos(
       stampOrigins(stampContentHashes(linkSourcePosts(stored, postFor), hashFor), originsFor),
@@ -251,19 +319,29 @@ export function backfillDrones(
     );
     for (const spec of drone.specs)
       for (const claim of spec.claims) {
+        if (shouldVerify(claim)) checked++;
         if (!needsVerification(claim)) continue;
         if (claim.sourceId && !textFor(claim) && !imageFor?.(claim)) missingText++;
-        if (shouldVerify(claim)) checked++;
       }
     const verified = verifyDrone(drone, textFor, catalog, at, shouldVerify, imageFor, held);
-    if (verified !== stored) changed.push(verified);
+    if (verified !== stored) {
+      const mine = rejudge ? verdictMoves(stored, verified) : [];
+      const used = (rejudge?.used ?? 0) + moves.length;
+      // Whole entries: one with more than the cap on its own goes first some night, not never.
+      if (rejudge && used > 0 && used + mine.length > rejudge.cap && mine.length) {
+        over += mine.length;
+        return stored;
+      }
+      changed.push(verified);
+      moves.push(...mine);
+    }
     return verified;
   });
-  return { drones: next, changed, checked, missingText };
+  return { drones: next, changed, checked, missingText, moves, over };
 }
 
 /** Entries verified between yields to the event loop. */
-const CHUNK = 20;
+const CHUNK = 5;
 
 /**
  * The application entry point: run the backfill over live repositories and persist what changed.
@@ -280,11 +358,17 @@ export async function backfillCatalogue(deps: {
   dispatches: Pick<DispatchRepository, "list">;
   /** The held pass paths (verification-held.ts); absent where nothing can say which are held. */
   held?: ReadonlySet<string>;
+  /** Judge current claims again too; at most this many verdicts change. */
+  rejudgeCap?: number;
 }): Promise<BackfillResult> {
   const posts = deps.dispatches.list();
   const textFor = dispatchTextResolver(posts);
   const imageFor = dispatchImageTextResolver(posts);
-  const postFor = sourcePostLinker(posts);
+  const rejudge = deps.rejudgeCap !== undefined;
+  const linker = sourcePostLinker(posts);
+  // A current claim without a post id was judged against a text that was never archived (a paste):
+  // the post its address leads to is another text, so a second look does not link it.
+  const postFor = (c: SpecClaim) => (rejudge && !needsVerification(c) ? undefined : linker(c));
   const hashFor = dispatchHashResolver(posts);
   const originsFor = dispatchOriginsResolver(posts);
   const photosFor = dispatchPhotosResolver(posts);
@@ -299,12 +383,19 @@ export async function backfillCatalogue(deps: {
       textFor,
       catalog,
       undefined,
-      reverifiable(textFor, imageFor),
+      reverifiable(textFor, imageFor, rejudge),
       imageFor,
       deps.held,
     );
   const at = new Date().toISOString();
-  const total: BackfillResult = { drones: [], changed: [], checked: 0, missingText: 0 };
+  const total: BackfillResult = {
+    drones: [],
+    changed: [],
+    checked: 0,
+    missingText: 0,
+    moves: [],
+    over: 0,
+  };
   const ids = catalog.map((d) => d.id);
   for (let i = 0; i < ids.length; i += CHUNK) {
     if (i > 0) await yieldToEventLoop();
@@ -327,12 +418,17 @@ export async function backfillCatalogue(deps: {
       photosFor,
       imageFor,
       deps.held,
+      deps.rejudgeCap === undefined
+        ? undefined
+        : { cap: deps.rejudgeCap, used: total.moves.length },
     );
     for (const drone of part.changed) deps.drones.upsert(drone, replay);
     total.drones.push(...part.drones);
     total.changed.push(...part.changed);
     total.checked += part.checked;
     total.missingText += part.missingText;
+    total.moves.push(...part.moves);
+    total.over += part.over;
   }
   if (deps.held) {
     // Merged-away entries are not in the catalogue the loop above walks, but their claims are

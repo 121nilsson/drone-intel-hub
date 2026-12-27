@@ -730,7 +730,7 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
         )}
         {e.action === "gap_searched" && e.reversible && !e.reversedBy && (
           <TakeBack
-            question="Take this search back? The figures, events, parts, contracts and queued names its pages gave are removed, and the pages are set aside. An entry a page created stays, and so may a maker or an operator only that page named. The same thing is not searched for again for 60 days from the search."
+            question="Take this search back? The figures, events, parts, contracts and queued names its pages gave are removed, and the pages are set aside. An entry a page created stays, and so may a maker or an operator only that page named. The same search is not made again for 60 days from it."
             taken="Taken back. The pages are set aside."
             run={() => undoGapSearch({ data: { targetId: e.targetId } })}
             onDone={onReleased}

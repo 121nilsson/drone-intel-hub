@@ -220,6 +220,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the loop hold a way the identity check passes claims when constructed errors pass it too often on real posts. Held claims turn unconfirmed and go to the second reader until a later verifier version measures within budget or the owner releases the path. Off: nothing is measured, held or released, and every marker comes off at the next hourly run.",
   },
+  verdict_rejudge: {
+    env: "VERDICT_REJUDGE",
+    default: true,
+    description:
+      "Lets the deterministic checks judge every stored figure again each night, against the names the catalogue has then. A figure whose post names a system that was added after the figure turns unconfirmed, and one held because of a name that is gone passes again. The figures that changed are written to the ledger. Off: a figure keeps the verdict it got when it was read, until the verifier itself changes.",
+  },
   external_answers: {
     env: "EXTERNAL_ANSWERS",
     default: true,
@@ -260,7 +266,7 @@ export const AUTONOMY_SWITCHES = {
     env: "GAP_COLLECTION",
     default: true,
     description:
-      "Lets the system search the web for what it lacks and for what its loops wait for: a key figure for a system in the news that has no confirmed one, a propulsion a recently reported entry has no value for, a next check its own brief lists, a reference system no kept post ever named, and a second source where a loop has one and needs two (a new name in the queue, an alias, an entry's scope). At most 10 searches a run and GAP_DAILY_SEARCHES a day (default 40); half of a run's searches are for missing figures, every other kind with something to search keeps one when there are that many, and the rest go to the kinds whose searches filled their gaps in the last 30 days. A page is fetched only from a public https host, and is stored as an ordinary pending post only if it passes the relevance gate and names the system searched for. An outlet known only through such posts is not yet counted as an established witness for identity decisions, and a figure from one is unconfirmed until an outlet the system follows states it, so results from monitored outlets are fetched first. Every search is written to the ledger and can be taken back there. Needs BRAVE_SEARCH_API_KEY or SEARXNG_URL; with neither the job reports a skip. Off searches and fetches nothing.",
+      "Lets the system search the web for what it lacks and for what its loops wait for: a key figure for a system in the news that has no confirmed one (first on its maker's own site, where Wikidata has the address), a propulsion a recently reported entry has no value for, a next check its own brief lists, a reference system no kept post ever named, and a second source where a loop has one and needs two (a new name in the queue, an alias, an entry's scope). At most 10 searches a run and GAP_DAILY_SEARCHES a day (default 40); half of a run's searches are for missing figures, every other kind with something to search keeps one when there are that many, and the rest go to the kinds whose searches filled their gaps in the last 30 days. A page is fetched only from a public https host, and is stored as an ordinary pending post only if it passes the relevance gate and names the system searched for. An outlet known only through such posts is not yet counted as an established witness for identity decisions, and a figure from one is unconfirmed until an outlet the system follows states it, so results from monitored outlets are fetched first. Every search is written to the ledger and can be taken back there. Needs BRAVE_SEARCH_API_KEY or SEARXNG_URL; with neither the job reports a skip. Off searches and fetches nothing.",
   },
   notify: {
     env: "NOTIFY",

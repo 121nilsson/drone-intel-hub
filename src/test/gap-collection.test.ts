@@ -415,6 +415,124 @@ describe("a search for a second source", () => {
   });
 });
 
+describe("a figure asked for on the maker's own site", () => {
+  const ALTIUS = {
+    id: "altius",
+    name: "Altius-600",
+    aliases: [],
+    domain: "Air",
+    origin: "US",
+    manufacturer: "Acme Systems",
+    operators: [],
+    propulsion: "Electric",
+    scope: "unmanned",
+    summary: "",
+    specs: [],
+    rf: [],
+    components: [],
+    evolution: [],
+    counterpartIds: [],
+    createdAt: "2026-10-10T00:00:00Z",
+    updatedAt: "2026-10-10T00:00:00Z",
+  };
+  const NAMED = {
+    id: "alpha|1",
+    sourceId: "alpha",
+    sourceName: "Alpha Wire",
+    text: "The Altius-600 drone flew.",
+    url: "https://wire.example.net/1",
+    status: "processed",
+    droneIds: ["altius"],
+    createdAt: new Date(NOW.getTime() - DAY).toISOString(),
+  } as unknown as RawDispatch;
+  const makers = async () => [
+    {
+      id: "Q1",
+      name: "Acme Systems",
+      sites: ["https://www.acme-systems.com/"],
+      countries: ["US"],
+      about: ["drone manufacturer"],
+    },
+  ];
+
+  it("keeps to that site, says so on its ledger row, and leaves the open search for the next run", async () => {
+    const calls = stubFetch((url) =>
+      url.endsWith("/moved")
+        ? new Response(null, { status: 301, headers: { location: "https://droneinsider.net/a" } })
+        : html(ARTICLE("Altius-600")),
+    );
+    const { p, search } = provider([
+      hit("https://droneinsider.net/altius"),
+      hit("https://acme-systems.com.evil-host.net/altius"),
+      hit("https://www.acme-systems.com/moved"),
+      hit("https://www.acme-systems.com/altius"),
+    ]);
+    const h = await setup({ web: p, drones: [ALTIUS], dispatches: [NAMED], missing: [] });
+    const report = await run({ makers });
+    expect(search).toHaveBeenCalledWith("site:acme-systems.com Altius-600", { limit: 10 });
+    expect(calls).toEqual([
+      "https://www.acme-systems.com/moved",
+      "https://droneinsider.net/a",
+      "https://www.acme-systems.com/altius",
+    ]);
+    expect(report).toMatchObject({ searched: 1, stored: 1, rejected: { off_site: 3 } });
+    expect(h.events[0]).toMatchObject({
+      targetId: `site:altius#${NOW.toISOString()}`,
+      after: { key: "site:altius", figure: "range", site: "acme-systems.com", siteItem: "Q1" },
+    });
+
+    await run({ makers });
+    expect(search.mock.calls[1]![0]).toBe("Altius-600 Acme Systems range km");
+  });
+
+  it("makes the open search at once when no engine answers for the site, and does not stop for it", async () => {
+    stubFetch(() => html(ARTICLE("Altius-600")));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const search = vi.fn(async (q: string) => {
+      if (q.startsWith("site:")) throw new Error("no engine answered");
+      return [];
+    });
+    const many = Array.from({ length: 4 }, (_, i) => ({
+      ...ALTIUS,
+      id: `altius${i}`,
+      name: `Altius-${600 + i}`,
+    }));
+    const h = await setup({
+      web: { provider: "brave", search },
+      drones: many,
+      dispatches: [{ ...NAMED, droneIds: many.map((d) => d.id) }],
+      missing: [],
+    });
+    expect(await run({ makers })).toMatchObject({ searched: 4, reason: "4 searched, 0 stored" });
+    expect(h.events.map((e) => (e.after as { key: string }).key).sort()).toEqual(
+      many.map((d) => `figure:${d.id}:range`),
+    );
+  });
+
+  it("takes no address on a host of many authors", async () => {
+    stubFetch(() => html(ARTICLE("Altius-600")));
+    const { p, search } = provider([]);
+    await setup({ web: p, drones: [ALTIUS], dispatches: [NAMED], missing: [] });
+    const [maker] = await makers();
+    await run({ makers: async () => [{ ...maker!, sites: ["https://acme.medium.com/"] }] });
+    expect(search).toHaveBeenCalledWith("Altius-600 Acme Systems range km", { limit: 10 });
+  });
+
+  it("searches the open web when the address cannot be looked up", async () => {
+    stubFetch(() => html(ARTICLE("Altius-600")));
+    const { p, search } = provider([]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await setup({ web: p, drones: [ALTIUS], dispatches: [NAMED], missing: [] });
+    const report = await run({
+      makers: async () => {
+        throw new Error("Wikidata answered 429");
+      },
+    });
+    expect(search).toHaveBeenCalledWith("Altius-600 Acme Systems range km", { limit: 10 });
+    expect(report.searched).toBe(1);
+  });
+});
+
 describe("storing a result", () => {
   it("stores a page that names the system as a pending post stamped with what it was looking for", async () => {
     const calls = stubFetch((url) =>

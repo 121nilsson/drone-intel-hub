@@ -4,8 +4,10 @@ import {
   isUnfetched,
   mediaWork,
   photoDuplicateOf,
+  repostsToCompare,
   unfetchedIndices,
 } from "@/entities/media/media-step";
+import { pairKey } from "@/entities/media/copy-work";
 import { MAX_MEDIA_ATTEMPTS, MAX_MEDIA_PER_POST, type DispatchMedia } from "@/entities/media/types";
 
 const NOW = Date.parse("2026-12-11T12:00:00Z");
@@ -130,16 +132,60 @@ describe("photoDuplicateOf", () => {
     media: [ev("a", H1)],
   });
 
+  /** The fold when the pixels agree about every pair the hash proposes. */
+  const foldOf = (p: RawDispatch, others: RawDispatch[]) =>
+    photoDuplicateOf(
+      p,
+      others,
+      new Set(repostsToCompare(p, others).map(([a, b]) => pairKey(a, b))),
+    );
+  const id = (c: string) => c.repeat(64);
+
+  it("is false for a near hash the pixels do not confirm", () => {
+    const repost = post("re", { publishedAt: ago(2), media: [ev("b", H1_NEAR)] });
+    expect(repostsToCompare(repost, [first])).toEqual([[id("b"), id("a")]]);
+    expect(photoDuplicateOf(repost, [first], new Set())).toBeNull();
+    expect(photoDuplicateOf(repost, [first], new Set([pairKey(id("a"), id("c"))]))).toBeNull();
+  });
+
+  it("takes the confirmed picture, not the first with a near hash", () => {
+    const cards = { ...first, media: [ev("c", H1_NEAR), ev("a", H1)] };
+    const repost = post("re", { publishedAt: ago(2), media: [ev("b", H1)] });
+    expect(repostsToCompare(repost, [cards])).toHaveLength(2);
+    const d = photoDuplicateOf(repost, [cards], new Set([pairKey(id("b"), id("a"))]));
+    expect(d?.media[0]!.asset).toBe(id("a"));
+  });
+
+  it("goes on to a later post when the first one's picture is another", () => {
+    const second = post("second", {
+      status: "processed",
+      publishedAt: ago(24),
+      media: [ev("c", H1)],
+    });
+    const repost = post("re", { publishedAt: ago(2), media: [ev("b", H1)] });
+    const d = photoDuplicateOf(repost, [first, second], new Set([pairKey(id("b"), id("c"))]));
+    expect(d?.of.id).toBe("second");
+  });
+
+  it("asks for no comparison where none can decide", () => {
+    // The same bytes, a post with another picture beside it, words of its own, and a later post.
+    const same = post("same", { publishedAt: ago(2), media: [ev("a", H1)] });
+    const more = post("more", { publishedAt: ago(2), media: [ev("b", H1), ev("c", H2)] });
+    const says = post("says", { publishedAt: ago(2), text: "a Geran-3", media: [ev("b", H1)] });
+    const older = post("older", { publishedAt: ago(60), media: [ev("b", H1)] });
+    for (const p of [same, more, says, older]) expect(repostsToCompare(p, [first])).toEqual([]);
+  });
+
   it("is true for a repost with the same asset, naming the canonical asset", () => {
     const repost = post("re", { publishedAt: ago(2), media: [ev("a", H1)] });
-    const d = photoDuplicateOf(repost, [first, repost]);
+    const d = foldOf(repost, [first, repost]);
     expect(d?.of.id).toBe("first");
     expect(d?.media[0]!.asset).toBe("a".repeat(64));
   });
 
   it("is true for a recompressed copy and takes the canonical's asset", () => {
     const repost = post("re", { publishedAt: ago(2), media: [ev("b", H1_NEAR)] });
-    const d = photoDuplicateOf(repost, [first]);
+    const d = foldOf(repost, [first]);
     expect(d?.of.id).toBe("first");
     expect(d?.media[0]!.asset).toBe("a".repeat(64));
     expect(d?.media[0]!.phash).toBe(H1_NEAR);
@@ -152,7 +198,7 @@ describe("photoDuplicateOf", () => {
       media: [ev("a", H1)],
     });
     const repost = post("re", { publishedAt: ago(2), media: [ev("b", H1)] });
-    expect(photoDuplicateOf(repost, [old])).toBeNull();
+    expect(foldOf(repost, [old])).toBeNull();
   });
 
   it("is false when only one of two photos matches", () => {
@@ -160,25 +206,25 @@ describe("photoDuplicateOf", () => {
       publishedAt: ago(2),
       media: [ev("a", H1), ev("c", H2, { url: "https://img.example.org/2.jpg" })],
     });
-    expect(photoDuplicateOf(repost, [first])).toBeNull();
+    expect(foldOf(repost, [first])).toBeNull();
   });
 
   it("is false for a flat hash, a small picture and a post with real text", () => {
     const flat = "0000000000000000";
     const f1 = post("f1", { publishedAt: ago(48), media: [ev("d", flat)] });
     const f2 = post("f2", { publishedAt: ago(2), media: [ev("e", flat)] });
-    expect(photoDuplicateOf(f2, [f1])).toBeNull();
+    expect(foldOf(f2, [f1])).toBeNull();
     const small = post("small", {
       publishedAt: ago(2),
       media: [ev("b", H1, { width: 100, height: 100 })],
     });
-    expect(photoDuplicateOf(small, [first])).toBeNull();
+    expect(foldOf(small, [first])).toBeNull();
     const texty = post("texty", {
       publishedAt: ago(2),
       text: "x".repeat(300),
       media: [ev("b", H1)],
     });
-    expect(photoDuplicateOf(texty, [first])).toBeNull();
+    expect(foldOf(texty, [first])).toBeNull();
   });
 
   it("folds a caption the earlier post already carries, and keeps one that adds text", () => {
@@ -191,23 +237,23 @@ describe("photoDuplicateOf", () => {
       text: "wreckage of a GERAN-2 near Odesa!",
       media: [ev("b", H1)],
     });
-    expect(photoDuplicateOf(same, [captioned])?.of.id).toBe("first");
+    expect(foldOf(same, [captioned])?.of.id).toBe("first");
     const more = post("re", {
       publishedAt: ago(2),
       text: "This is the jet-powered Geran-3",
       media: [ev("b", H1)],
     });
-    expect(photoDuplicateOf(more, [captioned])).toBeNull();
+    expect(foldOf(more, [captioned])).toBeNull();
     // Against an earlier post with no text, only a repost with no caption is a duplicate.
-    expect(photoDuplicateOf(more, [first])).toBeNull();
+    expect(foldOf(more, [first])).toBeNull();
   });
 
   it("ignores later posts, duplicates and failed posts", () => {
     const repost = post("re", { publishedAt: ago(60), media: [ev("b", H1)] });
-    expect(photoDuplicateOf(repost, [first])).toBeNull();
+    expect(foldOf(repost, [first])).toBeNull();
     const dup = { ...first, status: "duplicate" as const };
     const failed = { ...first, status: "failed" as const };
     const later = post("re2", { publishedAt: ago(2), media: [ev("b", H1)] });
-    expect(photoDuplicateOf(later, [dup, failed])).toBeNull();
+    expect(foldOf(later, [dup, failed])).toBeNull();
   });
 });
