@@ -342,18 +342,21 @@ export function createPostgresMediaRepo(): MediaRepo {
       return rows[0] ? (rows[0].verdicts ?? {}) : null;
     },
 
-    async library({ view, droneIds, offset }, size, acting) {
+    async library({ view, droneIds, offset }, size, acting, mistakes) {
       const version = String(acting?.version ?? "");
       const fits = () =>
         sql()`coalesce(jsonb_path_exists(verdicts, '$.* ? (@.verdict == "fits")'), false)`;
       const unsaid = () => sql()`reading is null and mark is null and not ${fits()}`;
       const screened = () => sql()`(${unsaid()} and screen->>'version' = ${version})`;
+      const among = (ids: readonly string[] = []) => sql()`id = any(${[...ids]}::text[])`;
       // One statement of what each view holds, for the counts and for the page.
       const views: Record<ImageView, () => ReturnType<typeof unsaid>> = {
         all: () => sql()`true`,
         set_aside: () =>
           sql()`(${screened()} and (screen->>'people')::boolean and not (screen ? 'released'))`,
         unsure: screened,
+        missed: () => among(mistakes?.missed),
+        wrong: () => among(mistakes?.wrong),
         people: () =>
           sql()`(mark->>'value' = 'hide' or (mark is null and reading->>'kind' = 'people'))`,
         unread: () => sql()`reading is null`,
@@ -373,12 +376,19 @@ export function createPostgresMediaRepo(): MediaRepo {
                         where verdicts->e->>'verdict' = 'fits'))`
         : sql()`removed_at is null`;
       const doubt = sql()`abs((screen->>'score')::float8 - ${acting?.threshold ?? 0}::float8)`;
-      const order = view === "unsure" || view === "set_aside" ? sql()`${doubt},` : sql()``;
+      const order =
+        view === "unsure" || view === "set_aside"
+          ? sql()`${doubt},`
+          : view === "missed" || view === "wrong"
+            ? sql()`array_position(${[...(mistakes?.[view] ?? [])]}::text[], id),`
+            : sql()``;
       const [[n], rows] = await Promise.all([
         sql()<Record<ImageView, string>[]>`
           select count(*) as all,
                  count(*) filter (where ${views.set_aside()}) as set_aside,
                  count(*) filter (where ${views.unsure()}) as unsure,
+                 count(*) filter (where ${views.missed()}) as missed,
+                 count(*) filter (where ${views.wrong()}) as wrong,
                  count(*) filter (where ${views.people()}) as people,
                  count(*) filter (where ${views.unread()}) as unread,
                  count(*) filter (where ${views.marked()}) as marked,

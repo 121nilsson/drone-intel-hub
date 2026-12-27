@@ -1,5 +1,5 @@
 import type { PicturePost } from "@/entities/media/gallery";
-import type { ImagePage, ImageQuery } from "./image-library";
+import type { FilterMistakes, ImagePage, ImageQuery } from "./image-library";
 import type {
   ImageMime,
   ImageReading,
@@ -136,12 +136,14 @@ export interface MediaRepo {
   ): Promise<Record<string, ImageVerdict> | null>;
   /**
    * One page of the Images page. `acting` is the people filter's version in force with its
-   * threshold, or null: then no picture counts as set aside by it.
+   * threshold, or null: then no picture counts as set aside by it. `mistakes` are the pictures that
+   * version is wrong about, in the order to show them; without it those two views are empty.
    */
   library(
     query: ImageQuery,
     size: number,
     acting: { version: number; threshold: number } | null,
+    mistakes?: FilterMistakes | null,
   ): Promise<ImagePage>;
   /**
    * Stored pictures with a thumb up for one of these entries (every entry when none is given), each

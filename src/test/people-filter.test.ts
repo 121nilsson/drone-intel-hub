@@ -6,6 +6,7 @@ import {
   isSample,
   judge,
   mayReplace,
+  mistakeOf,
   peopleLabel,
   scoreOf,
   screenedOut,
@@ -292,6 +293,27 @@ describe("training", () => {
     expect(classifier.weights).toHaveLength(512);
     expect(Number.isFinite(scoreOf(classifier, new Float32Array(512).fill(0.04)))).toBe(true);
     expect(mayReplace(heldOut, null).ok).toBe(true);
+  });
+});
+
+describe("what the filter is wrong about", () => {
+  const said = (kind: ImageReading["kind"], more: Partial<MediaAsset> = {}) =>
+    asset("a", { reading: reading(kind), ...more });
+  it("goes by the answer, the analyst's before the reader's", () => {
+    expect(mistakeOf(said("people"), false)).toBe("missed");
+    expect(mistakeOf(said("people"), true)).toBeUndefined();
+    expect(mistakeOf(said("wreckage"), true)).toBe("wrong");
+    expect(mistakeOf(said("wreckage"), false)).toBeUndefined();
+    const mark = (value: "system" | "hide" | "irrelevant") => ({ mark: { value, at: T2 } });
+    expect(mistakeOf(said("people", mark("system")), true)).toBe("wrong");
+    expect(mistakeOf(said("wreckage", mark("hide")), false)).toBe("missed");
+    expect(mistakeOf(said("people", mark("irrelevant")), false)).toBe("missed");
+  });
+  it("wants people with a system left alone, and says nothing where nobody has said", () => {
+    const both = asset("a", { reading: reading("people", "d1") });
+    expect(mistakeOf(both, true)).toBe("wrong");
+    expect(mistakeOf(both, false)).toBeUndefined();
+    expect(mistakeOf(asset("a"), true)).toBeUndefined();
   });
 });
 

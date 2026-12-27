@@ -58,7 +58,17 @@ export const nullMediaRepo: MediaRepo = {
     return {
       images: [],
       total: 0,
-      counts: { all: 0, set_aside: 0, unsure: 0, people: 0, unread: 0, marked: 0, linked: 0 },
+      counts: {
+        all: 0,
+        set_aside: 0,
+        unsure: 0,
+        missed: 0,
+        wrong: 0,
+        people: 0,
+        unread: 0,
+        marked: 0,
+        linked: 0,
+      },
     };
   },
   async linked() {

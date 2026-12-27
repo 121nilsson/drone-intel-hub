@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   FINDS_PER_EXTRA_WRONG,
@@ -225,6 +226,19 @@ function Quality({ report, onDone }: { report: PeopleFilterReport; onDone: () =>
             hint="of the pictures it let through, one in five, that the reader has read since"
           />
         </Figures>
+      )}
+      {report.acting && (
+        <p className="text-sm">
+          See for yourself:{" "}
+          <Link to="/images" search={{ view: "missed" }} className="text-primary hover:underline">
+            the pictures of people it misses
+          </Link>{" "}
+          and{" "}
+          <Link to="/images" search={{ view: "wrong" }} className="text-primary hover:underline">
+            the others it takes for people
+          </Link>
+          .
+        </p>
       )}
       <Figures cols={3}>
         <Stat

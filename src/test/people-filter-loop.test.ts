@@ -12,7 +12,8 @@ import type {
   PeopleFilterRepo,
 } from "@/shared/contracts/people-filter-repo";
 import { encodePng } from "@/shared/infra/media/image-kit.server";
-import { markImage } from "@/shared/infra/media/image-library.server";
+import { filterMistakes } from "@/shared/infra/media/filter-mistakes.server";
+import { imagePage, markImage } from "@/shared/infra/media/image-library.server";
 import { ask, setVectorModel, type VectorModel } from "@/shared/infra/media/image-vectors.server";
 import {
   answerOpenPictures,
@@ -230,6 +231,17 @@ beforeEach(() => {
       ...nullMediaRepo,
       get: async (i) => assets.get(i) ?? null,
       getMany: async (ids) => ids.flatMap((i) => assets.get(i) ?? []),
+      library: async (q, size, acting, mistakes) => {
+        const none = await nullMediaRepo.library(q, size, acting);
+        const ids = q.view === "missed" || q.view === "wrong" ? (mistakes?.[q.view] ?? []) : [];
+        const counts = {
+          ...none.counts,
+          missed: mistakes?.missed.length ?? 0,
+          wrong: mistakes?.wrong.length ?? 0,
+        };
+        const images = ids.map((i) => ({ asset: assets.get(i)!, post: null, droneIds: [] }));
+        return { images, total: ids.length, counts };
+      },
     },
     ledger: {
       ...nullLedgerRepo,
@@ -442,6 +454,78 @@ describe("a thumb on the picture itself", () => {
     await markImage(id(1), null);
     expect(assets.get(id(2))!.mark).toBeUndefined();
     expect((await markImage("nope", "hide")).ok).toBe(false);
+  });
+});
+
+describe("the pictures the acting version is wrong about", () => {
+  const known = (n: number, kind: ImageReading["kind"], score: number) => {
+    const a = add(n, { reading: read(kind, "2026-12-25T00:00:00Z") });
+    vectors.set(a, vectorOf(true).fill(score, 0, 1));
+    return a;
+  };
+
+  it("lists them by the version in use, the most clearly wrong first", async () => {
+    acting();
+    const near = known(9001, "people", -0.2);
+    const far = known(9002, "people", -3);
+    const taken = known(9003, "system_photo", 1);
+    known(9004, "people", 2);
+    known(9005, "map", -1);
+    // What an earlier version said of it is not what is asked.
+    assets.set(taken, {
+      ...assets.get(taken)!,
+      screen: { version: 99, score: -1, people: false, at: "", run: "people:x" },
+    });
+    const { mistakes, said } = await filterMistakes(versions[0]!);
+    expect(mistakes).toEqual({ missed: [far, near], wrong: [taken] });
+    for (const a of [near, far, taken]) expect(said.get(a)!.control).toBe(false);
+  });
+
+  it("tags the control pictures on the page, and lists none while the switch is off", async () => {
+    acting();
+    const isControl = (n: number) => parseInt(id(n).slice(0, 8), 16) % 5 === 0;
+    const numbers = Array.from({ length: 60 }, (_, i) => 9200 + i);
+    const control = known(numbers.find(isControl)!, "people", -2);
+    const taught = known(
+      numbers.find((n) => !isControl(n))!,
+      "people",
+      -1,
+    );
+    const page = await imagePage({ view: "missed", offset: 0 });
+    expect(page.filterVersion).toBe(1);
+    expect(page.images.map((i) => [i.asset.id, i.filter])).toEqual([
+      [control, { people: false, control: true }],
+      [taught, { people: false, control: false }],
+    ]);
+    vi.stubEnv("PEOPLE_FILTER", "off");
+    const off = await imagePage({ view: "missed", offset: 0 });
+    expect(off).toMatchObject({ filterVersion: null, images: [], counts: { missed: 0 } });
+  });
+
+  it("judges once for pages opened together, and only its own views wait for it", async () => {
+    acting();
+    known(9301, "people", -1);
+    const read = vi.spyOn(repo, "known");
+    const both = [imagePage({ view: "all", offset: 0 }), imagePage({ view: "missed", offset: 0 })];
+    await Promise.all(both);
+    expect(read).toHaveBeenCalledTimes(1);
+    known(9302, "people", -1);
+    expect((await imagePage({ view: "all", offset: 0 })).counts.missed).toBe(1);
+    expect((await imagePage({ view: "missed", offset: 0 })).counts.missed).toBe(2);
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockRestore();
+  });
+
+  it("follows a mark at once, a new answer and a new version", async () => {
+    acting();
+    const a = known(9101, "people", -1);
+    expect((await filterMistakes(versions[0]!)).mistakes.missed).toEqual([a]);
+    await repo.setMark([a], { value: "system", at: "2026-12-26T00:00:00Z" });
+    expect((await filterMistakes(versions[0]!)).mistakes.missed).toEqual([]);
+    const b = known(9102, "people", -1);
+    expect((await filterMistakes(versions[0]!)).mistakes.missed).toEqual([b]);
+    acting({ classifier: { ...classifier(), threshold: -2 } });
+    expect((await filterMistakes(versions[1]!)).mistakes).toEqual({ missed: [], wrong: [a] });
   });
 });
 
