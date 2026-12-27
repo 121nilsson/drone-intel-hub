@@ -168,8 +168,7 @@ export interface MediaAsset {
    */
   verdicts?: Record<string, ImageVerdict>;
   /**
-   * An analyst's thumb on the picture itself (the Images page), for every page it is on: it shows a
-   * system, or it is hidden everywhere. The thumb on one system's page still decides that page.
+   * What an analyst says the picture itself is (the Images page), for every page it is on. The thumb on one system's page still decides that page.
    */
   mark?: ImageMark;
   /** What the people filter made of the picture before a reader had looked (people-filter.ts). */
@@ -189,12 +188,16 @@ export interface ImageVerdict {
   at: string;
 }
 
-export type ImageMarkValue = "system" | "hide";
+/**
+ * What an analyst says a picture is. "system": it shows one. "hide": it is one of people. "irrelevant":
+ * neither, and of no use here (a burnt bus, a bridge). The last two hide it on every system's page.
+ */
+export type ImageMarkValue = "system" | "hide" | "irrelevant";
 export interface ImageMark {
   value: ImageMarkValue;
   at: string;
 }
-export const IMAGE_MARK_VALUES: readonly ImageMarkValue[] = ["system", "hide"];
+export const IMAGE_MARK_VALUES: readonly ImageMarkValue[] = ["system", "hide", "irrelevant"];
 
 /** One version's answer on one picture. Kept as it was when the picture is read or marked. */
 export interface PeopleScreen {

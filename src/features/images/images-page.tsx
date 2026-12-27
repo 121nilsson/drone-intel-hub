@@ -27,18 +27,19 @@ const VIEW_LABEL: Record<ImageView, string> = {
   unsure: "Filter least sure",
   people: "Read as people",
   unread: "Not read yet",
-  marked: "With your thumb",
+  marked: "Marked by you",
   linked: "Linked to a system",
 };
 const VIEW_HINT: Record<ImageView, string> = {
   all: "Every stored picture, newest first.",
   set_aside:
-    "Pictures the people filter takes for pictures of people. They are listed apart on the systems' pages and read last. The ones it was least sure of come first; a thumb up brings one back.",
+    "Pictures the people filter takes for pictures of people. They are listed apart on the systems' pages and read last. The right ones need nothing from you. The ones it was least sure of come first: mark a wrong one, best as a system when it shows one, since that teaches the filter.",
   unsure:
-    "Pictures nobody has read, the ones nearest the filter's limit first. A thumb here teaches the next version the most.",
-  people: "Pictures a model read as people, and those you hid.",
+    "Pictures nobody has read, the ones nearest the filter's limit first. Saying system or people here teaches the next version the most.",
+  people:
+    "Pictures you marked as people, and those a model read as people that you have not marked.",
   unread: "Pictures no model has read yet, newest first.",
-  marked: "Pictures you gave a thumb up or down.",
+  marked: "Pictures you marked as a system, people or not relevant.",
   linked: "Pictures you said show a system. They are on that system's page and can be its card.",
 };
 
@@ -252,7 +253,16 @@ function Pictures({
           />
         )}
       </div>
-      <p className="text-sm text-muted-foreground">{VIEW_HINT[view]}</p>
+      <div className="space-y-1 text-sm text-muted-foreground">
+        <p>{VIEW_HINT[view]}</p>
+        <p>
+          <b className="font-medium text-foreground">System</b>: shows a system or a part of one.{" "}
+          <b className="font-medium text-foreground">People</b>: only people; hidden on the systems'
+          pages, and the filter learns from it.{" "}
+          <b className="font-medium text-foreground">Not relevant</b>: anything else you do not want
+          there; hidden, and the filter learns nothing from it.
+        </p>
+      </div>
       {answer?.error && !loading && (
         <p role="alert" className="text-sm text-destructive">
           The pictures could not be read: {answer.error}
@@ -266,7 +276,7 @@ function Pictures({
           ) : (
             <ul
               aria-busy={loading}
-              className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
+              className="grid grid-cols-1 gap-x-3 gap-y-5 min-[360px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
             >
               {shown.images.map((image, i) => (
                 <ImageTile

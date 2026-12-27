@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Link2, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
+import { Drone as DroneIcon, EyeOff, Link2, Trash2, Users, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { Drone } from "@/entities/drone/types";
 import { KIND_LABEL, mediaOf } from "@/entities/media/gallery";
@@ -15,23 +15,46 @@ import { SystemPicker } from "@/shared/ui/system-picker";
 
 /** What decides where the picture is shown now, in the order it is decided. */
 function Standing({ asset }: { asset: MediaAsset }) {
-  if (asset.mark?.value === "hide") return <Tag tone="warning">Hidden by you</Tag>;
-  if (asset.mark?.value === "system") return <Tag tone="success">Shows a system, you said</Tag>;
+  // Which mark it is shows on the buttons above.
+  if (asset.mark?.value === "system") return <Tag tone="success">Marked by you</Tag>;
+  if (asset.mark) return <Tag tone="warning">Hidden by you</Tag>;
   if (asset.reading)
     return (
       <Tag tone={asset.reading.kind === "people" ? "warning" : "default"}>
         Read as {KIND_LABEL[asset.reading.kind] ?? asset.reading.kind}
       </Tag>
     );
-  if (screenedOut(asset)) return <Tag tone="warning">Set aside by the people filter</Tag>;
+  if (screenedOut(asset)) return <Tag tone="warning">Set aside by the filter</Tag>;
   return <Tag tone="muted">Not read yet</Tag>;
 }
+
+/** What an analyst can say a picture is. One at a time; the same one again takes it back. */
+const MARKS: readonly { value: ImageMarkValue; label: string; does: string; Icon: LucideIcon }[] = [
+  {
+    value: "system",
+    label: "System",
+    does: "shows a system or a part of one; never set aside as people",
+    Icon: DroneIcon,
+  },
+  {
+    value: "hide",
+    label: "People",
+    does: "only people; hidden on every system's page, and the people filter learns from it",
+    Icon: Users,
+  },
+  {
+    value: "irrelevant",
+    label: "Not relevant",
+    does: "neither; hidden on every system's page, and the people filter learns nothing from it",
+    Icon: EyeOff,
+  },
+];
 
 const linkedTo = (a: MediaAsset) =>
   Object.entries(a.verdicts ?? {}).flatMap(([id, v]) => (v.verdict === "fits" ? [id] : []));
 
 /**
- * One stored picture with everything that can be done to it. The thumbs are about the picture itself
+ * One stored picture with everything that can be done to it. The marks are about the picture itself
  * and hold on every page; linking says which system it shows. Neither moves the post's text.
  */
 export function ImageTile({
@@ -49,7 +72,7 @@ export function ImageTile({
   /** The entry an id stands for today, after merges; undefined when it is gone. */
   nameOf: (id: string) => { id: string; name: string } | undefined;
   onOpen: () => void;
-  /** The records that changed: a thumb is given to every copy of the picture. */
+  /** The records that changed: a mark is given to every copy of the picture. */
   onChange: (ids: readonly string[], patch: (a: MediaAsset) => MediaAsset) => void;
   onRemoved: (ids: readonly string[]) => void;
 }) {
@@ -89,25 +112,7 @@ export function ImageTile({
       return r;
     });
 
-  const thumb = (value: ImageMarkValue, label: string, Icon: typeof ThumbsUp) => {
-    const on = asset.mark?.value === value;
-    const says = on ? `${label} (press again to take it back)` : label;
-    return (
-      <Btn
-        variant="quiet"
-        size="icon"
-        disabled={busy}
-        aria-pressed={on}
-        aria-label={says}
-        title={says}
-        onClick={() => void press(value)}
-        className={cn("size-8 pointer-coarse:size-11", on && "text-primary")}
-      >
-        <Icon aria-hidden className="size-4" strokeWidth={on ? 2.25 : 1.5} />
-      </Btn>
-    );
-  };
-  const opener = (which: "link" | "remove", label: string, Icon: typeof ThumbsUp) => (
+  const opener = (which: "link" | "remove", label: string, Icon: LucideIcon) => (
     <Btn
       variant="quiet"
       size="icon"
@@ -131,11 +136,37 @@ export function ImageTile({
         size="aspect-square w-full"
         onOpen={onOpen}
       />
-      <div className="-mx-1.5 flex items-center">
-        {thumb("system", "Shows a system", ThumbsUp)}
-        {thumb("hide", "Only people: hide it on every page", ThumbsDown)}
+      <div
+        role="group"
+        aria-label="What the picture is"
+        className="grid grid-cols-3 overflow-hidden rounded-md border border-border"
+      >
+        {MARKS.map(({ value, label, does, Icon }) => {
+          const on = asset.mark?.value === value;
+          return (
+            <Btn
+              key={value}
+              variant="quiet"
+              disabled={busy}
+              aria-pressed={on}
+              title={`${label}: ${does}${on ? ". Press again to take it back" : ""}`}
+              onClick={() => void press(value)}
+              className={cn(
+                "min-h-11 min-w-0 flex-col justify-start gap-0.5 rounded-none border-0 border-l border-border px-0.5 py-1.5 text-center text-2xs leading-tight font-medium first:border-l-0 focus-visible:-outline-offset-2",
+                on && "bg-selected text-primary hover:bg-selected hover:text-primary",
+              )}
+            >
+              <Icon aria-hidden className="size-4 shrink-0" strokeWidth={on ? 2.25 : 1.5} />
+              {label}
+            </Btn>
+          );
+        })}
+      </div>
+      <div className="flex items-center">
+        <span className="min-w-0 flex-1">
+          <Standing asset={asset} />
+        </span>
         {opener("link", "Link to a system", Link2)}
-        <span className="flex-1" />
         {opener("remove", "Delete the picture", Trash2)}
       </div>
       {panel === "link" && (
@@ -154,9 +185,6 @@ export function ImageTile({
           {error}
         </p>
       )}
-      <div>
-        <Standing asset={asset} />
-      </div>
       {linkedTo(asset).map((id) => {
         const system = nameOf(id);
         return (

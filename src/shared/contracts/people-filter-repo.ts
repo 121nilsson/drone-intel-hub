@@ -80,7 +80,7 @@ export interface PeopleFilterRepo {
   answeredFor(
     version: number,
   ): Promise<Pick<MediaAsset, "id" | "reading" | "mark" | "verdicts" | "screen">[]>;
-  /** Flagged pictures an analyst's thumb up brought back before a reader had read them. */
+  /** Flagged pictures an analyst brought back as a system before a reader had read them. */
   broughtBack(): Promise<number>;
   /** Newest first, without the weights. */
   versions(limit: number): Promise<FilterVersion[]>;
@@ -111,7 +111,7 @@ export interface PeopleFilterRepo {
   ): Promise<boolean>;
   saveRun(run: FilterRun): Promise<void>;
   runs(limit: number): Promise<FilterRun[]>;
-  /** Sets or clears an analyst's thumb on these pictures. */
+  /** Sets or clears an analyst's mark on these pictures. */
   setMark(ids: readonly string[], mark: ImageMark | null): Promise<void>;
   /** Every picture there is a record of, removed ones too: copies of a photograph are found here. */
   records(): Promise<PictureRecord[]>;

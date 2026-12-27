@@ -92,7 +92,7 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   alias_set_aside: "Candidate aliases set aside by the rules, or returned",
   image_removed: "Image removed by an analyst",
   image_verdict_set: "Image placed on a system's page by an analyst's thumb",
-  image_mark_set: "Image shown or hidden on every page by an analyst's thumb",
+  image_mark_set: "Image marked by an analyst as a system, people or not relevant",
   people_filter_set_aside: "Pictures of people set aside by the people filter",
   people_filter_released: "Pictures the people filter set aside brought back",
   people_filter_version_adopted: "New version of the people filter taken into use",

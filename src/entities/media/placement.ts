@@ -14,7 +14,7 @@ import type { ImageVerdict, MediaAsset } from "./types";
  *
  * Who decides, in order:
  *  1. The analyst's thumb on this page (any entry of a merge group), newest first.
- *     Then the thumb on the picture itself: hidden, or shows a system, whatever a model says.
+ *     Then the mark on the picture itself: a system, or people or not relevant (both hidden), whatever a model says.
  *  2. The reader: a picture of people is not a picture of a system; a picture it says resembles
  *     another entry is set aside when something besides that reader backs it: the post is also
  *     filed under that entry (the extractor read the post's text, the reader only the picture), or
@@ -100,7 +100,7 @@ export function placementOf(
   if (thumb?.verdict === "not_this")
     return { setAside: true, by: "analyst", why: "An analyst marked this as not this system" };
   if (thumb?.verdict === "fits") return { setAside: false, by: "analyst" };
-  if (asset?.mark?.value === "hide")
+  if (asset?.mark && asset.mark.value !== "system")
     return { setAside: true, by: "analyst", why: "An analyst hid this picture on every page" };
 
   const r = asset?.reading;

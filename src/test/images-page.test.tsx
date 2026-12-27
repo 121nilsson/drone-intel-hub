@@ -80,7 +80,7 @@ const tiles = async () =>
   (await screen.findAllByRole("listitem")).filter((l) => within(l).queryAllByRole("img").length);
 
 describe("the Images page", () => {
-  it("says what decides where a picture is shown, and takes a thumb for every copy", async () => {
+  it("says what decides where a picture is shown, and takes a mark for every copy", async () => {
     fns.setImageMark.mockResolvedValue({
       ok: true,
       mark: { value: "system", at: "2026-12-26T00:00:00Z" },
@@ -88,20 +88,39 @@ describe("the Images page", () => {
     });
     mount();
     const [first, second] = await tiles();
-    expect(first!.textContent).toContain("Set aside by the people filter");
-    fireEvent.click(within(first!).getByRole("button", { name: "Shows a system" }));
-    await waitFor(() => expect(first!.textContent).toContain("Shows a system, you said"));
-    expect(second!.textContent).toContain("Shows a system, you said");
+    expect(first!.textContent).toContain("Set aside by the filter");
+    fireEvent.click(within(first!).getByRole("button", { name: "System" }));
+    await waitFor(() => expect(first!.textContent).toContain("Marked by you"));
+    expect(second!.textContent).toContain("Marked by you");
     expect(fns.setImageMark).toHaveBeenCalledWith({ data: { id: A, value: "system" } });
+  });
+
+  it("marks a picture as not relevant, and the same press again takes it back", async () => {
+    fns.setImageMark.mockResolvedValueOnce({
+      ok: true,
+      mark: { value: "irrelevant", at: "x" },
+      ids: [A],
+    });
+    fns.setImageMark.mockResolvedValueOnce({ ok: true, mark: null, ids: [A] });
+    mount();
+    const [first] = await tiles();
+    const button = within(first!).getByRole("button", { name: "Not relevant" });
+    fireEvent.click(button);
+    await waitFor(() => expect(first!.textContent).toContain("Hidden by you"));
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Read as people/ }).textContent).toContain("0");
+    fireEvent.click(button);
+    await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
+    expect(fns.setImageMark).toHaveBeenLastCalledWith({ data: { id: A, value: null } });
   });
 
   it("shows a refusal and changes nothing", async () => {
     fns.setImageMark.mockResolvedValue({ ok: false, reason: "the image was removed" });
     mount();
     const [first] = await tiles();
-    fireEvent.click(within(first!).getByRole("button", { name: /Only people/ }));
+    fireEvent.click(within(first!).getByRole("button", { name: "People" }));
     expect((await screen.findByRole("alert")).textContent).toContain("the image was removed");
-    expect(first!.textContent).toContain("Set aside by the people filter");
+    expect(first!.textContent).toContain("Set aside by the filter");
   });
 
   it("links a picture to a system by its name", async () => {
@@ -156,9 +175,9 @@ describe("the Images page", () => {
     fns.setImageMark.mockResolvedValue({ ok: true, mark: { value: "hide", at: "x" }, ids: [A] });
     const onSearch = mount({ view: "set_aside", from: 48 });
     const [first] = await tiles();
-    fireEvent.click(within(first!).getByRole("button", { name: /Only people/ }));
+    fireEvent.click(within(first!).getByRole("button", { name: "People" }));
     await waitFor(() => expect(first!.textContent).toContain("Hidden by you"));
-    expect(screen.getByRole("button", { name: /^With your thumb/ }).textContent).toContain("1");
+    expect(screen.getByRole("button", { name: /^Marked by you/ }).textContent).toContain("1");
     expect(screen.getByRole("button", { name: /^Set aside/ }).textContent).toContain("59");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     // Two were shown and one of them left the view.
@@ -174,7 +193,7 @@ describe("the Images page", () => {
     fns.fetchImagePage.mockResolvedValue({ ...pageOf(asset(A), asset(B)), counts });
     const onSearch = mount({ from: 48 });
     const [first] = await tiles();
-    fireEvent.click(within(first!).getByRole("button", { name: /Only people/ }));
+    fireEvent.click(within(first!).getByRole("button", { name: "People" }));
     await waitFor(() => expect(first!.textContent).toContain("Hidden by you"));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(onSearch).toHaveBeenCalledWith({ from: 49 });

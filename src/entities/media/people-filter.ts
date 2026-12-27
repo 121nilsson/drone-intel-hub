@@ -43,7 +43,7 @@ type Known = Pick<MediaAsset, "reading" | "mark" | "verdicts">;
 export const isLinked = (a: Known) =>
   Object.values(a.verdicts ?? {}).some((v) => v.verdict === "fits");
 
-/** Nobody has said what the picture is: no reader, no thumb on it, no link to a system. */
+/** Nobody has said what the picture is: no reader, no mark on it, no link to a system. */
 export const isUnsaid = (a: Known) => !a.reading && !a.mark && !isLinked(a);
 
 /** Set aside by the filter now: flagged, not brought back, and nobody has said what it is. */
@@ -68,15 +68,26 @@ export function withScreenInForce<T extends Pick<MediaAsset, "screen">>(
 // What a picture is, according to somebody else than the filter
 
 /**
- * Whether the picture is one of people, or undefined when nobody has said. The analyst's thumb
- * outranks the reader. A thumb down on a map or a document says "hide it", not "these are people",
- * so it teaches nothing. Neither does a reading of people that also names a system: a soldier
+ * What an analyst said the picture is, when that answers whether it is one of people. "Not relevant"
+ * only takes it off the pages.
+ */
+const saidKind = (a: Known) => (a.mark?.value === "irrelevant" ? undefined : a.mark?.value);
+
+/** The answer the filter learns from is an analyst's own: a mark that says what it is, or a link. */
+export const isAnalystsAnswer = (a: Known) => !!saidKind(a) || isLinked(a);
+
+/**
+ * Whether the picture is one of people, or undefined when nobody has said. The analyst's mark
+ * outranks the reader, except "not relevant", which leaves the reader's answer as it is. "People" on
+ * a map or a document teaches nothing: before there was a "not relevant", it was how one was hidden.
+ * Neither does a reading of people that also names a system: a soldier
  * holding a drone is a picture of both.
  */
 export function peopleLabel(a: Known): boolean | undefined {
-  if (a.mark?.value === "system" || (!a.mark && isLinked(a))) return false;
+  const said = saidKind(a);
+  if (said === "system" || (!said && isLinked(a))) return false;
   const r = a.reading;
-  if (a.mark?.value === "hide")
+  if (said === "hide")
     return r && (NOT_A_SIGHTING.includes(r.kind) || r.kind === "other") ? undefined : true;
   if (!r) return undefined;
   if (r.kind !== "people") return false;
@@ -372,7 +383,7 @@ export type FilterStanding = "too few to tell" | "within budget" | "over budget"
 /**
  * Counts only the sample (`isSample`), and there only pictures the reader has answered for: those
  * are read at their ordinary place whatever the filter or an analyst said of them. Among the rest a
- * mistake is read sooner than a hit, because a thumb up moves it forward, and a version that is right
+ * mistake is read sooner than a hit, because marking it as a system moves it forward, and a version that is right
  * would be counted as wrong. Where both have answered, the analyst's answer holds.
  */
 export function fieldRecord(

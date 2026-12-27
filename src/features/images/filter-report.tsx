@@ -227,7 +227,7 @@ function Quality({ report, onDone }: { report: PeopleFilterReport; onDone: () =>
       <Figures cols={3}>
         <Stat
           flat
-          label="Brought back by a thumb up"
+          label="Brought back as a system"
           value={report.broughtBack}
           hint="set-aside pictures nobody had read; each teaches the next version"
         />
@@ -235,13 +235,13 @@ function Quality({ report, onDone }: { report: PeopleFilterReport; onDone: () =>
           flat
           label="New answers since the last training"
           value={of(report.newAnswers.since, report.newAnswers.needed)}
-          hint="at 50, or at 10 thumbs of yours, the next night trains a version"
+          hint="at 50, or at 10 of your own (system, people or a link), the next night trains a version"
         />
         <Stat
           flat
           label="Not seen by the model yet"
           value={count(report.waiting.open + report.waiting.known)}
-          hint={`${count(report.waiting.open)} nobody has read; ${count(report.waiting.known)} already read, which it learns from`}
+          hint={`${count(report.waiting.open)} nobody has read; ${count(report.waiting.known)} already read or marked`}
         />
       </Figures>
       {report.acting && current && (
@@ -264,7 +264,7 @@ function Quality({ report, onDone }: { report: PeopleFilterReport; onDone: () =>
           A small image model on this machine turns each stored picture into 512 numbers, and the
           filter tells from them whether it is a picture of people. A picture it sets aside is
           listed apart on the systems' pages, is no system's card picture and is read last. It is
-          never deleted, and the reader's answer or your thumb decides over the filter at once.
+          never deleted, and the reader's answer or your mark decides over the filter at once.
         </p>
         <p>
           One set-aside picture in five is read at its ordinary place, so its mistakes keep being
@@ -272,9 +272,10 @@ function Quality({ report, onDone }: { report: PeopleFilterReport; onDone: () =>
           itself and everything it set aside is back.
         </p>
         <p>
-          It learns from the image reader's answers and from your thumbs, never from its own. One
-          picture in five is kept out of every training. A new version acts only when it finds at
-          least as many of those and gets no more of them wrong than the acting one.
+          It learns from the image reader's answers, from what you mark as a system or people and
+          from your links, never from its own. One picture in five is kept out of every training. A
+          new version acts only when it finds at least as many of those and gets no more of them
+          wrong than the acting one.
         </p>
       </Explain>
     </Panel>

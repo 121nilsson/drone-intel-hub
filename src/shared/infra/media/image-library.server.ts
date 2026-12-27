@@ -35,11 +35,12 @@ export async function imagePage(query: ImageQuery): Promise<ImagePage> {
 
 const MARK_WORDS: Record<ImageMarkValue, string> = {
   system: "shows a system, whatever a model takes it for",
-  hide: "is hidden on every system's page",
+  hide: "is of people, and hides it on every system's page",
+  irrelevant: "is not relevant, and hides it on every system's page",
 };
 
 /**
- * An analyst's thumb on the picture itself, for every page it is on, or null to take it back. It is
+ * An analyst's mark on the picture itself, for every page it is on, or null to take it back. It is
  * given to every stored copy of the photograph, so a second size of it does not stay behind.
  */
 export async function markImage(
@@ -75,7 +76,7 @@ export async function markImage(
     after: { mark: value, pictures: ids },
     reason: value
       ? `an analyst says this picture ${MARK_WORDS[value]}`
-      : "an analyst took back the thumb; the models place the picture again",
+      : "an analyst took back the mark; the models place the picture again",
     reversible: true,
   });
   return { ok: true, mark, ids };
