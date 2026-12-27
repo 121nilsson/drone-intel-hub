@@ -1,4 +1,6 @@
 import type { ImageText, RawDispatch } from "@/entities/dispatch/types";
+import { pairKey } from "./copy-work";
+import { isSamePhotograph, type CropMatch } from "./crop-match";
 import { isFlatHash, samePhoto } from "./phash";
 import { isEvidence, type DispatchMedia, type FetchedMedia } from "./types";
 
@@ -6,7 +8,7 @@ import { isEvidence, type DispatchMedia, type FetchedMedia } from "./types";
  * One picture, several files. A site offers the same picture in several sizes (a feed's enclosure,
  * the page's lead image, a `srcset`), each with its own link and its own bytes, so each would be
  * stored as its own asset. This file says when two links or two stored items are one picture:
- * before the fetch from the link alone, afterwards from the perceptual hash as well.
+ * before the fetch from the link alone, afterwards from the perceptual hash and the pixels.
  */
 
 /** Query parameters that only ask for another size or encoding of one picture. */
@@ -104,13 +106,45 @@ export function collapseSizeVariants(items: readonly FetchedMedia[]): FetchedMed
 
 const usableHash = (m: DispatchMedia) => !!m.phash && !isFlatHash(m.phash);
 
+const sameSize = (a: DispatchMedia, b: DispatchMedia) =>
+  !!a.width && !!a.height && a.width === b.width && a.height === b.height;
+
 /**
- * Two stored items of one post are one picture: the same bytes, or hashes `samePhoto` calls one
- * photo. The link decides only where a hash cannot (a picture too large to decode, a flat one).
+ * Two items the hash takes for one picture in two sizes, which the pixels have to confirm: what the
+ * fold drops is deleted, and the hash alone took a fighter for another fighter. Two files of the
+ * very same size are two pictures: charts and daily cards made from one template are alike in hash
+ * and nearly alike in pixels, and differ in what they say. Two such cards in different sizes are not
+ * told apart here; none of the 308 folds measured below was one.
  */
-function sameStored(a: DispatchMedia, b: DispatchMedia): boolean {
+const mayBeSizes = (a: DispatchMedia, b: DispatchMedia) =>
+  a.asset !== b.asset && !sameSize(a, b) && samePhoto(a.phash, b.phash);
+
+/** The pairs of stored files in a post that have to be compared before it is folded. */
+export function sizesToCompare(d: Pick<RawDispatch, "media">): [string, string][] {
+  const stored = (d.media ?? []).filter((m) => m.asset);
+  return stored.flatMap((a, i) =>
+    stored
+      .slice(i + 1)
+      .filter((b) => mayBeSizes(a, b))
+      .map((b): [string, string] => [a.asset!, b.asset!]),
+  );
+}
+
+/**
+ * The least fine structure two sizes of one picture share. Of 308 pairs the hash had folded within a
+ * post, the 306 right ones share 0.86 or more and the two wrong ones 0.57 or less (2026-12-27).
+ */
+const SIZE_DETAIL = 0.8;
+export const isSizeVariant = (m: CropMatch) => isSamePhotograph(m) && m.detail >= SIZE_DETAIL;
+
+/**
+ * Two stored items of one post are one picture: the same bytes, or a pair in `confirmed`. The link
+ * decides only where a hash cannot (a picture too large to decode, a flat one).
+ */
+function sameStored(a: DispatchMedia, b: DispatchMedia, confirmed: ReadonlySet<string>): boolean {
   if (a.asset === b.asset) return true;
-  if (usableHash(a) && usableHash(b)) return samePhoto(a.phash, b.phash);
+  if (usableHash(a) && usableHash(b))
+    return mayBeSizes(a, b) && confirmed.has(pairKey(a.asset!, b.asset!));
   return pictureKey(a.url).key === pictureKey(b.url).key;
 }
 
@@ -133,20 +167,13 @@ const textWithout = (d: PostImages, gone: ReadonlySet<string>): Pick<ImagePatch,
  * A post that holds one picture in several sizes keeps one of them: the one a model has read text
  * in, else one that is evidence, else the largest. The others leave the post (their bytes are then
  * unreferenced, and the sweep deletes them). Null when the post holds no picture twice.
+ * `confirmed` holds the pairs of `sizesToCompare` whose pixels agree, by `pairKey`.
  */
-export function foldSamePicture(d: PostImages): { patch: ImagePatch; dropped: number } | null {
+export function foldSamePicture(
+  d: PostImages,
+  confirmed: ReadonlySet<string>,
+): { patch: ImagePatch; dropped: number } | null {
   const media = d.media ?? [];
-  const groups: number[][] = [];
-  media.forEach((m, i) => {
-    if (!m.asset) return;
-    const mine = groups.filter((g) => g.some((j) => sameStored(media[j]!, m)));
-    if (mine.length === 0) groups.push([i]);
-    else {
-      // An item that matches two groups joins them: "the same picture" is transitive here.
-      mine[0]!.push(i, ...mine.slice(1).flat());
-      for (const g of mine.slice(1)) groups.splice(groups.indexOf(g), 1);
-    }
-  });
   const read = new Set((d.imageText ?? []).map((e) => e.asset));
   const score = (i: number) => {
     const m = media[i]!;
@@ -157,10 +184,22 @@ export function foldSamePicture(d: PostImages): { patch: ImagePatch; dropped: nu
     for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) return x[k]! > y[k]!;
     return false;
   };
+  // The best first, so each group's first is the one kept. A picture joins by matching that one, not
+  // any member, and never where another file of its very size already is: two cards that both
+  // resemble a smaller copy of one of them would otherwise become one.
   const drop = new Set<number>();
-  for (const g of groups) {
-    const keep = g.reduce((best, i) => (better(i, best) ? i : best));
-    for (const i of g) if (i !== keep) drop.add(i);
+  const groups: DispatchMedia[][] = [];
+  const stored = media.map((_, i) => i).filter((i) => media[i]!.asset);
+  for (const i of stored.sort((a, b) => (better(a, b) ? -1 : 1))) {
+    const m = media[i]!;
+    const home = groups.find(
+      ([kept, ...rest]) =>
+        sameStored(kept!, m, confirmed) && !rest.some((r) => r.asset !== m.asset && sameSize(r, m)),
+    );
+    if (home) {
+      home.push(m);
+      drop.add(i);
+    } else groups.push([m]);
   }
   if (drop.size === 0) return null;
   const kept = media.filter((_, i) => !drop.has(i));
