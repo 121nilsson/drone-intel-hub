@@ -127,11 +127,11 @@ export async function callSingleProvider(
   // Like the limit, only for the configured endpoint: a caller's own endpoint may not take it.
   let sampling =
     baseUrl === configuredUrl && !temperatureRejected.has(mk) ? samplingOptions(name, d.json) : {};
+  const effortKey = (e: { reasoning_effort?: string }) => `${mk} ${e.reasoning_effort}`;
+  const accepted = (e: { reasoning_effort?: string }) =>
+    baseUrl === configuredUrl && !reasoningRejected.has(effortKey(e)) ? e : {};
   // By the purpose the call stands in for, so a probe thinks as long as the extraction it measures.
-  let reasoning =
-    baseUrl === configuredUrl && !reasoningRejected.has(mk)
-      ? reasoningOptions(name, d.routeAs ?? d.purpose)
-      : {};
+  let reasoning = accepted(reasoningOptions(name, d.routeAs ?? d.purpose));
   const bodyWith = (cap: object) =>
     JSON.stringify({
       model: d.model,
@@ -170,11 +170,8 @@ export async function callSingleProvider(
   };
 
   /** The effort for one more try after the model thought until the ceiling or the timeout. */
-  const calmer = baseUrl === configuredUrl ? retryReasoning(name, d.routeAs ?? d.purpose) : {};
-  // Remembered apart from `mk`: a model that refuses this level may take the one tier 2 asks with.
-  const calmerKey = `${mk} ${calmer.reasoning_effort}`;
-  let triesLeft =
-    calmer.reasoning_effort && !reasoningRejected.has(mk) && !reasoningRejected.has(calmerKey);
+  const calmer = accepted(retryReasoning(name, d.routeAs ?? d.purpose));
+  let triesLeft = calmer.reasoning_effort !== undefined;
   /** Whether that try is due; it can be had once, also when another provider could take the call. */
   const thinksLess = (why: string, attempt: number) => {
     if (!triesLeft || attempt >= ATTEMPTS - 1) return false;
@@ -414,7 +411,7 @@ export async function callSingleProvider(
       rejectsReasoning(res.status, said) &&
       attempt < ATTEMPTS - 1
     ) {
-      reasoningRejected.add(reasoning === calmer ? calmerKey : mk);
+      reasoningRejected.add(effortKey(reasoning));
       console.warn(
         `[ai-proxy] provider refused the reasoning effort (${lastFailure}); sending once more without it — ${label}`,
       );

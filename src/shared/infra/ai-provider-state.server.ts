@@ -77,8 +77,8 @@ export const limitRejected = new Set<string>();
 export const temperatureRejected = new Set<string>();
 
 /**
- * Provider + model pairs that refused a reasoning effort; sent without one from then on. A refused
- * retry effort (`retryReasoning`) is held with its level, and only that retry stops.
+ * Provider + model + level, for each reasoning effort a model refused; not sent to it again. By
+ * level, since a model that refuses "low" or "none" may take the "high" tier 2 asks with.
  */
 export const reasoningRejected = new Set<string>();
 

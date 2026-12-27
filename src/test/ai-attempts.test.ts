@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.stubEnv("AI_SKIP_PROVIDERS", "");
   vi.stubEnv("DEEPRELAY_MAX_OUTPUT_TOKENS", "");
   vi.stubEnv("GROQ_MAX_OUTPUT_TOKENS", "");
+  vi.stubEnv("DEEPRELAY_TIER1_REASONING_EFFORT", "");
   vi.stubEnv("DEEPRELAY_TIER2_REASONING_EFFORT", "");
   vi.stubEnv("DEEPRELAY_API_KEY", "synthetic");
   vi.stubEnv("NVIDIA_API_KEY", "synthetic");
@@ -272,20 +273,31 @@ describe("physical AI attempt metering", () => {
     fetch.mockClear();
     await chatCompletionOnce({ ...data, purpose: "entailment" });
     expect(body(0)).not.toHaveProperty("reasoning_effort");
-    // Not measured for these, or on another provider's own scale: they keep their default.
-    await chatCompletionOnce({ ...data, purpose: "extraction_tier1" });
-    expect(body(1)).not.toHaveProperty("reasoning_effort");
+    // Another provider's own scale: it keeps its default.
     vi.stubEnv("GROQ_API_KEY", "synthetic");
     await chatCompletionOnce({ ...deep, provider: "groq" });
-    expect(body(2)).not.toHaveProperty("reasoning_effort");
+    expect(body(1)).not.toHaveProperty("reasoning_effort");
     await chatCompletionOnce({ ...deep, apiKey: "test", baseUrl: "https://example.invalid" });
-    expect(body(3)).not.toHaveProperty("reasoning_effort");
+    expect(body(2)).not.toHaveProperty("reasoning_effort");
     vi.stubEnv("DEEPRELAY_TIER2_REASONING_EFFORT", "default");
     await chatCompletionOnce(deep);
-    expect(body(4)).not.toHaveProperty("reasoning_effort");
+    expect(body(3)).not.toHaveProperty("reasoning_effort");
     vi.stubEnv("DEEPRELAY_TIER2_REASONING_EFFORT", "medium");
     await chatCompletionOnce(deep);
-    expect(body(5).reasoning_effort).toBe("medium");
+    expect(body(4).reasoning_effort).toBe("medium");
+  });
+
+  it("asks a first reading to think a little, with a level of its own to set", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => reply());
+    vi.stubGlobal("fetch", fetch);
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]![1].body));
+    const first = { ...data, purpose: "extraction_tier1" as const };
+    vi.stubEnv("DEEPRELAY_TIER2_REASONING_EFFORT", "medium");
+    await chatCompletionOnce(first);
+    expect(body(0).reasoning_effort).toBe("low");
+    vi.stubEnv("DEEPRELAY_TIER1_REASONING_EFFORT", "default");
+    await chatCompletionOnce(first);
+    expect(body(1)).not.toHaveProperty("reasoning_effort");
   });
 
   describe("a first reading that thought until it was stopped", () => {
@@ -325,12 +337,12 @@ describe("physical AI attempt metering", () => {
       vi.stubGlobal("fetch", fetch);
       expect(await chatCompletionOnce(first)).toMatchObject({ ok: true, provider: "deeprelay" });
       expect(sent(fetch)).toEqual([
-        [undefined, 16384],
+        ["low", 16384],
         ["none", 16384],
       ]);
-      // Only that call: the next post is read with the model's own thinking again.
+      // Only that call: the next post is read with a little thinking again.
       await chatCompletionOnce(first);
-      expect(sent(fetch)[2]).toEqual([undefined, 16384]);
+      expect(sent(fetch)[2]).toEqual(["low", 16384]);
     });
 
     it("has that try once, and is then not sent again without a limit", async () => {
@@ -341,7 +353,7 @@ describe("physical AI attempt metering", () => {
         unanswered: true,
       });
       expect(sent(fetch)).toEqual([
-        [undefined, 16384],
+        ["low", 16384],
         ["none", 16384],
       ]);
     });
@@ -384,7 +396,7 @@ describe("physical AI attempt metering", () => {
       const fetch = answering().mockResolvedValueOnce(cut()).mockResolvedValueOnce(refused);
       vi.stubGlobal("fetch", fetch);
       expect(await chatCompletionOnce(first)).toMatchObject({ ok: true, provider: "deeprelay" });
-      expect(sent(fetch).map((s) => s[0])).toEqual([undefined, "none", undefined]);
+      expect(sent(fetch).map((s) => s[0])).toEqual(["low", "none", undefined]);
       await chatCompletionOnce({ ...data, purpose: "extraction_tier2" });
       expect(sent(fetch)[3]?.[0]).toBe("high");
       // The next cut reply goes the old way, once more without a limit.
@@ -392,9 +404,23 @@ describe("physical AI attempt metering", () => {
       fetch.mockResolvedValueOnce(cut());
       await chatCompletionOnce(first);
       expect(sent(fetch)).toEqual([
-        [undefined, 16384],
-        [undefined, undefined],
+        ["low", 16384],
+        ["low", undefined],
       ]);
+    });
+
+    it("still has that try, and tier 2 its level, on a model that refuses the first one", async () => {
+      const refused = new Response(
+        JSON.stringify({ error: { message: "reasoning_effort 'low' is not supported" } }),
+        { status: 400 },
+      );
+      const fetch = answering().mockResolvedValueOnce(refused);
+      vi.stubGlobal("fetch", fetch);
+      await chatCompletionOnce(first);
+      fetch.mockResolvedValueOnce(cut());
+      await chatCompletionOnce(first);
+      await chatCompletionOnce({ ...data, purpose: "extraction_tier2" });
+      expect(sent(fetch).map((s) => s[0])).toEqual(["low", undefined, undefined, "none", "high"]);
     });
 
     it("goes for the probe that stands in for one, and for no other provider", async () => {
@@ -402,7 +428,7 @@ describe("physical AI attempt metering", () => {
       const fetch = answering().mockResolvedValueOnce(cut());
       vi.stubGlobal("fetch", fetch);
       await chatCompletionOnce(probe);
-      expect(sent(fetch)[1]?.[0]).toBe("none");
+      expect(sent(fetch).map((s) => s[0])).toEqual(["low", "none"]);
       const other = answering().mockResolvedValueOnce(cut());
       vi.stubGlobal("fetch", other);
       await chatCompletionOnce({ ...first, provider: "groq", model: "m" });
