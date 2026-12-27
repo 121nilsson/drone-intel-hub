@@ -195,3 +195,63 @@ export function carriedFigure(
     mayBeOwn: what === MUNITION.what && semantic.startsWith("range") && drone.scope !== "unmanned",
   };
 }
+
+const MISSILES = String.raw`(?:missiles?|rockets?|projectiles?|ракет[аиы]|снаряд[иы]?)`;
+const HAVE = String.raw`(?:weighs?|has|have|can(?! be)|measures?|flies|fly|reach(?:es)?|travels?|важ(?:ить|ать)|має|мають|розвива\p{L}+|весит|весят|имеет|имеют|развива\p{L}+)`;
+/** From the subject to the figure, in one sentence and without handing it back to the system. */
+const ON_THE_MISSILE = String.raw`(?:(?!${start}(?:it|its|the (?:system|vehicle|launcher)|він|вона|він|його|її|он|она|его|её|ее|комплекс\p{L}*|систем\p{L}*)${end})(?![.;](?!\d))[^!?]){0,140}`;
+const SENTENCE_START = String.raw`(?:^|[.!?;…]\s|•\s)`;
+/** "the missile weighs 65 kg at launch": only of a system that stands on the ground and fires them. */
+const THE_MISSILE = new RegExp(
+  `${SENTENCE_START}(?:(?:the|each|its|these|ця|ці|її|эта|эти|е[её])\\s)?${MISSILES}\\s${HAVE}${end}${ON_THE_MISSILE}$`,
+  "iu",
+);
+/** "'s 9M330 and 9M331 missiles have a launch weight of 165 kg", read from the name on. */
+const ITS_MISSILES = new RegExp(
+  `^['’]s\\s(?:[\\p{L}\\p{N}./-]+\\s){0,5}${MISSILES}\\s${HAVE}${end}${ON_THE_MISSILE}$`,
+  "iu",
+);
+
+/** Whether the text ends with the name: "the Kh-101 - Russia" does not end with Kh-101. */
+const endsWithName = (text: string, name: string) =>
+  mentionsName(text, name) &&
+  !mentionsName(text.replace(/[\p{L}\p{N}]+[^\p{L}\p{N}]*$/u, ""), name);
+
+/**
+ * The same where the missile is itself the subject: "Tor-M1's 9M330 and 9M331 missiles have a launch
+ * weight of 165 kg", and of an air-defence vehicle "The missile weighs 65 kg at launch".
+ */
+export function munitionsOwnFigure(
+  drone: Drone,
+  semantic: string,
+  value: string,
+  passage: string,
+): CarriedFigure | undefined {
+  const digits = figureDigits(value);
+  // How fast a target the system can hit is the system's own, however the sentence puts it.
+  if (!digits || !canBeMunitions(drone, semantic) || /^(?:range|speed\.target)/.test(semantic))
+    return undefined;
+  const onGround = drone.scope === "counter_uas" && drone.domain === "Land";
+  const names = catalogNames(drone);
+  const figure = new RegExp(
+    `(?<![\\d.,\\p{L}]|\\p{L}-)${digits.replace(/[.,]/g, "[.,]")}(?!\\d)`,
+    "gu",
+  );
+  const at = [...passage.matchAll(figure)].slice(0, MAX_PLACES);
+  const missiles = ({ index }: { index: number }) => {
+    const near = passage.slice(Math.max(0, index - REACH), index);
+    const of = THE_MISSILE.exec(near)?.[0];
+    // Where the system is named again the sentence has gone back to it.
+    if (onGround && of && !names.some((n) => mentionsName(of, n))) return true;
+    return [...near.matchAll(/['’]s\s/gu)].some(
+      (m) =>
+        ITS_MISSILES.test(near.slice(m.index)) &&
+        names.some(
+          (n) =>
+            endsWithName(near.slice(Math.max(0, m.index - 40), m.index), n) &&
+            !mentionsName(near.slice(m.index), n),
+        ),
+    );
+  };
+  return at.length && at.every(missiles) ? { what: MUNITION.what, mayBeOwn: false } : undefined;
+}

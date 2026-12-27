@@ -5,8 +5,8 @@ each other's proposals, then checked and corrected by a third. Counts are from a
 day unless they say otherwise. Delete this folder when the plans are done or dropped (AGENTS.md,
 "Working here").
 
-**Status 2026-12-25: all five plans are built and running.** What is left: the second half of plan 2's
-proof, its point 9 (makers' own sites), and a week of operation for plans 2 and 4. Among the systems
+**Status 2026-12-27: all five plans are built and running.** What is left: plan 2's point 9 (makers'
+own sites), and a week of operation for plans 2 and 4. Among the systems
 known to be unmanned or counter-drone, 89 of 216 (41 %) have a confirmed headline figure.
 
 **The catalogue lacks figures mainly because the loop that should look for them has never searched,
@@ -16,13 +16,13 @@ already done: parts are read and then thrown away, and loops that achieve nothin
 
 ## The plans, in order
 
-| Order | Plan                                                | Why now                                                                                                                                                                                                                         | Size   | First proof                                                   |
-| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
-| Done  | 3. Keep the parts the model reads                   | Built 2026-12-25: 45 of 52 parts kept in a replay of 43 posts, 2 before. In operation 251 parts on 77 entries; the posts that had lost theirs are read again, all but one                                                       | small  | replay of archived posts                                      |
-| Built | 1. Figures of something the system carries          | Built 2026-12-25: 10 confirmed figures taken back in 4,562 stored claims, all read and wrong; 40 known answers added                                                                                                            | small  | constructed cases, and a diff over stored claims for the cost |
-| Built | [2. Gap search that searches](lift-2-gap-search.md) | Built 2026-12-25 and switched on. The first 40 searches brought 63 pages; 7 of 20 figure searches found the range asked for. Six wrong figures were confirmed, so the checks that passed them were fixed before the next search | medium | 40 figure searches, every stored figure read: half done       |
-| Built | [4. What is this entry](lift-4-entry-kind.md)       | Built 2026-12-25 and switched on. Votes earned for `counter_uas` and `not a system`; the first two decisions are right                                                                                                          | medium | enough outside controls, then two readers acting on nothing   |
-| Built | 5. A loop that did nothing says so                  | Built 2026-12-25: a run that finished nothing is an alert, a job idle for a week is one, and Wikidata is searched in batches                                                                                                    | small  | known empty runs show as alerts                               |
+| Order | Plan                                                | Why now                                                                                                                                                                                            | Size   | First proof                                                   |
+| ----- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
+| Done  | 3. Keep the parts the model reads                   | Built 2026-12-25: 45 of 52 parts kept in a replay of 43 posts, 2 before. In operation 251 parts on 77 entries; the posts that had lost theirs are read again, all but one                          | small  | replay of archived posts                                      |
+| Built | 1. Figures of something the system carries          | Built 2026-12-25: 10 confirmed figures taken back in 4,562 stored claims, all read and wrong; 40 known answers added                                                                               | small  | constructed cases, and a diff over stored claims for the cost |
+| Built | [2. Gap search that searches](lift-2-gap-search.md) | Built 2026-12-25 and switched on. 19 of 40 figure searches found the range asked for, 6 confirmed. Wrong figures were confirmed in both halves (6 and 23, limit 2), so the checks were fixed twice | medium | 40 figure searches, every stored figure read: done            |
+| Built | [4. What is this entry](lift-4-entry-kind.md)       | Built 2026-12-25 and switched on. Votes earned for `counter_uas` and `not a system`; the first two decisions are right                                                                             | medium | enough outside controls, then two readers acting on nothing   |
+| Built | 5. A loop that did nothing says so                  | Built 2026-12-25: a run that finished nothing is an alert, a job idle for a week is one, and Wikidata is searched in batches                                                                       | small  | known empty runs show as alerts                               |
 
 Dependencies: 1 before 2 is switched on, and 3 before 2, since the undo of a search needs parts to be
 removable. 5 depends on nothing. 2 starts with entries that already have a scope (106 of its 675

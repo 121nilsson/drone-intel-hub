@@ -89,8 +89,10 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
         return "the report counts what was ordered or delivered";
       if (check.rule === "attribute_words.class_figure")
         return "the report gives the limit of a class of drones";
+      if (check.rule === "attribute_words.muzzle_velocity")
+        return "the figure is how fast a round leaves the gun";
       if (check.rule === "attribute_words.other_end")
-        return "the figure is the wrong end of the span the report gives";
+        return "the figure is the wrong end: the nearest where the farthest is asked for, or the lowest for the highest";
       if (check.rule === "attribute_words.part_price") return "the price is for a part of it";
       return "the wording may describe something else";
     default:

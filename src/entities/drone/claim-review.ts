@@ -143,7 +143,7 @@ export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
 /**
  * Rules that say the value is no property of the system, whoever the sentence is about: no figure in
  * it, an ordered count, a programme's number, a carried thing's range, the
- * limits of a class of drones, the wrong end of a span, a part's price. The second reader was built to
+ * limits of a class of drones, the wrong end of a span, a muzzle velocity, a part's price. The second reader was built to
  * settle whom a figure belongs to. Asked about these it answers that the post says so, which is true
  * and beside the point: it had confirmed ten such claims on 2026-12-25, all wrong ("less than 24
  * months" to build as endurance, 400 ordered missiles as a load).
@@ -156,6 +156,7 @@ const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
   "attribute_words.program_figure",
   "attribute_words.class_figure",
   "attribute_words.other_end",
+  "attribute_words.muzzle_velocity",
   "attribute_words.part_price",
   "identity.carried",
 ]);

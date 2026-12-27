@@ -384,6 +384,48 @@ describe("figures that are no property of the system, from searched pages", () =
     expect(rule("payload_max", "kg", "1,500", "It lifts 900 to 1,500 kg.")).toBeUndefined();
   });
 
+  it("holds the shortest range, and the near end of a reach, as the range", () => {
+    const tor = "The 9K331 Tor-M1: with the 9M331 missile, minimum range of 1.5 km (0.9 mi).";
+    for (const [value, text] of [
+      ["1.5", tor],
+      ["1", "The Tor-M1: with a new radar, minimum range 1 km (0.6 mi)."],
+      ["5", "Мінімальна дальність становить 5 км."],
+    ] as const)
+      expect(rule("range", "km", value, text), text).toBe("attribute_words.other_end");
+    const envelope = "It can engage a target at the range from 1,000 to 12,000 m.";
+    expect(rule("engagement_range", "m", "1,000", envelope)).toBe("attribute_words.other_end");
+    expect(rule("engagement_range", "m", "12,000", envelope)).toBeUndefined();
+    expect(rule("range_min", "km", "1.5", tor)).toBeUndefined();
+    expect(rule("engagement_range", "km", "1,5", "Минимальная дальность поражения 1,5 км.")).toBe(
+      "attribute_words.other_end",
+    );
+    expect(rule("range_min", "m", "1,000", envelope)).toBeUndefined();
+    // Minutes, and two distances.
+    expect(rule("range", "km", "40", "Flight time 30 min range 40 km.")).toBeUndefined();
+    const antenna = "It has a range of 40 km – 100 km with an external antenna.";
+    expect(rule("range", "km", "40", antenna)).toBeUndefined();
+    // One distance, not exactly known.
+    expect(rule("range", "km", "400", "It flies 400 to 500 km.")).toBeUndefined();
+    expect(rule("range", "km", "20", "The minimum range is 1 km and the range 20 km.")).toBe(
+      undefined,
+    );
+    expect(
+      rule("range", "km", "40", "It has a minimum guaranteed flight, and a range of 40 km."),
+    ).toBeUndefined();
+  });
+
+  it("holds a muzzle velocity as a speed", () => {
+    const guns = "The cannons fire 5,000 rounds a minute and have a muzzle velocity of 960 m/s.";
+    expect(rule("speed", "m/s", "960", guns)).toBe("attribute_words.muzzle_velocity");
+    expect(rule("muzzle_velocity", "m/s", "960", guns)).toBeUndefined();
+    expect(rule("projectile_speed", "m/s", "960", guns)).toBeUndefined();
+    const drives = "It has a high muzzle velocity and drives at 80 km/h.";
+    expect(rule("max_speed", "km/h", "80", drives)).toBeUndefined();
+    expect(
+      rule("max_speed", "km/h", "90", "With a muzzle velocity of 960 m/s, it drives at 90 km/h."),
+    ).toBeUndefined();
+  });
+
   it("holds what a part costs as the price of the whole", () => {
     expect(
       rule(

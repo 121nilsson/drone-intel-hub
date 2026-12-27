@@ -133,6 +133,14 @@ const PART_COSTS =
 const GUIDANCE_COSTS =
   /(?<!\p{L})guidance sections? (?:has|have) an? (?:unit )?(?:cost|price)(?!\p{L})[^.;:!?,]{0,40}$/iu;
 
+/** The speed a gun gives its round, which is no speed of the system that has the gun. */
+const MUZZLE_VELOCITY =
+  /(?<!\p{L})(?:muzzle velocit(?:y|ies)|дульн\p{L}{2,3} швидк\p{L}{2,4}|(?:дульн|начальн)\p{L}{2,3} скорост\p{L}{1,3}|початков\p{L}{1,3} швидк\p{L}{2,4})(?!\p{L})(?:(?!\s(?:and|while|та|і|й|и)\s)[^.;!?\d]){0,40}$/iu;
+
+/** "Minimum range of 1.5 km" under a key that asks how far the system reaches. */
+const SHORTEST =
+  /(?<!\p{L}|\d\s?)(?:min(?:imum|imal|\.)?|мінімальн\p{L}{1,3}|минимальн\p{L}{1,3})\s(?:[\p{L}-]{1,15}\s){0,2}(?:range|distance|(?:дальніст\p{L}{1,2}|дальност\p{L}{1,2})(?:\s(?:ураження|польоту|пуску|стрільби|поражения|пол[её]та|пуска|стрельбы))?)\s?(?:(?:of|is|was|:|–|-|—|становить|составляет)\s?){0,2}(?:about |around |approximately |only |близько |около )?$/iu;
+
 /** What stands before the figure, at every place it stands in the passage. */
 function placesOf(digits: string, passage: string): string[] {
   const figure = new RegExp(`(?<![\\d.,])${digits.replace(/[.,]/g, "[.,]")}(?!\\d|[.,]\\d)`, "gu");
@@ -149,8 +157,10 @@ const magnitude = (s: string) =>
 function otherEnd(key: string, value: string, passage: string): string | undefined {
   const highest = /(?:^|_)max(?:imum)?(?:_|$)/.test(key);
   const lowest = /(?:^|_)min(?:imum)?(?:_|$)/.test(key);
+  // "From 1,000 to 12,000 m" is how near and how far; "400 to 500 km" is one distance, not exactly known.
+  const reach = !highest && !lowest && /(?:^|_)range$/.test(key);
   // "Mach 5 - 6,100 km/h" is one speed in two units.
-  if (highest === lowest || /(?<!\p{L})(?:mach|мах)/iu.test(value)) return undefined;
+  if ((highest === lowest && !reach) || /(?<!\p{L})(?:mach|мах)/iu.test(value)) return undefined;
   const figures = value.match(/\d+(?:[.,]\d+)*/g) ?? [];
   if (figures.length !== 1) return undefined;
   const own = magnitude(figures[0]!);
@@ -168,6 +178,9 @@ function otherEnd(key: string, value: string, passage: string): string | undefin
     if (unit && unit !== highUnit) continue;
     if (!(magnitude(low) < magnitude(high))) continue;
     if (highest && own === magnitude(low)) return high;
+    // "40 km – 100 km with an external antenna" are two distances.
+    const near = reach && !/\s[-–—]\s/.test(m[0]) && 2 * own < magnitude(high);
+    if (near && own === magnitude(low)) return high;
     if (lowest && own === magnitude(high)) return low;
   }
   return undefined;
@@ -246,6 +259,24 @@ export function otherFigureVerdict(
       "attribute_words.other_end",
       `the figure is one end of a span, and ${end} is the one this attribute asks for`,
     );
+  if (
+    /speed/.test(key) &&
+    !/muzzle|projectile|round|initial/.test(key) &&
+    everywhere(MUZZLE_VELOCITY)
+  )
+    return uncertain(
+      "attribute_words.muzzle_velocity",
+      "the figure is how fast a round leaves the gun, not how fast the system moves",
+    );
+  if (/(?:^|_)range$/.test(key) && !/min/.test(key)) {
+    // A digit in a name ("Tor-M2") is no place the figure stands.
+    const said = places.filter((p) => !/\p{L}-?$/u.test(p));
+    if (said.length > 0 && said.every((p) => SHORTEST.test(p)))
+      return uncertain(
+        "attribute_words.other_end",
+        "the figure is the shortest range, and this attribute asks for the longest",
+      );
+  }
   if (
     /^(?:unit_)?(?:cost|price)$/.test(key) &&
     (everywhere(PART_COSTS) || everywhere(GUIDANCE_COSTS))

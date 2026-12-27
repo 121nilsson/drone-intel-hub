@@ -101,6 +101,7 @@ export const VERIFIER_RULES = [
   "attribute_words.covers_whole",
   "attribute_words.class_figure",
   "attribute_words.other_end",
+  "attribute_words.muzzle_velocity",
   "attribute_words.part_price",
   "attribute_words.no_figure",
 

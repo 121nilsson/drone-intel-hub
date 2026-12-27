@@ -3,9 +3,10 @@
 Part of the [lift plan](lift-plan.md). The largest effect. Plan 1 (carried figures),
 which it waited for, was built 2026-12-25. The search provider is our own SearXNG container.
 
-**Status 2026-12-25:** points 1 to 8 are built. First proof 1 passed: at least 55 of the first 60
-targets are real systems, of 736 in all, 107 of them with a scope. Proof 2 runs in operation, since a
-search can be taken back and its figures are unconfirmed. Point 9 waits for it.
+**Status 2026-12-27:** points 1 to 8 are built. First proof 1 passed: at least 55 of the first 60
+targets are real systems, of 736 in all, 107 of them with a scope. Proof 2 is read: 19 of 40 figure
+searches gave the right range (8 asked for), and the stop rule for wrong confirmed figures was met in
+both halves, so the checks were fixed twice. Point 9 is open to start.
 
 **Proof 2, first half, 2026-12-25.** 40 searches, 20 of them for a figure, stored 63 pages; 59 were read
 by the pipeline within four hours and every figure was read against its page by one session.
@@ -21,7 +22,26 @@ by the pipeline within four hours and every figure was read against its page by 
   ordinary collection had the same gaps. Verifier 33 holds all six and changes no other of 5,609 stored figures by its new rules.
 - The day's 40 searches were spent before the figures were read, so no search ran in between.
 
-The second half (20 more figure searches) is read the same way, under the same rule.
+**Proof 2, second half, 2026-12-27.** 40 searches, 20 of them for a figure, stored 59 pages; all were
+read by the pipeline, and every figure was read against its page by one session.
+
+- **Gained:** 12 of the 20 figure searches gave the right range of the system searched for, 5 of them
+  confirmed (ZIRKA, Sea Baby, Pantsir-S2, Tor-M2, DragonFire) and 7 not (С-300, WARDEN, Linza,
+  FP-1 / Lyutyi, P-18 Terek, GJ-11, Black Betty). Both halves: 19 of 40, 6 confirmed.
+- **Wrong:** 77 of 434 distinct figures (18 %, limit a quarter), 91 (21 %) with the doubtful ones.
+- **Wrong and confirmed: 23, limit 2. The stop rule was met again**, by other faults than the first time.
+  Eight were another system's in a comparison (the Reaper with the Wing Loong II's speed, range,
+  altitude and weights, the Arrow 2 with the Arrow 3's 2,400 km). Six were the shortest range or the near
+  end of a reach (Tor). Four were the missile's or the gun's (Tor-M1, Pantsir-S2). Two were the Osa-AKM's
+  under Osa, one SMArt's guidance from the words "Smart Munitions", one a tracking distance, and one is
+  planned for the next version (ZIRKA).
+- All 23 stood on pages of sources we follow, so ordinary collection had the same gaps.
+  Verifier 35 holds 21 of the 23. The two left are the tracking distance (Панцирь, 24 km) and ZIRKA's
+  2 km. Of 6,091 stored figures its rules change 22 from confirmed to unconfirmed, two of them outside
+  this proof (HERO 90), and all 22 were read and wrong.
+- Found on the way, not fixed: a verdict is not made again when the catalogue gains a name. 17 stored
+  figures were confirmed that the same rules no longer confirm, among them the Osa-AKM's, whose entry came
+  after the figure. A new verifier version clears them.
 
 ## Problem
 

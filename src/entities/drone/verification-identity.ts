@@ -1,4 +1,4 @@
-import { carriedFigure } from "./carried-figure";
+import { carriedFigure, munitionsOwnFigure } from "./carried-figure";
 import { catalogNames } from "./catalog-names";
 import { inflectedNumbered, mentionsName, phoneticText } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
@@ -12,6 +12,7 @@ import {
   namedAsObject,
   namedOnlyBeside,
   namesForeignSubject,
+  onlyYardstick,
 } from "./verification-foreign";
 import { ordinaryNames, type OrdinaryNames } from "./verification-ordinary";
 import {
@@ -486,8 +487,8 @@ export interface IdentityDiagnosis {
 }
 
 /**
- * A pass, unless the sentence it rests on gives the figure to something the system carries: the
- * sentence is about this system and the figure is not.
+ * Whose sentence it is, and then whether the figure in it is another thing's: something the system
+ * carries (asked also of a figure already in doubt), or the system it is compared with.
  */
 function evaluateIdentity(
   drone: Drone,
@@ -498,13 +499,43 @@ function evaluateIdentity(
   semantic?: string,
 ): IdentityDiagnosis {
   const found = resolveIdentity(drone, claim, text, catalog, at, semantic);
-  if (found.check.verdict !== "pass" || !semantic) return found;
+  if (found.check.verdict === "fail" || !semantic) return found;
+  const passes = found.check.verdict === "pass";
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const passages = text ? evidencePassagesWithContext(text, quote).map((p) => p.passage) : [];
   const self = selfOf(drone, catalog);
   const read = passages.length ? passages : [fold(quote)];
   const figure = fold(claim.raw ?? String(claim.value));
-  if (read.every((p) => figureOfAnother(p, figure, catalogNames(self)))) {
+  const names = catalogNames(self);
+  // A figure already in doubt is read too, or a reader's vote would lift the doubt and confirm it.
+  const things = read.map(
+    (p) =>
+      carriedFigure(self, semantic, figure, p, !passes || found.resolutionPath === "direct") ??
+      munitionsOwnFigure(self, semantic, figure, p),
+  );
+  // A quote that stands in several places is the system's own where one of them says so.
+  const [thing] = things;
+  const carried = things.every((t) => t) ? thing : undefined;
+  // First, because no reader's vote lifts it: a carried figure stays one where the sentence also compares.
+  if (carried && (!carried.mayBeOwn || passes)) {
+    const { confidence: _pass, detail: _named, ...rest } = found.check;
+    return {
+      check: {
+        ...rest,
+        rule: carried.mayBeOwn ? "identity.carried_or_own" : "identity.carried",
+        verdict: "uncertain",
+        confidence: 0.3,
+        detail: `the sentence gives the figure to ${carried.what}${carried.mayBeOwn ? ", which is the system's own only if it is a launcher" : ", not to the system"}`,
+      },
+      hasContextAnchor: found.hasContextAnchor,
+      blockReasons: [],
+    };
+  }
+  if (
+    passes &&
+    (read.every((p) => figureOfAnother(p, figure, names)) ||
+      (found.resolutionPath === "direct" && read.every((p) => onlyYardstick(p, figure, names))))
+  ) {
     const { confidence: _pass, detail: _named, ...rest } = found.check;
     return {
       check: {
@@ -518,24 +549,7 @@ function evaluateIdentity(
       blockReasons: [],
     };
   }
-  const things = read.map((p) =>
-    carriedFigure(self, semantic, figure, p, found.resolutionPath === "direct"),
-  );
-  // A quote that stands in several places is the system's own where one of them says so.
-  const [thing] = things;
-  if (!thing || things.some((t) => !t)) return found;
-  const { confidence: _pass, detail: _named, ...rest } = found.check;
-  return {
-    check: {
-      ...rest,
-      rule: thing.mayBeOwn ? "identity.carried_or_own" : "identity.carried",
-      verdict: "uncertain",
-      confidence: 0.3,
-      detail: `the sentence gives the figure to ${thing.what}${thing.mayBeOwn ? ", which is the system's own only if it is a launcher" : ", not to the system"}`,
-    },
-    hasContextAnchor: found.hasContextAnchor,
-    blockReasons: [],
-  };
+  return found;
 }
 
 function resolveIdentity(

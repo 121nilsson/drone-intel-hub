@@ -1,4 +1,5 @@
 import { mentionsName } from "./name-key";
+import { figureDigits } from "./target-check";
 
 /**
  * Whether a sentence states a property of something it names that is not this system: "The Zarnitsa
@@ -370,3 +371,98 @@ export function figureOfAnother(
   }
   return found;
 }
+
+/** Words that may stand between a comparison and the name: "similar to the US MQ-9 Reaper" of Reaper. */
+const BEFORE_NAME = String.raw`(?:(?:the|its|an?|us|u\.s\.|american|russian|iranian|ukrainian|chinese|turkish|israeli|soviet|older|earlier|original|famous|well-known|американськ\p{L}*|російськ\p{L}*|іранськ\p{L}*|американск\p{L}*|российск\p{L}*|иранск\p{L}*|\p{L}{1,4}-\d{1,3}\p{L}?)\s){0,3}[«"“„]?`;
+/**
+ * What makes the name after it only a yardstick: "smaller than the X", "similar to the X". "Than" is
+ * followed at once by the name, so "more than 500 X drones" is a count and no comparison.
+ */
+const MEASURED_AGAINST = new RegExp(
+  String.raw`(?<!\p{L})(?:than|similar to|comparable (?:to|with)|resembl(?:es|ed|ing)|unlike|compared (?:to|with)|in contrast (?:to|with)|ніж|чем|схож\p{L}{0,3} на|подібн\p{L}{0,3} до|похож\p{L}{0,3} на|на відміну від|порівняно (?:з|із|зі)|в отличи[ие] от|по сравнению со?)\s${BEFORE_NAME}$`,
+  "iu",
+);
+/**
+ * "compared to 480 km/h, 15,000 meters, and 1,900 km for the X": what stands between is the X's. A
+ * figure must follow the comparison, and not a year: "compared to last year the range for the X has
+ * grown to 2,000 km" is about the X.
+ */
+const GIVEN_FOR = new RegExp(
+  String.raw`(?<!\p{L})(?:compared (?:to|with)|versus|порівняно (?:з|із|зі)|по сравнению со?)\s(?:(?!for\s|у\s|в\s|для\s)[\p{L}-]{1,15}\s){0,5}[$€£~≈]?(?!(?:19|20)\d\d(?:[,.;)]|\s(?:for|when|the|у|в|для|и|та|і)(?!\p{L})))\d(?:(?!compared)[^;!?]){0,160}?\s(?:for|у|в|для)\s${BEFORE_NAME}$`,
+  "iu",
+);
+/** The noun that may follow the name: "the X drone's 50 kg", "the X missile, which". */
+const NAME_NOUN =
+  /^\s(?:drones?|uavs?|uas|missiles?|rockets?|munitions?|systems?|aircraft|interceptors?|lasers?|radars?|дрон\p{L}{0,3}|бпла|ракет\p{L}{0,3}|комплекс\p{L}{0,3}|систем\p{L}{0,3})(?!\p{L})/u;
+/**
+ * What right after the name is the named system's own: "the X's 50 kg payload and 2,000 km range",
+ * "the X (range 2,000 km, payload 50 kg)", "than the X at 185 km/h". It ends with the clause, or where
+ * the sentence goes back to the other: "the X's 1,400 kg it carries 480".
+ */
+const OWN_AFTER =
+  /^(?:['’]s\s(?:(?!(?<!\p{L})(?:it|its|while|but|the)(?!\p{L}))(?:[^,;.!?]|[.,](?=\d))){0,80}|\s?\([^)]{0,80}|\s?[—–]\s?(?:[^,;.!?—–]|[.,](?=\d)){0,60}|\sat\s\d[\d.,]{0,8})/u;
+/** A clause that goes on about the name: "lighter than the 2S4, which weighs 27 t", "швидкість якого". */
+const GOES_ON =
+  /^,?\s(?:[\p{Script=Cyrillic}]{3,15}\s)?(?:which|that|whose|як(?:ий|а|е|і|ого|ої|их|ому|им)|котор\p{L}{2,3})(?!\p{L})/u;
+/** How far before a name the words are read, which also bounds the reading's cost. */
+const YARDSTICK_REACH = 240;
+const MAX_YARDSTICKS = 20;
+
+/**
+ * Whether a passage names this system only as what something else is measured against, and the figure
+ * is not the one it is measured by. "Its top speed is 370 km/h, compared to 480 km/h for the Reaper"
+ * gives the Reaper 480 and not 370; "Smaller than the Arrow 2, the missile has a range of 2,400 km"
+ * gives the Arrow 2 nothing. The one spoken of is "it" or "the missile" there, so no rule that looks
+ * for another name sees it. Folded text; it only holds a figure, and only one it finds in the text.
+ */
+export function onlyYardstick(
+  passage: string,
+  figure: string,
+  ownNames: readonly string[],
+): boolean {
+  const digits = figureDigits(figure);
+  // A text value ("GPS") is looked for as it is written.
+  const places = digits
+    ? [...passage.matchAll(looseFigure(digits))].map((m) => m.index)
+    : [passage.indexOf(figure)].filter((at) => figure && at >= 0);
+  if (!places.length) return false;
+  const ws = [...passage.matchAll(WORD)].map((m) => ({ text: m[0], at: m.index }));
+  const isOwn = (from: number, to: number) => {
+    const last = ws[Math.min(to, ws.length) - 1];
+    if (!last || from >= ws.length || to <= from) return false;
+    const span = passage.slice(ws[from]!.at, last.at + last.text.length);
+    return ownNames.some((n) => mentionsName(span, n));
+  };
+  /** Stretches whose figures are this system's after all. */
+  const itsOwn: [number, number][] = [];
+  let named = 0;
+  for (let i = 0; i < ws.length; i++) {
+    const n = [1, 2, 3, 4].find((k) => isOwn(i, i + k) && !isOwn(i + 1, i + k));
+    if (!n) continue;
+    if (++named > MAX_YARDSTICKS) return false;
+    const from = ws[i]!.at;
+    const last = ws[Math.min(i + n, ws.length) - 1]!;
+    const nameEnd = last.at + last.text.replace(/['’]s$/u, "").length;
+    const noun = NAME_NOUN.exec(passage.slice(nameEnd, nameEnd + 24))?.[0] ?? "";
+    const to = nameEnd + noun.length;
+    const start = Math.max(0, from - YARDSTICK_REACH);
+    const before = passage.slice(start, from);
+    const given = GIVEN_FOR.exec(before);
+    if (!given && !MEASURED_AGAINST.test(before)) return false;
+    const after = passage.slice(to, to + 100);
+    if (GOES_ON.test(after)) return false;
+    if (given) itsOwn.push([start + given.index, from]);
+    const own = OWN_AFTER.exec(after);
+    if (own) itsOwn.push([to, to + own[0].length]);
+  }
+  return named > 0 && !places.some((at) => itsOwn.some(([a, b]) => at >= a && at < b));
+}
+
+/** The digits however they are grouped: "2000" is "2,000", "2 000" and "2.000". Not in "12,000". */
+const looseFigure = (digits: string) => {
+  const parts = digits.replace(/[.,\s](?=\d{3}(?!\d))/g, "");
+  const grouped = /^\d{4,}$/.test(parts)
+    ? parts.replace(/\B(?=(?:\d{3})+$)/g, "[.,\\s]?")
+    : parts.replace(/[.,]/g, "[.,]");
+  return new RegExp(`(?<![\\d.,\\p{L}]|\\p{L}-)${grouped}(?!\\d|[.,]\\d)`, "gu");
+};

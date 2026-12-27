@@ -102,8 +102,14 @@ import type { VerifierRule } from "./verification-rules";
  * models ("Shahed-131/136/238") is no second system where the text names the claim's own. Stricter in one
  * place: a figure after "while that of the G4" is not this system's (verification-foreign.ts). And
  * what a guidance section costs is a part's price.
+ * 35: only stricter, five kinds of figure read under the wrong name or attribute. A system that is only
+ * the yardstick of its sentence ("Smaller than the Arrow 2, the missile has a range of 2,400 km",
+ * "370 km/h, compared to 480 km/h for the Reaper") is not given the other's figure. The missile's own weight
+ * and speed are not the launcher's ("Tor-M1's 9M331 missiles have a launch weight of 165 kg"), and a
+ * carried figure is held also when its identity was in doubt already, where a reader's vote
+ * confirmed it. The shortest range is no range, muzzle velocity is no speed, and "Smart Munitions" names no SMArt.
  */
-export const VERIFIER_VERSION = "deterministic-34";
+export const VERIFIER_VERSION = "deterministic-35";
 
 interface CheckInput {
   kind: VerificationKind;

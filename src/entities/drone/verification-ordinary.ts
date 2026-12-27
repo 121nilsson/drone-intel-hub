@@ -11,13 +11,25 @@ const LOWER_WORD =
 
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 
+/**
+ * Common words that a system's name spells with its own capitals: "SMArt". Title case makes the word
+ * look like the name ("Smart Munitions"). A closed list: "SkyCtrl" is another way to write SKYctrl.
+ */
+const SPELLED_OUT: ReadonlySet<string> = new Set(["smart"]);
+/** Whether the post writes such a name its own way or in capitals; "Smart Munitions" does neither. */
+const writtenAsName = (text: string, name: string) =>
+  [name, name.toUpperCase()].some((n) =>
+    new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}])`, "u").test(text),
+  );
+
 export interface OrdinaryNames {
   /** Names that count as no other system in this post. */
   other: ReadonlySet<string>;
   /**
    * Names that do not count as the claim's own system: the same, and a word the post only writes
    * small in the name's own script. "До 500 кг вантажу за один рейс" filed another robot's payload
-   * under the Tu-143 "Рейс". Vouching for a figure asks for more than doubting one does.
+   * under the Tu-143 "Рейс". Vouching for a figure asks for more than doubting one does. So does a
+   * name the post never spells its own way: "Laser Guided Smart Munitions" names no SMArt.
    */
   own: ReadonlySet<string>;
 }
@@ -52,6 +64,8 @@ export function ordinaryNames(text: string | undefined, catalog: readonly Drone[
     // A name the catalogue itself writes in lower case has no capital to miss.
     if (!SINGLE_WORD.test(name.trim()) || !/\p{Lu}/u.test(name)) continue;
     if (!mentionsName(text, name)) continue;
+    if (SPELLED_OUT.has(name.trim().toLowerCase()) && !writtenAsName(text, name.trim()))
+      own.add(name);
     if (mentionsName(lowerWordsGone, name)) continue;
     own.add(name);
     if (!CYRILLIC.test(name) || !mentionsName(latinWordsGone, name)) other.add(name);

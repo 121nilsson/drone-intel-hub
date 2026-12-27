@@ -530,6 +530,14 @@ export const HAND_CASES: HandCase[] = [
     ),
   },
   {
+    rule: "attribute_words.muzzle_velocity",
+    input: input(
+      spec("speed", "m/s", [], "speed"),
+      claim({ value: "960 m/s", raw: "960 m/s", evidence: "a muzzle velocity of 960 m/s" }),
+      "The Shahed-136 has guns with a muzzle velocity of 960 m/s.",
+    ),
+  },
+  {
     rule: "attribute_words.part_price",
     input: input(
       spec("unit_cost", undefined, [], "unit_cost"),
