@@ -1,4 +1,4 @@
-import type { FieldRecord, FilterStanding } from "@/entities/media/people-filter";
+import type { FieldRecord, FilterMistake, FilterStanding } from "@/entities/media/people-filter";
 import type { ImageMark, MediaAsset } from "@/entities/media/types";
 import type { FilterRun, FilterVersion } from "./people-filter-repo";
 
@@ -8,6 +8,8 @@ export const IMAGE_VIEWS = [
   "all",
   "set_aside",
   "unsure",
+  "missed",
+  "wrong",
   "people",
   "unread",
   "marked",
@@ -29,7 +31,15 @@ export interface LibraryImage {
   post: { id: string; sourceName: string; url: string; at: string; opening: string } | null;
   /** The entries its posts are filed under. */
   droneIds: string[];
+  /**
+   * What the acting version of the people filter makes of a picture whose answer is known. A control
+   * picture is one no version learns from.
+   */
+  filter?: { people: boolean; control: boolean };
 }
+
+/** The pictures the acting version is wrong about, the most clearly wrong first. */
+export type FilterMistakes = Record<FilterMistake, readonly string[]>;
 
 export interface ImagePage {
   images: LibraryImage[];
@@ -37,6 +47,8 @@ export interface ImagePage {
   total: number;
   /** How many each view holds, for the same entries. */
   counts: Record<ImageView, number>;
+  /** The version of the people filter that acts, or null: then it is wrong about nothing. */
+  filterVersion?: number | null;
 }
 
 export type ImageMarkResult =

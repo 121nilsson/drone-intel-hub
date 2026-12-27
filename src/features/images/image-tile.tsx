@@ -3,7 +3,7 @@ import { Drone as DroneIcon, EyeOff, Link2, Trash2, Users, X, type LucideIcon } 
 import { useState } from "react";
 import type { Drone } from "@/entities/drone/types";
 import { KIND_LABEL, mediaOf } from "@/entities/media/gallery";
-import { screenedOut } from "@/entities/media/people-filter";
+import { peopleLabel, screenedOut } from "@/entities/media/people-filter";
 import type { ImageMarkValue, MediaAsset } from "@/entities/media/types";
 import { cn } from "@/lib/utils";
 import type { LibraryImage } from "@/shared/contracts/image-library";
@@ -12,6 +12,7 @@ import { dateTime } from "@/shared/ui/format";
 import { RemoveImage, Thumb } from "@/shared/ui/media";
 import { Btn, Tag } from "@/shared/ui/primitives";
 import { SystemPicker } from "@/shared/ui/system-picker";
+import { mistakeIn } from "./in-view";
 
 /** What decides where the picture is shown now, in the order it is decided. */
 function Standing({ asset }: { asset: MediaAsset }) {
@@ -58,7 +59,7 @@ const linkedTo = (a: MediaAsset) =>
  * and hold on every page; linking says which system it shows. Neither moves the post's text.
  */
 export function ImageTile({
-  image: { asset, post },
+  image,
   blur,
   systems,
   nameOf,
@@ -76,6 +77,7 @@ export function ImageTile({
   onChange: (ids: readonly string[], patch: (a: MediaAsset) => MediaAsset) => void;
   onRemoved: (ids: readonly string[]) => void;
 }) {
+  const { asset, post } = image;
   const [panel, setPanel] = useState<"link" | "remove" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -169,6 +171,15 @@ export function ImageTile({
         {opener("link", "Link to a system", Link2)}
         {opener("remove", "Delete the picture", Trash2)}
       </div>
+      {/* People with a system in the picture are on neither side of the score. */}
+      {image.filter?.control && mistakeIn(image) && peopleLabel(asset) !== undefined && (
+        <p
+          className="text-xs text-muted-foreground"
+          title="Kept out of every training, to score the filter on"
+        >
+          Control picture
+        </p>
+      )}
       {panel === "link" && (
         <SystemPicker
           label="System this picture shows"

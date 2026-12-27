@@ -107,6 +107,21 @@ const SHOWS_HARDWARE = new Set([
 export const showsHardware = (a: Known) =>
   a.mark?.value === "system" || isLinked(a) || (!!a.reading && SHOWS_HARDWARE.has(a.reading.kind));
 
+/** A picture of people it let through, or one of something else it took for people. */
+export type FilterMistake = "missed" | "wrong";
+
+/**
+ * What the filter got wrong about a picture whose answer is known, or undefined when it was right or
+ * nobody has said. People with a system in the picture should have been left where they were.
+ */
+export function mistakeOf(a: Known, calledPeople: boolean): FilterMistake | undefined {
+  const people = peopleLabel(a);
+  if (people === undefined)
+    return calledPeople && a.reading?.kind === "people" ? "wrong" : undefined;
+  if (people === calledPeople) return undefined;
+  return people ? "missed" : "wrong";
+}
+
 // ---------------------------------------------------------------------------------------------
 // Training
 

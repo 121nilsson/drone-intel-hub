@@ -25,6 +25,8 @@ const VIEW_LABEL: Record<ImageView, string> = {
   all: "All",
   set_aside: "Set aside by the filter",
   unsure: "Filter least sure",
+  missed: "Missed by the filter",
+  wrong: "Wrongly called people",
   people: "Read as people",
   unread: "Not read yet",
   marked: "Marked by you",
@@ -36,6 +38,10 @@ const VIEW_HINT: Record<ImageView, string> = {
     "Pictures the people filter takes for pictures of people. They are listed apart on the systems' pages and read last. The right ones need nothing from you. The ones it was least sure of come first: mark a wrong one, best as a system when it shows one, since that teaches the filter.",
   unsure:
     "Pictures nobody has read, the ones nearest the filter's limit first. Saying system or people here teaches the next version the most.",
+  missed:
+    "Pictures of people that the version of the filter in use would let through, the most clearly wrong first. A mark here teaches the next version, and settles it where the reader is the one who is wrong. A control picture is never learned from; its answer is what the next version is scored against, so mark one only when that answer is wrong.",
+  wrong:
+    "Pictures of something else that the version of the filter in use would set aside, the most clearly wrong first; people with a system in the picture count too. An answer from the reader or from you already keeps them where they belong, so this shows what it would do to the next one like them.",
   people:
     "Pictures you marked as people, and those a model read as people that you have not marked.",
   unread: "Pictures no model has read yet, newest first.",
@@ -45,8 +51,7 @@ const VIEW_HINT: Record<ImageView, string> = {
 
 /** The page with other pictures, and what each view holds now by the change among them. */
 function withImages(page: Page, images: Page["images"]): Page {
-  const held = (v: ImageView, list: Page["images"]) =>
-    list.filter((i) => IN_VIEW[v](i.asset)).length;
+  const held = (v: ImageView, list: Page["images"]) => list.filter(IN_VIEW[v]).length;
   const counts = { ...page.counts };
   for (const v of IMAGE_VIEWS) counts[v] += held(v, images) - held(v, page.images);
   return { ...page, images, counts };
@@ -201,7 +206,7 @@ function Pictures({
   const shown = answer?.page;
   const loading = answer?.ask !== ask;
   /** Those that left the view are no longer in front of the next ones. In doubt one is shown twice. */
-  const stay = shown?.images.filter((i) => IN_VIEW[view](i.asset)).length ?? 0;
+  const stay = shown?.images.filter(IN_VIEW[view]).length ?? 0;
   const next = from + Math.max(0, stay - (answer?.moved ?? 0));
   const total = shown?.counts[view] ?? 0;
   const goTo = (at: number) => {
@@ -272,7 +277,11 @@ function Pictures({
       {shown && (
         <>
           {shown.images.length === 0 ? (
-            <EmptyState>No picture here.</EmptyState>
+            <EmptyState>
+              {(view === "missed" || view === "wrong") && shown.filterVersion === null
+                ? "No version of the filter is in use, so there is nothing to hold it to."
+                : "No picture here."}
+            </EmptyState>
           ) : (
             <ul
               aria-busy={loading}
