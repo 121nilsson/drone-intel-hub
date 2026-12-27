@@ -31,6 +31,7 @@ import {
 } from "@/shared/contracts/extraction.schema";
 import { mentionsName } from "./heuristic-ai";
 import { preferredKeys } from "@/entities/drone/spec-key-healing";
+import { promptObservations } from "@/entities/drone/prompt-observations";
 import extractionPrompt from "@/shared/contracts/extraction-prompt.json";
 import { UNTRUSTED_RULE, untrusted } from "./untrusted-text";
 import { anchoredExcerpt, mentionExcerpt } from "./report-excerpt";
@@ -119,6 +120,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
       .map((d) => `${d.id}: ${[d.name, d.cyrillic, ...d.aliases].filter(Boolean).join(" / ")}`)
       .join("\n");
     const hints = this.hints?.(raw);
+    const observations = context && promptObservations(context);
     const r = await this.chat({
       baseUrl: this.cfg.baseUrl,
       apiKey: this.cfg.apiKey,
@@ -130,14 +132,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
           : ""),
       // The observations are quotes lifted from the same post, so they are fenced like it.
       prompt: `${keyHint(catalog)}${hints?.text ?? ""}Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
-        context
-          ? untrusted(
-              JSON.stringify(context, (key, value: unknown) =>
-                key === "producer" ? undefined : value,
-              ),
-              "observations",
-            )
-          : "(none)"
+        observations ? untrusted(observations, "observations") : "(none)"
       }\n\nReport:\n${untrusted(raw.slice(0, EXTRACT_PROMPT_CHARS), "post")}`,
       json: true,
       tier: this.tier === 1 ? "tier1" : "tier2",
