@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { MAX_MEDIA_ATTEMPTS, type DispatchMedia, type MediaAsset } from "@/entities/media/types";
+import { samePhoto } from "@/entities/media/phash";
 import type { MediaStore, MediaVariant } from "@/shared/contracts/media-store";
 import { nullMediaRepo } from "@/shared/infra/null-repos/media";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -38,6 +39,19 @@ function pic(seed: number, shift = 0): Uint8Array {
       rgba.set([v, v, v, 255], (y * 200 + x) * 4);
     }
   return encodePng(rgba, 200, 200);
+}
+
+/** Like `pic`, with one figure of the card changed: a 16 by 10 patch in the middle of a block. */
+async function nextCard(seed: number): Promise<Uint8Array> {
+  const patch = await sharp({
+    create: { width: 16, height: 10, channels: 3, background: "#ffffff" },
+  })
+    .png()
+    .toBuffer();
+  const card = await sharp(pic(seed))
+    .composite([{ input: patch, left: 102, top: 105 }])
+    .png();
+  return new Uint8Array(await card.toBuffer());
 }
 
 const NOW = Date.parse("2026-12-11T12:00:00Z");
@@ -305,6 +319,61 @@ describe("storePendingMedia", () => {
     expect(d.mediaLed).toBeUndefined();
     expect(d.media![0]!.asset).toBe(canonical);
     expect(d.media![0]!.phash).toBeDefined();
+  });
+
+  describe("a media-led post whose picture has a near hash", () => {
+    const second = async (bytes: Uint8Array) => {
+      posts = [
+        post("first", { status: "processed", publishedAt: ago(40) }),
+        post("next", { publishedAt: ago(2) }, { url: url(2), kind: "photo" }),
+      ];
+      net.files.set(url(1), pic(7));
+      await run("after_analysis");
+      net.files.set(url(2), bytes);
+      const r = await run("before_analysis");
+      const [a, b] = [get("first").media![0]!, get("next").media![0]!];
+      return { r, a, b, next: get("next") };
+    };
+
+    it("keeps today's card beside yesterday's on the same template", async () => {
+      const { r, a, b, next } = await second(await nextCard(7));
+      expect(samePhoto(a.phash, b.phash)).toBe(true);
+      expect(r.duplicates).toBe(0);
+      expect(next).toMatchObject({ status: "pending", mediaLed: true });
+      expect(b.asset).not.toBe(a.asset);
+    });
+
+    it("leaves a post that was analysed while its picture was compared", async () => {
+      const read = store.get.bind(store);
+      vi.spyOn(store, "get").mockImplementation(async (id, v) => {
+        repo.update("next", { status: "processed" });
+        return read(id, v);
+      });
+      const { r, next } = await second(pic(7, 1));
+      expect(r.duplicates).toBe(0);
+      expect(next.status).toBe("processed");
+      vi.restoreAllMocks();
+    });
+
+    it("folds a smaller, recompressed copy", async () => {
+      const small = await sharp(pic(7)).resize(420).jpeg({ quality: 70 }).toBuffer();
+      const { r, a, b } = await second(new Uint8Array(small));
+      expect(r.duplicates).toBe(1);
+      expect(b.asset).toBe(a.asset);
+    });
+
+    it("keeps the post when a file cannot be read back or is gone", async () => {
+      const get = vi.spyOn(store, "get").mockRejectedValue(new Error("EIO"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const broken = await second(pic(7, 1));
+      expect(broken.r).toMatchObject({ stored: 1, duplicates: 0 });
+      expect(broken.next.status).toBe("pending");
+      expect(broken.b.asset).toBeDefined();
+      expect(warn).toHaveBeenCalled();
+      get.mockResolvedValue(null);
+      expect((await second(pic(7, 2))).r.duplicates).toBe(0);
+      vi.restoreAllMocks();
+    });
   });
 
   describe("a post with two links to look-alike pictures", () => {
