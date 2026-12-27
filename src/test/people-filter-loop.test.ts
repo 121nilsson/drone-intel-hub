@@ -434,6 +434,11 @@ describe("a thumb on the picture itself", () => {
     expect(assets.get(id(2))!.mark?.value).toBe("hide");
     expect(assets.get(id(3))!.mark).toBeUndefined();
     expect(events[0]).toMatchObject({ action: "image_mark_set", after: { mark: "hide" } });
+    expect(await markImage(id(1), "irrelevant")).toMatchObject({ ok: true, ids: [id(1), id(2)] });
+    expect(events.at(-1)).toMatchObject({
+      before: { mark: "hide" },
+      after: { mark: "irrelevant" },
+    });
     await markImage(id(1), null);
     expect(assets.get(id(2))!.mark).toBeUndefined();
     expect((await markImage("nope", "hide")).ok).toBe(false);

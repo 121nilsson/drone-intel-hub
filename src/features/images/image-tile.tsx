@@ -144,23 +144,21 @@ export function ImageTile({
         {MARKS.map(({ value, label, does, Icon }) => {
           const on = asset.mark?.value === value;
           return (
-            <button
+            <Btn
               key={value}
-              type="button"
+              variant="quiet"
               disabled={busy}
               aria-pressed={on}
               title={`${label}: ${does}${on ? ". Press again to take it back" : ""}`}
               onClick={() => void press(value)}
               className={cn(
-                "flex min-h-11 min-w-0 cursor-pointer flex-col items-center gap-0.5 border-l border-border px-0.5 py-1.5 text-center text-2xs leading-tight font-medium transition-colors first:border-l-0 focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
-                on
-                  ? "bg-selected text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                "min-h-11 min-w-0 flex-col justify-start gap-0.5 rounded-none border-0 border-l border-border px-0.5 py-1.5 text-center text-2xs leading-tight font-medium first:border-l-0 focus-visible:-outline-offset-2",
+                on && "bg-selected text-primary hover:bg-selected hover:text-primary",
               )}
             >
               <Icon aria-hidden className="size-4 shrink-0" strokeWidth={on ? 2.25 : 1.5} />
               {label}
-            </button>
+            </Btn>
           );
         })}
       </div>

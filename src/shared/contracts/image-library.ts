@@ -49,7 +49,7 @@ export interface PeopleFilterReport {
   /** The version in use, also when the switch is off. */
   current: FilterVersion | null;
   field: (FieldRecord & { bound: number | null; standing: FilterStanding }) | null;
-  /** Pictures set aside now, and those an analyst brought back with a thumb up. */
+  /** Pictures set aside now, and those an analyst brought back as a system. */
   setAside: number;
   broughtBack: number;
   /** The version that acts when the current one is taken out of use; null when none would. */

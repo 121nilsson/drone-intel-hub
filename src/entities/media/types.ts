@@ -168,8 +168,7 @@ export interface MediaAsset {
    */
   verdicts?: Record<string, ImageVerdict>;
   /**
-   * An analyst's thumb on the picture itself (the Images page), for every page it is on: it shows a
-   * system, or it is hidden everywhere. The thumb on one system's page still decides that page.
+   * What an analyst says the picture itself is (the Images page), for every page it is on. The thumb on one system's page still decides that page.
    */
   mark?: ImageMark;
   /** What the people filter made of the picture before a reader had looked (people-filter.ts). */

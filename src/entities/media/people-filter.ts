@@ -43,7 +43,7 @@ type Known = Pick<MediaAsset, "reading" | "mark" | "verdicts">;
 export const isLinked = (a: Known) =>
   Object.values(a.verdicts ?? {}).some((v) => v.verdict === "fits");
 
-/** Nobody has said what the picture is: no reader, no thumb on it, no link to a system. */
+/** Nobody has said what the picture is: no reader, no mark on it, no link to a system. */
 export const isUnsaid = (a: Known) => !a.reading && !a.mark && !isLinked(a);
 
 /** Set aside by the filter now: flagged, not brought back, and nobody has said what it is. */
@@ -383,7 +383,7 @@ export type FilterStanding = "too few to tell" | "within budget" | "over budget"
 /**
  * Counts only the sample (`isSample`), and there only pictures the reader has answered for: those
  * are read at their ordinary place whatever the filter or an analyst said of them. Among the rest a
- * mistake is read sooner than a hit, because a thumb up moves it forward, and a version that is right
+ * mistake is read sooner than a hit, because marking it as a system moves it forward, and a version that is right
  * would be counted as wrong. Where both have answered, the analyst's answer holds.
  */
 export function fieldRecord(
