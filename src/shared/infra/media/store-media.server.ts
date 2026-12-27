@@ -4,6 +4,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import {
   mediaWork,
   photoDuplicateOf,
+  repostsToCompare,
   unfetchedIndices,
   type MediaPhase,
 } from "@/entities/media/media-step";
@@ -17,7 +18,7 @@ import { mapWithConcurrency } from "../sources/pool";
 import { fetchImage } from "./fetch-image.server";
 import { analyseImage } from "./image-kit.server";
 import { mediaBudgets, mediaStore } from "./select.server";
-import { confirmedSizes } from "./size-variants.server";
+import { confirmedCopies, confirmedSizes } from "./size-variants.server";
 
 /** Images fetched at once, never two from one host. */
 const CONCURRENCY = 3;
@@ -246,8 +247,14 @@ export async function storePendingMedia(
     const mine = fresh
       .filter((d) => touched.includes(d.id) && d.status === "pending" && d.mediaLed === true)
       .sort((a, b) => postTime(a) - postTime(b));
-    for (const post of mine) {
-      const dup = photoDuplicateOf(post, dispatches.list());
+    for (const { id } of mine) {
+      const pending = () => dispatches.list().find((d) => d.id === id && d.status === "pending");
+      const before = pending();
+      if (!before) continue;
+      const copies = await confirmedCopies(store, repostsToCompare(before, dispatches.list()));
+      // Read again: the comparison took time, and another writer may have had the post meanwhile.
+      const post = pending();
+      const dup = post && photoDuplicateOf(post, dispatches.list(), copies);
       if (!dup) continue;
       dispatches.update(post.id, {
         status: "duplicate",

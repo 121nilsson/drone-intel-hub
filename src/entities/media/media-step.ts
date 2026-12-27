@@ -2,6 +2,7 @@ import { newestFirst, postTime, postedAt } from "@/entities/dispatch/post-time";
 import { MEDIA_LED_MAX_CHARS } from "@/entities/dispatch/post-text";
 import { textExpired } from "@/entities/dispatch/relevance-sample";
 import type { RawDispatch } from "@/entities/dispatch/types";
+import { pairKey } from "./copy-work";
 import { samePhoto, withinPhotoWindow } from "./phash";
 import {
   isEvidence,
@@ -94,27 +95,12 @@ const addsNoText = (post: RawDispatch, earlier: RawDispatch) => {
   return mine === "" || said(earlier.text).includes(mine);
 };
 
-const sameImage = (a: DispatchMedia, b: DispatchMedia) =>
-  (!!a.asset && a.asset === b.asset) || samePhoto(a.phash, b.phash);
-
-/**
- * The earlier post a media-led post only repeats: every evidence image it has is the same picture
- * as an evidence image of one earlier post, published within the shared-photo window, and its
- * caption says nothing that post does not. Null for a post with text of its own (a repost that
- * names the system is the report worth reading; the shared photo still makes the two one witness
- * through the claims' lineage), with no evidence image, or with one picture the other lacks.
- * `media` is the post's items with the canonical's asset set where they matched.
- */
-export function photoDuplicateOf(
-  post: RawDispatch,
-  others: readonly RawDispatch[],
-): { of: RawDispatch; media: DispatchMedia[] } | null {
-  if (post.text.trim().length >= MEDIA_LED_MAX_CHARS) return null;
-  const mine = evidenceOf(post);
-  if (mine.length === 0) return null;
+/** The earlier posts a media-led post may only repeat, by time and text, the first one first. */
+function mayRepeat(post: RawDispatch, others: readonly RawDispatch[]): RawDispatch[] {
+  if (post.text.trim().length >= MEDIA_LED_MAX_CHARS) return [];
   const when = postedAt(post);
   const mineTime = postTime(post);
-  const earlier = others
+  return others
     .filter(
       (o) =>
         o.id !== post.id &&
@@ -122,13 +108,65 @@ export function photoDuplicateOf(
         o.status !== "failed" &&
         withinPhotoWindow(postedAt(o), when) &&
         // A tie goes to the smaller id, so two posts never make each other the original.
-        (postTime(o) < mineTime || (postTime(o) === mineTime && o.id < post.id)),
+        (postTime(o) < mineTime || (postTime(o) === mineTime && o.id < post.id)) &&
+        addsNoText(post, o),
     )
     .sort((a, b) => postTime(a) - postTime(b) || (a.id < b.id ? -1 : 1));
-  for (const o of earlier) {
-    if (!addsNoText(post, o)) continue;
+}
+
+/**
+ * The pairs of stored files the hash takes for one picture and the pixels have to confirm before
+ * `photoDuplicateOf` folds the post: a fold deletes the post's own file, and near hashes also belong
+ * to two frames of one film and to today's card and yesterday's. Only of earlier posts that would
+ * hold every picture of this one.
+ */
+export function repostsToCompare(
+  post: RawDispatch,
+  others: readonly RawDispatch[],
+): [string, string][] {
+  const mine = evidenceOf(post);
+  if (mine.length === 0) return [];
+  const pairs = new Map<string, [string, string]>();
+  for (const o of mayRepeat(post, others)) {
     const theirs = evidenceOf(o);
-    const matches = mine.map((m) => theirs.find((t) => sameImage(m, t)));
+    const near = mine.map((m) =>
+      theirs.filter((t) => t.asset === m.asset || samePhoto(m.phash, t.phash)),
+    );
+    if (near.some((ts) => ts.length === 0)) continue;
+    near.forEach((ts, i) => {
+      const own = mine[i]!.asset!;
+      if (ts.some((t) => t.asset === own)) return;
+      for (const t of ts) pairs.set(pairKey(own, t.asset!), [own, t.asset!]);
+    });
+  }
+  return [...pairs.values()];
+}
+
+/**
+ * The earlier post a media-led post only repeats: every evidence image it has is the same picture
+ * as an evidence image of one earlier post, published within the shared-photo window, and its
+ * caption says nothing that post does not. Null for a post with text of its own (a repost that
+ * names the system is the report worth reading; the shared photo still makes the two one witness
+ * through the claims' lineage), with no evidence image, or with one picture the other lacks.
+ * `media` is the post's items with the canonical's asset set where they matched. `confirmed` holds the
+ * pairs of `repostsToCompare` whose pixels agree, by `pairKey`; other files are the same picture only
+ * when they are the same bytes.
+ */
+export function photoDuplicateOf(
+  post: RawDispatch,
+  others: readonly RawDispatch[],
+  confirmed: ReadonlySet<string>,
+): { of: RawDispatch; media: DispatchMedia[] } | null {
+  const mine = evidenceOf(post);
+  if (mine.length === 0) return null;
+  for (const o of mayRepeat(post, others)) {
+    const theirs = evidenceOf(o);
+    // Its own bytes first: a file that needs no swap keeps its place.
+    const matches = mine.map(
+      (m) =>
+        theirs.find((t) => t.asset === m.asset) ??
+        theirs.find((t) => confirmed.has(pairKey(m.asset!, t.asset!))),
+    );
     if (matches.some((t) => !t)) continue;
     const media = (post.media ?? []).map((m) => {
       const i = mine.indexOf(m);

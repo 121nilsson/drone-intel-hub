@@ -203,6 +203,27 @@ export async function greyImage(bytes: Uint8Array): Promise<Grey | null> {
 }
 
 /**
+ * A picture or its thumbnail drawn `side` pixels square, stretched if it is not square, as its red,
+ * green and blue planes. sharp is given pixels, not the file.
+ */
+export async function colourPlanes(bytes: Uint8Array, side: number): Promise<Grey[] | null> {
+  const header = readImageHeader(bytes);
+  if (!header) return null;
+  const p = await decodePixels(bytes, header);
+  if (!p) return null;
+  const out = await sharp(p.data, { raw: { width: p.width, height: p.height, channels: 4 } })
+    .removeAlpha()
+    .resize(side, side, { fit: "fill", kernel: "cubic" })
+    .raw()
+    .toBuffer();
+  return [0, 1, 2].map((c) => {
+    const d = new Float32Array(side * side);
+    for (let i = 0; i < d.length; i++) d[i] = out[i * 3 + c]!;
+    return { w: side, h: side, d };
+  });
+}
+
+/**
  * The middle square of a stored picture or its thumbnail as RGB bytes, `side` pixels wide, or null
  * when it cannot be decoded. sharp only shrinks here: it is given pixels, not the file.
  */
