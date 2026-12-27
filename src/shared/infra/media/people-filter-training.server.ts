@@ -23,8 +23,8 @@ import {
 
 /**
  * media:people-train: fits a new version of the people filter on what the image reader and the
- * analysts have said since the last one, and lets it act only when it is at least as good as the
- * acting version on the held-out pictures, which no version is fitted on.
+ * analysts have said since the last one, and lets it act only when `mayReplace` finds it good
+ * enough beside the acting version on the held-out pictures, which no version is fitted on.
  *
  * Why it may run unattended: the comparison is on known answers neither version has learned from, the
  * answers come from others than the filter, a refused version changes nothing, and an adopted one is a

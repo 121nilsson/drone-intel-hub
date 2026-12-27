@@ -12,6 +12,7 @@ import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { filterCpuPercent, vectorModelProblem } from "./image-vectors.server";
+import { filterMistakes } from "./filter-mistakes.server";
 import { copiesOf } from "./photo-copies.server";
 import { fieldReport, screensInForce, versionInForce } from "./people-filter.server";
 import { answersSince, goesBackTo, NEEDED_ANSWERS } from "./people-filter-training.server";
@@ -24,13 +25,26 @@ const RUNS_SHOWN = 96;
 
 export async function imagePage(query: ImageQuery): Promise<ImagePage> {
   const v = await versionInForce();
+  const judged = v && (await filterMistakes(v, query.view === "missed" || query.view === "wrong"));
   const page = await serverServices().media.library(
     query,
     IMAGE_PAGE,
     v && { version: v.version, threshold: v.classifier.threshold },
+    judged?.mistakes,
   );
   const assets = await screensInForce(page.images.map((i) => i.asset));
-  return { ...page, images: page.images.map((i, k) => ({ ...i, asset: assets[k]! })) };
+  return {
+    ...page,
+    filterVersion: v?.version ?? null,
+    images: page.images.map((i, k) => {
+      const said = judged?.said.get(i.asset.id);
+      return {
+        ...i,
+        asset: assets[k]!,
+        ...(said ? { filter: { people: said.margin > 0, control: said.control } } : {}),
+      };
+    }),
+  };
 }
 
 const MARK_WORDS: Record<ImageMarkValue, string> = {

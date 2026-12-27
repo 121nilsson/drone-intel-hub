@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { MAX_MEDIA_ATTEMPTS, type DispatchMedia, type MediaAsset } from "@/entities/media/types";
@@ -304,6 +305,32 @@ describe("storePendingMedia", () => {
     expect(d.mediaLed).toBeUndefined();
     expect(d.media![0]!.asset).toBe(canonical);
     expect(d.media![0]!.phash).toBeDefined();
+  });
+
+  describe("a post with two links to look-alike pictures", () => {
+    const two = async (second: Uint8Array) => {
+      posts = [post("p", {}, { url: url(1), kind: "photo" }, { url: url(2), kind: "photo" })];
+      net.files.set(url(1), pic(7));
+      net.files.set(url(2), second);
+      await run("before_analysis");
+      return get("p").media!;
+    };
+    const larger = async () => new Uint8Array(await sharp(pic(7)).resize(400).png().toBuffer());
+
+    it("keeps the larger of one picture in two sizes", async () => {
+      expect((await two(await larger())).map((m) => [m.url, m.width])).toEqual([[url(2), 400]]);
+    });
+    it("keeps both when they are of the very same size", async () => {
+      expect(await two(pic(7, 1))).toHaveLength(2);
+    });
+    it("keeps both, and what was fetched, when a file cannot be read back", async () => {
+      vi.spyOn(store, "get").mockRejectedValue(new Error("EIO"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const media = await two(await larger());
+      expect(media.map((m) => !!m.asset)).toEqual([true, true]);
+      expect(warn).toHaveBeenCalled();
+      vi.restoreAllMocks();
+    });
   });
 
   it("does not fold two different photos", async () => {

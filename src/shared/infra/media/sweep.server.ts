@@ -1,5 +1,5 @@
 import { surelySamePhoto } from "@/entities/media/phash";
-import { foldSamePicture, unlinkImages } from "@/entities/media/same-picture";
+import { foldSamePicture, sizesToCompare, unlinkImages } from "@/entities/media/same-picture";
 import type { DispatchMedia, ImageMime } from "@/entities/media/types";
 import type { MediaRepo, MediaStore } from "@/shared/contracts/media-store";
 import type { DispatchRepository } from "@/shared/contracts/repository";
@@ -10,6 +10,7 @@ import { LocalDispatchRepository } from "@/shared/infra/storage/local-repository
 import { archivePictures, removedByAnalyst } from "./archive-pictures.server";
 import { analyseImage, MAX_DECODE_PIXELS } from "./image-kit.server";
 import { mediaStore } from "./select.server";
+import { confirmedSizes } from "./size-variants.server";
 
 /** An asset younger than this is never taken: the post that will refer to it may still be written. */
 const GRACE_MS = 24 * 3_600_000;
@@ -108,11 +109,11 @@ function withHashes(
 async function tidyPosts(
   posts: SweepPosts,
   media: MediaRepo,
+  store: MediaStore,
   hashed: ReadonlyMap<string, string>,
 ): Promise<{ unlinked: number; folded: number }> {
-  const all = posts.list();
   const referenced = new Set<string>();
-  for (const d of all) for (const m of d.media ?? []) if (m.asset) referenced.add(m.asset);
+  for (const d of posts.list()) for (const m of d.media ?? []) if (m.asset) referenced.add(m.asset);
   const ids = [...referenced];
   const removed = new Set<string>();
   for (let i = 0; i < ids.length; i += CHUNK)
@@ -121,15 +122,20 @@ async function tidyPosts(
   const hashes = await media.removedPhotos();
   const gone = (m: DispatchMedia) =>
     removed.has(m.asset!) || hashes.some((h) => surelySamePhoto(h, m.phash));
+  const confirmed = await confirmedSizes(
+    store,
+    posts.list().flatMap((d) => sizesToCompare({ media: withHashes(d.media, hashed) ?? d.media })),
+  );
   let unlinked = 0;
   let folded = 0;
   let filledAny = false;
-  for (const d of all) {
+  // Listed again: this process may have written to a post while the pictures were compared.
+  for (const d of posts.list()) {
     // A hash found tonight goes on first, so the removal check and the fold below see it.
     const filled = withHashes(d.media, hashed);
     const base = filled ? { ...d, media: filled } : d;
     const cut = unlinkImages(base, gone);
-    const fold = foldSamePicture(cut ? { ...base, ...cut.patch } : base);
+    const fold = foldSamePicture(cut ? { ...base, ...cut.patch } : base, confirmed);
     if (!filled && !cut && !fold) continue;
     filledAny ||= !!filled;
     unlinked += cut?.assets.length ?? 0;
@@ -179,6 +185,7 @@ export async function runMediaSweep(
   const { unlinked, folded } = await tidyPosts(
     opts.posts ?? (await openPosts(media, hashes)),
     media,
+    store,
     hashes,
   );
 

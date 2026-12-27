@@ -189,7 +189,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "30 3 * * *",
     label: "Image sweep",
     every: "daily 03:30",
-    does: "First puts the posts right: a post that holds one picture in several sizes keeps the largest, and a picture an analyst removed is taken off every post that still carries it, in any size. Then deletes the stored bytes of pictures no post refers to any more (the post expired, a repost was folded into the first post, or the post kept another size), once they are a day old, and keeps the record so the list of what was stored stays whole. An analyst's removal mark is never changed here and the picture is never stored again. Counts files on disk that have no record and leaves them alone. Writes one ledger heartbeat per run.",
+    does: "First puts the posts right: a post that holds one picture in several sizes, by its hash and its pixels, keeps the largest, and a picture an analyst removed is taken off every post that still carries it, in any size. Then deletes the stored bytes of pictures no post refers to any more (the post expired, a repost was folded into the first post, or the post kept another size), once they are a day old, and keeps the record so the list of what was stored stays whole. An analyst's removal mark is never changed here and the picture is never stored again. Counts files on disk that have no record and leaves them alone. Writes one ledger heartbeat per run.",
     switch: "media_collection",
   },
   {
@@ -221,7 +221,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "48 4 * * *",
     label: "People filter training",
     every: "daily 04:48",
-    does: 'Trains a new version of the people filter when 50 pictures have been read, or 10 marked as a system or people or linked to a system by an analyst, since the last one. It learns from the image reader\'s answers and those of the analysts, never from its own; "not relevant" teaches it nothing. One picture in five is held out: no version learns from it. The new version acts only when, on those, it finds at least as many pictures of people and calls no more of the others people than the acting one; otherwise it is kept as refused. Same limit on the processor as the filter. One ledger event per version taken into use, with an undo that puts the previous one back.',
+    does: 'Trains a new version of the people filter when 50 pictures have been read, or 10 marked as a system or people or linked to a system by an analyst, since the last one. It learns from the image reader\'s answers and those of the analysts, never from its own; "not relevant" teaches it nothing. One picture in five is held out: no version learns from it. The new version acts only when, on those, it finds at least as many pictures of people and calls no more of the others people than the acting one, or makes one mistake more for every three more it finds, up to one in a hundred and never against a version that was stopped or taken out of use; otherwise it is kept as refused. Same limit on the processor as the filter. One ledger event per version taken into use, with an undo that puts the previous one back.',
     switch: "people_filter",
   },
   {

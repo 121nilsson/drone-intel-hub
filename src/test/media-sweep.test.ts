@@ -175,6 +175,12 @@ describe("runMediaSweep", () => {
 
   it("leaves a post one size of a picture it holds in three, and keeps a different picture", async () => {
     const hash = "0306465a5612363e";
+    for (const [id, width] of [
+      ["a", 630],
+      ["b", 640],
+      ["c", 1200],
+    ] as const)
+      originals.set(hex(id), await webp(width));
     stored = [
       post("p1", [
         item(hex("a"), 630, { phash: hash, kind: "lead" }),
@@ -187,6 +193,19 @@ describe("runMediaSweep", () => {
     expect(r).toMatchObject({ folded: 2, unlinked: 0 });
     expect(stored[0]!.media!.map((m) => m.asset)).toEqual([hex("c"), hex("d")]);
     expect(flushed).toBe(1);
+  });
+
+  it("keeps two pictures with one hash when their pixels differ or a file is missing", async () => {
+    const hash = "0306465a5612363e";
+    originals.set(hex("a"), await webp(630));
+    originals.set(hex("b"), await webp(1200, 23));
+    stored = [
+      post("differ", [item(hex("a"), 630, { phash: hash }), item(hex("b"), 1200, { phash: hash })]),
+      post("gone", [item(hex("a"), 630, { phash: hash }), item(hex("c"), 1200, { phash: hash })]),
+    ];
+    const r = await runMediaSweep({ now: NOW, posts });
+    expect(r).toMatchObject({ folded: 0 });
+    expect(stored.map((d) => d.media!.length)).toEqual([2, 2]);
   });
 
   it("takes a picture an analyst removed off every post, in the size removed and in others", async () => {
@@ -219,15 +238,15 @@ describe("runMediaSweep", () => {
   });
 });
 
-/** One photograph as an outlet's CDN serves it: WebP, at the width asked for. */
-async function webp(width: number): Promise<Uint8Array> {
+/** One photograph as an outlet's CDN serves it: WebP, at the width asked for. `wave` is another one. */
+async function webp(width: number, wave = 61): Promise<Uint8Array> {
   const w = 1400;
   const h = 933;
   const px = new Uint8Array(w * h * 3);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 3;
-      px[i] = Math.round(128 + 100 * Math.sin(x / 61) * Math.cos(y / 47));
+      px[i] = Math.round(128 + 100 * Math.sin(x / wave) * Math.cos(y / 47));
       px[i + 1] = (x * 255) / w;
       px[i + 2] = (y * 255) / h;
     }

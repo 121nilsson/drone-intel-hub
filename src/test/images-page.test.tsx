@@ -53,6 +53,8 @@ const counts = {
   all: 100,
   set_aside: 1,
   unsure: 1,
+  missed: 0,
+  wrong: 0,
   people: 0,
   unread: 2,
   marked: 0,
@@ -182,6 +184,43 @@ describe("the Images page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     // Two were shown and one of them left the view.
     expect(onSearch).toHaveBeenCalledWith({ view: "set_aside", from: 49 });
+  });
+
+  it("shows what the filter misses, and a picture leaves once a mark says the filter was right", async () => {
+    const read = { kind: "people" } as NonNullable<MediaAsset["reading"]>;
+    const page = pageOf(asset(A, { reading: read }), asset(B, { reading: read }));
+    page.images[0]!.filter = { people: false, control: true };
+    page.images[1]!.filter = { people: false, control: false };
+    fns.fetchImagePage.mockResolvedValue({ ...page, counts: { ...counts, missed: 2 } });
+    fns.setImageMark.mockResolvedValue({ ok: true, mark: { value: "system", at: "x" }, ids: [A] });
+    mount({ view: "missed" });
+    const [first, second] = await tiles();
+    expect(first!.textContent).toContain("Control picture");
+    expect(second!.textContent).not.toContain("Control picture");
+    const chip = screen.getByRole("button", { name: /^Missed by the filter/ });
+    expect(chip.textContent).toContain("2");
+    fireEvent.click(within(first!).getByRole("button", { name: "System" }));
+    await waitFor(() => expect(chip.textContent).toContain("1"));
+  });
+
+  it("says that no version is in use rather than that nothing is wrong", async () => {
+    fns.fetchImagePage.mockResolvedValue({ ...pageOf(), filterVersion: null });
+    mount({ view: "wrong" });
+    expect(await screen.findByText(/No version of the filter is in use/)).toBeTruthy();
+  });
+
+  it("counts a mark on a picture nobody had read against what the filter said of it", async () => {
+    const passed = { version: 1, score: -1, people: false, at: "", run: "people:x" };
+    fns.fetchImagePage.mockResolvedValue(pageOf(asset(A, { screen: passed }), asset(B)));
+    fns.setImageMark.mockResolvedValue({ ok: true, mark: { value: "hide", at: "x" }, ids: [A] });
+    mount();
+    const [first] = await tiles();
+    fireEvent.click(within(first!).getByRole("button", { name: "People" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Missed by the filter/ }).textContent).toContain(
+        "1",
+      ),
+    );
   });
 
   it("passes no picture over when copies on another page changed too", async () => {

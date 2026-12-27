@@ -8,7 +8,7 @@ import {
   type MediaPhase,
 } from "@/entities/media/media-step";
 import { surelySamePhoto } from "@/entities/media/phash";
-import { foldSamePicture } from "@/entities/media/same-picture";
+import { foldSamePicture, sizesToCompare } from "@/entities/media/same-picture";
 import type { DispatchMedia, MediaAsset, MediaFetchError } from "@/entities/media/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -17,6 +17,7 @@ import { mapWithConcurrency } from "../sources/pool";
 import { fetchImage } from "./fetch-image.server";
 import { analyseImage } from "./image-kit.server";
 import { mediaBudgets, mediaStore } from "./select.server";
+import { confirmedSizes } from "./size-variants.server";
 
 /** Images fetched at once, never two from one host. */
 const CONCURRENCY = 3;
@@ -226,11 +227,15 @@ export async function storePendingMedia(
     }
     patches.set(t.post.id, items);
   });
-  // Two links of one post that turned out to be one picture (the hash says so once the bytes are
-  // in hand) leave one item; the other's bytes are unreferenced and go with the sweep.
+  // Two links of one post that turned out to be one picture (the hash and the pixels say so once the
+  // bytes are in hand) leave one item; the other's bytes are unreferenced and go with the sweep.
+  const confirmed = await confirmedSizes(
+    store,
+    [...patches.values()].flatMap((items) => sizesToCompare({ media: items })),
+  );
   const postOf = new Map(tasks.map((t) => [t.post.id, t.post]));
   for (const [id, items] of patches) {
-    const fold = foldSamePicture({ media: items, imageText: postOf.get(id)?.imageText });
+    const fold = foldSamePicture({ media: items, imageText: postOf.get(id)?.imageText }, confirmed);
     dispatches.update(id, fold ? fold.patch : { media: items });
   }
 

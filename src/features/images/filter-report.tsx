@@ -1,5 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
+  FINDS_PER_EXTRA_WRONG,
+  MAX_TRADED_WRONG,
   MIN_DECIDED,
   SET_ASIDE_ERROR_BUDGET,
   type HeldOutResult,
@@ -224,6 +227,19 @@ function Quality({ report, onDone }: { report: PeopleFilterReport; onDone: () =>
           />
         </Figures>
       )}
+      {report.acting && (
+        <p className="text-sm">
+          See for yourself:{" "}
+          <Link to="/images" search={{ view: "missed" }} className="text-primary hover:underline">
+            the pictures of people it misses
+          </Link>{" "}
+          and{" "}
+          <Link to="/images" search={{ view: "wrong" }} className="text-primary hover:underline">
+            the others it takes for people
+          </Link>
+          .
+        </p>
+      )}
       <Figures cols={3}>
         <Stat
           flat
@@ -274,8 +290,10 @@ function Quality({ report, onDone }: { report: PeopleFilterReport; onDone: () =>
         <p>
           It learns from the image reader's answers, from what you mark as a system or people and
           from your links, never from its own. One picture in five is kept out of every training. A
-          new version acts only when it finds at least as many of those and gets no more of them
-          wrong than the acting one.
+          new version acts only when it finds at least as many pictures of people among those as the
+          acting one and gets no more of the others wrong. One mistake more is accepted for every{" "}
+          {FINDS_PER_EXTRA_WRONG} more it finds, up to {pct(MAX_TRADED_WRONG)} of the others, but
+          never against a version that was stopped or taken out of use.
         </p>
       </Explain>
     </Panel>

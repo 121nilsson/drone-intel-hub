@@ -6,6 +6,7 @@ import {
   isSample,
   judge,
   mayReplace,
+  mistakeOf,
   peopleLabel,
   scoreOf,
   screenedOut,
@@ -295,6 +296,27 @@ describe("training", () => {
   });
 });
 
+describe("what the filter is wrong about", () => {
+  const said = (kind: ImageReading["kind"], more: Partial<MediaAsset> = {}) =>
+    asset("a", { reading: reading(kind), ...more });
+  it("goes by the answer, the analyst's before the reader's", () => {
+    expect(mistakeOf(said("people"), false)).toBe("missed");
+    expect(mistakeOf(said("people"), true)).toBeUndefined();
+    expect(mistakeOf(said("wreckage"), true)).toBe("wrong");
+    expect(mistakeOf(said("wreckage"), false)).toBeUndefined();
+    const mark = (value: "system" | "hide" | "irrelevant") => ({ mark: { value, at: T2 } });
+    expect(mistakeOf(said("people", mark("system")), true)).toBe("wrong");
+    expect(mistakeOf(said("wreckage", mark("hide")), false)).toBe("missed");
+    expect(mistakeOf(said("people", mark("irrelevant")), false)).toBe("missed");
+  });
+  it("wants people with a system left alone, and says nothing where nobody has said", () => {
+    const both = asset("a", { reading: reading("people", "d1") });
+    expect(mistakeOf(both, true)).toBe("wrong");
+    expect(mistakeOf(both, false)).toBeUndefined();
+    expect(mistakeOf(asset("a"), true)).toBeUndefined();
+  });
+});
+
 describe("whether a new version may act", () => {
   const result = (caught: number, wrong: number): HeldOutResult => ({
     people: 100,
@@ -305,16 +327,35 @@ describe("whether a new version may act", () => {
     hardwareWrong: 0,
   });
   const rival = { result: result(80, 3), stopped: false };
-  it("only when it is at least as good in both", () => {
+  it("when it finds as many and gets no more wrong", () => {
     expect(mayReplace(result(80, 3), rival).ok).toBe(true);
     expect(mayReplace(result(85, 2), rival).ok).toBe(true);
-    expect(mayReplace(result(95, 4), rival).ok).toBe(false);
     expect(mayReplace(result(79, 0), rival).ok).toBe(false);
+  });
+  it("with one mistake more only when it finds three more for it", () => {
+    expect(mayReplace(result(82, 4), rival).ok).toBe(false);
+    expect(mayReplace(result(83, 4), rival).ok).toBe(true);
+    // Two mistakes more cost twice as much.
+    const fewer = { result: result(80, 2), stopped: false };
+    expect(mayReplace(result(85, 4), fewer).ok).toBe(false);
+    expect(mayReplace(result(86, 4), fewer).ok).toBe(true);
+    // The version refused on 2026-12-27.
+    const v = (caught: number, wrong: number) => ({
+      ...result(caught, wrong),
+      people: 175,
+      others: 546,
+    });
+    expect(mayReplace(v(144, 3), { result: v(140, 2), stopped: false }).ok).toBe(true);
+  });
+  it("never trades its way past one mistake in a hundred, however much it finds", () => {
+    expect(mayReplace(result(100, 5), rival).ok).toBe(false);
+    expect(mayReplace(result(100, 5), { ...rival, result: result(80, 4) }).ok).toBe(false);
   });
   it("must beat, not equal, a version stopped for its mistakes", () => {
     const stopped = { ...rival, stopped: true };
     expect(mayReplace(result(80, 3), stopped).ok).toBe(false);
     expect(mayReplace(result(80, 2), stopped).ok).toBe(true);
+    expect(mayReplace(result(100, 4), stopped).ok).toBe(false);
   });
   it("never when it is bad on its own, or too few pictures say", () => {
     expect(mayReplace(result(90, 20), null).ok).toBe(false);

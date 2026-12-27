@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ImageText } from "@/entities/dispatch/types";
 import { dedupeMedia } from "@/entities/media/collect-media";
+import { pairKey } from "@/entities/media/copy-work";
 import {
   collapseSizeVariants,
-  foldSamePicture,
+  foldSamePicture as fold,
+  isSizeVariant,
   pictureKey,
+  sizesToCompare,
   unlinkImages,
 } from "@/entities/media/same-picture";
 import type { DispatchMedia, FetchedMedia } from "@/entities/media/types";
@@ -92,7 +95,38 @@ describe("collapseSizeVariants", () => {
   });
 });
 
+/** The fold when the pixels agree in every pair they are asked about. */
+const foldSamePicture = (d: Parameters<typeof fold>[0]) =>
+  fold(d, new Set(sizesToCompare(d).map(([a, b]) => pairKey(a, b))));
+
 describe("foldSamePicture", () => {
+  it("keeps two pictures the hash takes for one when the pixels do not agree", () => {
+    const media = [stored(A, 1600, { phash: HASH }), stored(B, 3320, { phash: HASH })];
+    expect(sizesToCompare({ media })).toEqual([[A, B]]);
+    expect(fold({ media }, new Set())).toBeNull();
+    expect(foldSamePicture({ media })?.dropped).toBe(1);
+  });
+  it("keeps two files of the very same size, which are two charts from one template", () => {
+    const media = [stored(A, 1024, { phash: HASH }), stored(B, 1024, { phash: HASH })];
+    expect(sizesToCompare({ media })).toEqual([]);
+    expect(fold({ media }, new Set([pairKey(A, B)]))).toBeNull();
+  });
+  it("does not join two cards through a smaller copy that resembles both", () => {
+    const media = [
+      stored(A, 1024, { phash: HASH }),
+      stored(B, 1024, { phash: HASH }),
+      stored(C, 640, { phash: HASH }),
+    ];
+    const r = foldSamePicture({ media });
+    expect(r?.patch.media.map((m) => m.asset)).toEqual([A, B]);
+    // Also when the smaller one is kept because a model has read text in it.
+    const read = foldSamePicture({ media, imageText: [text(C)] });
+    expect(read?.patch.media.map((m) => m.asset)).toEqual([B, C]);
+  });
+  it("asks for nearly the same fine structure: a chart on the same ring is not another size", () => {
+    expect(isSizeVariant({ score: 0.98, detail: 0.86, cover: 0.9 })).toBe(true);
+    expect(isSizeVariant({ score: 0.91, detail: 0.57, cover: 1 })).toBe(false);
+  });
   it("keeps the largest of one photo in several sizes and every other picture", () => {
     const media = [
       stored(A, 630, { phash: HASH }),
