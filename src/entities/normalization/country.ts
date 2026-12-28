@@ -69,16 +69,33 @@ export function countryCode(value: string): string {
   return regionNames().get(lower) ?? v;
 }
 
+/** Kept: a list names thousands of countries, and building this costs more than asking it. */
+let regions: Intl.DisplayNames | undefined;
+
 /** The English name of an ISO2 code ("IR" → "Iran"); anything Intl does not know, unchanged. */
 export function countryName(code: string): string {
   const iso = code.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(iso)) return code;
+  // Intl folds it into Russia or leaves the code; the catalogue keeps the two apart (see above).
+  if (iso === "SU") return "Soviet Union";
   try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(iso) ?? iso;
+    regions ??= new Intl.DisplayNames(["en"], { type: "region" });
+    return regions.of(iso) ?? iso;
   } catch {
     return iso;
   }
 }
+
+/** False for an empty code and for "??" and "XX", which stand for a country nobody has stated. */
+export const isKnownCountry = (code: string): boolean =>
+  !["", "??", "XX"].includes(code.trim().toUpperCase());
+
+/** What a filter over countries is searched and named by: the code it shows, and the name. */
+export const countryText = (code: string): string => {
+  if (!isKnownCountry(code)) return "Unknown";
+  const name = countryName(code);
+  return name === code ? code : `${code} ${name}`;
+};
 
 /** Each country once, by code, in first-seen order. */
 export function countryCodes(values: readonly string[]): string[] {

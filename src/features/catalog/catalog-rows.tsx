@@ -1,35 +1,75 @@
 import { Link } from "@tanstack/react-router";
+import { Image as ImageIcon } from "lucide-react";
 import { memo } from "react";
 import { evidenceOf, evidenceText } from "@/entities/drone/evidence";
-import type { HeadlineFigure } from "@/entities/drone/headline-figure";
+import { headlineFigures, type HeadlineFigure } from "@/entities/drone/headline-figure";
 import type { Drone } from "@/entities/drone/types";
-import { linkIsFiber } from "@/entities/normalization/rf";
+import { countryName, isKnownCountry } from "@/entities/normalization/country";
 import { imageAlt, startsBlurred } from "@/entities/media/gallery";
 import { pictureNote, type SystemPicture } from "@/entities/media/system-picture";
 import { mediaUrl } from "@/entities/media/types";
 import { cn } from "@/lib/utils";
-import { CountryBadge } from "@/shared/ui/country-badge";
+import { CountryBadge, CountryFlag } from "@/shared/ui/country-badge";
 import { useImageBlur, useSystemPicture } from "@/shared/ui/media";
-import { Card, Eyebrow, Num, Sparkline, Tag } from "@/shared/ui/primitives";
+import { Card, Eyebrow, Num, Sparkline } from "@/shared/ui/primitives";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { useSeen } from "@/shared/ui/use-seen";
-import { cardFigures, figureState, figureText } from "./card-figures";
-import { systemLine } from "./catalog-list";
+import { figureParts, sourcesText } from "./card-figures";
+import { cardLine, systemLine } from "./catalog-list";
 
-/** The system's best figure for its kind, with how firmly it stands. */
-export function Headline({ h }: { h: HeadlineFigure | undefined }) {
-  if (!h) return <span className="text-muted-foreground">No headline figure</span>;
+/** How firmly a figure stands, in words: the same on a card as in the list. */
+function FigureStanding({ f }: { f: HeadlineFigure }) {
   return (
-    <span>
-      {figureText(h)}
-      <span className="ml-1.5 text-muted-foreground">{figureState(h)}</span>
+    <>
+      {sourcesText(f.sources)}
+      {f.unitNotEvidenced && " · unit not evidenced"}
+      {f.disputed && (
+        <>
+          {" · "}
+          <span className="text-destructive">disputed</span>
+        </>
+      )}
+      {f.unconfirmed && (
+        <>
+          {" · "}
+          <span className="text-warning">unconfirmed</span>
+        </>
+      )}
+    </>
+  );
+}
+
+/** The figure itself: the number leads, its unit follows small. */
+function FigureValue({ f, large = false }: { f: HeadlineFigure; large?: boolean }) {
+  const p = figureParts(f.display);
+  if (p.text !== undefined) return <span className="text-sm font-medium">{p.text}</span>;
+  return (
+    <span className="whitespace-nowrap">
+      <Num className={large ? "text-xl font-semibold tracking-tight" : "text-sm font-semibold"}>
+        {p.value}
+      </Num>
+      {p.unit && <span className="text-xs text-muted-foreground"> {p.unit}</span>}
     </span>
   );
 }
 
-/** How many of the system's measures are confirmed. */
+/** The system's best figure for its kind, with how firmly it stands. */
+export function Headline({ h }: { h: HeadlineFigure | undefined }) {
+  if (!h) return <span className="text-xs text-muted-foreground">No headline figure</span>;
+  return (
+    <span className="block min-w-0">
+      <FigureValue f={h} />
+      <span className="block text-xs text-muted-foreground">
+        {h.label} · <FigureStanding f={h} />
+      </span>
+    </span>
+  );
+}
+
+/** How many of the system's measures are confirmed; nothing where there is nothing to confirm. */
 export function EvidenceCell({ d }: { d: Drone }) {
   const e = evidenceOf(d);
+  if (e.level === "none") return null;
   return (
     <span className={e.level === "confirmed" ? "text-success" : "text-muted-foreground"}>
       {evidenceText(e)}
@@ -91,11 +131,9 @@ export function SystemRow({
       <div className="text-right font-mono text-xs text-muted-foreground @xl/table:col-start-3 @xl/table:row-start-1">
         <TimeAgo iso={reported} />
       </div>
-      <div className="col-span-2 min-w-0 space-y-0.5 font-mono text-xs text-foreground/80 @xl/table:col-span-1 @xl/table:col-start-2 @xl/table:row-start-1">
-        <div>
-          <Headline h={headline} />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2">
+      <div className="col-span-2 min-w-0 space-y-0.5 @xl/table:col-span-1 @xl/table:col-start-2 @xl/table:row-start-1">
+        <Headline h={headline} />
+        <div className="flex flex-wrap items-center gap-x-2 text-xs">
           <CountryBadge code={d.origin} />
           <EvidenceCell d={d} />
         </div>
@@ -119,7 +157,7 @@ function CardPicture({ d, choices }: { d: Drone; choices: readonly SystemPicture
       title={picture && pictureNote(picture)}
       className="relative w-24 shrink-0 overflow-hidden border-r border-border bg-muted sm:w-28"
     >
-      {picture && (
+      {picture ? (
         <img
           src={mediaUrl(picture.media.asset!, "thumb")}
           alt={imageAlt(picture.sourceName, picture.known)}
@@ -131,30 +169,65 @@ function CardPicture({ d, choices }: { d: Drone; choices: readonly SystemPicture
             startsBlurred(blur, picture.known) && "blur-md",
           )}
         />
+      ) : (
+        // An empty box reads as a fault while the picture is being chosen.
+        <span aria-hidden className="absolute inset-0 grid place-items-center">
+          <ImageIcon className="size-5 text-muted-foreground/40" />
+        </span>
       )}
     </div>
   );
 }
 
+/** Flags shown before the rest of the users become a number: a card is no list of countries. */
+const USERS_SHOWN = 5;
+
 /**
- * One system as a card. The name's link covers the card, so the whole of it opens the system and
- * Compare can still be its own link: a link inside a link is not valid markup.
+ * The countries on record as users. The flags lie above the card's link, so that hovering names
+ * them; the row is therefore a link of its own to the same page, skipped by the keyboard.
+ */
+function Users({ d }: { d: Drone }) {
+  const known = d.operators.filter(isKnownCountry);
+  if (!known.length) return null;
+  const rest = known.slice(USERS_SHOWN);
+  return (
+    <Link
+      to="/systems/$id"
+      params={{ id: d.id }}
+      tabIndex={-1}
+      className="relative z-10 flex flex-wrap items-center gap-1.5 text-muted-foreground"
+    >
+      Used by
+      {known.slice(0, USERS_SHOWN).map((code) => (
+        <CountryFlag key={code} code={code} />
+      ))}
+      {rest.length > 0 && (
+        <span title={rest.map(countryName).join(", ")}>
+          <span aria-hidden>+{rest.length}</span>
+          <span className="sr-only">{rest.map(countryName).join(", ")}</span>
+        </span>
+      )}
+    </Link>
+  );
+}
+
+/**
+ * One system as a card: what it is, the two figures that say most about what it can do, who uses
+ * it and how much is confirmed. Other names, radio links and counterparts are on its own page. The
+ * name's link covers the card, so the whole of it opens the system.
  */
 export const CatalogCard = memo(function CatalogCard({
   d,
-  cp,
   pictures,
 }: {
   d: Drone;
-  cp: Drone | undefined;
   pictures: readonly SystemPicture[] | undefined;
 }) {
-  const top = cardFigures(d);
-  const alias = [d.cyrillic, ...d.aliases].filter(Boolean).join(" · ");
+  const figures = headlineFigures(d, 2);
   return (
     <Card interactive as="article" className="relative flex-row">
       {pictures && <CardPicture d={d} choices={pictures} />}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-(--panel-pad)">
+      <div className="flex min-w-0 flex-1 flex-col gap-3 p-(--panel-pad)">
         <div className="min-w-0">
           <h3 className="break-words font-semibold">
             <Link
@@ -165,54 +238,33 @@ export const CatalogCard = memo(function CatalogCard({
               {d.name}
             </Link>
           </h3>
-          {alias && <p className="truncate text-sm text-muted-foreground">{alias}</p>}
           <p className="text-xs text-muted-foreground">
-            <CountryBadge code={d.origin} /> · {systemLine(d)}
+            {isKnownCountry(d.origin) && (
+              <CountryBadge code={d.origin} showCode={false} className="mr-1.5" />
+            )}
+            {cardLine(d)}
           </p>
         </div>
-        <div className="break-words font-mono text-xs text-foreground/80">
-          {top.length ? (
-            <ul className="space-y-0.5">
-              {top.map((x, i) => (
-                <li key={i}>
-                  {x.figure}
-                  <span className="ml-1.5 text-muted-foreground">{x.state}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span className="text-muted-foreground">No headline figure</span>
-          )}
-        </div>
-        {(d.operators.length > 0 || d.rf.length > 0) && (
-          <div className="flex flex-wrap gap-1.5">
-            {d.operators.map((o) => (
-              <Tag key={o} tone="accent" caps={false} mono={false}>
-                Op <CountryBadge code={o} />
-              </Tag>
+        {figures.length ? (
+          <ul className="flex flex-wrap gap-x-6 gap-y-2">
+            {figures.map((f) => (
+              <li key={f.semantic} className="min-w-0">
+                <FigureValue f={f} large />
+                <span className="block text-xs">{f.label}</span>
+                <span className="block text-xs text-muted-foreground">
+                  <FigureStanding f={f} />
+                </span>
+              </li>
             ))}
-            {d.rf.slice(0, 3).map((r, i) => (
-              <Tag key={i}>
-                {linkIsFiber(r)
-                  ? "fiber"
-                  : r.freqMHz
-                    ? `${r.role} ${r.freqMHz[0] === r.freqMHz[1] ? r.freqMHz[0] : r.freqMHz.join("–")} MHz`
-                    : r.band}
-              </Tag>
-            ))}
-          </div>
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">No headline figure</p>
         )}
-        <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
-          <EvidenceCell d={d} />
-          {cp && (
-            <Link
-              to="/counterparts"
-              search={{ a: d.id, b: cp.id }}
-              className="relative z-10 font-semibold text-primary underline-offset-[3px] hover:underline"
-            >
-              Compare with {cp.name}
-            </Link>
-          )}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+          <Users d={d} />
+          <span className="ml-auto">
+            <EvidenceCell d={d} />
+          </span>
         </div>
       </div>
     </Card>
