@@ -193,6 +193,8 @@ export async function runTwoTier(
       let records = procurementsFrom(routed.financial, procurementExtraction, source, context.url, {
         ...(context.dispatchId ? { sourceId: context.dispatchId } : {}),
         ...(context.publishedAt ? { publishedAt: context.publishedAt } : {}),
+        post: own,
+        catalog,
       });
       if (d.procurementExtractor) {
         try {

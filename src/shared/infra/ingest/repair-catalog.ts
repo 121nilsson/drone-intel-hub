@@ -29,7 +29,15 @@ import {
 } from "@/entities/drone/origin-audit";
 import { canonicalId } from "@/entities/drone/identity-group";
 import { organisationIndex } from "@/entities/drone/organisation-country";
-import { narrowLinks } from "@/entities/procurement/linking";
+import {
+  entryNamer,
+  entryRef,
+  headlineOf,
+  linksOf,
+  narrowLinks,
+  type LinkContext,
+} from "@/entities/procurement/linking";
+import type { DealLinks, Procurement } from "@/entities/procurement/types";
 import { procurementsFromStoredSpec } from "@/entities/procurement/routing";
 import type {
   CandidateRepository,
@@ -37,6 +45,7 @@ import type {
   DroneRepository,
   ProcurementRepository,
 } from "@/shared/contracts/repository";
+import { catalogueOf } from "@/shared/infra/catalog-view";
 import { restoreLostFigures, type RestoredFigure } from "./reread-restore";
 
 /**
@@ -52,7 +61,7 @@ import { restoreLostFigures, type RestoredFigure } from "./reread-restore";
 export interface RepairEntry {
   droneId: string;
   name: string;
-  kind: RepairKind | "procurement" | "links" | "relations" | "reread";
+  kind: RepairKind | "procurement" | "links" | "headline" | "relations" | "reread";
   detail: string;
 }
 
@@ -61,8 +70,12 @@ export interface CatalogRepairReport {
   drones: number;
   /** Procurement records filed from deal figures that were stored as specs. */
   procurementsAdded: number;
-  /** Procurement records whose system links were narrowed to the ones their text names. */
+  /** Procurement records that lost links to systems neither their quote nor their headline names. */
   linksNarrowed: number;
+  /** Procurement records now marked as linked by their report's headline, every link kept. */
+  linksMarked: number;
+  /** Procurement records a writing run left for a later one because it had reached `maxEntries`. */
+  linksDeferred: number;
   /** Counterpart links removed because they pointed at the entry's own variant, parent or sibling. */
   counterpartsRemoved: number;
   /**
@@ -77,6 +90,8 @@ export interface CatalogRepairReport {
     components: Array<{ droneId: string; name: string; parts: SupplyComponent[] }>;
     startingLabels: Array<{ droneId: string; name: string; labels: StartingLabels }>;
     eventDates: Array<{ droneId: string; name: string; events: DatedEvent[] }>;
+    /** The links each deal had, whole, with what a person needs to recognise the deal by. */
+    dealLinks: RemovedDealLinks[];
   };
   /** Figures put back that a re-read of their post had taken away (reread-restore.ts). */
   restored: RestoredFigure[];
@@ -88,6 +103,13 @@ export interface CatalogRepairReport {
    * writes one `origin_auto_applied` ledger event for each: this module is not server-only.
    */
   originFills: Array<{ droneId: string; name: string; auto: OriginAuto }>;
+}
+
+export interface RemovedDealLinks {
+  dealId: string;
+  /** The supplier and the amount. */
+  name: string;
+  links: DealLinks;
 }
 
 /** The most origins one run fills, once the origin loop's cap has grown (autonomy/loop-cap.ts). */
@@ -120,7 +142,8 @@ export function repairCatalog(
     terms?: readonly TaxonomyTerm[];
     /**
      * The most entries a writing run changes; further entries are counted in `deferred` and
-     * taken by a later run, which finds them unchanged. Unset: no limit. A preview is never cut.
+     * taken by a later run, which finds them unchanged. The deals whose links it changes are
+     * counted apart, with the same limit. Unset: no limit. A preview is never cut.
      */
     maxEntries?: number;
     /**
@@ -142,8 +165,17 @@ export function repairCatalog(
     drones: 0,
     procurementsAdded: 0,
     linksNarrowed: 0,
+    linksMarked: 0,
+    linksDeferred: 0,
     counterpartsRemoved: 0,
-    removed: { counterparts: [], payloads: [], components: [], startingLabels: [], eventDates: [] },
+    removed: {
+      counterparts: [],
+      payloads: [],
+      components: [],
+      startingLabels: [],
+      eventDates: [],
+      dealLinks: [],
+    },
     restored: [],
     entries: [],
     deferred: 0,
@@ -164,8 +196,11 @@ export function repairCatalog(
   const filed = new Set(
     procurements.list().map((p) => `${p.sourceId ?? p.source}|${amountKey(p.amount)}`),
   );
+  // The catalogue as the run found it: a deal it files is linked by the rule every deal is.
+  const linksAtStart = linkContext(drones, opts.dispatches);
   const file = (drone: Drone, spec: SpecAttribute) => {
-    for (const p of procurementsFromStoredSpec(drone, spec, at)) {
+    for (const read of procurementsFromStoredSpec(drone, spec, at)) {
+      const p = narrowLinks(read, linksAtStart) ?? read;
       const key = `${p.sourceId ?? p.source}|${amountKey(p.amount)}`;
       if (filed.has(key)) continue;
       filed.add(key);
@@ -176,6 +211,7 @@ export function repairCatalog(
         kind: "procurement",
         detail: `${p.amount} from ${p.source}`,
       });
+      if (linkCount(p) < linkCount(read)) rep.removed.dealLinks.push(removedLinks(read));
       if (apply) procurements.add(p);
     }
   };
@@ -360,24 +396,66 @@ export function repairCatalog(
   rep.drones = changed.size;
   rep.deferred = deferred.size;
 
-  const byId = new Map(drones.list().map((d) => [d.id, d]));
-  const systemFor = (id: string) => {
-    const d = byId.get(id);
-    return d ? { name: d.name, id: d.id, aliases: d.aliases } : undefined;
+  narrowDealLinks(drones, procurements, opts.dispatches, rep, { apply, maxDeals: maxEntries });
+  return rep;
+}
+
+/** What a deal's links are read against: the catalogue as readers see it, and the archived posts. */
+export function linkContext(
+  drones: Pick<DroneRepository, "list">,
+  dispatches: Pick<DispatchRepository, "list"> | undefined,
+): LinkContext {
+  const stored = new Map(drones.list().map((d) => [d.id, d]));
+  const view = catalogueOf(drones);
+  const shown = new Map(view.map((d) => [d.id, d]));
+  const posts = new Map((dispatches?.list() ?? []).map((p) => [p.id, p.text]));
+  return {
+    entryFor: (id) => shown.get(canonicalId(id, stored)) ?? stored.get(id),
+    entryNamed: entryNamer(view),
+    pool: view.map((d) => entryRef(d)),
+    headlineFor: (p) => (p.sourceId && headlineOf(posts.get(p.sourceId) ?? "")) || undefined,
   };
+}
+
+const linkCount = (p: Procurement) => (p.systemIds?.length ?? 0) + (p.systemNames?.length ?? 0);
+
+const removedLinks = (p: Procurement): RemovedDealLinks => ({
+  dealId: p.id,
+  name: `${p.company}, ${p.amount ?? "deal"}`,
+  links: linksOf(p),
+});
+
+/** Takes stored deals off the systems neither their quote nor their headline names (linking.ts). */
+function narrowDealLinks(
+  drones: DroneRepository,
+  procurements: ProcurementRepository,
+  dispatches: Pick<DispatchRepository, "list"> | undefined,
+  rep: CatalogRepairReport,
+  opts: { apply: boolean; maxDeals: number },
+): void {
+  const ctx = linkContext(drones, dispatches);
+  const called = (p: Procurement) => (p.systemNames ?? p.systemIds ?? []).join(", ") || "none";
   for (const p of procurements.list()) {
-    const next = narrowLinks(p, systemFor);
+    const next = narrowLinks(p, ctx);
     if (!next) continue;
-    rep.linksNarrowed++;
+    if (rep.linksNarrowed + rep.linksMarked >= opts.maxDeals) {
+      rep.linksDeferred++;
+      continue;
+    }
+    const narrowed = linkCount(next) < linkCount(p);
+    const amount = p.amount ?? "deal";
+    if (narrowed) {
+      rep.linksNarrowed++;
+      rep.removed.dealLinks.push(removedLinks(p));
+    } else rep.linksMarked++;
     rep.entries.push({
       droneId: "",
       name: p.company,
-      kind: "links",
-      detail: `${p.amount ?? "deal"}: ${(p.systemNames ?? []).join(", ")} → ${(next.systemNames ?? []).join(", ")} (${p.systemIds?.length ?? 0} → ${next.systemIds?.length ?? 0} linked entries)`,
+      kind: narrowed ? "links" : "headline",
+      detail: `${amount}: ${called(p)} → ${called(next)}${next.linkedBy ? " (by the headline)" : ""}`,
     });
-    if (apply) procurements.update(next, (fresh) => narrowLinks(fresh, systemFor) ?? fresh);
+    if (opts.apply) procurements.update(next, (fresh) => narrowLinks(fresh, ctx) ?? fresh);
   }
-  return rep;
 }
 
 const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
@@ -396,7 +474,8 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
   starting_data: "entr(ies) with starting data no longer credited to an outlet",
   event_date: "event date(s) read again from the report's wording",
   procurement: "deal(s) filed as procurement",
-  links: "deal link set(s) narrowed",
+  links: "deal(s) taken off systems neither their quote nor their headline names",
+  headline: "deal(s) marked as linked by their report's headline",
   relations: "relation link(s) copied or counterpart link(s) removed",
   reread: "figure(s) put back that a re-read had dropped",
 };
@@ -404,7 +483,8 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
 /**
  * The ledger's reading of one applied repair run: how many changes of each kind on how many
  * entries, which entries, and in `before` what was taken out whole (counterpart links, payload
- * observations, misread engines, starting data's labels, events before their date changed), which is what a person needs to put one back. Undefined for a run that changed
+ * observations, misread engines, starting data's labels, events before their date changed, the links
+ * deals had), which is what a person needs to put one back. Undefined for a run that changed
  * nothing. Pure; `recordCatalogRepair` writes it.
  */
 export function repairLedgerEntry(rep: CatalogRepairReport):
@@ -421,6 +501,8 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
         restored?: RestoredFigure[];
         /** Entries left for a later run because this one was full. */
         deferred?: number;
+        /** Deals left for a later run, for the same reason. */
+        linksDeferred?: number;
       };
       reason: string;
     }
@@ -461,7 +543,8 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
       touched: [...touched.values()],
       ...(rep.restored.length ? { restored: rep.restored } : {}),
       ...(rep.deferred ? { deferred: rep.deferred } : {}),
+      ...(rep.linksDeferred ? { linksDeferred: rep.linksDeferred } : {}),
     },
-    reason: `Catalogue repair on ${rep.drones} entr${rep.drones === 1 ? "y" : "ies"}: ${parts.join(", ")}${taken.length ? `. Taken out: ${taken.join(", ")}` : ""}${rep.deferred ? `. ${rep.deferred} more entr${rep.deferred === 1 ? "y" : "ies"} left for the next sync` : ""}`,
+    reason: `Catalogue repair on ${rep.drones} entr${rep.drones === 1 ? "y" : "ies"}: ${parts.join(", ")}${taken.length ? `. Taken out: ${taken.join(", ")}` : ""}${rep.deferred ? `. ${rep.deferred} more entr${rep.deferred === 1 ? "y" : "ies"} left for the next sync` : ""}${rep.linksDeferred ? `. ${rep.linksDeferred} more deal(s) left for the next sync` : ""}`,
   };
 }

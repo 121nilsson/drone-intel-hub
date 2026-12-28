@@ -13,6 +13,7 @@ import type {
 import type { DatedEvent } from "@/entities/drone/event-date-repair";
 import type { StartingLabels } from "@/entities/drone/starting-data";
 import type { SplitClaim } from "@/entities/drone/variant-split";
+import type { DealLinks, Procurement } from "@/entities/procurement/types";
 
 /**
  * What removing a catalog entry would touch, without changing anything.
@@ -81,6 +82,12 @@ export interface CatalogMutations {
    * the entry, or undefined when it or the event is gone, or the date was put back already.
    */
   restoreEventDate(droneId: string, dated: DatedEvent): Drone | undefined;
+  /**
+   * Put back the systems a deal was filed under before the catalogue repair took it off them, as the
+   * `catalog_repaired` event kept them. The links are marked the analyst's, so the repair leaves them
+   * from then on. Returns the deal, or undefined when it is gone or its links were put back already.
+   */
+  restoreDealLinks(dealId: string, links: DealLinks): Procurement | undefined;
   /**
    * Put back a counterpart link the catalogue repair removed because the other entry is this
    * one's own variant, parent or sibling. The link becomes the analyst's confirmed relation, which

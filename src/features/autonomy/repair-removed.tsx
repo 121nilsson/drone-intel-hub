@@ -19,6 +19,10 @@ const what = (r: RepairRemoval): string => {
     const joined = n > 1 ? `, which made ${n} events one` : "";
     return `${r.name}: event dated ${changedDate(r.dated)}${joined}`;
   }
+  if (r.kind === "deal_links") {
+    const { systemNames, systemIds } = r.links;
+    return `Deal of ${r.name}: filed under ${(systemNames ?? systemIds ?? []).join(", ")}`;
+  }
   if (r.kind === "component") {
     const { part, model, evidence } = r.part;
     return `${r.name}: part "${part}${model ? ` (${model})` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
@@ -29,7 +33,7 @@ const what = (r: RepairRemoval): string => {
 
 /**
  * The way back for a catalogue repair: each counterpart link, payload observation, part and set of
- * starting data labels the run took out, and each event whose date it changed, with a button that puts it back as
+ * starting data labels the run took out, each event whose date it changed and each deal it took off a system, with a button that puts it back as
  * it was, as the analyst's. A link put back is an analyst's relation and the others are marked kept, so the repair leaves them from
  * then on.
  */
@@ -49,9 +53,11 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
           ? svc.catalog.restoreStartingLabels(r.droneId, r.labels)
           : r.kind === "event_date"
             ? svc.catalog.restoreEventDate(r.droneId, r.dated)
-            : r.kind === "component"
-              ? svc.catalog.restoreComponent(r.droneId, r.part)
-              : svc.catalog.restorePayload(r.droneId, r.observation);
+            : r.kind === "deal_links"
+              ? svc.catalog.restoreDealLinks(r.dealId, r.links)
+              : r.kind === "component"
+                ? svc.catalog.restoreComponent(r.droneId, r.part)
+                : svc.catalog.restorePayload(r.droneId, r.observation);
     if (!back) {
       toast.error(
         r.kind === "counterpart"
@@ -60,12 +66,14 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
             ? "Not put back: the entry is gone, or its starting data has changed."
             : r.kind === "event_date"
               ? "Not put back: it is put back already, or the event has changed."
-              : "Not put back: the entry is gone.",
+              : r.kind === "deal_links"
+                ? "Not put back: it is put back already, or the deal is gone."
+                : "Not put back: the entry is gone.",
       );
       return;
     }
     setDone((prev) => new Set(prev).add(r.key));
-    toast(`Put back on ${back.name}`);
+    toast(`Put back on ${"company" in back ? `the deal of ${back.company}` : back.name}`);
   };
 
   return (

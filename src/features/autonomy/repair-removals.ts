@@ -7,6 +7,7 @@ import {
   type ReportedEventSource,
   type SupplyComponent,
 } from "@/entities/drone/types";
+import type { DealLinks } from "@/entities/procurement/types";
 
 /** One thing a catalogue repair took out of an entry, as its ledger event kept it. */
 export type RepairRemoval =
@@ -20,7 +21,8 @@ export type RepairRemoval =
     }
   | { kind: "component"; key: string; droneId: string; name: string; part: SupplyComponent }
   | { kind: "labels"; key: string; droneId: string; name: string; labels: StartingLabels }
-  | { kind: "event_date"; key: string; droneId: string; name: string; dated: DatedEvent };
+  | { kind: "event_date"; key: string; droneId: string; name: string; dated: DatedEvent }
+  | { kind: "deal_links"; key: string; dealId: string; name: string; links: DealLinks };
 
 /** A figure a catalogue repair put back, as its ledger event names it. */
 export interface RepairRestoredFigure {
@@ -155,20 +157,46 @@ function datedEvent(v: unknown): DatedEvent | undefined {
   return { id, ...(date ? { date } : {}), was };
 }
 
+/** The systems a deal was filed under; undefined when it names none. */
+function dealLinks(v: unknown): DealLinks | undefined {
+  const l = fields<keyof DealLinks>(v);
+  const texts = (x: unknown) => (Array.isArray(x) ? x : []).flatMap((s) => text(s) ?? []);
+  const systemIds = texts(l?.systemIds);
+  const systemNames = texts(l?.systemNames);
+  const product = text(l?.product);
+  if (!systemIds.length && !systemNames.length) return undefined;
+  return {
+    ...(systemIds.length ? { systemIds } : {}),
+    ...(systemNames.length ? { systemNames } : {}),
+    ...(product ? { product } : {}),
+  };
+}
+
 /**
  * What a `catalog_repaired` event's `before` holds, one row per counterpart link, per payload
- * observation, per misread engine, per entry whose starting data lost its labels and per event it gave another date. The ledger
+ * observation, per misread engine, per entry whose starting data lost its labels, per event it gave
+ * another date and per deal it took off a system. The ledger
  * event is the system's own record, but it is read as data: anything that is not in the shape the
  * repair writes is left out.
  */
 export function repairRemovals(before: unknown): RepairRemoval[] {
-  const b = fields<"counterparts" | "payloads" | "components" | "startingLabels" | "eventDates">(
-    before,
-  );
+  const b = fields<
+    "counterparts" | "payloads" | "components" | "startingLabels" | "eventDates" | "dealLinks"
+  >(before);
   const list = (v: unknown) =>
     Array.isArray(v)
       ? v.map((x) =>
-          fields<"droneId" | "name" | "ids" | "observations" | "parts" | "labels" | "events">(x),
+          fields<
+            | "droneId"
+            | "dealId"
+            | "name"
+            | "ids"
+            | "observations"
+            | "parts"
+            | "labels"
+            | "events"
+            | "links"
+          >(x),
         )
       : [];
   const out: RepairRemoval[] = [];
@@ -243,6 +271,18 @@ export function repairRemovals(before: unknown): RepairRemoval[] {
           dated,
         });
     }
+  }
+  for (const d of list(b?.dealLinks)) {
+    const dealId = text(d?.dealId);
+    const links = dealLinks(d?.links);
+    if (d && dealId && links)
+      out.push({
+        kind: "deal_links",
+        key: `d|${dealId}`,
+        dealId,
+        name: text(d.name) ?? dealId,
+        links,
+      });
   }
   return out;
 }

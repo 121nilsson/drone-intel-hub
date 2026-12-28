@@ -8,6 +8,8 @@ import { componentKey } from "@/entities/drone/component-key";
 import { withDatePutBack, type DatedEvent } from "@/entities/drone/event-date-repair";
 import { withInventedLabels, type StartingLabels } from "@/entities/drone/starting-data";
 import { recountSources } from "@/entities/drone/verification-sources";
+import { withLinks } from "@/entities/procurement/linking";
+import type { DealLinks, Procurement } from "@/entities/procurement/types";
 import { storedEntry } from "@/shared/infra/catalog-view";
 import type { CatalogDeps } from "./shared";
 
@@ -127,6 +129,36 @@ export function restoreEventDate(
   const next = drone && withDatePutBack(drone, dated, at);
   if (!next) return undefined;
   d.drones.upsert(next, (fresh) => withDatePutBack(fresh, dated, at) ?? fresh);
+  return next;
+}
+
+/** See CatalogMutations.restoreDealLinks. */
+export function restoreDealLinks(
+  dealId: string,
+  links: DealLinks,
+  d: Pick<CatalogDeps, "procurements">,
+  at = new Date().toISOString(),
+): Procurement | undefined {
+  const deal = d.procurements?.list().find((p) => p.id === dealId);
+  const gone = (p: Procurement) =>
+    (links.systemIds ?? []).some((id) => !p.systemIds?.includes(id)) ||
+    (links.systemNames ?? []).some((name) => !p.systemNames?.includes(name));
+  if (!deal || !gone(deal)) return undefined;
+  // Two runs may have narrowed one deal: what an earlier undo put back stays.
+  const all = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  const apply = (fresh: Procurement): Procurement => {
+    const product = links.product ?? fresh.product;
+    return {
+      ...withLinks(fresh, {
+        systemIds: all(links.systemIds, fresh.systemIds),
+        systemNames: all(links.systemNames, fresh.systemNames),
+        ...(product ? { product } : {}),
+      }),
+      linksKept: { by: "analyst", at },
+    };
+  };
+  const next = apply(deal);
+  d.procurements!.update(next, apply);
   return next;
 }
 

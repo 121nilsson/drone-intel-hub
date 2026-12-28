@@ -254,8 +254,8 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
   // contents: the instances are stable for the provider's life, and they read through to
   // whatever store they are attached to.
   const catalog = useMemo<CatalogMutations>(
-    () => createCatalogMutations({ drones, candidates, dispatches }),
-    [drones, candidates, dispatches],
+    () => createCatalogMutations({ drones, candidates, dispatches, procurements }),
+    [drones, candidates, dispatches, procurements],
   );
 
   /**

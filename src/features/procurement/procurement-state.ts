@@ -3,7 +3,7 @@ import { DEAL_KINDS, type DealKind } from "@/entities/procurement/deal-kind";
 import type { DealStage } from "@/entities/procurement/deal-facts";
 import { dealBuyers, type Deal } from "@/entities/procurement/deals";
 import { dealAmount } from "@/entities/procurement/display";
-import { procurementHaystack } from "@/entities/procurement/presentation";
+import { procurementHaystack, quotesProduct } from "@/entities/procurement/presentation";
 import type { Procurement } from "@/entities/procurement/types";
 import { byFrequency } from "@/shared/ui/facets";
 
@@ -162,7 +162,8 @@ export function procurementFacets(
 const namesSystem = (p: Procurement, wanted: string) =>
   (p.systemIds ?? []).includes(wanted) ||
   (p.systemNames ?? []).some((name) => name.toLowerCase() === wanted.toLowerCase()) ||
-  (p.product ?? "").toLowerCase().includes(wanted.toLowerCase());
+  ((p.product ?? "").toLowerCase().includes(wanted.toLowerCase()) &&
+    (p.product!.trim().toLowerCase() !== wanted.trim().toLowerCase() || quotesProduct(p)));
 
 /** Whether a deal passes every filter but the tab, so each tab can say how many it holds. */
 export function matchesDeal(d: Deal, state: ProcurementState, read: DealReading = PLAIN): boolean {

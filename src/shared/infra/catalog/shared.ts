@@ -5,6 +5,7 @@ import type {
   ConfirmedDroneEdits,
   DispatchRepository,
   DroneRepository,
+  ProcurementRepository,
 } from "@/shared/contracts/repository";
 
 /**
@@ -17,6 +18,8 @@ export interface CatalogDeps {
   drones: DroneRepository;
   candidates: CandidateRepository;
   dispatches?: DispatchRepository;
+  /** Only for putting a deal's links back; without it there is no deal to find. */
+  procurements?: ProcurementRepository;
 }
 
 export function confirmedDrones(drones: DroneRepository) {
