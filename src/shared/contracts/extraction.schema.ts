@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { keysOf, restateKey } from "@/entities/drone/extraction-gates";
-import { EVENT_KINDS, type ExtractedSpec } from "@/entities/drone/types";
+import { EVENT_KINDS, organizationKey, type ExtractedSpec } from "@/entities/drone/types";
 import { REPLY_LISTS, type ReplyItems, type ReplyList } from "@/entities/drone/reply-items";
 import { countryCode } from "@/entities/normalization/country";
 import extractionPrompt from "./extraction-prompt.json";
@@ -177,10 +177,14 @@ export const ReportedEventSchema = quoted(
   }),
 );
 
+/** The passage behind one field; whether it stands in the post is checked by the evidence brake. */
+const passage = lenient(z.string().trim().min(1).max(1_000));
+
 export const DetectedSystemSchema = z.object({
   name: z.string().trim().min(1).max(200),
   matchId: optionalText,
   variantOf: optionalText,
+  variantOfEvidence: passage,
 });
 
 /** A bare string in systems[] is a system name. */
@@ -194,6 +198,7 @@ export const SystemExtractionSchema = DetectedSystemSchema.extend({
   domain,
   origin: optionalCountry,
   manufacturer: lenient(z.string().trim().max(200)),
+  manufacturerEvidence: passage,
   operators: countryList,
   propulsion: lenient(z.string().trim().max(200)),
   installation: lenient(z.string().trim().max(200)),
@@ -246,6 +251,10 @@ const systemEntries = (top: Fields): Fields[] =>
   });
 const nameKeys = (names: unknown[]) =>
   names.flatMap((name) => (typeof name === "string" ? keysOf({ name }) : []));
+const makerKey = (s: Fields) => {
+  const maker = blank(s["manufacturer"]);
+  return typeof maker === "string" ? organizationKey(maker) : undefined;
+};
 const statesFacts = (s: Fields) => FACT_LISTS.some((list) => listed(s[list]).length > 0);
 
 /**
@@ -305,6 +314,11 @@ function withFiledReadings(reply: unknown): unknown {
     ),
     topLevel: true,
   };
+  // The quote of the level that names the maker taken: the other level's may be for another maker.
+  const maker = makerKey(primary);
+  primary["manufacturerEvidence"] = [top, own ?? {}].find(
+    (r) => maker && makerKey(r) === maker && blank(r["manufacturerEvidence"]) !== undefined,
+  )?.["manufacturerEvidence"];
   for (const list of TOP_LISTS) {
     const said = listed(own?.[list]);
     whole[list] = withMissing(list, listed(top[list]), said);
@@ -324,6 +338,7 @@ const ReplySchema = z.object({
   domain,
   origin: optionalCountry,
   manufacturer: lenient(z.string().trim().max(200)),
+  manufacturerEvidence: passage,
   operators: countryList,
   propulsion: lenient(z.string().trim().max(200)),
   installation: lenient(z.string().trim().max(200)),

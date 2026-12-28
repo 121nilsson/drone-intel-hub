@@ -1,4 +1,10 @@
-import type { ExtractedSpec, Extraction, SystemExtraction } from "@/entities/drone/types";
+import type {
+  DetectedSystem,
+  ExtractedSpec,
+  Extraction,
+  SystemExtraction,
+} from "@/entities/drone/types";
+import { linkQuotes, unquoted } from "./link-citations";
 import { addReplyItems } from "./reply-items";
 import { canonicalUnitForSemantic, semanticKeyFor } from "@/entities/normalization/semantic";
 import { normalizeQuantity, rebaseQuantity } from "@/entities/normalization/units";
@@ -119,8 +125,11 @@ function mergeSystems(
       out.push(incoming);
       continue;
     }
+    const before = { ...hit };
+    delete hit.manufacturerEvidence;
+    delete hit.variantOfEvidence;
     Object.assign(hit, {
-      ...incoming,
+      ...unquoted(incoming),
       specs: mergeSpecs(hit.specs, incoming.specs, judged),
       rfBands: [...new Set([...hit.rfBands, ...incoming.rfBands])],
       aliases: [...new Set([...(hit.aliases ?? []), ...(incoming.aliases ?? [])])],
@@ -134,6 +143,7 @@ function mergeSystems(
         : {}),
       confidence: Math.max(hit.confidence, incoming.confidence),
     });
+    Object.assign(hit, linkQuotes(hit, [incoming, before]));
   }
   return out;
 }
@@ -167,15 +177,17 @@ function withPrimarySlice(e: Extraction): Extraction {
     const held = new Set(slices.flatMap((s) => (of(s) ?? []).map((x) => JSON.stringify(x))));
     return top.filter((x) => !held.has(JSON.stringify(x)));
   };
-  const variantOf = e.systems?.find((s) => nameKey(s.name) === nameKey(e.name!))?.variantOf;
+  const listed = e.systems?.find((s) => nameKey(s.name) === nameKey(e.name!));
   const primary: SystemExtraction = {
     name: e.name,
     topLevel: true,
     ...(e.matchId ? { matchId: e.matchId } : {}),
-    ...(variantOf ? { variantOf } : {}),
+    ...(listed?.variantOf ? { variantOf: listed.variantOf } : {}),
+    ...(listed?.variantOfEvidence ? { variantOfEvidence: listed.variantOfEvidence } : {}),
     ...(e.domain ? { domain: e.domain } : {}),
     ...(e.origin ? { origin: e.origin } : {}),
     ...(e.manufacturer ? { manufacturer: e.manufacturer } : {}),
+    ...(e.manufacturerEvidence ? { manufacturerEvidence: e.manufacturerEvidence } : {}),
     operators: e.operators,
     ...(e.propulsion ? { propulsion: e.propulsion } : {}),
     ...(e.installation ? { installation: e.installation } : {}),
@@ -260,8 +272,12 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
     withoutContested(refinement, base),
     aiJudged,
   );
+  const refined = (s: DetectedSystem) =>
+    (refinement.systems ?? []).filter(
+      (x) => (s.matchId && s.matchId === x.matchId) || nameKey(s.name) === nameKey(x.name),
+    );
   const systems = [
-    ...baseSystems,
+    ...baseSystems.map((s) => ({ ...s, ...linkQuotes(s, [s, ...refined(s)]) })),
     ...(refinement.systems ?? []).filter(
       (x) =>
         !baseSystems.some(
@@ -270,7 +286,8 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
     ),
   ];
   // With no name from the AI, the base name stands only if it is itself a catalog match.
-  const { name: baseName, ...baseRest } = base;
+  const { name: baseName, ...baseRest } = unquoted(base);
+  const manufacturer = refinement.manufacturer ?? base.manufacturer;
   const name = refinement.name ?? (!aiJudged || base.matchId ? baseName : undefined);
   // The AI's confidence is the verdict on identity, so the heuristic cannot inflate it - except
   // when the AI found nothing and only catalog matches remain to vouch for the post.
@@ -280,8 +297,9 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
       : Math.max(base.confidence, refinement.confidence);
   return {
     ...baseRest,
-    ...refinement,
+    ...unquoted(refinement),
     ...(name ? { name } : {}),
+    ...(manufacturer ? linkQuotes({ manufacturer }, [refinement, base]) : {}),
     aliases: [...new Set([...base.aliases, ...refinement.aliases])],
     operators,
     specs: mergeSpecs(base.specs, refinement.specs, aiJudged),

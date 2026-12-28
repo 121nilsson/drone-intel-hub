@@ -63,6 +63,8 @@ export function factKeys(d: Drone): Set<string> {
   for (const l of d.organizationLinks ?? []) {
     keys.add(key("organization", l.organizationId, l.role));
     if (l.evidence) keys.add(key("organization", l.organizationId, l.role, "evidence"));
+    for (const c of l.citations ?? [])
+      keys.add(key("organization", l.organizationId, l.role, "post", c.sourceId));
   }
   for (const c of d.components.flatMap(readingsOf)) keys.add(partFact(c));
   for (const p of (d.payloads ?? []).flatMap(readingsOf)) keys.add(payloadFact(p));
@@ -128,10 +130,18 @@ export function withoutFacts(d: Drone, facts: ReadonlySet<string>): Drone {
   if (d.organizationLinks)
     next.organizationLinks = d.organizationLinks.flatMap((l) => {
       if (has("organization", l.organizationId, l.role)) return [];
-      if (!has("organization", l.organizationId, l.role, "evidence")) return [l];
-      const { evidence: _filled, ...link } = l;
-      void _filled;
-      return [link];
+      const { evidence, citations, ...link } = l;
+      const filled = has("organization", l.organizationId, l.role, "evidence");
+      const left = (citations ?? []).filter(
+        (c) => !has("organization", l.organizationId, l.role, "post", c.sourceId),
+      );
+      return [
+        {
+          ...link,
+          ...(evidence !== undefined && !filled ? { evidence } : {}),
+          ...(left.length ? { citations: left } : {}),
+        },
+      ];
     });
   if (d.payloads)
     next.payloads = withoutReadings(

@@ -3,6 +3,15 @@ import { MAX_MEDIA_PER_POST } from "@/entities/media/types";
 import type { ClaimLineage, Drone, Extraction, SystemExtraction } from "@/entities/drone/types";
 import { phoneticKey, phoneticText } from "@/entities/drone/name-key";
 import { linkVariant } from "@/entities/drone/merge-intelligence";
+import { canonicalId } from "@/entities/drone/identity-group";
+import { linkCounterparts } from "@/entities/drone/relations";
+import {
+  citation,
+  passageNamingBoth,
+  withRelationCitations,
+} from "@/entities/drone/link-citations";
+import { catalogueOf } from "@/shared/infra/catalog-view";
+import type { PipelineDeps } from "./pipeline-types";
 import { mergeLinks, normalizeExtraction, toRFLink } from "@/entities/normalization/apply";
 import type { TaxonomyTerm } from "@/entities/normalization/taxonomy";
 import { getActiveRuleSnapshot } from "@/shared/contracts/rules";
@@ -99,7 +108,7 @@ export function withNormalizedRf(drone: Drone, extraction: Extraction): Drone {
 }
 
 /** Gain counterpart links on an already-stored copy, preserving whatever else it now carries. */
-export function withCounterparts(doc: Drone, ids: readonly string[]): Drone {
+function withCounterparts(doc: Drone, ids: readonly string[]): Drone {
   const next = [...new Set([...doc.counterpartIds, ...ids])].filter((id) => id !== doc.id);
   if (next.length === doc.counterpartIds.length) return doc;
   return { ...doc, counterpartIds: next };
@@ -109,7 +118,7 @@ export function withCounterparts(doc: Drone, ids: readonly string[]): Drone {
  * Reapply one side of a variant link after a conflict. The other side is re-read from the
  * repository, so a concurrent enrichment of either entry is not replaced by a stale copy.
  */
-export function linkVariantReplay(
+function linkVariantReplay(
   fresh: Drone,
   parentId: string,
   childId: string,
@@ -121,6 +130,71 @@ export function linkVariantReplay(
   }
   const parent = drones.get(parentId);
   return parent ? linkVariant(parent, fresh)[1] : fresh;
+}
+
+/** What a post says of a relation it states: `citation`, without the time. */
+type Said = Omit<Parameters<typeof citation>[0], "at">;
+
+/** File `child` under `parent`, with the post that says so on the child where the link is stored. */
+export function fileVariant(
+  drones: PipelineDeps["drones"],
+  parent: Drone,
+  child: Drone,
+  said: Said,
+): void {
+  const cited = citation({ ...said, at: new Date().toISOString() });
+  const byId = new Map(drones.list().map((d) => [d.id, d]));
+  const cite = (doc: Drone) =>
+    cited && doc.id === child.id
+      ? withRelationCitations(
+          doc,
+          [{ ...cited, targetSystemId: parent.id, kind: "variant_of" }],
+          (id) => canonicalId(id, byId),
+        )
+      : doc;
+  for (const linked of linkVariant(parent, child, catalogueOf(drones)))
+    drones.upsert(cite(linked), (fresh) =>
+      cite(linkVariantReplay(fresh, parent.id, child.id, drones)),
+    );
+}
+
+/**
+ * Link `target` with the other systems a post names, from both sides, and return it as stored. No
+ * model states this relation: the pipeline makes it of any two systems one post names, so its quote
+ * is the post's sentence that names both, when there is one.
+ */
+export function fileCounterparts(
+  drones: PipelineDeps["drones"],
+  target: Drone,
+  ids: readonly string[],
+  post: { text: string; sourceId?: string | undefined; source?: string | undefined },
+): Drone {
+  const at = new Date().toISOString();
+  const cited = ids.flatMap((id) => {
+    const other = drones.get(id);
+    const said =
+      other && citation({ ...post, quote: passageNamingBoth(post.text, target, other), at });
+    return said ? [{ ...said, targetSystemId: id, kind: "counterpart_to" as const }] : [];
+  });
+  const cite = (doc: Drone) => (doc.id === target.id ? withRelationCitations(doc, cited) : doc);
+  // The stored documents, not the view: each changed entry is written back as it is.
+  const linked = linkCounterparts(target, [...ids], drones.list());
+  const own = cite(linked.find((x) => x.id === target.id) ?? target);
+  for (const doc of [
+    ...(own === target ? [] : [own]),
+    ...linked.filter((x) => x.id !== target.id),
+  ]) {
+    const gained = doc.id === target.id ? ids : [target.id];
+    drones.upsert(doc, (fresh) =>
+      cite(
+        withCounterparts(
+          fresh,
+          gained.filter((id) => id !== fresh.id && drones.get(id)),
+        ),
+      ),
+    );
+  }
+  return own;
 }
 
 export function stemAndNumber(name: string): { stem: string; number: string } {

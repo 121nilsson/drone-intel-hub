@@ -15,15 +15,15 @@ import {
   annotate,
   applyNormalization,
   collisionKey,
-  linkVariantReplay,
+  fileVariant,
   lineageOf,
   withNormalizedRf,
   readBy,
 } from "./pipeline-internal";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
 import { verifyNewClaims } from "@/entities/drone/verification";
-import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations";
-import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
+import { linkQuotes, readingsOfSystem } from "@/entities/drone/link-citations";
+import { mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { toRFLink } from "@/entities/normalization/apply";
 import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
@@ -48,12 +48,18 @@ export function extractionForSystem(
 }
 
 function sliceExtraction(parent: Extraction, s: SystemExtraction): Extraction {
+  // A model may give the passage in one of the places it names the system, and not in the others.
+  const { manufacturerEvidence, variantOfEvidence } = linkQuotes(s, [
+    s,
+    ...readingsOfSystem(parent, s),
+  ]);
   return {
     name: s.name,
     aliases: s.aliases ?? [],
     ...(s.domain ? { domain: s.domain } : {}),
     ...(s.origin ? { origin: s.origin } : {}),
     ...(s.manufacturer ? { manufacturer: s.manufacturer } : {}),
+    ...(manufacturerEvidence ? { manufacturerEvidence } : {}),
     operators: s.operators ?? [],
     ...(s.propulsion ? { propulsion: s.propulsion } : {}),
     ...(s.installation ? { installation: s.installation } : {}),
@@ -64,6 +70,7 @@ function sliceExtraction(parent: Extraction, s: SystemExtraction): Extraction {
         name: s.name,
         ...(s.matchId ? { matchId: s.matchId } : {}),
         ...(s.variantOf ? { variantOf: s.variantOf } : {}),
+        ...(variantOfEvidence ? { variantOfEvidence } : {}),
         ...(s.matchedVia ? { matchedVia: s.matchedVia } : {}),
       },
     ],
@@ -224,10 +231,12 @@ export function applyRelatedSystems(
         if (slice.variantOf) {
           const parent = storedEntry(d.drones, slice.variantOf);
           if (parent)
-            for (const linked of linkVariant(parent, merged, catalogueOf(d.drones)))
-              d.drones.upsert(linked, (fresh) =>
-                linkVariantReplay(fresh, parent.id, merged.id, d.drones),
-              );
+            fileVariant(d.drones, parent, merged, {
+              sourceId: context.dispatchId,
+              source,
+              quote: extraction.systems?.[0]?.variantOfEvidence,
+              reasoning: extraction.rationale,
+            });
         }
         candidate.status = "merged";
         candidate.resolvedInto = target.id;

@@ -15,6 +15,7 @@ import { componentKey } from "./component-key";
 import { operatorsFor } from "./operator-audit";
 import { partSays, sameMaker } from "./named-part";
 import { addObservations, withoutReadings, type ObservationRules } from "./observation-sources";
+import { addCitation, citation } from "./link-citations";
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -132,12 +133,41 @@ function mergeOrganizationLinks(
       if (mergedConfidence) current.confidence = mergedConfidence;
       if (!current.evidence && normalized.evidence) current.evidence = normalized.evidence;
       if (!current.source && normalized.source) current.source = normalized.source;
+      for (const cited of normalized.citations ?? [])
+        current.citations = addCitation(current.citations ?? [], cited);
     } else {
       byId.set(key, { ...normalized, firstSeen: normalized.firstSeen ?? now });
       out.push(byId.get(key)!);
     }
   }
   return out;
+}
+
+/** The link to the maker a reading names, with what its post says of it. */
+export function makerLinks(
+  e: Pick<Extraction, "manufacturer" | "manufacturerEvidence" | "rationale">,
+  sourceId: string | undefined,
+  source: string | undefined,
+  at: string,
+): OrganizationLink[] {
+  if (!e.manufacturer) return [];
+  const cited = citation({
+    sourceId,
+    source,
+    quote: e.manufacturerEvidence,
+    reasoning: e.rationale,
+    at,
+  });
+  return [
+    {
+      organizationId: organizationKey(e.manufacturer),
+      name: e.manufacturer,
+      role: "manufacturer",
+      firstSeen: at,
+      lastSeen: at,
+      ...(cited ? { citations: [cited] } : {}),
+    },
+  ];
 }
 
 /** Where a merged post's suggestions came from, same convention as the other claim sources. */
@@ -167,18 +197,7 @@ export function mergeDroneIntelligence(
   const withAliases = intakeAliasClaims(drone, extraction.aliases ?? [], ctx);
   const operators = [...new Set([...drone.operators, ...operatorsFor(extraction, drone)])];
   const now = new Date().toISOString();
-  const incomingLinks = extraction.manufacturer
-    ? [
-        {
-          organizationId: organizationKey(extraction.manufacturer),
-          name: extraction.manufacturer,
-          role: "manufacturer" as const,
-          evidence: extraction.rationale,
-          firstSeen: now,
-          lastSeen: now,
-        },
-      ]
-    : [];
+  const incomingLinks = makerLinks(extraction, sourceId, provenance?.source, now);
   const organizationLinks = mergeOrganizationLinks(drone.organizationLinks, incomingLinks, now);
   const withEvents = addReportedEvents(withAliases, extraction.events, {
     source: provenance?.source ?? "unknown",

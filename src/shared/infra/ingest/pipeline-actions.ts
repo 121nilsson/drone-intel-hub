@@ -3,22 +3,21 @@ import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
 import type { PipelineDeps } from "./pipeline-types";
 import {
   applyNormalization,
-  linkVariantReplay,
+  fileCounterparts,
+  fileVariant,
   lineageOf,
-  withCounterparts,
   withNormalizedRf,
   readBy,
 } from "./pipeline-internal";
-import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations";
+import { counterpartIdsFor } from "@/entities/drone/relations";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import {
-  linkVariant,
+  makerLinks,
   mergeDroneIntelligence,
   withObservations,
 } from "@/entities/drone/merge-intelligence";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { addReportedEvents } from "@/entities/drone/reported-events";
-import { organizationKey } from "@/entities/drone/types";
 import { buildConflictMap, intakeAliasClaims } from "@/entities/drone/alias-claims";
 import { toRFLink } from "@/entities/normalization/apply";
 import { verifyNewClaims } from "@/entities/drone/verification";
@@ -97,16 +96,10 @@ export function promote(
     ...(e.manufacturer
       ? {
           manufacturer: e.manufacturer,
-          organizationLinks: [
-            {
-              organizationId: organizationKey(e.manufacturer),
-              name: e.manufacturer,
-              role: "manufacturer",
-              source: c.source,
-              firstSeen: now,
-              lastSeen: now,
-            },
-          ],
+          organizationLinks: makerLinks(e, c.dispatchId, c.source, now).map((link) => ({
+            ...link,
+            source: c.source,
+          })),
         }
       : {}),
     // Likewise its own: the top-level list belongs to the post.
@@ -164,29 +157,22 @@ export function promote(
   // A promoted system often arrives alongside ones already catalogued ("Shahed-136 seen
   // with Geran-2"), so seed its relations from the same systems[] the auto-merge path uses.
   const counterpartIds = counterpartIdsFor(e, catalogueOf(d.drones), drone.id);
-  // The stored documents, not the view: each changed entry is written back as it is.
-  const changed = linkCounterparts(drone, counterpartIds, d.drones.list());
-  for (const c2 of changed) {
-    const gained = c2.id === drone.id ? counterpartIds : [drone.id];
-    d.drones.upsert(c2, (fresh) =>
-      withCounterparts(
-        fresh,
-        gained.filter((id) => id !== fresh.id && d.drones.get(id)),
-      ),
-    );
-  }
-  const variantOf = e.systems?.find((s) => s.name.toLowerCase() === name.toLowerCase())?.variantOf;
-  if (variantOf) {
-    const parent = storedEntry(d.drones, variantOf);
+  const post = { sourceId: c.dispatchId, source: c.source };
+  const linked = fileCounterparts(d.drones, drone, counterpartIds, { ...post, text: c.raw });
+  const own = e.systems?.find((s) => s.name.toLowerCase() === name.toLowerCase());
+  if (own?.variantOf) {
+    const parent = storedEntry(d.drones, own.variantOf);
     const child = d.drones.get(drone.id);
-    if (parent && child) {
-      for (const linked of linkVariant(parent, child, catalogueOf(d.drones)))
-        d.drones.upsert(linked, (fresh) => linkVariantReplay(fresh, parent.id, child.id, d.drones));
-    }
+    if (parent && child)
+      fileVariant(d.drones, parent, child, {
+        ...post,
+        quote: own.variantOfEvidence,
+        reasoning: e.rationale,
+      });
   }
   d.candidates.update(c.id, { status: "promoted", resolvedInto: drone.id });
   // Return the linked version so callers don't hold a stale copy without counterpartIds.
-  return changed.find((x) => x.id === drone.id) ?? drone;
+  return linked;
 }
 
 /** The entry with everything a queued reading states (`e`, normalized) merged in, unverified. */
