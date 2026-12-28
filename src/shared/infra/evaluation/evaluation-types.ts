@@ -75,6 +75,12 @@ export interface EvalFixture {
   /** Specs that must NOT be produced (known bad outputs). */
   forbid?: { semantic: string; value?: number | string; unit?: string }[];
   expectNames?: string[];
+  /**
+   * By expected name: another name the post itself gives the same system, when the catalogue may
+   * hold it as an entry of its own ("Uvision Hero-120" beside "HERO 120"). Filed under either is
+   * right. Read by the probe grader, unlike `nameAliases`, which also holds family names.
+   */
+  sameSystem?: Record<string, string[]>;
   /** Other systems the post names, with no expected figure: recorded with the answers, not graded. */
   otherNames?: string[];
   /** The other names the post itself writes a system as ("Capa-X" for "U050 Capa-X"), by name. */

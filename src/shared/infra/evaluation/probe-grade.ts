@@ -31,6 +31,9 @@ const GRADER_PREFIX = `g${PROBE_GRADER_VERSION}:`;
 /** The stored digest of a check, from the digest of its post and expected answer. */
 export const gradedDigest = (digest: string) => GRADER_PREFIX + digest;
 
+/** The digest of a check's post and expected answer, whichever rules graded it. */
+export const questionOf = (checkDigest: string) => checkDigest.replace(/^g\d+:/, "");
+
 /** Whether a stored check was graded by the rules in force. False for one with no digest. */
 export const gradedAlike = (r: { checkDigest?: string }) =>
   !!r.checkDigest?.startsWith(GRADER_PREFIX);
@@ -84,7 +87,9 @@ export function gradeProbe(
   const checks: ProbeCheck[] = [];
   const cands = outcome.candidates;
   const specsOf = new Map(cands.map((c) => [c, comparableSpecs(c.extraction)]));
-  const expectedKeys = keysOf(fx.expectNames ?? []);
+  /** The keys an expected name answers to: its own, and its other names in the post. */
+  const keysFor = (name: string) => keysOf([name, ...(fx.sameSystem?.[name] ?? [])]);
+  const expectedKeys = new Set((fx.expectNames ?? []).flatMap((n) => [...keysFor(n)]));
 
   // Per candidate: does it stand for the expected system, for another one, or for none named?
   type Standing = "expected" | "other" | "unnamed";
@@ -111,13 +116,13 @@ export function gradeProbe(
   }
 
   for (const name of fx.expectNames ?? []) {
-    const k = phoneticKey(name);
+    const keys = [...keysFor(name)];
     const naming = cands.filter((c) => {
       const own = keysOf(ownNames(c.extraction));
       const matched = c.extraction.matchId
         ? keysOf(outcome.entryNames(c.extraction.matchId))
         : null;
-      return own.has(k) || !!matched?.has(k);
+      return keys.some((k) => own.has(k) || !!matched?.has(k));
     });
     const right = naming.find((c) => standing.get(c) === "expected");
     const misfiled = naming.find((c) => standing.get(c) === "other");
@@ -157,11 +162,11 @@ export function gradeProbe(
   const onOtherAll = cands.filter((c) => standing.get(c) === "other");
   /** Whether a candidate is filed as `name`: its own names or its matched entry's. */
   const names = (c: Candidate, name: string) => {
-    const k = phoneticKey(name);
-    return (
-      keysOf(filedNames(c.extraction)).has(k) ||
-      (!!c.extraction.matchId && keysOf(outcome.entryNames(c.extraction.matchId)).has(k))
-    );
+    const own = keysOf(filedNames(c.extraction));
+    const matched = c.extraction.matchId
+      ? keysOf(outcome.entryNames(c.extraction.matchId))
+      : undefined;
+    return [...keysFor(name)].some((k) => own.has(k) || !!matched?.has(k));
   };
   for (const e of fx.expect) {
     const family = attributeFamily(e.semantic);

@@ -312,6 +312,14 @@ export function ProbePanel() {
       {s && report && (
         <>
           <p className="text-sm">{probeSentence(s)}</p>
+          {report.outdated > 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Left out: {report.outdated} check{report.outdated === 1 ? "" : "s"} of the git corpus,
+              right or wrong, whose post or known answer was changed after the reading, or that were
+              stored before 17 Dec 2026 without a mark of which answer they were read against. A
+              post still in the corpus is read again before the others.
+            </p>
+          )}
           {s.total.checks > 0 && (
             <>
               <Figures cols={3} className="mt-4">
@@ -412,10 +420,11 @@ export function ProbePanel() {
         <Explain>
           <p>
             What is measured: posts whose answer is known before the pipeline reads them are run
-            every night (job evaluation:probes, 02:50 UTC, up to 30 posts, the ones probed longest
-            ago first) through the same chain as a real post: the same extractors and model route,
-            the same prompt, normalization with the stored taxonomy, the evidence brake and matching
-            against the catalogue. Nothing is written; what would have been stored is graded.
+            every night (job evaluation:probes, 02:50 UTC, up to 30 posts, the ones whose answer was
+            corrected since and then the ones probed longest ago first) through the same chain as a
+            real post: the same extractors and model route, the same prompt, normalization with the
+            stored taxonomy, the evidence brake and matching against the catalogue. Nothing is
+            written; what would have been stored is graded.
           </p>
           <p>
             Against what: the git corpus (eval-corpus.json and eval-mismatches.json), written and
@@ -442,7 +451,8 @@ export function ProbePanel() {
             which files a false fact). The bound is the one-sided 95 % upper bound on the wrong
             rate, against the same {budget} budget as the second reader&apos;s controls. Each check
             counts once, at its latest reading in the last 30 days: probing the same post again with
-            the same model mostly repeats the answer. Under 20 checks a stratum is too few to say.
+            the same model mostly repeats the answer. A reading of an answer that was corrected
+            since is not counted, right or wrong. Under 20 checks a stratum is too few to say.
           </p>
           <p>
             What the system does with it (switch PROBE_BRAKE): a model route is withdrawn when the

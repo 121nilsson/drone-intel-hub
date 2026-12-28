@@ -204,6 +204,62 @@ const INVENTED: Record<Lang, readonly string[]> = {
   ru: ["Велтран-7", "Корвалис М2", "Стрелкор-9", "Омбрикс-4"],
 };
 
+/**
+ * The other system a distractor sentence names is drawn from this list. It was the expected names of
+ * eval-corpus.json (2026-12-28) and is written out so that correcting a name there leaves every
+ * other post's distractor, its check digests and the pairs the probe brake reads as they were.
+ * Every name is a system: "Ukrinform", a news agency once expected as one, had its place here until
+ * it was replaced in it ("the Ukrinform has a payload of 3.2 kg"). To take a name out, put another
+ * in its place; a changed length moves the pick of every post.
+ */
+export const DISTRACTOR_NAMES: readonly string[] = [
+  "ADAM-01",
+  "ADAM-02",
+  "Akash",
+  "BERTIL-01",
+  "BERTIL-02",
+  "Banderol",
+  "Bars",
+  "Corsair",
+  "DF-1 Roscherk",
+  "DF-3 Gadyuka",
+  "DF-5 Iskra",
+  "DRAKON",
+  "Freefly Astro Max",
+  "Frodo",
+  "Geran",
+  "Geran-2",
+  "Geran-5",
+  "Giraffe 1X",
+  "K3 SCOUT",
+  "K3 Scout",
+  "KN-30",
+  "M38 MUSV",
+  "MAT1LDA",
+  "MH-60R",
+  "Q6 V2",
+  "SPYS",
+  "San",
+  "Shadowfin",
+  "Shahed",
+  "Sokil",
+  "Spike LR2",
+  "StarGate",
+  "TerMIT",
+  "Troublemaker",
+  "Tyr",
+  "Lancet-3",
+  "Uvision Hero-120",
+  "VESPID",
+  "Zolt",
+  "Zolt Hybrid",
+  "Бомбер",
+  "Гарпия‑А1Е",
+  "Клин",
+  "Ту-300",
+  "Шахед",
+];
+
 function distractorVariant(
   fx: EvalFixture,
   otherNames: readonly string[],
@@ -245,16 +301,13 @@ function distractorVariant(
 }
 
 /**
- * Every variant of the positive fixtures, in fixture order. `pool` is where a distractor's other
- * system is drawn from (all the positives by default): a fixed pool keeps every existing
- * distractor's text, and so its check digests and the pairs the probe brake reads, when posts
- * are added.
+ * Every variant of the positive fixtures, in fixture order. `names` is where a distractor's other
+ * system is drawn from: the probes pass DISTRACTOR_NAMES; by default, the positives' own names.
  */
 export function mutateFixtures(
   positives: readonly EvalFixture[],
-  pool: readonly EvalFixture[] = positives,
+  names: readonly string[] = [...new Set(positives.flatMap((f) => f.expectNames ?? []))].sort(),
 ): ProbeVariant[] {
-  const names = [...new Set(pool.flatMap((f) => f.expectNames ?? []))].sort();
   return positives.flatMap((fx) =>
     [
       unitVariant(fx),

@@ -1,7 +1,4 @@
-import { createHash } from "node:crypto";
 import { PIPELINE_VERSION } from "../ingest/pipeline-version";
-import fs from "node:fs";
-import path from "node:path";
 import { SHARE_SPENT } from "@/entities/ops/loop-shares";
 import { textLanguage } from "@/entities/drone/audit";
 import type { Candidate, Drone } from "@/entities/drone/types";
@@ -19,9 +16,9 @@ import {
 import { serverServices } from "@/shared/infra/server-services.server";
 import { CHARS_PER_TOKEN } from "@/shared/infra/verification/entailment.server";
 import { outputStop } from "@/shared/infra/loop-budget.server";
-import type { EvalFixture } from "./evaluation-types";
-import { mutateFixtures, type ProbeVariant } from "./probe-mutations";
+import { loadProbeFixtures, type ProbeFixture } from "./probe-fixtures.server";
 import { gradedDigest, gradeProbe, probeRoute } from "./probe-grade";
+import { answersInForce, questionDigest } from "./probe-answers.server";
 import { PROBE_RETENTION_DAYS } from "./probe-standing";
 import { awaitingPair } from "./probe-standing.server";
 import { holdBaseline } from "./reread-hold.server";
@@ -63,9 +60,7 @@ function positiveFromEnv(name: string, fallback: number): number {
 /** Posts probed per run, read at call time. */
 export const probesPerRun = () => positiveFromEnv("PROBES_PER_RUN", 30);
 
-export interface ProbeFixture extends ProbeVariant {
-  kind: "positive" | "negative" | "mutation" | "seed" | "external";
-}
+export { loadProbeFixtures, type ProbeFixture };
 
 /**
  * The audit seed set's answered claims, read through the seed measurement, the one module that
@@ -101,49 +96,6 @@ async function externalProbes(): Promise<ProbeFixture[]> {
     );
     return [];
   }
-}
-
-const MULTI_FILE = "src/test/fixtures/eval-multi.json";
-const CORPUS_FILES = [
-  { file: "src/test/fixtures/eval-corpus.json", kind: "positive" as const },
-  // Real posts that name several systems, each figure answered with its own system: written by
-  // two agents apart and kept where both agreed (scripts/probe-answers-merge.ts).
-  { file: MULTI_FILE, kind: "positive" as const },
-  { file: "src/test/fixtures/eval-mismatches.json", kind: "negative" as const },
-];
-
-/**
- * The git corpus and the deterministic variants of its positive posts (probe-mutations.ts). A
- * missing or unreadable file contributes nothing.
- */
-export function loadProbeFixtures(root = process.cwd()): ProbeFixture[] {
-  const multiIds = new Set<string>();
-  const read: ProbeFixture[] = CORPUS_FILES.flatMap(({ file, kind }) => {
-    const full = path.resolve(root, file);
-    if (!fs.existsSync(full)) return [];
-    try {
-      const arr = JSON.parse(fs.readFileSync(full, "utf8")) as EvalFixture[];
-      if (file === MULTI_FILE) for (const fx of arr) multiIds.add(fx.id);
-      return arr.filter((fx) => fx.text?.trim()).map((fx) => ({ ...fx, kind }));
-    } catch (e) {
-      console.error(`[evaluation:probes] could not read ${file}`, e);
-      return [];
-    }
-  });
-  // Distractor names come from eval-corpus.json alone, as before eval-multi.json was added, so
-  // the existing distractor variants keep their text and pair with their earlier readings.
-  const pool = read.filter((f) => f.kind === "positive" && !multiIds.has(f.id));
-  const variants = mutateFixtures(
-    read.filter((f) => f.kind === "positive"),
-    pool,
-  ).map((v) => ({
-    ...v,
-    kind: "mutation" as const,
-  }));
-  return [...read, ...variants].filter(
-    (fx) =>
-      fx.expect.length || fx.forbid?.length || fx.expectNames?.length || fx.forbidOnTarget?.length,
-  );
 }
 
 /**
@@ -302,12 +254,13 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
   ];
   if (!fixtures.length) return { ...report, reason: "no fixtures in the git corpus" };
 
-  const chosen = pickProbes(
-    fixtures,
-    await services.probes.lastProbed(),
-    opts.limit ?? probesPerRun(),
-    await waitedFor(),
-  );
+  // A post whose answer was corrected since it was read has no reading: it goes first again, and
+  // not a full round of the corpus later.
+  const lastProbed = await services.probes.lastProbed();
+  const answers = answersInForce(fixtures);
+  for (const id of answers.unread(await services.probes.since(PROBE_RETENTION_DAYS)))
+    lastProbed.delete(id);
+  const chosen = pickProbes(fixtures, lastProbed, opts.limit ?? probesPerRun(), await waitedFor());
   const store = await services.backend.documents();
   const [droneDocs, candidateDocs, termDocs] = await Promise.all([
     store.load("drones"),
@@ -390,11 +343,7 @@ async function probeRun(opts: ProbeRunOptions): Promise<ProbeRunReport> {
         ...(fx.kind !== "seed"
           ? {
               pipeline: PIPELINE_VERSION,
-              checkDigest: gradedDigest(
-                createHash("sha256")
-                  .update(JSON.stringify([fx, c.kind, c.family, c.semantic, c.expected]))
-                  .digest("hex"),
-              ),
+              checkDigest: gradedDigest(questionDigest(fx, c)),
               ...(c.kind === "identity" &&
               cands.length === 1 &&
               checks.filter((x) => x.kind === "identity").length === 1 &&
