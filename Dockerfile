@@ -9,6 +9,8 @@ COPY . .
 # Build for a plain Node server instead of the default Cloudflare target.
 ENV NITRO_PRESET=node-server
 RUN npm run build
+# The commit this checkout is on, for the Settings page.
+RUN node scripts/build-commit.mjs deployment/commit
 
 # The people filter's image model (src/entities/media/people-filter.ts): the picture half of CLIP
 # ViT-B/32 (MIT), 89 MB. Pinned to a revision and to its bytes; the build stops if either changed.
@@ -44,6 +46,10 @@ COPY --from=build /app/node_modules/onnxruntime-web/package.json ./node_modules/
 COPY --from=build /app/node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs /app/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm ./node_modules/onnxruntime-web/dist/
 COPY --from=vision /models ./models
 ENV PEOPLE_FILTER_MODEL=/app/models/clip-vit-b32-vision-u8.onnx
+# What the Settings page shows as the version: the commit, and beside it the time the server notes
+# at its first start (plugins/deployment.ts). Not a volume, so every deploy gets a new time.
+COPY --from=build /app/deployment ./deployment
+ENV DEPLOYMENT_DIR=/app/deployment
 # Where stored images go; docker-compose mounts a named volume here.
 RUN mkdir -p /app/media
 ENV NODE_ENV=production PORT=3010

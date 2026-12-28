@@ -1,8 +1,8 @@
 /**
  * Reproducible local image build with declared Git/build identity.
  *
- * The Docker build context excludes .git, so the identity is computed on the host from the exact
- * checkout being built and passed as build args. The build id is derived from the commit and its
+ * The Docker build context holds no more of .git than the reflog, and none of it in a git worktree,
+ * so the identity is computed on the host from the exact checkout being built and passed as build args. The build id is derived from the commit and its
  * tree, so the same code always yields the same id. These values are REGISTERED metadata, not
  * independently verified provenance.
  *

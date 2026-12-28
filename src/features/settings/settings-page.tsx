@@ -9,11 +9,13 @@ import { ModelChain } from "./model-chain";
 import { chosenFirst } from "./settings-view";
 import { Thresholds } from "./thresholds";
 import { useModelRouteReport } from "./use-model-route-report";
+import { Version } from "./version";
 
 const SECTIONS = [
   { id: "appearance", label: "Appearance" },
   { id: "models", label: "Models and fallbacks" },
   { id: "thresholds", label: "Extraction thresholds" },
+  { id: "version", label: "Version" },
 ] as const;
 
 export function SettingsPage() {
@@ -92,6 +94,7 @@ export function SettingsPage() {
       </Panel>
       <ModelChain env={providerEnv} settings={settings} chosen={chosenFirst(route.report)} />
       <Thresholds settings={settings} />
+      <Version />
     </div>
   );
 }

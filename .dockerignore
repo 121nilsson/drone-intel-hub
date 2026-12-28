@@ -7,7 +7,12 @@
 
 .output
 dist
-.git
+# All of git but the reflog of this checkout, which names the commit being built
+# (scripts/build-commit.mjs). It stays in the build stage.
+.git/*
+!.git/logs
+.git/logs/*
+!.git/logs/HEAD
 # Locally stored images are not part of the image; the container has its own volume
 media
 
