@@ -50,6 +50,8 @@ export function mentions(text: string, name: string): boolean {
   const n = name.trim();
   // Two letters match too much prose ("Ka", "FP") to say a sentence names a system.
   if (n.length < 3) return false;
+  // Absent as plain text it is no whole word either, and a pattern costs far more to build.
+  if (!text.toLowerCase().includes(n.toLowerCase())) return false;
   return new RegExp(`(?<![\\p{L}\\p{N}])${escape(n)}(?![\\p{L}\\p{N}])`, "iu").test(text);
 }
 
