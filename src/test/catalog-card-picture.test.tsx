@@ -29,9 +29,9 @@ const pictures = [
 const card = async (kind: string) => {
   let answer!: (v: unknown) => void;
   fetchMediaAssets.mockReturnValueOnce(new Promise((r) => (answer = r)));
-  const { container } = render(<CatalogCard d={d} cp={undefined} pictures={pictures} />);
+  const { container } = render(<CatalogCard d={d} pictures={pictures} />);
   const article = container.querySelector("article")!;
-  // The space is kept, empty, until the reading is known.
+  // The space is kept, without a picture, until the reading is known.
   expect(article.childElementCount).toBe(2);
   expect(article.querySelector("img")).toBeNull();
   answer([{ id: "p", reading: { kind } }]);

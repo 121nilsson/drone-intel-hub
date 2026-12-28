@@ -3,6 +3,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import { evidenceOf, type EvidenceLevel } from "@/entities/drone/evidence";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { organizationKey, type Drone } from "@/entities/drone/types";
+import { countryName, isKnownCountry } from "@/entities/normalization/country";
 import { byFrequency } from "@/shared/ui/facets";
 
 /** Under a system's name: who makes it and what it is, as far as the entry says. */
@@ -10,6 +11,12 @@ export const systemLine = (d: Pick<Drone, "manufacturer" | "domain" | "scope">):
   [d.manufacturer || "Maker not known", d.domain, d.scope && SCOPE_LABEL[d.scope]]
     .filter(Boolean)
     .join(" · ");
+
+/** The same on a card, led by where it is from. A maker recorded as its country is said once. */
+export function cardLine(d: Pick<Drone, "origin" | "manufacturer" | "domain" | "scope">): string {
+  const origin = isKnownCountry(d.origin) ? countryName(d.origin) : "Origin not known";
+  return [...new Set([origin, ...systemLine(d).split(" · ")])].join(" · ");
+}
 
 /** The makers to filter on, most systems first, each under the name most entries spell it with. */
 export function makerChoices(drones: readonly Pick<Drone, "manufacturer">[]) {

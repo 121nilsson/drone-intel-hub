@@ -1,21 +1,24 @@
-import { headlineFigures, type HeadlineFigure } from "@/entities/drone/headline-figure";
-import type { Drone } from "@/entities/drone/types";
 import { grouped } from "@/shared/ui/format";
 
-/** How firmly a figure stands, in words: the same on a card as in the list. */
-export const figureState = (f: {
-  sources: number;
-  disputed: boolean;
-  unconfirmed?: boolean;
-}): string =>
-  [
-    `${f.sources} source${f.sources === 1 ? "" : "s"}`,
-    ...(f.disputed ? ["disputed"] : []),
-    ...(f.unconfirmed ? ["unconfirmed"] : []),
-  ].join(" · ");
+/** How many sources stand behind a figure, in words. */
+export const sourcesText = (n: number): string => `${n} source${n === 1 ? "" : "s"}`;
 
-export const figureText = (f: HeadlineFigure): string => `${f.label} ${grouped(f.display)}`;
+const PLAIN =
+  /^([~≥≤<>]?\s?\d[\d.,]*\+?(?:[–-]\d[\d.,]*\+?)?)\s?(\p{L}{1,4}(?:\/\p{L}{1,2})?|%)?$/u;
 
-/** A card's two figures that say most about what the system can do, each with its standing. */
-export const cardFigures = (d: Drone): { figure: string; state: string }[] =>
-  headlineFigures(d, 2).map((f) => ({ figure: figureText(f), state: figureState(f) }));
+/**
+ * A figure split into its number and its unit, so a list can set the number large and the unit
+ * small. A report's own wording ("3 hours and 20 minutes", "above Mach 5") is not taken apart: it
+ * comes back whole as `text`.
+ */
+export function figureParts(
+  display: string,
+): { value: string; unit?: string; text?: undefined } | { text: string } {
+  const text = grouped(display)
+    // Said as part of the figure's standing instead.
+    .replace(/\s*\(unit not evidenced\)$/, "")
+    .replace(/^(?:approximately|approx\.?|about|roughly)\s+(?=\d)/i, "~")
+    .replace(/(?<=\d\s?)km per hour$/i, "km/h");
+  const m = PLAIN.exec(text);
+  return m ? { value: m[1]!, ...(m[2] ? { unit: m[2] } : {}) } : { text };
+}
