@@ -963,10 +963,35 @@ export interface OrganizationLink {
   country?: string;
   /** Preserves how we learned this association. */
   source?: string;
+  /**
+   * The model's reason, as links were stored until 2026-12-29. Never a quote and no longer written:
+   * of 99 sampled the day before, one stood in any post. What posts say is in `citations`.
+   */
   evidence?: string;
   confidence?: number;
   firstSeen?: string;
   lastSeen?: string;
+  /** The posts behind the link, one citation each (link-citations.ts). */
+  citations?: LinkCitation[];
+}
+
+/** What one post says behind a link between two systems, or a system and an organisation. */
+export interface LinkCitation {
+  /** The post's id. */
+  sourceId: string;
+  /** "Outlet · URL" of the post. */
+  source?: string;
+  /** The post's own words, found in the post when stored. */
+  quote?: string;
+  /** Why the reader says so, when it gave no quote that stands in the post. Never the post's words. */
+  reasoning?: string;
+  at: string;
+}
+
+/** A post's word for a relation of the entry it is stored on. */
+export interface RelationCitation extends LinkCitation {
+  targetSystemId: string;
+  kind: RelationKind;
 }
 
 export function organizationKey(name: string): string {
@@ -1125,6 +1150,11 @@ export interface Drone {
   /** Typed, directed relations to other entries, each stated once (system-hierarchy.ts). */
   relations?: SystemRelationClaim[];
   /**
+   * The posts behind this entry's relations, by target and kind, whether the link is typed or
+   * legacy. Read through `relationCitationsOf` (link-citations.ts).
+   */
+  relationCitations?: RelationCitation[];
+  /**
    * Entries the analyst has said are a different system, though they share names: the family
    * audit does not propose merging them again.
    */
@@ -1273,6 +1303,8 @@ export interface DetectedSystem {
   name: string;
   matchId?: string;
   variantOf?: string;
+  /** Verbatim passage that states `variantOf`. */
+  variantOfEvidence?: string;
   /** How the passage was tied to this system: its name, one of its aliases, or a rule-added alias. */
   matchedVia?: "name" | "alias" | "rule_alias";
 }
@@ -1284,6 +1316,8 @@ export interface SystemExtraction extends DetectedSystem {
   domain?: Domain;
   origin?: string;
   manufacturer?: string;
+  /** Verbatim passage that states `manufacturer`. */
+  manufacturerEvidence?: string;
   organizationLinks?: OrganizationLink[];
   operators?: string[];
   propulsion?: string;
@@ -1324,6 +1358,8 @@ export interface Extraction {
   domain?: Domain;
   origin?: string;
   manufacturer?: string;
+  /** Verbatim passage that states `manufacturer`. */
+  manufacturerEvidence?: string;
   operators: string[];
   propulsion?: string;
   propulsionId?: string;

@@ -1,11 +1,4 @@
-import type {
-  AliasClaim,
-  Drone,
-  DroneReference,
-  OrganizationLink,
-  SpecAttribute,
-  SpecClaim,
-} from "./types";
+import type { AliasClaim, Drone, DroneReference, SpecAttribute, SpecClaim } from "./types";
 import { aliasClaimsFromList, claimsToAliases } from "./alias-claims";
 import { aliasFold } from "./alias-policy";
 import { withActivity } from "./activity";
@@ -15,6 +8,7 @@ import { sameAttribute } from "./spec-engine";
 import { componentKey } from "./component-key";
 import { partSays, sameMaker } from "./named-part";
 import { addObservations } from "./observation-sources";
+import { uniteOrganizationLinks, uniteRelationCitations } from "./link-citations";
 import { cleanRelations } from "./system-hierarchy";
 import { mergeLinks } from "@/entities/normalization/apply";
 
@@ -233,9 +227,12 @@ export function virtualEntry(
     .map((m) => m.identityReview)
     .filter((r): r is NonNullable<Drone["identityReview"]> => !!r)
     .sort((a, b) => (time(b.at) ?? 0) - (time(a.at) ?? 0))[0];
-  const links = dedupe<OrganizationLink>(
-    members.flatMap((m) => m.organizationLinks ?? []),
-    (l) => `${l.organizationId}|${l.role}`,
+  const links = uniteOrganizationLinks(members.flatMap((m) => m.organizationLinks ?? []));
+  const relationCitations = uniteRelationCitations(
+    members
+      .flatMap((m) => m.relationCitations ?? [])
+      .map((c) => ({ ...c, targetSystemId: target(c.targetSystemId) }))
+      .filter((c) => outside(c.targetSystemId)),
   );
   const relations = members.some((m) => m.relations)
     ? cleanRelations(
@@ -302,10 +299,11 @@ export function virtualEntry(
     mergeReason: _why,
     variantOfId: _variantOf,
     relations: _relations,
+    relationCitations: _citations,
     distinctFrom: _distinct,
     ...stored
   } = head;
-  void [_into, _at, _by, _why, _variantOf, _relations, _distinct];
+  void [_into, _at, _by, _why, _variantOf, _relations, _citations, _distinct];
   return {
     ...stored,
     ...(cyrillic ? { cyrillic } : {}),
@@ -371,6 +369,7 @@ export function virtualEntry(
     ...(variantOfId ? { variantOfId } : {}),
     variantIds: mapIds(all((d) => d.variantIds)),
     ...(relations ? { relations } : {}),
+    ...(relationCitations.length ? { relationCitations } : {}),
     ...(systemClass ? { systemClass } : {}),
     ...(flightProfile ? { flightProfile } : {}),
     ...(members.some((m) => m.distinctFrom)
@@ -399,6 +398,7 @@ function canonicalLinks(
 ): Drone {
   const ids = [
     ...(d.relations ?? []).map((r) => r.targetSystemId),
+    ...(d.relationCitations ?? []).map((c) => c.targetSystemId),
     ...(d.distinctFrom ?? []),
     ...d.counterpartIds,
     ...(d.variantOfId ? [d.variantOfId] : []),
@@ -407,7 +407,12 @@ function canonicalLinks(
   if (!ids.some((id) => canon(id) !== id || gone(canon(id)))) return d;
   const fix = (list: readonly string[]) =>
     uniq(list.map(canon)).filter((id) => id !== d.id && !gone(id));
-  const { variantOfId, relations, distinctFrom, variantIds, ...rest } = d;
+  const { variantOfId, relations, relationCitations, distinctFrom, variantIds, ...rest } = d;
+  const citations = uniteRelationCitations(
+    (relationCitations ?? [])
+      .map((c) => ({ ...c, targetSystemId: canon(c.targetSystemId) }))
+      .filter((c) => c.targetSystemId !== d.id && !gone(c.targetSystemId)),
+  );
   const parent = variantOfId ? canon(variantOfId) : undefined;
   return {
     ...rest,
@@ -425,6 +430,7 @@ function canonicalLinks(
           ),
         }
       : {}),
+    ...(citations.length ? { relationCitations: citations } : {}),
     viewOf: [d.id],
   };
 }

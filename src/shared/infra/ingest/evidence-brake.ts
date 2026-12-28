@@ -149,6 +149,32 @@ export function brakeObservations(raw: string, extraction: Extraction): number {
   return dropped;
 }
 
+/**
+ * The same brake for the passages behind a maker and a parent (link-citations.ts), on one reader's
+ * answer before it is joined with another's, so that a misquote does not displace a quote. The link
+ * itself stays without one: it then shows the model's reason, marked as that. `text` is the post's
+ * own, without what was read in its images.
+ */
+export function brakeLinkQuotes(text: string, extraction: Extraction): Extraction {
+  const folded = fold(text);
+  const stands = (quote: string | undefined) => !!quote?.trim() && folded.includes(fold(quote));
+  const held = <T extends { manufacturerEvidence?: string; variantOfEvidence?: string }>(
+    e: T,
+  ): T => {
+    const next = { ...e };
+    if (!stands(e.manufacturerEvidence)) delete next.manufacturerEvidence;
+    if (!stands(e.variantOfEvidence)) delete next.variantOfEvidence;
+    return next;
+  };
+  return {
+    ...held(extraction),
+    ...(extraction.systems ? { systems: extraction.systems.map(held) } : {}),
+    ...(extraction.systemExtractions
+      ? { systemExtractions: extraction.systemExtractions.map(held) }
+      : {}),
+  };
+}
+
 /** What a figure says, so two equal copies of it are one figure to judge and repair. */
 const figureKey = (s: ExtractedSpec) =>
   JSON.stringify([s.key, s.label, String(s.value), s.unit ?? "", s.evidence ?? s.raw ?? ""]);

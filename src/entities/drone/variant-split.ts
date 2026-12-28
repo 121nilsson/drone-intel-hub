@@ -85,7 +85,8 @@ export function variantEntry(
     origin: parent.origin,
     ...(parent.manufacturer ? { manufacturer: parent.manufacturer } : {}),
     ...(parent.organizationLinks?.length
-      ? { organizationLinks: parent.organizationLinks.map((l) => ({ ...l })) }
+      ? // What the posts say is said of the parent.
+        { organizationLinks: parent.organizationLinks.map(({ citations: _of, ...l }) => l) }
       : {}),
     operators: [],
     propulsion: parent.propulsion,

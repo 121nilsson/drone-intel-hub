@@ -46,6 +46,7 @@ export async function confirmedVersion(storage: ConfirmedDroneEdits, doc: Drone)
 export function linksTo(drone: Drone, id: string): boolean {
   return (
     (drone.relations ?? []).some((r) => r.targetSystemId === id) ||
+    (drone.relationCitations ?? []).some((c) => c.targetSystemId === id) ||
     (drone.distinctFrom ?? []).includes(id) ||
     drone.counterpartIds.includes(id) ||
     drone.variantOfId === id ||
