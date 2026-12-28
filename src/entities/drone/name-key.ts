@@ -358,17 +358,16 @@ export function mentionsPhonetic(text: string, name: string): boolean {
   return inflected && stem && hay.includes(stem) ? inflected.test(hay) : false;
 }
 
-/**
- * Compiled patterns per name. The verifier checks every claim against every catalog name, and a
- * backfill multiplies that out, so each pattern is built once. Never global, so never stateful.
- */
-const exactPatterns = new Map<string, RegExp>();
-
 /** The lowercased form of the last text searched, for the substring pre-check in mentions(). */
 let lastExactText = "";
 let lastExactLower = "";
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** What stands before and after a whole name. One pattern for all names: compiling one per name, */
+/** with these classes, took most of the time of a pass over the catalogue. */
+const JOINS_BEFORE = /[\p{L}\p{N}-]$/u;
+const JOINS_AFTER = /^(?:[\p{L}\p{N}]|-\p{N})/u;
 
 /** Exact token-boundary match: "Geran-2" never matches inside "Geran-5" or "Geran-25". */
 export function mentions(text: string, name: string): boolean {
@@ -380,13 +379,25 @@ export function mentions(text: string, name: string): boolean {
     lastExactText = text;
     lastExactLower = text.toLowerCase();
   }
-  if (!lastExactLower.includes(trimmed.toLowerCase())) return false;
-  let re = exactPatterns.get(trimmed);
-  if (!re) {
-    re = new RegExp(`(?<![\\p{L}\\p{N}-])${escapeRe(trimmed)}(?![\\p{L}\\p{N}]|-\\p{N})`, "iu");
-    exactPatterns.set(trimmed, re);
+  const lower = trimmed.toLowerCase();
+  let at = lastExactLower.indexOf(lower);
+  if (at < 0) return false;
+  // Where lower case is longer than the letter it came from ("İ"), places in it are not the text's.
+  if (lastExactLower.length !== text.length || lower.length !== trimmed.length)
+    return new RegExp(
+      `(?<![\\p{L}\\p{N}-])${escapeRe(trimmed)}(?![\\p{L}\\p{N}]|-\\p{N})`,
+      "iu",
+    ).test(text);
+  for (; at >= 0; at = lastExactLower.indexOf(lower, at + 1)) {
+    const end = at + lower.length;
+    // Two units on each side: a letter outside the basic plane takes both.
+    if (
+      !JOINS_BEFORE.test(text.slice(Math.max(0, at - 2), at)) &&
+      !JOINS_AFTER.test(text.slice(end, end + 3))
+    )
+      return true;
   }
-  return re.test(text);
+  return false;
 }
 
 /**
