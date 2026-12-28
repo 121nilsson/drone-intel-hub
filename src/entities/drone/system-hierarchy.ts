@@ -606,8 +606,8 @@ function withoutLegacyLinks(drone: Drone, otherId: string, at: string): Drone {
 }
 
 /**
- * The first counterpart of every entry, from one pass over the catalogue: what a list of cards
- * needs, without resolving every entry against every other on each render.
+ * The first counterpart of every entry, from one pass over the catalogue, without resolving every
+ * entry against every other.
  */
 export function firstCounterparts(catalog: readonly Drone[]): Map<string, Drone> {
   const byId = new Map(catalog.map((d) => [d.id, d]));

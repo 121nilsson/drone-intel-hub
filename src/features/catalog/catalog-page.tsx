@@ -19,10 +19,10 @@ import {
 import { headlineFigure, type HeadlineFigure } from "@/entities/drone/headline-figure";
 import { ROLE_LABEL, ROLES, roleFacetsOf, type Role } from "@/entities/drone/role-class";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
-import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
 import { picturesBySystem, withAllLinked } from "@/entities/media/system-picture";
 import { ieeeLabel } from "@/entities/normalization/bands";
+import { countryText } from "@/entities/normalization/country";
 import { effectiveIeeeBands } from "@/entities/normalization/rf";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
 import { bandChoices } from "@/features/catalog/band-choices";
@@ -126,7 +126,7 @@ function activeFilters(
       });
   };
   list("domains", (v) => v);
-  list("origin", (v) => <CountryBadge code={v} />);
+  list("origin", (v) => <CountryBadge code={v} />, countryText);
   list(
     "operators",
     (v) => (
@@ -134,7 +134,7 @@ function activeFilters(
         Op <CountryBadge code={v} />
       </>
     ),
-    (v) => `operator ${v}`,
+    (v) => `operator ${countryText(v)}`,
   );
   list(
     "makers",
@@ -307,8 +307,6 @@ export function CatalogPage({
     () => (view === "cards" ? withAllLinked(picturesBySystem(posts), linked, drones) : undefined),
     [view, posts, linked, drones],
   );
-  // One pass over the catalogue for every card's counterpart, not one resolution per card.
-  const counterparts = useMemo(() => firstCounterparts(drones), [drones]);
   const sorted = useMemo(() => {
     const { sort } = search;
     const list = [...results];
@@ -365,21 +363,20 @@ export function CatalogPage({
       {
         id: "origin",
         header: "Origin",
-        width: "5rem",
+        width: "6rem",
         cell: (d) => <CountryBadge code={d.origin} />,
       },
       {
         id: "headline",
         header: asked ? "Figures asked for" : "Headline figure",
         width: "30%",
-        className: "font-mono text-xs",
         cell: (d) => <Headline figures={figuresOf(d)} />,
       },
       {
         id: "evidence",
         header: "Evidence",
         width: "9.5rem",
-        className: "whitespace-nowrap font-mono text-xs",
+        className: "whitespace-nowrap text-xs",
         cell: (d) => <EvidenceCell d={d} />,
       },
       {
@@ -414,21 +411,12 @@ export function CatalogPage({
         />
       ) : (
         <CardGrid>
-          {sorted.map((d) => {
-            const cp = counterparts.get(d.id);
-            return (
-              <CatalogCard
-                key={d.id}
-                d={d}
-                cp={cp}
-                pictures={pictures?.get(d.id)}
-                asked={asked?.get(d.id)}
-              />
-            );
-          })}
+          {sorted.map((d) => (
+            <CatalogCard key={d.id} d={d} pictures={pictures?.get(d.id)} asked={asked?.get(d.id)} />
+          ))}
         </CardGrid>
       ),
-    [view, columns, sorted, figuresOf, asked, lastReport, counterparts, pictures],
+    [view, columns, sorted, figuresOf, asked, lastReport, pictures],
   );
 
   // The repositories fill asynchronously after SSR; until then every list reads empty, which
@@ -499,6 +487,7 @@ export function CatalogPage({
               value={f.origin}
               onToggle={toggleIn("origin")}
               render={(o) => <CountryBadge code={o} />}
+              searchText={countryText}
             />
             <FacetGroup
               label="Maker"
@@ -516,6 +505,7 @@ export function CatalogPage({
                 value={f.operators}
                 onToggle={toggleIn("operators")}
                 render={(o) => <CountryBadge code={o} />}
+                searchText={countryText}
               />
               <FacetGroup
                 label={`RF band (known for ${opts.known.rf})`}
@@ -571,48 +561,51 @@ export function CatalogPage({
             onChange={setQ}
             placeholder="Search Geran, Герань, Shahed, Kometa, NVIDIA…"
           />
-          <div role="group" aria-label="Evidence" className="flex flex-wrap gap-1.5">
-            <FilterChip pressed={!state.evidence} onClick={() => setEvidence(undefined)}>
-              All {found.length.toLocaleString("en-US")}
-            </FilterChip>
-            {EVIDENCE_LEVELS.map((level) => (
-              <FilterChip
-                key={level}
-                pressed={state.evidence === level}
-                onClick={() => setEvidence(state.evidence === level ? undefined : level)}
-              >
-                {EVIDENCE_LABEL[level]} {evidence[level].toLocaleString("en-US")}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <div role="group" aria-label="Evidence" className="mr-auto flex flex-wrap gap-1.5">
+              <FilterChip pressed={!state.evidence} onClick={() => setEvidence(undefined)}>
+                All {found.length.toLocaleString("en-US")}
               </FilterChip>
-            ))}
+              {EVIDENCE_LEVELS.map((level) => (
+                <FilterChip
+                  key={level}
+                  pressed={state.evidence === level}
+                  onClick={() => setEvidence(state.evidence === level ? undefined : level)}
+                >
+                  {EVIDENCE_LABEL[level]} {evidence[level].toLocaleString("en-US")}
+                </FilterChip>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* The pressed chip shows the number; this says it when a filter changes it. */}
+              <p className="sr-only" role="status">
+                {sorted.length.toLocaleString("en-US")} {sorted.length === 1 ? "system" : "systems"}
+              </p>
+              <Select
+                size="sm"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as CatalogSort)}
+                aria-label="Sort systems"
+              >
+                <option value="name">Sort: name</option>
+                <option value="updated">Sort: recently updated</option>
+                <option value="reported">Sort: latest report</option>
+                <option value="evidence">Sort: most confirmed</option>
+                <option value="domain">Sort: domain</option>
+              </Select>
+              {view === "cards" && <ImageBlurToggle />}
+              <Segmented
+                label="Catalog view"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "compact", label: "Compact" },
+                  { value: "cards", label: "Cards" },
+                ]}
+              />
+            </div>
           </div>
           <ActiveFilters filters={active} onClearAll={clearFacets} />
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="mr-auto text-xs text-muted-foreground" role="status">
-              {sorted.length.toLocaleString("en-US")} systems
-            </p>
-            <Select
-              size="sm"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as CatalogSort)}
-              aria-label="Sort systems"
-            >
-              <option value="name">Sort: name</option>
-              <option value="updated">Sort: recently updated</option>
-              <option value="reported">Sort: latest report</option>
-              <option value="evidence">Sort: most confirmed</option>
-              <option value="domain">Sort: domain</option>
-            </Select>
-            {view === "cards" && <ImageBlurToggle />}
-            <Segmented
-              label="Catalog view"
-              value={view}
-              onChange={setView}
-              options={[
-                { value: "compact", label: "Compact" },
-                { value: "cards", label: "Cards" },
-              ]}
-            />
-          </div>
         </div>
         {sorted.length === 0 ? (
           drones.length ? (

@@ -8,6 +8,7 @@ import { contractsForDrone } from "@/entities/procurement/match";
 import type { Procurement } from "@/entities/procurement/types";
 import { useProcurements } from "@/shared/infra/use-procurements";
 import { useAttached, useDrones } from "@/shared/infra/use-services";
+import { countryText } from "@/entities/normalization/country";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SearchInput } from "@/shared/ui/fields";
@@ -237,7 +238,7 @@ export function ProcurementPage({
     values.map((v) => ({
       id: `${key}-${v}`,
       label: key === "countries" ? <CountryBadge code={v} /> : label(v),
-      text: label(v),
+      text: key === "countries" ? countryText(v) : label(v),
       clear: () => toggle(key, v),
     }));
   const active: ActiveFilter[] = [
@@ -338,6 +339,7 @@ export function ProcurementPage({
               value={state.countries}
               onToggle={(v) => toggle("countries", v)}
               render={(v) => <CountryBadge code={v} />}
+              searchText={countryText}
             />
             <FacetGroup
               label="Currency"

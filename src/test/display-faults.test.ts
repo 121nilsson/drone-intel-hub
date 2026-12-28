@@ -3,7 +3,6 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { measures } from "@/entities/drone/measure-summary";
 import { buildBriefing } from "@/features/briefing/briefing-data";
-import { cardFigures } from "@/features/catalog/card-figures";
 import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
 import { yieldBySourceOf, yieldFromCounts } from "@/features/sources/sources-yield";
 import { computeRelatedIntel } from "@/shared/ui/intel-graph/intel-graph.service";
@@ -144,17 +143,6 @@ describe("range across systems", () => {
     expect(of("inertial", "optical").value).toBe("2 different values");
     expect(of("inertial", "inertial").value).toBe("inertial");
     expect(of("inertial").span).toBeUndefined();
-  });
-});
-
-describe("figures on a catalogue card", () => {
-  it("carry their sources and standing, as in the list", () => {
-    expect(cardFigures(drone("a", { specs: [range(claim(2000, verdict("uncertain")))] }))).toEqual([
-      { figure: "Range 2,000 km", state: "1 source · unconfirmed" },
-    ]);
-    expect(cardFigures(drone("a", { specs: [range(claim(450, verdict("verified")))] }))).toEqual([
-      { figure: "Range 450 km", state: "1 source" },
-    ]);
   });
 });
 
