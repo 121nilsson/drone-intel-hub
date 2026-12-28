@@ -1,0 +1,60 @@
+import type { LinkKind } from "./types";
+
+/** How often a kind of link was right, among links read by hand against their quotes. */
+export interface KindMeasurement {
+  right: number;
+  read: number;
+  /** ISO date of the reading. */
+  at: string;
+}
+
+export interface KindInfo {
+  /** Read from the link's start: "Geran-2 carries Kometa-M". */
+  label: string;
+  /** Read from its end: "Kometa-M is carried by Geran-2". */
+  inverse: string;
+  /** Among links whose quote names both ends. Absent: not measured. */
+  measured?: KindMeasurement;
+}
+
+export const KINDS: Record<LinkKind, KindInfo> = {
+  variant_of: { label: "is a variant of", inverse: "has the variant" },
+  derived_from: { label: "is derived from", inverse: "is the origin of" },
+  subsystem_of: { label: "is a subsystem of", inverse: "has the subsystem" },
+  effector_for: { label: "is an effector for", inverse: "fires" },
+  carried_by: { label: "is carried by", inverse: "carries" },
+  counterpart_to: { label: "is a counterpart to", inverse: "is a counterpart to" },
+  carries: {
+    label: "has the part",
+    inverse: "is a part of",
+    measured: { right: 146, read: 150, at: "2026-12-28" },
+  },
+  part_made_by: { label: "is made by", inverse: "makes the part" },
+  made_by: { label: "is made by", inverse: "makes" },
+  deal_for: {
+    label: "is about",
+    inverse: "is the subject of",
+    measured: { right: 35, read: 40, at: "2026-12-29" },
+  },
+  supplied_by: {
+    label: "is supplied by",
+    inverse: "supplies",
+    measured: { right: 34, read: 40, at: "2026-12-29" },
+  },
+  bought_by: {
+    label: "is bought by",
+    inverse: "buys",
+    measured: { right: 36, read: 41, at: "2026-12-29" },
+  },
+  in_part_family: { label: "shares its name with", inverse: "is the name of" },
+  same_model_name: { label: "has the same model name as", inverse: "has the same model name as" },
+  named_after_maker: { label: "carries the name of", inverse: "gives its name to" },
+};
+
+/** Under this share right, a kind's links are said to be often wrong and a path takes them last. */
+export const KIND_MIN_RIGHT = 0.9;
+
+export const isWeakKind = (kind: LinkKind): boolean => {
+  const m = KINDS[kind].measured;
+  return !!m && m.right / m.read < KIND_MIN_RIGHT;
+};
