@@ -1,0 +1,1685 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Knowledge graph · DRONE//INT</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --base: #0d1013;
+        --panel: #14191e;
+        --line: #2a323b;
+        --muted: #a0afbd;
+        --ink: #eef3f8;
+        --accent: #94d0ff;
+        --amber: #f7bd65;
+        --mono: "Cascadia Mono", Consolas, monospace;
+      }
+      body {
+        margin: 0;
+        background: var(--base);
+        color: var(--ink);
+        font:
+          14px/1.45 "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        border: none;
+        background: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 0;
+      }
+      button:hover,
+      select:hover {
+        background: #242f3a;
+        color: white;
+      }
+      button:disabled {
+        opacity: 0.42;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      .icon {
+        width: 17px;
+        height: 17px;
+        flex: none;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .push {
+        margin-left: auto;
+      }
+      .muted,
+      small {
+        color: var(--muted);
+      }
+      small {
+        font-size: 12px;
+      }
+      .wrap {
+        width: min(94%, 1480px);
+        margin: auto;
+      }
+      header {
+        background: #14181c;
+        border-bottom: 1px solid var(--line);
+      }
+      header > .wrap {
+        height: 61px;
+        gap: 18px;
+        color: var(--muted);
+      }
+      .brand {
+        font: bold 17px var(--mono);
+        letter-spacing: 0.055em;
+        color: white;
+        border-right: 1px solid #36404b;
+        padding-right: 24px;
+        gap: 0;
+      }
+      .brand b,
+      .brand .icon {
+        color: var(--accent);
+      }
+      .brand .icon {
+        width: 27px;
+        height: 27px;
+        margin-right: 10px;
+      }
+      .crumb {
+        gap: 12px;
+        font-size: 13px;
+      }
+      .crumb strong {
+        font-weight: 500;
+        color: var(--ink);
+      }
+      .demo {
+        color: #b6c4d2;
+        font: 11px var(--mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        gap: 7px;
+      }
+      .demo .icon {
+        width: 15px;
+      }
+      .titlebar {
+        padding: 21px 0 19px;
+        gap: 18px;
+      }
+      h1 {
+        font-size: clamp(23px, 2vw, 30px);
+        letter-spacing: -0.04em;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      #count {
+        font: 12px var(--mono);
+        margin-top: 7px;
+        color: var(--muted);
+      }
+      .actions {
+        gap: 10px;
+        margin-left: auto;
+      }
+      .control,
+      .switch,
+      .search,
+      select {
+        height: 38px;
+        border: 1px solid #36414c;
+        border-radius: 7px;
+        background: var(--panel);
+        font-size: 13px;
+      }
+      .control {
+        padding: 0 13px;
+        font-weight: 500;
+      }
+      .switch {
+        padding: 3px;
+        gap: 2px;
+        background: #101419;
+      }
+      .switch button {
+        border-radius: 4px;
+        height: 100%;
+        padding: 0 12px;
+        color: var(--muted);
+      }
+      .switch [aria-pressed="true"] {
+        color: #e1effe;
+        background: #293846;
+        box-shadow: inset 0 0 0 1px #394f64;
+      }
+      .search {
+        width: clamp(200px, 21vw, 290px);
+        padding: 0 10px;
+        gap: 8px;
+        color: var(--muted);
+      }
+      .search:focus-within {
+        border-color: var(--accent);
+      }
+      input {
+        min-width: 0;
+        flex: 1;
+        background: none;
+        border: 0;
+        outline: none !important;
+        color: white;
+      }
+      input::placeholder {
+        color: #95a3b1;
+      }
+      kbd {
+        font: 12px var(--mono);
+        border: 1px solid #39444e;
+        border-radius: 4px;
+        padding: 2px 6px;
+      }
+      .popwrap {
+        position: relative;
+      }
+      .pop {
+        position: absolute;
+        z-index: 5;
+        right: 0;
+        top: calc(100% + 8px);
+        padding: 12px;
+        border: 1px solid #3b4855;
+        border-radius: 10px;
+        background: #192129;
+        box-shadow: 0 15px 35px #0008;
+        width: 276px;
+        max-height: 60vh;
+        overflow: auto;
+      }
+      #hits {
+        left: 0;
+        padding: 6px;
+        max-width: 90vw;
+      }
+      #hits button {
+        width: 100%;
+        justify-content: flex-start;
+        padding: 10px;
+        border-radius: 5px;
+      }
+      #filters {
+        display: grid;
+        gap: 13px;
+        text-align: left;
+        padding: 17px;
+      }
+      #filters label {
+        display: grid;
+        gap: 6px;
+        color: #bfced9;
+        font-size: 13px;
+      }
+      select {
+        padding: 0 8px;
+        width: 100%;
+        color: white;
+      }
+      .active {
+        color: var(--accent);
+        border-color: #5481a4;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(330px, 26vw, 385px);
+        height: max(630px, calc(100dvh - 190px));
+        max-height: 980px;
+        background: var(--panel);
+        border: 1px solid #303a45;
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .workspace {
+        display: flex;
+        min-width: 0;
+        min-height: 0;
+        flex-direction: column;
+        background: #10161c;
+      }
+      .stage {
+        position: relative;
+        min-height: 0;
+        flex: 1;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse at 48% 49%, #1d334850, transparent 65%),
+          radial-gradient(#25313d 0.9px, transparent 1.15px) center/21px 21px,
+          #10161c;
+      }
+      #network {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+      }
+      #network:active {
+        cursor: grabbing;
+      }
+      .node,
+      .edge {
+        cursor: pointer;
+        outline: none;
+      }
+      .node text {
+        font-size: 15px;
+        font-weight: 600;
+        fill: #edf3f9;
+        paint-order: stroke;
+        stroke: #10161c;
+        stroke-width: 6;
+        stroke-linejoin: round;
+      }
+      .node .orb {
+        fill: color-mix(in srgb, var(--c) 12%, #101821);
+        stroke: var(--c);
+        stroke-width: 1.55;
+      }
+      .node:hover .orb,
+      .node:focus-visible .orb,
+      .node.selected .orb {
+        fill: color-mix(in srgb, var(--c) 24%, #101821);
+        stroke-width: 2.5;
+      }
+      .halo {
+        display: none;
+        fill: none;
+        stroke: var(--c);
+        stroke-width: 1.2;
+      }
+      .selected .halo,
+      .node:hover .halo,
+      .node:focus-visible .halo {
+        display: block;
+      }
+      .selected .orb {
+        filter: drop-shadow(0 0 14px color-mix(in srgb, var(--c) 30%, transparent));
+      }
+      .node.selected text {
+        fill: var(--c);
+        font-size: 18px;
+      }
+      .compact .node text {
+        font-size: 20px;
+      }
+      .compact .node.selected text {
+        font-size: 21px;
+      }
+      .edge polygon {
+        fill: currentColor;
+      }
+      .compact .edge path:not(.hit) {
+        stroke-width: 2;
+      }
+      @media (max-width: 620px) {
+        .compact .node text {
+          font-size: 21px;
+        }
+      }
+      .edge {
+        color: #657f97;
+      }
+      .edge path {
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.45;
+      }
+      .edge path.hit {
+        stroke: transparent;
+        stroke-width: 21;
+      }
+      .edge text {
+        font-size: 12.3px;
+        fill: #b5c5d3;
+      }
+      .edge rect {
+        fill: #131c25;
+        stroke: #304051;
+        stroke-width: 1;
+      }
+      .edge.uncertain,
+      .warn {
+        color: var(--amber);
+      }
+      .uncertain path:not(.hit) {
+        stroke-dasharray: 6 6;
+      }
+      .uncertain text,
+      .edge:hover text,
+      .edge:focus-visible text,
+      .edge.selected text {
+        fill: currentColor;
+      }
+      .uncertain rect,
+      .edge:hover rect,
+      .edge:focus-visible rect,
+      .edge.selected rect {
+        stroke: currentColor;
+      }
+      .edge:hover,
+      .edge:focus-visible,
+      .edge.selected {
+        color: #c3e4ff;
+      }
+      .edge:is(:hover, :focus-visible, .selected) path:not(.hit) {
+        stroke-width: 2.6;
+      }
+      .float {
+        position: absolute;
+        display: flex;
+        gap: 0;
+        background: #151d25f5;
+        border: 1px solid #33404b;
+        border-radius: 7px;
+        box-shadow: 0 3px 12px #0003;
+      }
+      .float button,
+      .square {
+        width: 35px;
+        height: 35px;
+        border-radius: 6px;
+      }
+      .zoom {
+        bottom: 16px;
+        left: 16px;
+        align-items: center;
+      }
+      .zoom span {
+        font: 12px var(--mono);
+        min-width: 44px;
+        text-align: center;
+      }
+      #fit {
+        border-left: 1px solid #33404b;
+      }
+      #reset {
+        top: 16px;
+        left: 16px;
+        padding: 8px 11px;
+        gap: 7px;
+        font-size: 12px;
+      }
+      .keys {
+        border-top: 1px solid var(--line);
+        padding: 12px 18px;
+        gap: 6px 16px;
+        flex-wrap: wrap;
+        background: var(--panel);
+        font-size: 12px;
+        color: #c1ceda;
+      }
+      .keys button {
+        padding: 4px 2px;
+        gap: 7px;
+        border-radius: 4px;
+      }
+      .keys button[aria-pressed="false"] {
+        text-decoration: line-through;
+        color: #82909d;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        background: var(--c);
+        border-radius: 50%;
+      }
+      .dash {
+        width: 19px;
+        border-top: 2px dashed var(--amber);
+      }
+      #empty {
+        position: absolute;
+        inset: 30% 0 auto;
+        text-align: center;
+        padding: 22px;
+      }
+      aside {
+        min-width: 0;
+        min-height: 0;
+        border-left: 1px solid #303a45;
+        overflow: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #364451 transparent;
+      }
+      .pad {
+        padding: 20px 21px;
+      }
+      .eyebrow {
+        font: 600 11px var(--mono);
+        text-transform: uppercase;
+        letter-spacing: 0.11em;
+        color: var(--muted);
+      }
+      .entity {
+        margin: 16px 0 11px;
+      }
+      h2 {
+        font-size: 23px;
+        line-height: 1.18;
+        letter-spacing: -0.03em;
+        font-weight: 600;
+      }
+      h3 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .badge {
+        width: 36px;
+        height: 36px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        border-radius: 9px;
+        border: 1px solid color-mix(in srgb, var(--c) 32%, transparent);
+        background: color-mix(in srgb, var(--c) 10%, transparent);
+        color: var(--c);
+      }
+      .badge .icon {
+        width: 19px;
+        height: 19px;
+      }
+      .entity .badge {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+      }
+      .entity .icon {
+        width: 26px;
+        height: 26px;
+      }
+      .desc {
+        color: #afbdc9;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      .tabs {
+        display: flex;
+        gap: 22px;
+        padding: 0 21px;
+        border-bottom: 1px solid var(--line);
+      }
+      .tabs button {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--muted);
+        height: 40px;
+        border-bottom: 2px solid transparent;
+      }
+      .tabs button[aria-pressed="true"] {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      .num {
+        font: 11px var(--mono);
+        padding: 2px 5px;
+        background: #24303a;
+        border-radius: 4px;
+      }
+      .details {
+        padding: 0 20px;
+      }
+      .item {
+        width: 100%;
+        text-align: left;
+        justify-content: start;
+        padding: 13px 0;
+        gap: 11px;
+        border-bottom: 1px solid var(--line);
+      }
+      .item:hover {
+        background: #1b252e;
+      }
+      .item strong {
+        display: block;
+        font-weight: 550;
+        font-size: 14px;
+      }
+      .item small {
+        display: block;
+        margin-top: 2px;
+      }
+      .item > .icon:last-child {
+        color: #8596a7;
+        margin-left: auto;
+      }
+      .info {
+        padding: 18px 20px;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .back {
+        font-size: 13px;
+        color: var(--accent);
+        height: 30px;
+      }
+      .evidence {
+        margin: 14px 0;
+        padding: 15px;
+        background: #10151a;
+        border: 1px solid #2c3944;
+        border-radius: 8px;
+      }
+      .evidence small {
+        display: block;
+        margin-top: 3px;
+      }
+      blockquote {
+        margin: 12px 0 0;
+        border-left: 2px solid #57728a;
+        padding-left: 12px;
+        color: #c6d3e1;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: #75dfbe;
+      }
+      .chip.warn {
+        color: var(--amber);
+      }
+      #list {
+        height: 100%;
+        overflow: auto;
+        background: #11171d;
+        padding: 5px 20px;
+      }
+      #list .item {
+        display: grid;
+        grid-template-columns: 1fr 0.75fr 1fr 0.85fr auto;
+      }
+      #list .row {
+        font-weight: 500;
+      }
+      #list .selected {
+        background: #1e3040;
+      }
+      footer {
+        padding: 11px 1px 15px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      dialog {
+        max-width: min(420px, 90vw);
+        border: 1px solid #394a59;
+        border-radius: 12px;
+        background: var(--panel);
+        color: inherit;
+        padding: 22px;
+      }
+      dialog::backdrop {
+        background: #0009;
+      }
+      dialog p {
+        margin: 14px 0;
+        color: #beccda;
+      }
+      @media (max-width: 1120px) {
+        main {
+          grid-template-columns: minmax(0, 1fr) 309px;
+        }
+        .keys {
+          gap: 5px 12px;
+        }
+        #list .item {
+          grid-template-columns: 1fr 1fr;
+        }
+        #list .item > .icon {
+          display: none;
+        }
+      }
+      @media (max-width: 940px) {
+        main {
+          display: block;
+          height: auto;
+          max-height: none;
+        }
+        .workspace {
+          height: clamp(450px, 70vw, 640px);
+        }
+        aside {
+          border-left: none;
+          border-top: 1px solid var(--line);
+        }
+        .titlebar {
+          flex-wrap: wrap;
+          gap: 14px;
+        }
+        .actions {
+          margin-left: 0;
+          width: 100%;
+        }
+        .search {
+          width: auto;
+        }
+        #finder {
+          flex: 1;
+          min-width: 0;
+        }
+      }
+      @media (max-width: 620px) {
+        .wrap {
+          width: 94%;
+        }
+        .crumb,
+        .wide,
+        kbd,
+        footer span {
+          display: none;
+        }
+        header > .wrap {
+          gap: 8px;
+          height: 52px;
+        }
+        .brand {
+          font-size: 14px;
+          border: 0;
+          padding: 0;
+        }
+        .brand .icon {
+          width: 22px;
+          margin-right: 6px;
+        }
+        .demo {
+          font-size: 10px;
+        }
+        .titlebar {
+          padding: 15px 0;
+        }
+        .actions {
+          gap: 7px;
+        }
+        .control {
+          padding: 0 10px;
+        }
+        .switch button {
+          padding: 0 8px;
+        }
+        .search {
+          padding: 0 6px;
+          gap: 4px;
+        }
+        #filters {
+          right: -70px;
+        }
+        .workspace {
+          height: clamp(466px, 115vw, 600px);
+        }
+        .keys {
+          padding: 8px 12px;
+          justify-content: center;
+          font-size: 11px;
+          gap: 2px 12px;
+        }
+        .keys .push {
+          margin-left: 0;
+        }
+        .zoom {
+          bottom: 10px;
+          left: 10px;
+        }
+        #reset {
+          left: 10px;
+          top: 10px;
+        }
+        .pad {
+          padding: 16px;
+        }
+        #list {
+          padding: 0 11px;
+        }
+        #list .item {
+          font-size: 12px;
+          gap: 8px;
+        }
+        #list .badge {
+          display: none;
+        }
+        #list .row {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Lucide icons
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The MIT License (MIT) (for portions derived from Feather)
+
+Copyright (c) 2013-2026 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="iRadar" viewBox="0 0 24 24">
+        <path d="M19.07 4.93A10 10 0 0 0 6.99 3.34" />
+        <path d="M4 6h.01" />
+        <path d="M2.29 9.62A10 10 0 1 0 21.31 8.35" />
+        <path d="M16.24 7.76A6 6 0 1 0 8.23 16.67" />
+        <path d="M12 18h.01" />
+        <path d="M17.99 11.66A6 6 0 0 1 15.77 16.67" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="m13.41 10.59 5.66-5.66" />
+      </symbol>
+      <symbol id="iChevronRight" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+      <symbol id="iDatabase" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="5" rx="9" ry="3" />
+        <path d="M3 5V19A9 3 0 0 0 21 19V5" />
+        <path d="M3 12A9 3 0 0 0 21 12" />
+      </symbol>
+      <symbol id="iCircleHelp" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="iSearch" viewBox="0 0 24 24">
+        <path d="m21 21-4.34-4.34" />
+        <circle cx="11" cy="11" r="8" />
+      </symbol>
+      <symbol id="iSlidersHorizontal" viewBox="0 0 24 24">
+        <path d="M10 5H3" />
+        <path d="M12 19H3" />
+        <path d="M14 3v4" />
+        <path d="M16 17v4" />
+        <path d="M21 12h-9" />
+        <path d="M21 19h-5" />
+        <path d="M21 5h-7" />
+        <path d="M8 10v4" />
+        <path d="M8 12H3" />
+      </symbol>
+      <symbol id="iShare2" viewBox="0 0 24 24">
+        <circle cx="18" cy="5" r="3" />
+        <circle cx="6" cy="12" r="3" />
+        <circle cx="18" cy="19" r="3" />
+        <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
+        <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
+      </symbol>
+      <symbol id="iList" viewBox="0 0 24 24">
+        <path d="M3 5h.01" />
+        <path d="M3 12h.01" />
+        <path d="M3 19h.01" />
+        <path d="M8 5h13" />
+        <path d="M8 12h13" />
+        <path d="M8 19h13" />
+      </symbol>
+      <symbol id="iRotateCcw" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </symbol>
+      <symbol id="iMinus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="iPlus" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="M12 5v14" />
+      </symbol>
+      <symbol id="iScan" viewBox="0 0 24 24">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+        <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+        <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+        <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+      </symbol>
+      <symbol id="iMousePointer2" viewBox="0 0 24 24">
+        <path
+          d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"
+        />
+      </symbol>
+      <symbol id="iX" viewBox="0 0 24 24">
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </symbol>
+      <symbol id="iPlane" viewBox="0 0 24 24">
+        <path
+          d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"
+        />
+      </symbol>
+      <symbol id="iLayers" viewBox="0 0 24 24">
+        <path
+          d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"
+        />
+        <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+        <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
+      </symbol>
+      <symbol id="iBuilding2" viewBox="0 0 24 24">
+        <path d="M10 12h4" />
+        <path d="M10 8h4" />
+        <path d="M14 21v-3a2 2 0 0 0-4 0v3" />
+        <path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2" />
+        <path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />
+      </symbol>
+      <symbol id="iCpu" viewBox="0 0 24 24">
+        <path d="M12 20v2" />
+        <path d="M12 2v2" />
+        <path d="M17 20v2" />
+        <path d="M17 2v2" />
+        <path d="M2 12h2" />
+        <path d="M2 17h2" />
+        <path d="M2 7h2" />
+        <path d="M20 12h2" />
+        <path d="M20 17h2" />
+        <path d="M20 7h2" />
+        <path d="M7 20v2" />
+        <path d="M7 2v2" />
+        <rect x="4" y="4" width="16" height="16" rx="2" />
+        <rect x="8" y="8" width="8" height="8" rx="1" />
+      </symbol>
+      <symbol id="iFileText" viewBox="0 0 24 24">
+        <path
+          d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+        />
+        <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+        <path d="M10 9H8" />
+        <path d="M16 13H8" />
+        <path d="M16 17H8" />
+      </symbol>
+      <symbol id="iTriangleAlert" viewBox="0 0 24 24">
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="iCheck" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="iArrowLeft" viewBox="0 0 24 24">
+        <path d="m12 19-7-7 7-7" />
+        <path d="M19 12H5" />
+      </symbol>
+      <symbol id="iArrowDown" viewBox="0 0 24 24">
+        <path d="M12 5v14" />
+        <path d="m19 12-7 7-7-7" />
+      </symbol>
+      <symbol id="iMaximize2" viewBox="0 0 24 24">
+        <path d="M15 3h6v6" />
+        <path d="m21 3-7 7" />
+        <path d="m3 21 7-7" />
+        <path d="M9 21H3v-6" />
+      </symbol>
+      <symbol id="iFocus" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+        <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+        <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+        <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+      </symbol>
+    </svg>
+    <header>
+      <div class="wrap row">
+        <div class="brand row"><i data-icon="Radar"></i>DRONE<b>//</b>INT</div>
+        <div class="crumb row">
+          Catalog <i data-icon="ChevronRight"></i><strong>Knowledge graph</strong>
+        </div>
+        <div class="demo row push"><i data-icon="Database"></i>Demo data</div>
+        <button
+          class="square"
+          id="help"
+          aria-label="How to use the graph"
+          title="How to use the graph"
+        >
+          <i data-icon="CircleHelp"></i>
+        </button>
+      </div>
+    </header>
+    <div class="wrap">
+      <div class="titlebar row">
+        <div>
+          <h1>Knowledge graph</h1>
+          <p id="count" aria-live="polite"></p>
+        </div>
+        <div class="actions row">
+          <div class="popwrap" id="finder">
+            <label class="row search"
+              ><i data-icon="Search"></i
+              ><input
+                id="query"
+                type="search"
+                placeholder="Find entity…"
+                aria-label="Find entity"
+                autocomplete="off"
+              /><kbd>/</kbd></label
+            >
+            <div class="pop" id="hits" hidden></div>
+          </div>
+          <div class="popwrap">
+            <button id="filter" class="control" aria-label="Filters" aria-expanded="false">
+              <i data-icon="SlidersHorizontal"></i><span class="wide">Filters</span>
+            </button>
+            <div id="filters" class="pop" hidden>
+              <label
+                >Evidence<select id="status">
+                  <option value="">All relationships</option>
+                  <option>Supported</option>
+                  <option>Disputed</option>
+                </select></label
+              >
+              <label
+                >Published by<select id="date">
+                  <option value="12">December 2026</option>
+                  <option value="10">October 2026</option>
+                  <option value="8">August 2026</option>
+                </select></label
+              >
+              <button class="control" id="clear">Clear all filters</button>
+            </div>
+          </div>
+          <div class="row switch">
+            <button id="graphMode" aria-label="Graph view">
+              <i data-icon="Share2"></i><span class="wide">Graph</span></button
+            ><button id="listMode" aria-label="List view">
+              <i data-icon="List"></i><span class="wide">List</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <main>
+        <div class="workspace">
+          <div class="stage">
+            <svg id="network" role="group" aria-label="Interactive entity graph"></svg>
+            <div id="list" hidden></div>
+            <button class="float" id="reset" hidden><i data-icon="RotateCcw"></i>Show all</button>
+            <div class="float zoom">
+              <button id="minus" aria-label="Zoom out"><i data-icon="Minus"></i></button
+              ><span id="level"></span
+              ><button id="plus" aria-label="Zoom in"><i data-icon="Plus"></i></button
+              ><button id="fit" title="Fit graph" aria-label="Fit graph">
+                <i data-icon="Scan"></i>
+              </button>
+            </div>
+            <div id="empty" hidden>
+              <h3>No matching relationships</h3>
+              <button class="back" id="emptyReset">Clear all filters</button>
+            </div>
+          </div>
+          <div id="legend" class="row keys"></div>
+        </div>
+        <aside aria-label="Selection details" id="panel"></aside>
+      </main>
+      <footer class="row">
+        <i data-icon="MousePointer2"></i>Select a node or link to inspect it.<span
+          >Drag to pan · Scroll to zoom</span
+        ><button class="push" id="startOver"><i data-icon="RotateCcw"></i>Reset view</button>
+      </footer>
+    </div>
+    <dialog id="guide">
+      <div class="row">
+        <h2>Explore the graph</h2>
+        <button
+          class="square push"
+          aria-label="Close"
+          onclick="document.getElementById('guide').close()"
+        >
+          <i data-icon="X"></i>
+        </button>
+      </div>
+      <p>This standalone demo uses fictional entities, documents and excerpts. Nothing is saved.</p>
+      <p>
+        Select a node to see its connections. Select a line or a connection in the panel to read the
+        supporting reports. Dashed lines mark conflicting reports.
+      </p>
+      <p>
+        Toggle entity types in the legend. Filter by publication date to see which links the
+        documents supported at the time. Search with / to reveal an entity across all filters.
+      </p>
+      <p>
+        Use List for a table of links. Press Enter or Space to select, and Escape to go back from
+        evidence.
+      </p>
+    </dialog>
+    <script>
+      // All names, quotations and dates belong to this fictional example.
+      const $ = (id) => document.getElementById(id);
+      const icon = (name) =>
+        '<svg aria-hidden="true" class="icon"><use href="#i' + name + '"/></svg>';
+      document.querySelectorAll("[data-icon]").forEach((i) => (i.outerHTML = icon(i.dataset.icon)));
+      const types = {
+        System: ["Systems", "#86c5ff", "Plane"],
+        Family: ["Families", "#c1a0ff", "Layers"],
+        Organization: ["Organizations", "#64d8bc", "Building2"],
+        Component: ["Components", "#f6be72", "Cpu"],
+        Document: ["Documents", "#eb9fc0", "FileText"],
+      };
+      const nodes = {
+        m2: [
+          "Kestrel M2",
+          "System",
+          464,
+          268,
+          "Fixed-wing UAV",
+          "Second model in the Kestrel survey family. Reports disagree on the camera fitted to the first production batch.",
+        ],
+        maker: [
+          "Velora Aero",
+          "Organization",
+          184,
+          98,
+          "Aircraft manufacturer",
+          "Developer of the Kestrel survey aircraft.",
+        ],
+        family: [
+          "Kestrel series",
+          "Family",
+          112,
+          268,
+          "Product family",
+          "A line of fixed-wing aircraft for aerial surveys.",
+        ],
+        m1: [
+          "Kestrel M1",
+          "System",
+          198,
+          456,
+          "Fixed-wing UAV",
+          "The original Kestrel survey aircraft.",
+        ],
+        v4: [
+          "Iris V4",
+          "Component",
+          711,
+          98,
+          "Camera module",
+          "The current camera module in the Iris series.",
+        ],
+        supplier: [
+          "Luma Optics",
+          "Organization",
+          828,
+          268,
+          "Optics manufacturer",
+          "Developer of the Iris camera family.",
+        ],
+        v3: [
+          "Iris V3",
+          "Component",
+          708,
+          456,
+          "Camera module",
+          "Earlier member of the Iris camera family.",
+        ],
+        sheet: [
+          "M2 datasheet",
+          "Document",
+          464,
+          59,
+          "Product sheet · Aug 2026",
+          "Velora Aero’s published specification for the M2.",
+        ],
+        report: [
+          "Survey review",
+          "Document",
+          464,
+          489,
+          "Field report · Oct 2026",
+          "A review of the first batch of M2 survey aircraft.",
+        ],
+      };
+      const docs = {
+        guide: [
+          "Kestrel catalog",
+          "Velora Aero",
+          "12 Jun",
+          6,
+          "We build both aircraft in the Kestrel series. The new M2 succeeds the M1.",
+        ],
+        sheet: [
+          "M2 datasheet",
+          "Velora Aero",
+          "24 Aug",
+          8,
+          "Our Kestrel M2 includes an Iris V4 camera in the standard package.",
+        ],
+        optics: [
+          "Iris product guide",
+          "Luma Optics",
+          "19 Jul",
+          7,
+          "Our Iris V4 joins the V3 in the compact camera range.",
+        ],
+        report: [
+          "Survey review",
+          "Field Journal",
+          "06 Oct",
+          10,
+          "The first production batch of Kestrel M2 aircraft shipped with Iris V3 cameras.",
+        ],
+        note: [
+          "Batch clarification",
+          "Velora Aero",
+          "04 Dec",
+          12,
+          "All first-batch M2 units shipped with the Iris V4. No production M2 shipped with the V3.",
+        ],
+        test: [
+          "Camera inspection",
+          "Airframe Lab",
+          "19 Sep",
+          9,
+          "Our inspection of a Kestrel M2 demonstrator identified its camera as the Iris V4.",
+        ],
+      };
+      // Explicit label positions keep the small demonstration network reproducible.
+      const links = [
+        ["m2", "maker", "Built by", "Builds", 322, 175, ["guide", "sheet"]],
+        ["m2", "family", "Part of", "Includes", 281, 268, ["guide"]],
+        ["m2", "v4", "Uses", "Used by", 593, 181, ["sheet", "test", "note"]],
+        ["m2", "v3", "Uses", "Used by", 593, 368, ["report", "note"], "note"],
+        ["m2", "m1", "Succeeds", "Precedes", 329, 368, ["guide"]],
+        ["sheet", "m2", "Describes", "Described in", 464, 173, ["sheet"]],
+        ["report", "m2", "Reviews", "Reviewed in", 464, 398, ["report"]],
+        ["m1", "family", "Part of", "Includes", 147, 372, ["guide"]],
+        ["v4", "supplier", "Made by", "Makes", 788, 186, ["optics"]],
+        ["v3", "supplier", "Made by", "Makes", 780, 373, ["optics"]],
+        ["maker", "sheet", "Published", "Issued by", 326, 78, ["sheet"]],
+        ["report", "v3", "Mentions", "Named in", 584, 475, ["report"]],
+      ].map(([a, b, label, inverse, x, y, refs, against], id) => ({
+        a,
+        b,
+        label,
+        inverse,
+        x,
+        y,
+        refs,
+        against,
+        id,
+      }));
+      const all = Object.keys(nodes),
+        hiddenTypes = new Set();
+      let selected = "m2",
+        edge = null,
+        tab = "Connections",
+        mode = "Graph",
+        focus = null,
+        visible = [],
+        shown = [];
+      const color = (k) => types[nodes[k][1]][1];
+      const symbol = (k) => types[nodes[k][1]][2];
+      const badge = (k) =>
+        '<span class="badge" style="--c:' + color(k) + '">' + icon(symbol(k)) + "</span>";
+      const other = (e, k) => (e.a === k ? e.b : e.a);
+      const has = (e, k) => e.a === k || e.b === k;
+      const refs = (e) => e.refs.filter((r) => docs[r][3] <= +$("date").value);
+      const disputed = (e) => refs(e).includes(e.against);
+      const status = (e) => (disputed(e) ? "Disputed" : "Supported");
+      const chip = (e) =>
+        '<span class="chip ' +
+        (disputed(e) ? "warn" : "") +
+        '">' +
+        icon(disputed(e) ? "TriangleAlert" : "Check") +
+        status(e) +
+        "</span>";
+      const name = (k) => nodes[k][0];
+      const number = (n, t) => n + " " + t + (n === 1 ? "" : "s");
+      function render(fit = true) {
+        visible = links.filter(
+          (e) =>
+            refs(e).length &&
+            (!focus || has(e, focus)) &&
+            ![e.a, e.b].some((k) => hiddenTypes.has(nodes[k][1])) &&
+            (!$("status").value || status(e) === $("status").value),
+        );
+        shown = all.filter((k) => visible.some((e) => has(e, k)));
+        if (!shown.includes(selected)) selected = shown[0];
+        if (!visible.includes(edge)) edge = null;
+        $("count").textContent =
+          shown.length +
+          " entities  ·  " +
+          number(visible.length, "relationship") +
+          (focus && mode === "List" ? " · " + name(focus) : "");
+        const filtered =
+          hiddenTypes.size > 0 || !!$("status").value || $("date").value !== "12" || !!focus;
+        $("filter").classList.toggle("active", filtered);
+        $("reset").innerHTML =
+          icon("RotateCcw") + (focus ? "Isolated · " + name(focus) + " · Show all" : "Show all");
+        $("reset").hidden = !filtered || !shown.length || mode === "List";
+        $("graphMode").setAttribute("aria-pressed", mode === "Graph");
+        $("listMode").setAttribute("aria-pressed", mode === "List");
+        $("list").hidden = mode === "Graph";
+        $("network").style.display = mode === "Graph" ? "block" : "none";
+        document.querySelector(".zoom").hidden = mode === "List" || !shown.length;
+        $("empty").hidden = !!shown.length;
+        $("legend").innerHTML =
+          Object.entries(types)
+            .map(
+              ([k, [label, c]]) =>
+                '<button data-type="' +
+                k +
+                '" aria-pressed="' +
+                !hiddenTypes.has(k) +
+                '"><span class="dot" style="--c:' +
+                c +
+                '"></span>' +
+                label +
+                "</button>",
+            )
+            .join("") + '<span class="row push warn"><span class="dash"></span>Disputed</span>';
+        $("list").innerHTML = visible
+          .map(
+            (e) =>
+              '<button class="item" data-link="' +
+              e.id +
+              '"><span class="row">' +
+              badge(e.a) +
+              name(e.a) +
+              '</span><span class="muted">' +
+              e.label +
+              '</span><span class="row">' +
+              badge(e.b) +
+              name(e.b) +
+              "</span>" +
+              chip(e) +
+              icon("ChevronRight") +
+              "</button>",
+          )
+          .join("");
+        $("network").innerHTML =
+          '<g id="world">' + visible.map(drawEdge).join("") + shown.map(drawNode).join("") + "</g>";
+        if (fit) fitGraph();
+        else position();
+        inspect();
+      }
+      function drawNode(k) {
+        const title = name(k),
+          [x, y] = coords(k),
+          r = k === "m2" ? 42 : 28,
+          s = k === "m2" ? 45 : 26;
+        return `<g class="node" data-node="${k}" role="button" tabindex="0" aria-label="${title}" style="--c:${color(k)};color:var(--c)" transform="translate(${x} ${y})">
+ <circle class="halo" r="${r + 8}"/><circle class="orb" r="${r}"/>
+ <svg x="${-s / 2}" y="${-s / 2}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i${symbol(k)}"/></svg>
+ <text text-anchor="middle" y="${r + 24}">${title}</text></g>`;
+      }
+      function drawEdge(e) {
+        const [ax, ay] = coords(e.a),
+          [bx, by] = coords(e.b);
+        const w = e.label.length * 6.7 + 19;
+        const d = "M" + ax + " " + ay + "L" + bx + " " + by;
+        const angle = Math.atan2(by - ay, bx - ax);
+        const offset = (e.b === "m2" ? 42 : 28) + (Math.sin(angle) < -0.75 ? 40 : 14);
+        const tx = bx - offset * Math.cos(angle),
+          ty = by - offset * Math.sin(angle);
+        return `<g class="edge ${disputed(e) ? "uncertain" : ""}" data-link="${e.id}" role="button" tabindex="0" aria-label="${name(e.a)} ${e.label} ${name(e.b)}, ${status(e)}">
+ <path d="${d}"/><path class="hit" d="${d}"/><polygon transform="translate(${tx} ${ty}) rotate(${(angle * 180) / Math.PI})" points="0,0 -10,-4.5 -10,4.5"/>
+ <g ${compact() ? 'display="none"' : ""}><rect x="${e.x - w / 2}" y="${e.y - 12}" width="${w}" height="24" rx="6"/>
+ <text text-anchor="middle" x="${e.x}" y="${e.y + 4}">${e.label}</text></g></g>`;
+      }
+      function evidence(r, e) {
+        const [title, outlet, date, , quote] = docs[r];
+        const negative = e?.against === r;
+        return `<article class="evidence"><h3>${title}</h3><small>${outlet} · ${date} 2026</small>
+ ${e ? '<div style="margin-top:8px" class="chip ' + (negative ? "warn" : "") + '">' + (negative ? "Contradicts" : "Supports") + " this link</div>" : ""}
+ <blockquote>“${quote}”</blockquote></article>`;
+      }
+      function inspect() {
+        document
+          .querySelectorAll("[data-link]")
+          .forEach((el) => el.classList.toggle("selected", +el.dataset.link === edge?.id));
+        document
+          .querySelectorAll(".node")
+          .forEach((el) =>
+            el.classList.toggle(
+              "selected",
+              edge ? has(edge, el.dataset.node) : el.dataset.node === selected,
+            ),
+          );
+        const panel = $("panel");
+        panel.scrollTop = 0;
+        if (!selected) {
+          panel.innerHTML = '<div class="pad muted">Adjust filters to explore the network.</div>';
+          return;
+        }
+        if (edge) {
+          const e = edge;
+          panel.innerHTML = `<div class="pad"><button class="back" id="back">${icon("ArrowLeft")}${name(selected)}</button>
+ <div class="row" style="margin:18px 0"><span class="eyebrow">Relationship</span><span class="push">${chip(e)}</span></div>
+ <button class="row" data-node="${e.a}">${badge(e.a)}<h3>${name(e.a)}</h3></button>
+ <p class="row muted" style="padding:7px 10px">${icon("ArrowDown")}${e.label}</p>
+ <button class="row" data-node="${e.b}">${badge(e.b)}<h3>${name(e.b)}</h3></button>
+ <p class="desc" style="margin:18px 0">${disputed(e) ? "The field report and manufacturer disagree on the first batch. The camera model remains unresolved." : "Published evidence for this connection. A report can support a link without proving it."}</p>
+ <div class="eyebrow">${number(refs(e).length, "document")} · ${number(new Set(refs(e).map((r) => docs[r][1])).size, "publisher")}</div>
+ ${refs(e)
+   .map((r) => evidence(r, e))
+   .join("")}</div>`;
+          return;
+        }
+        const k = selected,
+          ns = nodes[k],
+          related = visible.filter((e) => has(e, k));
+        const sources = [...new Set(related.flatMap(refs))].sort((a, b) => docs[b][3] - docs[a][3]);
+        const desc =
+          k === "m2" && !related.some(disputed)
+            ? "Second model in the Kestrel survey family."
+            : ns[5];
+        panel.innerHTML = `<div class="pad">
+ <div class="row"><span class="eyebrow" style="color:${color(k)}">${ns[1]}</span>
+ <button id="focusNode" class="push back" title="Show only direct connections">${icon(focus === k ? "Maximize2" : "Focus")}${focus === k ? "Show network" : "Isolate"}</button></div>
+ <div class="row entity">${badge(k)}<div><h2>${ns[0]}</h2><small>${ns[4]}</small></div></div>
+ <p class="desc">${desc}</p></div>
+ <div class="tabs">${[
+   ["Connections", related.length],
+   ["Evidence", sources.length],
+ ]
+   .map(
+     ([label, n]) =>
+       '<button data-tab="' +
+       label +
+       '" aria-pressed="' +
+       (tab === label) +
+       '">' +
+       label +
+       '<span class="num">' +
+       n +
+       "</span></button>",
+   )
+   .join("")}</div>
+ <div class="details">${
+   tab === "Evidence"
+     ? sources.map((r) => evidence(r)).join("")
+     : related
+         .map((e) => {
+           const to = other(e, k);
+           return `<button class="item" data-link="${e.id}">${badge(to)}<span><strong>${name(to)}</strong><small>${k === e.a ? e.label : e.inverse} · ${number(refs(e).length, "document")}${disputed(e) ? ' <span class="warn">· Disputed</span>' : ""}</small></span>${icon("ChevronRight")}</button>`;
+         })
+         .join("")
+ }</div>`;
+      }
+
+      const svg = $("network"),
+        stage = svg.parentElement;
+      let scale = 1,
+        zoom = 1,
+        panX = 0,
+        panY = 0,
+        cx = 470,
+        cy = 280;
+      function position() {
+        $("world").setAttribute(
+          "transform",
+          `translate(${stage.clientWidth / 2 + panX} ${stage.clientHeight / 2 + panY}) scale(${scale * zoom}) translate(${-cx} ${-cy})`,
+        );
+        $("level").textContent = Math.round(zoom * 100) + "%";
+        $("plus").disabled = zoom >= 3;
+        $("minus").disabled = zoom <= 0.5;
+      }
+      function fitGraph() {
+        svg.classList.toggle("compact", compact());
+        const pts = shown.map((k) => coords(k));
+        const xs = pts.map((p) => p[0]),
+          ys = pts.map((p) => p[1]);
+        const x = Math.min(...xs),
+          y = Math.min(...ys),
+          w = Math.max(...xs) - x,
+          h = Math.max(...ys) - y;
+        cx = pts.length ? x + w / 2 : 0;
+        cy = pts.length ? y + h / 2 + 12 : 0;
+        zoom = 1;
+        panX = panY = 0;
+        scale = pts.length
+          ? Math.min(
+              stage.clientWidth / (w + (compact() ? 166 : 197)),
+              (stage.clientHeight - (compact() ? 78 : 26)) / (h + 135),
+              1.48,
+            )
+          : 1;
+        position();
+      }
+      function magnify(mult, x = 0, y = 0) {
+        const next = Math.max(0.5, Math.min(3, zoom * mult));
+        panX = x + ((panX - x) * next) / zoom;
+        panY = y + ((panY - y) * next) / zoom;
+        zoom = next;
+        position();
+      }
+      $("minus").onclick = () => magnify(0.8);
+      $("plus").onclick = () => magnify(1.25);
+      $("fit").onclick = fitGraph;
+      svg.addEventListener(
+        "wheel",
+        (ev) => {
+          ev.preventDefault();
+          const b = svg.getBoundingClientRect();
+          magnify(
+            ev.deltaY > 0 ? 0.9 : 1 / 0.9,
+            ev.clientX - b.left - b.width / 2,
+            ev.clientY - b.top - b.height / 2,
+          );
+        },
+        { passive: false },
+      );
+      let drag,
+        dragged = false;
+      svg.onpointerdown = (ev) => {
+        if (!ev.isPrimary || ev.button !== 0) return;
+        dragged = false;
+        drag = { x: ev.clientX, y: ev.clientY, px: panX, py: panY };
+      };
+      svg.onpointermove = (ev) => {
+        if (!drag || !ev.isPrimary) return;
+        const x = ev.clientX - drag.x,
+          y = ev.clientY - drag.y;
+        if (!dragged && Math.hypot(x, y) < 5) return;
+        svg.setPointerCapture(ev.pointerId);
+        dragged = true;
+        panX = drag.px + x;
+        panY = drag.py + y;
+        position();
+      };
+      window.addEventListener("pointerup", () => (drag = null));
+      svg.onpointercancel = () => (drag = null);
+      svg.addEventListener(
+        "click",
+        (ev) => {
+          if (dragged && ev.detail) {
+            ev.stopPropagation();
+            dragged = false;
+          }
+        },
+        true,
+      );
+      function clearFilters() {
+        $("status").value = "";
+        $("date").value = "12";
+        hiddenTypes.clear();
+        focus = null;
+      }
+      function closeMenus() {
+        $("filters").hidden = $("hits").hidden = true;
+        $("filter").setAttribute("aria-expanded", "false");
+      }
+      function reset(home) {
+        clearFilters();
+        closeMenus();
+        $("query").value = "";
+        edge = null;
+        tab = "Connections";
+        if (home) {
+          mode = "Graph";
+          selected = "m2";
+        }
+        render();
+      }
+      for (const id of ["clear", "emptyReset", "reset", "startOver"])
+        $(id).onclick = () => reset(id === "startOver");
+      $("help").onclick = () => $("guide").showModal();
+      $("filter").onclick = () => {
+        const open = $("filters").hidden;
+        closeMenus();
+        $("filters").hidden = !open;
+        $("filter").setAttribute("aria-expanded", open);
+      };
+      $("status").onchange = $("date").onchange = () => render();
+      for (const view of ["List", "Graph"])
+        $(view.toLowerCase() + "Mode").onclick = () => {
+          mode = view;
+          render();
+        };
+      function suggestions() {
+        closeMenus();
+        const q = $("query").value.toLowerCase().trim();
+        const matches = all.filter((k) =>
+          [name(k), nodes[k][1], nodes[k][4]].join(" ").toLowerCase().includes(q),
+        );
+        $("hits").innerHTML =
+          matches
+            .map((k) => '<button data-find="' + k + '">' + badge(k) + name(k) + "</button>")
+            .join("") || '<p class="pad muted">No matching entity</p>';
+        $("hits").hidden = false;
+      }
+      $("query").oninput = $("query").onfocus = $("query").onclick = suggestions;
+      $("query").onkeydown = (ev) => {
+        if (ev.key === "Enter") $("hits").querySelector("button")?.click();
+      };
+      document.addEventListener("keydown", (ev) => {
+        if ($("guide").open) return;
+        if (ev.key === "Escape") {
+          if (!$("filters").hidden || !$("hits").hidden) {
+            closeMenus();
+            $("query").blur();
+          } else if (edge) {
+            edge = null;
+            inspect();
+          }
+        }
+        if (ev.key === "/" && ev.target !== $("query")) {
+          ev.preventDefault();
+          $("query").focus();
+        }
+        if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".edge,.node")) {
+          ev.preventDefault();
+          ev.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        }
+      });
+      document.addEventListener("click", (ev) => {
+        if (!ev.target.closest(".popwrap")) closeMenus();
+        const el = ev.target.closest("button,.edge,.node");
+        if (!el) return;
+        const d = el.dataset;
+        if (d.find) {
+          selected = d.find;
+          reset(false);
+        } else if (d.node) {
+          selected = d.node;
+          edge = null;
+          tab = "Connections";
+          inspect();
+        } else if (d.link !== undefined) {
+          edge = links[+d.link];
+          if (!has(edge, selected)) selected = edge.a;
+          inspect();
+        } else if (d.type) {
+          if (hiddenTypes.has(d.type)) hiddenTypes.delete(d.type);
+          else hiddenTypes.add(d.type);
+          render();
+        } else if (d.tab) {
+          tab = d.tab;
+          inspect();
+        } else if (el.id === "back") {
+          edge = null;
+          inspect();
+        } else if (el.id === "focusNode") {
+          focus = focus === selected ? null : selected;
+          render();
+          if (window.innerWidth <= 940) stage.scrollIntoView({ block: "start" });
+        } else return;
+        if (d.node || d.link !== undefined || d.find || el.id === "back" || d.tab) {
+          if (window.innerWidth <= 940) $("panel").scrollIntoView({ block: "start" });
+        }
+      });
+      const compact = () => stage.clientWidth < 600;
+      const mobile = {
+        m2: [280, 266],
+        maker: [103, 120],
+        family: [91, 270],
+        m1: [106, 435],
+        v4: [451, 120],
+        supplier: [465, 270],
+        v3: [440, 435],
+        sheet: [280, 56],
+        report: [280, 497],
+      };
+      function coords(k) {
+        return compact() ? mobile[k] : nodes[k].slice(2, 4);
+      }
+      new ResizeObserver(() => render()).observe(stage);
+      render();
+    </script>
+  </body>
+</html>

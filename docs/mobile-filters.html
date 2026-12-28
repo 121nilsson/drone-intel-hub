@@ -1,0 +1,1452 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Drone//Int · Mobile filters</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #e8ecf1;
+        color: #152435;
+        font:
+          15px/1.4 "Segoe UI",
+          system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: none;
+        padding: 0;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 44px;
+        font-weight: 600;
+        line-height: 1.25;
+        border-radius: 10px;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #54a7ff;
+        outline-offset: -2px;
+      }
+      svg {
+        display: block;
+        flex-shrink: 0;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        letter-spacing: -0.035em;
+        line-height: 1.2;
+      }
+      header,
+      main {
+        max-width: 1300px;
+        margin: auto;
+        padding: 0 24px;
+      }
+      header,
+      .row,
+      .head,
+      .title,
+      .search,
+      .actions,
+      .dock,
+      .line,
+      .sheetHead,
+      .sheetFoot,
+      .brand,
+      .caption,
+      .summary,
+      .option {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      .title,
+      .line,
+      .sheetHead,
+      .option,
+      .summary {
+        justify-content: space-between;
+      }
+      header {
+        padding-block: 26px 22px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font-size: 25px;
+      }
+      header p,
+      .caption p {
+        color: #536377;
+        font-size: 14px;
+        margin-top: 4px;
+      }
+      nav,
+      #switcher,
+      .segments {
+        display: flex;
+        align-items: stretch;
+      }
+      nav,
+      #switcher {
+        background: #dce2e9;
+        border-radius: 13px;
+        padding: 4px;
+      }
+      nav button,
+      #switcher button {
+        color: #46576b;
+        font-size: 14px;
+        padding: 0 14px;
+        min-height: 44px;
+      }
+      nav [aria-pressed="true"],
+      #switcher [aria-pressed="true"] {
+        color: #102239;
+        background: white;
+        box-shadow: 0 2px 6px #26395215;
+      }
+      #switcher {
+        display: none;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 22px;
+        border-top: 1px solid #cbd3dd;
+        padding-bottom: 24px;
+      }
+      .caption {
+        padding: 18px 0 16px;
+        gap: 12px;
+      }
+      .caption strong {
+        font-size: 17px;
+        letter-spacing: -0.02em;
+      }
+      .caption b {
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        border: 1px solid #bac6d3;
+        border-radius: 10px;
+        font:
+          600 16px Consolas,
+          monospace;
+      }
+      .caption p {
+        margin: 1px 0 0;
+        font-size: 13px;
+      }
+      .phone {
+        --bg: #0e1319;
+        --panel: #171e26;
+        --soft: #1d2732;
+        --line: #2a3541;
+        --sub: #a7b5c5;
+        --blue: #a5d6ff;
+        --selected: #203a50;
+        --green: #73debd;
+        --warn: #f6bf7d;
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        height: clamp(670px, calc(100dvh - 211px), 868px);
+        background: var(--bg);
+        color: #f3f6fb;
+        border-radius: 22px;
+        box-shadow:
+          0 8px 22px #1f32431a,
+          0 1px 2px #1f324330;
+        font-size: 14px;
+        container-type: inline-size;
+        color-scheme: dark;
+        display: flex;
+        flex-direction: column;
+      }
+      .phone button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .phone button[data-action="blur"][aria-pressed="true"] {
+        color: var(--warn);
+      }
+      .phone button:hover {
+        background-color: #ffffff0b;
+      }
+      .phone .primary,
+      .phone .primary:hover {
+        color: #102134;
+        background: var(--blue);
+      }
+      .head {
+        padding: 4px 12px 4px 18px;
+        border-bottom: 1px solid var(--line);
+        background: #121920;
+        gap: 3px;
+      }
+      .brand {
+        font:
+          bold 15px Consolas,
+          monospace;
+        letter-spacing: 0.03em;
+        gap: 0;
+        margin-right: auto;
+      }
+      .brand svg {
+        color: var(--blue);
+        margin-right: 8px;
+      }
+      .brand span,
+      .blue {
+        color: var(--blue);
+      }
+      .icon {
+        width: 44px;
+        min-width: 44px;
+        position: relative;
+      }
+      .head .icon {
+        color: #c3d1df;
+      }
+
+      .scroll,
+      .choices {
+        overflow: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #40505f transparent;
+        overscroll-behavior: contain;
+      }
+      .scroll {
+        flex: 1;
+        padding: 13px 17px 22px;
+      }
+      .title {
+        margin: 0 0 12px;
+      }
+      h2 {
+        font-size: 25px;
+        letter-spacing: -0.04em;
+      }
+      h3 {
+        font-size: 18px;
+      }
+      .sub,
+      .muted,
+      .summary,
+      small {
+        color: var(--sub);
+      }
+      small,
+      .sub {
+        font-size: 13px;
+      }
+      .search {
+        gap: 9px;
+      }
+      .field,
+      .filterBtn,
+      .picker,
+      .dock,
+      .segments {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .field {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding-inline: 12px;
+        min-width: 0;
+        flex: 1;
+        color: var(--sub);
+        min-height: 46px;
+      }
+      .field:focus-within {
+        border-color: var(--blue);
+      }
+      .field input {
+        width: 100%;
+        min-width: 0;
+        color: white;
+        font-size: 16px;
+        outline: none;
+      }
+      input::placeholder {
+        font-size: 14px;
+        color: #99aabd;
+      }
+      .filterBtn {
+        min-height: 46px;
+        padding: 0 13px;
+        color: var(--blue);
+        background: var(--selected);
+        border-color: #315573;
+      }
+      .filterBtn i {
+        display: grid;
+        place-items: center;
+        background: var(--blue);
+        color: #132535;
+        font: bold 12px system-ui;
+        width: 19px;
+        height: 19px;
+        border-radius: 6px;
+      }
+      .segments {
+        padding: 3px;
+        gap: 2px;
+        margin-top: 12px;
+      }
+      .segments button {
+        flex: 1;
+        flex-direction: column;
+        font-size: 13px;
+        padding: 4px 0;
+        color: var(--sub);
+        gap: 2px;
+        letter-spacing: -0.01em;
+        border-radius: 9px;
+      }
+      .segments button span {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .segments [aria-pressed="true"],
+      .segments [aria-pressed="true"]:hover {
+        color: var(--blue);
+        background: #294259;
+      }
+      .line {
+        gap: 5px;
+      }
+      .summary {
+        font-size: 13px;
+        min-height: 50px;
+        gap: 4px;
+      }
+      .summary button {
+        font-weight: 500;
+        font-size: 13px;
+      }
+      .summary .icon {
+        margin-right: 0;
+      }
+      .chip {
+        padding: 0 10px;
+        position: relative;
+        color: var(--blue);
+        font-size: 13px;
+      }
+      .chip::before {
+        content: "";
+        position: absolute;
+        inset: 6px 0;
+        border-radius: 9px;
+        background: var(--selected);
+        z-index: -1;
+      }
+      .active {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin: 5px 0 -3px;
+      }
+      .summary > span {
+        margin-right: auto;
+      }
+      .picker {
+        justify-content: space-between;
+        width: 100%;
+        padding: 0 13px;
+        min-height: 48px;
+        text-align: left;
+        gap: 8px;
+      }
+      .picker span {
+        margin-right: auto;
+      }
+      .actions {
+        margin-top: 10px;
+        gap: 8px;
+      }
+      .actions .picker {
+        flex: 1;
+      }
+      .picker small {
+        font-weight: 400;
+      }
+      .card,
+      .group,
+      .chart {
+        background: var(--panel);
+        border-radius: 15px;
+        padding: 16px;
+        margin-bottom: 10px;
+      }
+      .card h3,
+      .dense h3,
+      .group h3 {
+        font-size: 16px;
+        letter-spacing: -0.015em;
+      }
+      .card h3 {
+        font-size: 17px;
+      }
+      .card .sub,
+      .dense .sub,
+      .group .sub {
+        margin-top: 4px;
+      }
+      .status {
+        color: var(--green);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .amber {
+        color: var(--warn);
+      }
+      .dim {
+        color: var(--sub);
+      }
+      .status::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin: 15px 0 12px;
+      }
+      .metrics b,
+      .deal,
+      .kpi {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        display: block;
+        margin-top: 2px;
+      }
+      .foot {
+        border-top: 1px solid var(--line);
+        padding-top: 11px;
+        margin-top: 12px;
+      }
+      .dense {
+        padding: 15px 1px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .dense .line + .line {
+        margin-top: 8px;
+      }
+      .dense strong {
+        font-size: 14px;
+      }
+      .dock {
+        flex: none;
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+        border-radius: 0;
+        border-width: 1px 0 0;
+        gap: 2px;
+        box-shadow: 0 -6px 18px #0002;
+      }
+      .dock button {
+        flex: auto;
+        font-size: 13px;
+        gap: 6px;
+      }
+      .dock button + button {
+        border-left: 1px solid #354453;
+        border-radius: 0;
+      }
+      .sheet {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: flex-end;
+        z-index: 3;
+        background: #03070ca1;
+        backdrop-filter: blur(2px);
+      }
+      .panel {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        background: #161e27;
+        border-radius: 22px 22px 0 0;
+        max-height: 90%;
+        box-shadow: 0 -12px 50px #0003;
+        border-top: 1px solid #34414d;
+        padding-top: 9px;
+      }
+      .panel::before {
+        content: "";
+        width: 38px;
+        height: 4px;
+        background: #54606e;
+        border-radius: 3px;
+        margin: 0 auto 5px;
+        flex-shrink: 0;
+      }
+      .sheetHead {
+        padding: 0 11px 6px 20px;
+      }
+      .sheetHead h3 {
+        font-size: 21px;
+      }
+      .sheetHead .icon {
+        color: var(--sub);
+      }
+      .sheetFoot {
+        padding: 13px 18px calc(14px + env(safe-area-inset-bottom));
+        border-top: 1px solid var(--line);
+      }
+      .sheetFoot button {
+        min-height: 48px;
+        padding-inline: 12px;
+      }
+      .sheetFoot .primary {
+        flex: 1;
+      }
+      .choices {
+        padding: 1px 18px 19px;
+      }
+      .choices p {
+        margin: 5px 0 12px;
+        color: #bac8d6;
+      }
+      .option {
+        width: 100%;
+        min-height: 47px;
+        font-weight: 500;
+        text-align: left;
+        padding-inline: 12px;
+      }
+      .option small {
+        margin-left: auto;
+      }
+      .options {
+        background: #10171e;
+        padding: 4px;
+        border-radius: 13px;
+      }
+      .option[aria-pressed="true"],
+      .option[aria-pressed="true"]:hover {
+        background: var(--selected);
+        color: var(--blue);
+      }
+      .option[aria-pressed="true"] small {
+        color: inherit;
+      }
+      .radio {
+        border: 1.5px solid #607282;
+        border-radius: 50%;
+        width: 18px;
+        height: 18px;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+      [aria-pressed="true"] .radio {
+        color: #0d2436;
+        background: var(--blue);
+        border-color: transparent;
+      }
+      .label {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.055em;
+        text-transform: uppercase;
+        display: block;
+        color: var(--sub);
+        margin: 18px 0 8px;
+      }
+      .label:first-child {
+        margin-top: 3px;
+      }
+      .choices .segments {
+        margin-top: 0;
+        background: #10171e;
+      }
+      .choices .picker {
+        background: #10171e;
+      }
+      .choices .picker + .picker {
+        margin-top: 8px;
+      }
+      .toggle {
+        width: 36px;
+        border-radius: 20px;
+        padding: 3px;
+        background: #44515f;
+        display: flex;
+      }
+      .toggle::before {
+        content: "";
+        border-radius: 50%;
+        width: 16px;
+        height: 16px;
+        background: white;
+      }
+      [aria-pressed="true"] .toggle {
+        background: #4b91c3;
+        justify-content: flex-end;
+      }
+      .stats {
+        display: flex;
+        gap: 20px;
+        margin-bottom: 18px;
+        justify-content: space-between;
+      }
+      .stats .kpi {
+        font-size: 21px;
+      }
+      .group {
+        padding: 0 14px;
+      }
+      summary {
+        list-style: none;
+        cursor: pointer;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary.line {
+        padding: 14px 0;
+      }
+      details[open] summary svg {
+        transform: rotate(180deg);
+      }
+      .variant {
+        padding: 12px 0 12px 14px;
+        border-top: 1px solid var(--line);
+        position: relative;
+      }
+      .variant::before {
+        content: "";
+        position: absolute;
+        left: 1px;
+        top: 20px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #778ea4;
+      }
+      .variant .line {
+        flex-wrap: wrap;
+      }
+      .gallery {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 10px;
+      }
+      .shot {
+        background: var(--panel);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .shot button {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        text-align: left;
+        overflow: hidden;
+        gap: 0;
+      }
+      .shot span {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 11px 9px;
+        min-height: 46px;
+        font-size: 13px;
+      }
+      .shot svg.art {
+        width: 100%;
+        height: auto;
+      }
+      .blurred {
+        filter: blur(10px);
+      }
+      .chart svg {
+        width: 100%;
+        height: auto;
+      }
+      .chart .kpi {
+        font-size: 32px;
+      }
+      .chart p {
+        margin-top: 10px;
+      }
+      .notice {
+        color: var(--warn);
+        padding: 10px 0;
+        font-size: 13px;
+      }
+      .notice summary {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dates {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+        margin-top: 10px;
+      }
+      .dates input {
+        background: #0e1319;
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        padding: 4px;
+        border-radius: 8px;
+        font-size: 14px;
+      }
+      .empty {
+        padding: 28px 4px;
+        text-align: center;
+        color: var(--sub);
+      }
+      @container (max-width:350px) {
+        .scroll {
+          padding-inline: 12px;
+        }
+        .segments button,
+        .dock button {
+          font-size: 12px;
+        }
+        .summary button {
+          gap: 4px;
+        }
+        .card {
+          padding: 13px;
+        }
+        .stats {
+          gap: 8px;
+        }
+        .stats .kpi {
+          font-size: 18px;
+        }
+        .summary .icon {
+          margin-right: 0;
+        }
+        .head {
+          padding-inline: 10px;
+        }
+        .filterBtn {
+          padding: 0 10px;
+        }
+        .summary {
+          flex-wrap: wrap;
+        }
+        .caption p {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 1110px) {
+        main,
+        header {
+          padding-inline: 12px;
+        }
+        main {
+          gap: 12px;
+        }
+      }
+      @media (max-width: 1020px) {
+        main,
+        header {
+          max-width: 520px;
+          display: block;
+          border: none;
+          padding: 0;
+        }
+        body {
+          background: #0e1319;
+        }
+        header {
+          background: #e8ecf1;
+        }
+        header > div,
+        .caption,
+        article[hidden] {
+          display: none;
+        }
+        nav {
+          display: none;
+        }
+        #switcher {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 5px;
+          background: #e8ecf1;
+          border-radius: 0;
+          padding: 6px;
+        }
+        #switcher select {
+          font-size: 14px;
+          min-width: 0;
+          padding: 0 6px;
+          height: 44px;
+          border-radius: 9px;
+          background: white;
+          color: #1b3249;
+          font-weight: 600;
+          color-scheme: light;
+        }
+        .phone {
+          border-radius: 0;
+          height: calc(100dvh - 56px);
+          min-height: 320px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Mobile filters</h1>
+        <p>Interactive study · Sample data only</p>
+      </div>
+      <nav aria-label="Page"></nav>
+      <div id="switcher">
+        <select aria-label="Sample page"></select
+        ><select aria-label="Design"></select>
+      </div>
+    </header>
+    <main></main>
+    <script>
+      const paths = {
+        radar: "M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12 21 3 M12 11a1 1 0 1 0 .1 0",
+        search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6",
+        filter:
+          "M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 0-4 0 2 2 0 1 0 4 0M18 17a2 2 0 1 0-4 0 2 2 0 1 0 4 0",
+        down: "M6 9l6 6 6-6",
+        right: "M9 6l6 6-6 6",
+        check: "M5 12l5 5 9-10",
+        x: "m6 6 12 12M6 18 18 6",
+        menu: "M3 6h18M3 12h18M3 18h18",
+        sort: "M8 3v18m-4-4 4 4 4-4M16 21V3l-4 4m4-4 4 4",
+        list: "M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12",
+        grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+        info: "M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M12 16v-5m0-3v-.2",
+        calendar: "M4 5h16v16H4zM4 10h16M8 3v4m8-4v4",
+        eye: "M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+        alert: "M12 3 2 21h20zM12 10v4m0 3v.2",
+        layers: "M2 7 12 2l10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+      };
+      function icon(name, size = 18) {
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+      }
+      function btn(action, caption, cls = "", label = "", selected) {
+        return `<button data-action="${action}" class="${cls}" ${label ? `aria-label="${label}"` : ""} ${selected == null ? "" : `aria-pressed="${selected}"`}>${caption}</button>`;
+      }
+      const pages = ["Systems", "Procurement", "Families", "Images", "Analytics"];
+      const styles = ["Quick picks", "Filter sheet", "Bottom bar"];
+      const descriptions = [
+        "Keep frequent choices in sight.",
+        "Edit several choices in one place.",
+        "Keep controls in reach while scrolling.",
+      ];
+      const groups = ["Evidence", "Type of amount", "Families", "Picture set", "Time range"];
+      const options = [
+        ["All", "Confirmed", "Unconfirmed", "No figure"],
+        ["Contracts", "Budgets", "Donations", "Valuations", "Other", "Not stated", "Incomplete"],
+        ["All families", "With suggestions"],
+        [
+          "All pictures",
+          "Set aside by filter",
+          "Filter least sure",
+          "Read as people",
+          "Not read yet",
+          "Marked by you",
+          "Linked to a system",
+        ],
+        ["7 days", "14 days", "30 days", "90 days", "Custom"],
+      ];
+      const facets = [
+        ["All origins", "Russia", "Iran", "United States"],
+        ["Any amount", "From $100M", "From $1B"],
+        ["All domains", "Air", "Land"],
+        ["All sources", "Field notes", "Archive"],
+        ["All sources", "RSS", "Telegram"],
+      ];
+      const order = [
+        ["Recently updated", "Name A–Z", "Most confirmed"],
+        ["Latest report", "Supplier A–Z", "Highest amount"],
+        ["Most variants", "Name A–Z"],
+        ["Newest first", "System A–Z"],
+        ["Daily", "Weekly"],
+      ];
+      const tips = [
+        "Confirmed means at least one headline figure is confirmed. Unconfirmed means there are figures but none are confirmed. No figure means there is no headline value.",
+        "Contracts include a supplier and a buyer. The example total adds signed USD amounts, including ceilings and options. Incomplete reports lack a party.",
+        "A suggested variant is a possible match based on its name. The catalogue links it when two independent sources support the link and none contradict it.",
+        "Tap a picture to mark its subject. System and People help train the filter. Not relevant hides the picture without training the filter.",
+        "The chart shows the share of fetched posts that were relevant. Dates use UTC. The first and last periods may be partial.",
+      ];
+      const examples = [
+        [
+          ["S-300VM (Antey-2500)", 2, 1, "Almaz-Antey · Land", "250 km", "50 km/h", 0, 4],
+          ["Geran-2", 1, 1, "Air · Geran family", "2,500 km", "—", 6, 10],
+          ["С-300ПС", 3, 1, "Almaz-Antey · Air", "—", "—", 0, 3],
+          ["Geran-3", 1, 1, "Air · Geran family", "—", "370 km/h", 1, 4],
+          ["Geran-4", 1, 1, "Air · Geran family", "—", "350 km/h", 4, 4],
+          ["Molniya", 3, 1, "Air", "—", "—", 0, 2],
+          ["Orlan-10", 2, 1, "Air", "120 km", "—", 0, 3],
+          ["Shahed-131", 1, 2, "Air", "700–1,000 km", "—", 5, 10],
+          ["MQ-9 Reaper", 1, 3, "General Atomics · Air", "1,850 km", "—", 3, 6],
+        ],
+        [
+          ["Israel Aerospace Industries", 0, 131.2, "Colombia", "Barak MX"],
+          ["Seaspan Shipyards", 0, 3000, "Canada", "Joint Support Ship Program"],
+          ["Northstar", 0, 82, "Sweden", "Training systems"],
+          ["Aviation programme", 1, 415, "Canada", "Annual budget"],
+          ["Communications", 2, 40, "Norway", "Radios"],
+          ["Fleet", 3, 110, "Canada", "Asset valuation"],
+          ["Equipment lease", 4, 156, "Norway", "Support"],
+          ["Pilot project", 5, 23, "Sweden", "Research"],
+          ["Supplier unknown", 6, 200, "Sweden", "Air defence"],
+        ],
+        [
+          [
+            "Geran",
+            1,
+            1,
+            [
+              ["Geran-2", "Range 2,500 km", "6 of 10 confirmed"],
+              ["Geran-1", "No figure", ""],
+              ["LUCAS", "Payload 18.14 kg", "Unconfirmed"],
+              ["Shahed-131", "Range 700–1,000 km", "5 of 10 confirmed"],
+              ["Geran-3", "Speed 370 km/h", "1 of 4 confirmed"],
+              ["Geran-5K", "Speed 1,000 km/h", "Suggested"],
+            ],
+          ],
+          [
+            "Molniya",
+            0,
+            1,
+            [
+              ["Molniya-1", "No figure", ""],
+              ["Molniya-2", "No figure", ""],
+            ],
+          ],
+          [
+            "S-300",
+            1,
+            2,
+            [
+              ["S-300VM", "Range 250 km", "Unconfirmed"],
+              ["S-300V", "No figure", "Suggested"],
+            ],
+          ],
+        ],
+        [
+          ["Geran-2", [4, 6], 1],
+          ["Molniya", [2, 4], 2],
+          ["S-300", [5, 6], 2],
+          ["Geran-3", [1, 3], 1],
+          ["Orlan-10", [2, 4], 1],
+          ["Geran-1", [4], 2],
+        ],
+        [],
+      ];
+      let page = 0,
+        mode = 0,
+        views;
+      const narrow = matchMedia("(max-width: 1020px)");
+      const main = document.querySelector("main");
+      const nav = document.querySelector("nav");
+      const [pageSelect, designSelect] = document.querySelectorAll("select");
+      function initial(i) {
+        return {
+          i,
+          q: "",
+          group: page === 4 ? 2 : 0,
+          facet: page === 0 ? 1 : 0,
+          sort: 0,
+          compact: i === 2,
+          blur: false,
+          marks: {},
+          compare: 1,
+          start: "2026-11-27",
+          end: "2026-12-27",
+          events: true,
+        };
+      }
+      function rows(s, g = s.group) {
+        const data = examples[page].filter((r) => {
+          if (s.facet && (page === 1 ? r[2] < (s.facet === 1 ? 100 : 1000) : s.facet !== r[2]))
+            return false;
+          if (page === 3) {
+            const label = s.marks[r[0]];
+            if (g && !(label ? [5, ...r[1].filter((n) => n === 6)].includes(g) : r[1].includes(g)))
+              return false;
+          } else if ((g || page === 1) && g !== r[1]) return false;
+          return r.join(" ").toLowerCase().includes(s.q.trim().toLowerCase());
+        });
+        if (s.sort === 1) data.sort((a, b) => a[0].localeCompare(b[0]));
+        if (s.sort === 2) data.sort((a, b) => (page === 0 ? b[6] - a[6] : b[2] - a[2]));
+        if (page === 2 && !s.sort) data.sort((a, b) => b[3].length - a[3].length);
+        return data;
+      }
+      function count(s) {
+        const n = rows(s).length;
+        return page === 4
+          ? "Show chart"
+          : `${n} ${n === 1 ? ["system", "report", "family", "picture"][page] : ["systems", "reports", "families", "pictures"][page]}`;
+      }
+      function stats(items) {
+        return `<div class="stats">${items.map(([a, b]) => `<div><small>${a}</small><b class="kpi">${b}</b></div>`).join("")}</div>`;
+      }
+      function status(text) {
+        return `<span class="status ${/Unconfirmed|Suggested/.test(text) ? "amber" : /No figure/.test(text) ? "dim" : ""}">${text}</span>`;
+      }
+      function metric(name, value) {
+        return `<div><small>${name}</small><b>${value}</b></div>`;
+      }
+      function system(r, s) {
+        const [name, g, origin, meta, range, speed, n, total] = r;
+        const label = status(g === 1 ? `${n} of ${total} confirmed` : options[0][g]);
+        const title = `<h3>${name}</h3><div class="sub">${facets[0][origin]} · ${meta}</div>`;
+        const spec = range === "—" ? (speed === "—" ? "" : speed) : range;
+        return s.compact
+          ? `<div class="dense"><div class="line"><div>${title}</div></div><div class="line">${label}<strong>${spec ? (range === "—" ? "Speed " : "Range ") + spec : ""}</strong></div></div>`
+          : `<div class="card">${title}${spec ? `<div class="metrics">${metric("Range", range)}${metric("Max speed", speed)}</div>` : ""}<div class="line foot">${label}<small>${g === 2 ? "1 source per figure" : g === 1 ? "Headline figures" : "No headline data"}</small></div></div>`;
+      }
+      function money(n) {
+        return "$" + (n >= 1000 ? Number((n / 1000).toFixed(3)) + "B" : n + "M");
+      }
+      function deal([name, g, value, buyer, program], s) {
+        return `<div class="${s.compact ? "dense" : "card"}"><div class="line"><h3>${name}</h3><strong class="blue deal">${money(value)}</strong></div><div class="sub">${buyer} · ${program}</div>${s.compact ? "" : `<div class="line foot"><small>${options[1][g]}</small><small>USD</small></div>`}</div>`;
+      }
+      function family([name, g, , variants], s, index) {
+        return `<details class="group" ${index === 0 ? "open" : ""}><summary class="line"><div><h3>${name}</h3><div class="sub">${variants.length} variants${g ? " · 1 suggested" : ""}</div></div>${icon("down")}</summary>${variants.map(([id, val, label]) => `<div class="variant"><div class="line"><b>${id}</b>${label ? status(label) : ""}</div><div class="sub">${val}</div></div>`).join("")}</details>`;
+      }
+      function picture(r, s) {
+        const id = examples[3].indexOf(r);
+        const sky = ["#85a5c4", "#98a799", "#d6ae88", "#9ca8c1", "#86959b", "#c7cace"][id];
+        const silhouette =
+          id % 2
+            ? `<path fill="#d9e3ea" d="M0 56 60 17l64 49 24-19 52 11v70H0Z"/><path fill="#505f6a" d="M0 105 85 46l41 36 33-9 41 25v30H0Z"/>`
+            : `<path fill="#e1dfca" d="M0 92 200 70v58H0Z"/><path fill="#657269" d="M0 98 200 81v47H0Z"/>`;
+        return `<div class="shot">${btn("mark-" + id, `<svg class="art ${s.blur ? "blurred" : ""}" viewBox="0 0 200 128" aria-hidden="true"><path fill="${sky}" d="M0 0h200v128H0Z"/>${silhouette}<g transform="translate(${90 + id * 4} ${46 + id * 3}) rotate(${id * 15 - 30})" fill="#222e3b"><path d="M-39 6-6-3Q21-9 44-1L8 4-19 34-28 33-16 7-35 12Z"/><path d="M-5 0-35-23-23-23 13-2M-34 7-48-6-38-6-18 6Z"/></g></svg><span>${s.marks[r[0]] || r[0]} ${icon("down", 15)}</span>`, "", "Classify " + r[0])}</div>`;
+      }
+
+      function period(s) {
+        const days = [7, 14, 30, 90][s.group];
+        return days
+          ? [
+              new Date(Date.parse("2026-12-27") - days * 86400000).toISOString().slice(0, 10),
+              "2026-12-27",
+            ]
+          : [s.start, s.end];
+      }
+      function chart(s) {
+        const [a, b] = period(s);
+        const days = (Date.parse(b) - Date.parse(a)) / 86400000;
+        const points = Math.min(32, Math.ceil(days / (s.sort ? 7 : 1)));
+        const curve = (shift) =>
+          Array.from({ length: points }, (_, i) =>
+            Math.round(
+              63 +
+                12 * Math.sin(i * 0.72 + shift + s.facet) +
+                6 * Math.cos(i * 2.7) +
+                (i / points) * 12 -
+                shift * 4,
+            ),
+          );
+        const values = curve(0);
+        function plot(v, color, dash = "") {
+          const pts = v.map(
+            (n, i) => `${8 + (i * 304) / Math.max(1, points - 1)},${147 - n * 1.35}`,
+          );
+          return `<polyline points="${pts.join(" ")}" fill="none" stroke="${color}" stroke-width="2.5" stroke-dasharray="${dash}" stroke-linejoin="round"/><circle cx="${pts.at(-1).split(",")[0]}" cy="${pts.at(-1).split(",")[1]}" r="4" fill="${color}"/>`;
+        }
+        return `<div class="chart"><h3>Relevant posts</h3><div class="sub">${facets[4][s.facet]} · ${order[4][s.sort]} · ${a} – ${b}</div><b class="kpi">${values.at(-1)}%</b><small>Latest period · share of fetched posts</small>
+ <svg viewBox="0 0 320 158" role="img" aria-label="Illustrative trend in the share of relevant posts"><path d="M8 12H312 M8 57H312 M8 102H312 M8 147H312" stroke="#38434f"/>${s.events ? '<path d="M173 14V147" stroke="#ffc98d" stroke-dasharray="3 4"/><circle cx="173" cy="12" r="4" fill="#ffc98d"/>' : ""}${s.compare ? plot(curve(2), "#829bb4", "5 5") : ""}${plot(values, "#9ed6ff")}</svg><div class="line"><small class="blue">━ Current</small>${s.compare ? "<small>┄ Previous period</small>" : ""}${s.events ? '<small class="amber">● Event</small>' : ""}</div></div>
+ <details class="notice"><summary>${icon("alert", 16)} Coverage may be partial ${icon("down", 14)}</summary>Fetch history covers up to 90 days and the latest 50,000 rows. The comparison uses the same limits.</details>`;
+      }
+      function results(s) {
+        if (page === 4) return chart(s);
+        const list = rows(s);
+        if (!list.length)
+          return `<div class="empty">No matches in this sample.<br>${btn("reset", "Clear search and filters", "blue")}</div>`;
+        return `<div class="${page === 3 ? "gallery" : ""}">${list.map((r, j) => [system, deal, family, picture][page](r, s, j)).join("")}</div>`;
+      }
+      function segments(s, k, labels, counts = false) {
+        return `<div class="segments">${labels.map((v, j) => btn(k + "-" + j, v + (counts ? `<span>${rows(s, j).length}</span>` : ""), "", "", s[k] === j)).join("")}</div>`;
+      }
+      function picker(action, text, symbol, detail = "") {
+        return btn(
+          action,
+          `${icon(symbol)}<span>${text}</span>${detail ? `<small>${detail}</small>` : ""}${icon("down", 16)}`,
+          "picker",
+        );
+      }
+      function quick(s) {
+        if (page === 0 || page === 2) return segments(s, "group", options[page], true);
+        if (page === 4) return segments(s, "group", ["7d", "14d", "30d", "90d", "Custom"]);
+        return `<div class="actions">${picker("groups", options[page][s.group], "layers")}${page === 3 ? btn("blur", icon("eye"), "icon filterBtn", "Blur images", s.blur) : ""}</div>`;
+      }
+      function chips(s) {
+        const list = [];
+        if (s.facet)
+          list.push(
+            btn(
+              "facet-0",
+              facets[page][s.facet] + icon("x", 14),
+              "chip",
+              "Remove " + facets[page][s.facet],
+            ),
+          );
+        if (s.i !== 0 && (page === 1 || page === 3 || s.group))
+          list.unshift(btn("groups", options[page][s.group] + icon("down", 14), "chip"));
+        return list.length ? `<div class="active">${list.join("")}</div>` : "";
+      }
+      function toolbar(s) {
+        const active = Number(!!s.facet) + Number(!!s.group && page !== 4);
+        const filter = btn(
+          "filters",
+          `${icon("filter", 19)} Filters ${active ? `<i>${active}</i>` : ""}`,
+          "filterBtn",
+        );
+        const search = `<label class="field">${icon("search")}<input type="search" aria-label="Search ${pages[page]}" placeholder="${["Search systems…", "Supplier or buyer…", "Family or variant…", "Search by system…"][page]}"></label>`;
+        if (page === 4)
+          return `<div class="search">${picker("sources", facets[4][s.facet], "layers", s.i ? options[4][s.group] : "")}${s.i === 2 ? "" : filter}</div>${!s.i ? quick(s) : ""}`;
+        return `<div class="search">${search}${s.i === 2 ? "" : filter}</div>${!s.i ? quick(s) : ""}`;
+      }
+      function tools(s) {
+        const layout =
+          page < 2
+            ? btn(
+                "layout",
+                icon(s.compact ? "grid" : "list"),
+                "icon",
+                s.compact ? "Show cards" : "Compact list",
+              )
+            : page === 3
+              ? btn("blur", icon("eye"), "icon", "Blur images", s.blur)
+              : "";
+        const sort = btn(
+          "sorts",
+          icon("sort", 15) + order[page][s.sort] + icon("down", 14),
+          "",
+          "Sort by " + order[page][s.sort],
+        );
+        const filters = btn("filters", icon("filter") + "Filters", "blue");
+        const comp = btn(
+          "compare",
+          `Compare ${s.compare ? "on" : "off"}`,
+          "",
+          "Compare previous period",
+          !!s.compare,
+        );
+        const tools =
+          page === 4
+            ? `${btn("groups", icon("calendar", 16) + options[4][s.group])}${comp}`
+            : sort + layout;
+        const summary = page === 4 ? btn("sorts", order[4][s.sort] + icon("down", 14)) : count(s);
+        return s.i === 2
+          ? `<div class="dock">${filters}${tools}</div>`
+          : `<div class="summary"><span>${summary}</span>${page === 4 ? btn("compare", s.compare ? "vs previous period" : "Comparison off", "blue", "Compare previous period", !!s.compare) : sort + (page === 3 && !s.i ? "" : layout)}</div>`;
+      }
+      function phone(s) {
+        const statsRow =
+          page === 1
+            ? stats([
+                ["Contracts", 3],
+                ["Signed in USD", "$3.21B"],
+                ["Incomplete", 1],
+              ])
+            : page === 2
+              ? stats([
+                  ["Families", 3],
+                  ["Variants", 10],
+                  ["Suggested", 2],
+                ])
+              : "";
+        return `<div class="head"><div class="brand">${icon("radar", 21)}DRONE<span>//</span>INT</div><small style="font-size:11px;letter-spacing:.07em;margin-right:6px">DEMO</small>${btn("menu", icon("menu", 21), "icon", "Switch page")}</div>
+ <div class="scroll"><div class="title"><h2>${page === 0 ? "Systems catalog" : pages[page]}</h2>${btn("info", icon("info", 19), "icon muted", "About " + pages[page])}</div>
+ ${statsRow}${toolbar(s)}<div class="content">${content(s)}</div></div>${s.i === 2 ? tools(s) : ""}`;
+      }
+      function content(s) {
+        return (
+          (page === 4 ? "" : chips(s)) +
+          (s.i === 2
+            ? `<div class="summary"><span>${page === 4 ? facets[4][s.facet] + " · " + order[4][s.sort] : count(s)}</span>${page === 4 ? btn("sorts", "Resolution " + icon("down", 14)) : ""}</div>`
+            : tools(s)) +
+          results(s)
+        );
+      }
+      function optionsList(s, k, list, counts = false) {
+        return `<div class="options">${list.map((v, j) => btn(k + "-" + j, `<span class="radio">${s[k] === j ? icon("check", 13) : ""}</span>${v}<small>${counts ? rows(s, j).length : ""}</small>`, "option", "", s[k] === j)).join("")}</div>`;
+      }
+      function sheetBody(s, type) {
+        const label = (t) => `<div class="label">${t}</div>`;
+        const optionsGroup = optionsList(s, "group", options[page], page !== 4);
+        const dates =
+          page === 4 && s.group === 4
+            ? `<div class="dates">${["start", "end"].map((key) => `<label>${key === "start" ? "From" : "To"}<input type="date" data-date="${key}" value="${s[key]}"></label>`).join("")}</div>`
+            : "";
+        const facetNames = ["Origin", "Minimum value", "Domain", "Source", "Source"];
+        const facet =
+          label(facetNames[page]) +
+          (page === 0 ? optionsList(s, "facet", facets[page]) : segments(s, "facet", facets[page]));
+        const compactGroup = [2, 4].includes(page) ? quick(s) : optionsGroup;
+        switch (type) {
+          case "sources":
+            return ["Source", optionsList(s, "facet", facets[4])];
+          case "menu":
+            return ["Pages", optionsList({ page }, "page", pages)];
+          case "info":
+            return [
+              "About " + pages[page],
+              `<p>${tips[page]}</p><p>Interactive mockup. All values and images are illustrative. Changes stay in this preview.</p>`,
+            ];
+          case "sorts":
+            return [page === 4 ? "Resolution" : "Sort by", optionsList(s, "sort", order[page])];
+          case "groups":
+            return [groups[page], optionsGroup + dates];
+          case "mark":
+            return [
+              "Classify picture",
+              `<p>${examples[3][s.picture][0]} · Sample only</p>` +
+                optionsList(
+                  {
+                    mark: ["System", "People", "Not relevant"].indexOf(
+                      s.marks[examples[3][s.picture][0]],
+                    ),
+                  },
+                  "mark",
+                  ["System", "People", "Not relevant"],
+                ),
+            ];
+          default:
+            return [
+              "Filters",
+              label(groups[page]) +
+                compactGroup +
+                dates +
+                facet +
+                (page === 4
+                  ? label("Resolution") +
+                    segments(s, "sort", order[4]) +
+                    label("Comparison") +
+                    segments(s, "compare", ["Off", "Previous period"]) +
+                    btn(
+                      "events",
+                      `Timeline events <span class="toggle"></span>`,
+                      "option",
+                      "",
+                      s.events,
+                    )
+                  : ""),
+            ];
+        }
+      }
+      function validRange(draft) {
+        return page !== 4 || draft.group !== 4 || Date.parse(draft.end) > Date.parse(draft.start);
+      }
+      function updateRange(s) {
+        const apply = s.root.querySelector('[data-action="apply"]');
+        if (!apply || page !== 4) return;
+        apply.disabled = !validRange(s.draft);
+        apply.textContent = apply.disabled ? "Select a valid range" : "Show chart";
+      }
+      function drawSheet(s) {
+        const { root, draft, type } = s;
+        const [title, body] = sheetBody(draft, type);
+        const sheet = root.querySelector(".sheet");
+        const y = sheet.querySelector(".choices")?.scrollTop || 0;
+        const editable = type === "filters" || type === "groups";
+        sheet.innerHTML = `<div class="panel" role="dialog" aria-label="${title}"><div class="sheetHead"><h3>${title}</h3>${btn("close", icon("x", 20), "icon", "Cancel")}</div><div class="choices">${body}</div>${editable ? `<div class="sheetFoot">${btn("clear", "Reset", "muted")}${btn("apply", page === 4 ? count(draft) : "Show " + count(draft), "primary")}</div>` : ""}</div>`;
+        sheet.querySelector(".choices").scrollTop = y;
+        updateRange(s);
+      }
+      function openSheet(s, type) {
+        s.type = type;
+        s.draft = { ...s.state, picture: s.picture };
+        s.root.querySelectorAll(".head,.scroll,.dock").forEach((e) => (e.inert = true));
+        const sheet = document.createElement("div");
+        sheet.className = "sheet";
+        s.root.append(sheet);
+        drawSheet(s);
+      }
+      function render(s, keep = false) {
+        const old = s.root.querySelector(".scroll")?.scrollTop || 0;
+        s.root.innerHTML = phone(s.state);
+        const input = s.root.querySelector("input");
+        if (input) input.value = s.state.q;
+        if (keep) s.root.querySelector(".scroll").scrollTop = old;
+        s.draft = null;
+      }
+      function act(s, action) {
+        const [key, idx] = action.split("-");
+        const target = s.draft || s.state;
+        if (key === "page") return show(+idx);
+        if (
+          ["filters", "info", "groups", "sorts", "menu", "mark", "sources"].includes(key) &&
+          !s.draft
+        ) {
+          if (key === "mark") s.picture = +idx;
+          openSheet(s, key);
+          return;
+        }
+        if (key === "close") {
+          s.root.querySelector(".sheet").remove();
+          s.root.querySelectorAll("[inert]").forEach((el) => (el.inert = false));
+          s.draft = null;
+          return;
+        }
+        if (page === 4 && key === "group" && +idx === 4 && !s.draft) {
+          openSheet(s, "groups");
+          s.draft.group = 4;
+          drawSheet(s);
+          return;
+        }
+        if (key === "apply") {
+          if (!validRange(s.draft)) return;
+          Object.assign(s.state, s.draft);
+          return render(s);
+        }
+        if (key === "reset") Object.assign(target, { q: "", group: 0, facet: 0 });
+        if (key === "clear") {
+          target.group = page === 4 ? 2 : 0;
+          if (s.type === "filters") {
+            target.facet = 0;
+            if (page === 4) Object.assign(target, initial(target.i), { compare: 0 });
+          }
+        }
+        if (key === "layout") target.compact = !target.compact;
+        if (key === "blur" || key === "events") target[key] = !target[key];
+        if (key === "compare" && idx == null) target.compare = 1 - target.compare;
+        if (key === "mark")
+          target.marks[examples[3][s.picture][0]] = ["System", "People", "Not relevant"][idx];
+        if (["group", "facet", "sort", "compare"].includes(key) && idx != null) target[key] = +idx;
+        if (s.draft) {
+          if (s.type === "sorts" || s.type === "mark" || s.type === "sources") {
+            Object.assign(s.state, s.draft);
+          } else return drawSheet(s);
+        }
+        render(s, ["blur", "layout", "mark"].includes(key));
+      }
+      function adapt() {
+        views.forEach((s, i) => (s.root.parentElement.hidden = narrow.matches && mode !== i));
+      }
+      function show(index) {
+        page = index;
+        pageSelect.value = String(page);
+        nav.innerHTML = pages.map((name, i) => btn("page-" + i, name, "", "", page === i)).join("");
+        main.innerHTML = styles
+          .map(
+            (name, i) =>
+              `<article><div class="caption"><b>${"ABC"[i]}</b><div><strong>${name}</strong><p>${descriptions[i]}</p></div></div><section aria-label="${name}" class="phone"></section></article>`,
+          )
+          .join("");
+        views = Array.from(main.querySelectorAll(".phone"), (root, i) => {
+          const s = { root, state: initial(i) };
+          render(s);
+          if (i === 1) openSheet(s, "filters");
+          root.onclick = (e) => {
+            const action =
+              e.target.closest("button")?.dataset.action ||
+              (e.target.classList.contains("sheet") ? "close" : "");
+            if (!action) return;
+            const prev = s.draft;
+            act(s, action);
+            if (!root.isConnected) return;
+            if (!prev && s.draft) s.opener = action;
+            const scope = root.querySelector(".sheet") || root;
+            const name = prev && !s.draft ? s.opener || "filters" : action;
+            const focus =
+              scope.querySelector(`[data-action="${name}"]`) || scope.querySelector("button");
+            focus?.focus({ preventScroll: true });
+          };
+          root.onkeydown = (e) => {
+            if (e.key === "Escape" && s.draft) {
+              act(s, "close");
+              root
+                .querySelector(`[data-action="${s.opener || "filters"}"]`)
+                ?.focus({ preventScroll: true });
+            }
+          };
+          root.oninput = (e) => {
+            if (e.target.type === "search") {
+              s.state.q = e.target.value;
+              root.querySelector(".content").innerHTML = content(s.state);
+              if (!s.state.i) root.querySelector(".segments,.actions").outerHTML = quick(s.state);
+            }
+            if (e.target.type === "date") {
+              s.draft[e.target.dataset.date] = e.target.value;
+              updateRange(s);
+            }
+          };
+          return s;
+        });
+        adapt();
+      }
+      function fill(select, items) {
+        select.innerHTML = items.map((v, j) => `<option value="${j}">${v}</option>`).join("");
+      }
+      fill(pageSelect, pages);
+      fill(
+        designSelect,
+        styles.map((v, j) => "ABC"[j] + " · " + v),
+      );
+      nav.onclick = (e) => {
+        if (e.target.dataset.action) show(+e.target.dataset.action.split("-")[1]);
+      };
+      pageSelect.onchange = () => show(+pageSelect.value);
+      designSelect.onchange = () => {
+        mode = +designSelect.value;
+        adapt();
+      };
+      narrow.onchange = adapt;
+      show(0);
+    </script>
+  </body>
+</html>
