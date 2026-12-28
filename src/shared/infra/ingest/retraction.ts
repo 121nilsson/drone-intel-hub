@@ -2,6 +2,7 @@ import type {
   ActivityRecord,
   Candidate,
   Drone,
+  LinkCitation,
   ReportedEventSource,
   SpecClaim,
 } from "@/entities/drone/types";
@@ -13,6 +14,11 @@ import {
   withoutObservations,
   withUnansweredObservations,
 } from "@/entities/drone/merge-intelligence";
+import {
+  statedLinks,
+  withoutCitations,
+  withUnansweredCitations,
+} from "@/entities/drone/link-citations";
 import { fold } from "@/entities/drone/verification-evidence";
 import { keepRuled } from "@/entities/drone/reread-keep";
 import type { RawDispatch } from "@/entities/dispatch/types";
@@ -49,8 +55,13 @@ export function stageReanalysis(
     return !!o.evidence?.trim() && holds(o.evidence);
   };
 
+  const mineCitation = (c: LinkCitation) => c.sourceId === d.id;
+
   function retract(stored: Drone): Drone {
-    const drone = withoutObservations(stored, (o) => mineObservation(o, stored.id));
+    const drone = withoutCitations(
+      withoutObservations(stored, (o) => mineObservation(o, stored.id)),
+      mineCitation,
+    );
     const events = drone.reportedEvents && retractEventSources(drone.reportedEvents, mineEvent);
     if (
       !drone.specs.some((s) => s.claims.some(mine)) &&
@@ -108,10 +119,11 @@ export function stageReanalysis(
 
   // A reading is filed on the entry others were merged into, and the old one may sit on one of them.
   const canon = (id: string) => canonicalId(id, baseline);
-  const isAbout = (id: string, reading: readonly Candidate[]) =>
-    reading.some((c) =>
+  const about = (id: string, reading: readonly Candidate[]) =>
+    reading.filter((c) =>
       [c.resolvedInto, c.extraction.matchId].some((on) => !!on && canon(on) === canon(id)),
     );
+  const inOwnWords = (quote: string) => fold(d.text).includes(fold(quote));
 
   async function publish(id: string, entry: Staged, reading: readonly Candidate[]) {
     if (entry.isNew) {
@@ -130,14 +142,26 @@ export function stageReanalysis(
           ? entry.doc
           : entry.writes.reduce((doc, write) => write(doc), retract(fresh));
       // Only where the new reading is about this entry too: elsewhere all of the old one goes.
-      const updated = isAbout(id, reading)
-        ? withUnansweredObservations(
+      const here = about(id, reading);
+      const updated = here.length
+        ? withUnansweredCitations(
             fresh,
-            read,
-            answeredBy(reading),
-            (o) => mineObservation(o, id),
-            holds,
-            d.id,
+            withUnansweredObservations(
+              fresh,
+              read,
+              answeredBy(reading),
+              (o) => mineObservation(o, id),
+              holds,
+              d.id,
+            ),
+            statedLinks(
+              here.map((c) => c.extraction),
+              fresh,
+              canon,
+            ),
+            mineCitation,
+            inOwnWords,
+            canon,
           )
         : read;
       return keepRuled(fresh, restoreReviews(updated, reviews, mine), mine);

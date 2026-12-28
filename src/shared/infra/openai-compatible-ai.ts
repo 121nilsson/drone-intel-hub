@@ -54,6 +54,13 @@ ${keys.join(", ")}
     : "";
 }
 /**
+ * Asks for the passage behind a maker and a parent, which the graph of links draws a line on. In the
+ * user part of the prompt, as the spec keys are: a new version of the system prompt has the whole
+ * archive read again (pipeline-version.ts), and that is the owner's decision.
+ */
+const LINK_QUOTES = `Wherever you give a manufacturer, also give manufacturerEvidence beside it, and wherever you give a variantOf, variantOfEvidence: the shortest passage of the report that names the system and states its maker, or what it is a variant of, copied character for character. null when no passage states it; never your own words.`;
+
+/**
  * How much of a stored report the AI extractor reads. Storage keeps more (see
  * `article.server.ts`), so the heuristic and later jobs see the whole post; this is the prompt
  * budget, kept explicit so raising storage cannot silently multiply the token cost of every
@@ -133,7 +140,7 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
       // The observations are quotes lifted from the same post, so they are fenced like it.
       prompt: `${keyHint(catalog)}${hints?.text ?? ""}Catalog candidates:\n${index || "(none)"}\n\nDeterministic observations:\n${
         observations ? untrusted(observations, "observations") : "(none)"
-      }\n\nReport:\n${untrusted(raw.slice(0, EXTRACT_PROMPT_CHARS), "post")}`,
+      }\n\n${LINK_QUOTES}\n\nReport:\n${untrusted(raw.slice(0, EXTRACT_PROMPT_CHARS), "post")}`,
       json: true,
       tier: this.tier === 1 ? "tier1" : "tier2",
       purpose: this.tier === 1 ? "extraction_tier1" : "extraction_tier2",
@@ -163,23 +170,37 @@ export class OpenAICompatibleExtractor implements IntelExtractor {
         : spec;
     const validId = (id: string | null | undefined) =>
       id && shortlist.some((d) => d.id === id) ? id : undefined;
+    const parentOf = (s: {
+      variantOf?: string | undefined;
+      variantOfEvidence?: string | undefined;
+    }) => {
+      const variantOf = validId(s.variantOf);
+      if (!variantOf) return {};
+      return {
+        variantOf,
+        ...(s.variantOfEvidence ? { variantOfEvidence: s.variantOfEvidence } : {}),
+      };
+    };
     const systems = j.systems.map((s) => ({
       name: s.name,
       ...(validId(s.matchId) ? { matchId: validId(s.matchId)! } : {}),
-      ...(validId(s.variantOf) ? { variantOf: validId(s.variantOf)! } : {}),
+      ...parentOf(s),
     }));
-    const systemExtractions = j.systemExtractions.map(({ matchId, variantOf, ...s }) => ({
-      ...s,
-      specs: (s.specs as ExtractedSpec[]).map(stamp),
-      ...(validId(matchId) ? { matchId: validId(matchId)! } : {}),
-      ...(validId(variantOf) ? { variantOf: validId(variantOf)! } : {}),
-    }));
+    const systemExtractions = j.systemExtractions.map(
+      ({ matchId, variantOf, variantOfEvidence, ...s }) => ({
+        ...s,
+        specs: (s.specs as ExtractedSpec[]).map(stamp),
+        ...(validId(matchId) ? { matchId: validId(matchId)! } : {}),
+        ...parentOf({ variantOf, variantOfEvidence }),
+      }),
+    );
     return {
       ...(j.name ? { name: j.name } : {}),
       aliases: j.aliases,
       ...(j.domain ? { domain: j.domain } : {}),
       ...(j.origin ? { origin: j.origin } : {}),
       ...(j.manufacturer ? { manufacturer: j.manufacturer } : {}),
+      ...(j.manufacturerEvidence ? { manufacturerEvidence: j.manufacturerEvidence } : {}),
       operators: j.operators,
       ...(j.propulsion ? { propulsion: j.propulsion } : {}),
       ...(j.installation ? { installation: j.installation } : {}),

@@ -305,17 +305,20 @@ export function withoutRelationsTo(drone: Drone, otherId: string, at: string): D
   const relations = (drone.relations ?? []).filter((r) => r.targetSystemId !== otherId);
   const touched =
     relations.length !== (drone.relations ?? []).length ||
+    (drone.relationCitations ?? []).some((c) => c.targetSystemId === otherId) ||
     drone.variantOfId === otherId ||
     (drone.variantIds ?? []).includes(otherId) ||
     drone.counterpartIds.includes(otherId);
   if (!touched) return drone;
-  const { variantOfId, ...rest } = drone;
+  const { variantOfId, relationCitations, ...rest } = drone;
+  const citations = (relationCitations ?? []).filter((c) => c.targetSystemId !== otherId);
   return {
     ...rest,
     ...(variantOfId && variantOfId !== otherId ? { variantOfId } : {}),
     ...(drone.variantIds ? { variantIds: drone.variantIds.filter((id) => id !== otherId) } : {}),
     counterpartIds: drone.counterpartIds.filter((id) => id !== otherId),
     ...(drone.relations ? { relations } : {}),
+    ...(citations.length ? { relationCitations: citations } : {}),
     updatedAt: at,
   };
 }

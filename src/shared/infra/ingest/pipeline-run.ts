@@ -1,5 +1,5 @@
 import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
-import { ProviderOutageError } from "@/shared/contracts/ai";
+import { ProviderOutageError, type IntelExtractor } from "@/shared/contracts/ai";
 import type { PipelineDeps } from "./pipeline-types";
 import {
   enrichProcurement,
@@ -8,11 +8,12 @@ import {
 } from "@/entities/procurement/routing";
 import { mergeLinks, normalizeExtraction, toRFLink } from "@/entities/normalization/apply";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
-import { counterpartIdsFor, linkCounterparts } from "@/entities/drone/relations";
+import { counterpartIdsFor } from "@/entities/drone/relations";
+import { linkQuotes, readingsOfSystem } from "@/entities/drone/link-citations";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { combineExtractions, needsDeepAI, needsFastAI } from "@/entities/drone/extraction-gates";
 import { outletKey } from "@/entities/source/outlet-record";
-import { linkVariant, mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
+import { mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
 import { verifyNewClaims } from "@/entities/drone/verification";
 import type { AnalysisContext, PipelineTrace, PipelineResult } from "./pipeline-types";
 import {
@@ -20,9 +21,9 @@ import {
   applyNormalization,
   collisionKey,
   findExistingSystemByIdentity,
-  linkVariantReplay,
+  fileCounterparts,
+  fileVariant,
   lineageOf,
-  withCounterparts,
   withNormalizedRf,
   readBy,
 } from "./pipeline-internal";
@@ -34,7 +35,12 @@ import {
 } from "./pipeline-triage";
 import { applyRelatedSystems, extractionForSystem } from "./pipeline-slice";
 import { claimIdsOf, promote, recordOrigin } from "./pipeline-actions";
-import { applyEvidenceBrake, brakeEvents, brakeObservations } from "./evidence-brake";
+import {
+  applyEvidenceBrake,
+  brakeEvents,
+  brakeLinkQuotes,
+  brakeObservations,
+} from "./evidence-brake";
 import { claimProcessingRef, describeCandidateOutput } from "./processing-lineage";
 
 export async function runTwoTier(
@@ -54,6 +60,9 @@ export async function runTwoTier(
   const degraded: string[] = [];
   /** Which engines actually answered, for the per-item trace. */
   const engines: string[] = [];
+  // Against the post's own words: a citation has no way to say that its quote was read in an image.
+  const read = async (reader: IntelExtractor, context?: Extraction) =>
+    brakeLinkQuotes(own, await reader.extract(raw, catalog, context));
   const heuristic = d.heuristicFirst !== false ? (d.heuristic ?? d.fallback) : undefined;
   if (heuristic) {
     extraction = await heuristic.extract(raw, catalog);
@@ -72,7 +81,7 @@ export async function runTwoTier(
   const tier1IsHeuristic = heuristic && d.tier1.label === heuristic.label;
   if (fastGate.needed && !tier1IsHeuristic) {
     try {
-      const refined = await d.tier1.extract(raw, catalog, extraction);
+      const refined = await read(d.tier1, extraction);
       extraction = extraction ? combineExtractions(extraction, refined) : refined;
       if (extraction.metadata) extraction.metadata.escalationReasons = fastGate.reasons;
       engines.push("t1");
@@ -102,7 +111,7 @@ export async function runTwoTier(
     }
   }
   if (!extraction) {
-    extraction = await d.tier1.extract(raw, catalog);
+    extraction = await read(d.tier1);
     engines.push("t1");
   }
   if (!extraction) throw new Error("Extraction engine returned no result");
@@ -114,10 +123,7 @@ export async function runTwoTier(
   if (deepGate.needed && !tier2IsSameHeuristic) {
     tier = 2;
     try {
-      extraction = combineExtractions(
-        extraction,
-        await d.tier2.extract(raw, catalog, observations),
-      );
+      extraction = combineExtractions(extraction, await read(d.tier2, observations));
       engines.push("t2");
       if (extraction.metadata) {
         extraction.metadata.escalationReasons = [
@@ -173,6 +179,21 @@ export async function runTwoTier(
   } else if (fullExtraction.systemExtractions?.[0]?.events?.length) {
     // One system: its events are the extraction's, the way its specs already are.
     extraction = { ...extraction, events: fullExtraction.systemExtractions[0].events };
+  }
+  if ((fullExtraction.systemExtractions?.length ?? 0) <= 1) {
+    // The passage may stand beside the system's name in another place of the reply than the maker.
+    extraction = {
+      ...extraction,
+      ...linkQuotes(extraction, [extraction, ...readingsOfSystem(fullExtraction, extraction)]),
+      ...(extraction.systems
+        ? {
+            systems: extraction.systems.map((s) => ({
+              ...s,
+              ...linkQuotes(s, [s, ...readingsOfSystem(fullExtraction, s)]),
+            })),
+          }
+        : {}),
+    };
   }
   const normalized = applyNormalization(extraction, d.taxonomies?.terms());
   extraction = normalized.extraction;
@@ -359,30 +380,25 @@ export async function runTwoTier(
       );
     const merged = applyMerge(target);
     d.drones.upsert(merged, applyMerge);
-    const variantOf = extraction.systems?.find(
+    const post = { sourceId: context.dispatchId, source };
+    const listed = extraction.systems?.find(
       (s) => s.matchId === target.id || s.name.toLowerCase() === target.name.toLowerCase(),
-    )?.variantOf;
-    if (variantOf) {
-      const parent = storedEntry(d.drones, variantOf);
+    );
+    if (listed?.variantOf) {
+      const parent = storedEntry(d.drones, listed.variantOf);
       if (parent)
-        for (const linked of linkVariant(parent, merged, catalogueOf(d.drones)))
-          d.drones.upsert(linked, (fresh) =>
-            linkVariantReplay(fresh, parent.id, merged.id, d.drones),
-          );
+        fileVariant(d.drones, parent, merged, {
+          ...post,
+          quote: listed.variantOfEvidence,
+          reasoning: extraction.rationale,
+        });
     }
     // The extraction already reports systems[] and variantOf; persist those as catalog
     // relations so counterpart links come from ingest instead of being hand-maintained.
     const counterpartIds = counterpartIdsFor(extraction, catalog, target.id);
-    // The stored documents, not the view: each changed entry is written back as it is.
-    for (const changed of linkCounterparts(merged, counterpartIds, d.drones.list())) {
-      const gained = changed.id === merged.id ? counterpartIds : [merged.id];
-      d.drones.upsert(changed, (fresh) =>
-        withCounterparts(
-          fresh,
-          gained.filter((id) => id !== fresh.id && d.drones.get(id)),
-        ),
-      );
-    }
+    // As stored now: `merged` is older than the variant link just written.
+    const stored = d.drones.get(merged.id) ?? merged;
+    fileCounterparts(d.drones, stored, counterpartIds, { ...post, text: own });
     candidate.status = "merged";
     candidate.resolvedInto = target.id;
     candidate.resolvedBy = "auto";
