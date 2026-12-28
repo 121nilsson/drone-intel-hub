@@ -147,6 +147,9 @@ export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
  * settle whom a figure belongs to. Asked about these it answers that the post says so, which is true
  * and beside the point: it had confirmed ten such claims on 2026-12-25, all wrong ("less than 24
  * months" to build as endurance, 400 ordered missiles as a load).
+ * `identity.namesake` is here for the same reason: the reader is asked whether the post gives Orca
+ * this figure, and it does, only of another maker's Orca. It had confirmed 11
+ * of the 30 values the rule took back on 2026-12-28.
  * `identity.carried_or_own` is not here: whether the entry is a launcher is whose figure it is.
  */
 const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
@@ -159,6 +162,7 @@ const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
   "attribute_words.muzzle_velocity",
   "attribute_words.part_price",
   "identity.carried",
+  "identity.namesake",
 ]);
 
 /** The claim is held by a rule no reader's vote lifts. */

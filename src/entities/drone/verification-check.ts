@@ -108,8 +108,13 @@ import type { VerifierRule } from "./verification-rules";
  * and speed are not the launcher's ("Tor-M1's 9M331 missiles have a launch weight of 165 kg"), and a
  * carried figure is held also when its identity was in doubt already, where a reader's vote
  * confirmed it. The shortest range is no range, muzzle velocity is no speed, and "Smart Munitions" names no SMArt.
+ * 36: only stricter. A figure of a post about another system that shares the name is uncertain, and no
+ * reader's vote confirms it (verification-namesake.ts): the post gives the name to a maker that is not
+ * the entry's ("Striker від компанії FlyFocus" under XTEND's STRIKER), has it only inside a longer
+ * name ("Ray Systems", "Sea Chaparral"), or calls a missile's name a drone. Six of the 13 wrong
+ * among 150 confirmed values read by hand on 2026-12-28 were of this kind.
  */
-export const VERIFIER_VERSION = "deterministic-35";
+export const VERIFIER_VERSION = "deterministic-36";
 
 interface CheckInput {
   kind: VerificationKind;

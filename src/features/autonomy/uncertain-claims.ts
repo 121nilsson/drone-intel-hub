@@ -73,7 +73,7 @@ export const WAIT: Record<Wait, { label: string; what: string; settled: boolean 
   },
   not_a_figure: {
     label: "Not a figure for the system",
-    what: "The report gives no number, or counts an order, a delivery or a programme, or gives the figure to something the system carries. No reader's vote changes that. A new post that states the figure settles it",
+    what: "The report gives no number, or counts an order, a delivery or a programme, gives the figure to something the system carries, or is about another system of the same name. No reader's vote changes that. A new post that states the figure settles it",
     settled: false,
   },
   another_source: {

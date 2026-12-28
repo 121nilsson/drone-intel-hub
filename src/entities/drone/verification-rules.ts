@@ -44,7 +44,9 @@ export const VERIFIER_RULES = [
   // four pass paths (`IdentityDiagnosis.resolutionPath`, with `anchor` for `context_anchor`); the
   // rest end uncertain or failed. From `blocked_by_other` on, the uncertain ones are listed in the
   // precedence `resolveIdentity` gives them. The two `carried` rules stand outside it: they take a
-  // pass back when the sentence gives the figure to something the system carries (carried-figure.ts).
+  // pass back when the sentence gives the figure to something the system carries (carried-figure.ts),
+  // and so does `namesake`, when the post is about another system of the same name
+  // (verification-namesake.ts).
   "identity.no_text",
   "identity.direct",
   "identity.other_named",
@@ -62,6 +64,7 @@ export const VERIFIER_RULES = [
   "identity.post_names_this",
   "identity.carried",
   "identity.carried_or_own",
+  "identity.namesake",
 
   // target: the figure's clause against the target the attribute is about.
   "target.not_applicable",

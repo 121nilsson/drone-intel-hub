@@ -110,6 +110,11 @@ votes and new sources move the number; reading the whole archive again does not.
    several systems never passes by `post`. Letting the system named last vouch there was tried on
    2026-12-22 and dropped: most real claims it passed were right, but so did wrong cases of the first
    kind, in two narrower versions too.
+   Confirmed values read by hand on 2026-12-28 were wrong in 13 of 150 (8.7 %, 5 to 14). Six were a
+   namesake's (Boeing's Orca with the figures of CiS's ORKA drone), which `identity.namesake` now holds
+   (`src/entities/drone/verification-namesake.ts`): it took back 30 confirmed values, all six among them. It
+   was fitted to those six, so what is left takes a new sample. Next largest was one event shown as a
+   capability (3).
 2. **External answers**: Wikidata is built: the loop `evaluation:external` (switch
    `external_answers`, `src/shared/infra/evaluation/external-answers.ts`) turns a catalogue figure
    that a matching Wikidata item also states into a known answer (`eval_corpus` with origin

@@ -558,6 +558,15 @@ export const HAND_CASES: HandCase[] = [
     ),
   },
 
+  // The post has the name only in that of another system.
+  {
+    rule: "identity.namesake",
+    input: input(range, claim(), "The Sea Lancet has a range of 40 km.", {
+      drone: { ...LANCET, name: "Lancet" },
+      catalog: [{ ...LANCET, name: "Lancet" }],
+    }),
+  },
+
   // image_text
   {
     rule: "image_text.model_read",

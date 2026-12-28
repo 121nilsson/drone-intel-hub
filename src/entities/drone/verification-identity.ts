@@ -3,6 +3,7 @@ import { catalogNames } from "./catalog-names";
 import { inflectedNumbered, mentionsName, phoneticText } from "./name-key";
 import type { Drone, SpecClaim, VerificationCheck } from "./types";
 import { check } from "./verification-check";
+import { namesakeIn } from "./verification-namesake";
 import type { VerifierRule } from "./verification-rules";
 import {
   bringsInAnother,
@@ -487,8 +488,9 @@ export interface IdentityDiagnosis {
 }
 
 /**
- * Whose sentence it is, and then whether the figure in it is another thing's: something the system
- * carries (asked also of a figure already in doubt), or the system it is compared with.
+ * Whose sentence it is, and then whether the figure in it is another thing's: that of a system which
+ * only shares the name, something the system carries (both asked also of a figure already in doubt),
+ * or the system it is compared with.
  */
 function evaluateIdentity(
   drone: Drone,
@@ -499,11 +501,29 @@ function evaluateIdentity(
   semantic?: string,
 ): IdentityDiagnosis {
   const found = resolveIdentity(drone, claim, text, catalog, at, semantic);
-  if (found.check.verdict === "fail" || !semantic) return found;
+  if (found.check.verdict === "fail") return found;
+  const self = selfOf(drone, catalog);
+  // Before the rest: whose sentence it is does not matter when the name is another system's. Asked
+  // also of a figure already in doubt, or a reader's vote would confirm it.
+  const namesake = text ? namesakeIn(self, text, catalog) : undefined;
+  if (namesake) {
+    const { confidence: _pass, detail: _named, ...rest } = found.check;
+    return {
+      check: {
+        ...rest,
+        rule: "identity.namesake",
+        verdict: "uncertain",
+        confidence: 0.2,
+        detail: namesake,
+      },
+      hasContextAnchor: found.hasContextAnchor,
+      blockReasons: [],
+    };
+  }
+  if (!semantic) return found;
   const passes = found.check.verdict === "pass";
   const quote = claim.evidence?.trim() || claim.raw?.trim() || "";
   const passages = text ? evidencePassagesWithContext(text, quote).map((p) => p.passage) : [];
-  const self = selfOf(drone, catalog);
   const read = passages.length ? passages : [fold(quote)];
   const figure = fold(claim.raw ?? String(claim.value));
   const names = catalogNames(self);
@@ -902,7 +922,8 @@ export function diagnoseIdentity(
  * catalogue cannot see (verification-subject.ts, verification-foreign.ts): that is how a post about
  * one system shows it is also talking about something else. A sentence that names this system only
  * beside such a subject ("the Zarnitsa, which outranges the Shahed-136, has ...") is uncertain too, and
- * so is one that gives the figure to something the system carries (carried-figure.ts).
+ * so is one that gives the figure to something the system carries (carried-figure.ts), and every
+ * figure of a post about another system of the same name (verification-namesake.ts).
  */
 export function identityCheck(
   drone: Drone,

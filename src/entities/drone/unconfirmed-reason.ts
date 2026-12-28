@@ -63,6 +63,8 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
       case "identity.carried":
       case "identity.carried_or_own":
         return "the report gives the figure to something the system carries";
+      case "identity.namesake":
+        return "the report is about another system with the same name";
       case "identity.price":
         return "the price may be for something else";
       default:
