@@ -1,6 +1,9 @@
 import type { ExternalProbeTally } from "@/shared/contracts/external-answers";
+import type { ProbeRow } from "@/shared/contracts/probe-repo";
 import { serverServices } from "@/shared/infra/server-services.server";
+import { answersInForce } from "./probe-answers.server";
 import {
+  outdatedChecks,
   PROBE_TREND_DAYS,
   PROBE_WINDOW_DAYS,
   probeProblems,
@@ -8,16 +11,41 @@ import {
   type ProbeReport,
 } from "./probe-strata";
 import { outputBudget } from "@/shared/infra/loop-budget.server";
+import { loadProbeFixtures } from "./probes.server";
+
+/**
+ * Which rows answer a question still asked. With the answers unreadable nothing can be judged, so
+ * every row counts, as it did before there was a check.
+ */
+async function currentAnswers(): Promise<(row: ProbeRow) => boolean> {
+  const git = loadProbeFixtures();
+  if (!git.length) return () => true;
+  // Imported here: external-answers.server.ts reads this module's tally.
+  const external = await import("./external-answers.server")
+    .then((m) => m.externalProbeFixtures())
+    .catch((e) => {
+      console.error("[evaluation:probes] could not read the external answers for the report", e);
+      return undefined;
+    });
+  const { counts } = answersInForce([
+    ...git,
+    ...(external ?? []).map((fx) => ({ ...fx, kind: "external" as const })),
+  ]);
+  return (r) => (!external && r.fixtureKind === "external") || counts(r);
+}
 
 /** The probe results as the Autonomy page and the Briefing show them. Read-only. */
 export async function probeReport(now = new Date()): Promise<ProbeReport> {
   const services = serverServices();
   // The window plus the trend's week, so the tally as it stood a week ago is whole too.
-  const rows = await services.probes.since(PROBE_WINDOW_DAYS + PROBE_TREND_DAYS);
+  const all = await services.probes.since(PROBE_WINDOW_DAYS + PROBE_TREND_DAYS);
+  const counts = await currentAnswers();
+  const rows = all.filter(counts);
   const sql = services.backend.capabilities.sql;
   return {
     summary: summarizeProbes(rows, now),
     problems: probeProblems(rows, now),
+    outdated: outdatedChecks(all, counts, now),
     ...(sql ? { output: await outputBudget("probes") } : {}),
   };
 }

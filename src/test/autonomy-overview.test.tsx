@@ -128,6 +128,7 @@ function seed() {
   };
   probes = {
     summary: { windowDays: 30, posts: 26, total: tally(), strata: [] },
+    outdated: 3,
     problems: [
       probeRow("0066f426-aa9", "wrong", "length = 7 m"),
       probeRow("0066f426-aa9~unit", "wrong", "length = 7 m"),

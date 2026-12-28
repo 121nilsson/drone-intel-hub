@@ -134,6 +134,15 @@ export function tally(all: readonly ProbeRow[]): ProbeTally {
   };
 }
 
+/** The checks whose latest reading is not counted: how many are left out of the summary. */
+export function outdatedChecks(
+  rows: readonly ProbeRow[],
+  counts: (row: ProbeRow) => boolean,
+  now: Date,
+): number {
+  return latestChecks(rows, now).filter((r) => isCheck(r) && !counts(r)).length;
+}
+
 const STATUS_ORDER: Record<ProbeStatus, number> = { over: 0, within: 1, too_few: 2 };
 const order = (t: ProbeTally) => (t.status === "over" && t.short ? 1 : STATUS_ORDER[t.status]);
 
@@ -184,6 +193,8 @@ export interface ProbeReport {
   summary: ProbeSummary;
   /** The latest reading of each check that did not come out ok, newest first. */
   problems: ProbeRow[];
+  /** Checks in the window left out: read against an answer or a post that was changed since. */
+  outdated: number;
   /** The probes' own output today and its ceiling; absent without a database. */
   output?: OutputBudget;
 }

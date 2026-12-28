@@ -312,6 +312,13 @@ export function ProbePanel() {
       {s && report && (
         <>
           <p className="text-sm">{probeSentence(s)}</p>
+          {report.outdated > 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Left out: {report.outdated} check{report.outdated === 1 ? "" : "s"} read against a
+              known answer or a post that was corrected afterwards, whatever the result. Those posts
+              are read again first.
+            </p>
+          )}
           {s.total.checks > 0 && (
             <>
               <Figures cols={3} className="mt-4">
@@ -442,7 +449,8 @@ export function ProbePanel() {
             which files a false fact). The bound is the one-sided 95 % upper bound on the wrong
             rate, against the same {budget} budget as the second reader&apos;s controls. Each check
             counts once, at its latest reading in the last 30 days: probing the same post again with
-            the same model mostly repeats the answer. Under 20 checks a stratum is too few to say.
+            the same model mostly repeats the answer. A reading of an answer that was corrected
+            since is not counted, right or wrong. Under 20 checks a stratum is too few to say.
           </p>
           <p>
             What the system does with it (switch PROBE_BRAKE): a model route is withdrawn when the

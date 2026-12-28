@@ -31,6 +31,9 @@ const GRADER_PREFIX = `g${PROBE_GRADER_VERSION}:`;
 /** The stored digest of a check, from the digest of its post and expected answer. */
 export const gradedDigest = (digest: string) => GRADER_PREFIX + digest;
 
+/** The digest of a check's post and expected answer, whichever rules graded it. */
+export const questionOf = (checkDigest: string) => checkDigest.replace(/^g\d+:/, "");
+
 /** Whether a stored check was graded by the rules in force. False for one with no digest. */
 export const gradedAlike = (r: { checkDigest?: string }) =>
   !!r.checkDigest?.startsWith(GRADER_PREFIX);
