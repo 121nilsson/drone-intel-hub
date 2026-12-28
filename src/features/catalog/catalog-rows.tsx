@@ -53,17 +53,18 @@ function FigureValue({ f, large = false }: { f: HeadlineFigure; large?: boolean 
   );
 }
 
-/** The system's best figure for its kind, with how firmly it stands. */
-export function Headline({ h }: { h: HeadlineFigure | undefined }) {
-  if (!h) return <span className="text-xs text-muted-foreground">No headline figure</span>;
-  return (
-    <span className="block min-w-0">
+/** The system's best figure for its kind, or those asked for, with how firmly each stands. */
+export function Headline({ figures }: { figures: readonly HeadlineFigure[] }) {
+  if (!figures.length)
+    return <span className="text-xs text-muted-foreground">No headline figure</span>;
+  return figures.map((h) => (
+    <span key={h.semantic} className="block min-w-0">
       <FigureValue f={h} />
       <span className="block text-xs text-muted-foreground">
         {h.label} · <FigureStanding f={h} />
       </span>
     </span>
-  );
+  ));
 }
 
 /** How many of the system's measures are confirmed; nothing where there is nothing to confirm. */
@@ -116,11 +117,11 @@ export function WeekReports({ series }: { series: number[] | undefined }) {
  */
 export function SystemRow({
   d,
-  headline,
+  figures,
   reported,
 }: {
   d: Drone;
-  headline: HeadlineFigure | undefined;
+  figures: readonly HeadlineFigure[];
   reported: string | undefined;
 }) {
   return (
@@ -132,7 +133,7 @@ export function SystemRow({
         <TimeAgo iso={reported} />
       </div>
       <div className="col-span-2 min-w-0 space-y-0.5 @xl/table:col-span-1 @xl/table:col-start-2 @xl/table:row-start-1">
-        <Headline h={headline} />
+        <Headline figures={figures} />
         <div className="flex flex-wrap items-center gap-x-2 text-xs">
           <CountryBadge code={d.origin} />
           <EvidenceCell d={d} />
@@ -219,11 +220,14 @@ function Users({ d }: { d: Drone }) {
 export const CatalogCard = memo(function CatalogCard({
   d,
   pictures,
+  asked,
 }: {
   d: Drone;
+  /** The figures the filters ask about, shown instead of the card's own two. */
+  asked?: readonly HeadlineFigure[] | undefined;
   pictures: readonly SystemPicture[] | undefined;
 }) {
-  const figures = headlineFigures(d, 2);
+  const figures = asked ?? headlineFigures(d, 2);
   return (
     <Card interactive as="article" className="relative flex-row">
       {pictures && <CardPicture d={d} choices={pictures} />}

@@ -1,3 +1,5 @@
+import { meetsFigure, parseFigureFilters } from "@/entities/drone/figure-filter";
+import { roleFacetsOf } from "@/entities/drone/role-class";
 import { organizationKey, type Drone } from "@/entities/drone/types";
 import { ensureClaimIds } from "@/entities/drone/claim-review";
 import { catalogueView, isVirtual } from "@/entities/drone/identity-group";
@@ -110,6 +112,7 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
   }
   search(query: string, f: CatalogFacets = {}) {
     const q = norm(query.trim());
+    const figures = parseFigureFilters(f.figures ?? []);
     return this.catalogue().filter((d) => {
       if (q && !droneHaystack(d).includes(q)) return false;
       if (f.domains?.length && !f.domains.includes(d.domain)) return false;
@@ -157,6 +160,8 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
         return false;
       if (f.scope?.length && !f.scope.includes(d.scope ?? "none")) return false;
       if (f.fiberOnly && !d.rf.some((r) => linkIsFiber(r))) return false;
+      if (!figures.every((x) => meetsFigure(d, x, f.confirmedFigures))) return false;
+      if (f.roles?.length && !roleFacetsOf(d).some((r) => f.roles!.includes(r))) return false;
       return true;
     });
   }
