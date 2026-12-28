@@ -99,6 +99,7 @@ describe("reading what a repair event took out", () => {
       components: [],
       startingLabels: [],
       eventDates: [],
+      operators: [],
     },
     restored: [],
     entries: [{ droneId: "geran", name: "Geran", kind: "relations", detail: "removed" }],

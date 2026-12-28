@@ -192,6 +192,13 @@ function withPrimarySlice(e: Extraction): Extraction {
   return { ...e, systemExtractions: [primary, ...slices] };
 }
 
+/**
+ * Whether a model gave every operator at the top of a reading. A combined one stored before
+ * 2026-12-29 also holds the local reader's guess there, and carries no mark (operator-audit.ts).
+ */
+export const operatorsAreModels = (e: Extraction): boolean =>
+  e.metadata?.engine === "ai" || !!e.metadata?.operatorsByModel;
+
 /** Whether a model stands behind a figure, in a reading that may hold the heuristic's as well. */
 const readByModel = (s: ExtractedSpec) =>
   !!s.producer || s.provenance === "ai" || s.provenance === "both";
@@ -239,6 +246,8 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
   const refinement = withPrimarySlice(second);
   const aiJudged = refinement.metadata?.engine === "ai";
   const models = [...new Set([...modelsOf(base), ...modelsOf(refinement)])];
+  const operators = [...new Set([...base.operators, ...refinement.operators])];
+  const byModel = [base, refinement].filter(operatorsAreModels).flatMap((e) => e.operators);
   const replyItems = addReplyItems([base.metadata?.replyItems, refinement.metadata?.replyItems]);
   const confirmed = new Set(
     [...(refinement.systems ?? []), ...(refinement.systemExtractions ?? [])].flatMap(keysOf),
@@ -274,7 +283,7 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
     ...refinement,
     ...(name ? { name } : {}),
     aliases: [...new Set([...base.aliases, ...refinement.aliases])],
-    operators: [...new Set([...base.operators, ...refinement.operators])],
+    operators,
     specs: mergeSpecs(base.specs, refinement.specs, aiJudged),
     rfBands: [...new Set([...base.rfBands, ...refinement.rfBands])],
     systems,
@@ -310,6 +319,9 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
           ? { hints: base.metadata.hints }
           : {}),
       ...(replyItems ? { replyItems } : {}),
+      ...(operators.length && operators.every((o) => byModel.includes(o))
+        ? { operatorsByModel: true as const }
+        : {}),
       analyzedAt: new Date().toISOString(),
     },
   };

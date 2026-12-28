@@ -1048,6 +1048,8 @@ export interface Drone {
   manufacturer?: string; // company that designed/produces the system
   organizationLinks?: OrganizationLink[]; // roles, evidence, and first/last-seen provenance
   operators: string[]; // battlefield operator codes
+  /** Operators an analyst put back after the repair took them out: it leaves them (operator-audit.ts). */
+  operatorsKept?: Array<{ code: string; by: "analyst"; at: string }>;
   /** Raw propulsion text. Never replaced by the canonical id. */
   propulsion: string;
   propulsionId?: string;
@@ -1316,6 +1318,8 @@ export interface ExtractionMetadata {
   hints?: import("./extraction-hints").HintStamp;
   /** What the model's replies listed and how much of it had no readable form (reply-items.ts). */
   replyItems?: import("./reply-items").ReplyItems;
+  /** A model gave every operator at the top; without it a combined reading may hold a guess. */
+  operatorsByModel?: true;
 }
 
 export interface Extraction {

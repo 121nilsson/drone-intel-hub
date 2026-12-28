@@ -12,6 +12,7 @@ import { declined, relationProblem, storedEdges } from "./system-hierarchy";
 import { intakeAliasClaims, type AliasIntakeContext } from "./alias-claims";
 import { addReportedEvents } from "./reported-events";
 import { componentKey } from "./component-key";
+import { operatorsFor } from "./operator-audit";
 import { partSays, sameMaker } from "./named-part";
 import { addObservations, withoutReadings, type ObservationRules } from "./observation-sources";
 
@@ -164,7 +165,7 @@ export function mergeDroneIntelligence(
     ...(provenance?.sourceCandidateId ? { sourceCandidateId: provenance.sourceCandidateId } : {}),
   };
   const withAliases = intakeAliasClaims(drone, extraction.aliases ?? [], ctx);
-  const operators = [...new Set([...drone.operators, ...extraction.operators])];
+  const operators = [...new Set([...drone.operators, ...operatorsFor(extraction, drone)])];
   const now = new Date().toISOString();
   const incomingLinks = extraction.manufacturer
     ? [

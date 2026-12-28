@@ -19,6 +19,7 @@ export type RepairRemoval =
       observation: PayloadObservation;
     }
   | { kind: "component"; key: string; droneId: string; name: string; part: SupplyComponent }
+  | { kind: "operator"; key: string; droneId: string; name: string; code: string }
   | { kind: "labels"; key: string; droneId: string; name: string; labels: StartingLabels }
   | { kind: "event_date"; key: string; droneId: string; name: string; dated: DatedEvent };
 
@@ -157,18 +158,20 @@ function datedEvent(v: unknown): DatedEvent | undefined {
 
 /**
  * What a `catalog_repaired` event's `before` holds, one row per counterpart link, per payload
- * observation, per misread engine, per entry whose starting data lost its labels and per event it gave another date. The ledger
+ * observation, per misread engine, per operator, per entry whose starting data lost its labels and per event it gave another date. The ledger
  * event is the system's own record, but it is read as data: anything that is not in the shape the
  * repair writes is left out.
  */
 export function repairRemovals(before: unknown): RepairRemoval[] {
-  const b = fields<"counterparts" | "payloads" | "components" | "startingLabels" | "eventDates">(
-    before,
-  );
+  const b = fields<
+    "counterparts" | "payloads" | "components" | "operators" | "startingLabels" | "eventDates"
+  >(before);
   const list = (v: unknown) =>
     Array.isArray(v)
       ? v.map((x) =>
-          fields<"droneId" | "name" | "ids" | "observations" | "parts" | "labels" | "events">(x),
+          fields<
+            "droneId" | "name" | "ids" | "observations" | "parts" | "codes" | "labels" | "events"
+          >(x),
         )
       : [];
   const out: RepairRemoval[] = [];
@@ -216,6 +219,21 @@ export function repairRemovals(before: unknown): RepairRemoval[] {
           part,
         });
     });
+  }
+  for (const o of list(b?.operators)) {
+    const droneId = text(o?.droneId);
+    if (!o || !droneId || !Array.isArray(o.codes)) continue;
+    for (const raw of o.codes) {
+      const code = text(raw);
+      if (code)
+        out.push({
+          kind: "operator",
+          key: `o|${droneId}|${code}`,
+          droneId,
+          name: text(o.name) ?? droneId,
+          code,
+        });
+    }
   }
   for (const s of list(b?.startingLabels)) {
     const droneId = text(s?.droneId);

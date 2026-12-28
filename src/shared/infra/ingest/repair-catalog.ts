@@ -27,6 +27,7 @@ import {
   withOriginClaim,
   type OriginEvidence,
 } from "@/entities/drone/origin-audit";
+import { guessedOperators } from "@/entities/drone/operator-audit";
 import { canonicalId } from "@/entities/drone/identity-group";
 import { organisationIndex } from "@/entities/drone/organisation-country";
 import { narrowLinks } from "@/entities/procurement/linking";
@@ -67,7 +68,7 @@ export interface CatalogRepairReport {
   counterpartsRemoved: number;
   /**
    * What the repair took out of stored records and nothing else holds: the counterpart links, the
-   * payload observations, the misread engines and the outlets and dates its starting data carried, whole, and the events
+   * payload observations, the misread engines, the operators no report states and the outlets and dates its starting data carried, whole, and the events
    * whose date it changed as they were before, so the ledger event can say what they were and a person can put
    * one back.
    */
@@ -77,6 +78,7 @@ export interface CatalogRepairReport {
     components: Array<{ droneId: string; name: string; parts: SupplyComponent[] }>;
     startingLabels: Array<{ droneId: string; name: string; labels: StartingLabels }>;
     eventDates: Array<{ droneId: string; name: string; events: DatedEvent[] }>;
+    operators: Array<{ droneId: string; name: string; codes: string[] }>;
   };
   /** Figures put back that a re-read of their post had taken away (reread-restore.ts). */
   restored: RestoredFigure[];
@@ -143,7 +145,14 @@ export function repairCatalog(
     procurementsAdded: 0,
     linksNarrowed: 0,
     counterpartsRemoved: 0,
-    removed: { counterparts: [], payloads: [], components: [], startingLabels: [], eventDates: [] },
+    removed: {
+      counterparts: [],
+      payloads: [],
+      components: [],
+      startingLabels: [],
+      eventDates: [],
+      operators: [],
+    },
     restored: [],
     entries: [],
     deferred: 0,
@@ -217,7 +226,25 @@ export function repairCatalog(
     const keeper = canonicalId(d.id, stored);
     mergedInto.set(keeper, [...(mergedInto.get(keeper) ?? []), d]);
   }
+  /** The reports behind what readers see as one entry, whichever of its documents they are filed on. */
+  const reportsOf = (drone: Drone): Candidate[] => {
+    const keeper = canonicalId(drone.id, stored);
+    return [keeper, ...(mergedInto.get(keeper) ?? []).map((d) => d.id)].flatMap(
+      (id) => fed.get(id) ?? [],
+    );
+  };
   const repairOne = (drone: Drone) => {
+    const guessed = guessedOperators(drone, reportsOf(drone));
+    const r = repairRest(
+      guessed.length
+        ? { ...drone, operators: drone.operators.filter((o) => !guessed.includes(o)) }
+        : drone,
+    );
+    if (!guessed.length) return { ...r, guessed };
+    const detail = `operator ${guessed.join(", ")} taken out: a report mentions the country, no reading on record gives it as a user`;
+    return { ...r, guessed, changes: [{ kind: "operators" as const, detail }, ...r.changes] };
+  };
+  const repairRest = (drone: Drone) => {
     const seeded = withReportedOrigins(drone);
     const added = (seeded.originClaims?.length ?? 0) - (drone.originClaims?.length ?? 0);
     const r = repairDrone(
@@ -253,6 +280,8 @@ export function repairCatalog(
         name: drone.name,
         parts: drone.components.filter((c) => isMisreadPart(c, systemKeys)),
       });
+    if (r.guessed.length)
+      rep.removed.operators.push({ droneId: drone.id, name: drone.name, codes: r.guessed });
     if (r.labels)
       rep.removed.startingLabels.push({ droneId: drone.id, name: drone.name, labels: r.labels });
     if (r.dated)
@@ -395,6 +424,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
   components: "misread engine(s) dropped from parts",
   starting_data: "entr(ies) with starting data no longer credited to an outlet",
   event_date: "event date(s) read again from the report's wording",
+  operators: "entr(ies) without an operator no report states",
   procurement: "deal(s) filed as procurement",
   links: "deal link set(s) narrowed",
   relations: "relation link(s) copied or counterpart link(s) removed",
@@ -404,7 +434,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
 /**
  * The ledger's reading of one applied repair run: how many changes of each kind on how many
  * entries, which entries, and in `before` what was taken out whole (counterpart links, payload
- * observations, misread engines, starting data's labels, events before their date changed), which is what a person needs to put one back. Undefined for a run that changed
+ * observations, misread engines, operators, starting data's labels, events before their date changed), which is what a person needs to put one back. Undefined for a run that changed
  * nothing. Pure; `recordCatalogRepair` writes it.
  */
 export function repairLedgerEntry(rep: CatalogRepairReport):
@@ -416,6 +446,7 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
         counterpartsRemoved: number;
         payloadsDropped: number;
         componentsDropped: number;
+        operatorsDropped: number;
         touched: Array<{ droneId: string; name: string; kinds: RepairEntry["kind"][] }>;
         /** The figures put back, each with what a person needs to reject it. */
         restored?: RestoredFigure[];
@@ -440,6 +471,7 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
   }
   const payloadsDropped = rep.removed.payloads.reduce((n, p) => n + p.observations.length, 0);
   const componentsDropped = rep.removed.components.reduce((n, c) => n + c.parts.length, 0);
+  const operatorsDropped = rep.removed.operators.reduce((n, o) => n + o.codes.length, 0);
   const parts = (Object.keys(byKind) as RepairEntry["kind"][]).map(
     (k) => `${byKind[k]} ${REPAIR_LABEL[k]}`,
   );
@@ -449,6 +481,7 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
       : "",
     payloadsDropped ? `${payloadsDropped} payload observation(s) dropped` : "",
     componentsDropped ? `${componentsDropped} part(s) dropped` : "",
+    operatorsDropped ? `${operatorsDropped} operator(s) dropped` : "",
   ].filter(Boolean);
   return {
     before: rep.removed,
@@ -458,6 +491,7 @@ export function repairLedgerEntry(rep: CatalogRepairReport):
       counterpartsRemoved: rep.counterpartsRemoved,
       payloadsDropped,
       componentsDropped,
+      operatorsDropped,
       touched: [...touched.values()],
       ...(rep.restored.length ? { restored: rep.restored } : {}),
       ...(rep.deferred ? { deferred: rep.deferred } : {}),
