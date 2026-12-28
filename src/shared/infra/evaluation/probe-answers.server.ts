@@ -9,7 +9,7 @@ import { questionOf } from "./probe-grade";
  * An answer in the git corpus is corrected when it was wrong, and a reading graded against the old
  * one says nothing about the chain. Until 2026-12-28 it was counted for up to 30 days all the same:
  * the Shadowfin post expected its figures on "Shadowfin Enhanced", the answer was corrected on
- * 2026-12-17, and ten "wrong" checks of 2026-12-13 stood on the page while the chain had been right.
+ * 2026-12-17, and eleven "wrong" checks of 2026-12-13 stood on the page while the chain had been right.
  *
  * Every check is stored with a digest of its post and expected answer, so the question is known
  * exactly, and nothing is left out for how it came out: a check that was ok goes the same way.

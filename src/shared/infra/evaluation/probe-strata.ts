@@ -146,12 +146,20 @@ export function outdatedChecks(
 const STATUS_ORDER: Record<ProbeStatus, number> = { over: 0, within: 1, too_few: 2 };
 const order = (t: ProbeTally) => (t.status === "over" && t.short ? 1 : STATUS_ORDER[t.status]);
 
-export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSummary {
+/**
+ * `all` is every stored row, those left out of the count too: when the grader last changed and when
+ * a probe last ran are told from them.
+ */
+export function summarizeProbes(
+  rows: readonly ProbeRow[],
+  now: Date,
+  all: readonly ProbeRow[] = rows,
+): ProbeSummary {
   const current = latestChecks(rows, now);
   const before = latestChecks(rows, new Date(now.getTime() - PROBE_TREND_DAYS * 86_400_000));
   // A seed check carries no digest, so it is told by its date: one read before the last check known
   // to be graded by other rules was graded by them too.
-  const otherRules = rows
+  const otherRules = all
     .filter((r) => isCheck(r) && r.fixtureKind !== "seed" && !gradedAlike(r))
     .reduce((m, r) => Math.max(m, Date.parse(r.probedAt)), -Infinity);
   const comparable = before.every((r) => !isCheck(r) || Date.parse(r.probedAt) > otherRules);
@@ -174,7 +182,7 @@ export function summarizeProbes(rows: readonly ProbeRow[], now: Date): ProbeSumm
         b.checks - a.checks ||
         a.family.localeCompare(b.family),
     );
-  const last = rows.reduce<string | undefined>(
+  const last = all.reduce<string | undefined>(
     (m, r) => (!m || r.probedAt > m ? r.probedAt : m),
     undefined,
   );
@@ -217,7 +225,10 @@ export function probeProblems(rows: readonly ProbeRow[], now: Date, limit = 25):
 /** The one-line reading for the Briefing and the Autonomy page header. */
 export function probeSentence(s: ProbeSummary): string {
   const t = s.total;
-  if (t.checks === 0) return "No known-answer probe has run yet.";
+  if (t.checks === 0)
+    return s.lastProbedAt
+      ? "No check of a known answer in force yet."
+      : "No known-answer probe has run yet.";
   const found = t.figures
     ? `${Math.round((t.figuresFound / t.figures) * 100)} % of stated figures found`
     : null;

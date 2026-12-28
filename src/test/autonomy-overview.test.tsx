@@ -224,6 +224,17 @@ describe("Error budgets", () => {
 });
 
 describe("Known answers through the chain", () => {
+  it("says how many checks are left out, and nothing when none is", async () => {
+    seed();
+    const { unmount } = render(<ProbePanel />);
+    expect(await screen.findByText(/Left out: 3 checks of the git corpus/)).toBeInTheDocument();
+    unmount();
+    probes = { ...probes, outdated: 0 };
+    render(<ProbePanel />);
+    await screen.findByText(/posts, last 30 days/);
+    expect(screen.queryByText(/Left out/)).toBeNull();
+  });
+
   it("groups the failed checks by post, wrong first, with the post's versions", async () => {
     seed();
     render(<ProbePanel />);

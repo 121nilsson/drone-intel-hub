@@ -11,27 +11,19 @@ import {
   type ProbeReport,
 } from "./probe-strata";
 import { outputBudget } from "@/shared/infra/loop-budget.server";
-import { loadProbeFixtures } from "./probes.server";
+import { loadProbeFixtures } from "./probe-fixtures.server";
 
 /**
- * Which rows answer a question still asked. With the answers unreadable nothing can be judged, so
- * every row counts, as it did before there was a check.
+ * Which rows the page counts: those that answer a question the git corpus still asks. A reading of
+ * a Wikidata answer always counts. Such an answer is not corrected but withdrawn, by a loop, or
+ * switched off, and a loop's decision must not take a wrong reading off the page. With the corpus
+ * unreadable nothing can be judged and every row counts.
  */
-async function currentAnswers(): Promise<(row: ProbeRow) => boolean> {
+function countedRows(): (row: ProbeRow) => boolean {
   const git = loadProbeFixtures();
   if (!git.length) return () => true;
-  // Imported here: external-answers.server.ts reads this module's tally.
-  const external = await import("./external-answers.server")
-    .then((m) => m.externalProbeFixtures())
-    .catch((e) => {
-      console.error("[evaluation:probes] could not read the external answers for the report", e);
-      return undefined;
-    });
-  const { counts } = answersInForce([
-    ...git,
-    ...(external ?? []).map((fx) => ({ ...fx, kind: "external" as const })),
-  ]);
-  return (r) => (!external && r.fixtureKind === "external") || counts(r);
+  const { counts } = answersInForce(git);
+  return (r) => r.fixtureKind === "external" || counts(r);
 }
 
 /** The probe results as the Autonomy page and the Briefing show them. Read-only. */
@@ -39,11 +31,11 @@ export async function probeReport(now = new Date()): Promise<ProbeReport> {
   const services = serverServices();
   // The window plus the trend's week, so the tally as it stood a week ago is whole too.
   const all = await services.probes.since(PROBE_WINDOW_DAYS + PROBE_TREND_DAYS);
-  const counts = await currentAnswers();
+  const counts = countedRows();
   const rows = all.filter(counts);
   const sql = services.backend.capabilities.sql;
   return {
-    summary: summarizeProbes(rows, now),
+    summary: summarizeProbes(rows, now, all),
     problems: probeProblems(rows, now),
     outdated: outdatedChecks(all, counts, now),
     ...(sql ? { output: await outputBudget("probes") } : {}),

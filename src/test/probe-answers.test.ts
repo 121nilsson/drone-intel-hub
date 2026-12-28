@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import catalog from "./fixtures/eval-catalog.json";
 import type { Drone } from "@/entities/drone/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
@@ -7,6 +7,7 @@ import type { VerificationRepo } from "@/shared/contracts/verification-repo";
 import { HeuristicExtractor } from "@/shared/infra/heuristic-ai";
 import { answersInForce, questionDigest } from "@/shared/infra/evaluation/probe-answers.server";
 import { gradedDigest } from "@/shared/infra/evaluation/probe-grade";
+import { probeSentence, summarizeProbes } from "@/shared/infra/evaluation/probe-strata";
 import { probeReport } from "@/shared/infra/evaluation/probes-report.server";
 import {
   loadProbeFixtures,
@@ -166,6 +167,49 @@ describe("the known-answer report", () => {
     expect(report.summary.total).toMatchObject({ checks: 1, wrong: 1 });
     expect(report.problems).toHaveLength(1);
     expect(report.outdated).toBe(0);
+  });
+});
+
+describe("the known-answer report and the answers from Wikidata", () => {
+  afterEach(() => setServerServices(null));
+
+  it("keeps a wrong reading when a loop withdrew the answer: that is no correction", async () => {
+    // No external answer is in force (`externalAnswers` is empty).
+    fakes([read(post({ id: "ext-1", kind: "external" }), { result: "wrong" })]);
+    const report = await probeReport(NOW);
+    expect(report.summary.total).toMatchObject({ checks: 1, wrong: 1 });
+    expect(report.outdated).toBe(0);
+  });
+});
+
+describe("the known-answer report without the git corpus", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setServerServices(null);
+  });
+
+  it("counts every row: nothing says which answers are in force", async () => {
+    vi.spyOn(process, "cwd").mockReturnValue("/nonexistent");
+    fakes([read(before, { result: "wrong" })]);
+    expect((await probeReport(NOW)).summary.total).toMatchObject({ checks: 1, wrong: 1 });
+  });
+});
+
+describe("the trend beside readings that are left out", () => {
+  it("is still not shown across a grader change that only they were read before", () => {
+    const now = read(post(), { probedAt: daysAgo(1) });
+    const seed: ProbeRow = { ...read(post({ id: "s" })), fixtureKind: "seed" };
+    delete seed.checkDigest;
+    seed.probedAt = daysAgo(10);
+    const oldRules = read(before, { probedAt: daysAgo(9), checkDigest: "g1:x" });
+    expect(summarizeProbes([now, seed], NOW).previous?.checks).toBe(1);
+    expect(summarizeProbes([now, seed], NOW, [now, seed, oldRules]).previous).toBeUndefined();
+  });
+
+  it("does not say that no probe has run when every reading is left out", () => {
+    const s = summarizeProbes([], NOW, [read(before)]);
+    expect(s.lastProbedAt).toBe(daysAgo(3));
+    expect(probeSentence(s)).toBe("No check of a known answer in force yet.");
   });
 });
 

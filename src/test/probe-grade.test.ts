@@ -146,6 +146,26 @@ describe("grading a known-answer probe", () => {
     expect(checks[1]!.detail).toContain("Lancet-3");
   });
 
+  it("takes a system the post gives two names under either, and no other entry", () => {
+    const hero = (entry: string, sameSystem?: Record<string, string[]>) =>
+      gradeProbe(
+        fx({
+          expectNames: ["Hero-120"],
+          expect: [{ semantic: "range.max", value: 60, unit: "km" }],
+          ...(sameSystem ? { sameSystem } : {}),
+        }),
+        {
+          candidates: [cand({ name: "Hero-120", matchId: "e", specs: [spec("range", 60, "km")] })],
+          entryNames: () => [entry],
+        },
+      ).map((c) => c.result);
+    const both = { "Hero-120": ["Uvision Hero-120"] };
+    expect(hero("HERO 120", both)).toEqual(["ok", "ok"]);
+    expect(hero("Uvision Hero-120", both)).toEqual(["ok", "ok"]);
+    expect(hero("HERO 400", both)).toEqual(["wrong", "wrong"]);
+    expect(hero("Uvision Hero-120")).toEqual(["wrong", "wrong"]);
+  });
+
   it("calls a figure that lands on another system in the same post wrong, not found", () => {
     const checks = gradeProbe(
       fx({
