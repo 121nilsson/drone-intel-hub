@@ -1,3 +1,4 @@
+import type { Role } from "@/entities/drone/role-class";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Candidate, Domain, Drone } from "@/entities/drone/types";
@@ -31,6 +32,12 @@ export interface CatalogFacets {
   /** unmanned, counter_uas, other, or none (no scope known yet). */
   scope?: ("unmanned" | "counter_uas" | "other" | "none")[];
   fiberOnly?: boolean;
+  /** What the reports call the system (role-class.ts), or "none" when no report says. */
+  roles?: (Role | "none")[];
+  /** Bounds on figures, as `formatFigureFilter` writes them; every one must hold. */
+  figures?: string[];
+  /** With `figures`: an unconfirmed figure does not count. */
+  confirmedFigures?: boolean;
 }
 
 /** Persistence contract — swap localStorage for any DB without touching features. */

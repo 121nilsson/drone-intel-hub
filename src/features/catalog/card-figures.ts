@@ -16,6 +16,9 @@ export const figureState = (f: {
 
 export const figureText = (f: HeadlineFigure): string => `${f.label} ${grouped(f.display)}`;
 
-/** A card's two figures that say most about what the system can do, each with its standing. */
-export const cardFigures = (d: Drone): { figure: string; state: string }[] =>
-  headlineFigures(d, 2).map((f) => ({ figure: figureText(f), state: figureState(f) }));
+/** The figures `asked` for, or the two that say most about what the system can do, with their standing. */
+export const cardFigures = (
+  d: Drone,
+  asked?: readonly HeadlineFigure[],
+): { figure: string; state: string }[] =>
+  (asked ?? headlineFigures(d, 2)).map((f) => ({ figure: figureText(f), state: figureState(f) }));

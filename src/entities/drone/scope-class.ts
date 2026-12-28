@@ -248,7 +248,7 @@ const PLURAL = "(?:e?s)?";
  * text just before or just after an occurrence of the name, so cost follows the occurrences, not
  * the catalogue.
  */
-interface Descriptors<K extends string = DroneScope> {
+export interface Descriptors<K extends string = DroneScope> {
   scope: K;
   /** Ends with the descriptor: "drone Sting", "ЗРК Patriot". */
   before: RegExp;
@@ -264,7 +264,7 @@ const NOT_UNMANNED =
   "(?<!(?:unmanned|uncrewed|autonomous|collaborative|remotely[- ]piloted|безпілотн\\p{L}*|беспилотн\\p{L}*)\\s)";
 const OPEN = "[\\s\"'“”«»(]+";
 /** One kind's descriptors. `crewed`: the words may follow "unmanned" and then mean the opposite. */
-function compile<K extends string>(
+export function compile<K extends string>(
   scope: K,
   latinParts: string[],
   cyrParts: string[],
@@ -310,7 +310,7 @@ const unmannedOnly = compiled.filter((c) => c.scope === "unmanned");
 
 const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
 
-interface NameForm {
+export interface NameForm {
   /** Lower-cased. */
   form: string;
   /** A name that starts with a capital is not a plain word: "grant" is not "GrANT". */
@@ -318,7 +318,7 @@ interface NameForm {
 }
 
 /** The spellings of a name a report may use: spaces and hyphens are one. */
-function nameForms(name: string): NameForm[] {
+export function nameForms(name: string): NameForm[] {
   const n = name.trim().toLowerCase();
   const capital = /^\p{Lu}/u.test(name.trim());
   return [...new Set([n, n.replace(/[\s-]+/g, "-"), n.replace(/[\s-]+/g, " ")])].map((form) => ({
@@ -333,7 +333,7 @@ function nameForms(name: string): NameForm[] {
  * is another name too ("Iskander-K" and "Iskander M" are not "Iskander"), as one followed by a
  * hyphen and a digit always is.
  */
-function bound<K extends string>(
+export function bound<K extends string>(
   sentence: string,
   forms: readonly NameForm[],
   set: readonly Descriptors<K>[],
@@ -375,14 +375,14 @@ function bound<K extends string>(
 }
 
 /** Sentences with their case kept: a name that is a capitalised word is not the same word in lower case. */
-const sentencesOf = (text: string) =>
+export const sentencesOf = (text: string) =>
   text
     .split(/(?<=[.!?…])\s+(?=[\p{Lu}«"“])|\n+/u)
     .map((x) => x.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 
 /** A passage short enough to quote: the part of the sentence round the name. */
-function excerpt(sentence: string): string {
+export function excerpt(sentence: string): string {
   return sentence.length > 240 ? `${sentence.slice(0, 237)}...` : sentence;
 }
 

@@ -153,8 +153,11 @@ export const heldBackText = (spec: SpecAttribute): string | undefined => {
   );
 };
 
-function figureOf(spec: SpecAttribute, semantic: string): HeadlineFigure | undefined {
-  const c = consensus(spec);
+export function figureOf(
+  spec: SpecAttribute,
+  semantic: string,
+  c = consensus(spec),
+): HeadlineFigure | undefined {
   if (/\d/.test(c.display)) {
     return {
       label: spec.label,

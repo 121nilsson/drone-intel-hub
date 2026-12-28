@@ -1,7 +1,23 @@
 import { Link } from "@tanstack/react-router";
-import { useCallback, useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { EVIDENCE_LEVELS, evidenceOf, type EvidenceLevel } from "@/entities/drone/evidence";
-import { headlineFigure } from "@/entities/drone/headline-figure";
+import {
+  FIGURE_MEASURES,
+  figureFilterText,
+  measuredFigure,
+  formatFigureFilter,
+  parseFigureFilters,
+} from "@/entities/drone/figure-filter";
+import { headlineFigure, type HeadlineFigure } from "@/entities/drone/headline-figure";
+import { ROLE_LABEL, ROLES, roleFacetsOf, type Role } from "@/entities/drone/role-class";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import { firstCounterparts } from "@/entities/drone/system-hierarchy";
 import { DOMAINS, type Domain, type Drone, type DroneScope } from "@/entities/drone/types";
@@ -28,6 +44,8 @@ import {
   type CatalogSort,
   type CatalogState,
 } from "@/features/catalog/catalog-state";
+import { withBound } from "@/features/catalog/figure-bounds";
+import { FigureFilters } from "@/features/catalog/figure-filters";
 import { postTime } from "@/entities/dispatch/post-time";
 import { lastReports } from "@/features/catalog/last-report";
 import { useAttached, useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
@@ -79,10 +97,12 @@ const VIEWS = ["compact", "cards"] as const;
 const SCOPE_OPTIONS = ["unmanned", "counter_uas", "other", "none"] as const;
 const scopeLabel = (v: string) =>
   v === "none" ? "Not classed" : (SCOPE_LABEL[v as DroneScope] ?? v);
+const ROLE_OPTIONS = [...ROLES, "none"] as const;
+const roleLabel = (v: string) => (v === "none" ? "Not stated" : (ROLE_LABEL[v as Role] ?? v));
 const familyLabel = (v: string) => (v === "none" ? "Not stated" : v);
 
 type Facets = CatalogState["facets"];
-type ListFacet = Exclude<keyof Facets, "fiberOnly">;
+type ListFacet = Exclude<keyof Facets, "fiberOnly" | "confirmedFigures">;
 
 /** Removable chips for every facet in force, labelled the way the sidebar shows them. */
 function activeFilters(
@@ -135,6 +155,20 @@ function activeFilters(
     (v) => scopeLabel(v),
     (v) => `scope ${scopeLabel(v)}`,
   );
+  list(
+    "roles",
+    (v) => roleLabel(v),
+    (v) => `role ${roleLabel(v)}`,
+  );
+  const bound = (v: string) => parseFigureFilters([v]).map(figureFilterText).join("");
+  list("figures", bound, bound);
+  if (f.confirmedFigures && f.figures.length)
+    out.push({
+      id: "confirmed-figures",
+      label: "Confirmed figures only",
+      text: "confirmed figures only",
+      clear: () => setF({ ...f, confirmedFigures: false }),
+    });
   if (f.fiberOnly)
     out.push({
       id: "fiber",
@@ -177,6 +211,17 @@ export function CatalogPage({
     (next: typeof f) => setUrl(toCatalogSearch({ ...state, facets: next })),
     [setUrl, state],
   );
+  // Leaving a bound field and the click that left it are two changes in one gesture, and the URL of
+  // the first may not have come back before the second: each builds on the newest view asked for.
+  const newest = useRef(state);
+  useEffect(() => {
+    newest.current = state;
+  }, [state]);
+  const changeF = (change: (now: Facets) => Partial<Facets>) => {
+    const now = newest.current;
+    newest.current = { ...now, facets: { ...now.facets, ...change(now.facets) } };
+    setUrl(toCatalogSearch(newest.current));
+  };
   const clearFacets = () => setF(emptyFacets());
   const setEvidence = useCallback(
     (evidence: EvidenceLevel | undefined) => setUrl(toCatalogSearch({ ...state, evidence })),
@@ -191,6 +236,13 @@ export function CatalogPage({
       scopeCounts: Object.fromEntries(
         SCOPE_OPTIONS.map((s) => [s, drones.filter((d) => (d.scope ?? "none") === s).length]),
       ) as Record<(typeof SCOPE_OPTIONS)[number], number>,
+      roleCounts: drones.flatMap(roleFacetsOf).reduce<Record<string, number>>((m, r) => {
+        m[r] = (m[r] ?? 0) + 1;
+        return m;
+      }, {}),
+      figures: Object.fromEntries(
+        FIGURE_MEASURES.map((m) => [m.id, drones.filter((d) => measuredFigure(d, m)).length]),
+      ),
       origin: byFrequency(drones.map((d) => d.origin)),
       makers: makerChoices(drones),
       // How many systems a filter can say anything about: most of these fields are thinly filled.
@@ -280,6 +332,28 @@ export function CatalogPage({
   );
   // One consensus pass per entry, not one per row render.
   const headlines = useMemo(() => new Map(drones.map((d) => [d.id, headlineFigure(d)])), [drones]);
+  // A list found by a figure shows that figure, so each row says why it is there.
+  const asked = useMemo(() => {
+    const filters = parseFigureFilters(search.facets.figures);
+    const { confirmedFigures } = search.facets;
+    if (!filters.length) return undefined;
+    return new Map(
+      results.map((d) => [
+        d.id,
+        filters.flatMap((x): HeadlineFigure[] => {
+          const figure = measuredFigure(d, x.measure, confirmedFigures);
+          return figure ? [figure.shown] : [];
+        }),
+      ]),
+    );
+  }, [results, search]);
+  const figuresOf = useCallback(
+    (d: Drone): readonly HeadlineFigure[] => {
+      const headline = headlines.get(d.id);
+      return asked?.get(d.id) ?? (headline ? [headline] : []);
+    },
+    [asked, headlines],
+  );
 
   const columns = useMemo<Column<Drone>[]>(
     () => [
@@ -296,10 +370,10 @@ export function CatalogPage({
       },
       {
         id: "headline",
-        header: "Headline figure",
+        header: asked ? "Figures asked for" : "Headline figure",
         width: "30%",
         className: "font-mono text-xs",
-        cell: (d) => <Headline h={headlines.get(d.id)} />,
+        cell: (d) => <Headline figures={figuresOf(d)} />,
       },
       {
         id: "evidence",
@@ -323,7 +397,7 @@ export function CatalogPage({
         cell: (d) => <TimeAgo iso={lastReport.get(d.id)} />,
       },
     ],
-    [reportSeries, lastReport, headlines],
+    [reportSeries, lastReport, asked, figuresOf],
   );
 
   // Keep the compact table and the card grid out of the urgent input render.
@@ -336,19 +410,25 @@ export function CatalogPage({
           rows={sorted}
           rowKey={(d) => d.id}
           tableFrom="4xl"
-          card={(d) => (
-            <SystemRow d={d} headline={headlines.get(d.id)} reported={lastReport.get(d.id)} />
-          )}
+          card={(d) => <SystemRow d={d} figures={figuresOf(d)} reported={lastReport.get(d.id)} />}
         />
       ) : (
         <CardGrid>
           {sorted.map((d) => {
             const cp = counterparts.get(d.id);
-            return <CatalogCard key={d.id} d={d} cp={cp} pictures={pictures?.get(d.id)} />;
+            return (
+              <CatalogCard
+                key={d.id}
+                d={d}
+                cp={cp}
+                pictures={pictures?.get(d.id)}
+                asked={asked?.get(d.id)}
+              />
+            );
           })}
         </CardGrid>
       ),
-    [view, columns, sorted, headlines, lastReport, counterparts, pictures],
+    [view, columns, sorted, figuresOf, asked, lastReport, counterparts, pictures],
   );
 
   // The repositories fill asynchronously after SSR; until then every list reads empty, which
@@ -360,10 +440,11 @@ export function CatalogPage({
     f.fiberOnly ||
     [f.operators, f.bands, f.ieeeBands, f.propulsionIds, f.installationIds].some((x) => x.length);
 
-  const toggleIn = (key: ListFacet) => (v: string) => {
-    const values: string[] = f[key];
-    setF({ ...f, [key]: values.includes(v) ? values.filter((x) => x !== v) : [...values, v] });
-  };
+  const toggleIn = (key: ListFacet) => (v: string) =>
+    changeF((now) => {
+      const values: string[] = now[key];
+      return { [key]: values.includes(v) ? values.filter((x) => x !== v) : [...values, v] };
+    });
 
   return (
     <div className="space-y-4">
@@ -390,6 +471,27 @@ export function CatalogPage({
               render={(o) =>
                 `${scopeLabel(o)} ${opts.scopeCounts[o as keyof typeof opts.scopeCounts]}`
               }
+            />
+            <FacetGroup
+              label={`Role (known for ${drones.length - (opts.roleCounts["none"] ?? 0)})`}
+              options={ROLE_OPTIONS.filter((r) => opts.roleCounts[r] || f.roles.includes(r))}
+              value={f.roles}
+              onToggle={toggleIn("roles")}
+              render={(o) => `${roleLabel(o)} ${opts.roleCounts[o] ?? 0}`}
+              limit={ROLE_OPTIONS.length}
+            />
+            <FigureFilters
+              value={f.figures}
+              confirmedOnly={f.confirmedFigures}
+              known={opts.figures}
+              onBound={(measure, side, n) =>
+                changeF((now) => ({
+                  figures: withBound(parseFigureFilters(now.figures), measure, side, n).map(
+                    formatFigureFilter,
+                  ),
+                }))
+              }
+              onConfirmedOnly={(confirmedFigures) => changeF(() => ({ confirmedFigures }))}
             />
             <FacetGroup
               label="Country of origin"
