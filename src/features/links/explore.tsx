@@ -50,6 +50,7 @@ export function Explore({
   url,
   setUrl,
   onFocus,
+  onCompare,
 }: {
   graph: LinkGraph;
   drones: readonly Drone[];
@@ -57,6 +58,7 @@ export function Explore({
   url: LinksSearch;
   setUrl: SetLinksUrl;
   onFocus: (id: string) => void;
+  onCompare: (a: string, b: string | undefined) => void;
 }) {
   const narrow = useMedia(NARROW);
   const phone = useMedia(PHONE);
@@ -161,6 +163,10 @@ export function Explore({
         onExpand: expand ? { label: expand, act: () => setOpen(node.id, true) } : undefined,
         onCollapse: open.has(node.id) ? () => setOpen(node.id, false) : undefined,
         onCentre: node.id === focus.id ? undefined : () => onFocus(node.id),
+        compare: {
+          label: node.id === focus.id ? "Compare" : `Compare with ${focus.label}`,
+          act: () => onCompare(focus.id, node.id === focus.id ? undefined : node.id),
+        },
         onEdge,
         onNode,
       }}

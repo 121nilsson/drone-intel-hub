@@ -54,13 +54,17 @@ export interface DrawingProps {
   /** Neighbours not drawn, by node. */
   more: ReadonlyMap<string, number>;
   focus: string;
-  /** The node the panel is about. */
-  selected: string;
+  /** A second one that is marked as the focus is. */
+  strong?: string | undefined;
+  /** The node the panel is about; none: every line is as plain as the next. */
+  selected?: string | undefined;
   edge?: string | undefined;
   onNode: (id: string) => void;
   onEdge: (id: string) => void;
   onExpand: (id: string) => void;
   label: string;
+  /** In pixels, for a drawing that is all in view; unset: as tall as the screen allows. */
+  height?: number;
 }
 
 /** Mounted anew for another focus or layout; what is added to the one shown moves nothing. */
@@ -83,7 +87,10 @@ export function GraphDrawing(props: DrawingProps) {
   /** What it opened on: a node added later must not move the view. */
   const [opening] = useState(() => ({
     box: all,
-    readable: { k: READABLE_K[kind], at: places.get(focus) ?? ([0, 0] as Point) },
+    readable: {
+      k: props.height ? 0 : READABLE_K[kind],
+      at: places.get(focus) ?? ([0, 0] as Point),
+    },
   }));
   const extent = useMemo(
     (): Extent => ({
@@ -118,10 +125,10 @@ export function GraphDrawing(props: DrawingProps) {
   const lines = useMemo(() => curves(kind, edges, at), [kind, edges, at]);
 
   const mark = Math.min(1, Math.max(MARK_MIN, view.k));
-  const active = pointed && at.has(pointed) ? pointed : selected;
+  const active = (pointed && at.has(pointed) ? pointed : selected) ?? "";
   const near = lines.filter((l) => l.edge.from === active || l.edge.to === active).length;
   const names = useMemo(() => {
-    const wanted = [active, selected, focus];
+    const wanted = [active, selected ?? "", focus];
     const widest = kind === "lanes" ? Math.max(8, Math.floor((LANE_W * view.k - 40) / 6.1)) : 20;
     const degree = new Map<string, number>();
     for (const e of edges)
@@ -193,7 +200,13 @@ export function GraphDrawing(props: DrawingProps) {
   };
 
   return (
-    <div className="relative isolate h-[min(72vh,680px)] min-h-[420px] overflow-hidden rounded-lg border border-border bg-background">
+    <div
+      className={cn(
+        "relative isolate overflow-hidden rounded-lg border border-border bg-background",
+        !props.height && "h-[min(72vh,680px)] min-h-[420px]",
+      )}
+      style={props.height ? { height: props.height } : undefined}
+    >
       <div
         ref={frame}
         role="group"
@@ -206,7 +219,7 @@ export function GraphDrawing(props: DrawingProps) {
       >
         <p id={helpId} className="sr-only">
           Arrow keys move the drawing, plus and minus zoom, 0 shows all of it. Tab goes to the
-          objects and the arrows step between them. The list view has the same links as text.
+          objects and the arrows step between them. The same links are also listed as text.
         </p>
         <svg width="100%" height="100%" className="block">
           <g data-testid="links-view" transform={`translate(${view.x} ${view.y})`}>
@@ -224,11 +237,13 @@ export function GraphDrawing(props: DrawingProps) {
                     "cursor-pointer",
                     chosen
                       ? "text-primary"
-                      : !own
-                        ? "text-foreground/30"
-                        : near > NAMES_ON_LINES * 2
-                          ? "text-foreground/50"
-                          : "text-foreground/80",
+                      : !active
+                        ? "text-foreground/60"
+                        : !own
+                          ? "text-foreground/30"
+                          : near > NAMES_ON_LINES * 2
+                            ? "text-foreground/50"
+                            : "text-foreground/80",
                   )}
                   onClick={click(() => onEdge(l.edge.id))}
                 >
@@ -278,7 +293,7 @@ export function GraphDrawing(props: DrawingProps) {
                     className="fill-transparent stroke-ring opacity-0 group-focus-visible/node:opacity-100 group-aria-pressed/node:opacity-100"
                     strokeWidth={2}
                   />
-                  <NodeShape type={n.type} strong={n.id === focus} />
+                  <NodeShape type={n.type} strong={n.id === focus || n.id === props.strong} />
                   {hidden && (
                     <g
                       aria-hidden

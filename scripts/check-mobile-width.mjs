@@ -47,6 +47,8 @@ const ROUTES = [
   "/links",
   "/links?focus=family:kometa",
   "/links?focus=system:geran-2&view=network",
+  "/links?tab=compare&a=system:geran-2&b=system:kinzhal-3439",
+  "/links?tab=findings",
   "/settings",
 ];
 

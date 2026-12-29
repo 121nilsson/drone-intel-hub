@@ -5,7 +5,14 @@ export type LinksView = "network" | "lanes" | "list";
 export type NodeGroup = "system" | "part" | "organisation" | "deal";
 export const NODE_GROUPS: readonly NodeGroup[] = ["system", "part", "organisation", "deal"];
 
+export type LinksTab = "explore" | "compare" | "findings";
+
 export interface LinksSearch {
+  /** Unset: explore. */
+  tab?: "compare" | "findings";
+  /** The two that are compared. */
+  a?: string;
+  b?: string;
   /** The node in the middle (link-graph/address.ts). */
   focus?: string;
   /** Nodes whose neighbours are shown too. */
@@ -27,14 +34,19 @@ const texts = (v: unknown): string[] =>
 
 /** Shallow, forgiving parse of the URL: anything unknown is dropped. */
 export function parseLinksSearch(s: Record<string, unknown>): LinksSearch {
+  const tab = (["compare", "findings"] as const).find((t) => t === s["tab"]);
   const focus = texts(s["focus"])[0];
+  const [a, b] = [texts(s["a"])[0], texts(s["b"])[0]];
   const open = [...new Set(texts(s["open"]))].slice(0, MAX_OPEN);
   const named = texts(s["types"]);
   const types = NODE_GROUPS.filter((t) => named.includes(t));
   const view = VIEWS.find((v) => v === s["view"]);
   const quoted = s["quoted"] === true || s["quoted"] === "true" || s["quoted"] === 1;
   return {
+    ...(tab ? { tab } : {}),
     ...(focus ? { focus } : {}),
+    ...(a ? { a } : {}),
+    ...(b ? { b } : {}),
     ...(focus && open.length ? { open } : {}),
     ...(types.length && types.length < NODE_GROUPS.length ? { types } : {}),
     ...(quoted ? { quoted: true } : {}),
@@ -43,10 +55,20 @@ export function parseLinksSearch(s: Record<string, unknown>): LinksSearch {
 }
 
 /** Another node in the middle: what was opened belonged to the old one, the filters are the reader's. */
-export const withFocus = ({ open: _, ...rest }: LinksSearch, focus: string): LinksSearch => ({
-  ...rest,
-  focus,
-});
+export const withFocus = (
+  { open: _, tab: _t, ...rest }: LinksSearch,
+  focus: string,
+): LinksSearch => ({ ...rest, focus });
+
+/** The other tab. Compare keeps a chosen pair, and else starts from what was looked at. */
+export const withTab = ({ tab: _, ...rest }: LinksSearch, tab: LinksTab): LinksSearch => {
+  if (tab === "explore") return rest;
+  const start = tab === "compare" && !(rest.a && rest.b) && rest.focus !== rest.b && rest.focus;
+  return { ...rest, tab, ...(start ? { a: start } : {}) };
+};
+
+export const withPair = (url: LinksSearch, a: string, b: string | undefined): LinksSearch =>
+  parseLinksSearch({ ...url, tab: "compare", a, b });
 
 export const withOpen = (url: LinksSearch, id: string, open: boolean): LinksSearch => {
   const others = (url.open ?? []).filter((x) => x !== id);

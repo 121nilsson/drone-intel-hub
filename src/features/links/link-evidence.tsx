@@ -63,7 +63,7 @@ export function LinkEvidence({ graph, edge }: { graph: LinkGraph; edge: DrawnEdg
           </p>
         )}
       </div>
-      {folded && (
+      {folded && edge.links.length > 1 && (
         <p className="text-xs text-muted-foreground">
           Stands for {plural(edge.links.length, "link")}:
         </p>

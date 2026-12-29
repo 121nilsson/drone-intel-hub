@@ -1,47 +1,75 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { startingPoints } from "@/entities/link-graph/search";
 import { nodeFor, type LinkGraph } from "@/entities/link-graph/types";
 import { useDrones } from "@/shared/infra/use-services";
-import { Btn, EmptyState, Eyebrow, Loading, PageTitle } from "@/shared/ui/primitives";
+import { Btn, EmptyState, Eyebrow, Loading, PageTitle, Segmented } from "@/shared/ui/primitives";
+import { Compare } from "./compare";
 import { Explore } from "./explore";
+import { LinkFilters } from "./link-filters";
 import { nodeText, plural } from "./link-text";
-import { withFocus, type LinksSearch } from "./links-state";
+import { withFocus, withPair, withTab, type LinksSearch, type LinksTab } from "./links-state";
 import { NodeMark } from "./node-look";
 import { NodeSearch } from "./node-search";
+import { useFocusAfter } from "./use-focus-after";
 import { useLinkGraph } from "./use-link-graph";
+import { WorthALook } from "./worth-a-look";
 
 /** Writes the page's state to the address. `push` makes it a step the reader can go back from. */
 export type SetLinksUrl = (next: LinksSearch, opts?: { push?: boolean }) => void;
 
+const TABS: readonly { value: LinksTab; label: string }[] = [
+  { value: "explore", label: "Explore" },
+  { value: "compare", label: "Compare" },
+  { value: "findings", label: "Worth a look" },
+];
+
 export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksUrl }) {
   const graph = useLinkGraph();
   const drones = useDrones();
+  const tab = url.tab ?? "explore";
   const focus = graph && url.focus ? nodeFor(graph, url.focus) : undefined;
+  // What was pressed is gone in another tab, and round another object.
+  const { ref, ask } = useFocusAfter<HTMLDivElement>(`${tab} ${focus?.id}`);
   const go = (id: string) => {
-    picked.current = true;
+    if (tab !== "explore" || id !== focus?.id) ask();
     setUrl(withFocus(url, id), { push: true });
   };
-  const looked = useRef<HTMLDivElement>(null);
-  const picked = useRef(false);
-  const at = focus?.id;
-  // What was pressed to get here is gone with the old object, and the keyboard's focus with it.
-  useEffect(() => {
-    if (picked.current) looked.current?.focus({ preventScroll: true });
-    picked.current = false;
-  }, [at]);
+  const compare = (a: string, b: string | undefined) => {
+    ask();
+    setUrl(withPair(url, a, b), { push: true });
+  };
   if (!graph) return <Loading label="Loading links…" />;
   return (
-    <div className="mx-auto max-w-[96rem] space-y-4 px-4 py-6">
-      <PageTitle
-        subtitle="How systems, parts, organisations and deals connect, and the reports behind each link."
-        aside={<NodeSearch graph={graph} onPick={go} />}
-      >
+    <div className="space-y-4">
+      <PageTitle subtitle="How systems, parts, organisations and deals connect, and the reports behind each link.">
         Links
       </PageTitle>
-      {focus ? (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label="What to look at"
+          value={tab}
+          options={TABS}
+          onChange={(t) => setUrl(withTab(url, t), { push: true })}
+        />
+        {tab === "explore" && (
+          <NodeSearch graph={graph} label="Find an object" onPick={go} className="sm:w-96" />
+        )}
+        {tab === "compare" && url.a && url.b && (
+          <div className="flex flex-wrap items-center gap-2">
+            <LinkFilters url={url} setUrl={setUrl} />
+          </div>
+        )}
+      </div>
+      {tab === "findings" ? (
+        <WorthALook graph={graph} onExplore={go} onCompare={compare} />
+      ) : tab === "compare" ? (
+        <div ref={ref} tabIndex={-1} role="group" aria-label="Comparison" className="outline-none">
+          <Compare graph={graph} url={url} setUrl={setUrl} onExplore={go} />
+        </div>
+      ) : focus ? (
         // Another object is another look: what was chosen, opened up or moved belongs to the old one.
         <div
-          ref={looked}
+          ref={ref}
           tabIndex={-1}
           role="group"
           aria-label={`Links of ${focus.label}`}
@@ -55,6 +83,7 @@ export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksU
             url={url}
             setUrl={setUrl}
             onFocus={go}
+            onCompare={compare}
           />
         </div>
       ) : (
@@ -68,7 +97,7 @@ export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksU
           <Start graph={graph} onPick={go} />
         </>
       )}
-      {graph.unnamedDealSystems > 0 && (
+      {tab === "explore" && graph.unnamedDealSystems > 0 && (
         <p className="text-xs text-muted-foreground">
           {plural(graph.unnamedDealSystems, "link")} from a deal to a system its quote does not name{" "}
           {graph.unnamedDealSystems === 1 ? "is" : "are"} left out.

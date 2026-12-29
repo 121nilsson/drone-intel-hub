@@ -21,6 +21,7 @@ export interface PanelActions {
   onExpand?: { label: string; act: () => void } | undefined;
   onCollapse?: (() => void) | undefined;
   onCentre?: (() => void) | undefined;
+  compare: { label: string; act: () => void };
   onEdge: (id: string, from: string) => void;
   onNode: (id: string) => void;
 }
@@ -70,6 +71,9 @@ export function LinksPanel({
             Centre here
           </Btn>
         )}
+        <Btn size="sm" variant="ghost" onClick={actions.compare.act}>
+          {actions.compare.label}
+        </Btn>
         {node.type === "system" && (
           <Link
             to="/systems/$id"

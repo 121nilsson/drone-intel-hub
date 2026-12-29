@@ -10,7 +10,7 @@ import type { Drone } from "@/entities/drone/types";
 import type { Procurement } from "@/entities/procurement/types";
 import { FamiliesPage } from "@/features/families/families-page";
 import { LinksPage } from "@/features/links/links-page";
-import type { LinksSearch } from "@/features/links/links-state";
+import { withTab, type LinksSearch } from "@/features/links/links-state";
 import { SupplyChainPage } from "@/features/supply-chain/supply-chain-page";
 import { deal, drone, part } from "./link-graph-fixtures";
 
@@ -276,6 +276,115 @@ describe("the links page", () => {
     expect(rows).toHaveLength(count);
     fireEvent.click(rows.find((r) => /Kometa/.test(r.textContent!))!);
     expect(panel().getByText(`“${QUOTE}”`)).toBeVisible();
+  });
+});
+
+describe("comparing two", () => {
+  const between = () => within(screen.getByRole("region", { name: "What connects them" }));
+  const pair = (): Drone[] => [
+    drone("kite", {
+      name: "Kite",
+      manufacturer: "Alpha",
+      components: [part({ part: "Antenna", model: "Kometa-M", evidence: QUOTE, sourceId: "p1" })],
+    }),
+    drone("tern", {
+      name: "Tern",
+      manufacturer: "Beta",
+      components: [part({ part: "Antenna", model: "Kometa M12" })],
+    }),
+    drone("lone", { name: "Lone" }),
+  ];
+
+  it("starts from what was looked at, and each choice is a step to go back from", async () => {
+    store.drones = pair();
+    await open({ focus: "system:kite" });
+    fireEvent.click(screen.getByRole("button", { name: "Compare", pressed: false }));
+    expect(screen.getByRole("heading", { name: "Kite" })).toBeVisible();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tern" } });
+    fireEvent.click(within(screen.getByRole("list", { name: "Matches" })).getByRole("button"));
+    expect(between().getByRole("button", { name: /Kometa/ })).toBeVisible();
+    expect(history).toHaveLength(2);
+    act(() => goBack());
+    expect(screen.queryByRole("heading", { name: "Tern" })).toBeNull();
+    act(() => goBack());
+    expect(panel().getByRole("heading", { name: "Kite" })).toBeVisible();
+  });
+
+  it("shows what each side rests on, and the way back to the list", async () => {
+    store.drones = pair();
+    await open({ tab: "compare", a: "system:kite", b: "system:tern" });
+    expect(edges().map((e) => e[1])).toEqual(["grouped", "grouped"]);
+    fireEvent.click(between().getByRole("button", { name: /Kometa/ }));
+    expect(between().getAllByTestId("link-evidence")).toHaveLength(2);
+    expect(between().getByText(`“${QUOTE}”`)).toBeVisible();
+    fireEvent.click(between().getByRole("button", { name: "Back to the comparison" }));
+    expect(between().getByText("Only recorded for Tern (1)")).toBeVisible();
+    expect(screen.getByRole("region", { name: "What connects them" })).toHaveFocus();
+  });
+
+  it("goes back to the list when a filter takes away what was opened", async () => {
+    store.drones = [...pair(), drone("hub", { name: "Hub", counterpartIds: ["kite", "tern"] })];
+    await open({ tab: "compare", a: "system:kite", b: "system:tern" });
+    fireEvent.click(between().getByRole("button", { name: /Kometa/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Parts" }));
+    expect(between().queryByRole("heading", { name: "Kometa" })).toBeNull();
+    expect(between().getByRole("button", { name: /Hub/ })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Quoted only" }));
+    expect(screen.getByText(/within 6 steps with these filters/)).toBeVisible();
+  });
+
+  it("keeps a chosen pair, and else starts from what was last looked at", () => {
+    const [a, b, focus] = ["system:a", "system:b", "system:c"];
+    expect(withTab({ a, b, focus }, "compare")).toMatchObject({ a, b });
+    expect(withTab({ a, focus }, "compare")).toMatchObject({ a: focus });
+    expect(withTab({ b, focus }, "compare")).toMatchObject({ a: focus, b });
+    expect(withTab({ b, focus: b }, "compare").a).toBeUndefined();
+  });
+
+  it("says so when nothing leads from one to the other, or both are one", async () => {
+    store.drones = pair();
+    await open({ tab: "compare", a: "system:kite", b: "system:lone" });
+    expect(screen.getByText(/Nothing recorded connects Kite and Lone/)).toBeVisible();
+    cleanup();
+    await open({ tab: "compare", a: "system:kite", b: "system:kite" });
+    expect(screen.getByText(/These are the same/)).toBeVisible();
+    cleanup();
+    await open({ tab: "compare", a: "system:gone" });
+    expect(screen.getByText(/Nothing in the catalogue has this address/)).toBeVisible();
+  });
+
+  it("compares a chosen object with the one in the middle", async () => {
+    await open({ focus: "system:kite" });
+    fireEvent.click(document.querySelector('[data-node="system:hawk"]')!);
+    fireEvent.click(panel().getByRole("button", { name: "Compare with Kite" }));
+    expect(between().getByText("Linked to each other")).toBeVisible();
+    fireEvent.click(between().getByRole("button", { name: /Kite.*counterpart.*Hawk/ }));
+    expect(between().getByTestId("link-evidence")).toBeVisible();
+  });
+});
+
+describe("what is worth a look", () => {
+  it("names each system and its maker, and compares the two that are chosen", async () => {
+    const fitted = (id: string, name: string, manufacturer: string) =>
+      drone(id, { name, manufacturer, components: [part({ part: "Engine", model: "R500" })] });
+    store.drones = [fitted("kite", "Kite", "Alpha"), fitted("tern", "Tern", "Beta")];
+    await open({ tab: "findings" });
+    const systems = within(screen.getByRole("list", { name: "Systems with Engine (R500)" }));
+    fireEvent.click(systems.getByRole("button", { name: "Kite Alpha" }));
+    expect(systems.getByRole("button", { name: "Kite Alpha" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(systems.getByRole("button", { name: "Tern Beta" }));
+    expect(history).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Kite" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Tern" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Comparison" })).toHaveFocus();
+  });
+
+  it("says so when there is nothing", async () => {
+    await open({ tab: "findings" });
+    expect(screen.getByText(/No uncommon part is recorded/)).toBeVisible();
   });
 });
 

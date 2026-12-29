@@ -1,24 +1,35 @@
 import { useMemo, useState } from "react";
 import { findNodes } from "@/entities/link-graph/search";
 import type { LinkGraph } from "@/entities/link-graph/types";
+import { cn } from "@/lib/utils";
 import { SearchInput } from "@/shared/ui/fields";
 import { Btn } from "@/shared/ui/primitives";
 import { nodeText, plural } from "./link-text";
 import { NodeMark } from "./node-look";
 
 /** Finds an object of the graph by any of its names. It does not search the posts. */
-export function NodeSearch({ graph, onPick }: { graph: LinkGraph; onPick: (id: string) => void }) {
+export function NodeSearch({
+  graph,
+  label,
+  onPick,
+  className,
+}: {
+  graph: LinkGraph;
+  label: string;
+  onPick: (id: string) => void;
+  className?: string;
+}) {
   const [typed, setTyped] = useState("");
   const found = useMemo(() => findNodes(graph, typed), [graph, typed]);
   return (
     <div
-      className="relative w-full sm:w-96"
+      className={cn("relative w-full", className)}
       onKeyDown={(e) => {
         if (e.key === "Escape") setTyped("");
       }}
     >
       <SearchInput
-        label="Find an object"
+        label={label}
         value={typed}
         onChange={setTyped}
         placeholder="Find a system, part or organisation…"
