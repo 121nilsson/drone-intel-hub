@@ -8,6 +8,8 @@ export type { FetchedPost } from "./fetch-posts";
 interface Input {
   platform: "X" | "Telegram" | "RSS" | "Web" | "Bluesky";
   handle: string;
+  /** The followed source, so that an index page is read from the links it has not given yet. */
+  sourceId?: string | undefined;
 }
 
 /**
@@ -21,12 +23,18 @@ export const fetchSourcePosts = createServerFn({ method: "POST" })
   .validator((d: Input) => {
     if (!d || typeof d.handle !== "string" || d.handle.length > 300)
       throw new Error("Invalid source");
+    if (d.sourceId !== undefined && (typeof d.sourceId !== "string" || d.sourceId.length > 300))
+      throw new Error("Invalid source id");
     return d;
   })
   .handler(async ({ data }) => {
     const { extractArticle } = await import("../article.server");
     const { serverBuildIdentity } = await import("../build-identity.server");
     const { fetchThirdParty } = await import("./safe-fetch.server");
+    const { storedIdsOf } = await import("./stored-ids.server");
+    const { serverServices } = await import("../server-services.server");
+    const { backend } = serverServices();
+    const sourceId = data.sourceId;
     const source: MonitoredSource = {
       id: `fetch-${data.handle}`,
       name: data.handle,
@@ -40,6 +48,15 @@ export const fetchSourcePosts = createServerFn({ method: "POST" })
       ...(process.env["X_BRIDGE_BASE"] ? { xBridgeBase: process.env["X_BRIDGE_BASE"] } : {}),
       ...(process.env["X_JINA_READER"] === "1" ? { xJinaReader: true } : {}),
       article: extractArticle,
+      ...(sourceId && backend.capabilities.sql
+        ? {
+            storedIds: storedIdsOf(sourceId, async (ids) => {
+              const store = await backend.documents();
+              const found = await store.loadByIds("dispatches", ids);
+              return found.map((entry) => entry.doc.id);
+            }),
+          }
+        : {}),
       // The handle comes from the browser here, so it is held to the same rule as a followed link.
       fetchLink: fetchThirdParty,
       fetchHandle: fetchThirdParty,

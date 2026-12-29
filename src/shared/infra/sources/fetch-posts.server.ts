@@ -78,6 +78,7 @@ import {
 import { pruneSourceFetchLog, recordSourceFetch } from "./fetch-log.server";
 import { isDue, yieldBySource } from "@/entities/source/cadence";
 import type { CollectOptions } from "@/shared/infra/ingest/collect";
+import { storedIdsOf } from "./stored-ids.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import {
   recordCatalogDecisions,
@@ -196,6 +197,10 @@ export async function fetchAllSources(
       ...(process.env["X_BRIDGE_BASE"] ? { xBridgeBase: process.env["X_BRIDGE_BASE"] } : {}),
       ...(process.env["X_JINA_READER"] === "1" ? { xJinaReader: true } : {}),
       ...(article ? { article } : {}),
+      storedIds: storedIdsOf(s.id, async (ids) => {
+        await dispatches.preload(ids);
+        return ids.filter((id) => dispatches.has(id));
+      }),
       fetchLink: fetchThirdParty,
       fetchHandle: fetchSourceHandle,
       execution: { environment: "server", build: serverBuildIdentity() },

@@ -80,7 +80,7 @@ export function SourcesPage() {
       const sv = svcRef.current;
       const c = await collectSource(
         s,
-        (x) => fetchFn({ data: { platform: x.platform, handle: x.handle } }),
+        (x) => fetchFn({ data: { platform: x.platform, handle: x.handle, sourceId: x.id } }),
         sv.dispatches,
         { collectorEnvironment: "client" },
       );

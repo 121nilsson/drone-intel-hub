@@ -241,16 +241,49 @@ function parseRss(xml: string, adapterId = "rss"): FetchedPost[] {
   );
 }
 
+/**
+ * The address behind an index link. HubSpot writes the visit into every link it renders
+ * (`?__hstc=…&__hssc=…`), and the address is the post's id: kept, one page would be a new post each
+ * time the site renders it again. Null for what is not a page: `mailto:`, `javascript:`, a broken one.
+ */
+function linkUrl(href: string, pageUrl: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(href.replace(/&amp;/g, "&"), pageUrl);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const visit = [...u.searchParams.keys()].filter((k) => k.startsWith("__hs"));
+  for (const k of visit) u.searchParams.delete(k);
+  return u.toString();
+}
+
+/** A link's label, markup included: shorter is a button, longer is a block and not a headline. */
+const MIN_LABEL_CHARS = 25;
+const MAX_LABEL_CHARS = 300;
+
+/**
+ * The page is third-party text, so it is read in time that grows with its length: one pattern for tag,
+ * address and label together took a second on 8 kB of unclosed links, and nothing can interrupt it.
+ */
 function parseWeb(html: string, url: string): FetchedPost[] {
   const out: FetchedPost[] = [];
-  const re = /<a[^>]+href="([^"#]+)"[^>]*>([\s\S]{25,300}?)<\/a>/g;
+  const re = /<a\s([^<>]*)>/g;
   const seen = new Set<string>();
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) && out.length < 25) {
-    const text = decode(m[2] ?? "");
+    const target = /(?:^|\s)href="([^"#]+)"/.exec(m[1] ?? "")?.[1];
+    if (!target) continue;
+    const label = html.slice(re.lastIndex, re.lastIndex + MAX_LABEL_CHARS + "</a>".length);
+    const end = label.indexOf("</a>", MIN_LABEL_CHARS);
+    if (end < 0) continue;
+    re.lastIndex += end;
+    const text = decode(label.slice(0, end));
     if (text.split(" ").length < 5 || seen.has(text)) continue;
+    const href = linkUrl(target, url);
+    if (!href) continue;
     seen.add(text);
-    const href = new URL(m[1] ?? "", url).toString();
     out.push({ id: `web:${href}`, text, url: href });
   }
   return out;
@@ -375,6 +408,11 @@ export interface FetchOptions {
   fetchHandle?: HttpFetch;
   /** Links whose bodies are fetched, on top of the source page. */
   maxFollows?: number;
+  /**
+   * Which of these post ids the archive already holds. With it an index page spends its follows on
+   * links it has not read before; without it (no database) on the first ones of the page.
+   */
+  storedIds?: (ids: string[]) => Promise<ReadonlySet<string>>;
   /** Total requests this source may cost, the page itself included. */
   maxRequests?: number;
   /** Operator-supplied RSS bridge base URL for X/Twitter. Env-controlled, never a source field. */
@@ -386,51 +424,87 @@ export interface FetchOptions {
 }
 
 /**
- * A Web source is either an article page or an index of links.
+ * The page says itself that it is one dated article. Both marks are needed: a front page can call
+ * itself an article (Oryx's list of losses does), and a CMS can date an ordinary page.
+ */
+function declaresArticle(html: string): boolean {
+  const metas = html.match(/<meta\s[^<>]*>/gi) ?? [];
+  const has = (name: RegExp, content: RegExp) => metas.some((m) => name.test(m) && content.test(m));
+  return (
+    has(/\b(?:property|name)=["']?og:type\b/i, /\bcontent=["']?article\b/i) &&
+    has(/\b(?:property|name)=["']?article:published_time\b/i, /\bcontent=["']?\d{4}-/i)
+  );
+}
+
+/**
+ * A Web source is an article page, an index of links, or both at once: a maker's page has a text of
+ * its own and the news under it.
  *
- * Try the article body first: for a page that *is* an article, the body is strictly better than the
- * headline the anchor parser would have returned. When the page is an index, keep every headline
- * (they are the posts, and dropping them loses coverage) but replace the top few with their bodies
- * - the richest ones reach the pipeline instead of 25 link labels.
+ * Readability finds a "body" on most index pages (the teasers, a cookie notice), so a body does not
+ * say that the page is an article. Taking it for one hid the news of 11 sources behind a single post
+ * from 2026-10-08 on. So the page's own text is one post and its links are the others, and only a
+ * page that declares itself an article is that text alone.
+ *
+ * A few links per run are replaced with their article bodies. A stored post is never read again, so a
+ * link stored as a headline stays one: with `storedIds` the follows go to the links the archive lacks,
+ * and those beyond the budget are left out until the next run instead of being stored as headlines.
+ * Menu links come first on most pages; this way they cost their follow once and not on every run.
+ * Links without a query go first: an address that changes with every rendering has the change there,
+ * looks new each time, and would otherwise keep the others waiting for ever.
  *
  * Post ids stay the URL throughout, so re-collecting a source still dedupes on the external id.
  */
 async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Promise<FetchedPost[]> {
   const extract = bodyExtractor(opts);
   const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
-  if (extract) {
-    // The page is already in hand: extracting here must not fetch it a second time.
-    const body = acceptBody(await extract(html, pageUrl));
-    if (body)
-      return [
+  // The page is already in hand: extracting here must not fetch it a second time.
+  const body = extract ? acceptBody(await extract(html, pageUrl)) : null;
+  const page: FetchedPost[] = body
+    ? [
         {
           id: `web:${pageUrl}`,
           text: body.text,
           url: pageUrl,
           ...(body.media.length ? { media: dedupeMedia(body.media) } : {}),
         },
-      ];
-  }
+      ]
+    : [];
+  if (body && declaresArticle(html)) return page;
 
   const links = parseWeb(html, pageUrl);
   const follow = Math.min(opts.maxFollows ?? MAX_FOLLOWS, MAX_FOLLOWS);
   const budget = Math.max(0, (opts.maxRequests ?? follow + 1) - 1); // the page itself cost one
-  const top = links.slice(0, budget);
-  if (!extract || top.length === 0) return links;
+  if (!extract || budget === 0 || links.length === 0) return [...page, ...links];
+
+  const stored = await opts.storedIds?.(links.map((l) => l.id));
+  // One address can stand under several labels, and the page can link to itself.
+  const taken = new Set(page.map((p) => p.id));
+  const top: FetchedPost[] = [];
+  const waiting = new Set<FetchedPost>();
+  const inTurn = stored
+    ? [...links.filter((l) => !l.url.includes("?")), ...links.filter((l) => l.url.includes("?"))]
+    : links;
+  for (const link of inTurn) {
+    if (stored?.has(link.id) || taken.has(link.id)) continue;
+    if (top.length < budget) {
+      taken.add(link.id);
+      top.push(link);
+    } else if (stored) waiting.add(link);
+  }
 
   const bodies = await mapWithConcurrency(top, FOLLOW_CONCURRENCY, (link) =>
     articleAt(link.url, timeoutMs, extract, opts.fetchLink),
   );
   for (let i = 0; i < top.length; i++) {
     const settled = bodies[i];
-    const body = settled?.status === "fulfilled" ? settled.value : null;
+    const read = settled?.status === "fulfilled" ? settled.value : null;
     // Degradation is per post: a failed or too-short body keeps the anchor text.
-    if (body) {
-      const media = withBodyMedia(top[i]!, body);
-      Object.assign(top[i]!, { text: body.text, ...(media.length ? { media } : {}) });
+    if (read) {
+      const media = withBodyMedia(top[i]!, read);
+      Object.assign(top[i]!, { text: read.text, ...(media.length ? { media } : {}) });
     }
   }
-  return links;
+  return [...page, ...links.filter((l) => !waiting.has(l))];
 }
 
 /** Follow the items that are only a teaser ("read more") to the article behind them. */

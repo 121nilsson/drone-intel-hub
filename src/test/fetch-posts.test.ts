@@ -374,6 +374,172 @@ describe("fetchOne fetch options", () => {
     expect(r.posts[0]!.text).toContain("First headline");
   });
 
+  // The teasers of a news page pass for an article body. Until 2026-12-29 that body was the only
+  // post such a page gave, and 11 sources stood still behind it.
+  it("keeps the links of an index page whose teasers read as a body", async () => {
+    stubRoutes({ "https://x.test/news": () => new Response(INDEX_HTML, { status: 200 }) });
+    const r = await fetchOne(
+      { platform: "Web", handle: "https://x.test/news" },
+      { articleText: bodiesByUrl({ "https://x.test/news": bodyOf(20) }), maxFollows: 0 },
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.posts.map((p) => p.id)).toEqual([
+      "web:https://x.test/news",
+      "web:https://x.test/story-1",
+      "web:https://x.test/story-2",
+      "web:https://x.test/story-3",
+      "web:https://x.test/story-4",
+    ]);
+  });
+
+  describe("a page that says what it is", () => {
+    const page = (metas: string) => `<html><head>${metas}</head>${INDEX_HTML}</html>`;
+    const TYPE = '<meta property="og:type" content="article">';
+    const DATE = '<meta content="2026-12-29T10:00:00Z" property="article:published_time" />';
+    const read = async (metas: string) => {
+      stubRoutes({ "https://x.test/p": () => new Response(page(metas), { status: 200 }) });
+      const r = await fetchOne(
+        { platform: "Web", handle: "https://x.test/p" },
+        { articleText: bodiesByUrl({ "https://x.test/p": bodyOf(20) }), maxFollows: 0 },
+      );
+      if (!r.ok) throw new Error(r.error);
+      return r.posts.length;
+    };
+
+    it("is its body alone when it declares a dated article", async () => {
+      expect(await read(TYPE + DATE)).toBe(1);
+    });
+
+    it("keeps its links with only one of the two marks", async () => {
+      expect(await read(TYPE)).toBe(5);
+      expect(await read(DATE)).toBe(5);
+      expect(await read(`<meta property="og:type" content="website">${DATE}`)).toBe(5);
+    });
+  });
+
+  describe("with the archive's ids at hand", () => {
+    const bodies = bodiesByUrl(
+      Object.fromEntries([1, 2, 3, 4].map((n) => [`https://x.test/story-${n}`, bodyOf(20)])),
+    );
+    const routes = () =>
+      stubRoutes({
+        "https://x.test/news": () => new Response(INDEX_HTML, { status: 200 }),
+        ...Object.fromEntries(
+          [1, 2, 3, 4].map((n) => [
+            `https://x.test/story-${n}`,
+            () => new Response(`<article>${n}</article>`, { status: 200 }),
+          ]),
+        ),
+      });
+    const read = async (stored: string[]) => {
+      const fn = routes();
+      const r = await fetchOne(
+        { platform: "Web", handle: "https://x.test/news" },
+        {
+          articleText: bodies,
+          storedIds: async (ids) => new Set(ids.filter((id) => stored.includes(id))),
+        },
+      );
+      if (!r.ok) throw new Error(r.error);
+      return { posts: r.posts, asked: fn.mock.calls.map((c) => c[0]) };
+    };
+
+    it("leaves a link beyond the budget for the next run instead of storing its headline", async () => {
+      const first = await read([]);
+      expect(first.posts.map((p) => p.url)).toEqual([
+        "https://x.test/story-1",
+        "https://x.test/story-2",
+        "https://x.test/story-3",
+      ]);
+
+      const second = await read(first.posts.map((p) => p.id));
+      expect(second.asked).toEqual(["https://x.test/news", "https://x.test/story-4"]);
+      const last = second.posts.find((p) => p.url === "https://x.test/story-4");
+      expect(last!.text.length).toBeGreaterThan(400);
+    });
+
+    it("asks for no link when the archive holds them all", async () => {
+      const all = [1, 2, 3, 4].map((n) => `web:https://x.test/story-${n}`);
+      const r = await read(all);
+      expect(r.asked).toEqual(["https://x.test/news"]);
+      // The links are still returned: a source whose news is all known has not gone silent.
+      expect(r.posts).toHaveLength(4);
+    });
+  });
+
+  it("lets no address that changes with every rendering keep the others waiting", async () => {
+    let visit = 0;
+    const rotating = () =>
+      [1, 2, 3]
+        .map(() => `<a href="/menu?sid=${++visit}">Menu entry number ${visit} of this site</a>`)
+        .join("") + INDEX_HTML;
+    const stored = new Set<string>();
+    for (let run = 0; run < 2; run++) {
+      stubRoutes({ "https://x.test/news": () => new Response(rotating(), { status: 200 }) });
+      const r = await fetchOne(
+        { platform: "Web", handle: "https://x.test/news" },
+        { articleText: async () => null, storedIds: async () => new Set(stored) },
+      );
+      if (!r.ok) throw new Error(r.error);
+      for (const p of r.posts) stored.add(p.id);
+    }
+    for (const n of [1, 2, 3, 4]) expect(stored).toContain(`web:https://x.test/story-${n}`);
+  });
+
+  it("skips a link that is no page and keeps the others", async () => {
+    const label = "Five words or more in this label";
+    const bad = ["https://", "mailto:press@x.test", "javascript:void(0)", "tel:+4600"]
+      .map((href) => `<a href="${href}">${label} ${href}</a>`)
+      .join("");
+    stubRoutes({ "https://x.test/news": () => new Response(bad + INDEX_HTML, { status: 200 }) });
+    const r = await fetchOne({ platform: "Web", handle: "https://x.test/news" });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.posts.map((p) => p.url)).toEqual([1, 2, 3, 4].map((n) => `https://x.test/story-${n}`));
+  });
+
+  it.each([
+    ["unclosed links", '<a href="x'],
+    ["links that never end", '<a href="/x">'],
+    ["unclosed metas", "<meta "],
+  ])("reads a hostile page of %s without stalling", async (_name, unit) => {
+    const html = unit.repeat(Math.ceil(1_000_000 / unit.length));
+    stubRoutes({ "https://x.test/news": () => new Response(html, { status: 200 }) });
+    const started = performance.now();
+    await fetchOne(
+      { platform: "Web", handle: "https://x.test/news" },
+      { articleText: async () => bodyOf(20), maxFollows: 0 },
+    );
+    // About 0.1 s; the patterns this replaced needed a second for 8 kB and grew with the cube.
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
+  it("spends one follow on an address that stands under two labels", async () => {
+    const twice = INDEX_HTML.replace("/story-2", "/story-1").replace("/story-3", "/news");
+    const fn = stubRoutes({ "https://x.test/news": () => new Response(twice, { status: 200 }) });
+    await fetchOne(
+      { platform: "Web", handle: "https://x.test/news" },
+      { articleText: bodiesByUrl({ "https://x.test/news": bodyOf(20) }) },
+    );
+    const asked = fn.mock.calls.map((c) => c[0]);
+    expect(asked.filter((u) => u === "https://x.test/news")).toHaveLength(1);
+    expect(new Set(asked)).toEqual(
+      new Set(["https://x.test/news", "https://x.test/story-1", "https://x.test/story-4"]),
+    );
+  });
+
+  it("drops the visit HubSpot writes into a link and keeps what selects content", async () => {
+    const link = (visit: string) =>
+      `<a href="/kit?page=2&amp;__hstc=${visit}&amp;__hssc=1.1&amp;__hsfp=2">Expeditionary fixed site kit for counter-drone defence</a>`;
+    const idOf = async (visit: string) => {
+      stubRoutes({ "https://x.test/news": () => new Response(link(visit), { status: 200 }) });
+      const r = await fetchOne({ platform: "Web", handle: "https://x.test/news" });
+      if (!r.ok) throw new Error(r.error);
+      return r.posts.map((p) => p.id);
+    };
+    expect(await idOf("111")).toEqual(["web:https://x.test/kit?page=2"]);
+    expect(await idOf("222")).toEqual(await idOf("111"));
+  });
+
   it("follows RSS items that are only a teaser", async () => {
     const xml = `<rss><channel>
       <item><title>Shahed downed</title><link>https://x.test/a</link><description>A short teaser of the full report about the strike, cut off by the feed itself.</description></item>
