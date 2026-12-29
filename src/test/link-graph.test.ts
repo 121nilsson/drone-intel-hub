@@ -325,6 +325,40 @@ describe("link graph: what a link rests on", () => {
     expect(neighbourhood(g, { focus: "deal:d", quotedOnly: true }).edges).toHaveLength(1);
   });
 
+  it("counts a reason stored without its post and a quote from the same article as one report", () => {
+    const made = (source: string) =>
+      links(
+        graph([
+          drone("Kestrel", {
+            organizationLinks: [
+              {
+                organizationId: "alpha",
+                name: "Alpha",
+                role: "manufacturer",
+                evidence: "The report says Alpha makes it.",
+                source,
+                citations: [
+                  {
+                    sourceId: "p1",
+                    source: "Outlet · https://example.test/1",
+                    quote: "Alpha's Kestrel flew.",
+                    auto: true,
+                    at: "2026-12-29T00:00:00Z",
+                  },
+                ],
+              },
+            ],
+          }),
+        ]),
+        "made_by",
+      )[0]!.reports;
+    expect(made("Outlet · https://example.test/1")).toMatchObject([
+      { sourceId: "p1", textKind: "quote", found: true },
+    ]);
+    expect(made("Outlet · https://example.test/2")).toHaveLength(2);
+    expect(made("Outlet")).toHaveLength(2);
+  });
+
   // Known limit, and why the words shown are "A quote names both" and nothing more.
   it("is quoted by a sentence that denies the link", () => {
     expect(says("Atlas M2 does not use Iris V3", "Atlas M2", { part: "Iris V3" }).basis).toBe(

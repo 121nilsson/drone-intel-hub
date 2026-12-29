@@ -219,7 +219,14 @@ function* builders(
       const posts = (l.citations ?? []).map((c) =>
         cited(c, (q) => ({ from: namesSystem(q, d), to: namesAny(q, organisationNames(l.name)) })),
       );
-      const reason = l.evidence?.trim() ? reasoned(l.evidence, { source: l.source ?? "" }) : [];
+      // Stored without its post, the reason is of the post a citation has the same address for: one
+      // report, not two.
+      const post = l.source?.includes("://")
+        ? l.citations?.find((c) => c.source === l.source)?.sourceId
+        : undefined;
+      const reason = l.evidence?.trim()
+        ? reasoned(l.evidence, { source: l.source ?? "", ...(post ? { sourceId: post } : {}) })
+        : [];
       g.link(systemId(d), g.org(key, l.name), "made_by", [...posts, ...reason]);
     }
   }
