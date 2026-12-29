@@ -1,13 +1,25 @@
+import { useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ieeeLabel } from "@/entities/normalization/bands";
 import type { SpectrumEntry, SpectrumKind } from "@/entities/normalization/spectrum-bands";
 import { intersectBands } from "@/entities/normalization/rf";
-import { chartDomain } from "./spectrum-scale";
+import { FilterChip } from "@/shared/ui/filters";
+import {
+  bandGroups,
+  entriesAt,
+  overlapping,
+  systemsByKind,
+  type BandGroup,
+} from "./spectrum-overlap";
+import { bandColumns, chartDomain, formatMHz } from "./spectrum-scale";
 
 const WIDTH = 960;
 const GUTTER = 104;
 const PAD_RIGHT = 12;
 const ROW_H = 12;
+/** A detector's span says where it listens, not where something transmits: a thin line is enough. */
+const DETECTOR_ROW_H = 7;
 const LANE_GAP = 12;
-const TOP = 20;
+const TOP = 34;
 const AXIS_H = 30;
 /** Round frequencies worth a gridline; close ones are dropped so labels never collide. */
 const TICKS = [100, 300, 500, 1000, 1500, 2400, 3000, 5800, 8000, 12000, 18000, 30000, 40000];
@@ -24,6 +36,16 @@ const LANES: Array<{ kind: SpectrumKind; label: string; cls: string }> = [
   { kind: "unstated", label: "Use not stated", cls: "text-muted-foreground" },
 ];
 
+/** One system of each kind, and several, in a sentence. */
+const NOUNS: Record<SpectrumKind, [one: string, many: string]> = {
+  link: ["drone", "drones"],
+  jammer: ["jammer", "jammers"],
+  radar: ["radar", "radars"],
+  detector: ["RF detector", "RF detectors"],
+  unstated: ["system of unstated use", "systems of unstated use"],
+  antijam: ["anti-jam antenna", "anti-jam antennas"],
+};
+
 /** A small shield glyph centred on `cx`, top at `top`: protection, not emission. */
 function shieldPath(cx: number, top: number): string {
   return `M ${cx} ${top} l 4 1.6 v 3 c 0 2.6 -1.7 4.4 -4 5.4 c -2.3 -1 -4 -2.8 -4 -5.4 v -3 z`;
@@ -35,18 +57,14 @@ export interface SpectrumChartProps {
   onSelect?: (systemId: string) => void;
 }
 
-function formatMHz(mhz: number): string {
-  if (mhz >= 1000) return `${Number((mhz / 1000).toFixed(2))} GHz`;
-  return `${Math.round(mhz)} MHz`;
-}
+const spanOf = (e: SpectrumEntry) => [Math.min(...e.freqMHz!), Math.max(...e.freqMHz!)] as const;
 
 /** Greedy sub-row packing so overlapping spans in one lane stay readable. */
 function pack(entries: SpectrumEntry[]): SpectrumEntry[][] {
   const rows: SpectrumEntry[][] = [];
   const ends: number[] = [];
-  const span = (e: SpectrumEntry) => [Math.min(...e.freqMHz!), Math.max(...e.freqMHz!)] as const;
-  for (const e of [...entries].sort((a, b) => span(a)[0] - span(b)[0])) {
-    const [lo, hi] = span(e);
+  for (const e of [...entries].sort((a, b) => spanOf(a)[0] - spanOf(b)[0])) {
+    const [lo, hi] = spanOf(e);
     const row = ends.findIndex((end) => end < lo);
     if (row === -1) {
       rows.push([e]);
@@ -59,30 +77,55 @@ function pack(entries: SpectrumEntry[]): SpectrumEntry[][] {
   return rows;
 }
 
+/** "2 jammers, 6 RF detectors", in the order of the lanes. */
+function inWords(entries: Iterable<SpectrumEntry>): string {
+  const counts = systemsByKind(entries);
+  return LANES.flatMap(({ kind }) => {
+    const n = counts.get(kind);
+    return n ? [`${n} ${NOUNS[kind][n === 1 ? 0 : 1]}`] : [];
+  }).join(", ");
+}
+
+/** What a mouse click does, for the keyboard. */
+const pressable = (act: () => void) => ({
+  tabIndex: 0,
+  onClick: act,
+  onKeyDown: (ev: KeyboardEvent) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    ev.preventDefault();
+    act();
+  },
+});
+
 export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) {
-  const plottable = entries.filter((e) => e.freqMHz && !e.fiber);
-  if (!plottable.length) {
+  const plottable = useMemo(() => entries.filter((e) => e.freqMHz && !e.fiber), [entries]);
+  const groups = useMemo(() => bandGroups(entries), [entries]);
+  const shared = useMemo(
+    () => (focus ? overlapping(plottable, focus) : new Set<SpectrumEntry>()),
+    [plottable, focus],
+  );
+  const [pointer, setPointer] = useState<number>();
+  const [opened, setOpened] = useState<string>();
+  if (!plottable.length && !groups.length) {
     return <p className="text-sm text-muted-foreground">No frequency data to plot.</p>;
   }
 
-  const [lo, hi] = chartDomain(plottable);
+  const [lo, hi] = chartDomain(entries.filter((e) => !e.fiber));
   const logLo = Math.log10(lo);
   const logHi = Math.log10(hi);
   const plotW = WIDTH - GUTTER - PAD_RIGHT;
   const xOf = (mhz: number) =>
     GUTTER + ((Math.log10(Math.min(Math.max(mhz, lo), hi)) - logLo) / (logHi - logLo)) * plotW;
 
-  const lanes = LANES.map((lane) => ({
-    ...lane,
-    rows: pack(plottable.filter((e) => e.kind === lane.kind)),
-  }));
-
   let y = TOP;
-  const laid = lanes.map((lane) => {
+  const laid = LANES.map((lane) => {
     const top = y;
-    const height = Math.max(1, lane.rows.length) * ROW_H;
-    y += height + LANE_GAP;
-    return { ...lane, top };
+    const rows = pack(plottable.filter((e) => e.kind === lane.kind));
+    const named = groups.filter((g) => g.kind === lane.kind);
+    const rowH = lane.kind === "detector" ? DETECTOR_ROW_H : ROW_H;
+    const namedTop = top + rows.length * rowH;
+    y += Math.max(ROW_H, rows.length * rowH + (named.length ? ROW_H : 0)) + LANE_GAP;
+    return { ...lane, top, rows, rowH, named, namedTop };
   });
   const axisY = y + 2;
   const height = axisY + AXIS_H;
@@ -94,6 +137,7 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
     if (last === undefined || xOf(t) - xOf(last) >= 44) ticks.push(t);
   }
   if (!ticks.length) ticks.push(lo, hi);
+  const columns = bandColumns([lo, hi]);
 
   const gnss: [number, number] = [1500, 1620];
   const gnssX = xOf(gnss[0]);
@@ -102,6 +146,23 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
   const protecting = plottable.filter(
     (e) => e.kind === "antijam" && e.freqMHz && intersectBands(e.freqMHz!, gnss),
   );
+
+  const own = plottable.filter((e) => e.systemId === focus && e.kind !== "antijam");
+  const focusName = entries.find((e) => e.systemId === focus)?.system;
+
+  const readPointer = (ev: PointerEvent<SVGSVGElement>) => {
+    const box = ev.currentTarget.getBoundingClientRect();
+    const at = box.width ? ((ev.clientX - box.left) / box.width) * WIDTH : 0;
+    if (at < GUTTER || at > WIDTH - PAD_RIGHT) return setPointer(undefined);
+    setPointer(10 ** (logLo + ((at - GUTTER) / plotW) * (logHi - logLo)));
+  };
+  const under = pointer === undefined ? [] : entriesAt(plottable, pointer);
+  const pointed = columns.find(
+    (c) => pointer !== undefined && pointer >= c.minMHz && pointer < c.maxMHz,
+  );
+
+  const keyOf = (g: BandGroup) => `${g.kind}|${g.band.id}`;
+  const openGroup = groups.find((g) => keyOf(g) === opened);
 
   return (
     <div>
@@ -112,7 +173,40 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
             className="h-auto w-full font-mono"
             role="group"
             aria-label="Spectrum band chart"
+            onPointerMove={readPointer}
+            onPointerLeave={() => setPointer(undefined)}
           >
+            {/* The radar bands by letter, every other one tinted. */}
+            {columns.map((c, i) => {
+              const x = xOf(c.minMHz);
+              const w = xOf(c.maxMHz) - x;
+              return (
+                <g key={c.id} className="text-muted-foreground" aria-hidden>
+                  {i % 2 === 0 && (
+                    <rect
+                      x={x}
+                      y={TOP - 6}
+                      width={w}
+                      height={axisY - TOP + 6}
+                      fill="currentColor"
+                      opacity={0.05}
+                    />
+                  )}
+                  {w >= 18 && (
+                    <text
+                      x={x + w / 2}
+                      y={TOP - 11}
+                      textAnchor="middle"
+                      fontSize={9}
+                      fill="currentColor"
+                    >
+                      {c.id}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
             {/* GNSS: every airframe depends on it, and jammers target it first. */}
             {gnssVisible && (
               <rect
@@ -122,7 +216,7 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
                 height={axisY}
                 className="text-muted-foreground"
                 fill="currentColor"
-                opacity={0.07}
+                opacity={0.1}
               />
             )}
             {/* Protection is a shield over GNSS, never a lane of its own: it emits nothing. */}
@@ -140,6 +234,24 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
                 )}
               </g>
             )}
+
+            {/* Where the system in focus has a frequency, through every lane. */}
+            {own.map((e, i) => {
+              const [a, b] = spanOf(e);
+              return (
+                <rect
+                  key={i}
+                  x={xOf(a) - 1}
+                  y={TOP - 6}
+                  width={xOf(b) - xOf(a) + 2}
+                  height={axisY - TOP + 6}
+                  className="text-foreground"
+                  fill="currentColor"
+                  opacity={0.08}
+                  aria-hidden
+                />
+              );
+            })}
 
             {ticks.map((t) => {
               const tx = xOf(t);
@@ -170,45 +282,97 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
                 </text>
                 {lane.rows.flatMap((row, rowIndex) =>
                   row.map((e, i) => {
-                    const start = Math.min(...e.freqMHz!);
-                    const end = Math.max(...e.freqMHz!);
+                    const [start, end] = spanOf(e);
                     const x = xOf(start);
                     const w = Math.max(2, xOf(end) - x);
-                    const dim = focus && focus !== e.systemId;
-                    const label = `${e.system} · ${e.label} · ${formatMHz(start)}${
-                      end !== start ? `–${formatMHz(end)}` : ""
+                    const overlaps = shared.has(e);
+                    const dim = focus && focus !== e.systemId && !overlaps;
+                    const range = `${formatMHz(start)}${end !== start ? `–${formatMHz(end)}` : ""}`;
+                    const label = `${e.system} · ${e.label} · ${range}${
+                      overlaps ? ` · shares a frequency with ${focusName}` : ""
                     }`;
+                    const rowY = lane.top + rowIndex * lane.rowH;
+                    const quiet = lane.kind === "detector" && focus !== e.systemId && !overlaps;
                     return (
                       <g
                         key={`${lane.kind}-${rowIndex}-${i}`}
                         role="img"
                         aria-label={label}
-                        tabIndex={0}
                         className={`${lane.cls} ${dim ? "opacity-25" : ""} ${
                           onSelect ? "cursor-pointer" : ""
                         }`}
-                        onClick={() => onSelect?.(e.systemId)}
-                        onKeyDown={(ev) => {
-                          if (ev.key === "Enter" || ev.key === " ") {
-                            ev.preventDefault();
-                            onSelect?.(e.systemId);
-                          }
-                        }}
+                        {...pressable(() => onSelect?.(e.systemId))}
                       >
                         <title>{label}</title>
                         <rect
                           x={x}
-                          y={lane.top + rowIndex * ROW_H}
+                          y={rowY}
                           width={w}
-                          height={ROW_H - 3}
+                          height={lane.rowH - 3}
                           rx={1.5}
                           fill="currentColor"
-                          opacity={0.75}
+                          opacity={quiet ? 0.4 : 0.75}
+                          {...(focus === e.systemId
+                            ? { className: "stroke-foreground", strokeWidth: 1.5 }
+                            : overlaps
+                              ? { stroke: "currentColor", strokeWidth: 1.5 }
+                              : {})}
                         />
+                        {/* The span goes on past the edge of the window. */}
+                        {start < lo && end > lo && (
+                          <path
+                            d={`M ${GUTTER - 2} ${rowY} v ${lane.rowH - 3} l -5 ${-(lane.rowH - 3) / 2} z`}
+                            fill="currentColor"
+                          />
+                        )}
                       </g>
                     );
                   }),
                 )}
+                {lane.named.map((g) => {
+                  const x = xOf(g.band.minMHz) + 1;
+                  const w = Math.max(6, xOf(g.band.maxMHz) - x - 1);
+                  const names = g.systems.map((s) => s.name).join(", ");
+                  const label = `${ieeeLabel(g.band.id)} band, no frequency on record: ${names}`;
+                  const dim = focus && !g.systems.some((s) => s.id === focus);
+                  const act = () =>
+                    g.systems.length === 1 && onSelect
+                      ? onSelect(g.systems[0]!.id)
+                      : setOpened(opened === keyOf(g) ? undefined : keyOf(g));
+                  return (
+                    <g
+                      key={keyOf(g)}
+                      role="button"
+                      aria-label={label}
+                      className={`${lane.cls} cursor-pointer ${dim ? "opacity-25" : ""}`}
+                      {...(g.systems.length > 1 ? { "aria-expanded": opened === keyOf(g) } : {})}
+                      {...pressable(act)}
+                    >
+                      <title>{label}</title>
+                      <rect
+                        x={x}
+                        y={lane.namedTop}
+                        width={w}
+                        height={ROW_H - 2}
+                        rx={1.5}
+                        fill="currentColor"
+                        fillOpacity={0.08}
+                        stroke="currentColor"
+                        strokeOpacity={0.8}
+                        strokeDasharray="3 2"
+                      />
+                      <text
+                        x={x + w / 2}
+                        y={lane.namedTop + 7.8}
+                        textAnchor="middle"
+                        fontSize={8}
+                        fill="currentColor"
+                      >
+                        {g.systems.length}
+                      </text>
+                    </g>
+                  );
+                })}
               </g>
             ))}
 
@@ -220,9 +384,47 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
               className="text-border"
               stroke="currentColor"
             />
+            {pointer !== undefined && (
+              <line
+                x1={xOf(pointer)}
+                x2={xOf(pointer)}
+                y1={TOP - 6}
+                y2={axisY}
+                className="pointer-events-none text-foreground"
+                stroke="currentColor"
+                strokeOpacity={0.6}
+                aria-hidden
+              />
+            )}
           </svg>
         </div>
       </div>
+      <p className="mt-1 min-h-5 text-xs text-foreground" data-testid="spectrum-readout">
+        {pointer !== undefined ? (
+          <>
+            <span className="font-mono tabular-nums">{formatMHz(pointer)}</span>
+            {pointed && ` · ${ieeeLabel(pointed.id)}`} · {inWords(under) || "nothing on record"}
+          </>
+        ) : focus && focusName && own.length ? (
+          shared.size ? (
+            `${focusName} shares a recorded frequency with ${inWords(shared)}. Whether they disturb each other also takes power, distance and timing, which are not on record.`
+          ) : (
+            `No other system on record shares a frequency with ${focusName}.`
+          )
+        ) : (
+          "Point at the chart to read a frequency."
+        )}
+      </p>
+      {openGroup && (
+        <div className="mt-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span className="mr-1">{ieeeLabel(openGroup.band.id)} band, no frequency:</span>
+          {openGroup.systems.map((s) => (
+            <FilterChip key={s.id} pressed={s.id === focus} onClick={() => onSelect?.(s.id)}>
+              {s.name}
+            </FilterChip>
+          ))}
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
         {LANES.map((l) => (
           <span key={l.kind} className="inline-flex items-center gap-1.5">
@@ -230,6 +432,10 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
             {l.label}
           </span>
         ))}
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block h-2 w-4 border border-dashed border-current" aria-hidden />
+          Band named, no frequency
+        </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-block size-2 bg-muted-foreground/20" aria-hidden />
           GNSS 1.5–1.6 GHz

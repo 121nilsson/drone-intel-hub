@@ -1,6 +1,6 @@
 import type { Drone, RFLink } from "@/entities/drone/types";
 import { bandRange, emitterRole, isOwnLink, type EmitterRole } from "./emitter-role";
-import { intersectBands, linkIsFiber } from "./rf";
+import { intersectBands, linkIsFiber, namedIeee } from "./rf";
 
 /** Operational segments shown on the spectrum strip (MHz). Data, not a closed type. */
 export interface SpectrumSegment {
@@ -31,6 +31,8 @@ export interface SpectrumEntry {
   label: string;
   role: string;
   freqMHz?: [number, number];
+  /** The radar bands the report names by letter, for a row without a frequency. */
+  ieeeBands?: string[];
   fiber?: boolean;
 }
 
@@ -59,6 +61,8 @@ export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
     for (const r of d.rf) {
       const fiber = linkIsFiber(r);
       const range = bandRange(r);
+      const named =
+        range || fiber ? [] : [...new Set([...(r.ieeeBands ?? []), ...namedIeee(r.band)])];
       const entry: SpectrumEntry = {
         systemId: d.id,
         system: d.name,
@@ -67,6 +71,7 @@ export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
         label: r.band,
         role: fiber ? "tether" : r.role,
         ...(range && !fiber ? { freqMHz: range } : {}),
+        ...(named.length ? { ieeeBands: named } : {}),
         ...(fiber ? { fiber: true } : {}),
       };
       // One system can repeat the same link; counting it twice would inflate every band it touches.
@@ -74,8 +79,8 @@ export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
         entry.systemId,
         entry.kind,
         entry.role,
-        entry.label,
-        entry.freqMHz ? entry.freqMHz.join("-") : "",
+        // Two spellings of one range are one band: "200-8800 MHz" and "200–8800 МГц".
+        entry.freqMHz ? entry.freqMHz.join("-") : entry.label,
       ].join("|");
       if (seen.has(key)) continue;
       seen.add(key);
