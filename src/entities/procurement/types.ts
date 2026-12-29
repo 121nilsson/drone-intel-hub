@@ -6,6 +6,11 @@ export interface Procurement {
   id: string;
   company: string;
   country: string; // ISO2 country code of the company
+  /**
+   * The country was read for the company itself. Absent on a record filed before 2026-12-29, where
+   * the country of a system in the post may stand instead (display.ts `postsCountry`).
+   */
+  countryRead?: true;
   amount?: string; // e.g. "$50M", "€120M", "₽5B"
   currency?: string;
   program?: string; // e.g. "Brave1", "State Defense Order"

@@ -115,11 +115,11 @@ export function buyerCountry(customer: string | undefined): string | undefined {
 /** Where the supplier is, and what that rests on: the catalogue's reading, else the report's. */
 export interface SupplierCountry {
   country: string;
-  basis: "organisation" | "report" | "buyerOnly";
   /**
-   * buyerOnly: the report's country is the buyer's and nothing else supports it, so it is not
-   * shown as the supplier's.
+   * buyerOnly: the report's country is the buyer's and nothing else supports it. postOnly: it is a
+   * system's in the same post. Neither is shown as the supplier's.
    */
+  basis: "organisation" | "report" | "buyerOnly" | "postOnly";
   /** For an organisation: "from 27 of 30 systems". */
   detail?: string;
 }
@@ -133,6 +133,14 @@ export function companyNames(company: string): string[] {
 }
 
 /**
+ * Whether the record's country is only that of the first system in its post. Until 2026-12-29 a
+ * record filed with no company took it, and the company filled in afterwards kept it: SpaceX and
+ * the Austrian government were Russian. The key still says what the record was filed with.
+ */
+const postsCountry = (p: Pick<Procurement, "countryRead" | "dedupeKey">): boolean =>
+  !p.countryRead && !!p.dedupeKey?.includes("|unknown|");
+
+/**
  * What the other records say about a company: the countries its records name where the country is
  * not the buyer's. A country the extractor gave for a supplier that is also the buyer's is the
  * post's country as often as the supplier's, so it counts only when another record of the same
@@ -143,6 +151,7 @@ export type SupplierWitnesses = ReadonlyMap<string, ReadonlySet<string>>;
 export function supplierWitnesses(procurements: readonly Procurement[]): SupplierWitnesses {
   const by = new Map<string, Set<string>>();
   for (const p of procurements) {
+    if (postsCountry(p)) continue;
     const guess = p.country ? countryCode(p.country) : "";
     if (!/^[A-Z]{2}$/.test(guess) || guess === buyerCountry(p.customer)) continue;
     for (const name of companyNames(p.company)) {
@@ -161,7 +170,7 @@ export function supplierWitnesses(procurements: readonly Procurement[]): Supplie
  * returned as `buyerOnly`, not as the supplier's country.
  */
 export function supplierCountry(
-  p: Pick<Procurement, "company" | "country" | "customer">,
+  p: Pick<Procurement, "company" | "country" | "customer" | "countryRead" | "dedupeKey">,
   orgs?: OrganisationIndex,
   witnesses?: SupplierWitnesses,
 ): SupplierCountry | undefined {
@@ -172,6 +181,7 @@ export function supplierCountry(
     }
   const guess = p.country ? countryCode(p.country) : "";
   if (!/^[A-Z]{2}$/.test(guess)) return undefined;
+  if (postsCountry(p)) return { country: guess, basis: "postOnly" };
   if (guess !== buyerCountry(p.customer)) return { country: guess, basis: "report" };
   const corroborated = companyNames(p.company).some((n) =>
     witnesses?.get(organizationKey(n))?.has(guess),

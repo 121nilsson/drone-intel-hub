@@ -56,6 +56,16 @@ describe("price vs contract", () => {
       expect(extractContractValue(t)).toBeDefined();
     }
   });
+  it.each([
+    [
+      "lasers, which shoot down drones for about $1.50 per shot, under a contract worth approximately $124 million",
+      "$124 million",
+    ],
+    ["supplements of €2.56 per share bring the total price to €2 billion", "€2 billion"],
+    ["London has committed £3 billion a year under the deal and £35 billion in all", "£3 billion"],
+  ])("never takes the price of one of something for the deal: %s", (text, value) => {
+    expect(extractContractValue(text)?.value).toBe(value);
+  });
   it("accepts Swedish unit prices", () => {
     expect(extractUnitPrice("Varje robot kostar 3 miljoner kronor per styck.")?.value).toBe(
       "3 miljoner KRONOR",

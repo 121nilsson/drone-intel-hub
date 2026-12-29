@@ -175,10 +175,40 @@ export function extractUnitPrice(raw: string, extra: ExtraScales = []): FoundPri
   return undefined;
 }
 
+/** "$1.50 per shot", "€2.56 per share": what one of something costs, never what a deal is worth. */
+const PER_ONE = new RegExp(
+  `^[\\d., ]+(?:\\p{L}+ ){0,3}?${alt((l) => [...l.money.perOtherCues, ...l.money.perUnitCues])}(?!\\p{L})`,
+  "iu",
+);
+
+/** A sum a year is still the size of what was promised: "£3 billion a year in military assistance". */
+const PER_YEAR =
+  /^[\d., ]+(?:\p{L}+ ){0,3}?(?:(?:per|a|each) year|за (?:год|рік)|per år)(?!\p{L})/iu;
+
+/**
+ * The first amount in a clause that is not the price of one of something: "laser weapons, which
+ * shoot down drones for about $1.50 per shot, under a contract worth approximately $124 million"
+ * was filed as a contract of $1.50. A clause with no other amount keeps its first.
+ */
+function totalIn(clause: string, extra: ExtraScales): string | undefined {
+  const text = clause.replace(/[\p{Zs}]/gu, " ");
+  const first = extractPrice(text, extra);
+  let from = 0;
+  for (let value = first; value; value = extractPrice(text.slice(from), extra)) {
+    const digits = value.match(/\d[\d,. ]*/)?.[0].trim();
+    const at = digits ? text.indexOf(digits, from) : -1;
+    if (!digits || at < 0) break;
+    const after = text.slice(at, at + 60);
+    if (!PER_ONE.test(after) || PER_YEAR.test(after)) return value;
+    from = at + digits.length;
+  }
+  return first;
+}
+
 /** A contract-scale figure (deal, contract, budget). Kept apart from unit cost on purpose. */
 export function extractContractValue(raw: string, extra: ExtraScales = []): FoundPrice | undefined {
   for (const clause of raw.split(/(?<=[.!?;\n])\s+/)) {
-    const value = extractPrice(clause, extra);
+    const value = totalIn(clause, extra);
     if (value && TOTAL_CUE.test(clause))
       return { value, evidence: clause.trim().slice(0, 300), phrase: pricePhrase(clause, value) };
   }

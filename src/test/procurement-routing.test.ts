@@ -58,8 +58,21 @@ describe("procurement routing", () => {
     const financial = splitFinancialSpecs(base).financial;
     const [unknown] = procurementsFrom(financial, { ...base, origin: "??" }, "src");
     expect(unknown?.country).toBe("");
-    const [known] = procurementsFrom(financial, { ...base, origin: "se" }, "src");
+    const [known] = procurementsFrom(
+      financial,
+      { ...base, manufacturer: "Saab", origin: "se" },
+      "src",
+    );
     expect(known?.country).toBe("SE");
+  });
+
+  it("gives a system's country to its maker, and to no company filled in later", () => {
+    const { manufacturer: _none, ...noMaker } = { ...base, origin: "UA" };
+    void _none;
+    const [p] = procurementsFrom(splitFinancialSpecs(base).financial, noMaker as Extraction, "src");
+    expect(p).toMatchObject({ company: "Unknown", country: "" });
+    const read = { ...p!, company: "Hadrian", country: "US" };
+    expect(enrichProcurement(p!, read)).toMatchObject({ country: "US", countryRead: true });
   });
 
   it("carries the post identity, publication date and every system the deal's sentence names", () => {

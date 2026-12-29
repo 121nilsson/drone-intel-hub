@@ -1,5 +1,6 @@
 import { usableOrganisationName } from "@/entities/drone/organisation-country";
 import { isNamedMaker } from "@/entities/drone/named-part";
+import { spellingGroups } from "@/entities/drone/spelling-groups";
 import { organizationKey } from "@/entities/drone/types";
 import { buyerKey } from "@/entities/procurement/buyer-key";
 import { isUnknown } from "@/entities/procurement/same-deal";
@@ -84,6 +85,13 @@ function spellings(name: string): string[] {
   return [...(words ? [words] : []), `letters:${letters}`];
 }
 
+/** A name as it is said: without "ООО", its quotation marks, and "завод" before a quoted name. */
+const spoken = (name: string): string =>
+  withoutLegalForm(name)
+    .replace(/^завод\s+(?=[«"“„])/iu, "")
+    .replace(/[«»"“”„]/g, "")
+    .trim();
+
 export interface OrganisationReader {
   /** The key of the organisation a name stands for; "" when it stands for none. */
   (name: string | undefined): string;
@@ -95,7 +103,7 @@ export interface OrganisationReader {
  * Which organisation a name is, or none. Not knowing the maker must never look like sharing one, so
  * "Unknown", several companies in one string and a bare country are nobody. "Pratt & Whitney" is one
  * company unless both halves are known by themselves, and "U.S. Army" and "US Army" are one, as
- * `spellings` folds them. Both take every name the catalogue holds: `all` is read before any
+ * `spellings` folds them, and so is one name in two alphabets. They take every name the catalogue holds: `all` is read before any
  * answer, so neither the order of the entries nor the role a name is met in decides anything.
  */
 export function organisationReader(all: Iterable<string>): OrganisationReader {
@@ -125,6 +133,13 @@ export function organisationReader(all: Iterable<string>): OrganisationReader {
       spelled.set(s, key);
     }
   }
+  // One name in two alphabets: "Atlant Aero", «Атлант Аэро» and Атлант-Аеро were three makers of the
+  // Molniya family, and one on the Supply chain page.
+  const heard = names.flatMap((n) => {
+    const key = read(n);
+    return key ? [{ key, label: spoken(n), systems: new Set<string>() }] : [];
+  });
+  for (const [from, to] of spellingGroups(heard)) join(from, to);
   const moved = new Map(joined().map((key) => [key, root(key)]));
 
   // One maker is asked about once per system it builds.

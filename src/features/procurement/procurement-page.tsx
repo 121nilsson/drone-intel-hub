@@ -175,7 +175,7 @@ export function ProcurementPage({
       // The facet and the filter read the country the row shows, so a chip and a row agree.
       country: (p: Procurement) => {
         const s = supplierCountry(p, orgs, witnesses);
-        return s && s.basis !== "buyerOnly" ? s.country : undefined;
+        return s?.basis === "organisation" || s?.basis === "report" ? s.country : undefined;
       },
       reportedAt: (p: Procurement) =>
         p.announcedAt ?? (p.sourceId ? reportDates[p.sourceId] : undefined),

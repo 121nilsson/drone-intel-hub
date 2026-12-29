@@ -433,6 +433,23 @@ describe("link graph: who and what is the same", () => {
     expect(labels(g, "organisation")).toHaveLength(3);
   });
 
+  it("reads one maker in two alphabets, and two that only sound alike in one", () => {
+    const makers = (...names: string[]) =>
+      labels(
+        graph(names.map((manufacturer, i) => drone(`d${i}`, { manufacturer }))),
+        "organisation",
+      );
+    expect(
+      makers(
+        "Atlant Aero LLC",
+        "ООО «Атлант Аэро»",
+        "Атлант-Аеро",
+        "завод «Атлант Аэро» (Таганрог)",
+      ),
+    ).toHaveLength(1);
+    expect(makers("Enix", "ENIKS")).toHaveLength(2);
+  });
+
   it("reads one army under its spellings, whether it builds or buys", () => {
     const g = graph(
       [drone("a", { manufacturer: "U.S. Army" })],

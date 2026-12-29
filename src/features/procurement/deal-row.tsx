@@ -40,11 +40,15 @@ export interface DealContext {
 function SupplierCountryCell({ c, orgs, witnesses }: { c: Procurement } & DealContext) {
   const s = supplierCountry(c, orgs, witnesses);
   if (!s) return <Unstated>Country unknown</Unstated>;
-  if (s.basis === "buyerOnly")
+  if (s.basis === "buyerOnly" || s.basis === "postOnly")
     return (
       <span
         className="italic text-muted-foreground/70"
-        title={`The report gives ${s.country}, which is the buyer's country and nothing else supports it as the supplier's.`}
+        title={
+          s.basis === "buyerOnly"
+            ? `The report gives ${s.country}, which is the buyer's country and nothing else supports it as the supplier's.`
+            : `${s.country} was stored before the supplier was read: it is the country of a system in the same report.`
+        }
       >
         Country unconfirmed
       </span>

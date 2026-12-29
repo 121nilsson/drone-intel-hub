@@ -171,9 +171,11 @@ export function procurementsFrom(
     const notes = `${s.label}${s.evidence ? `: ${s.evidence}` : ""}`.slice(0, 1000);
     const base = {
       company: extraction.manufacturer ?? "Unknown",
-      // `origin` is an ISO2 code and "??" is the extractor's unknown sentinel; a badge should
-      // show nothing rather than "XX" when the post did not identify a country.
-      country: isoCountry(extraction.origin) ?? "",
+      // `origin` is where the post's first system is from, so it is its maker's country and nobody
+      // else's. With no maker read it was kept for whichever company was filled in later: Hadrian,
+      // which builds for the U.S. Navy, became Ukrainian. "??" is the extractor's unknown sentinel;
+      // a badge should show nothing rather than "XX".
+      country: (extraction.manufacturer && isoCountry(extraction.origin)) || "",
       amount,
       source,
       notes,
@@ -212,7 +214,7 @@ export function enrichProcurement(record: Procurement, extracted: Procurement): 
   }
   if (!next.country) {
     const country = isoCountry(extracted.country);
-    if (country) next.country = country;
+    if (country) Object.assign(next, { country, countryRead: true });
   }
   if (!next.customer && extracted.customer) next.customer = extracted.customer.trim();
   if (!next.program && extracted.program) next.program = extracted.program.trim();

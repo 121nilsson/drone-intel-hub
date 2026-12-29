@@ -28,6 +28,7 @@ describe("what kind of sum a record holds", () => {
     ["Contract value: The country announced a $2 billion military aid package", "aid"],
     ["Contract value: The start-up reached a valuation of $2 billion", "valuation"],
     ["Contract value: Acme reported quarterly revenue of $2 billion", "other"],
+    ["Contract value: lasers that fire for $2 billion per shot, under a new contract", "other"],
   ])("%s", (notes, kind) => {
     expect(dealKind(rec(notes))).toBe(kind);
   });

@@ -117,7 +117,7 @@ const WORDS: Record<Exclude<DealKind, "unstated">, RegExp> = {
   other: re(
     [
       // One piece, not a deal.
-      String.raw`\b(?:each|apiece|per\s+(?:unit|piece|missile|drone|round|copy|flight\s+hour|day|month|year))\b|(?<!\p{L})шт(?!\p{L})|\b(?:unit|flyaway)\s+(?:cost|price)\b`,
+      String.raw`\b(?:each|apiece|per\s+(?:unit|piece|missile|drone|round|shot|share|copy|flight\s+hour|day|month|year))\b|(?<!\p{L})шт(?!\p{L})|\b(?:unit|flyaway)\s+(?:cost|price)\b`,
       // A company's own books.
       String.raw`\b(?:revenues?|net\s+(?:profit|loss|income)|quarterly\s+sales|dividend\w*|backlog)\b|(?<!\p{L})(?:вируч|выруч|прибут|прибыл)\p{L}*`,
       String.raw`\b(?:is|will\s+be|are)\s+investing\b|\b(?:has|have)\s+(?:put|invested)\b|\binvestment\s+program(?:me)?\b`,

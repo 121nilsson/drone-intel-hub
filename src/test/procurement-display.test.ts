@@ -79,6 +79,18 @@ describe("the supplier's country", () => {
     expect(supplierCountry(csg, undefined, w)?.basis).toBe("buyerOnly");
   });
 
+  it("is not the country of a system in the post, kept from before the company was read", () => {
+    const hadrian = rec({
+      company: "Hadrian",
+      country: "UA",
+      customer: "U.S. Navy",
+      dedupeKey: "post|$900m|unknown|contract value: navy bets $900m on automated factories",
+    });
+    expect(supplierCountry(hadrian)?.basis).toBe("postOnly");
+    expect(supplierWitnesses([hadrian]).size).toBe(0);
+    expect(supplierCountry({ ...hadrian, country: "US", countryRead: true })?.country).toBe("US");
+  });
+
   it("marks a guess that is not the buyer's as the report's", () => {
     expect(supplierCountry(rec({ country: "CZ", customer: "Estonia" }))).toEqual({
       country: "CZ",
