@@ -10,7 +10,7 @@ import {
   supplierCountry,
   type SupplierWitnesses,
 } from "@/entities/procurement/display";
-import { procurementSystemRefs } from "@/entities/procurement/presentation";
+import { LINKED_BY_HEADLINE, procurementSystemRefs } from "@/entities/procurement/presentation";
 import { isUnknown } from "@/entities/procurement/same-deal";
 import type { Procurement } from "@/entities/procurement/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
@@ -134,6 +134,9 @@ export function What({ d, drones }: { d: Deal; drones: Drone[] }) {
                 {s.name}
               </Tag>
             ),
+          )}
+          {d.contract.linkedBy === "headline" && (
+            <Tag title={LINKED_BY_HEADLINE}>from the headline</Tag>
           )}
         </div>
       )}

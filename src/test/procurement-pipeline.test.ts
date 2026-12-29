@@ -103,7 +103,7 @@ describe("procurement routing in the pipeline", () => {
     });
 
     const result = await runTwoTier(
-      "The drone has a range of 30 km. The contract is worth $2 billion.",
+      "India orders more Akash\nThe drone has a range of 30 km. The contract is worth $2 billion.",
       SRC,
       deps,
       { dispatchId: "dispatch-1" },
@@ -124,6 +124,7 @@ describe("procurement routing in the pipeline", () => {
       sourceId: "dispatch-1",
       systemIds: ["akash"],
       systemNames: ["Akash"],
+      linkedBy: "headline",
     });
   });
 

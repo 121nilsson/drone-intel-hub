@@ -2,6 +2,7 @@ import type { Domain, Drone, Extraction, SystemExtraction } from "@/entities/dro
 import type { BriefingSummarizer, IntelExtractor } from "@/shared/contracts/ai";
 import { getActiveRuleSnapshot, type RuleSnapshot } from "@/shared/contracts/rules";
 import { catalogNames } from "@/entities/drone/catalog-names";
+import { mentionedCountry } from "@/entities/normalization/mentioned-country";
 import { isEngineMisread, systemNameKeys } from "@/entities/drone/named-part";
 import { extractFacts, extractRfBands, resolveSystems } from "./heuristics";
 import { clausesOf } from "./heuristics/attribution";
@@ -43,22 +44,7 @@ function scan(raw: string, catalog: Drone[], deep: boolean, rules?: RuleSnapshot
       : /uav|fpv|drone|loitering|wing|interceptor|bomber/.test(t)
         ? "Air"
         : undefined;
-  const origin =
-    /russia|russian|(?<!\p{L})(?:росс?и[ийяюес]|росс?і[йяюїєс]|рос\.|рособорон|ростех|росгвард)|москва/u.test(
-      t,
-    )
-      ? "RU"
-      : /ukraine|(?<!\p{L})укр(?:а[иї]н|оборон|спец|зал[иі]з|\.)/u.test(t)
-        ? "UA"
-        : /iran|иран/.test(t)
-          ? "IR"
-          : /china|китай/.test(t)
-            ? "CN"
-            : /turkey|türkiye|turkiye|турция/.test(t)
-              ? "TR"
-              : /israel/.test(t)
-                ? "IL"
-                : undefined;
+  const origin = mentionedCountry(raw);
 
   const systems = resolveSystems(raw, catalog, rules?.stopwords, rules?.aliases);
   const matched = systems.filter((s) => s.matchId);
@@ -114,7 +100,8 @@ function scan(raw: string, catalog: Drone[], deep: boolean, rules?: RuleSnapshot
     aliases: [],
     ...(domain ? { domain } : {}),
     ...(origin ? { origin } : {}),
-    operators: origin ? [origin] : [],
+    // A country the post mentions is not one that uses the system: only a model states an operator.
+    operators: [],
     specs,
     rfBands,
     systems,

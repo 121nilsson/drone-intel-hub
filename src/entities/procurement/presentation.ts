@@ -1,11 +1,26 @@
 import type { Drone } from "@/entities/drone/types";
 import { presentAmount } from "./display";
+import { namedIn } from "./linking";
 import type { Procurement } from "./types";
 
 export interface ProcurementSystemRef {
   id?: string;
   name: string;
 }
+
+/**
+ * Whether the deal's own text has its `product`. A model fills that field from the whole post, so
+ * where it is a system's name it may be one the deal's sentence does not mention.
+ */
+export const quotesProduct = (p: Procurement): boolean =>
+  !!p.product && namedIn(p.notes ?? "", [{ name: p.product }]).length > 0;
+
+const isSystemName = (value: string, drones: readonly Drone[]): boolean => {
+  const name = value.trim().toLowerCase();
+  return drones.some(
+    (d) => d.name.toLowerCase() === name || d.aliases.some((a) => a.toLowerCase() === name),
+  );
+};
 
 /**
  * The systems a contract names, resolved against the catalog when possible. `systemNames` keeps
@@ -40,9 +55,15 @@ export function procurementSystemRefs(
       refs.push({ name });
     }
   }
-  if (!refs.length && procurement.product) refs.push({ name: procurement.product });
+  const product = procurement.product;
+  if (!refs.length && product && !(isSystemName(product, drones) && !quotesProduct(procurement)))
+    refs.push({ name: product });
   return refs;
 }
+
+/** What the mark on a deal linked by its report's headline says (linking.ts). */
+export const LINKED_BY_HEADLINE =
+  "The sentence with the amount names no system. The report's headline names this one and no other.";
 
 /** Announcement date when the report gives one, otherwise when the record entered the catalog. */
 export function procurementDate(procurement: Procurement): string {

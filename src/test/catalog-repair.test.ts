@@ -4,7 +4,6 @@ import { mergeSpecs } from "@/entities/drone/spec-engine";
 import type { Drone, Extraction, SpecAttribute } from "@/entities/drone/types";
 import { countryCode } from "@/entities/normalization/country";
 import { semanticKeyFor } from "@/entities/normalization/semantic";
-import { narrowLinks } from "@/entities/procurement/linking";
 import { isFinancialSpec, procurementsFrom } from "@/entities/procurement/routing";
 import type { Procurement } from "@/entities/procurement/types";
 import { AIExtractionSchema } from "@/shared/contracts/extraction.schema";
@@ -157,27 +156,11 @@ describe("deal figures", () => {
     expect(p?.product).toBe("XENTA-M5, SAN");
   });
 
-  it("link to the post's subject when the sentence names none", () => {
+  it("link to no system when neither the sentence nor a headline names one", () => {
     const [p] = procurementsFrom([contract("a contract worth €84 million")], post, "src");
-    expect(p?.systemIds).toEqual(["xenta"]);
-  });
-
-  it("keep their links when the stored text names none of them", () => {
-    const record: Procurement = {
-      id: "p",
-      company: "Weibel",
-      country: "DK",
-      source: "src",
-      notes: "Contract value: worth €84 million",
-      systemIds: ["xenta", "f35"],
-      systemNames: ["XENTA-M5", "F-35A"],
-      createdAt: "",
-    };
-    const lookup = (id: string) => ({ name: id === "xenta" ? "XENTA-M5" : "F-35A", id });
-    expect(narrowLinks(record, lookup)).toBeUndefined();
-    const named = narrowLinks({ ...record, notes: "XENTA-M5 radars worth €84 million" }, lookup);
-    expect(named?.systemIds).toEqual(["xenta"]);
-    expect(named?.systemNames).toEqual(["XENTA-M5"]);
+    expect(p).not.toHaveProperty("systemIds");
+    expect(p).not.toHaveProperty("systemNames");
+    expect(p).not.toHaveProperty("product");
   });
 });
 

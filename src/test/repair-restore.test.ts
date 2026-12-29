@@ -92,6 +92,8 @@ describe("reading what a repair event took out", () => {
     drones: 1,
     procurementsAdded: 0,
     linksNarrowed: 0,
+    linksMarked: 0,
+    linksDeferred: 0,
     counterpartsRemoved: 2,
     removed: {
       counterparts: [{ droneId: "geran", name: "Geran", ids: ["geran-2", "geran-3"] }],
@@ -99,6 +101,8 @@ describe("reading what a repair event took out", () => {
       components: [],
       startingLabels: [],
       eventDates: [],
+      dealLinks: [],
+      operators: [],
     },
     restored: [],
     entries: [{ droneId: "geran", name: "Geran", kind: "relations", detail: "removed" }],

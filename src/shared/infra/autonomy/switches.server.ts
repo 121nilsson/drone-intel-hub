@@ -321,7 +321,8 @@ export function dispatchClaimLineageEnabled(): boolean {
  * What the catalogue repair does after a sync: `off` skips it, `preview` gives the same report
  * and writes nothing, anything else (unset included) writes. On unless told otherwise, like the
  * switches above; three states, so it is not one of them, and it is still defined here and read
- * nowhere else. A run writes at most `CATALOG_REPAIR_MAX_ENTRIES` entries, so a new repair rule
+ * nowhere else. A run writes at most `CATALOG_REPAIR_MAX_ENTRIES` entries, and changes the links of at
+ * most as many deals, so a new repair rule
  * reaches the stored catalogue over several syncs and never all of it at once.
  */
 export type CatalogRepairMode = "preview" | "on" | "off";

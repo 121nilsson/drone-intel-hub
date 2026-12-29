@@ -6,7 +6,9 @@ import { restoreEntry } from "./retirement";
 import {
   restoreComponent,
   restoreCounterpart,
+  restoreDealLinks,
   restoreEventDate,
+  restoreOperator,
   restorePayload,
   restoreStartingLabels,
 } from "./repair-restore";
@@ -48,8 +50,10 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     restoreEntry: (id) => restoreEntry(id, d),
     restorePayload: (droneId, observation) => restorePayload(droneId, observation, d),
     restoreComponent: (droneId, part) => restoreComponent(droneId, part, d),
+    restoreOperator: (droneId, code) => restoreOperator(droneId, code, d),
     restoreStartingLabels: (droneId, labels) => restoreStartingLabels(droneId, labels, d),
     restoreEventDate: (droneId, dated) => restoreEventDate(droneId, dated, d),
+    restoreDealLinks: (dealId, links) => restoreDealLinks(dealId, links, d),
     restoreCounterpart: (droneId, otherId) => restoreCounterpart(droneId, otherId, d),
     removalImpact: (id) => removalImpact(id, d),
     remove: (id) => removeDrone(id, d),

@@ -22,7 +22,7 @@ const base: Extraction = {
       key: "contract_value",
       label: "Contract value",
       value: "$2 billion",
-      evidence: "signing defense contracts worth nearly $2 billion",
+      evidence: "signing defense contracts for Akash worth nearly $2 billion",
     },
   ],
 };
