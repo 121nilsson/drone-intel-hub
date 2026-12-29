@@ -4,6 +4,7 @@ import {
   mentionedCountry,
 } from "@/entities/normalization/mentioned-country";
 import { keysOf, operatorsAreModels } from "./extraction-gates";
+import { saysSideHas } from "./operator-words";
 import { SEED_DRONES } from "./seed";
 import type { Drone, Extraction } from "./types";
 
@@ -14,8 +15,12 @@ import type { Drone, Extraction } from "./types";
  * American missile, became Russian by a post that ends "Россия... read on", and F-35A by one on a
  * strike in Cuba. An earlier form of the rule also found "рос" inside "простір" and "вопрос".
  *
- * Pure: `operatorsFor` is what a report gives an entry, and `guessedOperators` which stored ones
- * rest on that rule alone. The catalogue repair takes those out (shared/infra/ingest/repair-catalog.ts).
+ * A model makes a mistake of its own: it lists the side a system is used against, or that shot it
+ * down ("intercepted Geran-4 and Geran-5" gave Ukraine).
+ *
+ * Pure: `operatorsFor` is what a report gives an entry, `guessedOperators` which stored ones rest on
+ * the local rule alone, and `outvotedOperators` which are the model's mistake. The catalogue repair
+ * takes both out (shared/infra/ingest/repair-catalog.ts).
  */
 
 type SystemRef = { id?: string; name: string; aliases?: readonly string[] };
@@ -102,4 +107,58 @@ export function guessedOperators(drone: Drone, reports: readonly OperatorReport[
       contradicted || (isKnownCountry(origin) && reports.some((r) => mentionedCountry(r.raw) === o))
     );
   });
+}
+
+/**
+ * The first version of the extraction prompt whose readings did not make this mistake. Of the filed
+ * readings that gave the opponent, read by hand on 2026-12-29, 15 of the 40 older ones gave the side
+ * the system is used against and none of the 61 since (5 of them v9, the rest v10). A namesake's user
+ * is another mistake, which both make (1 and 2) and this does not look for. A reading with no version
+ * counts as older.
+ */
+const TRUSTED_SINCE = 9;
+const isTrusted = (e: Extraction): boolean =>
+  Number(/-v(\d+)$/.exec(e.metadata?.promptVersion ?? "")?.[1] ?? 0) >= TRUSTED_SINCE;
+
+/** How many reports must give the system's own side, in all and for each that gives the other. */
+const OUTVOTED_BY = 3;
+/** A reading that gives this many users copied a list of them; the mistake gives one side or both. */
+const LIST_OF_USERS = 3;
+
+/**
+ * The opposing side of the war where it stands among the entry's operators by an old misreading: only
+ * readings from before TRUSTED_SINCE give it, none of them lists three users or more or is of a post
+ * whose words are known to say that the opponent has the system (`saysSideHas`), and at least three
+ * reports, and three for each of those, give the side the system comes from.
+ *
+ * One reading since then keeps it, however many reports give the other side: both fly the Soviet
+ * types, and a captured system in use is new in one report. Never an operator an analyst put back or
+ * one the starting data states. A report counts once however many times it was read. The system's own
+ * side stays in the list, so an import of the reference article, which only fills an empty one, does
+ * not put it back.
+ */
+export function outvotedOperators(drone: Drone, reports: readonly OperatorReport[]): string[] {
+  const origin = countryCode(drone.origin);
+  const opponent = OPPONENT[origin];
+  if (
+    !opponent ||
+    !drone.operators.includes(origin) ||
+    !drone.operators.includes(opponent) ||
+    drone.operatorsKept?.some((k) => k.code === opponent) ||
+    SEED_OPERATORS.get(drone.id)?.includes(opponent)
+  )
+    return [];
+  const names = [drone.name, drone.cyrillic, ...drone.aliases].filter((n): n is string => !!n);
+  const own = new Set<string>();
+  const other = new Set<string>();
+  for (const { extraction, raw } of reports) {
+    const users = new Set(operatorsFor(extraction, drone).map((o) => countryCode(o)));
+    if (users.has(origin)) own.add(raw);
+    if (!users.has(opponent)) continue;
+    if (isTrusted(extraction) || users.size >= LIST_OF_USERS) return [];
+    if (saysSideHas(raw, extraction.name ? [...names, extraction.name] : names, opponent))
+      return [];
+    other.add(raw);
+  }
+  return other.size && own.size >= OUTVOTED_BY * other.size ? [opponent] : [];
 }
