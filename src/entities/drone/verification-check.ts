@@ -113,8 +113,12 @@ import type { VerifierRule } from "./verification-rules";
  * the entry's ("Striker від компанії FlyFocus" under XTEND's STRIKER), has it only inside a longer
  * name ("Ray Systems", "Sea Chaparral"), or calls a missile's name a drone. Six of the 13 wrong
  * among 150 confirmed values read by hand on 2026-12-28 were of this kind.
+ * 37: only stricter. Where a sentence gives one range on land and one on water, each figure is held
+ * under the other's attribute ("60 km on land and up to 8 km on water" as 8 km on land); before, a sentence
+ * that named both was not judged. A flight or combat radius is no range ("flight radius up to 110
+ * km"). Three of the 17 wrong among 200 confirmed values read on 2026-12-29.
  */
-export const VERIFIER_VERSION = "deterministic-36";
+export const VERIFIER_VERSION = "deterministic-37";
 
 interface CheckInput {
   kind: VerificationKind;

@@ -3526,38 +3526,6 @@
       "content": "1iiekcs"
     },
     {
-      "id": "cbbf8fa4:speed.max:600.29km/h:altered_figure",
-      "kind": "invariant",
-      "mutation": "altered_figure",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.both_named",
-      "decidedBy": "identity.both_named",
-      "content": "1mmknjk"
-    },
-    {
-      "id": "cbbf8fa4:speed.max:600.29km/h:right",
-      "kind": "right",
-      "state": "uncertain",
-      "identity": "uncertain",
-      "path": null,
-      "rule": "identity.both_named",
-      "decidedBy": "identity.both_named",
-      "content": "1ghzqas"
-    },
-    {
-      "id": "cbbf8fa4:speed.max:600.29km/h:wrong_system",
-      "kind": "invariant",
-      "mutation": "wrong_system",
-      "state": "rejected",
-      "identity": "fail",
-      "path": null,
-      "rule": "identity.other_named",
-      "decidedBy": "identity.other_named",
-      "content": "1rytqqn"
-    },
-    {
       "id": "d59415cc:range.link:50km:altered_figure",
       "kind": "invariant",
       "mutation": "altered_figure",
