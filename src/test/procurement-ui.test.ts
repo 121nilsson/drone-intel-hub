@@ -109,6 +109,10 @@ describe("procurement search state", () => {
         .filter((d) => matchesDeal(d, fromProcurementSearchParams(params)))
         .map((d) => d.contract.id);
     expect(found({ country: "US" })).toEqual(["p2"]);
+    // The search reads the country the row shows, not the stored one.
+    const shown = { country: () => "ZW", reportedAt: () => undefined };
+    const bySearch = (q: string) => matchesDeal(all[0]!, fromProcurementSearchParams({ q }), shown);
+    expect([bySearch("zw"), bySearch("qq")]).toEqual([true, false]);
     expect(found({ currency: "EUR" })).toEqual(["p1"]);
     expect(found({ buyer: navy })).toEqual(["p2"]);
     expect(found({ system: "ghost-x" })).toEqual(["p2"]);

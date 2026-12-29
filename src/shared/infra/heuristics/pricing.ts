@@ -207,8 +207,8 @@ function totalIn(clause: string, extra: ExtraScales): string | undefined {
     const at = digits ? text.indexOf(digits, from) : -1;
     if (!digits || at < 0) break;
     const after = text.slice(at, at + 60);
-    if (!PER_ONE.test(after) || PER_YEAR.test(after))
-      return sizeOf(value, extra) > sizeOf(first!, extra) ? value : first;
+    const ofOne = PER_ONE.test(after) && !PER_YEAR.test(after);
+    if (!ofOne && (value === first || sizeOf(value, extra) > sizeOf(first!, extra))) return value;
     from = at + digits.length;
   }
   return first;

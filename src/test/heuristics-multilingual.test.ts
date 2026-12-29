@@ -69,6 +69,10 @@ describe("price vs contract", () => {
       "40 млрд ГРИВЕНЬ",
     ],
     [
+      "$3 million per unit, with $1 million for spares, a contract of $124 million in total",
+      "$124 million",
+    ],
+    [
       "worth $2.5 billion per the Pentagon notice includes $300 million for training",
       "$2.5 billion",
     ],

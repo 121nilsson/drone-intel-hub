@@ -1,5 +1,5 @@
 import type { Drone } from "@/entities/drone/types";
-import { presentAmount, supplierCountry, supplierCountryStands } from "./display";
+import { presentAmount } from "./display";
 import { namedIn } from "./linking";
 import type { Procurement } from "./types";
 
@@ -79,13 +79,12 @@ export function procurementDay(procurement: Procurement): string {
 
 /**
  * The text a procurement search reads. The amount is in it both as shown and as stored; the country
- * only where it may be the supplier's.
+ * is the one the row shows, which the caller weighs (display.ts `supplierCountry`).
  */
-export function procurementHaystack(procurement: Procurement): string {
-  const from = supplierCountry(procurement);
+export function procurementHaystack(procurement: Procurement, country?: string): string {
   return [
     procurement.company,
-    supplierCountryStands(from) && from.country,
+    country,
     presentAmount(procurement).text,
     procurement.amount,
     procurement.currency,

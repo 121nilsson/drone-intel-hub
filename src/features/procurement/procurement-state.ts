@@ -183,7 +183,7 @@ export function matchesDeal(d: Deal, state: ProcurementState, read: DealReading 
   )
     return false;
   const q = state.q.trim().toLowerCase();
-  return !q || d.records.some((p) => procurementHaystack(p).includes(q));
+  return !q || d.records.some((p) => procurementHaystack(p, read.country(p)).includes(q));
 }
 
 /** A key as it is, and a buyer's name from an older link as its key. */
