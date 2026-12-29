@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LOOP_SHARES, loopOf } from "@/entities/ops/loop-shares";
+import { LOOP_SHARES, loopOf, loopShare, shareOf, type LoopId } from "@/entities/ops/loop-shares";
 import type { BudgetRepo, OutputToday } from "@/shared/contracts/ai-budget";
 import { AI_PURPOSES, UNLABELLED } from "@/shared/contracts/ai-usage-repo";
 import { outputBudget, outputBudgets, outputStop } from "@/shared/infra/loop-budget.server";
@@ -39,6 +39,9 @@ afterEach(() => {
   setServerServices(null);
 });
 
+/** A loop's share of the day above, so that a changed percentage changes no test. */
+const ceilingOf = (id: LoopId) => shareOf(8_000_000, loopShare(id).percent);
+
 describe("with an account that has a weekly output quota", () => {
   it("counts a loop's purposes against its share of the account's day", async () => {
     today.used = { incident_read: 1000.4, incident_backfill: 5000, entailment: 7 };
@@ -56,7 +59,7 @@ describe("with an account that has a weekly output quota", () => {
   });
 
   it("stops a loop at its own share and no other", async () => {
-    today.used = { incident_backfill: 560_000 };
+    today.used = { incident_backfill: ceilingOf("incidents_archive") };
     expect(await outputStop("incidents_archive")).toContain(`again at ${NEXT}`);
     expect(await outputStop("incidents")).toBeUndefined();
   });
@@ -69,9 +72,9 @@ describe("with an account that has a weekly output quota", () => {
   });
 
   it("lets a loop with other providers go on, except where it is held to a part", async () => {
-    today.used = { entailment: 500_000 };
+    today.used = { entailment: ceilingOf("readers") / 2 };
     expect(await outputStop("readers", { part: 0.5 })).toContain("output share used");
-    today.used = { entailment: 880_000 };
+    today.used = { entailment: ceilingOf("readers") };
     expect(await outputStop("readers", { others: true })).toBeUndefined();
     expect(await outputStop("readers")).toContain("output share used");
   });

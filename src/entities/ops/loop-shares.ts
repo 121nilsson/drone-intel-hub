@@ -10,6 +10,10 @@
  * out counted at their reservation, with three exceptions: identity had 18 % and nine usable
  * answers in 107 calls, so its share holds that waste down; new incident posts had stopped at
  * a ceiling of their own; briefs were switched off.
+ *
+ * Changed 2026-12-29: the readers went from 11 to 16 and the incident archive from 7 to 2. The second
+ * reader now reads every verified claim too, and 1,648 waited; it reads them only within half the
+ * readers' share. The archive reading had made no call since 2026-12-26 and keeps a little in case.
  */
 export interface LoopShare {
   id: string;
@@ -45,7 +49,7 @@ export const LOOP_SHARES = [
     id: "readers",
     name: "Second reader and its checks",
     purposes: ["entailment", "controls", "challenge", "jury", "relevance", "spec_key"],
-    percent: 11,
+    percent: 16,
     stops: `${NEXT_PROVIDER}; the jury, whose models are fixed, waits.`,
   },
   {
@@ -59,7 +63,7 @@ export const LOOP_SHARES = [
     id: "incidents_archive",
     name: "Incident reading, archive",
     purposes: ["incident_backfill"],
-    percent: 7,
+    percent: 2,
     stops: "No further post older than two days is read for incidents.",
   },
   {
