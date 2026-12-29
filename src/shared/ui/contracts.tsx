@@ -1,6 +1,13 @@
 import type { Drone } from "@/entities/drone/types";
 import type { Procurement } from "@/entities/procurement/types";
-import { presentAmount } from "@/entities/procurement/display";
+import type { OrganisationIndex } from "@/entities/drone/organisation-country";
+import {
+  presentAmount,
+  supplierCountry,
+  supplierCountryStands,
+  type SupplierCountry,
+  type SupplierWitnesses,
+} from "@/entities/procurement/display";
 import {
   LINKED_BY_HEADLINE,
   procurementDay,
@@ -12,20 +19,51 @@ import { SourceRef, SystemChip } from "@/shared/ui/links";
 import { Tag } from "@/shared/ui/primitives";
 import { cn } from "@/lib/utils";
 
+/** Where the supplier is: the catalogue's reading, else the report's, never the buyer's own country. */
+export function SupplierCountryLabel({ from }: { from: SupplierCountry | undefined }) {
+  if (!from) return <span className="italic text-muted-foreground/70">Country unknown</span>;
+  if (!supplierCountryStands(from))
+    return (
+      <span
+        className="italic text-muted-foreground/70"
+        title={
+          from.basis === "buyerOnly"
+            ? `The report gives ${from.country}, which is the buyer's country and nothing else supports it as the supplier's.`
+            : `${from.country} is stored, but it is the country of a system in the same report and was not read for the supplier.`
+        }
+      >
+        Country unconfirmed
+      </span>
+    );
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+      <CountryBadge code={from.country} />
+      <span className="text-muted-foreground/70" title={from.detail}>
+        {from.basis === "organisation" ? from.detail : "from the report"}
+      </span>
+    </span>
+  );
+}
+
 /**
  * One contract as the dossier's contracts panel shows it. The procurement page draws its own row
- * and table. Both take the date, the amount and the system links from the same helpers; the
- * supplier's country is as stored here, where that page weighs it.
+ * and table. Both take the date, the amount, the supplier's country and the system links from the
+ * same helpers.
  */
 export function ContractRow({
   contract,
   drones = [],
+  orgs,
+  witnesses,
   showNotes = false,
   className,
 }: {
   contract: Procurement;
   /** Used to link a stored system id to its dossier; absent ids still show the stored name. */
   drones?: readonly Drone[];
+  /** What the catalogue and the other records say of the supplier's country. */
+  orgs?: OrganisationIndex | undefined;
+  witnesses?: SupplierWitnesses;
   showNotes?: boolean;
   className?: string;
 }) {
@@ -43,7 +81,7 @@ export function ContractRow({
             )}
           </p>
           <p className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
-            {contract.country ? <CountryBadge code={contract.country} /> : "Country unknown"}
+            <SupplierCountryLabel from={supplierCountry(contract, orgs, witnesses)} />
             <span>· {procurementDay(contract)}</span>
           </p>
         </div>

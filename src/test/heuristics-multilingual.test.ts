@@ -63,6 +63,15 @@ describe("price vs contract", () => {
     ],
     ["supplements of €2.56 per share bring the total price to €2 billion", "€2 billion"],
     ["London has committed £3 billion a year under the deal and £35 billion in all", "£3 billion"],
+    ["a deal worth £3 billion per annum, including £35 million for drones", "£3 billion"],
+    [
+      "Контракт передбачає 40 млрд гривень на рік, з них 2 млрд гривень на дрони",
+      "40 млрд ГРИВЕНЬ",
+    ],
+    [
+      "worth $2.5 billion per the Pentagon notice includes $300 million for training",
+      "$2.5 billion",
+    ],
   ])("never takes the price of one of something for the deal: %s", (text, value) => {
     expect(extractContractValue(text)?.value).toBe(value);
   });

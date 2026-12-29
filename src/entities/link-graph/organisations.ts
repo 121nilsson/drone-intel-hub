@@ -133,8 +133,8 @@ export function organisationReader(all: Iterable<string>): OrganisationReader {
       spelled.set(s, key);
     }
   }
-  // One name in two alphabets: "Atlant Aero", «Атлант Аэро» and Атлант-Аеро were three makers of the
-  // Molniya family, and one on the Supply chain page.
+  // One name in two alphabets: "Atlant Aero", «Атлант Аэро» and Атлант-Аеро were three of four
+  // makers of the Molniya family, and one on the Supply chain page.
   const heard = names.flatMap((n) => {
     const key = read(n);
     return key ? [{ key, label: spoken(n), systems: new Set<string>() }] : [];

@@ -14,7 +14,7 @@ import {
 import { LINKED_BY_HEADLINE, procurementSystemRefs } from "@/entities/procurement/presentation";
 import { isUnknown } from "@/entities/procurement/same-deal";
 import type { Procurement } from "@/entities/procurement/types";
-import { CountryBadge } from "@/shared/ui/country-badge";
+import { SupplierCountryLabel } from "@/shared/ui/contracts";
 import { monthYear } from "@/shared/ui/format";
 import { ExploreLink, SourceRef, SystemChip } from "@/shared/ui/links";
 import { Num, Tag } from "@/shared/ui/primitives";
@@ -36,33 +36,6 @@ export interface DealContext {
   toggle: (id: string) => void;
 }
 
-/** Where the supplier is: the catalogue's reading, else the report's, never the buyer's own country. */
-function SupplierCountryCell({ c, orgs, witnesses }: { c: Procurement } & DealContext) {
-  const s = supplierCountry(c, orgs, witnesses);
-  if (!s) return <Unstated>Country unknown</Unstated>;
-  if (s.basis === "buyerOnly" || s.basis === "postOnly")
-    return (
-      <span
-        className="italic text-muted-foreground/70"
-        title={
-          s.basis === "buyerOnly"
-            ? `The report gives ${s.country}, which is the buyer's country and nothing else supports it as the supplier's.`
-            : `${s.country} was stored before the supplier was read: it is the country of a system in the same report.`
-        }
-      >
-        Country unconfirmed
-      </span>
-    );
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5">
-      <CountryBadge code={s.country} />
-      <span className="text-muted-foreground/70" title={s.detail}>
-        {s.basis === "organisation" ? s.detail : "from the report"}
-      </span>
-    </span>
-  );
-}
-
 export function Supplier({ d, tab, ctx }: { d: Deal; tab: DealTab; ctx: DealContext }) {
   const c = d.contract;
   const named = !isUnknown(c.company);
@@ -81,7 +54,7 @@ export function Supplier({ d, tab, ctx }: { d: Deal; tab: DealTab; ctx: DealCont
         <p className="font-medium">{named ? name : <Unstated>{name}</Unstated>}</p>
         {named && isParties(tab) && (
           <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-            <SupplierCountryCell c={c} {...ctx} />
+            <SupplierCountryLabel from={supplierCountry(c, ctx.orgs, ctx.witnesses)} />
           </p>
         )}
         {d.stage === "open" && (

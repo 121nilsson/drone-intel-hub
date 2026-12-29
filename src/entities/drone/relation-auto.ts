@@ -145,11 +145,13 @@ const takenBack = (c: AliasClaim): boolean =>
   !c.demotedAuto.revokedAt &&
   (c.status === "candidate" || c.status === "rejected");
 
+const NO_MAKER = /^(?:unknown|n\/?a|not (?:stated|specified))$/i;
+
 /** Whether a name of the entry's own, or its maker, is one its parent's line has too. */
 function tiedTo(child: Drone, line: readonly Drone[]): boolean {
-  const { manufacturer } = child;
+  const made = !!child.manufacturer && !NO_MAKER.test(child.manufacturer.trim());
   return (
-    line.some((d) => manufacturer && d.manufacturer && namesMeet(manufacturer, d.manufacturer)) ||
+    (made && line.some((d) => d.manufacturer && namesMeet(child.manufacturer!, d.manufacturer))) ||
     ownNames(child).some((n) => line.some((d) => catalogNames(d).some((m) => namesMeet(n, m))))
   );
 }
@@ -370,23 +372,24 @@ export function settleRelationOverruled(child: Drone, claimId: string, at: strin
 /**
  * Whether what returned the relation is gone: the catalogue's links, with the relation put back, no
  * longer contradict it, and storing it makes no cycle and no second parent. An entry whose own link
- * named another parent and now names none says nothing for this one: the archive or an analyst does. One
- * returned because reports do not name the two together needs `named`, what they say now.
+ * named another parent and now names none says nothing for this one: the archive or an analyst does. Nor
+ * does one nothing tied, until a name or a maker does: two names in one sentence are often a list, so
+ * reports that merely name both keep a link from being returned but never put it back.
  */
 export function relationDemotionLapsed(
   child: Drone,
   claim: SystemRelationClaim,
   catalog: readonly Drone[],
-  named?: NamedTogether,
 ): boolean {
   if (!relationDemotionInForce(claim)) return false;
   const byId = new Map(catalog.map((d) => [d.id, d]));
   const parent = byId.get(claim.targetSystemId);
-  if (parent && claim.demotedAuto!.together !== undefined) {
-    const tied = tiedTo(child, [parent, ...lineage(parent, catalog)]);
-    if (!tied && (!named || named.both < MIN_RELATION_SOURCES)) return false;
-  }
   if (!parent || (claim.demotedAuto!.ownParentId && !ownParent(child, byId))) return false;
+  if (
+    claim.demotedAuto!.together !== undefined &&
+    !tiedTo(child, [parent, ...lineage(parent, catalog)])
+  )
+    return false;
   const back = restoreRelation(child, parent, claim.id, "", child.updatedAt ?? "");
   if (!back || contradiction(back.child, parent, byId)) return false;
   const { variantOfId: _own, ...bare } = child;

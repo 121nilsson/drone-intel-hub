@@ -335,7 +335,7 @@ describe("a stored relation the catalogue's own links contradict", () => {
     ];
     const later = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
 
-    it("goes back to candidate when reports never name the two together, and returns when they do", async () => {
+    it("goes back to candidate when reports never name the two together, until they state the relation", async () => {
       const posts = [...apart];
       const env = await setup(pair(), posts);
       expect((await runRelationPromotion({ now: NOW })).demoted).toEqual([
@@ -349,16 +349,47 @@ describe("a stored relation the catalogue's own links contradict", () => {
       });
       expect(env.events[0]!.reason).toContain("0 of the 2 independent sources");
 
-      expect((await runRelationPromotion({ now: later(25) })).demotionsWithdrawn).toEqual([]);
-      posts.push(...both);
-      expect((await runRelationPromotion({ now: later(50) })).demotionsWithdrawn).toEqual([
+      // Not read again within the day, and two sentences that list both say nothing of a variant.
+      expect((await runRelationPromotion({ now: later(1) })).checked).toBe(0);
+      posts.push(
+        row("k5", "RFE/RL", "Russia fired Kinzhal missiles and lost a Tor launcher."),
+        row("k6", "ISW", "Two Tor systems burned; the Kinzhal was launched, and a Tor radar hit."),
+      );
+      const listed = await runRelationPromotion({ now: later(25) });
+      expect([listed.demotionsWithdrawn, listed.applied]).toEqual([[], []]);
+      posts.push(
+        row("k7", "Naval News", "The Kinzhal is a naval variant of the Tor."),
+        row("k8", "CSIS", "The Kinzhal, a version of the Tor, sails on frigates."),
+      );
+      expect((await runRelationPromotion({ now: later(50) })).applied).toEqual([
         "kinzhal/rel-tor-variant_of",
       ]);
-      expect(await env.stored("kinzhal")).toMatchObject({
-        variantOfId: "tor",
-        relations: [{ status: "verified" }],
-      });
+      expect((await env.stored("kinzhal")).relations![0]!.status).toBe("verified");
+    });
+
+    it("is put back when the two turn out to have one maker", async () => {
+      const env = await setup(pair(), apart);
+      await runRelationPromotion({ now: NOW });
+      const store = (await serverServices().backend.documents()) as unknown as LocalStorageStore;
+      const row = (await store.load("drones"))!.find((d) => d.doc.id === "kinzhal")!;
+      await store.put("drones", { ...(row.doc as Drone), manufacturer: "Almaz-Antey" }, row.rev);
+      expect((await runRelationPromotion({ now: later(1) })).demotionsWithdrawn).toEqual([
+        "kinzhal/rel-tor-variant_of",
+      ]);
       expect((await env.stored("tor")).variantIds).toEqual(["kinzhal"]);
+    });
+
+    it("costs no check once an analyst has rejected it", async () => {
+      const no = { verdict: "rejected" as const, by: "analyst" as const, at: "2026-12-06" };
+      const demotedAuto = { at: "2026-12-05T00:00:00Z", reason: "untied", together: 0 };
+      await setup(
+        pair({
+          relations: [copy("tor", { status: "rejected", review: no, demotedAuto })],
+        }),
+        apart,
+      );
+      for (const h of [0, 1, 2])
+        expect((await runRelationPromotion({ now: later(h) })).checked).toBe(0);
     });
 
     it.each([

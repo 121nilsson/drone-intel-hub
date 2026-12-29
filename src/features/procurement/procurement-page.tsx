@@ -3,7 +3,11 @@ import { useMemo, useState } from "react";
 import { organisationIndex } from "@/entities/drone/organisation-country";
 import { formatMoney } from "@/entities/normalization/money-format";
 import { deals, totals, type Deal } from "@/entities/procurement/deals";
-import { supplierCountry, supplierWitnesses } from "@/entities/procurement/display";
+import {
+  supplierCountry,
+  supplierCountryStands,
+  supplierWitnesses,
+} from "@/entities/procurement/display";
 import { contractsForDrone } from "@/entities/procurement/match";
 import type { Procurement } from "@/entities/procurement/types";
 import { useProcurements } from "@/shared/infra/use-procurements";
@@ -175,7 +179,7 @@ export function ProcurementPage({
       // The facet and the filter read the country the row shows, so a chip and a row agree.
       country: (p: Procurement) => {
         const s = supplierCountry(p, orgs, witnesses);
-        return s?.basis === "organisation" || s?.basis === "report" ? s.country : undefined;
+        return supplierCountryStands(s) ? s.country : undefined;
       },
       reportedAt: (p: Procurement) =>
         p.announcedAt ?? (p.sourceId ? reportDates[p.sourceId] : undefined),

@@ -162,6 +162,12 @@ export function supplierWitnesses(procurements: readonly Procurement[]): Supplie
   return by;
 }
 
+/** Whether the country may be shown as the supplier's; the other two bases only say why not. */
+export const supplierCountryStands = (
+  c: SupplierCountry | undefined,
+): c is SupplierCountry & { basis: "organisation" | "report" } =>
+  c?.basis === "organisation" || c?.basis === "report";
+
 /**
  * The supplier's country. An organisation the catalogue knows gives it (organisation-country.ts).
  * Otherwise the extractor's guess is shown as the report's, unless it is the buyer's own country

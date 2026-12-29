@@ -283,18 +283,6 @@ export async function runRelationPromotion(
       );
       return { support, gate: relationGate(support) };
     };
-    /** What the reports say of a pair nothing else ties, asked once a day and within the run's checks. */
-    const namedNow = async (child: Drone, parent: Drone, claim: SystemRelationClaim) => {
-      if (report.checked >= maxChecks || !olderThan(claim.autoCheckedAt, now.getTime()))
-        return undefined;
-      report.checked++;
-      return namedTogether(
-        groupOf(child.id) ?? child,
-        groupOf(parent.id) ?? parent,
-        await postsNaming(child),
-        independence.ctx,
-      );
-    };
 
     // 1. Withdraw what no longer holds, first, so a withdrawal is never starved by approvals.
     for (const child of catalog) {
@@ -359,13 +347,11 @@ export async function runRelationPromotion(
             reason: `${child.name}: an analyst confirmed "variant of ${name}", which the system had returned to candidate; it is not returned again`,
           });
         } else {
-          if (!parent) continue;
-          const together = claim.demotedAuto.together !== undefined;
-          const named = together ? await namedNow(child, parent, claim) : undefined;
-          if (!relationDemotionLapsed(child, claim, drones.list(), named)) continue;
-          const why = together
-            ? "a name, a maker or the reports tie the two now"
-            : "nothing in the catalogue contradicts it any more";
+          if (!parent || !relationDemotionLapsed(child, claim, drones.list())) continue;
+          const why =
+            claim.demotedAuto.together !== undefined
+              ? "a name or a maker ties the two now"
+              : "nothing in the catalogue contradicts it any more";
           const back = restoreRelation(child, parent, claim.id, why, at);
           if (!back) continue;
           write(back);
@@ -415,8 +401,14 @@ export async function runRelationPromotion(
       let why: { reason: string; ownParentId?: string; together?: number } | undefined =
         contradictedRelation(child, claim, drones.list());
       if (!why && untiedRelation(child, claim, drones.list())) {
-        const named = await namedNow(child, parent, claim);
-        if (!named) continue;
+        if (report.checked >= maxChecks) break;
+        report.checked++;
+        const named = namedTogether(
+          groupOf(child.id) ?? child,
+          groupOf(parent.id) ?? parent,
+          await postsNaming(child),
+          independence.ctx,
+        );
         const reason = untiedReason(child, parent, named);
         if (reason) why = { reason, together: named.both };
         else {

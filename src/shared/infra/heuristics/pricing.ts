@@ -183,12 +183,20 @@ const PER_ONE = new RegExp(
 
 /** A sum a year is still the size of what was promised: "£3 billion a year in military assistance". */
 const PER_YEAR =
-  /^[\d., ]+(?:\p{L}+ ){0,3}?(?:(?:per|a|each) year|за (?:год|рік)|per år)(?!\p{L})/iu;
+  /^[\d., ]+(?:\p{L}+ ){0,3}?(?:(?:per|a|each) (?:fiscal |financial )?(?:year|annum)|(?:за|на) (?:год|рік)|per år)(?!\p{L})/iu;
+
+/** An amount's size whatever its currency, the upper end of a range. */
+function sizeOf(value: string, extra: ExtraScales): number {
+  const range = parseMoneyRange(value, extra);
+  return range ? range.max : (parseMoney(value, extra)?.amount ?? 0);
+}
 
 /**
  * The first amount in a clause that is not the price of one of something: "laser weapons, which
  * shoot down drones for about $1.50 per shot, under a contract worth approximately $124 million"
- * was filed as a contract of $1.50. A clause with no other amount keeps its first.
+ * was filed as a contract of $1.50. A clause with no other amount keeps its first, and so does one
+ * whose other amounts are smaller: a total is never less than one of what it buys, so "$2.5 billion
+ * per the Pentagon, with $300 million for training" is the first.
  */
 function totalIn(clause: string, extra: ExtraScales): string | undefined {
   const text = clause.replace(/[\p{Zs}]/gu, " ");
@@ -199,7 +207,8 @@ function totalIn(clause: string, extra: ExtraScales): string | undefined {
     const at = digits ? text.indexOf(digits, from) : -1;
     if (!digits || at < 0) break;
     const after = text.slice(at, at + 60);
-    if (!PER_ONE.test(after) || PER_YEAR.test(after)) return value;
+    if (!PER_ONE.test(after) || PER_YEAR.test(after))
+      return sizeOf(value, extra) > sizeOf(first!, extra) ? value : first;
     from = at + digits.length;
   }
   return first;
