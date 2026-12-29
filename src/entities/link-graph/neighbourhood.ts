@@ -25,6 +25,8 @@ export interface ViewOptions {
   /** Node types shown; unset: all. The focus is always shown. */
   types?: ReadonlySet<LinkNodeType>;
   quotedOnly?: boolean;
+  /** Two steps out from the focus; unset: where that is still easy to read. */
+  wide?: boolean;
   max?: number;
 }
 
@@ -42,6 +44,8 @@ export interface DrawnEdge {
 export interface Neighbourhood {
   nodes: LinkNode[];
   edges: DrawnEdge[];
+  /** Every link the filters let through, by node, whether or not its other end is drawn. */
+  links: ReadonlyMap<string, readonly DrawnEdge[]>;
   /** Neighbours of a drawn node that the cap or an unopened node left out, by that node. */
   more: Map<string, number>;
   /** Links at the drawn nodes that the filters hide. */
@@ -61,12 +65,21 @@ function folding(graph: LinkGraph, focus: string, open: ReadonlySet<string>): Ma
   return into;
 }
 
-export function neighbourhood(graph: LinkGraph, opts: ViewOptions): Neighbourhood {
-  const { types, quotedOnly = false, max = MAX_DRAWN } = opts;
-  const open = new Set([...(opts.open ?? [])].map((id) => graph.moved.get(id) ?? id));
-  const focus = nodeFor(graph, opts.focus)?.id;
-  if (!focus) return { nodes: [], edges: [], more: new Map(), filtered: 0 };
+interface Folded {
+  edges: Map<string, DrawnEdge>;
+  /** Links the filters let through, by node. */
+  at: Map<string, DrawnEdge[]>;
+  hidden: DrawnEdge[];
+}
 
+/** The graph as drawn: a folded part's links are its family's, and rest on the name rule. */
+function fold(
+  graph: LinkGraph,
+  focus: string,
+  opts: ViewOptions,
+  open: ReadonlySet<string>,
+): Folded {
+  const { types, quotedOnly = false } = opts;
   // Folded, a part's own links are the family's and rest on its name. So nothing is folded where
   // families are not shown, or where only quoted links are: the parts would go with it.
   const folds = !quotedOnly && (!types || types.has("family"));
@@ -74,84 +87,101 @@ export function neighbourhood(graph: LinkGraph, opts: ViewOptions): Neighbourhoo
   const drawnAs = (id: string) => into.get(id) ?? id;
   const shown = (id: string) => id === focus || !types || types.has(graph.nodes.get(id)!.type);
 
-  // The graph as drawn: a folded part's links are its family's, and rest on the name rule.
-  const folded = new Map<string, DrawnEdge>();
+  const edges = new Map<string, DrawnEdge>();
   for (const e of graph.edges) {
     const [from, to] = [drawnAs(e.from), drawnAs(e.to)];
     if (from === to) continue;
     const moved = from !== e.from || to !== e.to;
     const id = moved ? `${from}|${e.kind}|${to}` : e.id;
-    const has = folded.get(id);
+    const has = edges.get(id);
     if (has) has.links.push(e);
-    else
-      folded.set(id, {
-        id,
-        from,
-        to,
-        kind: e.kind,
-        basis: moved ? "grouped" : e.basis,
-        links: [e],
-      });
+    else {
+      const basis = moved ? "grouped" : e.basis;
+      edges.set(id, { id, from, to, kind: e.kind, basis, links: [e] });
+    }
   }
   const at = new Map<string, DrawnEdge[]>();
   const hidden: DrawnEdge[] = [];
-  for (const e of folded.values()) {
+  for (const e of edges.values()) {
     const passes = shown(e.from) && shown(e.to) && (!quotedOnly || e.basis === "quoted");
     if (!passes) hidden.push(e);
     else for (const id of [e.from, e.to]) at.set(id, [...(at.get(id) ?? []), e]);
   }
+  return { edges, at, hidden };
+}
 
-  const neighbours = (id: string) => [...new Set((at.get(id) ?? []).map((e) => otherEnd(e, id)))];
-  // Best supported first, then the least connected: a maker of 60 systems says least of any one.
+const neighbours = (at: Folded["at"], id: string) => [
+  ...new Set((at.get(id) ?? []).map((e) => otherEnd(e, id))),
+];
+
+/** Best supported first, then the least connected: a maker of 60 systems says least of any one. */
+function ordered(at: Folded["at"], id: string): string[] {
   const rank = { quoted: 0, recorded: 1, grouped: 2 } as const;
-  const best = (id: string, from: string) =>
-    Math.min(
-      ...at
-        .get(id)!
-        .filter((e) => otherEnd(e, id) === from)
-        .map((e) => rank[e.basis]),
-    );
-  const ordered = (id: string) =>
-    neighbours(id)
-      .map((n) => ({ n, basis: best(n, id), degree: at.get(n)!.length }))
-      .sort((a, b) => a.basis - b.basis || a.degree - b.degree || (a.n < b.n ? -1 : 1))
-      .map((x) => x.n);
+  const best = (n: string) =>
+    Math.min(...at.get(n)!.flatMap((e) => (otherEnd(e, n) === id ? [rank[e.basis]] : [])));
+  return neighbours(at, id)
+    .map((n) => ({ n, basis: best(n), degree: at.get(n)!.length }))
+    .sort((a, b) => a.basis - b.basis || a.degree - b.degree || (a.n < b.n ? -1 : 1))
+    .map((x) => x.n);
+}
+
+/**
+ * Whether a drawing opens two steps out from its focus. Asked once, before anything is opened or
+ * filtered: asked again on the way, it would take half the drawing away from under the reader.
+ */
+export function opensWide(graph: LinkGraph, id: string): boolean {
+  const focus = nodeFor(graph, id)?.id;
+  if (!focus) return false;
+  const { at } = fold(graph, focus, { focus }, new Set());
+  const first = [focus, ...neighbours(at, focus)];
+  return new Set(first.flatMap((n) => [n, ...neighbours(at, n)])).size <= OPENING_NODES;
+}
+
+export function neighbourhood(graph: LinkGraph, opts: ViewOptions): Neighbourhood {
+  const { max = MAX_DRAWN } = opts;
+  const focus = nodeFor(graph, opts.focus)?.id;
+  if (!focus) return { nodes: [], edges: [], links: new Map(), more: new Map(), filtered: 0 };
+  const open = new Set([...(opts.open ?? [])].map((id) => nodeFor(graph, id)?.id ?? id));
+  const closed = fold(graph, focus, opts, new Set());
+  const now = open.size ? fold(graph, focus, opts, open) : closed;
 
   const drawn = new Set([focus]);
-  const expand = (id: string) => {
-    for (const n of ordered(id)) {
+  const expand = (at: Folded["at"], id: string) => {
+    for (const n of ordered(at, id)) {
       if (drawn.size >= max) return;
       drawn.add(n);
     }
   };
-  expand(focus);
-  const first = [...drawn];
-  const two = new Set(first.flatMap((id) => [id, ...neighbours(id)]));
-  if (two.size <= Math.min(OPENING_NODES, max)) for (const id of first) expand(id);
+  // What is drawn before anything is opened stays drawn. Opened, a family lies a step further out
+  // than it did, so reading that graph from the focus would lose it.
+  expand(closed.at, focus);
+  if (opts.wide ?? opensWide(graph, focus)) for (const id of [...drawn]) expand(closed.at, id);
   // Opened nodes may lie beyond one another, so go on until no new one is reached.
-  const left = new Set([...open].map(drawnAs));
+  const left = new Set(open);
   for (let found = true; found;) {
     found = false;
     for (const id of left)
       if (drawn.has(id)) {
         left.delete(id);
-        expand(id);
+        const isFamily = graph.nodes.get(id)?.type === "family";
+        expand(!isFamily && closed.at.has(id) ? closed.at : now.at, id);
         found = true;
       }
   }
 
-  const edges = [...folded.values()].filter(
-    (e) => drawn.has(e.from) && drawn.has(e.to) && at.get(e.from)?.includes(e),
+  const edges = [...now.edges.values()].filter(
+    (e) => drawn.has(e.from) && drawn.has(e.to) && now.at.get(e.from)?.includes(e),
   );
   const more = new Map<string, number>();
   for (const id of drawn) {
-    const n = neighbours(id).filter((x) => !drawn.has(x)).length;
+    const n = neighbours(now.at, id).filter((x) => !drawn.has(x)).length;
     if (n) more.set(id, n);
   }
   return {
     nodes: [...drawn].map((id) => graph.nodes.get(id)!),
     edges,
+    links: now.at,
     more,
-    filtered: hidden.filter((e) => drawn.has(e.from) || drawn.has(e.to)).length,
+    filtered: now.hidden.filter((e) => drawn.has(e.from) || drawn.has(e.to)).length,
   };
 }

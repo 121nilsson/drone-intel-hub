@@ -27,6 +27,7 @@ import { Route as HealthRouteImport } from './routes/health'
 import { Route as ImagesRouteImport } from './routes/images'
 import { Route as IntakeRouteImport } from './routes/intake'
 import { Route as LedgerRouteImport } from './routes/ledger'
+import { Route as LinksRouteImport } from './routes/links'
 import { Route as OperationsRouteImport } from './routes/operations'
 import { Route as ProcurementRouteImport } from './routes/procurement'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -128,6 +129,11 @@ const LedgerRoute = LedgerRouteImport.update({
   path: '/ledger',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LinksRoute = LinksRouteImport.update({
+  id: '/links',
+  path: '/links',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OperationsRoute = OperationsRouteImport.update({
   id: '/operations',
   path: '/operations',
@@ -198,6 +204,7 @@ export interface FileRoutesByFullPath {
   '/images': typeof ImagesRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
+  '/links': typeof LinksRoute
   '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
   '/settings': typeof SettingsRoute
@@ -228,6 +235,7 @@ export interface FileRoutesByTo {
   '/images': typeof ImagesRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
+  '/links': typeof LinksRoute
   '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
   '/settings': typeof SettingsRoute
@@ -259,6 +267,7 @@ export interface FileRoutesById {
   '/images': typeof ImagesRoute
   '/intake': typeof IntakeRoute
   '/ledger': typeof LedgerRoute
+  '/links': typeof LinksRoute
   '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
   '/settings': typeof SettingsRoute
@@ -291,6 +300,7 @@ export interface FileRouteTypes {
     | '/images'
     | '/intake'
     | '/ledger'
+    | '/links'
     | '/operations'
     | '/procurement'
     | '/settings'
@@ -321,6 +331,7 @@ export interface FileRouteTypes {
     | '/images'
     | '/intake'
     | '/ledger'
+    | '/links'
     | '/operations'
     | '/procurement'
     | '/settings'
@@ -351,6 +362,7 @@ export interface FileRouteTypes {
     | '/images'
     | '/intake'
     | '/ledger'
+    | '/links'
     | '/operations'
     | '/procurement'
     | '/settings'
@@ -382,6 +394,7 @@ export interface RootRouteChildren {
   ImagesRoute: typeof ImagesRoute
   IntakeRoute: typeof IntakeRoute
   LedgerRoute: typeof LedgerRoute
+  LinksRoute: typeof LinksRoute
   OperationsRoute: typeof OperationsRoute
   ProcurementRoute: typeof ProcurementRoute
   SettingsRoute: typeof SettingsRoute
@@ -522,6 +535,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LedgerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/links': {
+      id: '/links'
+      path: '/links'
+      fullPath: '/links'
+      preLoaderRoute: typeof LinksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/operations': {
       id: '/operations'
       path: '/operations'
@@ -614,6 +634,7 @@ const rootRouteChildren: RootRouteChildren = {
   ImagesRoute: ImagesRoute,
   IntakeRoute: IntakeRoute,
   LedgerRoute: LedgerRoute,
+  LinksRoute: LinksRoute,
   OperationsRoute: OperationsRoute,
   ProcurementRoute: ProcurementRoute,
   SettingsRoute: SettingsRoute,

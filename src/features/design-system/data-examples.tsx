@@ -5,7 +5,7 @@ import { ShareBar } from "@/shared/ui/share-bar";
 import { ContractRow } from "@/shared/ui/contracts";
 import { JobStatusView } from "@/shared/ui/job-status-panel";
 import { Sparkline } from "@/shared/ui/primitives";
-import { ExternalSourceLink, SystemChip, SourceRef } from "@/shared/ui/links";
+import { ExploreLink, ExternalSourceLink, SystemChip, SourceRef } from "@/shared/ui/links";
 import { ReviewSource } from "@/shared/ui/review-source";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import type { Drone } from "@/entities/drone/types";
@@ -136,11 +136,12 @@ export const data: Example[] = [
     />,
   ],
   [
-    "ReviewSource · SourceRef · ExternalSourceLink",
+    "ReviewSource · SourceRef · ExternalSourceLink · ExploreLink",
     "A quoted passage, a plain reference and an external link.",
     <>
       <ReviewSource source="Sample bulletin" text="The first delivery is expected in March." />
       <SourceRef source="Weekly report" />
+      <ExploreLink focus="system:geran-2" />
       <ExternalSourceLink href="https://example.org">Example source</ExternalSourceLink>
     </>,
   ],

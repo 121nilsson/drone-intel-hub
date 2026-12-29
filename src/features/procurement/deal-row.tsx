@@ -1,5 +1,6 @@
 import type { Drone } from "@/entities/drone/types";
 import type { OrganisationIndex } from "@/entities/drone/organisation-country";
+import { dealNodeId } from "@/entities/link-graph/address";
 import { dealQuote } from "@/entities/procurement/deal-kind";
 import { dealBuyers, type Deal } from "@/entities/procurement/deals";
 import {
@@ -15,7 +16,7 @@ import { isUnknown } from "@/entities/procurement/same-deal";
 import type { Procurement } from "@/entities/procurement/types";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { monthYear } from "@/shared/ui/format";
-import { SourceRef, SystemChip } from "@/shared/ui/links";
+import { ExploreLink, SourceRef, SystemChip } from "@/shared/ui/links";
 import { Num, Tag } from "@/shared/ui/primitives";
 import { RowToggle } from "@/shared/ui/row-toggle";
 import { TimeAgo } from "@/shared/ui/time-ago";
@@ -209,27 +210,29 @@ export function DealCard({ d, tab, ctx }: { d: Deal; tab: DealTab; ctx: DealCont
 /** Under an opened deal: what each report said, the amount as it wrote it, and where. */
 export function DealReports({ d, read }: { d: Deal; read: DealReading }) {
   return (
-    <ul
+    <div
       id={`deal-${d.contract.id}`}
-      aria-label="What the reports say"
       className="mt-2 space-y-3 rounded-md bg-muted/50 p-3 text-sm @5xl/table:mt-0"
     >
-      {d.records.map((p) => {
-        const { label, quote } = dealQuote(p);
-        const source = procurementSource(p);
-        const amount = presentAmount(p);
-        return (
-          <li key={p.id} className="min-w-0 space-y-1">
-            <p className="text-foreground/90">{quote || p.notes || "No quote stored."}</p>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
-              <SourceRef source={source.name} href={source.href} className="max-w-full" />
-              <TimeAgo iso={read.reportedAt(p) ?? p.createdAt} />
-              {p.amount && <span>as written: {amount.stored ?? amount.text}</span>}
-              {label && <span>filed as: {label}</span>}
-            </p>
-          </li>
-        );
-      })}
-    </ul>
+      <ul aria-label="What the reports say" className="space-y-3">
+        {d.records.map((p) => {
+          const { label, quote } = dealQuote(p);
+          const source = procurementSource(p);
+          const amount = presentAmount(p);
+          return (
+            <li key={p.id} className="min-w-0 space-y-1">
+              <p className="text-foreground/90">{quote || p.notes || "No quote stored."}</p>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
+                <SourceRef source={source.name} href={source.href} className="max-w-full" />
+                <TimeAgo iso={read.reportedAt(p) ?? p.createdAt} />
+                {p.amount && <span>as written: {amount.stored ?? amount.text}</span>}
+                {label && <span>filed as: {label}</span>}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      <ExploreLink focus={dealNodeId(d.contract.id)} />
+    </div>
   );
 }

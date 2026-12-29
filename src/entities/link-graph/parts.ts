@@ -54,14 +54,15 @@ const mostWritten = (labels: readonly string[]): string => {
  * - On one system a reading without a maker is of the one maker stated there. Between systems the
  *   maker is never carried over: "X100" of Alpha on one says nothing of who made the X100 on another.
  */
-export function partNodes(
+export function* partNodes(
   drones: readonly Drone[],
   usableMaker: (name: string | undefined) => string,
   namesSystem: NamesSystem,
-): PartNode[] {
+): Generator<void, PartNode[]> {
   const systemKeys = systemNameKeys(drones);
   const nodes = new Map<string, PartNode & { labels: string[] }>();
   for (const d of drones) {
+    yield;
     const rows = (d.components ?? []).filter((c) => !isAirframeFeature(c)).map(readingsOf);
     const counted = new Set(rows.flatMap(reportsOf));
     const byKey = new Map<string, SupplyComponent[]>();

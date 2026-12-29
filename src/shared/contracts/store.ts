@@ -347,3 +347,6 @@ export const canCountArchive = (s: DocumentStore): s is DocumentStore & ArchiveC
 /** A server-side store: both server backends page and look up by id, which the transport relies on. */
 export type ServerDocumentStore = DocumentStore &
   Required<Pick<DocumentReader, "loadPage" | "loadByIds">>;
+
+/** Posts behind a link that are looked up at once: what its panel shows. */
+export const MAX_LINK_POSTS = 20;

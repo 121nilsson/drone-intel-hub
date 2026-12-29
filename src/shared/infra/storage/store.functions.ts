@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import type { ProviderEnvConfig } from "@/shared/contracts/ai";
 import {
   COLLECTIONS,
+  MAX_LINK_POSTS,
   DocumentConflictError,
   PermanentStoreError,
   canLease,
@@ -276,6 +277,45 @@ export const fetchPostsAbout = createServerFn({ method: "POST" })
     if (!backend.serverStorage) return null;
     const s = await backend.documents();
     return s.countPostsAbout ? s.countPostsAbout(data.ids) : null;
+  });
+
+/** A post behind a link, as far as a reader needs it to check a quote. */
+export interface LinkPost {
+  id: string;
+  source: string;
+  url: string;
+  /** Empty when the post was kept without it. */
+  text: string;
+  /** What a model read in its images: a quote can come from there. */
+  imageText?: string;
+  publishedAt?: string;
+  contentHash?: string;
+}
+
+/** Posts by id, those that are still stored; null when no server storage holds the archive. */
+export const fetchLinkPosts = createServerFn({ method: "POST" })
+  .validator((d: { ids: string[] }) => {
+    const ids = d?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_LINK_POSTS)
+      throw new Error("Invalid ids");
+    if (ids.some((id) => typeof id !== "string" || !id || id.length > 500))
+      throw new Error("Invalid ids");
+    return { ids: [...new Set(ids)] };
+  })
+  .handler(async ({ data }): Promise<LinkPost[] | null> => {
+    const { createBackend } = await import("./backend.server");
+    const backend = createBackend();
+    if (!backend.serverStorage) return null;
+    const rows = await (await backend.documents()).loadByIds("dispatches", data.ids);
+    return rows.map(({ doc }) => ({
+      id: doc.id,
+      source: doc.sourceName,
+      url: doc.url,
+      text: doc.text,
+      ...(doc.imageText?.length ? { imageText: doc.imageText.map((i) => i.text).join("\n") } : {}),
+      ...(doc.publishedAt ? { publishedAt: doc.publishedAt } : {}),
+      ...(doc.contentHash ? { contentHash: doc.contentHash } : {}),
+    }));
   });
 
 /** The furthest back a page may read past posts or the queue's days. */

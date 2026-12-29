@@ -57,6 +57,11 @@ export interface LinkReport {
   /** Where it was published, when the record says so. */
   source?: string;
   sourceUrl?: string;
+  /**
+   * What ties a deal to a system its quote does not name: the report's headline, which names that
+   * one and no other (procurement/linking.ts), or an analyst.
+   */
+  linkedBy?: "headline" | "analyst";
   /** The entry it was filed under, when that one has since been merged into the system shown. */
   filedUnder?: string;
 }

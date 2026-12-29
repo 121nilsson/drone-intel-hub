@@ -2,12 +2,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useAttached, useDrones } from "@/shared/infra/use-services";
 import { supplyPivot, type PivotRow, type PivotSystem } from "@/entities/drone/supply-pivot";
 import { organisationBasis } from "@/entities/drone/organisation-country";
+import { organisationNodeId, partNodeId } from "@/entities/link-graph/address";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { FilterChip } from "@/shared/ui/filters";
 import { SearchInput } from "@/shared/ui/fields";
-import { SystemChip } from "@/shared/ui/links";
+import { ExploreLink, SystemChip } from "@/shared/ui/links";
 import { Btn, EmptyNote, Loading, PageTitle, Panel, Segmented, Tag } from "@/shared/ui/primitives";
 import { DEFAULT_TAB, rowFor, tabOf, type SupplySearch, type SupplyTab } from "./supply-state";
 
@@ -16,6 +17,10 @@ const TABS: Array<{ id: SupplyTab; label: string }> = [
   { id: "makers", label: "Makers" },
   { id: "components", label: "Components" },
 ];
+
+/** Where the row is on the Links page. A feature of the airframe is no part to link systems by. */
+const nodeIdOf = (r: PivotRow) =>
+  r.kind !== "component" ? organisationNodeId(r.label) : r.feature ? undefined : partNodeId(r.key);
 
 const matches = (r: PivotRow, q: string) => {
   const needle = q.trim().toLowerCase();
@@ -235,6 +240,7 @@ export function SupplyChainPage({
   const rows = found.filter(listed);
   const apart = found.filter((r) => !listed(r));
   const selected = rowFor(all, url.sel);
+  const explore = selected && nodeIdOf(selected);
   const pick = (r: PivotRow) => set({ sel: r === selected ? undefined : r.key });
 
   const nameCol: Column<PivotRow> = {
@@ -351,7 +357,7 @@ export function SupplyChainPage({
         </FilterChip>
       </div>
       {selected && (
-        <Panel title={selected.label}>
+        <Panel title={selected.label} right={explore && <ExploreLink focus={explore} />}>
           <div className="space-y-2 text-sm">
             <p className="flex flex-wrap items-center gap-2">
               {selected.kind === "organisation" ? (

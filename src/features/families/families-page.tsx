@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { FAMILY_WORK, familyProposals } from "@/entities/drone/family-audit";
 import { familyTrees, type FamilyNode, type FamilyTree } from "@/entities/drone/family-tree";
+import { systemNodeId } from "@/entities/link-graph/address";
 import type { VariantSupport } from "@/shared/contracts/variant-support";
 import { fetchVariantSupport } from "@/shared/infra/identity/variant-support.functions";
 import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { SearchInput } from "@/shared/ui/fields";
 import { FilterChip } from "@/shared/ui/filters";
-import { SystemChip } from "@/shared/ui/links";
+import { ExploreLink, SystemChip } from "@/shared/ui/links";
 import {
   Btn,
   EmptyNote,
@@ -183,6 +184,7 @@ export function FamiliesPage() {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   {chip(idOf(t))}
+                  <ExploreLink focus={systemNodeId(idOf(t))} />
                   {t.root.drone.systemClass === "family" && <Tag>family</Tag>}
                 </div>
                 {classings(t.root).map((n) => (

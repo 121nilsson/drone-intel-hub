@@ -184,7 +184,7 @@ export function DossierPage({ id }: { id: string }) {
             {overview && (
               <div className="min-w-0 space-y-4">
                 <WhoSaysSo drone={d} />
-                <StrongestLinks edges={relatedIntel?.edges ?? []} />
+                <StrongestLinks droneId={d.id} edges={relatedIntel?.edges ?? []} />
               </div>
             )}
           </div>
@@ -211,7 +211,7 @@ export function DossierPage({ id }: { id: string }) {
         )}
         {tab === "intelligence" && (
           <div className="grid items-start gap-4 lg:grid-cols-2">
-            <RelatedPanel edges={relatedIntel?.edges ?? []} />
+            <RelatedPanel droneId={d.id} edges={relatedIntel?.edges ?? []} />
             <div className="min-w-0 space-y-4">
               <CounterpartsPanel drone={d} counterparts={counterparts} />
               <ActivityPanel activity={d.activity} />

@@ -13,11 +13,15 @@ import {
   centreOn,
   fitView,
   panBy,
+  readableView,
+  WORLD_EXTENT,
   zoomAt,
   type Box,
+  type Extent,
   type MapSize,
   type MapView,
   type Point,
+  type Readable,
 } from "./projection";
 
 /** A press that moves less than this is a click. */
@@ -36,11 +40,27 @@ type Mode = "opening" | "all" | MapView;
 /** What to tell a reader whose gesture the page keeps. */
 export type MapHint = "wheel" | "touch";
 
+export interface MapViewOptions {
+  /** What there is to see, and how near. Unset: the world. */
+  extent?: Extent;
+  /** The nearest a fit goes. */
+  fitK?: number;
+  /** Opens around this spot where the opening box would be too small to read. */
+  readable?: Readable;
+  /** A fit is made once and does not follow what is added later. */
+  still?: boolean;
+}
+
 /**
  * Pan and zoom of one map. The page keeps its scrolling: the wheel zooms only with Ctrl or Cmd, or
  * once the map has focus, and one finger never moves the map, two do.
  */
-export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, all: Box) {
+export function useMapView(
+  frame: RefObject<HTMLElement | null>,
+  opening: Box,
+  all: Box,
+  { extent = WORLD_EXTENT, fitK, readable, still = false }: MapViewOptions = {},
+) {
   const [size, setSize] = useState<MapSize>(UNMEASURED);
   const measured = size !== UNMEASURED;
   const [mode, setMode] = useState<Mode>("opening");
@@ -53,16 +73,24 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
   }, []);
   useEffect(() => () => clearTimeout(hintEnds.current), []);
 
-  const view = useMemo(
-    () =>
-      mode === "opening" ? fitView(opening, size) : mode === "all" ? fitView(all, size) : mode,
-    [mode, opening, all, size],
+  const fit = useCallback(
+    (box: Box, s: MapSize, x: Extent) => fitView(box, s, fitK ? { maxK: fitK } : {}, x),
+    [fitK],
   );
+  // A view that stays still opens on what there was to see then: more of it, or less, moves nothing.
+  const [first] = useState(extent);
+  const within = still ? first : extent;
+  const view = useMemo(() => {
+    if (mode === "all") return fit(all, size, extent);
+    if (mode !== "opening") return mode;
+    const fitted = fit(opening, size, within);
+    return readable ? readableView(fitted, readable, size, within) : fitted;
+  }, [mode, opening, all, size, extent, within, fit, readable]);
   // Gestures arrive faster than renders; each builds on the last one's view.
-  const now = useRef({ view, size });
-  now.current = { view, size };
-  const move = useCallback((next: (v: MapView, size: MapSize) => MapView) => {
-    const moved = next(now.current.view, now.current.size);
+  const now = useRef({ view, size, extent });
+  now.current = { view, size, extent };
+  const move = useCallback((next: (v: MapView, size: MapSize, extent: Extent) => MapView) => {
+    const moved = next(now.current.view, now.current.size, now.current.extent);
     now.current.view = moved;
     setMode(moved);
   }, []);
@@ -74,13 +102,13 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
       const { width, height } = entry!.contentRect;
       if (!width || !height) return;
       const next = { w: width, h: height };
-      const { view: v, size: old } = now.current;
+      const { view: v, size: old, extent: limits } = now.current;
       setSize(next);
       // What was in the middle stays there when a phone is turned.
       setMode((m) =>
         typeof m === "string"
           ? m
-          : centreOn([(old.w / 2 - v.x) / v.k, (old.h / 2 - v.y) / v.k], v.k, next),
+          : centreOn([(old.w / 2 - v.x) / v.k, (old.h / 2 - v.y) / v.k], v.k, next, limits),
       );
     });
     observer.observe(el);
@@ -88,7 +116,8 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
   }, [frame]);
 
   const zoomBy = useCallback(
-    (factor: number, at?: Point) => move((v, s) => zoomAt(v, at ?? [s.w / 2, s.h / 2], factor, s)),
+    (factor: number, at?: Point) =>
+      move((v, s, x) => zoomAt(v, at ?? [s.w / 2, s.h / 2], factor, s, x)),
     [move],
   );
 
@@ -151,7 +180,7 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
       if (!dragged.current && Math.hypot(to[0] - from[0], to[1] - from[1]) < CLICK_PX) return;
       dragged.current = true;
       e.currentTarget.setPointerCapture?.(e.pointerId);
-      move((v, s) => panBy(v, to[0] - from[0], to[1] - from[1], s));
+      move((v, s, x) => panBy(v, to[0] - from[0], to[1] - from[1], s, x));
     } else {
       dragged.current = true;
       const other = others[0]![1];
@@ -162,8 +191,8 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
       ];
       const apart = (p: Point) => Math.max(Math.hypot(p[0] - other[0], p[1] - other[1]), 1);
       const [m0, m1] = [mid(from), mid(to)];
-      move((v, s) =>
-        zoomAt(panBy(v, m1[0] - m0[0], m1[1] - m0[1], s), m1, apart(to) / apart(from), s),
+      move((v, s, x) =>
+        zoomAt(panBy(v, m1[0] - m0[0], m1[1] - m0[1], s, x), m1, apart(to) / apart(from), s, x),
       );
     }
     pointers.current.set(e.pointerId, to);
@@ -176,7 +205,10 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
     e.stopPropagation();
   };
 
-  const showAll = useCallback(() => setMode("all"), []);
+  const showAll = useCallback(
+    () => (still ? move((_, s, x) => fit(all, s, x)) : setMode("all")),
+    [still, move, fit, all],
+  );
   /** For the frame itself; a mark that has the focus uses the arrows to step between marks. */
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -186,7 +218,7 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
       ArrowUp: [0, ARROW_PX],
       ArrowDown: [0, -ARROW_PX],
     }[e.key];
-    if (pan && e.target === e.currentTarget) move((v, s) => panBy(v, pan[0]!, pan[1]!, s));
+    if (pan && e.target === e.currentTarget) move((v, s, x) => panBy(v, pan[0]!, pan[1]!, s, x));
     else if (e.key === "+" || e.key === "=") zoomBy(STEP);
     else if (e.key === "-") zoomBy(1 / STEP);
     else if (e.key === "0") showAll();
@@ -194,7 +226,7 @@ export function useMapView(frame: RefObject<HTMLElement | null>, opening: Box, a
     e.preventDefault();
   };
 
-  const centre = useCallback((p: Point) => move((v, s) => centreOn(p, v.k, s)), [move]);
+  const centre = useCallback((p: Point) => move((v, s, x) => centreOn(p, v.k, s, x)), [move]);
 
   return {
     view,

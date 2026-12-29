@@ -1,0 +1,319 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DealReports } from "@/features/procurement/deal-row";
+import { RelatedPanel, StrongestLinks } from "@/features/dossier/related-panel";
+import { componentKey } from "@/entities/drone/component-key";
+import { deals as dealsOf } from "@/entities/procurement/deals";
+import type { Drone } from "@/entities/drone/types";
+import type { Procurement } from "@/entities/procurement/types";
+import { FamiliesPage } from "@/features/families/families-page";
+import { LinksPage } from "@/features/links/links-page";
+import type { LinksSearch } from "@/features/links/links-state";
+import { SupplyChainPage } from "@/features/supply-chain/supply-chain-page";
+import { deal, drone, part } from "./link-graph-fixtures";
+
+const store = vi.hoisted(() => ({
+  attached: true,
+  drones: [] as unknown[],
+  deals: [] as unknown[],
+  posts: vi.fn(),
+}));
+vi.mock("@/shared/infra/use-services", () => ({
+  useAttached: () => store.attached,
+  useDrones: () => store.drones,
+  useProcurementList: () => store.deals,
+  useServices: () => ({ catalog: {} }),
+}));
+vi.mock("@/shared/infra/storage/store.functions", () => ({ fetchLinkPosts: store.posts }));
+vi.mock("@/shared/infra/identity/variant-support.functions", () => ({
+  fetchVariantSupport: () => new Promise(() => {}),
+}));
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => () => {},
+  Link: ({ children, to, search }: { children: ReactNode; to: string; search?: object }) => (
+    <a href={`${to}?${new URLSearchParams(search as Record<string, string>)}`}>{children}</a>
+  ),
+}));
+
+const QUOTE = "Kite carries the Kometa-M antenna made by Alpha";
+const catalog = (): Drone[] => [
+  drone("kite", {
+    name: "Kite",
+    aliases: ["Змій"],
+    manufacturer: "Alpha",
+    components: [part({ part: "Antenna", model: "Kometa-M", evidence: QUOTE, sourceId: "p1" })],
+  }),
+  drone("hawk", { name: "Hawk", manufacturer: "Alpha", counterpartIds: ["kite"] }),
+  drone("owl", { name: "Owl", manufacturer: "Beta", variantOfId: "hawk" }),
+  drone("eagle", { name: "Eagle", variantOfId: "owl" }),
+  drone("lone", { name: "Lone" }),
+];
+const contracts = (): Procurement[] => [
+  deal("d1", { company: "Alpha", systemIds: ["kite"], notes: "Contract: Alpha sold Kite" }),
+];
+
+const drawnAt = (id: string) =>
+  document.querySelector(`[data-node="${id}"]`)?.getAttribute("transform");
+const edges = () =>
+  [...document.querySelectorAll("[data-edge]")].map((e) => [
+    e.getAttribute("data-edge"),
+    e.getAttribute("data-basis"),
+  ]);
+const viewAt = () => screen.getByTestId("links-view").getAttribute("transform");
+const panel = () => within(screen.getByRole("complementary", { name: "Chosen object" }));
+
+/** The page with an address that behaves like the browser's: pushed steps can be gone back over. */
+const history: LinksSearch[] = [];
+let goBack: () => void;
+let reload: () => void;
+function Host({ start }: { start: LinksSearch }) {
+  const [url, setUrl] = useState(start);
+  const [, again] = useState(0);
+  reload = () => again((n) => n + 1);
+  goBack = () => setUrl(history.pop()!);
+  return (
+    <LinksPage
+      url={url}
+      setUrl={(next, { push = false } = {}) => {
+        if (push) history.push(url);
+        setUrl(next);
+      }}
+    />
+  );
+}
+const open = async (start: LinksSearch) => {
+  render(<Host start={start} />);
+  await screen.findByRole("heading", { name: "Links" });
+};
+
+beforeEach(() => {
+  history.length = 0;
+  store.attached = true;
+  store.drones = catalog();
+  store.deals = contracts();
+  store.posts.mockReset().mockResolvedValue([]);
+});
+afterEach(cleanup);
+
+describe("the links page", () => {
+  it("waits for the store before it says anything about it", async () => {
+    store.attached = false;
+    render(<Host start={{ focus: "system:kite" }} />);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.getByText("Loading links…")).toBeVisible();
+  });
+
+  it("starts from a search by any name, and from what is best connected", async () => {
+    await open({});
+    expect(screen.getByRole("button", { name: /Alpha/ })).toBeVisible();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "змій" } });
+    fireEvent.click(within(screen.getByRole("list", { name: "Matches" })).getByRole("button"));
+    expect(drawnAt("system:kite")).toBeTruthy();
+    expect(history).toEqual([{}]);
+  });
+
+  it("says plainly that an address leads nowhere, and offers somewhere to start", async () => {
+    await open({ focus: "system:gone" });
+    expect(screen.getByText(/Nothing in the catalogue has this address/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Alpha/ })).toBeVisible();
+  });
+
+  it("says so when an object has no link", async () => {
+    await open({ focus: "system:lone" });
+    expect(screen.getByText(/No link is recorded for/)).toHaveTextContent("Lone");
+  });
+
+  it("shows a node's links when it is clicked, and a line's quote when that is", async () => {
+    await open({ focus: "system:kite" });
+    fireEvent.click(document.querySelector('[data-node="org:alpha"]')!);
+    expect(panel().getByRole("heading", { name: "Alpha" })).toBeVisible();
+    const line = document.querySelector('[data-basis="quoted"][data-edge*="kometa"]')!;
+    fireEvent.click(line);
+    expect(panel().getByText(`“${QUOTE}”`)).toBeVisible();
+    expect(panel().getByText("Both named in the quote")).toBeVisible();
+    await waitFor(() => expect(store.posts).toHaveBeenCalledWith({ data: { ids: ["p1"] } }));
+  });
+
+  it.each([
+    ["is on its way", () => new Promise(() => {}), "Looking up the post…"],
+    ["is gone", () => Promise.resolve([]), "The post is no longer stored."],
+    ["cannot be read", () => Promise.reject(new Error("down")), /could not be looked up/],
+    [
+      "does not hold the quote",
+      () => Promise.resolve([{ id: "p1", source: "X", url: "", text: "Something else entirely" }]),
+      /this quote is not in it/,
+    ],
+  ])("keeps the line and the quote as they are when the post %s", async (_why, reply, says) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    store.posts.mockImplementation(reply);
+    await open({ focus: "system:kite" });
+    const before = edges();
+    fireEvent.click(document.querySelector('[data-basis="quoted"][data-edge*="kometa"]')!);
+    expect(await screen.findByText(says)).toBeVisible();
+    expect(screen.getByText(`“${QUOTE}”`)).toBeVisible();
+    expect(edges()).toEqual(before);
+    log.mockRestore();
+  });
+
+  it("counts reprints of one text as one independent source", async () => {
+    const ids = ["p1", "p2", "p3"];
+    store.drones = [
+      drone("kite", {
+        name: "Kite",
+        components: ids.map((sourceId) =>
+          part({ part: "Antenna", model: "Kometa-M", evidence: QUOTE, sourceId }),
+        ),
+      }),
+    ];
+    store.posts.mockResolvedValue(
+      ids.map((id) => ({ id, source: "One outlet", url: "", text: QUOTE, contentHash: "same" })),
+    );
+    await open({ focus: "system:kite" });
+    fireEvent.click(document.querySelector('[data-edge*="kometa"]')!);
+    expect(await screen.findByText("3 reports, 1 independent source")).toBeVisible();
+  });
+
+  it("moves nothing that is drawn when a node is opened or the store is read again", async () => {
+    await open({ focus: "system:kite" });
+    const ids = [...document.querySelectorAll("[data-node]")].map((n) =>
+      n.getAttribute("data-node")!,
+    );
+    const places = () => ids.map(drawnAt);
+    fireEvent.click(document.querySelector('[data-node="org:alpha"]')!);
+    const [before, view] = [places(), viewAt()];
+
+    store.drones = [...catalog(), drone("new", { name: "New", counterpartIds: ["kite"] })];
+    act(() => reload());
+    await waitFor(() => expect(drawnAt("system:new")).toBeTruthy());
+    expect(places()).toEqual(before);
+    expect(viewAt()).toBe(view);
+    expect(panel().getByRole("heading", { name: "Alpha" })).toBeVisible();
+
+    fireEvent.click(document.querySelector('[data-more="system:owl"]')!);
+    expect(drawnAt("system:eagle")).toBeTruthy();
+    expect(places()).toEqual(before);
+    expect(viewAt()).toBe(view);
+  });
+
+  it("shows a family's parts beside it, and takes nothing away for them", async () => {
+    const fitted = (id: string, model: string) =>
+      drone(id, { name: id, components: [part({ part: "Antenna", model })] });
+    store.deals = [];
+    store.drones = [fitted("kite", "Kometa-M"), fitted("hawk", "Kometa M12")];
+    await open({ focus: "system:kite" });
+    const ids = () =>
+      [...document.querySelectorAll("[data-node]")].map((n) => n.getAttribute("data-node"));
+    const before = ids();
+    expect(before).toEqual(["system:kite", "family:kometa", "system:hawk"]);
+    fireEvent.click(document.querySelector('[data-node="family:kometa"]')!);
+    fireEvent.click(screen.getByRole("button", { name: "Fit the drawing" }));
+    const at = [before.map((id) => drawnAt(id!)), viewAt()];
+    fireEvent.click(panel().getByRole("button", { name: "Show its parts" }));
+    expect(ids()).toEqual(expect.arrayContaining(before));
+    expect(ids()).toHaveLength(5);
+    expect([before.map((id) => drawnAt(id!)), viewAt()]).toEqual(at);
+    fireEvent.click(panel().getByRole("button", { name: "Collapse" }));
+    expect(ids()).toEqual(before);
+  });
+
+  it("keeps the keyboard's focus near when what was pressed goes away", async () => {
+    await open({ focus: "system:kite" });
+    fireEvent.click(
+      within(panel().getByRole("list", { name: /Connections/ })).getAllByRole("button")[0]!,
+    );
+    expect(document.activeElement).toHaveTextContent("Kite");
+    fireEvent.click(document.querySelector('[data-node="org:alpha"]')!);
+    fireEvent.click(panel().getByRole("button", { name: "Centre here" }));
+    expect(document.activeElement).toHaveAccessibleName("Links of Alpha");
+  });
+
+  it("gives every object its place back when a filter is taken off", async () => {
+    await open({ focus: "system:kite" });
+    const before = document.querySelectorAll("[data-node]").length;
+    const at = [drawnAt("org:alpha"), drawnAt("system:hawk"), viewAt()];
+    const chip = screen.getByRole("button", { name: "Organisations" });
+    fireEvent.click(chip);
+    expect(drawnAt("org:alpha")).toBeUndefined();
+    expect(screen.getByRole("status")).toHaveTextContent(/hidden/);
+    fireEvent.click(chip);
+    expect([drawnAt("org:alpha"), drawnAt("system:hawk"), viewAt()]).toEqual(at);
+    expect(document.querySelectorAll("[data-node]").length).toBe(before);
+  });
+
+  it("goes back to the object looked at before, not to the filter before", async () => {
+    await open({ focus: "system:kite" });
+    fireEvent.click(document.querySelector('[data-node="org:alpha"]')!);
+    fireEvent.click(panel().getByRole("button", { name: "Centre here" }));
+    expect(panel().getByRole("heading", { name: "Alpha" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Quoted only" }));
+    expect(history).toHaveLength(1);
+    act(() => goBack());
+    expect(panel().getByRole("heading", { name: "Kite" })).toBeVisible();
+  });
+
+  it("is walked with the keyboard: arrows step between the objects and Enter opens one", async () => {
+    await open({ focus: "system:kite" });
+    const first = document.querySelector<SVGGElement>('[data-node="system:kite"]')!;
+    expect(first.getAttribute("tabindex")).toBe("0");
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    const next = document.activeElement!;
+    expect(next.getAttribute("data-node")).not.toBe("system:kite");
+    fireEvent.keyDown(next, { key: "Enter" });
+    expect(next.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("has the same links as a list, each once", async () => {
+    await open({ focus: "system:kite" });
+    const count = edges().length;
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    const list = screen.getByRole("list", { name: "Links" });
+    const rows = within(list)
+      .getAllByRole("button")
+      .filter((b) => b.title);
+    expect(rows).toHaveLength(count);
+    fireEvent.click(rows.find((r) => /Kometa/.test(r.textContent!))!);
+    expect(panel().getByText(`“${QUOTE}”`)).toBeVisible();
+  });
+});
+
+describe("the ways in", () => {
+  const leadsTo = async (label: string) => {
+    const link = screen.getByRole("link", { name: /Explore/ });
+    const focus = new URL(link.getAttribute("href")!, "http://x").searchParams.get("focus")!;
+    cleanup();
+    await open({ focus });
+    expect(panel().getByRole("heading", { name: label })).toBeVisible();
+  };
+
+  it("lead from a dossier to its system", async () => {
+    render(<StrongestLinks droneId="kite" edges={[]} />);
+    expect(screen.getByText("No related system found.")).toBeVisible();
+    cleanup();
+    render(<RelatedPanel droneId="kite" edges={[]} />);
+    await leadsTo("Kite");
+  });
+
+  it("lead from a family's tree to the system it is of", async () => {
+    render(<FamiliesPage />);
+    await leadsTo("Hawk");
+  });
+
+  it("lead from a part in Supply chain to that part", async () => {
+    render(
+      <SupplyChainPage
+        url={{ tab: "components", sel: componentKey({ part: "Antenna", model: "Kometa-M" }) }}
+        setUrl={() => {}}
+      />,
+    );
+    await leadsTo("Antenna (Kometa-M)");
+  });
+
+  it("lead from any record of a deal to the deal", async () => {
+    const [d] = dealsOf(contracts());
+    render(<DealReports d={d!} read={{ reportedAt: () => undefined } as never} />);
+    await leadsTo("$10 million · Alpha");
+  });
+});

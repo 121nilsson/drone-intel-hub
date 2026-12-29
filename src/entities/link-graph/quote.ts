@@ -1,6 +1,7 @@
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { mentionsName } from "@/entities/drone/name-key";
 import type { Drone } from "@/entities/drone/types";
+import { evidencePassages, fold } from "@/entities/drone/verification-evidence";
 import { ordinaryNames } from "@/entities/drone/verification-ordinary";
 import type { LinkBasis, LinkReport } from "./types";
 
@@ -54,3 +55,30 @@ export function onePerPost(reports: readonly LinkReport[]): LinkReport[] {
 
 export const basisOf = (reports: readonly LinkReport[]): LinkBasis =>
   reports.some(both) ? "quoted" : "recorded";
+
+/** Shortest piece of a quote that says where in a post it is from. */
+const PIECE = 20;
+
+/**
+ * Whether a post holds a quote: whole, as pieces from several places ("... order is worth" and
+ * "ly, in 2024, COMLOG won", cut around a sum and joined when it was stored), or not at all.
+ */
+export function quoteIn(text: string, quote: string): "whole" | "pieces" | "missing" {
+  if (evidencePassages(text, quote).length) return "whole";
+  const post = fold(text);
+  let rest = fold(quote);
+  if (!rest || !post) return "missing";
+  if (post.includes(rest)) return "whole";
+  for (let n = 0; n < 4; n++) {
+    let [lo, hi] = [0, rest.length];
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (post.includes(rest.slice(0, mid))) lo = mid;
+      else hi = mid - 1;
+    }
+    if (lo < Math.min(PIECE, rest.length)) return "missing";
+    rest = rest.slice(lo).trim();
+    if (!rest) return "pieces";
+  }
+  return "missing";
+}

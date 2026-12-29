@@ -34,7 +34,7 @@ export const KINDS: Record<LinkKind, KindInfo> = {
   deal_for: {
     label: "is about",
     inverse: "is the subject of",
-    measured: { right: 35, read: 40, at: "2026-12-29" },
+    measured: { right: 31, read: 40, at: "2026-12-29" },
   },
   supplied_by: {
     label: "is supplied by",

@@ -54,6 +54,30 @@ export function SystemChip({
   );
 }
 
+/** To the Links page with one thing in the middle; `focus` is from entities/link-graph/address.ts. */
+export function ExploreLink({
+  focus,
+  children = "Explore links",
+  className,
+}: {
+  focus: string;
+  children?: ReactNode;
+  className?: string | undefined;
+}) {
+  return (
+    <Link
+      to="/links"
+      search={{ focus }}
+      className={cn(
+        "inline-flex items-center text-xs font-medium text-primary underline-offset-[3px] hover:underline pointer-coarse:min-h-9",
+        className,
+      )}
+    >
+      {children}
+    </Link>
+  );
+}
+
 /** Source label: URLs become a truncated external link, other text wraps safely. */
 export function SourceRef({
   source,

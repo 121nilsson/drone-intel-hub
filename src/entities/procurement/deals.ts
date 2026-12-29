@@ -1,11 +1,12 @@
 import { organizationKey } from "@/entities/drone/types";
+import { finish } from "@/lib/steps";
 import { buyersOf, type Buyer } from "./buyer-key";
 import { dealKind, type DealKind } from "./deal-kind";
 import { agreedAt, dealQuantity, dealStage, deliveryYear, type DealStage } from "./deal-facts";
 import { companyNames, dealAmount, procurementSource } from "./display";
 import { mentions } from "./linking";
 import { byNewestContract } from "./match";
-import { groupSameDeal, isUnknown } from "./same-deal";
+import { isUnknown, sameDealSteps } from "./same-deal";
 import type { Procurement } from "./types";
 
 /** One deal as the page shows it: the record that says most, and what the reports say about it. */
@@ -101,16 +102,26 @@ const said = (p: Procurement) =>
   (isUnknown(p.company) ? 0 : 4) + (dealBuyers(p).length ? 3 : 0) + (p.program ? 1 : 0);
 
 /** The records of one deal, and the one that says most. */
-export type DealGroup = Pick<Deal, "contract" | "records" | "kind">;
+export interface DealGroup extends Pick<Deal, "contract" | "records" | "kind"> {
+  /** Every stored record of it, also a report read twice that `records` has once. */
+  ids: string[];
+}
 
 /**
  * The records as deals. A report read twice is one (same-deal.ts), and so is one deal that several
  * outlets reported: added up by record, the $22.9 billion Tomahawk contract would count once for
  * every outlet that wrote about it. Order follows the input.
  */
-export function dealGroups(records: readonly Procurement[]): DealGroup[] {
+export const dealGroups = (records: readonly Procurement[]): DealGroup[] =>
+  finish(dealGroupSteps(records));
+
+/** `dealGroups`, which can be left after each record it has read. */
+export function* dealGroupSteps(records: readonly Procurement[]): Generator<void, DealGroup[]> {
   const groups: Read[][] = [];
-  for (const { contract } of groupSameDeal(records)) {
+  const idsOf = new Map<Procurement, string[]>();
+  for (const { contract, ids } of yield* sameDealSteps(records)) {
+    yield;
+    idsOf.set(contract, ids);
     const r = read(contract);
     const group = groups.find((g) => sameDeal(g[0]!, r));
     if (group) group.push(r);
@@ -122,6 +133,7 @@ export function dealGroups(records: readonly Procurement[]): DealGroup[] {
       contract: rows.reduce((a, b) => (said(b) > said(a) ? b : a)),
       records: rows,
       kind: group[0]!.kind,
+      ids: rows.flatMap((p) => idsOf.get(p)!),
     };
   });
 }

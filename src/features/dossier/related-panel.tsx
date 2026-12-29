@@ -1,6 +1,7 @@
 import { Network } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { systemNodeId } from "@/entities/link-graph/address";
 import {
   EDGE_TYPE_LABELS,
   RelatedRail,
@@ -8,6 +9,7 @@ import {
   type GraphEdge,
   type SystemLink,
 } from "@/shared/ui/intel-graph";
+import { ExploreLink } from "@/shared/ui/links";
 import { Btn, Eyebrow, Panel } from "@/shared/ui/primitives";
 import { Select } from "@/shared/ui/fields";
 import { SectionLink } from "./dossier-navigation";
@@ -15,7 +17,7 @@ import { SectionLink } from "./dossier-navigation";
 const STRONGEST = 10;
 
 /** The ten strongest links, grouped, with how many there are in all. Every link is under Intelligence. */
-export function StrongestLinks({ edges }: { edges: GraphEdge[] }) {
+export function StrongestLinks({ droneId, edges }: { droneId: string; edges: GraphEdge[] }) {
   const { groups, shown, systems, weak } = useMemo(() => strongestLinks(edges, STRONGEST), [edges]);
   const n = (count: number) => count.toLocaleString("en-US");
   return (
@@ -27,10 +29,11 @@ export function StrongestLinks({ edges }: { edges: GraphEdge[] }) {
     >
       <p className="text-sm text-muted-foreground">
         {!systems
-          ? "No other system in the catalogue is linked to this one."
+          ? "No related system found."
           : shown
             ? `The ${shown === 1 ? "strongest" : `${shown} strongest`} of ${n(systems)} linked systems.`
-            : `No strong link among ${n(systems)} linked systems.`}
+            : `No strong link among ${n(systems)} linked systems.`}{" "}
+        <ExploreLink focus={systemNodeId(droneId)}>Explore links</ExploreLink>
       </p>
       {groups.map((g) => (
         <section key={g.id} className="mt-3">
@@ -71,7 +74,7 @@ function LinkRow({ link: { label, edge } }: { link: SystemLink }) {
   );
 }
 
-export function RelatedPanel({ edges }: { edges: GraphEdge[] }) {
+export function RelatedPanel({ droneId, edges }: { droneId: string; edges: GraphEdge[] }) {
   const [type, setType] = useState("");
   const [limit, setLimit] = useState(20);
   const filtered = type ? edges.filter((edge) => edge.type === type) : edges;
@@ -99,6 +102,10 @@ export function RelatedPanel({ edges }: { edges: GraphEdge[] }) {
         </Select>
       }
     >
+      <p className="mb-3 text-xs text-muted-foreground">
+        Recorded relations, shared traits and calculated overlaps.{" "}
+        <ExploreLink focus={systemNodeId(droneId)}>Explore only what is recorded</ExploreLink>
+      </p>
       <RelatedRail edges={filtered} maxItems={limit} title="Connections" />
       {limit < filtered.length && (
         <Btn size="sm" variant="ghost" onClick={() => setLimit((n) => n + 20)}>

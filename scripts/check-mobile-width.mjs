@@ -44,6 +44,9 @@ const ROUTES = [
   "/counterparts",
   "/procurement",
   "/families",
+  "/links",
+  "/links?focus=family:kometa",
+  "/links?focus=system:geran-2&view=network",
   "/settings",
 ];
 

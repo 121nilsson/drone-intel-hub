@@ -2,9 +2,9 @@ import { relationCitationsOf } from "@/entities/drone/link-citations";
 import { declined, storedEdges } from "@/entities/drone/system-hierarchy";
 import type { Drone, LinkCitation, RelationKind } from "@/entities/drone/types";
 import { dealQuote } from "@/entities/procurement/deal-kind";
-import { dealBuyers, dealGroups, type DealGroup } from "@/entities/procurement/deals";
-import { groupSameDeal } from "@/entities/procurement/same-deal";
+import { dealBuyers, dealGroupSteps, type DealGroup } from "@/entities/procurement/deals";
 import type { Procurement } from "@/entities/procurement/types";
+import { finish } from "@/lib/steps";
 import { organisationName, organisationNames, organisationReader } from "./organisations";
 import { makersDiffer, partNodes, type PartNode } from "./parts";
 import { basisOf, namesAny, onePerPost, systemNamer, type NamesSystem } from "./quote";
@@ -26,6 +26,17 @@ export function buildLinkGraph(
   drones: readonly Drone[],
   procurements: readonly Procurement[],
 ): LinkGraph {
+  return finish(linkGraphSteps(drones, procurements));
+}
+
+/**
+ * The same, stopping wherever it can be left for a while: it takes some hundred milliseconds, and
+ * a page that does it in one go does not answer a click meanwhile.
+ */
+export function* linkGraphSteps(
+  drones: readonly Drone[],
+  procurements: readonly Procurement[],
+): Generator<void, LinkGraph> {
   const systems = [...drones].sort(byId);
   const records = [...procurements].sort(byId);
   const g = new Builder();
@@ -45,6 +56,7 @@ export function buildLinkGraph(
     for (const id of d.viewOf ?? []) if (id !== d.id) g.moved.set(`system:${id}`, systemId(d));
   }
 
+  yield;
   const names = [
     ...systems.flatMap((d) => [
       d.manufacturer ?? "",
@@ -57,10 +69,12 @@ export function buildLinkGraph(
   for (const [from, to] of org.moved) g.moved.set(`org:${from}`, `org:${to}`);
   const namesSystem = systemNamer();
 
-  relations(g, systems, visible, namesSystem);
-  builders(g, systems, org, namesSystem);
-  parts(g, partNodes(systems, org, namesSystem), org);
-  dealLinks(g, systems, visible, records, org, namesSystem);
+  yield;
+  yield* relations(g, systems, visible, namesSystem);
+  yield* builders(g, systems, org, namesSystem);
+  parts(g, yield* partNodes(systems, org, namesSystem), org);
+  yield;
+  yield* dealLinks(g, systems, visible, records, org, namesSystem);
   return g.done();
 }
 
@@ -159,12 +173,12 @@ function reasoned(text: string | undefined, from: { sourceId?: string; source?: 
 }
 
 /** The relations `resolveRelations` shows, each once. */
-function relations(
+function* relations(
   g: Builder,
   systems: readonly Drone[],
   visible: ReadonlyMap<string, Drone>,
   namesSystem: NamesSystem,
-) {
+): Generator<void> {
   const link = (from: Drone, to: Drone, kind: RelationKind, reports: LinkReport[]) => {
     const posts = relationCitationsOf(from, to, kind).map((c) =>
       cited(c, (q) => ({ from: namesSystem(q, from), to: namesSystem(q, to) })),
@@ -172,6 +186,7 @@ function relations(
     g.link(systemId(from), systemId(to), kind, [...posts, ...reports]);
   };
   for (const d of systems) {
+    yield;
     for (const e of storedEdges(d)) {
       const target = visible.get(e.to);
       if (!target) continue;
@@ -187,13 +202,14 @@ function relations(
 }
 
 /** Who builds each system. */
-function builders(
+function* builders(
   g: Builder,
   systems: readonly Drone[],
   org: (n: string | undefined) => string,
   namesSystem: NamesSystem,
-) {
+): Generator<void> {
   for (const d of systems) {
+    yield;
     const own = org(d.manufacturer);
     if (own) g.link(systemId(d), g.org(own, d.manufacturer!), "made_by", []);
     for (const l of d.organizationLinks ?? []) {
@@ -245,6 +261,14 @@ function parts(g: Builder, nodes: readonly PartNode[], org: (n: string | undefin
       g.link(p.id, id, "in_part_family", [], true);
     }
   }
+  // The Supply chain page has one row for a part whoever made it: its key leads to the node most
+  // systems carry.
+  for (const [key, members] of sameName) {
+    const [best] = [...members].sort(
+      (a, b) => b.systems.size - a.systems.size || (a.id < b.id ? -1 : 1),
+    );
+    if (!g.nodes.has(`part:${key}`)) g.moved.set(`part:${key}`, best!.id);
+  }
   // One model name, its maker stated on one system and not on another.
   for (const members of sameName.values()) {
     const shared = members.filter((p) => !p.id.includes("@"));
@@ -254,24 +278,20 @@ function parts(g: Builder, nodes: readonly PartNode[], org: (n: string | undefin
   }
 }
 
-function dealLinks(
+function* dealLinks(
   g: Builder,
   systems: readonly Drone[],
   visible: ReadonlyMap<string, Drone>,
   records: readonly Procurement[],
   org: (n: string | undefined) => string,
   namesSystem: NamesSystem,
-) {
+): Generator<void> {
   const byName = systemsByName(systems);
-  // Reports folded into one record are found under it.
-  const foldedInto = new Map<string, string[]>();
-  for (const { contract, ids } of groupSameDeal(records)) foldedInto.set(contract.id, ids);
-
-  for (const deal of dealGroups(records)) {
+  for (const deal of yield* dealGroupSteps(records)) {
+    yield;
     const id = `deal:${deal.contract.id}`;
-    for (const r of deal.records)
-      for (const other of foldedInto.get(r.id) ?? [r.id])
-        if (other !== deal.contract.id) g.moved.set(`deal:${other}`, id);
+    // Any record of the deal leads to it.
+    for (const other of deal.ids) if (other !== deal.contract.id) g.moved.set(`deal:${other}`, id);
     const unnamed = new Set<string>();
     const drawn = new Set<string>();
     for (const p of deal.records) {
@@ -295,14 +315,18 @@ function dealLinks(
         if (d && !about.has(d)) about.set(d, d.id);
       }
       for (const [d, ref] of about) {
-        // A deal whose sentence names no system is filed under the post's first one (routing.ts).
-        if (!quote || !namesSystem(quote, d)) {
+        const named = !!quote && namesSystem(quote, d);
+        const linkedBy = p.linksKept ? ("analyst" as const) : p.linkedBy;
+        // Records from before a quote or a headline decided are filed under the post's first system.
+        if (!named && !linkedBy) {
           unnamed.add(d.id);
           continue;
         }
         drawn.add(d.id);
         const filed = ref === d.id ? {} : { filedUnder: ref };
-        g.link(id, systemId(d), "deal_for", [{ ...post, ...filed, names: names(true) }]);
+        g.link(id, systemId(d), "deal_for", [
+          { ...post, ...filed, ...(named ? {} : { linkedBy }), names: names(named) },
+        ]);
       }
       const supplier = org(p.company);
       if (supplier)
