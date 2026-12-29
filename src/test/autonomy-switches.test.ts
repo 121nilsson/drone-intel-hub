@@ -103,6 +103,7 @@ describe("autonomy switch definitions", () => {
       "people_filter",
       "probe_brake",
       "queue_drain",
+      "reader_hold",
       "relevance_recovery",
       "rule_probation",
       "rule_replay",

@@ -5,6 +5,7 @@ import {
   fromImage,
   heldForItsFigure,
   isSearchOnly,
+  readerHolds,
   waitsForKnownOutlet,
 } from "./claim-review";
 import { readerStance } from "./entailment-verdict";
@@ -96,6 +97,10 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
       if (check.rule === "attribute_words.other_end")
         return "the figure is the wrong end: the nearest where the farthest is asked for, or the lowest for the highest";
       if (check.rule === "attribute_words.part_price") return "the price is for a part of it";
+      if (check.rule === "attribute_words.on_water") return "the figure is for water, not for land";
+      if (check.rule === "attribute_words.on_land") return "the figure is for land, not for water";
+      if (check.rule === "attribute_words.radius")
+        return "the figure is a radius, not how far it flies";
       return "the wording may describe something else";
     default:
       return "the checks could not settle it";
@@ -150,6 +155,11 @@ export function claimReason(claim: SpecClaim): UnconfirmedReason | undefined {
     return {
       why: "found by our own search, on a site the system does not follow",
       waitsFor: "known_outlet",
+    };
+  if (readerHolds(claim))
+    return {
+      why: "the second reader says the report gives something else",
+      waitsFor: "new_report",
     };
   const undecided = (claim.verification?.checks ?? []).filter(
     (c) => c.applicable && effectiveVerdict(c) === "uncertain",

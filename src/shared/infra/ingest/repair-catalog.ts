@@ -27,7 +27,7 @@ import {
   withOriginClaim,
   type OriginEvidence,
 } from "@/entities/drone/origin-audit";
-import { guessedOperators } from "@/entities/drone/operator-audit";
+import { guessedOperators, outvotedOperators } from "@/entities/drone/operator-audit";
 import { canonicalId } from "@/entities/drone/identity-group";
 import { organisationIndex } from "@/entities/drone/organisation-country";
 import {
@@ -81,7 +81,7 @@ export interface CatalogRepairReport {
   counterpartsRemoved: number;
   /**
    * What the repair took out of stored records and nothing else holds: the counterpart links, the
-   * payload observations, the misread engines, the operators no report states and the outlets and dates its starting data carried, whole, and the events
+   * payload observations, the misread engines, the operators that were a guess or a misreading and the outlets and dates its starting data carried, whole, and the events
    * whose date it changed as they were before, so the ledger event can say what they were and a person can put
    * one back.
    */
@@ -263,16 +263,33 @@ export function repairCatalog(
       (id) => fed.get(id) ?? [],
     );
   };
-  const repairOne = (drone: Drone) => {
-    const guessed = guessedOperators(drone, reportsOf(drone));
+  /**
+   * `changedSince`: another writer stored this entry during the run, perhaps with a report that
+   * `fed` lacks and that gives the operator. Its operators wait for the next run, though this run's
+   * report, made before the write was refused, already lists them as taken out.
+   */
+  const repairOne = (drone: Drone, changedSince = false) => {
+    const reports = changedSince ? [] : reportsOf(drone);
+    const guessed = guessedOperators(drone, reports);
+    const outvoted = outvotedOperators(drone, reports).filter((o) => !guessed.includes(o));
+    const notUsers = [...guessed, ...outvoted];
     const r = repairRest(
-      guessed.length
-        ? { ...drone, operators: drone.operators.filter((o) => !guessed.includes(o)) }
+      notUsers.length
+        ? { ...drone, operators: drone.operators.filter((o) => !notUsers.includes(o)) }
         : drone,
     );
-    if (!guessed.length) return { ...r, guessed };
-    const detail = `operator ${guessed.join(", ")} taken out: a report mentions the country, no reading on record gives it as a user`;
-    return { ...r, guessed, changes: [{ kind: "operators" as const, detail }, ...r.changes] };
+    if (!notUsers.length) return { ...r, notUsers };
+    const detail = [
+      guessed.length
+        ? `operator ${guessed.join(", ")} taken out: a report mentions the country, no reading on record gives it as a user`
+        : "",
+      outvoted.length
+        ? `operator ${outvoted.join(", ")} taken out: the side the system is used against, by an old misreading the other reports outvote`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+    return { ...r, notUsers, changes: [{ kind: "operators" as const, detail }, ...r.changes] };
   };
   const repairRest = (drone: Drone) => {
     const seeded = withReportedOrigins(drone);
@@ -310,8 +327,8 @@ export function repairCatalog(
         name: drone.name,
         parts: drone.components.filter((c) => isMisreadPart(c, systemKeys)),
       });
-    if (r.guessed.length)
-      rep.removed.operators.push({ droneId: drone.id, name: drone.name, codes: r.guessed });
+    if (r.notUsers.length)
+      rep.removed.operators.push({ droneId: drone.id, name: drone.name, codes: r.notUsers });
     if (r.labels)
       rep.removed.startingLabels.push({ droneId: drone.id, name: drone.name, labels: r.labels });
     if (r.dated)
@@ -320,7 +337,7 @@ export function repairCatalog(
     if (!apply) continue;
     drones.upsert({ ...r.drone, updatedAt: at }, (fresh) => {
       // Another writer won the race: repair what it stored, filing any deal figure it holds.
-      const again = repairOne(fresh);
+      const again = repairOne(fresh, true);
       for (const s of again.financial) file(fresh, s);
       return again.changes.length ? { ...again.drone, updatedAt: at } : fresh;
     });
@@ -496,7 +513,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
   components: "misread engine(s) dropped from parts",
   starting_data: "entr(ies) with starting data no longer credited to an outlet",
   event_date: "event date(s) read again from the report's wording",
-  operators: "entr(ies) without an operator no report states",
+  operators: "entr(ies) without an operator that was a guess or a misreading",
   procurement: "deal(s) filed as procurement",
   links: "deal(s) taken off systems neither their quote nor their headline names",
   headline: "deal(s) marked as linked by their report's headline",

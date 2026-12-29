@@ -99,6 +99,8 @@ export const VERIFIER_RULES = [
   "attribute_words.speed_limit",
   "attribute_words.target_speed",
   "attribute_words.on_water",
+  "attribute_words.on_land",
+  "attribute_words.radius",
   "attribute_words.bare_count",
   "attribute_words.sentence_tail",
   "attribute_words.covers_whole",

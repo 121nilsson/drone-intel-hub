@@ -191,7 +191,7 @@ export async function recordQueueDrain(t: TriageReport): Promise<void> {
 /**
  * One event for what the catalogue repair wrote in a sync (never for a preview): the counts per
  * kind of change, the entries it touched, and in `before` the counterpart links, payload
- * observations, misread engines, operators no report states and starting data's outlets and dates it took out, whole, and the events whose date it changed as
+ * observations, misread engines, operators that were a guess or a misreading and starting data's outlets and dates it took out, whole, and the events whose date it changed as
  * they were. Nothing is written for a run that changed nothing, which is
  * every run once a rule has healed what it covers. Origin fills keep their own event each
  * (`origin_auto_applied`), because each is an identity decision with a marker and a withdrawal.

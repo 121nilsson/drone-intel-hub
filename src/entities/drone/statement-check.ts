@@ -81,9 +81,66 @@ const SPEED_LIMIT =
   /(?<!\p{L})(?:speed (?:limit|cap|restriction)s?|capped|\d+\s*(?:km\/h|kmh|mph|kph)\s+(?:cap|limit)|restrict(?:ed|ion|s)?|обмеж\p{L}*|огранич\p{L}*|ліміт\p{L}*|лимит\p{L}*)(?!\p{L})/iu;
 
 const ON_WATER =
-  /(?<!\p{L})(?:on (?:the )?water|afloat|на воді|по воді|на воде|по воде)(?!\p{L})/iu;
+  /(?<!\p{L})(?:(?:on|in) (?:the )?water|afloat|на воді|по воді|на воде|по воде|водою|водой)(?!\p{L})/iu;
 const ON_LAND =
   /(?<!\p{L})(?:on (?:land|road|the ground)|overland|roads?|суш\p{L}*|суходол\p{L}*|по дорозі|по дороге|шосе|шоссе|ґрунт\p{L}*|грунт\p{L}*)(?!\p{L})/iu;
+
+const WATER_LABEL = /(?<!\p{L})(?:water|afloat|вод(?:а|и|і|ы|е|ою|ой|у))(?!\p{L})/iu;
+
+/** Figures of a passage, each with what is said around it: "(37 miles)" after one is not another. */
+const FIGURE = /(?<![\p{L}\d.,-])\d{1,12}(?:[.,]\d{1,6}){0,4}/gu;
+
+/**
+ * Where a passage that names both land and water puts the figure, at every place it stands: "up to
+ * 60 km on land and up to 8 km on water". What follows the figure up to the next comma, "and" or
+ * figure says it; when that names neither, what stands between the figure before and this one does
+ * ("on water: 8 km"). It does too when the words after run on into the next figure, which they are
+ * about ("on water 8 km on land 60 km"). Undefined when a place names neither, or two places differ.
+ */
+function surfaceOf(digits: string, passage: string): "water" | "land" | undefined {
+  // The same distance in the other unit: "60 km (37 miles) on land".
+  const text = passage.replace(/\([^()]{0,40}\)/g, " ");
+  const own = digits.replace(",", ".");
+  const at = [...text.matchAll(FIGURE)];
+  const surfaces = at.flatMap((m, i): ("water" | "land" | undefined)[] => {
+    if (m[0].replace(",", ".") !== own) return [];
+    const end = m.index + m[0].length;
+    const rest = text.slice(end, at[i + 1]?.index ?? end + 80).slice(0, 80);
+    const after = rest.split(/[.,;:!?]|(?<!\p{L})(?:and|but|while|та|і|й|и|а)(?!\p{L})/iu)[0]!;
+    const before = text.slice(i ? at[i - 1]!.index + at[i - 1]![0].length : 0, m.index).slice(-80);
+    const said = [after, before.split(/[.;!?]|,\s/u).at(-1)!].map((s) =>
+      ON_WATER.test(s) === ON_LAND.test(s) ? undefined : ON_WATER.test(s) ? "water" : "land",
+    );
+    const runsOn = i + 1 < at.length && after === rest;
+    return [(runsOn ? said[1] : undefined) ?? said[0] ?? said[1]];
+  });
+  const first = surfaces[0];
+  return surfaces.every((s) => s === first) ? first : undefined;
+}
+
+/**
+ * A radius as what the figure is: "a flight radius of up to 110 km", "110 km combat radius". How far
+ * out a system can work and come back, about half of how far it flies. "Радіус дії" is left out: posts
+ * write it of a missile's reach too. A radius says nothing of a figure that a range or a flight is
+ * named beside, before or after it, nor of the one after its own ("combat radius of 650 km and a
+ * 2,000 km ferry range"). The same distance in two units, or a span, is one figure.
+ */
+const DISTANCE_UNIT = String.raw`(?:km|kilomet(?:er|re)s?|miles?|mi|nmi|км|кілометр\p{L}{0,3}|километр\p{L}{0,3})`;
+const FLIES = String.raw`(?:range|distance|endurance|ferry|one[ -]way|fl(?:y|ies|ew|own)(?!\p{L})|travel|дальн|дистанц|відстан|расстоян|перегон|запас|літа|лета|прол[іе]т)`;
+const RADIUS = String.raw`(?:(?:flight|combat|operational|operating|tactical|mission|action)\s(?:radius|radii)|(?:бойов|тактичн|боев|тактическ)\p{L}{1,3}\sрад[іи]ус\p{L}{0,3})`;
+const RADIUS_BEFORE = new RegExp(
+  String.raw`(?<!\p{L}|(?:km|miles?|nmi|км|kilomet(?:er|re)s?)\s)${RADIUS}(?!\p{L})(?:(?!(?<!\p{L})${FLIES})[^.;!?\d]){0,60}(?:\d[\d.,]{0,9}\s?(?:(?:-|–|—|to|до)\s?|${DISTANCE_UNIT}\s?\(\s?))?$`,
+  "iu",
+);
+/** "800 km range", "2,000 km maximum ferry range", and not "650 km and a range of". */
+const RANGE_AFTER = new RegExp(
+  String.raw`^\s?-?${DISTANCE_UNIT}\s(?:(?!(?:and|or|with|та|і|й|и|или|або)\s)[\p{L}-]{1,20}\s){0,2}${FLIES}`,
+  "iu",
+);
+const RADIUS_AFTER = new RegExp(
+  String.raw`^\s?-?${DISTANCE_UNIT}\s(?:of\s)?${RADIUS}(?!\p{L})`,
+  "iu",
+);
 
 /** The attributes whose figure carries a unit; a bare number there is a count of something else. */
 const MEASURE_KEY =
@@ -147,6 +204,14 @@ function placesOf(digits: string, passage: string): string[] {
   return [...passage.matchAll(figure)]
     .slice(0, 20)
     .map((m) => passage.slice(Math.max(0, m.index - 300), m.index));
+}
+
+/** What stands after the figure, at each of the same places. */
+function afterOf(digits: string, passage: string): string[] {
+  const figure = new RegExp(`(?<![\\d.,])${digits.replace(/[.,]/g, "[.,]")}(?!\\d|[.,]\\d)`, "gu");
+  return [...passage.matchAll(figure)]
+    .slice(0, 20)
+    .map((m) => passage.slice(m.index + m[0].length, m.index + m[0].length + 60));
 }
 
 /** The number as written, for telling which end of a span is the higher: "1,500" is above "200". */
@@ -276,6 +341,30 @@ export function otherFigureVerdict(
         "attribute_words.other_end",
         "the figure is the shortest range, and this attribute asks for the longest",
       );
+  }
+  const label = spec.label ?? "";
+  if (/^(?:max_|maximum_|flight_)?range(?:_max)?$/.test(key) && !/radius|рад[іи]ус/iu.test(label)) {
+    const after = afterOf(digits, passage);
+    if (
+      places.length > 0 &&
+      places.every(
+        (p, i) =>
+          RADIUS_AFTER.test(after[i]!) || (RADIUS_BEFORE.test(p) && !RANGE_AFTER.test(after[i]!)),
+      )
+    )
+      return uncertain(
+        "attribute_words.radius",
+        "the figure is a radius, how far out the system can work and come back, not how far it flies",
+      );
+  }
+  if (/range/.test(key) && ON_WATER.test(passage) && ON_LAND.test(passage)) {
+    const water = /water/.test(key) || WATER_LABEL.test(label);
+    const land = /(?:^|_)(?:land|ground|road)(?:_|$)/.test(key) || ON_LAND.test(label);
+    const surface = water === land ? undefined : surfaceOf(digits, passage);
+    if (land && surface === "water")
+      return uncertain("attribute_words.on_water", "the figure is for water, not for land");
+    if (water && surface === "land")
+      return uncertain("attribute_words.on_land", "the figure is for land, not for water");
   }
   if (
     /^(?:unit_)?(?:cost|price)$/.test(key) &&

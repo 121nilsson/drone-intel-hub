@@ -42,7 +42,8 @@ import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/r
 import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { originEvidence } from "@/shared/infra/identity/origin-evidence";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
-import { requeueStaleWhenClear } from "@/shared/infra/evaluation/reread-hold.server";
+import { requeueStaleWhenClear, staleStanding } from "@/shared/infra/evaluation/reread-hold.server";
+import { rereadBands } from "@/shared/infra/ingest/bands-reread.server";
 import { rereadDegraded } from "@/shared/infra/ingest/degraded-reread.server";
 import { serverServices } from "../server-services.server";
 import { serverExtraction, serverModelConfig } from "../ingest/server-extraction.server";
@@ -393,6 +394,23 @@ export async function fetchAllSources(
     const forParts = useRemote ? requeueForParts(dispatches, REANALYSIS_BATCH - rereadCount) : 0;
     rereadCount += forParts;
     if (forParts) console.log(`[sources:sync] queued ${forParts} post(s) to have their parts read`);
+    // And posts whose frequencies an earlier reader misread. Not worth a failed sync.
+    let forBands = 0;
+    try {
+      if (useRemote)
+        forBands = await rereadBands(
+          dispatches,
+          serverServices().verification,
+          // Asked with every stale post, as the sweep does: a release is given to the whole archive.
+          async () => (await staleStanding(dispatches.list())).run,
+          REANALYSIS_BATCH - rereadCount,
+        );
+    } catch (e) {
+      console.error("[sources:sync] could not look up posts with misread frequencies", e);
+    }
+    rereadCount += forBands;
+    if (forBands)
+      console.log(`[sources:sync] queued ${forBands} post(s) to have their frequencies read`);
     const reread = await requeueStaleWhenClear(dispatches, REANALYSIS_BATCH - rereadCount);
     if (reread.requeued)
       console.log(`[sources:sync] queued ${reread.requeued} older post(s) for re-analysis`);

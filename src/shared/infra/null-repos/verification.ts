@@ -21,6 +21,7 @@ export const nullVerificationRepo: VerificationRepo = {
   controlVerdicts: async () => [],
   realErrorVerdicts: async () => [],
   challengerVerdicts: async () => [],
+  knownAnswerRows: async () => [],
   // tokenUsageToday: no database means nothing spent.
   usedToday: async () => ({ input: 0, output: 0 }),
   recordUsage: noDatabase,

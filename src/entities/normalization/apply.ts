@@ -2,7 +2,8 @@ import type { ExtractedSpec, Extraction, RFLink, RFRole } from "@/entities/drone
 import { sourceUnitFor } from "./claim-source-unit";
 import { parseMoney, parseMoneyRange } from "./currency";
 import { normalizeDate } from "./dates";
-import { normalizeRF, intersectBands, type NormalizedRFLink, type NormalizedRFRole } from "./rf";
+import { bandRange } from "./emitter-role";
+import { normalizeRF, type NormalizedRFLink, type NormalizedRFRole } from "./rf";
 import { canonicalUnitForSemantic, semanticKeyFor } from "./semantic";
 import { notStated, resolveTerm, SEEDED_TERMS, type TaxonomyTerm } from "./taxonomy";
 import { normalizeQuantityLoose, rebaseQuantity } from "./units";
@@ -46,19 +47,33 @@ export function toRFLink(link: NormalizedRFLink): RFLink {
   };
 }
 
-/** Same role and either the same raw band or an overlapping frequency. Different roles stay distinct. */
+/** The same role, and the same label or the same range, whatever spelling it is stored in. */
 export function sameRfLink(a: RFLink, b: RFLink): boolean {
   if (a.role !== b.role) return false;
   if (a.band.trim().toLowerCase() === b.band.trim().toLowerCase()) return true;
-  return !!(a.freqMHz && b.freqMHz && intersectBands(a.freqMHz, b.freqMHz));
+  const [x, y] = [bandRange(a), bandRange(b)];
+  return !!x && !!y && x[0] === y[0] && x[1] === y[1];
 }
 
+/** Whether the stored link says all the incoming one does: a figure inside its span. */
+function covers(stored: RFLink, incoming: RFLink): boolean {
+  if (stored.role !== incoming.role) return false;
+  const [x, y] = [bandRange(stored), bandRange(incoming)];
+  return !!x && !!y && x[0] <= y[0] && x[1] >= y[1];
+}
+
+/**
+ * The entry's links and the ones a report adds. Nothing stored is taken away here, so that undoing
+ * the merge gives the entry back. Two spans that only overlap or touch are two figures ("2 to 6 GHz
+ * and 6 to 18 GHz"): folding them into the first lost the second.
+ */
 export function mergeLinks(existing: RFLink[], incoming: RFLink[]): RFLink[] {
   const rf = existing.map((link) => ({ ...link }));
   for (const link of incoming) {
     const hit = rf.find((r) => sameRfLink(r, link));
     if (!hit) {
-      rf.push(link);
+      // A figure inside a stored span adds nothing, and must not fill in that span's own range.
+      if (!rf.some((r) => covers(r, link))) rf.push(link);
       continue;
     }
     if (!hit.freqMHz && link.freqMHz) hit.freqMHz = link.freqMHz;
@@ -68,6 +83,24 @@ export function mergeLinks(existing: RFLink[], incoming: RFLink[]): RFLink[] {
     if (link.isFiberOptic) hit.isFiberOptic = true;
   }
   return rf;
+}
+
+/**
+ * One report's bands without the two ends of a span it gives. The model that reads "between 15.4 GHz
+ * and 16.6 GHz" returns two frequencies, beside the span the frequency reader finds.
+ */
+function withoutEnds(rf: NormalizedRFLink[]): NormalizedRFLink[] {
+  const isPoint = (l: NormalizedRFLink) => !!l.freqMHz && l.freqMHz[0] === l.freqMHz[1];
+  const points = rf.filter(isPoint);
+  const ends = new Set<NormalizedRFLink>();
+  for (const span of rf) {
+    if (!span.freqMHz || isPoint(span)) continue;
+    const at = span.freqMHz.map((mhz) =>
+      points.filter((p) => p.role === span.role && p.freqMHz![0] === mhz),
+    );
+    if (at.every((found) => found.length)) at.flat().forEach((p) => ends.add(p));
+  }
+  return ends.size ? rf.filter((l) => !ends.has(l)) : rf;
 }
 
 /**
@@ -158,7 +191,7 @@ export function normalizeExtraction(
   const propulsion = classify(extraction.propulsion, "propulsion", terms);
   const installation = classify(extraction.installation, "installation", terms);
   const unknowns = [propulsion.unknown, installation.unknown].filter((u): u is UnknownTerm => !!u);
-  const rf = extraction.rfBands.map((band) => normalizeRF(band));
+  const rf = withoutEnds(extraction.rfBands.map((band) => normalizeRF(band)));
   return {
     extraction: {
       ...extraction,

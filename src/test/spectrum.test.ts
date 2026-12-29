@@ -138,3 +138,31 @@ describe("spectrum engine", () => {
     expect(seg([d], "gnss").protection.map((p) => p.system)).toContain("Shielded");
   });
 });
+
+describe("the bands of an entry on the chart", () => {
+  const drone = (rf: Drone["rf"]) =>
+    ({ id: "d", name: "Sea Giraffe", aliases: [], summary: "", specs: [], rf }) as unknown as Drone;
+
+  it("draws one range stored in two spellings once", () => {
+    const entries = spectrumEntries([
+      drone([
+        { band: "200-8800 MHz", role: "unknown", freqMHz: [200, 8800] },
+        { band: "200–8800 МГц", role: "unknown" },
+      ]),
+    ]);
+    expect(entries.map((e) => e.freqMHz)).toEqual([[200, 8800]]);
+  });
+
+  it("keeps the radar band a row names when it has no frequency", () => {
+    const bands = (band: string) =>
+      spectrumEntries([drone([{ band, role: "unknown" }])])[0]!.ieeeBands;
+    expect([bands("X-band"), bands("X-діапазон"), bands("Ku"), bands("S")]).toEqual([
+      ["X"],
+      ["X"],
+      ["Ku"],
+      ["S"],
+    ]);
+    // NATO has a C, a K and an L of its own, and these say nothing of a band.
+    expect([bands("C"), bands("L"), bands("LTE")]).toEqual([undefined, undefined, undefined]);
+  });
+});

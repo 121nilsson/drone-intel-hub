@@ -5,6 +5,7 @@ import {
   claimCounts,
   correctedPoint,
   isSearchOnly,
+  readerHolds,
   readerObjects,
 } from "@/entities/drone/claim-review";
 import { consensus, rawPoint, type ConsensusOptions } from "@/entities/drone/consensus";
@@ -116,7 +117,8 @@ function judgeSpec(
         ? "corrected"
         : claim.autoCorrection?.applied ||
             claim.verification?.state === "rejected" ||
-            readerObjects(claim)
+            readerObjects(claim) ||
+            readerHolds(claim)
           ? undefined
           : claim.adjudication?.verdict === "outlier"
             ? "outlier"

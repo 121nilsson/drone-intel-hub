@@ -123,11 +123,6 @@ export const isOwnLink = (r: RFLink, d: Drone): boolean =>
  */
 export function bandRange(r: RFLink): [number, number] | undefined {
   if (r.freqMHz) return r.freqMHz;
-  const label = r.band
-    .replace(/_/g, " ")
-    .replace(/МГц/giu, "MHz")
-    .replace(/ГГц/giu, "GHz")
-    .replace(/кГц/giu, "kHz");
-  const ranges = parseFrequencies(label);
+  const ranges = parseFrequencies(r.band);
   return ranges.length === 1 ? ranges[0] : undefined;
 }

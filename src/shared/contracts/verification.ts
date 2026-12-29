@@ -144,6 +144,8 @@ export const AUTONOMY_EVENT_KINDS = [
   "entailment_vote_unapplied",
   "entailment_objection_applied",
   "entailment_objection_unapplied",
+  "entailment_hold_applied",
+  "entailment_hold_released",
   "image_vote_applied",
   "image_vote_unapplied",
   "alias_auto_applied",
@@ -255,6 +257,7 @@ export const WITHDRAWAL_OF: Readonly<Partial<Record<AutonomyEventKind, AutonomyE
   correction_unapplied: "correction_applied",
   entailment_vote_unapplied: "entailment_vote_applied",
   entailment_objection_unapplied: "entailment_objection_applied",
+  entailment_hold_released: "entailment_hold_applied",
   image_vote_unapplied: "image_vote_applied",
   spec_key_unmapped: "spec_key_mapped",
   taxonomy_alias_withdrawn: "taxonomy_alias_applied",
@@ -497,6 +500,8 @@ export interface SecondReaderRun {
   ran: boolean;
   reason: string;
   posts: number;
+  /** Posts read for claims the checks verified, after the others and not counted among them. */
+  verifiedPosts?: number;
   claims: number;
   supported: number;
   /** The reader opposed the claim: contradicted + not found. */
@@ -531,6 +536,8 @@ export interface VerifierControlRun {
   byKind: Record<ControlKind, number>;
   /** Real-error controls answered, apart from the counts above: they move no vote. */
   realErrors: { asked: number; supported: number };
+  /** Known answers put to the readers, apart too: they decide the hold on verified values. */
+  knownAnswers: { asked: number; contradicted: number };
   tokens: { input: number; output: number };
 }
 

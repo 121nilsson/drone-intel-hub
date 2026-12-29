@@ -67,6 +67,13 @@ export interface SpecClaim {
    * unconfirmed whatever the checks and the readers say.
    */
   searchWitness?: { by: "outlet_followed" | "known_outlet"; at: string };
+  /**
+   * The second reader contradicted this verified claim, quoting the post, so it is unconfirmed
+   * (reader-hold.ts). It lies on the claim and not on the reading, which a new reading replaces.
+   * `family`: the model family whose reading it rests on, which has to have earned it.
+   * `releasedAt`: the owner took the hold back, and this claim is not held again as it stands.
+   */
+  readerHold?: { at: string; claimFingerprint: string; family: string; releasedAt?: string };
   processingLineage?: import("../dispatch/processing-lineage").ClaimProcessingV1;
   /** Survives clearing the review so an earlier submission cannot recreate it. */
   correctionRevision?: number;

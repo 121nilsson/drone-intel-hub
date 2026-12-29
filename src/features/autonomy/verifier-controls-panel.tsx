@@ -10,6 +10,7 @@ import {
   type ControlStratum,
 } from "@/entities/drone/verifier-controls";
 import { Explain } from "@/shared/ui/explain";
+import { ReaderHold } from "./reader-hold-table";
 import { RealErrorControls } from "./real-error-controls-table";
 import { useControls } from "./use-autonomy-status";
 
@@ -292,6 +293,7 @@ export function VerifierControlsPanel() {
           )}
         </>
       )}
+      <ReaderHold />
       {status && <RealErrorControls rows={status.realErrors} />}
     </Panel>
   );

@@ -3,6 +3,7 @@ import {
   fromImage,
   imageVouches,
   isSearchOnly,
+  readerHolds,
   readerObjects,
 } from "@/entities/drone/claim-review";
 import { claimDayText } from "@/entities/drone/claim-day";
@@ -109,6 +110,14 @@ export function ClaimChip({
           }
         >
           {rejected ? "✕ rejected" : "✓ confirmed"}
+        </span>
+      )}
+      {readerHolds(claim) && (
+        <span
+          className="shrink-0 text-destructive"
+          title={`The checks verified it, but the second reader says the report gives something else, so it is unconfirmed: "${claim.entailment?.span ?? ""}"`}
+        >
+          ⚠ held by the second reader
         </span>
       )}
       {readerObjects(claim) && (

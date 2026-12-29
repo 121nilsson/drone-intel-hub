@@ -524,3 +524,74 @@ describe("figures that are no property of the system, from searched pages", () =
     expect(performance.now() - at).toBeLessThan(1_000);
   });
 });
+
+describe("a range on land beside one on water, and a radius", () => {
+  const labelled = (key: string, label: string): SpecAttribute => ({ ...spec(key, "km"), label });
+  const both = "The robot can cover up to 60 km on land and up to 8 km on water, carrying 200 kg.";
+  const miles = "Triton can travel 60 km (37 miles) on land and 8 km (5 miles) on water.";
+  const uk = "Запас ходу становить до 60 км водою та до 20 км суходолом.";
+
+  it.each<[string, SpecAttribute, string, string]>([
+    ["on_water", spec("range_land", "km"), "up to 8 km", both],
+    ["on_land", spec("range_water", "km"), "60 km", both],
+    ["on_water", spec("range_land", "km"), "8 km", miles],
+    ["on_land", labelled("range", "Запас ходу водою"), "до 20", uk],
+    ["on_water", spec("range_land", "km"), "8 km", "Range on land 60 km, on water 8 km."],
+    ["on_water", spec("range_land", "km"), "8 км", "На суші — 60 км, на воді — 8 км."],
+    ["radius", spec("range", "km"), "110 км", "The Berkut has a flight radius up to 110 km."],
+    ["radius", spec("range", "km"), "110 км", "Бойовий радіус становить до 110 км."],
+    ["radius", spec("range", "km"), "40 km", "It has a 40 km operational radius."],
+    ["radius", spec("range", "km"), "110 km", "A combat radius of 68 miles (110 km)."],
+    ["radius", spec("range", "km"), "50 km", "A combat radius of 40-50 km."],
+    ["radius", spec("range", "km"), "650 km", "Combat radius 650 km, range 2000 km."],
+    ["on_water", spec("range_land", "km"), "8 km", "On water 8 km on land 60 km."],
+    ["on_water", spec("range_land", "km"), "8 км", "По воде 8 км по суше 60 км."],
+  ])("holds %s", (rule, attribute, value, passage) => {
+    const folded = passage.toLowerCase();
+    expect(otherFigureVerdict(attribute, value, folded)).toMatchObject({
+      applicable: true,
+      rule: `attribute_words.${rule}`,
+      verdict: "uncertain",
+    });
+  });
+
+  it.each<[SpecAttribute, string, string]>([
+    [spec("range_land", "km"), "up to 60 km", both],
+    [spec("range_water", "km"), "8 km", both],
+    [spec("range_land", "km"), "60 km", miles],
+    [labelled("range", "Запас ходу водою"), "до 60", uk],
+    [spec("range_land", "km"), "60 km", "Range on land 60 km, on water 8 km."],
+    // Which of the two the figure is for is not said beside it.
+    [spec("range_land", "km"), "60 km", "On land and on water it covers 60 km."],
+    // The label asks for neither, so neither is wrong.
+    [spec("range", "km"), "8 km", both],
+    [labelled("range", "Combat radius"), "40 km", "It has a 40 km operational radius."],
+    [spec("range", "km"), "80 km", "A range of 80 km and an operational radius of 40 km."],
+    [spec("range", "km"), "80 km", "An operational radius of 40 km and a range of 80 km."],
+    [spec("range", "km"), "160 km", "40 km operational radius and 160 km maximum range."],
+    // As a page gave it, its own figure lost.
+    [
+      spec("range", "km"),
+      "160",
+      "On its product specifications kilometer operational radius and 160 kilometer maximum range.",
+    ],
+    ...(
+      [
+        ["2,000 km", "A combat radius of 650 km and a 2,000 km ferry range."],
+        ["2000 km", "Combat radius 650 km, 2000 km range."],
+        ["1500 km", "It has a combat radius of 700 km and can fly 1500 km one way."],
+        ["800 km", "It has a large combat radius and can fly 800 km."],
+        ["800 km", "It has a large combat radius and an 800 km maximum range."],
+        ["160 км", "Бойовий радіус 40 км, 160 км максимальна дальність."],
+        ["160 км", "Тактический радиус 40 км, запас хода 160 км."],
+      ] as const
+    ).map(([value, text]): [SpecAttribute, string, string] => [spec("range", "km"), value, text]),
+    [spec("range_land", "km"), "60 km", "On water 8 km on land 60 km."],
+    [spec("range_land", "km"), "60 km", "It goes 60 km on land 8 km on water."],
+    // "Радіус дії" is how posts write a missile's reach too.
+    [spec("range", "km"), "30 км", "Заявлений радіус дії становить 30 км."],
+    [spec("engagement_range", "km"), "30 km", "A combat radius of 30 km."],
+  ])("lets %o stand: %s in %s", (attribute, value, passage) => {
+    expect(otherFigureVerdict(attribute, value, passage.toLowerCase()).applicable).toBe(false);
+  });
+});

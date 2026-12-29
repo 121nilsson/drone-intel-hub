@@ -1,4 +1,4 @@
-import { readerObjects, readerVouches } from "@/entities/drone/claim-review";
+import { readerHolds, readerObjects, readerVouches } from "@/entities/drone/claim-review";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { heldPathOf, isPassPathRule, PASS_PATH_INFO } from "@/entities/drone/verifier-paths";
 import { Tag, Eyebrow } from "@/shared/ui/primitives";
@@ -7,16 +7,22 @@ import { CHECK_LABEL, checkMark, checkTone } from "./provenance-labels";
 /**
  * What the second reader said about a claim, shown beside the deterministic check. An objection
  * the reader's controls earned says so, with the passage it quoted: the claim is shown, not counted.
+ * A hold on a verified claim says so too: the claim is unconfirmed.
  */
 function ReaderLine({ claim }: { claim: SpecClaim }) {
   const e = claim.entailment;
   if (!e || e.verdict === "uncertain") return null;
   const objected = readerObjects(claim);
+  const held = readerHolds(claim);
   return (
-    <p className={`mt-2 text-xs ${objected ? "text-destructive" : "text-muted-foreground"}`}>
+    <p
+      className={`mt-2 text-xs ${objected || held ? "text-destructive" : "text-muted-foreground"}`}
+    >
       {objected
         ? "Contradicted by the second reader; shown here, not counted"
-        : `Second reader: ${e.verdict.replace("_", " ")}${readerVouches(claim) ? " (confirms the claim)" : ""}`}
+        : held
+          ? "Contradicted by the second reader, so the value is unconfirmed although the checks passed it"
+          : `Second reader: ${e.verdict.replace("_", " ")}${readerVouches(claim) ? " (confirms the claim)" : ""}`}
       {e.span && <span className="text-muted-foreground"> — &ldquo;{e.span}&rdquo;</span>}
     </p>
   );

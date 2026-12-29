@@ -21,6 +21,7 @@ import { ANALYST_SOURCE } from "@/entities/drone/claim-review";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import type { ClaimEntailment, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { cleanReading } from "@/entities/drone/claim-reading";
+import { suspectVoice } from "@/entities/dispatch/injection-scan";
 import type { SecondReaderRun } from "@/shared/contracts/verification";
 import type { AiPurpose } from "@/shared/contracts/ai-usage-repo";
 import { transportError } from "@/shared/infra/ai-provider-errors.server";
@@ -40,6 +41,7 @@ import { claimStratum, stampReaderVotes } from "@/entities/drone/reader-vote";
 import { controlStrata } from "@/entities/drone/verifier-controls";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { stampImageReaderVotes } from "@/shared/infra/verification/image-vote.server";
+import { stampHolds } from "@/shared/infra/verification/reader-hold.server";
 
 /**
  * The second reader on the server (plan §4.3, step 5; §9 Phase 2, step 3): for each post, one or
@@ -53,7 +55,8 @@ import { stampImageReaderVotes } from "@/shared/infra/verification/image-vote.se
  * post takes an uncertain claim out of the count. Each grade a vote moves is written to the ledger.
  *
  * Which claims: those the deterministic checks left uncertain, which is where a second reader can
- * add something, and every claim a person has audited, which is what the reader is measured on.
+ * add something, and every claim a person has audited, which is what the reader is measured on. With
+ * what a run has left it reads the claims the checks verified, which it may hold (reader-hold.ts).
  */
 
 /**
@@ -106,6 +109,11 @@ const MIN_WAIT_MS = 5_000;
  * days and about 2 % of the provider account's daily allowance.
  */
 const REREAD_POSTS_PER_RUN = 2;
+/**
+ * The part of the readers' day the verified claims may be read in. What is used counts whoever used
+ * it, so past half of it the rest is left to the uncertain claims, the controls and the jury.
+ */
+const VERIFIED_CEILING_SHARE = 0.5;
 /** Questions answered between writes: what a restart in the middle of a run can lose. */
 const QUESTIONS_PER_WRITE = 5;
 
@@ -264,34 +272,49 @@ async function readDueClaims(): Promise<SecondReaderRun> {
   // drifting over budget, takes effect on the next run whatever the reader's own switch says.
   if (!autonomySwitchEnabled("ai_verifier")) {
     await stampVotes(drones);
+    await stampHolds(drones);
     return { ran: false, reason: "AI_VERIFIER=off", ...empty, tokens };
   }
   let options = readerOptions();
   if (!options.length) {
     await stampVotes(drones);
+    await stampHolds(drones);
     return { ran: false, reason: "no AI provider configured", ...empty, tokens };
   }
 
   const audited = new Set(await audit.auditedClaimIdsExceptControls());
 
-  // Every candidate claim, grouped by the post it came from.
+  // Every candidate claim, grouped by the post it came from. The ones the checks verified are kept
+  // apart: a hold (reader-hold.ts) is all a reading can give them, so they are read last, and one
+  // that could never be held is not read.
   const byPost = new Map<string, Target[]>();
+  const verifiedByPost = new Map<string, Target[]>();
+  const mayHold = autonomySwitchEnabled("reader_hold");
   for (const drone of drones.list())
     for (const spec of drone.specs)
       for (const claim of spec.claims) {
         if (!claim.id || !claim.sourceId || !isMachineClaim(claim)) continue;
         const wanted = audited.has(claim.id) || claim.verification?.state === "uncertain";
-        if (!wanted) continue;
-        const list = byPost.get(claim.sourceId) ?? [];
+        const verified =
+          mayHold &&
+          claim.verification?.state === "verified" &&
+          claim.extractionEngine !== "reference" &&
+          !claim.review &&
+          !claim.autoCorrection?.applied &&
+          (!!claim.model || !isAiExtracted(claim)) &&
+          !suspectVoice(claim);
+        if (!wanted && !verified) continue;
+        const group = wanted ? byPost : verifiedByPost;
+        const list = group.get(claim.sourceId) ?? [];
         list.push({
           drone,
           claim: claim as SpecClaim & { id: string },
           spec,
           attribute: spec.label,
         });
-        byPost.set(claim.sourceId, list);
+        group.set(claim.sourceId, list);
       }
-  const ids = [...byPost.keys()];
+  const ids = [...new Set([...byPost.keys(), ...verifiedByPost.keys()])];
   const posts = new Map(
     ids.length
       ? (await verification.postTexts(ids)).flatMap((r) => (r.text ? [[r.id, r] as const] : []))
@@ -306,8 +329,8 @@ async function readDueClaims(): Promise<SecondReaderRun> {
   };
   /** Posts with a claim that rests after a question nobody answered. */
   const resting = new Set<string>();
-  const waiting = [...byPost.entries()]
-    .flatMap(([id, targets]) => {
+  const dueIn = (group: ReadonlyMap<string, Target[]>) =>
+    [...group.entries()].flatMap(([id, targets]) => {
       const post = posts.get(id);
       if (!post?.text) return [];
       const text = post.text;
@@ -337,14 +360,15 @@ async function readDueClaims(): Promise<SecondReaderRun> {
             },
           ]
         : [];
-    })
-    .sort(
-      (a, b) =>
-        Number(b.due.some((t) => audited.has(t.claim.id))) -
-          Number(a.due.some((t) => audited.has(t.claim.id))) || b.at - a.at,
-    );
-  const queue = readingOrder(waiting, REREAD_POSTS_PER_RUN, Math.floor(now / 3_600_000));
-  const later = waiting.length - queue.length;
+    });
+  const waiting = dueIn(byPost).sort(
+    (a, b) =>
+      Number(b.due.some((t) => audited.has(t.claim.id))) -
+        Number(a.due.some((t) => audited.has(t.claim.id))) || b.at - a.at,
+  );
+  const first = readingOrder(waiting, REREAD_POSTS_PER_RUN, Math.floor(now / 3_600_000));
+  const later = waiting.length - first.length;
+  const verifiedDue = dueIn(verifiedByPost).sort((a, b) => b.at - a.at);
 
   const verdicts = new Map<string, ClaimEntailment>();
   const postTexts = new Map<string, string>();
@@ -374,6 +398,9 @@ async function readDueClaims(): Promise<SecondReaderRun> {
   const declined: Question[] = [];
   /** Questions that wait for a reader that is paused or refused. */
   let passedOver: Question[] = [];
+  /** What the run left unread before it went on to the verified claims. */
+  let leftUnread: Question[];
+  let leftUnanswered: Question[];
   /** Readers that answered a question in this run, so one they failed on is at fault itself. */
   const answering = new Set<ReaderOption>();
   const refusedUntil = new Map<ReaderOption, number>();
@@ -495,16 +522,19 @@ async function readDueClaims(): Promise<SecondReaderRun> {
 
   try {
     const failedBefore = (t: Target) => unansweredClaims.has(t.claim.id);
-    const inOrder = queue.flatMap((post) =>
-      questionsOf(post.due, failedBefore)
-        // Claims that no one reader may read together can each have one.
-        .flatMap((due) => (readersOf(due).length ? [due] : due.map((t) => [t])))
-        .map((due): Question => ({ post, due, failed: new Set(), declined: new Set() })),
-    );
-    planned = [
-      ...inOrder.filter((q) => !q.due.some(failedBefore)),
-      ...inOrder.filter((q) => q.due.some(failedBefore)),
-    ];
+    const questionsIn = (posts: readonly Question["post"][]) => {
+      const inOrder = posts.flatMap((post) =>
+        questionsOf(post.due, failedBefore)
+          // Claims that no one reader may read together can each have one.
+          .flatMap((due) => (readersOf(due).length ? [due] : due.map((t) => [t])))
+          .map((due): Question => ({ post, due, failed: new Set(), declined: new Set() })),
+      );
+      return [
+        ...inOrder.filter((q) => !q.due.some(failedBefore)),
+        ...inOrder.filter((q) => q.due.some(failedBefore)),
+      ];
+    };
+    planned = questionsIn(first);
     let round = planned;
     let waited = 0;
     while (round.length && !stop) {
@@ -529,12 +559,26 @@ async function readDueClaims(): Promise<SecondReaderRun> {
       await new Promise((r) => setTimeout(r, pause));
       round = passedOver;
     }
+    leftUnread = [...passedOver, ...declined];
+    leftUnanswered = [...unanswered];
+    // The verified claims, with what the run has left: each asked once, no waiting for a reader.
+    if (!stop) {
+      const verified = questionsIn(verifiedDue);
+      planned = [...planned, ...verified];
+      for (const question of verified) {
+        if (!options.length || asked >= QUESTIONS_PER_RUN) break;
+        if (await outputStop("readers", { part: VERIFIED_CEILING_SHARE })) break;
+        if (readersFor(question).length) await read(question);
+      }
+    }
     if (!stop && spentProviders.size)
       stop = `${[...spentProviders].join(", ")}: ${SHARE_SPENT}; the other readers went on`;
   } finally {
     markUnanswered();
     // Whatever stopped the loop, the verdicts already paid for are written.
     await write();
+    // Once a run, since the cap on new holds is per run.
+    await stampHolds(drones);
   }
 
   const all = [...verdicts.values()];
@@ -545,14 +589,16 @@ async function readDueClaims(): Promise<SecondReaderRun> {
     new Set(
       list.filter((q) => !q.post.due.some((t) => verdicts.has(t.claim.id))).map((q) => q.post.id),
     );
-  const noAnswer = unread(unanswered);
-  const noReader = [...unread([...passedOver, ...declined])].filter(
-    (id) => !noAnswer.has(id),
-  ).length;
+  const noAnswer = unread(leftUnanswered);
+  const noReader = [...unread(leftUnread)].filter((id) => !noAnswer.has(id)).length;
+  const verifiedLeft = verifiedDue
+    .flatMap((p) => p.due)
+    .filter((t) => !verdicts.has(t.claim.id)).length;
   const notes = [
     noAnswer.size ? `${noAnswer.size} post(s) got no answer` : "",
     noReader ? `${noReader} found no reader free or willing` : "",
     resting.size ? `${resting.size} rest a day after a question no reader answered` : "",
+    verifiedLeft ? `${verifiedLeft} verified claim(s) wait to be read` : "",
   ].filter(Boolean);
   return {
     ran: true,
@@ -560,12 +606,13 @@ async function readDueClaims(): Promise<SecondReaderRun> {
       stop ||
         (later
           ? `tried every new post that was due; ${later} to read again wait for a later run`
-          : queue.length
+          : first.length + verifiedDue.length
             ? "tried every post that was due"
             : "nothing due"),
       ...notes,
     ].join("; "),
-    posts: queue.filter((p) => answered(p).length).length,
+    posts: first.filter((p) => answered(p).length).length,
+    verifiedPosts: verifiedDue.filter((p) => answered(p).length).length,
     claims: all.length,
     supported: count("supported"),
     // Opposed the claim, however it said so; the two kinds are also reported apart.

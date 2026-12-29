@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { combineExtractions } from "@/entities/drone/extraction-gates";
 import { factKeys, withoutFacts } from "@/entities/drone/intake-record";
 import { mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
-import { guessedOperators, operatorsFor } from "@/entities/drone/operator-audit";
+import {
+  guessedOperators,
+  operatorsFor,
+  outvotedOperators,
+  type OperatorReport,
+} from "@/entities/drone/operator-audit";
 import type { Candidate, Drone, Extraction, SystemExtraction } from "@/entities/drone/types";
 import { repairRemovals } from "@/features/autonomy/repair-removals";
 import type {
@@ -257,9 +262,98 @@ describe("stored operators no report states", () => {
   });
 });
 
+describe("the opposing side a model read as a user", () => {
+  const says = (operators: string[], raw: string): OperatorReport => ({
+    extraction: reading({ operators }),
+    raw,
+  });
+  const many = (code: string, n: number) =>
+    Array.from({ length: n }, (_, i) => says([code], `report ${i}`));
+  const INTERCEPTED =
+    "Ukraine’s robotic air defence turrets have intercepted Geran-4 and Geran-5 drones, according " +
+    "to the country’s Ministry of Defence";
+  const geran = drone("Geran-5", { origin: "RU", operators: ["RU", "UA"] });
+
+  it("names it when three reports for each that lists it give the system's own side", () => {
+    const reports = [...many("RU", 3), says(["UA"], INTERCEPTED)];
+    expect(outvotedOperators(geran, reports)).toEqual(["UA"]);
+    expect(outvotedOperators(geran, [...reports, says(["RU", "UA"], "another")])).toEqual([]);
+    expect(outvotedOperators(geran, reports.slice(1))).toEqual([]);
+    // One post read three times is one report.
+    const again = [says(["RU"], "x"), says(["RU"], "x"), says(["RU"], "x")];
+    expect(outvotedOperators(geran, [...again, says(["UA"], INTERCEPTED)])).toEqual([]);
+  });
+
+  it("works for either side", () => {
+    const hit =
+      "российские FPV-дроны поразили автоматическую пулемётную турель Sky Sentinel с 12,7-мм";
+    const turret = drone("Sky Sentinel", { origin: "UA", operators: ["UA", "RU"] });
+    expect(outvotedOperators(turret, [...many("UA", 11), says(["UA", "RU"], hit)])).toEqual(["RU"]);
+  });
+
+  it("keeps one a post says has the system", () => {
+    const radar = drone("P-18 Terek", {
+      aliases: ["P-18"],
+      origin: "RU",
+      operators: ["UA", "RU"],
+    });
+    const used =
+      "одним из пораженных радаров стал используемая украинской армией РЛС П-18 «Терек».";
+    expect(outvotedOperators(radar, [...many("RU", 5), says(["UA"], used)])).toEqual([]);
+    // Constructed: a captured one, however many reports give the other side.
+    const captured = "Ukrainian forces used a captured Geran-5 against a depot.";
+    const reports = [...many("RU", 90), says(["UA"], INTERCEPTED), says(["UA"], captured)];
+    expect(outvotedOperators(geran, reports)).toEqual([]);
+  });
+
+  it("keeps one a reading since prompt v9 gives, however many reports give the other side", () => {
+    const reads = (promptVersion: string): OperatorReport => ({
+      extraction: reading({
+        operators: ["UA"],
+        metadata: { schemaVersion: 2, engine: "ai", analyzedAt: "", promptVersion },
+      }),
+      raw: "The dozen Typhoons would join MiG-29s, Su-27s and Su-24s.",
+    });
+    const jet = drone("Su-24", { origin: "RU", operators: ["RU", "UA"] });
+    for (const version of ["drone-osint-v9", "drone-osint-v10"])
+      expect(outvotedOperators(jet, [...many("RU", 90), reads(version)])).toEqual([]);
+    expect(outvotedOperators(jet, [...many("RU", 90), reads("drone-osint-v8")])).toEqual(["UA"]);
+  });
+
+  it("looks for every name the entry and the reading have", () => {
+    const post = "ВСУ применяют трофейные «Молнии»";
+    const plane = drone("X-13", { origin: "RU", operators: ["RU", "UA"] });
+    const named = (name: string) => ({
+      extraction: reading({ name, operators: ["UA"] }),
+      raw: post,
+    });
+    expect(outvotedOperators(plane, [...many("RU", 9), named("X-13")])).toEqual(["UA"]);
+    expect(outvotedOperators(plane, [...many("RU", 9), named("Молния")])).toEqual([]);
+    const cyrillic = { ...plane, cyrillic: "Молния" };
+    expect(outvotedOperators(cyrillic, [...many("RU", 9), named("X-13")])).toEqual([]);
+  });
+
+  it("keeps one from a list of users", () => {
+    const list = says(["RU", "IN", "DZ", "VN", "UA"], "Х-59 используют Россия, Индия, Алжир");
+    const missile = drone("Kh-59/69", { origin: "RU", operators: ["RU", "IN", "DZ", "VN", "UA"] });
+    expect(outvotedOperators(missile, [...many("RU", 5), list])).toEqual([]);
+  });
+
+  it("leaves what a person or the starting data gave, and what no reading gives", () => {
+    const reports = [...many("RU", 9), says(["UA"], INTERCEPTED)];
+    const operatorsKept = [{ code: "UA", by: "analyst" as const, at: "" }];
+    expect(outvotedOperators({ ...geran, operatorsKept }, reports)).toEqual([]);
+    expect(outvotedOperators(geran, many("RU", 9))).toEqual([]);
+    expect(outvotedOperators({ ...geran, origin: "IR" }, reports)).toEqual([]);
+    expect(outvotedOperators({ ...geran, operators: ["UA"] }, reports)).toEqual([]);
+    const seeded = drone("magura-v5", { origin: "RU", operators: ["RU", "UA"] });
+    expect(outvotedOperators(seeded, reports)).toEqual([]);
+  });
+});
+
 describe("the catalogue repair", () => {
   const AT = "2026-12-29T00:00:00.000Z";
-  const setup = (initial: Drone[]) => {
+  const setup = (initial: Drone[], reports?: Candidate[]) => {
     let list = initial;
     const drones = {
       list: () => list,
@@ -282,7 +376,7 @@ describe("the catalogue repair", () => {
       repairCatalog(drones, procurements, {
         apply,
         now: Date.parse(AT),
-        candidates: { list: () => [candidate] },
+        candidates: { list: () => reports ?? [candidate] },
       });
     return { drones, run };
   };
@@ -317,6 +411,63 @@ describe("the catalogue repair", () => {
     const again = restoreOperator("HACM", "RU", { drones }, AT)!;
     expect(again.operators).toEqual(["US", "RU"]);
     expect(again.operatorsKept).toHaveLength(1);
+  });
+
+  it("takes out the opposing side the reports outvote, and an analyst can put it back", () => {
+    const report = (i: number, code: string) =>
+      ({
+        id: `g${i}`,
+        status: "merged",
+        resolvedInto: "Gerbera",
+        source: "s",
+        createdAt: AT,
+        raw: code === "UA" ? "The Gerbera was intercepted using STING." : `report ${i}`,
+        extraction: reading({ name: "Gerbera", operators: [code] }),
+      }) as Candidate;
+    const { drones, run } = setup(
+      [drone("Gerbera", { origin: "RU", operators: ["RU", "UA"] })],
+      [report(1, "RU"), report(2, "RU"), report(3, "RU"), report(4, "UA")],
+    );
+    const repaired = run();
+    expect(drones.get("Gerbera")!.operators).toEqual(["RU"]);
+    expect(repaired.removed.operators).toEqual([
+      { droneId: "Gerbera", name: "Gerbera", codes: ["UA"] },
+    ]);
+    expect(repaired.entries[0]!.detail).toContain("the side the system is used against");
+    expect(run().removed.operators).toEqual([]);
+    expect(restoreOperator("Gerbera", "UA", { drones }, AT)?.operators).toEqual(["RU", "UA"]);
+    expect(run().removed.operators).toEqual([]);
+  });
+
+  it("leaves the operators of an entry another writer stored during the run", () => {
+    // That writer may have merged a report the run has not read, and which gives the operator.
+    const stored = drone("HACM", { operators: ["RU", "US", "AU"] });
+    let replayed: Drone | undefined;
+    const drones = {
+      list: () => [stored],
+      get: () => stored,
+      upsert: (_: Drone, replay: (fresh: Drone) => Drone) => {
+        replayed = replay({ ...stored, summary: "newer" });
+      },
+    } as unknown as DroneRepository;
+    const report = repairCatalog(drones, { list: () => [] } as unknown as ProcurementRepository, {
+      now: Date.parse(AT),
+      candidates: {
+        list: () => [
+          {
+            id: "c1",
+            status: "merged",
+            resolvedInto: "HACM",
+            source: "s",
+            createdAt: AT,
+            raw: HACM,
+            extraction: storedHacm,
+          } as Candidate,
+        ],
+      },
+    });
+    expect(report.removed.operators).toHaveLength(1);
+    expect(replayed).toMatchObject({ summary: "newer", operators: ["RU", "US", "AU"] });
   });
 
   it("judges entries merged into one by the reports of them all", () => {

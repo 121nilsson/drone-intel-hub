@@ -486,6 +486,30 @@ export const HAND_CASES: HandCase[] = [
     ),
   },
   {
+    rule: "attribute_words.on_land",
+    input: input(
+      spec("range_water", "km", [], "range_water"),
+      claim({
+        value: "60 km",
+        raw: "60 km",
+        evidence: "The Shahed-136 covers 60 km on land and up to 8 km on water.",
+      }),
+      "The Shahed-136 covers 60 km on land and up to 8 km on water.",
+    ),
+  },
+  {
+    rule: "attribute_words.radius",
+    input: input(
+      range,
+      claim({
+        value: "110 km",
+        raw: "110 km",
+        evidence: "The Shahed-136 has a flight radius of up to 110 km.",
+      }),
+      "The Shahed-136 has a flight radius of up to 110 km.",
+    ),
+  },
+  {
     rule: "attribute_words.bare_count",
     input: input(
       spec("hull_length", undefined, [], "hull_length"),
@@ -555,6 +579,15 @@ export const HAND_CASES: HandCase[] = [
         evidence: "reaches behind obstacles",
       }),
       "Shahed-136 reaches behind obstacles.",
+    ),
+  },
+
+  // The evidence names the entry and another system: "faster than the Shahed-136 it evolved from".
+  {
+    rule: "identity.both_named",
+    input: around(
+      "The Lancet-3 and the Shahed-136 differ, with a range of 40 km.",
+      "The Lancet-3 and the Shahed-136 differ, with a range of 40 km.",
     ),
   },
 

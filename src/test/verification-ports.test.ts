@@ -124,6 +124,7 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
           language,
         })),
     realErrorVerdicts: async () => [],
+    knownAnswerRows: async () => [],
     challengerVerdicts: async (version) =>
       controls
         .filter((c) => c.entailmentVersion === version && c.kind === "challenger_true")
@@ -145,6 +146,8 @@ const post: PostTextRow = {
 
 beforeEach(() => {
   vi.stubEnv("AI_VERIFIER", "on");
+  // No known answer is asked: reader-hold.test.ts covers those.
+  vi.stubEnv("READER_HOLD", "off");
   hoisted.chatCompletionOnce.mockResolvedValue({
     ok: true,
     content: JSON.stringify({ answers: [{ ref: "1", verdict: "contradicted" }] }),

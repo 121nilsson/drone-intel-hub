@@ -160,6 +160,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       'Lets the second reader act on claims the deterministic checks left uncertain, per attribute family and language, where its injected controls earn it: a "supported" confirms the claim where altered-figure controls keep false supports within 5 % and wrong-system controls do not show more than that, and a "contradicted" that quotes the post takes the claim out of the count (it stays shown) where true controls keep false objections within 5 %. Re-stamped every verification:ai run, so a stratum that drifts over budget loses its votes. Off takes every vote and objection back on the next run. Every vote that changes a claim\'s grade is written to the ledger.',
   },
+  reader_hold: {
+    env: "READER_HOLD",
+    default: true,
+    description:
+      'Lets the second reader hold a value the deterministic checks verified. When a reader independent of the extractor says "contradicted" and quotes the post, the value is shown as unconfirmed; it is never taken out, and it still counts while nothing else in the attribute is confirmed. Only a model family whose false objections on known answers (the git corpus and Wikidata\'s) are at most 5 % with 95 % confidence may hold. At most 10 new holds a run, fewer until earlier ones have stood. A hold is released when its reading or the verdict changes, when the family proves over budget, or by the owner on the Ledger page. Off releases every hold on the next run, and the reader no longer reads verified values. Those releases count as holds taken back, so after more than a few the loop holds nothing for a week once it is on again.',
+  },
   ai_challenger: {
     env: "AI_CHALLENGER",
     default: true,

@@ -49,6 +49,8 @@ interface Post {
   id: string;
   claims?: number;
   extractor?: string | string[];
+  /** The checks verified its claims. */
+  verified?: boolean;
 }
 let posts: Post[] = [];
 let stored: Drone;
@@ -77,7 +79,7 @@ const store = (list: Post[]) => {
             model:
               [p.extractor ?? "deeprelay-model"].flat()[i] ??
               [p.extractor ?? "deeprelay-model"].flat()[0],
-            verification: { state: "uncertain", checks: [] },
+            verification: { state: p.verified ? "verified" : "uncertain", checks: [] },
           })),
         ) as unknown as SpecClaim[],
       },
@@ -166,6 +168,62 @@ afterEach(() => {
   setServerServices(null);
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+});
+
+describe("the claims the checks verified", () => {
+  const VERIFIED = { verified: true, extractor: "other-model" };
+
+  it("are read after the others, also after one that waited for a paused reader", async () => {
+    store([
+      { id: "v", ...VERIFIED },
+      { id: "a", extractor: "deeprelay-model" },
+      { id: "b", extractor: "nvidia-model" },
+    ]);
+    hoisted.pausedUntil.set("nvidia", Date.now() + 120_000);
+    answers(() => undefined);
+    expect(await run()).toMatchObject({ posts: 2, verifiedPosts: 1, claims: 3 });
+    expect(asked()).toEqual(["b:1", "a:1", "v:1"]);
+  });
+
+  it("are read after a claim that got no answer the hour before", async () => {
+    store([{ id: "v", ...VERIFIED }, { id: "a" }]);
+    answers((d) => (d.prompt.includes("post a ") ? TIMEOUT : REFUSED));
+    await run();
+    hoisted.chatCompletionOnce.mockClear();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    answers(() => undefined);
+    await run();
+    expect(asked()).toEqual(["a:1", "v:1"]);
+  });
+
+  it("leave the second half of the day's output to the others", async () => {
+    // A call sets aside 2,500 tokens: within the whole of 4,000, not within half of it.
+    vi.stubEnv("VERIFIER_DAILY_OUTPUT_TOKENS", "4000");
+    store([{ id: "a" }, { id: "v", ...VERIFIED }]);
+    answers(() => undefined);
+    const result = await run();
+    expect(asked()).toEqual(["a:1"]);
+    expect(result.reason).toContain("1 verified claim(s) wait to be read");
+  });
+
+  it("raise no alert when no reader is free for them", async () => {
+    store([{ id: "a" }, ...["v", "w", "x"].map((id) => ({ id, ...VERIFIED }))]);
+    answers((d) => (d.prompt.includes("post a ") ? undefined : REFUSED));
+    const result = await run();
+    expect(result).toMatchObject({ posts: 1, verifiedPosts: 0, noReader: 0, unanswered: 0 });
+    expect(entailmentOutcome(result).status).toBe("ok");
+  });
+
+  it("are not read where they could not be held, or with the switch off", async () => {
+    store([{ id: "v", ...VERIFIED }]);
+    delete stored.specs[0]!.claims[0]!.model;
+    answers(() => undefined);
+    await run();
+    store([{ id: "v", ...VERIFIED }]);
+    vi.stubEnv("READER_HOLD", "off");
+    await run();
+    expect(asked()).toEqual([]);
+  });
 });
 
 describe("what one question carries", () => {
