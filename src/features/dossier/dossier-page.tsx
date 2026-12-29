@@ -103,7 +103,7 @@ export function DossierPage({ id }: { id: string }) {
     () => (d ? bestCounterpart(d, counterparts) : undefined),
     [d, counterparts],
   );
-  const contracts = d && tab === "procurement" ? contractsForDrone(procurements, d) : [];
+  const contracts = d && tab === "procurement" ? contractsForDrone(procurements, d, drones) : [];
 
   // An entry the system retired is left out of the view; the page says so and offers the way back.
   const retired = !d && attached ? svc.drones.get(shown) : undefined;

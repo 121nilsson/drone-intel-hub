@@ -395,6 +395,44 @@ function makerOf(
   return undefined;
 }
 
+/**
+ * Whether the words have a maker by the telling part of its name: "XTEND" for XTEND AI Robotics,
+ * Inc.; not the word that is the system's name, as in Taurus Systems.
+ */
+function inShort(
+  words: readonly Word[],
+  makers: readonly string[],
+  systemNames: readonly string[],
+): boolean {
+  const called = new Set(systemNames.flatMap((n) => phoneticText(n).split(" ")));
+  const short = new Set(
+    makers.flatMap(tellingWords).filter((w) => w.length >= 3 && !called.has(w)),
+  );
+  return words.some(
+    (w) =>
+      /^\p{Lu}/u.test(w.word) &&
+      phoneticText(w.word)
+        .replace(/sht/g, "st")
+        .split(" ")
+        .some((f) => short.has(f)),
+  );
+}
+
+/** Whether an entry's stored maker is a company a post could name. */
+export const hasNamedMaker = (d: Drone): boolean => makersOf(d).some(isMakersName);
+
+/** Whether the post has the maker stored on an entry by its whole name. */
+export const spellsMakerOf = (self: Drone, text: string): boolean =>
+  makersOf(self)
+    .filter(isMakersName)
+    .flatMap(makerNames)
+    .some((n) => mentionsName(text, n));
+
+/** The same, or by the telling part alone: "Fire" for Fire Point, so only ever a reason to keep. */
+export const namesMakerOf = (self: Drone, text: string): boolean =>
+  spellsMakerOf(self, text) ||
+  inShort(wordsOf(text), makersOf(self).filter(isMakersName), catalogNames(self));
+
 /** "Shahed interceptors", "against Shahed drones": the name is what somebody's product stops. */
 const STOPS_IT = /^(?:interceptors?|killers?|hunters?|defen[cs]es?|protection)$/iu;
 const AGAINST = /^(?:against|anti|counter|проти|против|перехоплювач\p{L}*|перехватчик\p{L}*)$/iu;
@@ -417,20 +455,7 @@ function read(self: Drone, text: string, catalog: readonly Drone[]): string | un
   // The entry's own maker in the post: then the name is this entry's, whoever else it stands beside.
   const spelled = makersOf(self).filter(Boolean).flatMap(makerNames);
   if (spelled.some((n) => mentionsName(text, n))) return undefined;
-  // "XTEND" for XTEND AI Robotics, Inc.; not the word that is the system's name, as in Taurus Systems.
-  const called = new Set(names.flatMap((n) => phoneticText(n).split(" ")));
-  const short = new Set(own.flatMap(tellingWords).filter((w) => w.length >= 3 && !called.has(w)));
-  if (
-    words.some(
-      (w) =>
-        /^\p{Lu}/u.test(w.word) &&
-        phoneticText(w.word)
-          .replace(/sht/g, "st")
-          .split(" ")
-          .some((f) => short.has(f)),
-    )
-  )
-    return undefined;
+  if (inShort(words, own, names)) return undefined;
 
   const said = (p: { from: number; to: number }) =>
     text.slice(words[p.from]!.from, words[p.to - 1]!.to);

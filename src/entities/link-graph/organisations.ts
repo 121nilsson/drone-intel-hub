@@ -92,6 +92,36 @@ const spoken = (name: string): string =>
     .replace(/[«»"“”„]/g, "")
     .trim();
 
+/** "GA-ASI" of "General Atomics (GA-ASI)": what an organisation is called in short. */
+const shortIn = (raw: string): string | undefined =>
+  /^[^()]+\(([A-Z][A-Z&-]{2,}[A-Z])\)$/.exec(raw.trim())?.[1];
+
+/**
+ * A company and its longer name written with one and the same short form: "General Atomics (GA-ASI)"
+ * and "General Atomics Aeronautical Systems, Inc. (GA-ASI)" were two makers of one Reaper. The one
+ * name must begin the other and the bracket be the longer one in short: a holding in the bracket
+ * ("Almaz (ROSTEC)", "Almaz Antey (ROSTEC)") joins nobody.
+ */
+function sharedShortForms(names: readonly string[]): [string, string][] {
+  const words = (n: string) =>
+    withoutLegalForm(n)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  const by = new Map<string, string[]>();
+  for (const n of names) {
+    const short = shortIn(n);
+    if (short) by.set(short, [...(by.get(short) ?? []), n]);
+  }
+  return [...by.values()].flatMap((same) =>
+    same.flatMap((a) =>
+      same.flatMap((b): [string, string][] =>
+        words(b).startsWith(`${words(a)} `) && abbreviates(shortIn(b)!, words(b)) ? [[a, b]] : [],
+      ),
+    ),
+  );
+}
+
 export interface OrganisationReader {
   /** The key of the organisation a name stands for; "" when it stands for none. */
   (name: string | undefined): string;
@@ -140,6 +170,7 @@ export function organisationReader(all: Iterable<string>): OrganisationReader {
     return key ? [{ key, label: spoken(n), systems: new Set<string>() }] : [];
   });
   for (const [from, to] of spellingGroups(heard)) join(from, to);
+  for (const [a, b] of sharedShortForms(names)) if (read(a) && read(b)) join(read(a), read(b));
   const moved = new Map(joined().map((key) => [key, root(key)]));
 
   // One maker is asked about once per system it builds.

@@ -171,7 +171,7 @@ export function ProcurementPage({
     const ofSystem = new Set(
       system
         ? [system.id, ...(system.viewOf ?? [])].flatMap((id) =>
-            contractsForDrone(procurements, { ...system, id }).map((p) => p.id),
+            contractsForDrone(procurements, { ...system, id }, drones).map((p) => p.id),
           )
         : [],
     );
@@ -185,7 +185,7 @@ export function ProcurementPage({
         p.announcedAt ?? (p.sourceId ? reportDates[p.sourceId] : undefined),
       ofSystem: (p: Procurement) => ofSystem.has(p.id),
     };
-  }, [orgs, witnesses, reportDates, procurements, system]);
+  }, [orgs, witnesses, reportDates, procurements, system, drones]);
   // One row per deal: the same contract told by five outlets is one contract, counted.
   const grouped = useMemo(() => deals(procurements), [procurements]);
   const all = useMemo(() => {

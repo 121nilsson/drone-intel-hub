@@ -4,7 +4,7 @@ import type { Drone, LinkCitation, RelationKind } from "@/entities/drone/types";
 import { dealQuote, hasParties, isDeal } from "@/entities/procurement/deal-kind";
 import { dealBuyers, dealGroupSteps, type DealGroup } from "@/entities/procurement/deals";
 import { presentAmount } from "@/entities/procurement/display";
-import { dealtIn, entryRef } from "@/entities/procurement/linking";
+import { dealtIn, entryRef, hasName } from "@/entities/procurement/linking";
 import type { Procurement } from "@/entities/procurement/types";
 import { finish } from "@/lib/steps";
 import { organisationName, organisationNames, organisationReader } from "./organisations";
@@ -330,7 +330,10 @@ function* dealLinks(
         const d = visible.get(ref);
         if (d) about.set(d, ref);
       }
+      // A name of an entry the deal has by its id is that one's, also where another has it too.
+      const byId = [...about.keys()];
       for (const n of p.systemNames ?? []) {
+        if (byId.some((d) => hasName(d, n))) continue;
         const d = byName.get(fold(n));
         if (d && !about.has(d)) about.set(d, d.id);
       }

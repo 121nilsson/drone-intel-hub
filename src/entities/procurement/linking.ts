@@ -44,6 +44,12 @@ function namesOf(s: SystemRef): readonly string[] {
   return names.length || !s.entry.name.includes(" ") ? names : [s.entry.name];
 }
 
+const norm = (s: string) => s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Whether a stored system name is one the entry is called, its aliases included. */
+export const hasName = (d: Drone, name: string): boolean =>
+  [d.name, d.cyrillic ?? "", ...d.aliases].some((n) => n && norm(n) === norm(name));
+
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** `name` as a whole word in `text`: "Tyr" is not in "Tyrant", "Akash" is in "Akash-NG". */

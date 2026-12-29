@@ -1,7 +1,7 @@
 import type { Drone } from "@/entities/drone/types";
 import { dealQuote } from "./deal-kind";
 import { presentAmount } from "./display";
-import { namedIn } from "./linking";
+import { hasName, namedIn } from "./linking";
 import { asideIn } from "./passing-mention";
 import type { Procurement } from "./types";
 
@@ -45,12 +45,15 @@ export function procurementSystemRefs(
   const refs: ProcurementSystemRef[] = [];
   const seen = new Set<string>();
   for (const id of ids) {
-    const drone = drones.find((d) => d.id === id);
+    const drone = drones.find((d) => d.id === id || d.viewOf?.includes(id));
     if (!drone || seen.has(drone.id)) continue;
     seen.add(drone.id);
     refs.push({ id: drone.id, name: drone.name });
   }
+  // A name of an entry found by its id is that one's, also where another has it too.
+  const byId = drones.filter((d) => seen.has(d.id));
   for (const name of names) {
+    if (byId.some((d) => hasName(d, name))) continue;
     const drone = drones.find(
       (d) =>
         d.name.toLowerCase() === name.trim().toLowerCase() ||

@@ -24,6 +24,7 @@ import {
   fileCounterparts,
   fileVariant,
   lineageOf,
+  withEntryMeant,
   withNormalizedRf,
   readBy,
 } from "./pipeline-internal";
@@ -154,6 +155,7 @@ export async function runTwoTier(
     extraction.metadata?.engine,
     tier === 2 ? d.tier2 : d.tier1,
   );
+  extraction = withEntryMeant(extraction, own, catalog);
   const fullExtraction: Extraction = extraction;
   // Built once and attached to whichever outcome is returned. `specsMerged` is filled in on the
   // merge path below, where the pre- and post-merge catalog entry are both in hand.

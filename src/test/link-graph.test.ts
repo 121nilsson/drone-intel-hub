@@ -113,6 +113,23 @@ describe("link graph: nodes", () => {
     expect(links(g, "deal_for").map((e) => e.to)).toEqual(["system:b"]);
   });
 
+  it("does not look up a name that is one of the entry the deal has by its id", () => {
+    const g = graph(
+      [
+        drone("baba-yaga", { name: "Baba Yaga", aliases: ["Vampire"] }),
+        drone("vampire", { name: "VAMPIRE" }),
+      ],
+      [
+        deal("d", {
+          systemIds: ["baba-yaga"],
+          systemNames: ["Vampire"],
+          notes: "Vampire drones for $10 million",
+        }),
+      ],
+    );
+    expect(links(g, "deal_for").map((e) => e.to)).toEqual(["system:baba-yaga"]);
+  });
+
   it("links the systems resolveRelations links", () => {
     const drones = [
       drone("a", { variantIds: ["b", "c"], counterpartIds: ["d"] }),

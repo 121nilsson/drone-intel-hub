@@ -5,6 +5,7 @@ import { phoneticKey, phoneticText } from "@/entities/drone/name-key";
 import { linkVariant } from "@/entities/drone/merge-intelligence";
 import { canonicalId } from "@/entities/drone/identity-group";
 import { linkCounterparts } from "@/entities/drone/relations";
+import { entryMeant } from "@/entities/drone/shared-name";
 import {
   citation,
   passageNamingBoth,
@@ -36,6 +37,39 @@ export const readBy = (extraction: Pick<Extraction, "metadata">) => ({
     ? { models: [...extraction.metadata!.models!] }
     : {}),
 });
+
+/**
+ * The reading with each match on the entry its post means, where two entries have the name
+ * (shared-name.ts). Never onto an entry the reading has a match on already: the two would be one.
+ */
+export function withEntryMeant(e: Extraction, post: string, catalog: readonly Drone[]): Extraction {
+  const all = [e, ...(e.systems ?? []), ...(e.systemExtractions ?? [])];
+  const ids = new Set(
+    all.flatMap((s) => [s.matchId ?? [], ("variantOf" in s && s.variantOf) || []].flat()),
+  );
+  const taken = new Set(ids);
+  const moves = new Map<string, string>();
+  for (const id of ids) {
+    const matched = catalog.find((d) => d.id === id);
+    const meant = matched && entryMeant(matched, post, catalog);
+    if (meant && meant !== matched && !taken.has(meant.id)) {
+      moves.set(id, meant.id);
+      taken.add(meant.id);
+    }
+  }
+  if (!moves.size) return e;
+  const moved = <T extends { matchId?: string; variantOf?: string }>(s: T): T => {
+    const to = s.matchId && moves.get(s.matchId);
+    const parent = s.variantOf && moves.get(s.variantOf);
+    if (!to && !parent) return s;
+    return { ...s, ...(to ? { matchId: to } : {}), ...(parent ? { variantOf: parent } : {}) };
+  };
+  return {
+    ...moved(e),
+    ...(e.systems ? { systems: e.systems.map(moved) } : {}),
+    ...(e.systemExtractions ? { systemExtractions: e.systemExtractions.map(moved) } : {}),
+  };
+}
 
 /**
  * What produced the claims of one extraction, for ClaimLineage. The rule version is read at merge
