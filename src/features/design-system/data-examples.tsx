@@ -2,7 +2,7 @@ import { ContextChart } from "@/shared/ui/charts/context-chart";
 import { ConfidenceMeter, ThresholdScale } from "@/shared/ui/confidence";
 import { BoundMeter } from "@/shared/ui/bound-meter";
 import { ShareBar } from "@/shared/ui/share-bar";
-import { ContractRow } from "@/shared/ui/contracts";
+import { ContractRow, SupplierCountryLabel } from "@/shared/ui/contracts";
 import { JobStatusView } from "@/shared/ui/job-status-panel";
 import { Sparkline } from "@/shared/ui/primitives";
 import { ExploreLink, ExternalSourceLink, SystemChip, SourceRef } from "@/shared/ui/links";
@@ -113,6 +113,14 @@ export const data: Example[] = [
     "JobStatusView",
     "Operations when the latest status read failed.",
     <JobStatusView status={{ jobs: null, unavailable: true }} />,
+  ],
+  [
+    "SupplierCountryLabel",
+    "A supplier's country with what it rests on, and one that may not be the supplier's.",
+    <>
+      <SupplierCountryLabel from={{ country: "GB", basis: "report" }} />
+      <SupplierCountryLabel from={{ country: "GB", basis: "buyerOnly" }} />
+    </>,
   ],
   [
     "ContractRow",
