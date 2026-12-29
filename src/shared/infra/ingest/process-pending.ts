@@ -23,6 +23,7 @@ import {
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { attributedOrigins } from "@/entities/dispatch/attribution";
 import { imageTextOf, postText } from "@/entities/dispatch/post-text";
+import { BANDS_READER } from "@/entities/normalization/frequency-text";
 import { evidencePhotos, MAX_MEDIA_PER_POST } from "@/entities/media/types";
 import { injectionStamp, isSuspectPost } from "@/entities/dispatch/injection-scan";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
@@ -222,6 +223,7 @@ export async function processPending(
           ]),
           processedAt: now,
           pipelineVersion: PIPELINE_VERSION,
+          bandsReader: BANDS_READER,
           reanalyze: false,
           outcome: r.kind,
           candidateIds: [r.candidate.id, ...(r.relatedCandidates ?? []).map((c) => c.id)],

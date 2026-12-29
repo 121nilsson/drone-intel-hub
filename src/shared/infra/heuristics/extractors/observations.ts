@@ -5,6 +5,7 @@ import type {
 } from "@/entities/drone/types";
 import { ENGINE_RULE_PART } from "@/entities/drone/component-key";
 import { NAME_STOPWORDS } from "@/entities/drone/catalog-names";
+import { statedFrequencies } from "@/entities/normalization/frequency-text";
 import { alt, type CountedNoun, type GuidanceMode } from "@/shared/lexicons";
 import { extractCountedNouns, type AddSpec } from "./common";
 
@@ -192,15 +193,13 @@ export function extractPropulsion(raw: string, sink: ObservationSink) {
 }
 
 /**
- * Frequency references ("900 MHz", "5.8 GHz") plus a CRPA antenna mention, as raw band labels,
- * each once; link-role splitting (control / video / GNSS / radar) stays in normalization. Shared
- * by the whole-text scan and the per-system clause contexts so the rule lives in exactly one
- * place. How "10,900 MHz" reads as a number is normalization's (`parseFrequencyNumber`).
+ * Frequency references ("900 MHz", "5 MHz-6 GHz", "2870–4500 МГц") plus a CRPA antenna mention, as raw
+ * band labels, each once; link-role splitting (control / video / GNSS / radar) stays in
+ * normalization, and so does what counts as one figure (`statedFrequencies`). Shared by the
+ * whole-text scan and the per-system clause contexts so the rule lives in exactly one place.
  */
 export function extractRfBands(raw: string): string[] {
-  const bands = [...raw.matchAll(/(\d+(?:[.,]\d+)?)\s*(mhz|ghz)/gi)].map(
-    (m) => `${m[1]} ${m[2]!.toUpperCase()}`,
-  );
+  const bands = statedFrequencies(raw).map((f) => f.label);
   if (/crpa|kometa/i.test(raw)) bands.push("CRPA");
   return [...new Set(bands)];
 }

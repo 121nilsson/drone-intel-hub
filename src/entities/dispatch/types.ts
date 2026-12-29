@@ -109,6 +109,12 @@ export interface RawDispatch {
   imageTextRequeuedAt?: string;
   /** When the post was handed back to have its parts read (requeueForParts). Once per post. */
   partsRequeuedAt?: string;
+  /**
+   * The version of the frequency reader this post was last read with (BANDS_READER). Absent: the
+   * first one. The sync hands a post back whose frequencies a newer one reads otherwise
+   * (requeueForBands).
+   */
+  bandsReader?: number;
   /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
   provenance?: DispatchProvenance;
   /** Forward capture declaration written at scheduled collection time. */

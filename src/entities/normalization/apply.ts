@@ -53,10 +53,29 @@ export function sameRfLink(a: RFLink, b: RFLink): boolean {
   return !!(a.freqMHz && b.freqMHz && intersectBands(a.freqMHz, b.freqMHz));
 }
 
+const isPoint = (l: RFLink) => !!l.freqMHz && l.freqMHz[0] === l.freqMHz[1];
+
+/**
+ * The entry's links without the two ends of the span that joins them. Until 2026-12-29 a span was
+ * read as two frequencies, "5 MHz-6 GHz" as 5 MHz and 6 GHz. Only where both ends stand there with
+ * the span's role: one of them alone may be a frequency a report gave.
+ */
+function withoutEnds(rf: RFLink[], span: RFLink): RFLink[] {
+  if (!span.freqMHz || isPoint(span)) return rf;
+  const isEnd = (l: RFLink, mhz: number) =>
+    l.role === span.role && isPoint(l) && l.freqMHz![0] === mhz;
+  const [lo, hi] = span.freqMHz;
+  if (![lo, hi].every((mhz) => rf.some((l) => isEnd(l, mhz)))) return rf;
+  return rf.filter((l) => !isEnd(l, lo) && !isEnd(l, hi));
+}
+
 export function mergeLinks(existing: RFLink[], incoming: RFLink[]): RFLink[] {
-  const rf = existing.map((link) => ({ ...link }));
+  let rf = existing.map((link) => ({ ...link }));
   for (const link of incoming) {
-    const hit = rf.find((r) => sameRfLink(r, link));
+    rf = withoutEnds(rf, link);
+    // A single frequency inside a span is not that span: taking it for the same link lost the span.
+    const spans = !!link.freqMHz && !isPoint(link);
+    const hit = rf.find((r) => sameRfLink(r, link) && !(spans && isPoint(r)));
     if (!hit) {
       rf.push(link);
       continue;

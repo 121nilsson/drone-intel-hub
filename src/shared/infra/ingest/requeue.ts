@@ -1,7 +1,9 @@
+import { postText } from "@/entities/dispatch/post-text";
 import { newestFirst } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { ENGINE_MAKERS } from "@/entities/drone/named-part";
 import type { Candidate } from "@/entities/drone/types";
+import { BANDS_READER, statesBandsAnew } from "@/entities/normalization/frequency-text";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 
@@ -104,6 +106,29 @@ export function requeueForParts(
       reanalyze: true,
       partsRequeuedAt: at,
     });
+  return due.length;
+}
+
+/**
+ * A post whose frequencies the reader now reads otherwise than when the post was read: until
+ * 2026-12-29 a span was read as its two ends, and "МГц" and "ГГц" were not read at all. 34 of the 44
+ * posts that stated a frequency by then. The version it is read with goes on the post
+ * (`bandsReader`), so it is handed back once.
+ */
+export function bandsReadBefore(d: RawDispatch): boolean {
+  return (
+    d.status === "processed" &&
+    (d.bandsReader ?? 1) < BANDS_READER &&
+    !!d.text.trim() &&
+    statesBandsAnew(postText(d))
+  );
+}
+
+/** Hand up to `limit` such posts back, newest first, as the stale sweep does. */
+export function requeueForBands(dispatches: DispatchRepository, limit: number): number {
+  const due = newestFirst(dispatches.list().filter(bandsReadBefore)).slice(0, Math.max(0, limit));
+  for (const d of due)
+    dispatches.update(d.id, { status: "pending", attempts: 0, error: undefined, reanalyze: true });
   return due.length;
 }
 
