@@ -290,6 +290,7 @@ describe("the vote and the objection on the server: ledger and switch", () => {
     postsFiledUnder: async () => [],
     askedClaimIds: async () => [],
     realErrorVerdicts: async () => [],
+    knownAnswerRows: async () => [],
     challengerVerdicts: async () => [],
     recordControl: async () => {},
     controlVerdicts: async () =>

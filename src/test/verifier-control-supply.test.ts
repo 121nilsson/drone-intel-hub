@@ -559,6 +559,7 @@ describe("the hourly job, with a claim that was already an altered control", () 
             language,
           })),
       realErrorVerdicts: async () => [],
+      knownAnswerRows: async () => [],
       challengerVerdicts: async () => [],
       usedToday: async () => ({ input: 0, output: 0 }),
       recordUsage: async () => {},
@@ -591,6 +592,8 @@ describe("the hourly job, with a claim that was already an altered control", () 
 
   beforeEach(() => {
     vi.stubEnv("AI_VERIFIER", "on");
+    // No known answer is asked: reader-hold.test.ts covers those.
+    vi.stubEnv("READER_HOLD", "off");
     hoisted.chatCompletionOnce.mockResolvedValue({
       ok: true,
       content: JSON.stringify({ answers: [{ ref: "1", verdict: "supported", span: "40 km" }] }),

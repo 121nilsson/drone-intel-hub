@@ -87,6 +87,11 @@ export function SecondReaderPanel() {
             claim stays shown. A &quot;not found&quot; never does.
           </p>
           <p>
+            It reads the values the checks verified last. One it contradicts, quoting the post, is
+            held as unconfirmed where its record on known answers allows; that record is in the
+            controls panel, and each hold can be taken back in the ledger.
+          </p>
+          <p>
             Each claim it confirms, objects to or stops acting on is in the{" "}
             <Link to="/ledger" className="underline">
               ledger
@@ -121,7 +126,8 @@ export function SecondReaderPanel() {
                   ]}
                 />
                 {counts.supported} supported · {counts.unsupported} unsupported · {counts.uncertain}{" "}
-                uncertain · {counts.objected} objected, not counted
+                uncertain · {counts.objected} objected, not counted · {counts.held} verified values
+                held as unconfirmed
               </>
             }
           />

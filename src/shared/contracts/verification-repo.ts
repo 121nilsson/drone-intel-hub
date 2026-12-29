@@ -1,14 +1,17 @@
 import type { StoredEntailmentVerdict } from "@/entities/drone/types";
 import type { ImageText } from "@/entities/dispatch/types";
+import type { KNOWN_ANSWER_KIND, KnownAnswerRow } from "@/entities/drone/known-answers";
 import type { ControlKind } from "@/entities/drone/verifier-controls";
 import type { ChallengerControlRow } from "@/entities/drone/challenger";
 import type { RealErrorAnswer, RealErrorKind } from "@/entities/drone/real-error-controls";
 
 /**
  * A kind the reader's vote rests on, the challenger's own true control (challenger.ts), or a
- * real-error kind, which is measured only (real-error-controls.ts).
+ * real-error kind, which is measured only (real-error-controls.ts), or a known answer, which decides
+ * whether the reader may hold a verified value (known-answers.ts).
  */
-export type StoredControlKind = ControlKind | "challenger_true" | RealErrorKind;
+export type StoredControlKind =
+  ControlKind | "challenger_true" | RealErrorKind | typeof KNOWN_ANSWER_KIND;
 
 /**
  * Storage the server-side verification jobs (deterministic run, second reader, verifier controls)
@@ -112,6 +115,8 @@ export interface VerifierControlRecords {
   controlVerdicts(entailmentVersion: string): Promise<ControlVerdictRow[]>;
   /** The second reader's verdicts on the real-error kinds, for this entailment version. */
   realErrorVerdicts(entailmentVersion: string): Promise<RealErrorAnswer[]>;
+  /** The readers' answers about known answers, for this entailment version. */
+  knownAnswerRows(entailmentVersion: string): Promise<KnownAnswerRow[]>;
   /** The challenger's true controls for this entailment version, with the model that answered. */
   challengerVerdicts(entailmentVersion: string): Promise<ChallengerControlRow[]>;
 }

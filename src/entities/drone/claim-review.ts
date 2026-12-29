@@ -134,8 +134,8 @@ export function claimCounts(c: SpecClaim): boolean {
 /**
  * How firmly a counted claim stands. "confirmed": an analyst, an applied unit correction, a
  * passed verification, or a second reader holding a vote vouches for it. "unconfirmed": nothing
- * could settle it. "unchecked": nothing has looked yet, which counts as before and never as
- * confirmed (plan §14). Consensus lets unconfirmed claims stand only while nothing in the spec is
+ * could settle it, or the second reader holds what the checks passed (`readerHolds`). "unchecked":
+ * nothing has looked yet, which counts as before and never as confirmed (plan §14). Consensus lets unconfirmed claims stand only while nothing in the spec is
  * confirmed.
  */
 export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
@@ -143,8 +143,8 @@ export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
 /**
  * Rules that say the value is no property of the system, whoever the sentence is about: no figure in
  * it, an ordered count, a programme's number, a carried thing's range, the
- * limits of a class of drones, the wrong end of a span, a muzzle velocity, a part's price. The second reader was built to
- * settle whom a figure belongs to. Asked about these it answers that the post says so, which is true
+ * limits of a class of drones, the wrong end of a span, a muzzle velocity, a part's price, a radius.
+ * The second reader was built to settle whom a figure belongs to. Asked about these it answers that the post says so, which is true
  * and beside the point: it had confirmed ten such claims on 2026-12-25, all wrong ("less than 24
  * months" to build as endurance, 400 ordered missiles as a load).
  * `identity.namesake` is here for the same reason: the reader is asked whether the post gives Orca
@@ -161,6 +161,7 @@ const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
   "attribute_words.other_end",
   "attribute_words.muzzle_velocity",
   "attribute_words.part_price",
+  "attribute_words.radius",
   "identity.carried",
   "identity.namesake",
 ]);
@@ -190,15 +191,32 @@ export const readerVouches = (c: SpecClaim): boolean =>
  * or an analyst's or a reference's own entry.
  */
 export const readerObjects = (c: SpecClaim): boolean =>
-  c.entailment?.objection === true &&
-  c.entailment.verdict === "contradicted" &&
+  c.entailment?.objection === true && contradicted(c) && c.verification?.state === "uncertain";
+
+/** The second reader contradicted a machine's claim that nobody has ruled on, quoting the post. */
+const contradicted = (c: SpecClaim): boolean =>
+  c.entailment?.verdict === "contradicted" &&
   !!c.entailment.span &&
-  c.verification?.state === "uncertain" &&
   !c.review &&
   !c.autoCorrection?.applied &&
   c.source !== ANALYST_SOURCE &&
   c.extractionEngine !== "analyst" &&
   c.extractionEngine !== "reference";
+
+/** A claim the checks verified and the second reader contradicted: what a hold can rest on. */
+export const readerCouldHold = (c: SpecClaim): boolean =>
+  c.verification?.state === "verified" && contradicted(c);
+
+/**
+ * The second reader's hold on a verified claim (reader-hold.ts): it is unconfirmed, and still counts
+ * as an unconfirmed figure does. Read from the claim as it is now, so a hold ends at once when its
+ * reading or the verdict changes, before the run that takes the marker off.
+ */
+export const readerHolds = (c: SpecClaim): boolean =>
+  !!c.readerHold &&
+  !c.readerHold.releasedAt &&
+  c.readerHold.claimFingerprint === c.entailment?.claimFingerprint &&
+  readerCouldHold(c);
 
 /** The quote is only in text a model read from an image of the post (verification `image_text`). */
 export const fromImage = (c: SpecClaim): boolean =>
@@ -234,7 +252,7 @@ export const waitsForKnownOutlet = (c: SpecClaim): boolean =>
 
 function gradeOfChecks(c: SpecClaim): ClaimGrade {
   if (c.autoCorrection?.applied && c.autoCorrection.kind === "unit") return "confirmed";
-  if (c.verification?.state === "verified") return "confirmed";
+  if (c.verification?.state === "verified") return readerHolds(c) ? "unconfirmed" : "confirmed";
   if (c.verification?.state === "uncertain") {
     // The second reader reads `text` only, so it never confirms a figure a model's transcription
     // alone carries: that takes the image reader's own vote.

@@ -19,6 +19,7 @@ import {
 } from "@/shared/infra/media/media.functions";
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
+import { releaseReaderHold } from "@/shared/infra/verification/reader-hold.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { useDrones, useSources } from "@/shared/infra/use-services";
 import type { LedgerFacets, LedgerState } from "@/shared/contracts/ledger-repo";
@@ -673,6 +674,14 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
         )}
         {e.action === "verifier_path_held" && !e.reversedBy && (
           <ReleasePathHold rule={e.targetId} onDone={onReleased} />
+        )}
+        {e.action === "entailment_hold_applied" && !e.reversedBy && (
+          <TakeBack
+            question="Take the hold off this value? It is confirmed again, and is not held again unless the value or its report is read anew."
+            taken="Taken back. The value is confirmed when a page is next opened."
+            run={() => releaseReaderHold({ data: { target: e.targetId } })}
+            onDone={onReleased}
+          />
         )}
         {e.action === "relation_auto_demoted" && !e.reversedBy && (
           <PutBackRelation target={e.targetId} />

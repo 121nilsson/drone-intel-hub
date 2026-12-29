@@ -304,6 +304,7 @@ function fakeRepo(posts: PostTextRow[], seed: ControlRecord[] = []) {
           language,
         })),
     realErrorVerdicts: async () => [],
+    knownAnswerRows: async () => [],
     challengerVerdicts: async (v) =>
       controls
         .filter((c) => c.entailmentVersion === v && c.kind === "challenger_true")
@@ -356,6 +357,8 @@ const asControl = (over: Partial<ControlRecord>): ControlRecord => ({
 
 beforeEach(() => {
   vi.stubEnv("AI_VERIFIER", "on");
+  // No known answer is asked: reader-hold.test.ts covers those.
+  vi.stubEnv("READER_HOLD", "off");
 });
 afterEach(() => {
   setServerServices(null);

@@ -113,8 +113,11 @@ votes and new sources move the number; reading the whole archive again does not.
    Confirmed values read by hand on 2026-12-28 were wrong in 13 of 150 (8.7 %, 5 to 14). Six were a
    namesake's (Boeing's Orca with the figures of CiS's ORKA drone), which `identity.namesake` now holds
    (`src/entities/drone/verification-namesake.ts`): it took back 30 confirmed values, all six among them. It
-   was fitted to those six, so what is left takes a new sample. Next largest was one event shown as a
-   capability (3).
+   was fitted to those six, so a new sample was read on 2026-12-29: 17 of 200 wrong (8.5 %, 5 to 13), none a
+   namesake's. Five were one event shown as a capability, five another variant's figure. The second
+   reader read a verified value only when it had been uncertain or audited; it now reads them all, last
+   in its queue, and holds what it contradicts as unconfirmed
+   (`src/entities/drone/reader-hold.ts`, switch `reader_hold`), on a record earned on known answers.
 2. **External answers**: Wikidata is built: the loop `evaluation:external` (switch
    `external_answers`, `src/shared/infra/evaluation/external-answers.ts`) turns a catalogue figure
    that a matching Wikidata item also states into a known answer (`eval_corpus` with origin

@@ -137,7 +137,8 @@ export const shadowOutcome = (r: {
  */
 export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => {
   if (!r.ran) return { status: "skipped", summary: r.reason };
-  const summary = `${r.posts} post(s), ${r.claims} claim(s): ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.deferred} post(s) deferred (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`;
+  const verified = r.verifiedPosts ? ` and ${r.verifiedPosts} for verified claims` : "";
+  const summary = `${r.posts} post(s)${verified}, ${r.claims} claim(s): ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.deferred} post(s) deferred (${r.reason}); ${r.tokens.input} in / ${r.tokens.output} out tokens`;
   if (r.unanswered + r.noReader > r.posts)
     return { status: "alert", summary: r.posts ? summary : nothingDone(r.reason, summary) };
   return { status: !r.posts && stoppedByBudget(r.reason) ? "skipped" : "ok", summary };
@@ -149,10 +150,13 @@ export const entailmentOutcome = (r: SecondReaderRun): TaskOutcome => {
  * control due the run did what there was to do.
  */
 export const controlsOutcome = (r: VerifierControlRun): TaskOutcome => ({
-  status: r.ran && (r.nothingDue || r.asked + r.realErrors.asked > 0) ? "ok" : "skipped",
+  status:
+    r.ran && (r.nothingDue || r.asked + r.realErrors.asked + r.knownAnswers.asked > 0)
+      ? "ok"
+      : "skipped",
   summary:
-    r.ran && r.asked + r.realErrors.asked > 0
-      ? `${r.asked} control(s): ${r.byKind.altered} altered, ${r.byKind.true} true, ${r.byKind.wrong_system} wrong system; ${r.falseSupports} false support(s), ${r.falseObjections} false objection(s); ${r.realErrors.supported} of ${r.realErrors.asked} real-error control(s) supported; answers: ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`
+    r.ran && r.asked + r.realErrors.asked + r.knownAnswers.asked > 0
+      ? `${r.asked} control(s): ${r.byKind.altered} altered, ${r.byKind.true} true, ${r.byKind.wrong_system} wrong system; ${r.falseSupports} false support(s), ${r.falseObjections} false objection(s); ${r.realErrors.supported} of ${r.realErrors.asked} real-error control(s) supported; ${r.knownAnswers.contradicted} of ${r.knownAnswers.asked} known answer(s) contradicted; answers: ${r.supported} supported, ${r.unsupported} unsupported, ${r.uncertain} uncertain; ${r.tokens.input} in / ${r.tokens.output} out tokens (${r.reason})`
       : r.reason,
 });
 

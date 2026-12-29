@@ -49,6 +49,7 @@ import {
   recordUsage,
 } from "@/shared/infra/verification/entailment.server";
 import { outputStop } from "@/shared/infra/loop-budget.server";
+import { askKnownAnswers } from "@/shared/infra/verification/reader-hold.server";
 
 /**
  * The verifier controls (migrations/025, 032): the second reader is shown claims whose answer is
@@ -66,7 +67,8 @@ import { outputStop } from "@/shared/infra/loop-budget.server";
  * altered, a true and a wrong-system control, never the same kind twice.
  *
  * After those, a few controls shaped like the errors real claims have (real-error-controls.ts). They
- * are stored under kinds of their own and move no vote.
+ * are stored under kinds of their own and move no vote. Between the two come the known answers
+ * (known-answers.ts), which decide whether a reader may hold a verified value (reader-hold.server.ts).
  *
  * Measured only. Nothing here writes to the catalogue, and nothing here reads the audit seed set
  * (verification_audit). The reader, its prompt, its provider order and its daily ceiling are the
@@ -180,6 +182,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       ...empty,
       byKind: byKind(),
       realErrors: { asked: 0, supported: 0 },
+      knownAnswers: { asked: 0, contradicted: 0 },
       tokens,
     };
   if (!autonomySwitchEnabled("ai_verifier"))
@@ -189,6 +192,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       ...empty,
       byKind: byKind(),
       realErrors: { asked: 0, supported: 0 },
+      knownAnswers: { asked: 0, contradicted: 0 },
       tokens,
     };
   let options = readerOptions();
@@ -199,6 +203,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
       ...empty,
       byKind: byKind(),
       realErrors: { asked: 0, supported: 0 },
+      knownAnswers: { asked: 0, contradicted: 0 },
       tokens,
     };
 
@@ -261,6 +266,7 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   const counts = { ...empty };
   const kinds = byKind();
   const realErrors = { asked: 0, supported: 0 };
+  const knownAnswers = { asked: 0, contradicted: 0 };
   // The same question a real one is: an altered control changes the value, a wrong-system
   // control the system, and a true control nothing.
   const picks = forVotes.map(({ candidate, kind }): ControlPick => {
@@ -383,6 +389,14 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
   let asking = picks.length;
   try {
     await askAll(picks);
+    if (!stop && options.length) {
+      const known = await askKnownAnswers(all, options);
+      knownAnswers.asked = known.asked;
+      knownAnswers.contradicted = known.contradicted;
+      asking += known.asked;
+      tokens.input += known.tokens.input;
+      tokens.output += known.tokens.output;
+    }
     if (!stop) {
       // Built only now: nothing about these can delay a control a vote waits for, or its order.
       const real = await realErrorPicks(all, options, picks, (verdict) => {
@@ -394,14 +408,14 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
     }
   } finally {
     // Whatever stopped the loop, the controls already answered are on the record.
-    if (counts.asked + realErrors.asked)
+    if (counts.asked + realErrors.asked + knownAnswers.asked)
       await recordAutonomyEvent({
         action: "verifier_control_run",
         actor: "verifier-controls",
         actorKind: "verifier",
         targetCollection: "verifier_controls",
         targetId: "run",
-        after: { ...counts, kinds, realErrors },
+        after: { ...counts, kinds, realErrors, knownAnswers },
         reversible: false,
       });
   }
@@ -412,11 +426,12 @@ export async function runVerifierControls(): Promise<VerifierControlRun> {
     ran: true,
     ...(asking ? {} : { nothingDue: true }),
     reason: asking
-      ? `${base}; asked ${counts.asked + realErrors.asked}, ${noAnswer} had no reader answer`
+      ? `${base}; asked ${counts.asked + realErrors.asked + knownAnswers.asked}, ${noAnswer} had no reader answer`
       : base,
     ...counts,
     byKind: kinds,
     realErrors,
+    knownAnswers,
     tokens,
   };
 }

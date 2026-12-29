@@ -1,5 +1,5 @@
 import { toleranceFor } from "@/entities/normalization/core-registry";
-import { claimGrade, isSearchOnly, readerObjects } from "./claim-review";
+import { claimGrade, isSearchOnly, readerHolds, readerObjects } from "./claim-review";
 import { rawPoint } from "./consensus";
 import { attributeSemantic } from "./spec-engine";
 import { clusterObservations } from "./verification-sources";
@@ -89,7 +89,14 @@ export function groundAgainst(
   )
     return "checks";
   if (readerObjects(other)) return "reader";
-  if (claimGrade(picked) === "confirmed" && claimGrade(other) !== "confirmed") return "confirmed";
+  // A report the reader holds passed the checks: setting it aside would take it out of the count,
+  // which a hold never does, and the verdict would outlive the hold.
+  if (
+    claimGrade(picked) === "confirmed" &&
+    claimGrade(other) !== "confirmed" &&
+    !readerHolds(other)
+  )
+    return "confirmed";
   // A page only our own search knows is no observation: two of them would outvote a followed outlet.
   if (isSearchOnly(picked) && !isSearchOnly(other)) return undefined;
   const groups = clusterObservations(among.filter((c) => !isSearchOnly(c)));
@@ -101,9 +108,11 @@ export function groundAgainst(
   return undefined;
 }
 
-/** The picked report itself must stand: not rejected, not objected to. */
+/** The picked report itself must stand: not rejected, not objected to, not held by the reader. */
 export function pickStands(picked: SpecClaim): boolean {
-  return picked.verification?.state !== "rejected" && !readerObjects(picked);
+  return (
+    picked.verification?.state !== "rejected" && !readerObjects(picked) && !readerHolds(picked)
+  );
 }
 
 export interface GroundAudit {

@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { fetchReaderHold } from "@/shared/infra/verification/reader-hold.functions";
 import { fetchChallengerStatus } from "@/shared/infra/verification/challenger.functions";
 import { fetchAuditStatus } from "@/shared/infra/verification/verification.functions";
 import { fetchProbeReport } from "@/shared/infra/evaluation/probes.functions";
@@ -18,6 +19,9 @@ export function useControls() {
 
 const challenger = () => fetchChallengerStatus();
 export const useChallenger = () => useShared("autonomy:challenger", challenger);
+
+const hold = () => fetchReaderHold();
+export const useReaderHold = () => useShared("autonomy:reader-hold", hold);
 
 const probes = () => fetchProbeReport();
 export const useProbeReport = () => useShared("autonomy:probes", probes);

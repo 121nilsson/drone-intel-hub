@@ -1,3 +1,4 @@
+import type { KnownAnswerRow } from "@/entities/drone/known-answers";
 import type { ImageText } from "@/entities/dispatch/types";
 import type { ChallengerControlRow } from "@/entities/drone/challenger";
 import { REAL_ERROR_KINDS, type RealErrorAnswer } from "@/entities/drone/real-error-controls";
@@ -125,6 +126,12 @@ export function createPostgresVerificationRepo(): VerificationRepo {
       return await db()<RealErrorAnswer[]>`
         select kind, verdict, model from verifier_controls
          where entailment_version = ${entailmentVersion} and kind = any(${[...REAL_ERROR_KINDS]})`;
+    },
+
+    async knownAnswerRows(entailmentVersion) {
+      return await db()<KnownAnswerRow[]>`
+        select claim_id as "claimId", verdict, model from verifier_controls
+         where entailment_version = ${entailmentVersion} and kind = 'known_answer'`;
     },
 
     async challengerVerdicts(entailmentVersion) {

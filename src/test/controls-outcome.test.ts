@@ -13,6 +13,7 @@ const run: VerifierControlRun = {
   falseObjections: 0,
   byKind: { altered: 0, true: 10, wrong_system: 10 },
   realErrors: { asked: 0, supported: 0 },
+  knownAnswers: { asked: 0, contradicted: 0 },
   tokens: { input: 74749, output: 9391 },
 };
 
@@ -39,4 +40,14 @@ it("is a skip when no reader answered, and ok when no control was due", () => {
     status: "ok",
     summary: "no claim to control",
   });
+});
+
+it("counts a run that asked only known answers", () => {
+  const { status, summary } = controlsOutcome({
+    ...run,
+    asked: 0,
+    knownAnswers: { asked: 10, contradicted: 1 },
+  });
+  expect(status).toBe("ok");
+  expect(summary).toContain("1 of 10 known answer(s) contradicted");
 });

@@ -9,7 +9,8 @@
  *    (a detection range as the range, a top speed as the cruise speed);
  *  - named system: a verified claim asked about another system the same post names;
  *  - one-off event: a sentence saying what one system did once is put into the post, and the figure
- *    is asked about as the system's specification. The reader's instruction tells the two apart.
+ *    is asked about as the system's specification. The reader's instruction does not mention the
+ *    difference: it asks whether the text states the figure, which it does.
  * A "supported" is a false support on all three.
  *
  * Measured only. The kinds are a type of their own, stored under their own names and read by their

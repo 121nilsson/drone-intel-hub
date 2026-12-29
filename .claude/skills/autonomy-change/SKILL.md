@@ -66,7 +66,10 @@ disagree; a discard by age carries a reason in `Candidate.agedOut` and counts in
 The deterministic verdict acts in consensus (`claimGrade`, `claimCounts`). The second reader's
 "supported" confirms an uncertain claim only where its injected controls give it a vote
 (`entities/drone/reader-vote.ts`); its "contradicted" removes an uncertain claim from the count only
-where its true controls give it an objection vote, and "not found" never does. A new reader of consensus
+where its true controls give it an objection vote, and "not found" never does. A verified claim it
+contradicts, quoting the post, is held as unconfirmed and stays counted, where its model family has
+earned that on known answers (`entities/drone/reader-hold.ts`, `entities/drone/known-answers.ts`,
+switch `reader_hold`). A new reader of consensus
 earns its say from machine evidence - controls, survival in the ledger, invariants - never from a
 person's sample, and the UI says what it acts on.
 
