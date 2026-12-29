@@ -13,7 +13,7 @@ import type { Drone, SupplyComponent } from "./types";
 /** Makers that are a description of not knowing the maker, or of several. */
 const NO_MAKER = /^unknown|unnamed|unidentified|suppliers?$|^domestic\b|\(cn\)$/i;
 /** A designation: letters and digits in one word ("R500", "MD-550", "STM32"). */
-const DESIGNATION = /(?<![\p{L}\p{N}])\p{L}{1,8}-?\d{1,4}\p{L}{0,3}(?![\p{L}\p{N}])/gu;
+export const DESIGNATION = /(?<![\p{L}\p{N}])\p{L}{1,8}-?\d{1,4}\p{L}{0,3}(?![\p{L}\p{N}])/gu;
 
 /** "F110 turbofan", "DLE60": the part is named by its designation. */
 export const hasDesignation = (part: string): boolean => part.search(DESIGNATION) >= 0;

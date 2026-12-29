@@ -23,6 +23,7 @@ import { buildConflictMap, intakeAliasClaims } from "@/entities/drone/alias-clai
 import { toRFLink } from "@/entities/normalization/apply";
 import { verifyNewClaims } from "@/entities/drone/verification";
 import { originFor, UNKNOWN_ORIGIN, withOriginClaim } from "@/entities/drone/origin-audit";
+import { operatorsFor } from "@/entities/drone/operator-audit";
 import { factKeys, without } from "@/entities/drone/intake-record";
 import { claimProcessingRef } from "./processing-lineage";
 
@@ -102,7 +103,8 @@ export function promote(
           })),
         }
       : {}),
-    operators: e.operators,
+    // Likewise its own: the top-level list belongs to the post.
+    operators: operatorsFor(e, { name }),
     propulsion: e.propulsion ?? "Unknown",
     ...(e.propulsionId ? { propulsionId: e.propulsionId } : {}),
     ...(e.installation?.trim() ? { installation: e.installation.trim() } : {}),

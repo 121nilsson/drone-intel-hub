@@ -52,7 +52,8 @@ export type RepairKind =
   | "payloads"
   | "components"
   | "starting_data"
-  | "event_date";
+  | "event_date"
+  | "operators";
 
 const CRUISE = new RegExp(cue("cruiseSpeed"), "iu");
 

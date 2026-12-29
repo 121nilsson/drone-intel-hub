@@ -33,21 +33,21 @@ function completeness(p: Procurement): number {
  */
 export function groupSameDeal(
   rows: readonly Procurement[],
-): { contract: Procurement; reports: number }[] {
+): { contract: Procurement; reports: number; ids: string[] }[] {
   const groups = new Map<string, Procurement[]>();
-  for (const p of rows) {
-    const k = dealKey(p);
+  const keys = rows.map(dealKey);
+  for (const [i, p] of rows.entries()) {
+    const k = keys[i]!;
     groups.set(k, [...(groups.get(k) ?? []), p]);
   }
-  const out: { contract: Procurement; reports: number }[] = [];
+  const out: { contract: Procurement; reports: number; ids: string[] }[] = [];
   const seen = new Set<string>();
-  for (const p of rows) {
-    const k = dealKey(p);
+  for (const k of keys) {
     if (seen.has(k)) continue;
     seen.add(k);
     const group = groups.get(k)!;
     const best = group.reduce((a, b) => (completeness(b) > completeness(a) ? b : a));
-    out.push({ contract: best, reports: group.length });
+    out.push({ contract: best, reports: group.length, ids: group.map((x) => x.id) });
   }
   return out;
 }
