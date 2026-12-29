@@ -98,6 +98,19 @@ describe("relation gate", () => {
     expect(relationGate(rival).pass).toBe(false);
   });
 
+  it("reads a large archive against the whole catalogue in seconds, not minutes", () => {
+    // The hourly job took six minutes here on 2026-12-28 and the server was restarted as hung.
+    const others = Array.from({ length: 1800 }, (_, i) =>
+      drone(`o${i}`, `System ${i}`, { aliases: [1, 2, 3, 4].map((n) => `Alias ${n}-${i}`) }),
+    );
+    const many = Array.from({ length: 300 }, (_, i) =>
+      post(`m${i}`, `Outlet ${i}`, "A Geran-3 flew over the coast at night. ".repeat(5)),
+    );
+    const start = performance.now();
+    expect(relationSupport(geran3, geran2, others, many).reports).toBe(300);
+    expect(performance.now() - start).toBeLessThan(4000);
+  });
+
   it("is not enough with one source", () => {
     const one = relationSupport(geran3, geran2, [], posts.slice(0, 1));
     expect(relationGate(one).reasons[0]).toContain("1/2");

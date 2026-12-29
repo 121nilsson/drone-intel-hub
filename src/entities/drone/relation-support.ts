@@ -113,6 +113,41 @@ export function relationSupport(
   };
 }
 
+export interface NamedTogether {
+  /** Independent sources that name the child at all. */
+  child: number;
+  /** Independent sources that name it and the parent in one sentence. */
+  both: number;
+}
+
+/** How many independent sources ever name the two in one sentence, whatever they say of them. */
+export function namedTogether(
+  child: Drone,
+  parent: Drone,
+  posts: readonly SupportPost[],
+  ctx?: IndependenceContext,
+): NamedTogether {
+  const [ofChild, ofParent] = [child, parent].map((d) => catalogNames(d).map(foldName));
+  const named = (s: string, names: readonly string[]) =>
+    names.some((n) => positions(s, n).length > 0);
+  const naming = posts.flatMap((post) => {
+    const sentences = sentencesOf(post.text)
+      .map(foldName)
+      .filter((s) => named(s, ofChild!));
+    return sentences.length ? [{ post, both: sentences.some((s) => named(s, ofParent!)) }] : [];
+  });
+  return {
+    child: sourceCount(
+      naming.map((n) => n.post),
+      ctx,
+    ),
+    both: sourceCount(
+      naming.filter((n) => n.both).map((n) => n.post),
+      ctx,
+    ),
+  };
+}
+
 export interface RelationGate {
   pass: boolean;
   reasons: string[];

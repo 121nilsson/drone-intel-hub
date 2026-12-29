@@ -56,7 +56,7 @@ export const AUTONOMY_SWITCHES = {
     env: "IDENTITY_AUTOAPPLY",
     default: true,
     description:
-      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. It also returns a stored alias nobody decided on to candidate when the name is another entry's own or only describes a family, the merge gate holds the two entries apart, and fewer than two independent sources say the two are one system, and reads the posts filed through it again, and returns a stored variant link that the catalogue's own links or numbers contradict. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
+      "Lets the identity loop approve a candidate alias that two independent sources tie to the system and none to another, and a variant relation that two independent sources state and none contradicts, and take either back when the archive stops saying so. It also returns a stored alias nobody decided on to candidate when the name is another entry's own or only describes a family, the merge gate holds the two entries apart, and fewer than two independent sources say the two are one system, and reads the posts filed through it again, and returns a stored variant link that the catalogue's own links or numbers contradict, or that neither a name, a maker nor two sources naming the two together support. Every apply and withdrawal is written to the ledger. Off leaves every alias candidate for an analyst.",
   },
   identity_merge: {
     env: "IDENTITY_MERGE",

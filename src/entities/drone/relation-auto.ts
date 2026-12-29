@@ -3,6 +3,7 @@ import { catalogNames } from "./catalog-names";
 import { designationRelation, isModificationOf } from "./designation";
 import { canonicalId } from "./identity-group";
 import { carriedHistory, reapplyCheck, withdrawal } from "./reapply";
+import { MIN_RELATION_SOURCES, type NamedTogether } from "./relation-support";
 import { declined, isRelationActive, lineage, relationProblem } from "./system-hierarchy";
 import type { AliasClaim, Drone, RelationAutoDecision, SystemRelationClaim } from "./types";
 
@@ -144,6 +145,15 @@ const takenBack = (c: AliasClaim): boolean =>
   !c.demotedAuto.revokedAt &&
   (c.status === "candidate" || c.status === "rejected");
 
+/** Whether a name of the entry's own, or its maker, is one its parent's line has too. */
+function tiedTo(child: Drone, line: readonly Drone[]): boolean {
+  const { manufacturer } = child;
+  return (
+    line.some((d) => manufacturer && d.manufacturer && namesMeet(manufacturer, d.manufacturer)) ||
+    ownNames(child).some((n) => line.some((d) => catalogNames(d).some((m) => namesMeet(n, m))))
+  );
+}
+
 /**
  * The alias a link stood on, when the name has gone back to the family it belongs to and nothing
  * else ties the two: no word of the entry's own name, and a maker the family does not have. OWE
@@ -155,12 +165,7 @@ function stoodOnAlias(child: Drone, parent: Drone, catalog: readonly Drone[]): s
   const line = [parent, ...lineage(parent, catalog)];
   const ids = new Set(line.map((d) => d.id));
   const claim = child.aliasClaims?.find((c) => takenBack(c) && ids.has(c.demotedAuto!.ownerId));
-  if (!claim || line.some((d) => d.manufacturer && namesMeet(child.manufacturer!, d.manufacturer)))
-    return undefined;
-  const tied = ownNames(child).some((n) =>
-    line.some((d) => catalogNames(d).some((m) => namesMeet(n, m))),
-  );
-  return tied ? undefined : claim.alias;
+  return claim && !tiedTo(child, line) ? claim.alias : undefined;
 }
 
 function contradiction(
@@ -207,17 +212,48 @@ export function contradictedRelation(
   claim: SystemRelationClaim,
   catalog: readonly Drone[],
 ): { reason: string; ownParentId?: string } | undefined {
-  if (
-    claim.kind !== "variant_of" ||
-    claim.status !== "verified" ||
-    claim.review ||
-    claim.auto ||
-    claim.demotedAuto
-  )
-    return undefined;
+  if (!undecided(claim)) return undefined;
   const byId = new Map(catalog.map((d) => [d.id, d]));
   const parent = byId.get(claim.targetSystemId);
   return parent && contradiction(child, parent, byId);
+}
+
+/** A stored variant relation neither an analyst nor the archive has decided on. */
+const undecided = (claim: SystemRelationClaim): boolean =>
+  claim.kind === "variant_of" &&
+  claim.status === "verified" &&
+  !claim.review &&
+  !claim.auto &&
+  !claim.demotedAuto;
+
+/**
+ * Whether nothing in the catalogue but the link itself ties the two: neither a name nor a maker. Of
+ * the stored links on 2026-12-29, 18 had no tie. What the reports say settles those
+ * (`untiedReason`).
+ */
+export function untiedRelation(
+  child: Drone,
+  claim: SystemRelationClaim,
+  catalog: readonly Drone[],
+): boolean {
+  const parent = undecided(claim) && catalog.find((d) => d.id === claim.targetSystemId);
+  return !!parent && !tiedTo(child, [parent, ...lineage(parent, catalog)]);
+}
+
+/**
+ * Why a link nothing ties is not to be relied on, or undefined. Two systems of one family are named
+ * together sooner or later. When two independent sources name the entry and fewer than two ever name
+ * it beside its parent, the link has nothing behind it: AN-2 was a variant of the FP-1 drone,
+ * General Atomics' Block 5 of the Israeli Arrow 2, and the Kinzhal missile of the Tor. An entry with
+ * less written about it is left alone, since silence says nothing there.
+ */
+export function untiedReason(
+  child: Drone,
+  parent: Drone,
+  named: NamedTogether,
+): string | undefined {
+  if (named.child < MIN_RELATION_SOURCES || named.both >= MIN_RELATION_SOURCES) return undefined;
+  return `neither its name nor its maker ties ${child.name} to ${parent.name}, and ${named.both} of the ${named.child} independent sources that name it name the two together (${MIN_RELATION_SOURCES} needed)`;
 }
 
 /** A stored relation the system returned to candidate, and nobody has decided on since. */
@@ -239,7 +275,7 @@ export function demoteRelation(
   child: Drone,
   parent: Drone,
   claim: SystemRelationClaim,
-  why: { reason: string; ownParentId?: string },
+  why: { reason: string; ownParentId?: string; together?: number },
   at: string,
 ): { child: Drone; parent: Drone } {
   const clearedLink = child.variantOfId === parent.id;
@@ -256,6 +292,7 @@ export function demoteRelation(
           at,
           reason: why.reason,
           ...(why.ownParentId ? { ownParentId: why.ownParentId } : {}),
+          ...(why.together !== undefined ? { together: why.together } : {}),
           ...(clearedLink ? { clearedLink: true as const } : {}),
           ...(clearedListing ? { clearedListing: true as const } : {}),
         },
@@ -333,16 +370,22 @@ export function settleRelationOverruled(child: Drone, claimId: string, at: strin
 /**
  * Whether what returned the relation is gone: the catalogue's links, with the relation put back, no
  * longer contradict it, and storing it makes no cycle and no second parent. An entry whose own link
- * named another parent and now names none says nothing for this one: the archive or an analyst does.
+ * named another parent and now names none says nothing for this one: the archive or an analyst does. One
+ * returned because reports do not name the two together needs `named`, what they say now.
  */
 export function relationDemotionLapsed(
   child: Drone,
   claim: SystemRelationClaim,
   catalog: readonly Drone[],
+  named?: NamedTogether,
 ): boolean {
   if (!relationDemotionInForce(claim)) return false;
   const byId = new Map(catalog.map((d) => [d.id, d]));
   const parent = byId.get(claim.targetSystemId);
+  if (parent && claim.demotedAuto!.together !== undefined) {
+    const tied = tiedTo(child, [parent, ...lineage(parent, catalog)]);
+    if (!tied && (!named || named.both < MIN_RELATION_SOURCES)) return false;
+  }
   if (!parent || (claim.demotedAuto!.ownParentId && !ownParent(child, byId))) return false;
   const back = restoreRelation(child, parent, claim.id, "", child.updatedAt ?? "");
   if (!back || contradiction(back.child, parent, byId)) return false;

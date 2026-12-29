@@ -12,9 +12,12 @@ import {
   relationReapplyCheck,
   restoreRelation,
   settleRelationOverruled,
+  untiedReason,
+  untiedRelation,
   variantClaim,
 } from "@/entities/drone/relation-auto";
 import {
+  namedTogether,
   relationGate,
   relationSupport,
   type RelationSupport,
@@ -45,9 +48,10 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
  * candidate with the time it was looked at, so it shows to an analyst and is not re-read at once.
  *
  * A stored relation nobody decided on goes back to being a candidate when the catalogue's own links
- * contradict it, when the two are numbered models of one series, or when it stood on an alias since
- * taken back (relation-auto.ts `contradictedRelation`), under a cap and ledger kinds of its own.
- * It is put back when the links stop contradicting it, by the nightly breaker, or by an analyst on
+ * contradict it, when the two are numbered models of one series, when it stood on an alias since
+ * taken back (relation-auto.ts `contradictedRelation`), or when neither name nor maker ties the two
+ * and the reports do not name them together (`untiedReason`), under a cap and ledger kinds of its own.
+ * It is put back when its reason is gone, by the nightly breaker, or by an analyst on
  * the Ledger row or the dossier, and is not returned a second time.
  *
  * Only `variant_of` is applied here. Merges, splits, family classes and origin have loops of
@@ -252,7 +256,7 @@ export async function runRelationPromotion(
     const inGroup = (d: Drone, id: string) => d.id === id || (d.viewOf?.includes(id) ?? false);
     const groupOf = (id: string) => view.find((d) => inGroup(d, id));
 
-    const supportFor = async (child: Drone, parent: Drone) => {
+    const postsNaming = async (child: Drone) => {
       const seen = new Map<string, SupportPost>();
       for (const name of catalogNames(groupOf(child.id) ?? child).slice(0, 3))
         for (const r of await services.verification.postsMentioning(name, POSTS_PER_RELATION))
@@ -266,9 +270,30 @@ export async function runRelationPromotion(
             ...(r.injectionSuspect ? { injectionFlagged: true } : {}),
             ...(r.injectionCleared ? { injectionCleared: true } : {}),
           });
+      return [...seen.values()];
+    };
+    const supportFor = async (child: Drone, parent: Drone) => {
       const others = view.filter((d) => !inGroup(d, child.id) && !inGroup(d, parent.id));
-      const support = relationSupport(child, parent, others, [...seen.values()], independence.ctx);
+      const support = relationSupport(
+        child,
+        parent,
+        others,
+        await postsNaming(child),
+        independence.ctx,
+      );
       return { support, gate: relationGate(support) };
+    };
+    /** What the reports say of a pair nothing else ties, asked once a day and within the run's checks. */
+    const namedNow = async (child: Drone, parent: Drone, claim: SystemRelationClaim) => {
+      if (report.checked >= maxChecks || !olderThan(claim.autoCheckedAt, now.getTime()))
+        return undefined;
+      report.checked++;
+      return namedTogether(
+        groupOf(child.id) ?? child,
+        groupOf(parent.id) ?? parent,
+        await postsNaming(child),
+        independence.ctx,
+      );
     };
 
     // 1. Withdraw what no longer holds, first, so a withdrawal is never starved by approvals.
@@ -334,8 +359,13 @@ export async function runRelationPromotion(
             reason: `${child.name}: an analyst confirmed "variant of ${name}", which the system had returned to candidate; it is not returned again`,
           });
         } else {
-          if (!parent || !relationDemotionLapsed(child, claim, drones.list())) continue;
-          const why = "nothing in the catalogue contradicts it any more";
+          if (!parent) continue;
+          const together = claim.demotedAuto.together !== undefined;
+          const named = together ? await namedNow(child, parent, claim) : undefined;
+          if (!relationDemotionLapsed(child, claim, drones.list(), named)) continue;
+          const why = together
+            ? "a name, a maker or the reports tie the two now"
+            : "nothing in the catalogue contradicts it any more";
           const back = restoreRelation(child, parent, claim.id, why, at);
           if (!back) continue;
           write(back);
@@ -354,7 +384,17 @@ export async function runRelationPromotion(
         .filter((claim) => contradictedRelation(drones.get(id)!, claim, catalog))
         .map((claim) => ({ id, claimId: claim.id })),
     );
-    const maxDemote = !contradicted.length
+    const untied = catalog.flatMap(({ id }) =>
+      (drones.get(id)?.relations ?? [])
+        .filter(
+          (claim) =>
+            olderThan(claim.autoCheckedAt, now.getTime()) &&
+            untiedRelation(drones.get(id)!, claim, catalog),
+        )
+        .map((claim) => ({ id, claimId: claim.id })),
+    );
+    const doubted = [...contradicted, ...untied];
+    const maxDemote = !doubted.length
       ? 0
       : (opts.maxDemote ??
         (
@@ -365,14 +405,29 @@ export async function runRelationPromotion(
             now,
           )
         ).cap);
-    for (const { id, claimId } of contradicted) {
+    for (const { id, claimId } of doubted) {
       if (report.demoted.length >= maxDemote) break;
       // Asked again: returning one of two relations that contradict each other settles the other.
       const child = drones.get(id)!;
       const claim = child.relations?.find((r) => r.id === claimId);
-      const why = claim && contradictedRelation(child, claim, drones.list());
       const parent = claim && drones.get(claim.targetSystemId);
-      if (!claim || !why || !parent) continue;
+      if (!claim || !parent) continue;
+      let why: { reason: string; ownParentId?: string; together?: number } | undefined =
+        contradictedRelation(child, claim, drones.list());
+      if (!why && untiedRelation(child, claim, drones.list())) {
+        const named = await namedNow(child, parent, claim);
+        if (!named) continue;
+        const reason = untiedReason(child, parent, named);
+        if (reason) why = { reason, together: named.both };
+        else {
+          // Asked again tomorrow, not every hour.
+          const relations = child.relations!.map((r) =>
+            r.id === claimId ? { ...r, autoCheckedAt: at } : r,
+          );
+          drones.upsert({ ...child, relations });
+        }
+      }
+      if (!why) continue;
       const next = demoteRelation(child, parent, claim, why, at);
       write(next);
       const target = `${id}/${claimId}`;

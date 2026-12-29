@@ -1671,6 +1671,8 @@ export interface RelationDemotion {
   reason: string;
   /** The parent the entry's own link named instead; absent when the other entry's link decided. */
   ownParentId?: string;
+  /** Independent sources that named the two in one sentence, when it was too few that decided. */
+  together?: number;
   /** The entry's own link named the parent too, and was removed with the relation. */
   clearedLink?: true;
   /** The parent listed the entry as its variant, and the entry was taken off the list. */

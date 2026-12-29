@@ -315,6 +315,64 @@ describe("a stored relation the catalogue's own links contradict", () => {
     expect([r.revoked, r.demoted]).toEqual([[], []]);
   });
 
+  describe("that neither a name nor a maker ties", () => {
+    const pair = (over: Partial<Drone> = {}) => [
+      drone("kinzhal", "Kinzhal", {
+        manufacturer: "Perm Powder Plant",
+        variantOfId: "tor",
+        relations: [copy("tor")],
+        ...over,
+      }),
+      drone("tor", "Tor", { manufacturer: "Almaz-Antey", variantIds: ["kinzhal"] }),
+    ];
+    const apart = [
+      row("k1", "Militarnyi", "A MiG-31 carried the Kinzhal missile."),
+      row("k2", "TWZ", "The plant makes parts for the Kinzhal. A Tor stood nearby."),
+    ];
+    const both = [
+      row("k3", "Naval News", "The Kinzhal is the Tor at sea."),
+      row("k4", "CSIS", "Russia sails the Kinzhal, a Tor for ships."),
+    ];
+    const later = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
+
+    it("goes back to candidate when reports never name the two together, and returns when they do", async () => {
+      const posts = [...apart];
+      const env = await setup(pair(), posts);
+      expect((await runRelationPromotion({ now: NOW })).demoted).toEqual([
+        "kinzhal/rel-tor-variant_of",
+      ]);
+      const child = await env.stored("kinzhal");
+      expect(child.variantOfId).toBeUndefined();
+      expect(child.relations![0]).toMatchObject({
+        status: "candidate",
+        demotedAuto: { together: 0, clearedLink: true, clearedListing: true },
+      });
+      expect(env.events[0]!.reason).toContain("0 of the 2 independent sources");
+
+      expect((await runRelationPromotion({ now: later(25) })).demotionsWithdrawn).toEqual([]);
+      posts.push(...both);
+      expect((await runRelationPromotion({ now: later(50) })).demotionsWithdrawn).toEqual([
+        "kinzhal/rel-tor-variant_of",
+      ]);
+      expect(await env.stored("kinzhal")).toMatchObject({
+        variantOfId: "tor",
+        relations: [{ status: "verified" }],
+      });
+      expect((await env.stored("tor")).variantIds).toEqual(["kinzhal"]);
+    });
+
+    it.each([
+      ["two sources name them together", pair(), [...apart, ...both]],
+      ["one source writes of it at all", pair(), apart.slice(0, 1)],
+      ["they have one maker", pair({ manufacturer: "Almaz-Antey Corporation" }), apart],
+      ["one name holds the other", pair({ name: "Tor-M2" }), apart],
+    ])("stays when %s", async (_why, drones, posts) => {
+      const env = await setup(drones, posts);
+      expect((await runRelationPromotion({ now: NOW })).demoted).toEqual([]);
+      expect((await env.stored("kinzhal")).relations![0]!.status).toBe("verified");
+    });
+  });
+
   it("reads no contradiction from a link that was turned down", async () => {
     const no = { verdict: "rejected" as const, by: "analyst" as const, at: "2026-11-03" };
     await setup(
