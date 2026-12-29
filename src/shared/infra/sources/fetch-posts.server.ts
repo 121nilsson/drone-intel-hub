@@ -30,6 +30,7 @@ import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-r
 import { catalogueOf } from "@/shared/infra/catalog-view";
 import { mediaSummary, storePendingMedia } from "@/shared/infra/media/store-media.server";
 import type { MediaPhase } from "@/entities/media/media-step";
+import { postsOfDeals } from "@/shared/infra/ingest/deal-posts.server";
 import { postsWithLostFigures } from "@/shared/infra/ingest/reread-posts.server";
 import { pruneRepeatedCandidates } from "@/shared/infra/ingest/prune-candidates";
 import {
@@ -505,6 +506,7 @@ export async function fetchAllSources(
         apply: mode === "on",
         terms: taxonomies.terms(),
         dispatches,
+        dealPosts: await postsOfDeals({ drones, procurements, dispatches }, store),
         candidates,
         maxEntries: CATALOG_REPAIR_MAX_ENTRIES,
         // Without the held verifier paths a figure on one would look verified: none is put back.
@@ -564,7 +566,7 @@ export async function fetchAllSources(
       if (mode === "on") await recordCatalogRepair(repaired);
       if (repaired.entries.length)
         console.log(
-          `[sources:sync] catalog repair${mode === "on" ? "" : " (preview, nothing written)"}: ${repaired.drones} entr${repaired.drones === 1 ? "y" : "ies"}, ${repaired.procurementsAdded} procurement(s) filed, ${repaired.linksNarrowed} deal(s) taken off systems they do not name, ${repaired.linksMarked} marked as linked by the headline${repaired.linksDeferred ? ` (${repaired.linksDeferred} more left for the next sync)` : ""}${repaired.deferred ? `, ${repaired.deferred} more entr${repaired.deferred === 1 ? "y" : "ies"} left for the next sync` : ""}`,
+          `[sources:sync] catalog repair${mode === "on" ? "" : " (preview, nothing written)"}: ${repaired.drones} entr${repaired.drones === 1 ? "y" : "ies"}, ${repaired.procurementsAdded} procurement(s) filed, ${repaired.linksNarrowed} deal(s) taken off systems they are not about, ${repaired.linksMarked} marked as linked by the headline${repaired.linksDeferred ? ` (${repaired.linksDeferred} more left for the next sync)` : ""}${repaired.deferred ? `, ${repaired.deferred} more entr${repaired.deferred === 1 ? "y" : "ies"} left for the next sync` : ""}`,
         );
       // Candidates an earlier reading of the same post left behind.
       const pruned = pruneRepeatedCandidates(candidates, dispatches, { apply: mode === "on" });

@@ -4,6 +4,7 @@ import type { Drone } from "@/entities/drone/types";
 import { ordinaryNames } from "@/entities/drone/verification-ordinary";
 import { dealKind, dealQuote } from "./deal-kind";
 import { isProductionFigure } from "./display";
+import { asideIn } from "./passing-mention";
 import type { DealLinks, Procurement } from "./types";
 
 /**
@@ -120,8 +121,11 @@ function writtenAsName(text: string, at: number, written: string, name: string):
 const COUNTS_OR_DATES =
   /^\s+(?:thousand|million|billion|trillion|mln|bn|тис|тыс|млн|млрд|міль|милл|jan|feb|mar(?:ch)?\b|apr|may\b|june?\b|july?\b|aug|sept?|oct|nov|dec|січн|лют|берез|квіт|трав|черв|лип|серп|верес|жовт|листоп|груд|январ|феврал|март|апрел|мая|июн|июл|август|сентяб|октяб|нояб|декаб)/iu;
 
+/** Whether the name written at `from`..`to` says nothing of what the text is about. */
+type Aside = (from: number, to: number) => boolean;
+
 /** How a text writes a name in its own script: as the name, only as a common word, or not at all. */
-function writing(text: string, name: string): "name" | "word" | undefined {
+function writing(text: string, name: string, aside?: Aside): "name" | "word" | undefined {
   const n = plain(name).trim();
   if (n.length < 3 || !loose(text).includes(loosened(n))) return undefined;
   const t = plain(text);
@@ -133,7 +137,8 @@ function writing(text: string, name: string): "name" | "word" | undefined {
     // "IRIS-T" is not the IRIS satellite, nor "SHARK-M" a Shark; "Patriot-based" is Patriot.
     const longer = /^-[\p{Lu}\p{N}]/u.test(after);
     const counted = /\s\p{N}+$/u.test(m[1]!) && COUNTS_OR_DATES.test(after);
-    if (!longer && !counted && writtenAsName(t, m.index, m[1]!, n)) return "name";
+    const named = !longer && !counted && writtenAsName(t, m.index, m[1]!, n);
+    if (named && !aside?.(m.index, m.index + m[0].length)) return "name";
     found = "word";
   }
   return found;
@@ -150,11 +155,20 @@ const writesFolded = (text: string, name: string, entry: Drone) =>
   mentionsName(text, name) &&
   !ordinaryNames(text, [entry]).own.has(name);
 
-/** The systems among `systems` that `text` names. */
-export function namedIn(text: string, systems: readonly SystemRef[]): SystemRef[] {
+/** Where a system's name written at `from`..`to` ends, all its names read: "MQ-9" in "MQ-9 Reaper". */
+function wholeNameEnd(text: string, names: readonly string[], from: number, to: number): number {
+  const at = (start: number, n: string) =>
+    text.slice(start, start + n.length).toLowerCase() === n.toLowerCase() ? start + n.length : to;
+  return Math.max(to, ...names.flatMap((n) => [at(from, n), at(to + 1, n)]));
+}
+
+/** The systems among `systems` that `text` names, elsewhere than where `aside` says it counts not. */
+export function namedIn(text: string, systems: readonly SystemRef[], aside?: Aside): SystemRef[] {
   return systems.filter((s) => {
     const names = namesOf(s);
-    const written = names.map((n) => writing(text, n));
+    const whole: Aside | undefined =
+      aside && ((from, to) => aside(from, wholeNameEnd(text, names.map(plain), from, to)));
+    const written = names.map((n) => writing(text, n, whole));
     if (written.includes("name")) return true;
     // Folding would read the common word or the date just refused as the name after all.
     const { entry } = s;
@@ -214,8 +228,12 @@ const headlineSpeaksFor = (p: DealText) => {
   return kind === "contract" || kind === "budget" || kind === "unstated" || isProductionFigure(p);
 };
 
+/** The systems a deal's quote says it is about, and does not only mention (passing-mention.ts). */
+export const dealtIn = (deal: DealText, systems: readonly SystemRef[]): SystemRef[] =>
+  namedIn(quoteOf(deal), systems, asideIn(deal));
+
 /**
- * The systems of `systems` a deal belongs to: those its quote names, else the one its headline is
+ * The systems of `systems` a deal belongs to: those its quote is about, else the one its headline is
  * about. `pool` is every system the headline could name, so that one naming two decides nothing.
  */
 export function linkedSystems(
@@ -225,7 +243,7 @@ export function linkedSystems(
   pool: readonly SystemRef[],
 ): { systems: SystemRef[]; linkedBy?: "headline" } {
   const quote = quoteOf(deal);
-  const named = namedIn(quote, systems);
+  const named = dealtIn(deal, systems);
   if (named.length || !headline || !headlineSpeaksFor(deal)) return { systems: named };
   const subject = headlineSubject(headline, pool);
   const linked = subject ? systems.filter((s) => same(s, subject)) : [];
@@ -286,6 +304,29 @@ export function withLinks(p: Procurement, links: DealLinks, linkedBy?: "headline
   };
 }
 
+/** What a record's stored ids and names stand for, in the order they are stored. */
+function refsOf(p: Procurement, ctx: Pick<LinkContext, "entryFor" | "entryNamed">) {
+  const ids = (p.systemIds ?? []).map((id): SystemRef => {
+    const entry = ctx.entryFor(id);
+    return entry ? entryRef(entry) : { name: id, id };
+  });
+  const names = (p.systemNames ?? []).map((name): SystemRef => {
+    const entry = ctx.entryNamed(name, ids);
+    return entry ? entryRef(entry) : { name };
+  });
+  return { ids, names };
+}
+
+/** Whether only its post's headline can say if a record keeps its links: its quote names none. */
+export function needsHeadline(
+  p: Procurement,
+  ctx: Pick<LinkContext, "entryFor" | "entryNamed">,
+): boolean {
+  if (p.linksKept || !((p.systemIds?.length ?? 0) + (p.systemNames?.length ?? 0))) return false;
+  const { ids, names } = refsOf(p, ctx);
+  return !dealtIn(p, [...ids, ...names]).length;
+}
+
 /**
  * A stored record with the links today's rule gives it, from among those it has: nothing is added.
  * Ids and names were collected separately and do not line up, so each is judged by what it stands
@@ -296,14 +337,7 @@ export function narrowLinks(p: Procurement, ctx: LinkContext): Procurement | und
   const ids = p.systemIds ?? [];
   const names = p.systemNames ?? [];
   if (p.linksKept || !(ids.length + names.length)) return undefined;
-  const idRefs = ids.map((id): SystemRef => {
-    const entry = ctx.entryFor(id);
-    return entry ? entryRef(entry) : { name: id, id };
-  });
-  const nameRefs = names.map((name): SystemRef => {
-    const entry = ctx.entryNamed(name, idRefs);
-    return entry ? entryRef(entry) : { name };
-  });
+  const { ids: idRefs, names: nameRefs } = refsOf(p, ctx);
   const refs = [...idRefs, ...nameRefs];
   const headline = ctx.headlineFor(p);
   const pool = [...ctx.pool, ...refs.filter((r) => !r.id)];

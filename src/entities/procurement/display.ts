@@ -230,6 +230,10 @@ export function splitBuyer(customer: string | undefined): { name: string; rest: 
  */
 const WEIGHT = /^([\d.,\s]*\d)\s*pounds?$/i;
 
+/** An amount that is no money at all: such a record tells of no deal. */
+export const isWeight = (p: Pick<Procurement, "amount">): boolean =>
+  WEIGHT.test((p.amount ?? "").trim());
+
 /**
  * The amount as the pages write money (money-format.ts), with the stored wording when it differs.
  * The notes hold the quote it was read from, which gives a bare figure its currency and an amount
@@ -255,7 +259,7 @@ const asAmount = (p: Pick<Procurement, "currency" | "notes">) => ({
 /** The amount the page shows, unrounded: two deals of one report may round to the same text. */
 export function dealAmount(p: Pick<Procurement, "amount" | "currency" | "notes">) {
   const stored = (p.amount ?? "").trim();
-  return stored && !WEIGHT.test(stored) ? moneyAmount(stored, asAmount(p)) : undefined;
+  return stored && !isWeight(p) ? moneyAmount(stored, asAmount(p)) : undefined;
 }
 
 const decode = (u: string) => u.replace(/&#0*38;|&amp;/g, "&");

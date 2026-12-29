@@ -99,10 +99,11 @@ export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksU
             </EmptyState>
           )}
           <Start graph={graph} onPick={go} />
-          {graph.unnamedDealSystems > 0 && (
+          {graph.unnamedDealSystems + graph.notDeals > 0 && (
             <p className="text-xs text-muted-foreground">
               Left out: {plural(graph.unnamedDealSystems, "link")} from a deal to a system that its
-              quote does not name.
+              quote is not about, and {plural(graph.notDeals, "sum")} on the Procurement page that{" "}
+              {graph.notDeals === 1 ? "is" : "are"} no deal, such as a unit price.
             </p>
           )}
         </>

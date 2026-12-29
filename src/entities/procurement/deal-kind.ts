@@ -1,4 +1,4 @@
-import { isProductionFigure } from "./display";
+import { isProductionFigure, isWeight } from "./display";
 import type { Procurement } from "./types";
 
 /**
@@ -18,6 +18,14 @@ export const DEAL_KINDS: readonly DealKind[] = [
   "other",
   "unstated",
 ];
+
+/**
+ * Kinds of sum that somebody gives somebody for something. A company's worth, its own books, a unit
+ * price or a production rate ties no supplier to a buyer.
+ */
+export const isDeal = (kind: DealKind): boolean => kind !== "valuation" && kind !== "other";
+/** Kinds with a supplier and a buyer. A budget and an aid package name who pays and who gets. */
+export const hasParties = (kind: DealKind): boolean => kind === "contract" || kind === "unstated";
 
 type DealText = Pick<Procurement, "amount" | "notes" | "customer" | "currency">;
 
@@ -52,10 +60,13 @@ function sentences(quote: string): { text: string; start: number }[] {
 /** The digits an amount opens with, as the quote writes them: "€1,5 мільярди" → "1,5". */
 const digitsOf = (amount: string | undefined) => /\d(?:[\d.,\s]*\d)?/.exec(amount ?? "")?.[0];
 
-/** The sentence that states the amount, and where in it. Undefined when the quote has not got it. */
+/**
+ * The sentence that states the amount, where in it, and where in the quote the sentence starts
+ * (`at`). Undefined when the quote has not got it.
+ */
 export function amountSentence(
   p: Pick<Procurement, "amount" | "notes">,
-): { sentence: string; from: number; to: number } | undefined {
+): { sentence: string; at: number; from: number; to: number } | undefined {
   const digits = digitsOf(p.amount);
   if (!digits) return undefined;
   const { quote } = dealQuote(p);
@@ -65,7 +76,8 @@ export function amountSentence(
   const s = sentences(quote)
     .filter((x) => x.start <= at.index)
     .at(-1)!;
-  return { sentence: s.text, from: at.index - s.start, to: at.index - s.start + digits.length };
+  const from = at.index - s.start;
+  return { sentence: s.text, at: s.start, from, to: from + digits.length };
 }
 
 const re = (source: string) => new RegExp(source, "giu");
@@ -107,7 +119,7 @@ const WORDS: Record<Exclude<DealKind, "unstated">, RegExp> = {
   ),
   valuation: re(
     [
-      String.raw`\bvaluation\b|\bvalu(?:es|ed|ing)\s+the\s+company\b|\bequity\s+funding\b|\ball-cash\b|\bmarket\s+cap\w*\b|\bIPO\b|\bunicorn\b`,
+      String.raw`\bvaluation\b|\bvalu(?:es|ed|ing)\s+the\s+(?:company|business|firm)\b|\bequity\s+funding\b|\ball-cash\b|\bmarket\s+cap\w*\b|\bIPO\b|\bunicorn\b`,
       String.raw`\b(?:pre-?seed|seed|series\s+[A-F]|funding|financing|investment)\s+(?:funding\s+)?round\b|\bseries\s+[A-F]\b|\bseed\s+(?:funding|investments?)\b`,
       String.raw`\brais(?:e|ed|es|ing)\s+(?:\p{L}+\s+){0,3}(?=[$€£])|\bcash\s+offer\b|\btakeover\s+(?:bid|offer|of)\b|\bmerger\b|\bstealth\s+with\b`,
       String.raw`\b(?:acquir\w+|acquisition\s+of|buy\w*|bought)\b(?=[^.,;]{0,40}\b(?:maker|firm|company|manufacturer|start-?up|developer|stake|shares)\b(?!\s+(?:said|says)))`,
@@ -120,6 +132,14 @@ const WORDS: Record<Exclude<DealKind, "unstated">, RegExp> = {
       String.raw`\b(?:each|apiece|per\s+(?:unit|piece|missile|drone|round|shot|share|copy|flight\s+hour|day|month|year))\b|(?<!\p{L})шт(?!\p{L})|\b(?:unit|flyaway)\s+(?:cost|price)\b`,
       // A company's own books.
       String.raw`\b(?:revenues?|net\s+(?:profit|loss|income)|quarterly\s+sales|dividend\w*|backlog)\b|(?<!\p{L})(?:вируч|выруч|прибут|прибыл)\p{L}*`,
+      String.raw`\bsales\s+(?:rose|grew|jumped|climbed|increased|fell|declined|dropped)\b|\b(?:first|second|third|fourth)-quarter\s+sales\b`,
+      String.raw`\bself-fund\w*|\bequity\b(?!\s+funding)|\bcommitment\s+to\s+(?:build|invest)\b|(?<!\p{L})(?:інвестува|инвестирова)\p{L}*`,
+      // What one costs on average or at least, and what was lost with it.
+      String.raw`\baverage\s+(?:price|cost)\b|\baverage\s+of\s+[$€£]|(?<!\b(?:contract|award|deal|order)\s+)\bstarts?\s+at\b`,
+      // Not what a thing bought is for: "interceptors that destroy drones, worth ...".
+      String.raw`(?<!\b(?:replac\w*|that|which|to|can|could|will|would)\s+)\bdestroy(?:s|ed|ing)?\b(?=(?:(?!\b(?:contract|award|deal|order))[^.;]){0,90}\bworth\b)`,
+      // What a shop asks, not what a buyer agreed to.
+      String.raw`\bvouchers?\b|\b(?:reduced|discounted|retail)\s+price\b`,
       String.raw`\b(?:is|will\s+be|are)\s+investing\b|\b(?:has|have)\s+(?:put|invested)\b|\binvestment\s+program(?:me)?\b`,
       // Losses, crime, fines.
       String.raw`\b(?:damages?|losses|lost|stolen|fraud\w*|fined?|bribe\w*|midterms)\b|(?<!\p{L})(?:збит|штраф)\p{L}*`,
@@ -147,7 +167,7 @@ const REACH = 160;
  * names nothing.
  */
 export function dealKind(p: DealText): DealKind {
-  if (isProductionFigure(p)) return "other";
+  if (isProductionFigure(p) || isWeight(p)) return "other";
   const at = amountSentence(p);
   const { label, quote } = dealQuote(p);
   const own = nearest(at?.sentence ?? quote, at?.from ?? 0, at?.to ?? 0);

@@ -41,17 +41,20 @@ export const KINDS: Record<LinkKind, KindInfo> = {
   deal_for: {
     label: "is about",
     inverse: "is the subject of",
-    measured: { right: 31, read: 40, at: "2026-12-29" },
+    // This and the next two: read by one who did not write the rules, without knowing which links
+    // the rules kept, on deals the rules were not fitted to. A quote that settles nothing is not right.
+    measured: { right: 42, read: 50, at: "2026-12-29" },
   },
   supplied_by: {
     label: "is supplied by",
     inverse: "supplies",
-    measured: { right: 34, read: 40, at: "2026-12-29" },
+    measured: { right: 44, read: 50, at: "2026-12-29" },
   },
   bought_by: {
     label: "is bought by",
     inverse: "buys",
-    measured: { right: 36, read: 41, at: "2026-12-29" },
+    // Every such link on the half of the deals that was read.
+    measured: { right: 20, read: 20, at: "2026-12-29" },
   },
   in_part_family: { label: "shares its name with", inverse: "is the name of" },
   same_model_name: { label: "has the same model name as", inverse: "has the same model name as" },

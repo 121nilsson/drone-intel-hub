@@ -2,6 +2,7 @@ import { isActivitySpec } from "@/entities/drone/activity";
 import { claimCounts, claimGrade } from "@/entities/drone/claim-review";
 import type { Drone } from "@/entities/drone/types";
 import { isIncidentKind } from "@/entities/incident/types";
+import { isWeight } from "@/entities/procurement/display";
 import type { Procurement } from "@/entities/procurement/types";
 import { isFinancialSpec } from "@/entities/procurement/routing";
 import type { Gave } from "./filters";
@@ -44,7 +45,7 @@ export function resultsByPost(
       if (!isIncidentKind(e.kind))
         for (const id of new Set(e.sources.map((s) => s.sourceId))) if (id) of(id).otherEvents++;
   }
-  for (const p of procurements) if (p.sourceId) of(p.sourceId).contracts++;
+  for (const p of procurements) if (p.sourceId && !isWeight(p)) of(p.sourceId).contracts++;
   return out;
 }
 

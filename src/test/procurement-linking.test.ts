@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone } from "@/entities/drone/types";
-import { entryRef, namedIn } from "@/entities/procurement/linking";
+import { dealtIn, entryRef, namedIn } from "@/entities/procurement/linking";
 import { contractsForDrone } from "@/entities/procurement/match";
 import { procurementSystemRefs } from "@/entities/procurement/presentation";
 import { procurementsFrom } from "@/entities/procurement/routing";
@@ -9,6 +9,7 @@ import type { Procurement } from "@/entities/procurement/types";
 import { repairRemovals } from "@/features/autonomy/repair-removals";
 import type { DroneRepository, ProcurementRepository } from "@/shared/contracts/repository";
 import { restoreDealLinks } from "@/shared/infra/catalog/repair-restore";
+import { postsOfDeals } from "@/shared/infra/ingest/deal-posts.server";
 import { repairCatalog, repairLedgerEntry } from "@/shared/infra/ingest/repair-catalog";
 
 /** Which system a deal is filed under. The sentences are from the live database, 2026-12-28. */
@@ -131,6 +132,80 @@ const filed = (evidence: string, value: string, headline: string, systems: [stri
     undefined,
     { post: `${headline}\n\nThe body of the report.`, catalog },
   )[0]!;
+
+describe("a sentence that names a system in passing", () => {
+  const about = (notes: string, amount = "$10 million") =>
+    dealtIn(
+      { amount, notes: `Contract value: ${notes}` },
+      catalog.map((d) => entryRef(d)),
+    ).map((s) => s.name);
+
+  it.each([
+    ["Seven companies won $10 million to design a Patriot replacement"],
+    ["A contract of $10 million to replace the Army's ageing Patriot"],
+    ["$10 million for an interceptor that fills the gap between PAC-3 and Patriot"],
+    ["Aircraft which will accompany the Air Force's F-35 receive $10 million"],
+    ["The project won $10 million, beating the HYDEF proposal"],
+    ["Контракт на $10 million на заміну Patriot"],
+    ["Контракт на $10 million замість застарілих комплексів Patriot"],
+    ["PATRIOT REPLACEMENT WINS $10 MILLION"],
+    ["$10 million to replace the MIM-104 Patriot"],
+  ])("does not make the deal that system's: %s", (notes) => {
+    expect(about(notes)).toEqual([]);
+  });
+
+  it.each([
+    ["$10 million for two Patriot batteries to replace those donated", ["Patriot"]],
+    ["The old launchers are replaced by Patriot for $10 million", ["Patriot"]],
+    ["$10 million for multi-year contracts like PAC-3", ["PAC-3"]],
+    ["A joint venture between RTX and MBDA won $10 million for Patriot", ["Patriot"]],
+    ["A $10 million Patriot deal, a Patriot replacement comes later", ["Patriot"]],
+    ["A $10 million contract to replace Soviet launchers with Patriot", ["Patriot"]],
+    ["A $10 million contract based on earlier orders for Patriot", ["Patriot"]],
+    ["The $10 million award went to a team led by Raytheon for Patriot", ["Patriot"]],
+    ["Raytheon teams with Rheinmetall on Patriot in a $10 million contract", ["Patriot"]],
+    ["Контракт на $10 million: замінить С-300 на Patriot", ["Patriot"]],
+    ["Польша вместо С-300 купит Patriot за $10 million", ["Patriot"]],
+    ["Польша за $10 million заменит комплексы С-300 новыми Patriot", ["Patriot"]],
+    ["A $10 million contract for the Nyx Patriot replacement", ["Nyx"]],
+    ["Угода на $10 million, аналогічна контракту на Patriot", ["Patriot"]],
+    ["$10 million to replace Patriot missiles sent to Ukraine", ["Patriot"]],
+    ["$10 million to replace donated Patriot missiles", ["Patriot"]],
+    ["The Army will spend $10 million to $60 million for Patriot", ["Patriot"]],
+    ["The contract grew from $10 million to $2 billion for Patriot", ["Patriot"]],
+  ])("keeps what is bought: %s", (notes, names) => {
+    expect(about(notes)).toEqual(names);
+  });
+
+  it("reads a name in two parts as one", () => {
+    const reaper = entry("reaper", "MQ-9 Reaper", { aliases: ["MQ-9"] });
+    const seahawk = entry("seahawk", "MH-60R", { aliases: ["Seahawk"] });
+    const linked = (notes: string) =>
+      dealtIn({ amount: "$10 million", notes: `Contract value: ${notes}` }, [
+        entryRef(reaper),
+        entryRef(seahawk),
+      ]).map((s) => s.name);
+    expect(linked("$10 million to design an MQ-9 Reaper replacement")).toEqual([]);
+    expect(linked("$10 million for an MH-60R Seahawk successor")).toEqual([]);
+    expect(linked("$10 million to replace the MH-60R Seahawk")).toEqual([]);
+    expect(linked("$10 million for MQ-9 Reaper parts")).toEqual(["MQ-9 Reaper"]);
+  });
+
+  it("gives each sum in a list its own system", () => {
+    const list =
+      "It has $1.1 billion for Patriot, $967 million for Nyx and $568 million for HYDEF.";
+    expect(about(list, "$1.1 billion")).toEqual(["Patriot"]);
+    expect(about(list, "$967 million")).toEqual(["Nyx"]);
+    expect(about(list, "$568 million")).toEqual(["HYDEF"]);
+  });
+
+  it("stays quick on a text made to be slow", () => {
+    const t = performance.now();
+    about(`$10 million ${"replacing the ".repeat(4000)}Patriot`);
+    about(`$10 million ${"$1 for ".repeat(4000)}Patriot`);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+});
 
 describe("a deal the pipeline files", () => {
   it("goes under no system when its sentence is about another", () => {
@@ -290,9 +365,11 @@ const store = (initial: Procurement[], posts: Record<string, string>) => {
   const dispatches = {
     list: () => Object.entries(posts).map(([id, text]) => ({ id, text }) as RawDispatch),
   };
-  const repair = (over: { apply?: boolean; maxEntries?: number } = {}) =>
-    repairCatalog(drones, procurements, { dispatches, ...over });
-  return { procurements, repair, get: (id: string) => deals.find((p) => p.id === id)! };
+  const repair = (
+    over: { apply?: boolean; maxEntries?: number; dealPosts?: readonly RawDispatch[] } = {},
+  ) => repairCatalog(drones, procurements, { dispatches, ...over });
+  const repos = { drones, procurements, dispatches };
+  return { procurements, repos, repair, get: (id: string) => deals.find((p) => p.id === id)! };
 };
 const JAPAN = "Japan to Provide Ukraine With $3.5B in Additional Budget Support";
 
@@ -339,6 +416,27 @@ describe("the repair of stored deals", () => {
     expect(s.repair().entries).toEqual([]);
   });
 
+  it("reads the headline of a post the sync's own window has not got", async () => {
+    const s = store(
+      [
+        deal("old", JAPAN, spectre),
+        deal("recent", JAPAN, spectre),
+        deal("named", "$3.5 billion for Spectre", spectre),
+        deal("unlinked", JAPAN),
+      ],
+      { recent: JAPAN },
+    );
+    const loadByIds = vi.fn(async (_c: string, ids: string[]) =>
+      ids.map((id) => ({ doc: { id, text: JAPAN }, rev: 1 })),
+    );
+    const dealPosts = await postsOfDeals(s.repos, { loadByIds } as never);
+    // Only where the headline decides.
+    expect(loadByIds.mock.calls).toEqual([["dispatches", ["old"]]]);
+    expect(s.repair({ dealPosts }).linksNarrowed).toBe(2);
+    expect(s.get("old").systemIds).toBeUndefined();
+    expect(await postsOfDeals(s.repos, { loadByIds } as never)).toEqual([]);
+  });
+
   it("takes at most the run's cap and leaves the rest for the next", () => {
     const s = store([deal("a", JAPAN, spectre), deal("b", JAPAN, spectre)], { a: JAPAN, b: JAPAN });
     const rep = s.repair({ maxEntries: 1 });
@@ -380,6 +478,9 @@ describe("a product a model read from the post", () => {
     expect(contractsForDrone([quiet, said], patriot).map((p) => p.id)).toEqual(["b"]);
     expect(procurementSystemRefs(quiet, catalog)).toEqual([]);
     expect(procurementSystemRefs(said, catalog)).toEqual([{ name: "Patriot" }]);
+    const aside = deal("c", "$3.5 billion for a Patriot replacement", { product: "Patriot" });
+    expect(contractsForDrone([aside], patriot)).toEqual([]);
+    expect(procurementSystemRefs(aside, catalog)).toEqual([]);
     const plain = { ...quiet, product: "155 mm shells" };
     expect(procurementSystemRefs(plain, catalog)).toEqual([{ name: "155 mm shells" }]);
   });

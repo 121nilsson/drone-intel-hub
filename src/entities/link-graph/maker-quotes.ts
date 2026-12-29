@@ -13,9 +13,12 @@ import { namesAny, type NamesSystem } from "./quote";
  * Saab", "Slavic від компанії Vyriy", "a Leidos-built Seahawk". A sentence in another wording is
  * left alone, however clear it is to a reader. Pure, and no model.
  *
- * What it cannot see: a system of the same name (Lockheed's Valkyrie laser on the U740 Valkyrie), and
- * a denial or a part in words not listed here. "Raytheon makes the F-16 radar" passes: "radar" cannot
- * be listed, since "Saab's Giraffe 1X radar" is right.
+ * "Raytheon makes the F-16 radar" and "a Leidos-built Seahawk MUSV" call the name something the
+ * system is not; "Saab's Giraffe 1X radar" calls it what it is. Which of the two it is, is asked of
+ * the entry (`otherSort`).
+ *
+ * What it cannot see: a system of the same name that the sentence does not call anything, and a
+ * denial or a part in words not listed here.
  */
 
 /** Longest sentence taken: a longer one is a list or a table. */
@@ -90,6 +93,47 @@ const finders = (names: readonly string[]): RegExp[] =>
       return new RegExp(`(?<![\\p{L}\\p{N}])${literal(n)}${inflected}(?![\\p{L}\\p{N}])`, "giu");
     });
 
+/** What a system can be called right after its name, each sort in the languages of our posts. */
+const SORTS: readonly RegExp[] = [
+  "radars?|рлс|радар\\p{L}*|радіолокаційн\\p{L}*|радиолокационн\\p{L}*",
+  "lasers?|лазер\\p{L}*",
+  // "Aircraft" is a helicopter too.
+  "helicopters?|choppers?|aircraft|вертол\\p{L}*|гелікоптер\\p{L}*",
+  "m?usvs?|uuvs?|xluuvs?|boats?|ships?|vessels?|corvettes?|frigates?|submarines?|катер\\p{L}*|кораб\\p{L}*|корвет\\p{L}*|фрегат\\p{L}*",
+  "ugvs?|tanks?|trucks?|howitzers?|танк\\p{L}*|гаубиц\\p{L}*",
+  "fighters?|bombers?|jets?|aircraft|airplanes?|planes?|винищувач\\p{L}*|истребител\\p{L}*|літак\\p{L}*|самол[её]т\\p{L}*|безпілотник\\p{L}*|беспилотник\\p{L}*",
+  "satellites?|спутник\\p{L}*|супутник\\p{L}*",
+  "jammers?|sonars?|turrets?|cameras?|pods?",
+].map((words) => new RegExp(`^(?:${words})$`, "u"));
+
+/**
+ * Whether a sentence calls the system, by the word or two after its name, a sort of thing it is not:
+ * "F-16 radar", where the entry has "F-16 multirole fighters" and no radar by that name. Only when
+ * the entry calls the system another sort beside its name; most entries say too little to go by.
+ */
+function otherSort(system: Drone, systems: readonly RegExp[]): (after: string) => boolean {
+  const sortsIn = (ws: readonly string[]) => SORTS.filter((r) => ws.some((w) => r.test(w)));
+  let own: readonly RegExp[] | undefined;
+  return (after) => {
+    const called = sortsIn(nextWords(after));
+    if (!called.length) return false;
+    if (!own) {
+      // Not `installation`: that is what it is mounted on, a ship for a radar.
+      const names = [system.name, ...system.aliases].join(" . ");
+      const text = system.summary.replace(APOSTROPHE, "’");
+      const beside = spansOf(text, systems).flatMap((x) => [
+        ...nextWords(text.slice(x.to), 3),
+        ...wordsOf(text.slice(Math.max(0, x.from - NEAR_NAME), x.from)).slice(-2),
+      ]);
+      own = sortsIn([...wordsOf(names), ...beside]);
+    }
+    return own.length > 0 && !called.some((sort) => own!.includes(sort));
+  };
+}
+
+/** How far before a name the two words before it are looked for. */
+const NEAR_NAME = 40;
+
 interface Span {
   from: number;
   to: number;
@@ -105,9 +149,9 @@ const wordsOf = (s: string) => (s.match(WORD) ?? []).map((w) => w.toLowerCase())
 const plain = (ws: readonly string[], max: number) =>
   ws.length <= max && !ws.some((w) => BREAKS.test(w) || NOT_SAID.test(w) || OTHER_THING.test(w));
 
-/** The next two words of the same phrase: "F-35 fuselages", "F-16 engine parts". */
-const nextWords = (after: string) =>
-  wordsOf(/^(?:’s)?[\s"»”™®]*([^\n.,;:!?()]*)/u.exec(after)?.[1] ?? "").slice(0, 2);
+/** The next words of the same phrase: "F-35 fuselages", "F-16 engine parts". */
+const nextWords = (after: string, count = 2) =>
+  wordsOf(/^(?:’s)?[\s"»”™®]*([^\n.,;:!?()]*)/u.exec(after)?.[1] ?? "").slice(0, count);
 
 /** "... its Krona", with nobody else named since the maker, whose it could be. */
 function itsOwn(gap: string): boolean {
@@ -184,6 +228,7 @@ function saysWhoMakes(
   sentence: string,
   systems: readonly RegExp[],
   makers: readonly RegExp[],
+  isOther: (after: string) => boolean,
 ): boolean {
   const s = sentence.replace(APOSTROPHE, "’");
   const all = spansOf(s, makers);
@@ -199,6 +244,7 @@ function saysWhoMakes(
       // "anti-Orca", "Orca-like": another system.
       if (/(?:anti|анти)[-\s]$/iu.test(s.slice(0, x.from))) return false;
       if (/^-\p{Ll}/u.test(s.slice(x.to))) return false;
+      if (isOther(s.slice(x.to))) return false;
       if (first && nextWords(s.slice(x.to)).some((w) => OTHER_THING.test(w))) return false;
       // "The Orca (Boeing)", and not "(Boeing has no part in it)".
       if (!first && /\(\s*$/.test(gap) && !/^\s*[,)]/.test(s.slice(m.to))) return false;
@@ -231,9 +277,10 @@ export function makerReader(
   const makers = finders([...known, ...known.map(withoutLegalForm)]);
   const systems = finders(catalogNames(system));
   if (!makers.length || !systems.length) return undefined;
+  const isOther = otherSort(system, systems);
   const holds = (s: string) =>
     s.length <= MAX_SENTENCE &&
-    saysWhoMakes(s, systems, makers) &&
+    saysWhoMakes(s, systems, makers, isOther) &&
     namesSystem(s, system) &&
     namesAny(s, known);
   const mentions = (text: string) => makers.some((re) => text.search(re) >= 0);

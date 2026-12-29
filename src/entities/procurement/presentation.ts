@@ -1,6 +1,8 @@
 import type { Drone } from "@/entities/drone/types";
+import { dealQuote } from "./deal-kind";
 import { presentAmount } from "./display";
 import { namedIn } from "./linking";
+import { asideIn } from "./passing-mention";
 import type { Procurement } from "./types";
 
 export interface ProcurementSystemRef {
@@ -10,10 +12,17 @@ export interface ProcurementSystemRef {
 
 /**
  * Whether the deal's own text has its `product`. A model fills that field from the whole post, so
- * where it is a system's name it may be one the deal's sentence does not mention.
+ * where it is a system's name it may be one the deal's sentence does not mention, or mentions only
+ * in passing ("a Reaper replacement").
  */
-export const quotesProduct = (p: Procurement): boolean =>
-  !!p.product && namedIn(p.notes ?? "", [{ name: p.product }]).length > 0;
+export const quotesProduct = (p: Procurement): boolean => {
+  if (!p.product) return false;
+  const named = [{ name: p.product }];
+  const { quote } = dealQuote(p);
+  return namedIn(quote, named).length
+    ? namedIn(quote, named, asideIn(p)).length > 0
+    : namedIn(p.notes ?? "", named).length > 0;
+};
 
 const isSystemName = (value: string, drones: readonly Drone[]): boolean => {
   const name = value.trim().toLowerCase();

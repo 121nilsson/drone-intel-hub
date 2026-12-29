@@ -1,4 +1,5 @@
 import { KINDS, isWeakKind } from "@/entities/link-graph/kinds";
+import type { DealKind } from "@/entities/procurement/deal-kind";
 import type { DrawnEdge } from "@/entities/link-graph/neighbourhood";
 import {
   otherEnd,
@@ -95,6 +96,12 @@ const FAMILY_NAME: Record<FamilySort, string> = {
   service: "Service",
 };
 
+const DEAL_NAME: Partial<Record<DealKind, string>> = {
+  contract: "Contract",
+  budget: "Budget",
+  aid: "Aid",
+};
+
 /** What a node is, in one line. */
 export function nodeText(graph: LinkGraph, n: LinkNode): string {
   switch (n.type) {
@@ -103,7 +110,7 @@ export function nodeText(graph: LinkGraph, n: LinkNode): string {
     case "organisation":
       return "Organisation";
     case "deal":
-      return "Deal";
+      return (n.deal && DEAL_NAME[n.deal]) ?? "Sum, kind not stated";
     case "part":
       return n.maker ? `Part, ${n.maker}` : "Part";
     case "family":
@@ -115,7 +122,7 @@ export function nodeText(graph: LinkGraph, n: LinkNode): string {
 export function nodeNote(n: LinkNode): string | undefined {
   if (n.type === "family") return "Matched by name: two systems here may carry different models.";
   if (n.type === "deal" && n.unnamedSystems)
-    return `Also filed under ${plural(n.unnamedSystems, "system")} its quote does not name, not drawn.`;
+    return `Also filed under ${plural(n.unnamedSystems, "system")} its quote is not about, not drawn.`;
   return undefined;
 }
 

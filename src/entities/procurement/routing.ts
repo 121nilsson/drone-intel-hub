@@ -1,4 +1,5 @@
 import type { Drone, Extraction, ExtractedSpec, SpecAttribute } from "@/entities/drone/types";
+import { isWeight } from "@/entities/procurement/display";
 import type { Procurement } from "@/entities/procurement/types";
 import { parseMoney } from "@/entities/normalization/currency";
 import { countryCode } from "@/entities/normalization/country";
@@ -165,8 +166,10 @@ export function procurementsFrom(
   });
   const pool = [...catalog.map((d) => entryRef(d)), ...systems.filter((s) => !s.entry)];
   const headline = context.post ? headlineOf(context.post) : undefined;
-  return financial.map((s) => {
+  return financial.flatMap((s) => {
     const amount = String(s.value) + (s.unit ? ` ${s.unit}` : "");
+    // "Carrying a 2,800 pound payload" was filed as a contract of 2,800 pounds.
+    if (isWeight({ amount })) return [];
     const money = parseMoney(amount);
     const notes = `${s.label}${s.evidence ? `: ${s.evidence}` : ""}`.slice(0, 1000);
     const base = {
@@ -241,8 +244,9 @@ export function procurementsFromStoredSpec(
   spec: SpecAttribute,
   now = new Date().toISOString(),
 ): Procurement[] {
-  return spec.claims.map((c) => {
+  return spec.claims.flatMap((c) => {
     const amount = String(c.value) + (spec.unit ? ` ${spec.unit}` : "");
+    if (isWeight({ amount })) return [];
     const money = parseMoney(amount);
     const base = {
       company: drone.manufacturer ?? "Unknown",

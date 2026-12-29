@@ -217,7 +217,7 @@ export async function runTwoTier(
         post: own,
         catalog,
       });
-      if (d.procurementExtractor) {
+      if (d.procurementExtractor && records.length) {
         try {
           const extracted = await d.procurementExtractor(
             raw,

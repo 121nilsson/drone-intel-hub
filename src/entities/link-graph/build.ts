@@ -1,8 +1,10 @@
 import { relationCitationsOf } from "@/entities/drone/link-citations";
 import { declined, storedEdges } from "@/entities/drone/system-hierarchy";
 import type { Drone, LinkCitation, RelationKind } from "@/entities/drone/types";
-import { dealQuote } from "@/entities/procurement/deal-kind";
+import { dealQuote, hasParties, isDeal } from "@/entities/procurement/deal-kind";
 import { dealBuyers, dealGroupSteps, type DealGroup } from "@/entities/procurement/deals";
+import { presentAmount } from "@/entities/procurement/display";
+import { dealtIn, entryRef } from "@/entities/procurement/linking";
 import type { Procurement } from "@/entities/procurement/types";
 import { finish } from "@/lib/steps";
 import { organisationName, organisationNames, organisationReader } from "./organisations";
@@ -74,7 +76,7 @@ export function* linkGraphSteps(
   yield* builders(g, systems, org, namesSystem);
   parts(g, yield* partNodes(systems, org, namesSystem), org);
   yield;
-  yield* dealLinks(g, systems, visible, records, org, namesSystem);
+  yield* dealLinks(g, systems, visible, records, org);
   return g.done();
 }
 
@@ -84,6 +86,7 @@ class Builder {
   readonly nodes = new Map<string, LinkNode>();
   readonly moved = new Map<string, string>();
   unnamedDealSystems = 0;
+  notDeals = 0;
   private readonly links = new Map<
     string,
     { from: string; to: string; kind: LinkKind; reports: LinkReport[]; grouped: boolean }
@@ -142,6 +145,7 @@ class Builder {
       at,
       moved: this.moved,
       unnamedDealSystems: this.unnamedDealSystems,
+      notDeals: this.notDeals,
     };
   }
 }
@@ -286,17 +290,25 @@ function parts(g: Builder, nodes: readonly PartNode[], org: (n: string | undefin
   }
 }
 
+/**
+ * The deals. A sum that is none (a unit price, a company's worth, a production rate) is left out,
+ * and only a kind with two parties is drawn to a supplier and a buyer: read as deals, a quarter's
+ * sales were "supplied by Raytheon" and an EU loan by the Commission.
+ */
 function* dealLinks(
   g: Builder,
   systems: readonly Drone[],
   visible: ReadonlyMap<string, Drone>,
   records: readonly Procurement[],
   org: (n: string | undefined) => string,
-  namesSystem: NamesSystem,
 ): Generator<void> {
   const byName = systemsByName(systems);
   for (const deal of yield* dealGroupSteps(records)) {
     yield;
+    if (!isDeal(deal.kind)) {
+      g.notDeals++;
+      continue;
+    }
     const id = `deal:${deal.contract.id}`;
     // Any record of the deal leads to it.
     for (const other of deal.ids) if (other !== deal.contract.id) g.moved.set(`deal:${other}`, id);
@@ -323,7 +335,7 @@ function* dealLinks(
         if (d && !about.has(d)) about.set(d, d.id);
       }
       for (const [d, ref] of about) {
-        const named = !!quote && namesSystem(quote, d);
+        const named = dealtIn(p, [entryRef(d)]).length > 0;
         const linkedBy = p.linksKept ? ("analyst" as const) : p.linkedBy;
         // Records from before a quote or a headline decided are filed under the post's first system.
         if (!named && !linkedBy) {
@@ -336,6 +348,7 @@ function* dealLinks(
           { ...post, ...filed, ...(named ? {} : { linkedBy }), names: names(named) },
         ]);
       }
+      if (!hasParties(deal.kind)) continue;
       const supplier = org(p.company);
       if (supplier)
         g.link(id, g.org(supplier, p.company), "supplied_by", [
@@ -382,7 +395,8 @@ function dealNode(id: string, deal: DealGroup, unnamedSystems: number): LinkNode
   return {
     id,
     type: "deal",
-    label: [contract.amount, what].filter(Boolean).join(" · "),
+    label: [presentAmount(contract).text, what].filter(Boolean).join(" · "),
+    deal: deal.kind,
     aliases: [],
     refId: contract.id,
     ...(unnamedSystems ? { unnamedSystems } : {}),

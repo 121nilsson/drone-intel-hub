@@ -71,7 +71,7 @@ export interface CatalogRepairReport {
   drones: number;
   /** Procurement records filed from deal figures that were stored as specs. */
   procurementsAdded: number;
-  /** Procurement records that lost links to systems neither their quote nor their headline names. */
+  /** Procurement records that lost links to systems neither their quote nor their headline is about. */
   linksNarrowed: number;
   /** Procurement records now marked as linked by their report's headline, every link kept. */
   linksMarked: number;
@@ -127,6 +127,8 @@ export function repairCatalog(
     now?: number;
     /** The archived posts, for when a claim's post was published. */
     dispatches?: Pick<DispatchRepository, "list">;
+    /** Posts of deals that `dispatches` has not got: a deal is linked by its post's headline. */
+    dealPosts?: readonly Pick<RawDispatch, "id" | "text">[];
     /**
      * The intake candidates, for the origin each report gave: entries written before origins were
      * recorded get them once, from the candidates that created or fed them (origin-audit.ts).
@@ -200,7 +202,7 @@ export function repairCatalog(
     procurements.list().map((p) => `${p.sourceId ?? p.source}|${amountKey(p.amount)}`),
   );
   // The catalogue as the run found it: a deal it files is linked by the rule every deal is.
-  const linksAtStart = linkContext(drones, opts.dispatches);
+  const linksAtStart = linkContext(drones, opts.dispatches, opts.dealPosts);
   const file = (drone: Drone, spec: SpecAttribute) => {
     for (const read of procurementsFromStoredSpec(drone, spec, at)) {
       const p = narrowLinks(read, linksAtStart) ?? read;
@@ -436,7 +438,8 @@ export function repairCatalog(
   rep.drones = changed.size;
   rep.deferred = deferred.size;
 
-  narrowDealLinks(drones, procurements, opts.dispatches, rep, { apply, maxDeals: maxEntries });
+  const links = linkContext(drones, opts.dispatches, opts.dealPosts);
+  narrowDealLinks(links, procurements, rep, { apply, maxDeals: maxEntries });
   return rep;
 }
 
@@ -444,11 +447,12 @@ export function repairCatalog(
 export function linkContext(
   drones: Pick<DroneRepository, "list">,
   dispatches: Pick<DispatchRepository, "list"> | undefined,
+  dealPosts: readonly Pick<RawDispatch, "id" | "text">[] = [],
 ): LinkContext {
   const stored = new Map(drones.list().map((d) => [d.id, d]));
   const view = catalogueOf(drones);
   const shown = new Map(view.map((d) => [d.id, d]));
-  const posts = new Map((dispatches?.list() ?? []).map((p) => [p.id, p.text]));
+  const posts = new Map([...dealPosts, ...(dispatches?.list() ?? [])].map((p) => [p.id, p.text]));
   return {
     entryFor: (id) => shown.get(canonicalId(id, stored)) ?? stored.get(id),
     entryNamed: entryNamer(view),
@@ -465,15 +469,13 @@ const removedLinks = (p: Procurement): RemovedDealLinks => ({
   links: linksOf(p),
 });
 
-/** Takes stored deals off the systems neither their quote nor their headline names (linking.ts). */
+/** Takes stored deals off the systems neither their quote nor their headline is about (linking.ts). */
 function narrowDealLinks(
-  drones: DroneRepository,
+  ctx: LinkContext,
   procurements: ProcurementRepository,
-  dispatches: Pick<DispatchRepository, "list"> | undefined,
   rep: CatalogRepairReport,
   opts: { apply: boolean; maxDeals: number },
 ): void {
-  const ctx = linkContext(drones, dispatches);
   const called = (p: Procurement) => (p.systemNames ?? p.systemIds ?? []).join(", ") || "none";
   for (const p of procurements.list()) {
     const next = narrowLinks(p, ctx);
@@ -515,7 +517,7 @@ const REPAIR_LABEL: Record<RepairEntry["kind"], string> = {
   event_date: "event date(s) read again from the report's wording",
   operators: "entr(ies) without an operator that was a guess or a misreading",
   procurement: "deal(s) filed as procurement",
-  links: "deal(s) taken off systems neither their quote nor their headline names",
+  links: "deal(s) taken off systems neither their quote nor their headline is about",
   headline: "deal(s) marked as linked by their report's headline",
   relations: "relation link(s) copied or counterpart link(s) removed",
   reread: "figure(s) put back that a re-read had dropped",

@@ -1,4 +1,5 @@
 import type { RelationKind } from "@/entities/drone/types";
+import type { DealKind } from "@/entities/procurement/deal-kind";
 
 /**
  * The catalogue as things and the links recorded between them: systems, the parts they carry, the
@@ -21,7 +22,9 @@ export interface LinkNode {
   maker?: string;
   /** Families: what the shared name is the name of. */
   family?: FamilySort;
-  /** Deals: systems it is filed under that its quote does not name. No link is drawn to them. */
+  /** Deals: what the sum is. */
+  deal?: DealKind;
+  /** Deals: systems it is filed under that its quote is not about. No link is drawn to them. */
   unnamedSystems?: number;
 }
 
@@ -85,8 +88,10 @@ export interface LinkGraph {
   at: ReadonlyMap<string, readonly LinkEdge[]>;
   /** Ids that lead to a node under another one: merged entries, every record of a deal. */
   moved: ReadonlyMap<string, string>;
-  /** Links from a deal to a system its quote does not name, left out. */
+  /** Links from a deal to a system its quote is not about, left out. */
   unnamedDealSystems: number;
+  /** Sums on the Procurement page that are no deal, left out. */
+  notDeals: number;
 }
 
 export const otherEnd = (e: Pick<LinkEdge, "from" | "to">, id: string): string =>

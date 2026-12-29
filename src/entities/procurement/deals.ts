@@ -3,7 +3,7 @@ import { finish } from "@/lib/steps";
 import { buyersOf, type Buyer } from "./buyer-key";
 import { dealKind, type DealKind } from "./deal-kind";
 import { agreedAt, dealQuantity, dealStage, deliveryYear, type DealStage } from "./deal-facts";
-import { companyNames, dealAmount, procurementSource } from "./display";
+import { companyNames, dealAmount, isWeight, procurementSource } from "./display";
 import { mentions } from "./linking";
 import { byNewestContract } from "./match";
 import { isUnknown, sameDealSteps } from "./same-deal";
@@ -110,7 +110,8 @@ export interface DealGroup extends Pick<Deal, "contract" | "records" | "kind"> {
 /**
  * The records as deals. A report read twice is one (same-deal.ts), and so is one deal that several
  * outlets reported: added up by record, the $22.9 billion Tomahawk contract would count once for
- * every outlet that wrote about it. Order follows the input.
+ * every outlet that wrote about it. A weight that was read as a price is none. Order follows the
+ * input.
  */
 export const dealGroups = (records: readonly Procurement[]): DealGroup[] =>
   finish(dealGroupSteps(records));
@@ -119,7 +120,7 @@ export const dealGroups = (records: readonly Procurement[]): DealGroup[] =>
 export function* dealGroupSteps(records: readonly Procurement[]): Generator<void, DealGroup[]> {
   const groups: Read[][] = [];
   const idsOf = new Map<Procurement, string[]>();
-  for (const { contract, ids } of yield* sameDealSteps(records)) {
+  for (const { contract, ids } of yield* sameDealSteps(records.filter((p) => !isWeight(p)))) {
     yield;
     idsOf.set(contract, ids);
     const r = read(contract);

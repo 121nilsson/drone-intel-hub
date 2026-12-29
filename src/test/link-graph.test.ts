@@ -172,6 +172,54 @@ describe("link graph: what a link rests on", () => {
     expect(g.unnamedDealSystems).toBe(1);
   });
 
+  it("draws no line to a system the deal is not for", () => {
+    const g = graph(
+      [drone("Reaper"), drone("Kestrel")],
+      [
+        deal("a", { systemIds: ["Reaper"], notes: "$10 million to design a Reaper replacement" }),
+        deal("b", {
+          systemIds: ["Kestrel", "Reaper"],
+          amount: "$90 million",
+          notes: "The army paid $90 million for Kestrel and $4 million for Reaper contracts",
+        }),
+      ],
+    );
+    expect(links(g, "deal_for").map((e) => e.to)).toEqual(["system:Kestrel"]);
+    expect(g.unnamedDealSystems).toBe(2);
+  });
+
+  it("leaves out a sum that is no deal, and gives a budget no supplier", () => {
+    const g = graph(
+      [drone("Kestrel")],
+      [
+        deal("weight", {
+          systemIds: ["Kestrel"],
+          amount: "2,800 POUND",
+          notes: "Kestrel while carrying a 2,800 p",
+        }),
+        deal("sales", { company: "Alpha", notes: "Alpha's sales rose 14% to $10 million" }),
+        deal("budget", {
+          systemIds: ["Kestrel"],
+          company: "Alpha",
+          amount: "$20 million",
+          notes: "The budget has $20 million for Kestrel",
+        }),
+      ],
+    );
+    expect(labels(g, "deal")).toEqual(["$20 million · Alpha"]);
+    expect(links(g, "supplied_by")).toEqual([]);
+    expect(links(g, "deal_for")).toHaveLength(1);
+    expect(g.notDeals).toBe(1);
+  });
+
+  it("writes a deal's sum as the Procurement page does", () => {
+    const label = (amount: string, notes: string) =>
+      labels(graph([], [deal("d", { amount, product: "X", notes })]), "deal")[0];
+    expect(label("10,64 млн ДОЛАРІВ", "контракт на 10,64 млн доларів")).toBe("$10.64 million · X");
+    // Cut by an earlier reader; the quote has the whole of it.
+    expect(label("$4", "A framework contract worth up to $4.2B")).toBe("$4.2 billion · X");
+  });
+
   it("never calls the model's reason a quote", () => {
     const g = graph([
       drone("Kestrel", {

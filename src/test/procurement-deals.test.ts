@@ -29,8 +29,21 @@ describe("what kind of sum a record holds", () => {
     ["Contract value: The start-up reached a valuation of $2 billion", "valuation"],
     ["Contract value: Acme reported quarterly revenue of $2 billion", "other"],
     ["Contract value: lasers that fire for $2 billion per shot, under a new contract", "other"],
+    ["Contract value: Sales rose 14% to $2 billion, driven by missile contracts", "other"],
+    ["Contract value: The forces destroyed a radar worth $2 billion", "other"],
+    ["Contract value: The potential contract comes to an average of $2 billion each", "other"],
+    ["Contract value: The Navy ordered two destroyers worth $2 billion", "contract"],
+    ["Contract value: A contract to replace destroyed Bradleys worth $2 billion", "contract"],
+    ["Contract value: The contract starts at $2 billion", "contract"],
+    ["Contract value: An order for interceptors that destroy drones, worth $2 billion", "contract"],
   ])("%s", (notes, kind) => {
     expect(dealKind(rec(notes))).toBe(kind);
+  });
+
+  it("holds none for a weight", () => {
+    const weight = rec("Contract value: a drone carrying a 2,800 p", { amount: "2,800 POUND" });
+    expect(dealKind(weight)).toBe("other");
+    expect(deals([weight])).toEqual([]);
   });
 
   it("says nothing where the quote does not, and never calls that a contract", () => {

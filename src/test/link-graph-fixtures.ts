@@ -25,6 +25,7 @@ export const part = (over: Partial<SupplyComponent> = {}): SupplyComponent => ({
   origin: "",
   ...over,
 });
+/** `notes` is the report's sentence; a stored record has the extraction's label before it. */
 export const deal = (id: string, over: Partial<Procurement> = {}): Procurement =>
   ({
     id,
@@ -33,4 +34,5 @@ export const deal = (id: string, over: Partial<Procurement> = {}): Procurement =
     source: "Outlet",
     sourceId: `post-${id}`,
     ...over,
+    ...(over.notes ? { notes: `Contract value: ${over.notes}` } : {}),
   }) as Procurement;

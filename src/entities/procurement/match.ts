@@ -1,4 +1,5 @@
 import type { Drone } from "@/entities/drone/types";
+import { isWeight } from "./display";
 import { quotesProduct } from "./presentation";
 import type { Procurement } from "./types";
 
@@ -28,9 +29,10 @@ export function contractsForDrone(
   return procurements
     .filter(
       (p) =>
-        p.systemIds?.includes(drone.id) ||
-        p.systemNames?.some(named) ||
-        (named(p.product) && quotesProduct(p)),
+        !isWeight(p) &&
+        (p.systemIds?.includes(drone.id) ||
+          p.systemNames?.some(named) ||
+          (named(p.product) && quotesProduct(p))),
     )
     .sort(byNewestContract);
 }

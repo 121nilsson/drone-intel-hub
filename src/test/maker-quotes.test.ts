@@ -3,8 +3,8 @@ import type { Drone } from "@/entities/drone/types";
 import { makerReader } from "@/entities/link-graph/maker-quotes";
 import { systemNamer } from "@/entities/link-graph/quote";
 
-const system = (name: string, aliases: string[] = []) =>
-  ({ id: name, name, aliases, cyrillic: "" }) as unknown as Drone;
+const system = (name: string, aliases: string[] = [], summary = "") =>
+  ({ id: name, name, aliases, summary, cyrillic: "" }) as unknown as Drone;
 
 const says = (sentence: string, name: string, maker: string, aliases: string[] = []) =>
   makerReader(system(name, aliases), maker, systemNamer())?.sentence(sentence) === sentence;
@@ -145,10 +145,24 @@ describe("a sentence that says who makes a system", () => {
     expect(says(s, "UTF Launch System", "FUSE")).toBe(true);
   });
 
-  // Known limit: "radar" is as often what the system is.
-  it("takes a radar made for a system for the system", () => {
-    expect(says("Raytheon makes the F-16 radar.", "F-16", "Raytheon")).toBe(true);
-    expect(says("Saab makes the Giraffe 1X radar.", "Giraffe 1X", "Saab")).toBe(true);
+  it("does not take a part or a namesake the sentence calls something the entry is not", () => {
+    const reads = (sentence: string, name: string, maker: string, summary: string) =>
+      makerReader(
+        system(name, name === "MH-60R" ? ["Seahawk"] : [], summary),
+        maker,
+        systemNamer(),
+      )?.sentence(sentence) === sentence;
+    const f16 = "Combat aviation, primarily F-16 multirole fighters, downed most of the drones.";
+    expect(reads("Raytheon makes the F-16 radar.", "F-16", "Raytheon", f16)).toBe(false);
+    expect(reads("Lockheed Martin makes the F-16 jet.", "F-16", "Lockheed Martin", f16)).toBe(true);
+    const seahawk = "New Zealand orders five MH-60R Seahawk helicopters from the United States.";
+    expect(reads("A Leidos-built Seahawk MUSV sailed.", "MH-60R", "Leidos", seahawk)).toBe(false);
+    const giraffe = "Kraken integrates its vessel with the Giraffe 1X radar.";
+    expect(reads("Saab makes the Giraffe 1X radar.", "Giraffe 1X", "Saab", giraffe)).toBe(true);
+    const heli = "The MH-60R helicopter hunts submarines.";
+    expect(reads("Sikorsky makes the MH-60R aircraft.", "MH-60R", "Sikorsky", heli)).toBe(true);
+    // An entry that says nothing of what it is settles nothing.
+    expect(reads("Raytheon makes the F-16 radar.", "F-16", "Raytheon", "")).toBe(true);
   });
 
   it("takes the maker in brackets after the name", () => {

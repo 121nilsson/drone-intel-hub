@@ -1,7 +1,7 @@
 import type { Drone } from "@/entities/drone/types";
 import type { OrganisationIndex } from "@/entities/drone/organisation-country";
 import { dealNodeId } from "@/entities/link-graph/address";
-import { dealQuote } from "@/entities/procurement/deal-kind";
+import { dealQuote, isDeal } from "@/entities/procurement/deal-kind";
 import { dealBuyers, type Deal } from "@/entities/procurement/deals";
 import {
   isProductionFigure,
@@ -209,7 +209,7 @@ export function DealReports({ d, read }: { d: Deal; read: DealReading }) {
           );
         })}
       </ul>
-      <ExploreLink focus={dealNodeId(d.contract.id)} />
+      {isDeal(d.kind) && <ExploreLink focus={dealNodeId(d.contract.id)} />}
     </div>
   );
 }
