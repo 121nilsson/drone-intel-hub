@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
+import type { Drone } from "@/entities/drone/types";
 import { simHash64 } from "@/entities/dispatch/simhash";
 import { NO_SIGNAL_STORED } from "@/entities/source/cadence";
 import { PROBATION_MS } from "@/entities/source/discovery";
@@ -157,13 +158,29 @@ function fakeLedger(clock: { now: string }, seeded: AutonomyEvent[] = []) {
   return { events, repo };
 }
 
+/** The system the test channels name; a candidate that names none is turned down. */
+const SHAHED = {
+  id: "shahed",
+  name: "Shahed",
+  aliases: [],
+  domain: "Air",
+  origin: "Iran",
+  operators: [],
+  status: "Unknown",
+  summary: "",
+  specs: [],
+  rf: [],
+  payloads: [],
+  updatedAt: NOW.toISOString(),
+} as unknown as Drone;
+
 async function setup(
   sources: MonitoredSource[],
   dispatches: RawDispatch[],
   ledgerSeed: AutonomyEvent[] = [],
 ) {
   const store = new LocalStorageStore();
-  await store.seed("drones", []);
+  await store.seed("drones", [SHAHED]);
   await store.seed("candidates", []);
   await store.seed("sources", sources);
   await store.seed("dispatches", dispatches);
@@ -248,12 +265,12 @@ describe("adopting a Telegram channel", () => {
     });
   });
 
-  it("refuses a channel with enough posts and none relevant", async () => {
+  it("refuses a channel with enough posts and none on topic", async () => {
     stubFetch(tgRoute("dronewatchua", NOISE_TEXTS.concat(NOISE_TEXTS).slice(0, 6)));
     const h = await setup([ALPHA, BETA], citing("t.me/dronewatchua"));
     const report = await run();
     expect(report.added).toEqual([]);
-    expect(h.events[0]!.after).toMatchObject({ reason: "6 parsed posts, none relevant" });
+    expect(h.events[0]!.after).toMatchObject({ reason: "0 of 6 parsed posts on topic, 2 needed" });
   });
 
   it("does not try a turned-down candidate again for 30 days, then tries again", async () => {
@@ -353,6 +370,44 @@ describe("the cap", () => {
     stubFetch(everyChannel);
     await setup([ALPHA, BETA], three());
     expect((await run()).added).toHaveLength(1);
+  });
+
+  it("adds the candidate that names the most systems, and leaves the other for the next run", async () => {
+    const texts: Record<string, string[]> = {
+      chanone: DRONE_TEXTS,
+      chantwo: DRONE_TEXTS.map((t) => `${t} Shahed.`),
+    };
+    stubFetch((url) => {
+      const chan = url.match(/t\.me\/s\/(\w+)/)?.[1];
+      return chan && texts[chan] ? { body: tgPage(chan, texts[chan]) } : undefined;
+    });
+    const h = await setup(
+      [ALPHA, BETA],
+      [...citing("t.me/chanone"), ...citing("t.me/chanone"), ...citing("t.me/chantwo")],
+    );
+    const report = await run();
+    expect(report.added).toEqual(["discovered-tg-chantwo"]);
+    expect(report.declined).toEqual([]);
+    expect(h.events).toHaveLength(1);
+    expect(report.reason).toContain("(2 candidates, 2 tested, 1 passed and wait)");
+    h.clock.now = new Date(NOW.getTime() + DAY).toISOString();
+    expect((await run({ now: new Date(NOW.getTime() + DAY) })).added).toEqual([
+      "discovered-tg-chanone",
+    ]);
+  });
+
+  it("tests and adds only one of two names of the same site", async () => {
+    const calls = stubFetch((url) =>
+      /example\.org\/feed$/.test(url)
+        ? { body: rssFeed("maker.example.org", DRONE_TEXTS) }
+        : undefined,
+    );
+    await setup(
+      [ALPHA, BETA],
+      [...citing("https://maker.example.org/a"), ...citing("https://en.maker.example.org/a")],
+    );
+    expect((await run({ maxAdd: 2 })).added).toHaveLength(1);
+    expect(new Set(calls.map((u) => new URL(u).host)).size).toBe(1);
   });
 
   it("adds at most two, once earlier additions have survived", async () => {
@@ -540,6 +595,24 @@ describe("the analyst outranks the loop", () => {
     expect(report.added).toEqual([]);
     expect(calls).toEqual([]);
     expect((await h.sources()).map((s) => s.id)).toEqual(["alpha", "beta"]);
+  });
+
+  it("does not bring a removed site back under another of its names", async () => {
+    const calls = stubFetch(() => undefined);
+    const added = {
+      id: "e0",
+      at: new Date(NOW.getTime() - 9 * DAY).toISOString(),
+      action: "source_discovered",
+      actor: "sources:discover",
+      actorKind: "system",
+      targetCollection: "sources",
+      targetId: "discovered-maker-example-org",
+      after: { key: "maker.example.org" },
+      reversible: true,
+    } satisfies AutonomyEvent;
+    await setup([ALPHA, BETA], citing("https://en.maker.example.org/a"), [added]);
+    await run();
+    expect(calls).toEqual([]);
   });
 
   it("does not stop at the removal of one source: other candidates are still found", async () => {

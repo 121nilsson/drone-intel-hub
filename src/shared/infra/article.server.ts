@@ -50,12 +50,13 @@ function largestSrcset(srcset: string): string | undefined {
 /**
  * The article's text and the picture links it carried: the lead image first (read from the source
  * page, because Readability rewrites the document), then the images inside the article body.
- * A body that is rejected as too thin gives no pictures either.
+ * A body that is rejected as too thin gives no pictures either. `links` are the addresses the body
+ * links to, as the page wrote them.
  */
 export async function extractArticle(
   html: string,
   url: string,
-): Promise<{ text: string; media: FetchedMedia[] } | null> {
+): Promise<{ text: string; media: FetchedMedia[]; links: string[] } | null> {
   try {
     const [{ parseHTML }, { Readability }] = await Promise.all([
       import("linkedom"),
@@ -154,6 +155,7 @@ export async function extractArticle(
     return {
       text: filteredText.length > MAX_CHARS ? filteredText.slice(0, MAX_CHARS) : filteredText,
       media: dedupeMedia(media),
+      links: [...body.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? ""),
     };
   } catch {
     // A parser crash must fail the one link it belongs to, never the source that contains it.

@@ -50,7 +50,7 @@ export const AUTONOMY_SWITCHES = {
     env: "SOURCE_DISCOVERY",
     default: true,
     description:
-      "Lets the system add a source it found cited: a Telegram channel or outlet that at least two independent monitored outlets cite in three relevant posts, once a real fetch parses at least five posts and one passes the relevance gate. An added source is on probation for 21 days and is turned off again when it yields no relevant posts. Every addition and withdrawal is written to the ledger. A source an analyst removed or switched off is never added again. Off finds and changes nothing.",
+      "Lets the system add a source it found cited: a Telegram channel or outlet that at least two independent monitored outlets cite or link to in three relevant posts, once a real fetch parses at least five posts, at least 30 % of them on topic and one naming a system in the catalogue. An added source is on probation for 21 days and is turned off again when it yields no relevant posts. Every addition and withdrawal is written to the ledger. A source an analyst removed or switched off is never added again. Off finds and changes nothing.",
   },
   identity_autoapply: {
     env: "IDENTITY_AUTOAPPLY",

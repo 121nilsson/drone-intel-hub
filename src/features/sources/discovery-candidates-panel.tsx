@@ -81,10 +81,11 @@ export function DiscoveryCandidatesPanel() {
         )}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
-        A cited channel or outlet that meets the bar is fetched on a later run and adopted if it
-        yields relevant posts. A candidate that failed its fetch test is recorded in the ledger with
-        the reason and tried again after 30 days; the outcome is also in the job's run summary. This
-        list is read from stored posts and the ledger: nothing is fetched to show it.
+        A channel or outlet that is cited or linked to often enough is fetched on a later run. It is
+        adopted if at least 30 % of its posts are on topic and one names a system in the catalogue.
+        A candidate that failed its fetch test is recorded in the ledger with the reason and tried
+        again after 30 days; the outcome is also in the job's run summary. This list is read from
+        stored posts and the ledger: nothing is fetched to show it.
       </p>
     </Panel>
   );

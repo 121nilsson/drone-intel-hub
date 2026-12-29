@@ -2,6 +2,7 @@ import { mapWithConcurrency } from "./pool";
 import type { MonitoredSource, SourcePlatform } from "@/entities/source/types";
 import type { ExecutionProvenance, FetchedProvenance } from "@/entities/dispatch/types";
 import type { FetchedMedia, MediaKind } from "@/entities/media/types";
+import { MAX_LINK_KEYS, linkKeys } from "@/entities/source/discovery";
 import {
   cleanMediaUrl,
   dedupeMedia,
@@ -19,6 +20,8 @@ export interface FetchedPost {
   date?: string | undefined;
   /** Image links the post carried, in document order. Links only: no bytes are fetched here. */
   media?: FetchedMedia[];
+  /** Where its links point (`linkKeys`). `text` has lost them with the markup. */
+  linksTo?: string[];
   /** Adapter-declared provenance. Never asserts independent verification. */
   provenance?: FetchedProvenance;
 }
@@ -88,6 +91,21 @@ function telegramMedia(block: string): FetchedMedia[] {
   return dedupeMedia(found);
 }
 
+/** The addresses a piece of markup links to. One pass, so its time grows with the length. */
+function hrefsIn(markup: string): string[] {
+  const out: string[] = [];
+  for (const m of markup.matchAll(/<a\s([^<>]*)>/gi)) {
+    const href = tagAttr(m[0], "href");
+    if (href) out.push(href.replace(/&amp;/g, "&"));
+  }
+  return out;
+}
+
+const withLinks = (hrefs: string[], url: string): Pick<FetchedPost, "linksTo"> => {
+  const linksTo = linkKeys(hrefs, url);
+  return linksTo.length ? { linksTo } : {};
+};
+
 function parseTelegram(html: string, chan: string): FetchedPost[] {
   const out: FetchedPost[] = [];
   const blocks = html.split('class="tgme_widget_message_wrap').slice(1);
@@ -106,12 +124,15 @@ function parseTelegram(html: string, chan: string): FetchedPost[] {
     // this fetch-time English-only filter silently discarded Ukrainian-language posts. See prior
     // measurement: @DeepStateUA and @ssternenko collected zero due to this gate. The downstream
     // relevance gate remains the single source of truth, so Telegram posts stay language-fair.
+    // A forward names the channel it came from in a link above the text.
+    const from = b.match(/<a\s[^<>]*tgme_widget_message_forwarded_from_name[^<>]*>/)?.[0] ?? "";
     out.push({
       id: `tg:${post}`,
       text,
       url: `https://t.me/${post}`,
       date,
       ...(media.length ? { media } : {}),
+      ...withLinks(hrefsIn(from + (txt ?? "")), `https://t.me/${post}`),
       provenance: {
         adapterId: "telegram",
         ...(date !== undefined
@@ -141,8 +162,21 @@ const RSS_ITEM_CHARS = 50_000;
 
 const IMAGE_PATH = /\.(?:jpe?g|png|webp)$/i;
 
+/** An item's own markup, before `decode` strips its tags. Escaped markup (&lt;img ...&gt;) is common. */
+function itemMarkup(descRaw: string, tag: "img" | "a"): string {
+  const markup = descRaw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  // Asked per tag: unescaping an item for its links could break an image it carries unescaped.
+  return new RegExp(`&lt;\\s*${tag}\\b`, "i").test(markup)
+    ? markup
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&")
+    : markup;
+}
+
 /** Pictures an RSS or Atom item points at: its attachments first, then images inside its markup. */
-function rssMedia(it: string, descRaw: string, link: string): FetchedMedia[] {
+function rssMedia(it: string, markup: string, link: string): FetchedMedia[] {
   const found: FetchedMedia[] = [];
   const base = /^https:/i.test(link) ? link : undefined;
   const add = (
@@ -167,14 +201,6 @@ function rssMedia(it: string, descRaw: string, link: string): FetchedMedia[] {
   }
   for (const tag of it.match(/<media:thumbnail\b[^>]*>/gi) ?? [])
     add(tagAttr(tag, "url"), "enclosure");
-  // The markup is read before `decode` strips tags. Escaped markup (&lt;img ...&gt;) is common.
-  let markup = descRaw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
-  if (/&lt;\s*img\b/i.test(markup))
-    markup = markup
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"')
-      .replace(/&amp;/g, "&");
   for (const tag of markup.match(/<img\b[^>]*>/gi) ?? []) {
     const w = Number(tagAttr(tag, "width"));
     const h = Number(tagAttr(tag, "height"));
@@ -211,13 +237,14 @@ function parseRss(xml: string, adapterId = "rss"): FetchedPost[] {
         const date = dateMatch?.[2];
         const filter = getFilterForPlatform("RSS");
         const filteredText = filter(`${title}. ${desc}`);
-        const media = rssMedia(it, descRaw, link.trim());
+        const media = rssMedia(it, itemMarkup(descRaw, "img"), link.trim());
         return {
           id: `rss:${guid.trim()}`,
           text: filteredText.slice(0, RSS_ITEM_CHARS),
           url: link.trim(),
           date,
           ...(media.length ? { media } : {}),
+          ...withLinks(hrefsIn(itemMarkup(descRaw, "a")), link.trim()),
           provenance: {
             adapterId,
             ...(dateField !== undefined && date !== undefined
@@ -358,7 +385,7 @@ async function getTextOnce(
 const capped = (text: string) =>
   text.length > MAX_ARTICLE_CHARS ? text.slice(0, MAX_ARTICLE_CHARS) : text;
 
-type ArticleBody = { text: string; media: FetchedMedia[] };
+type ArticleBody = { text: string; media: FetchedMedia[]; links?: string[] };
 type BodyExtractor = (html: string, url: string) => Promise<ArticleBody | null>;
 
 /** `article` (text and pictures) when given, else `articleText` as it always was; none: no extractor. */
@@ -374,11 +401,20 @@ function bodyExtractor(opts: FetchOptions): BodyExtractor | undefined {
 
 /** A body that is too short is chrome, and contributes neither text nor pictures. */
 const acceptBody = (b: ArticleBody | null): ArticleBody | null =>
-  b && b.text.length >= MIN_ARTICLE_CHARS ? { text: capped(b.text), media: b.media } : null;
+  b && b.text.length >= MIN_ARTICLE_CHARS ? { ...b, text: capped(b.text) } : null;
 
-/** The post's own pictures first, then the article's. */
-const withBodyMedia = (post: FetchedPost, body: ArticleBody): FetchedMedia[] =>
-  dedupeMedia([...(post.media ?? []), ...body.media]);
+/** The article read behind a post's link: its text, and the post's own pictures and links first. */
+function takeBody(post: FetchedPost, body: ArticleBody): void {
+  const media = dedupeMedia([...(post.media ?? []), ...body.media]);
+  const linksTo = [
+    ...new Set([...(post.linksTo ?? []), ...linkKeys(body.links ?? [], post.url)]),
+  ].slice(0, MAX_LINK_KEYS);
+  Object.assign(post, {
+    text: body.text,
+    ...(media.length ? { media } : {}),
+    ...(linksTo.length ? { linksTo } : {}),
+  });
+}
 
 /** Fetch `url` and extract its article body, or null if either step fails. */
 async function articleAt(url: string, timeoutMs: number, extract: BodyExtractor, http?: HttpFetch) {
@@ -466,6 +502,7 @@ async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Prom
           text: body.text,
           url: pageUrl,
           ...(body.media.length ? { media: dedupeMedia(body.media) } : {}),
+          ...withLinks(body.links ?? [], pageUrl),
         },
       ]
     : [];
@@ -499,10 +536,7 @@ async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Prom
     const settled = bodies[i];
     const read = settled?.status === "fulfilled" ? settled.value : null;
     // Degradation is per post: a failed or too-short body keeps the anchor text.
-    if (read) {
-      const media = withBodyMedia(top[i]!, read);
-      Object.assign(top[i]!, { text: read.text, ...(media.length ? { media } : {}) });
-    }
+    if (read) takeBody(top[i]!, read);
   }
   return [...page, ...links.filter((l) => !waiting.has(l))];
 }
@@ -524,10 +558,7 @@ async function rssPosts(xml: string, opts: FetchOptions): Promise<FetchedPost[]>
     const settled = bodies[i];
     const body = settled?.status === "fulfilled" ? settled.value : null;
     // Only the text is replaced: the `rss:` id and the URL keep dedupe and archive links stable.
-    if (body && body.text.length > teasers[i]!.text.length) {
-      const media = withBodyMedia(teasers[i]!, body);
-      Object.assign(teasers[i]!, { text: body.text, ...(media.length ? { media } : {}) });
-    }
+    if (body && body.text.length > teasers[i]!.text.length) takeBody(teasers[i]!, body);
   }
   return posts;
 }

@@ -24,7 +24,40 @@ export const PROBATION_MS = 21 * 86_400_000;
 /** A candidate the fetch test turned down is not tried again for this long. */
 export const DECLINE_MS = 30 * 86_400_000;
 export const MIN_PARSED_POSTS = 5;
-export const MIN_RELEVANT_POSTS = 1;
+/**
+ * The share of a candidate's newest posts that must be about drones or a catalogued system. Set on
+ * 2026-12-29 from 39 candidates that passed a bar of one post: general news (CBS, NBC, The Hill,
+ * Al Jazeera) had 0 to 5 %, trade outlets 20 to 100 %. The eight followed feeds most claims come from
+ * have 25 to 70 %, one 10 %, so a good source is sometimes turned down; it is tried again after
+ * DECLINE_MS.
+ */
+export const MIN_ON_TOPIC_SHARE = 0.3;
+/** A source of figures names systems. Without this, city and region channels pass on air-raid news. */
+export const MIN_NAMING_POSTS = 1;
+
+/** What a candidate's fetch test found in the posts it parsed. */
+export interface FetchTestCount {
+  parsed: number;
+  /** About drones or counter-drone systems, or naming a system in the catalogue. */
+  onTopic: number;
+  /** Naming a system in the catalogue. */
+  naming: number;
+}
+
+/** Why the fetch test turns a candidate down; null when it passes. */
+export function fetchTestFailure(t: FetchTestCount): string | null {
+  if (t.parsed < MIN_PARSED_POSTS)
+    return `only ${t.parsed} parsed posts, ${MIN_PARSED_POSTS} needed`;
+  if (t.onTopic < t.parsed * MIN_ON_TOPIC_SHARE)
+    return `${t.onTopic} of ${t.parsed} parsed posts on topic, ${Math.ceil(t.parsed * MIN_ON_TOPIC_SHARE)} needed`;
+  if (t.naming < MIN_NAMING_POSTS)
+    return `none of ${t.parsed} parsed posts names a system in the catalogue`;
+  return null;
+}
+
+/** The order passing candidates are adopted in: most posts naming a system, then the largest share. */
+export const byWorth = (a: FetchTestCount, b: FetchTestCount): number =>
+  b.naming - a.naming || b.onTopic / b.parsed - a.onTopic / a.parsed;
 
 /**
  * Hosts that are not sources: social platforms (Telegram channels are handled apart), video hosts,
@@ -54,6 +87,9 @@ export const BLOCKED_HOSTS: readonly string[] = [
   "bsky.app",
   "bsky.social",
   "mastodon.social",
+  "threads.com",
+  "truthsocial.com",
+  "max.ru",
   "linktr.ee",
   "telegram.org",
   "telegram.me",
@@ -90,6 +126,10 @@ export const BLOCKED_HOSTS: readonly string[] = [
   "dropbox.com",
   "mega.nz",
   "github.com",
+  // payments and donations
+  "patreon.com",
+  "monobank.ua",
+  "nspk.ru",
   // app stores
   "apps.apple.com",
   "itunes.apple.com",
@@ -115,6 +155,10 @@ const RESERVED_HANDLES = new Set([
   "addstickers",
   "addemoji",
   "addtheme",
+  "addlist",
+  "giftcode",
+  "invoice",
+  "confirmphone",
   "share",
   "proxy",
   "socks",
@@ -157,6 +201,29 @@ export function sameSite(a: string, b: string): boolean {
   return !!a && !!b && (a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`));
 }
 
+/** Whether a key is one of `keys`, or for a host another name on the same site. */
+export const sameKeyOrSite = (keys: Iterable<string>, key: string): boolean =>
+  [...keys].some((k) =>
+    key.startsWith("tg:") || k.startsWith("tg:") ? k === key : sameSite(k, key),
+  );
+
+/**
+ * The first of each site, in order: `cnn.com` and `edition.cnn.com` are one outlet, and adopted in
+ * one run they would be two.
+ */
+export function onePerSite<T extends { key: string }>(candidates: readonly T[]): T[] {
+  const out: T[] = [];
+  for (const c of candidates)
+    if (
+      !sameKeyOrSite(
+        out.map((o) => o.key),
+        c.key,
+      )
+    )
+      out.push(c);
+  return out;
+}
+
 export function blockedHost(host: string): boolean {
   return BLOCKED_HOSTS.some((b) => host === b || host.endsWith(`.${b}`));
 }
@@ -185,6 +252,67 @@ export function sourceKeys(s: Pick<MonitoredSource, "platform" | "handle">): str
   return host ? [host] : [];
 }
 
+/** Links kept per post. A report links to a handful of places; a page with more is a link list. */
+export const MAX_LINK_KEYS = 40;
+
+/** A channel's handle in lower case, or null for a bot or a Telegram path that is not a channel. */
+function channelHandle(raw: string): string | null {
+  const handle = raw.toLowerCase();
+  return RESERVED_HANDLES.has(handle) || /bot$/.test(handle) ? null : handle;
+}
+
+/**
+ * Where a post's links point, as candidate keys (`tg:<handle>` or the bare host). A page keeps its
+ * links in the markup and the stored text is stripped of it, so the collector keeps them apart, in
+ * `RawDispatch.linksTo`. The page's own site is left out. Blocklisted hosts are kept: the blocklist
+ * is read when the citations are counted, so a change to it holds for posts already stored.
+ */
+export function linkKeys(hrefs: Iterable<string>, pageUrl: string): string[] {
+  const own = hostOf(pageUrl);
+  // A feed can give an item a relative address: no base then, and the absolute links still count.
+  const base = own ? pageUrl : undefined;
+  const keys = new Set<string>();
+  for (const href of hrefs) {
+    if (keys.size >= MAX_LINK_KEYS) break;
+    let u: URL;
+    try {
+      u = new URL(href.trim(), base);
+    } catch {
+      continue;
+    }
+    if (u.protocol !== "https:" && u.protocol !== "http:") continue;
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "t.me") {
+      const raw = /^\/(?:s\/)?([A-Za-z][A-Za-z0-9_]{4,31})(?:\/|$)/.exec(u.pathname)?.[1];
+      const handle = raw ? channelHandle(raw) : null;
+      if (handle) keys.add(telegramKey(handle));
+    } else if (publicHost(host) && !sameSite(host, own)) keys.add(host);
+  }
+  return [...keys];
+}
+
+/**
+ * Hosts the followed sources' own posts stand on. A site can move and leave its feed's address behind
+ * (mil.in.ua serves articles on militarnyi.com); without this its new name looks like a new outlet, and
+ * one outlet would be followed twice and count as two witnesses. Half of a source's posts, so a feed
+ * that collects other people's articles claims none of them.
+ */
+function ownPostHosts(posts: readonly RawDispatch[], followed: ReadonlySet<string>): string[] {
+  const bySource = new Map<string, { n: number; hosts: Map<string, number> }>();
+  for (const d of posts) {
+    if (!followed.has(d.sourceId)) continue;
+    const e = bySource.get(d.sourceId) ?? { n: 0, hosts: new Map() };
+    e.n++;
+    const host = hostOf(d.url);
+    if (host && !blockedHost(host)) e.hosts.set(host, (e.hosts.get(host) ?? 0) + 1);
+    bySource.set(d.sourceId, e);
+  }
+  const out = new Set<string>();
+  for (const { n, hosts } of bySource.values())
+    for (const [host, count] of hosts) if (count >= 3 && count * 2 >= n) out.add(host);
+  return [...out];
+}
+
 const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
 const TME_RE = /(?:^|[^A-Za-z0-9_])t\.me\/(?:s\/)?([A-Za-z][A-Za-z0-9_]{4,31})(?![A-Za-z0-9_])/gi;
 const MENTION_RE = /(?<![A-Za-z0-9_@./])@([A-Za-z][A-Za-z0-9_]{4,31})(?![A-Za-z0-9_])/g;
@@ -202,8 +330,8 @@ export function extractCitations(text: string, opts: { telegram: boolean }): Cit
   const channels = new Set<string>();
   const hosts = new Set<string>();
   const addChannel = (h: string) => {
-    const handle = h.toLowerCase();
-    if (!RESERVED_HANDLES.has(handle) && !/bot$/.test(handle)) channels.add(handle);
+    const handle = channelHandle(h);
+    if (handle) channels.add(handle);
   };
   for (const m of text.matchAll(TME_RE)) addChannel(m[1]!);
   const urls = text.match(URL_RE) ?? [];
@@ -214,6 +342,18 @@ export function extractCitations(text: string, opts: { telegram: boolean }): Cit
   if (opts.telegram) {
     const bare = text.replace(URL_RE, " ");
     for (const m of bare.matchAll(MENTION_RE)) addChannel(m[1]!);
+  }
+  return { channels: [...channels], hosts: [...hosts] };
+}
+
+/** What a stored post points at: in its words, and in the links it carried. */
+function citationsOf(d: RawDispatch, opts: { telegram: boolean }): Citations {
+  const said = extractCitations(d.text, opts);
+  const channels = new Set(said.channels);
+  const hosts = new Set(said.hosts);
+  for (const key of d.linksTo ?? []) {
+    if (key.startsWith("tg:")) channels.add(key.slice(3));
+    else if (!blockedHost(key)) hosts.add(key);
   }
   return { channels: [...channels], hosts: [...hosts] };
 }
@@ -297,13 +437,15 @@ export function tallyCitations(
 ): CandidateTally[] {
   const now = opts.now ?? Date.now();
   const byId = new Map(sources.map((s) => [s.id, s]));
-  const followedKeys = [...sources, ...(opts.seedSources ?? [])].flatMap(sourceKeys);
+  const posts = [...dispatches];
+  const followedKeys = [
+    ...[...sources, ...(opts.seedSources ?? [])].flatMap(sourceKeys),
+    ...ownPostHosts(posts, new Set(byId.keys())),
+  ];
   const takenBy = (key: string): TakenBy | undefined =>
     opts.excludedKeys?.has(key)
       ? "excluded"
-      : followedKeys.some((t) =>
-            key.startsWith("tg:") || t.startsWith("tg:") ? t === key : sameSite(t, key),
-          )
+      : sameKeyOrSite(followedKeys, key)
         ? "followed"
         : undefined;
 
@@ -311,7 +453,7 @@ export function tallyCitations(
     string,
     { platform: CandidatePlatform; list: Cite[]; taken: TakenBy | undefined }
   >();
-  for (const d of dispatches) {
+  for (const d of posts) {
     if (!isRelevantPost(d) || typeof d.text !== "string" || typeof d.sourceName !== "string")
       continue;
     const at = postTime(d);
@@ -321,7 +463,7 @@ export function tallyCitations(
     if (!citer || citer.autoSync === false || untrustedCiter(citer)) continue;
     const outlet = outletKey(d.sourceName);
     if (!outlet) continue;
-    const found = extractCitations(d.text, { telegram: citer.platform === "Telegram" });
+    const found = citationsOf(d, { telegram: citer.platform === "Telegram" });
     const ownKeys = sourceKeys(citer);
     const ownHost = hostOf(d.url);
     const add = (key: string, platform: CandidatePlatform) => {
@@ -432,10 +574,10 @@ export function discoveryExclusions(
 }
 
 /** Blocklisted hosts a post's links point at, as the blocklist entry that caught each. */
-export function blockedCitations(text: string): string[] {
+export function blockedCitations(d: Pick<RawDispatch, "text" | "linksTo">): string[] {
   const out = new Set<string>();
-  for (const raw of text.match(URL_RE) ?? []) {
-    const host = hostOf(raw.replace(/[.,;:!?]+$/, ""));
+  const written = (d.text.match(URL_RE) ?? []).map((raw) => hostOf(raw.replace(/[.,;:!?]+$/, "")));
+  for (const host of [...written, ...(d.linksTo ?? [])]) {
     if (!host || host === "t.me" || !publicHost(host)) continue;
     const hit = BLOCKED_HOSTS.find((b) => host === b || host.endsWith(`.${b}`));
     if (hit) out.add(hit);

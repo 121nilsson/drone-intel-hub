@@ -94,6 +94,12 @@ export interface RawDispatch {
    */
   media?: DispatchMedia[] | undefined;
   /**
+   * Where the post's links point: `tg:<handle>` or a host, the page's own site left out (`linkKeys`). The
+   * addresses stand in the markup, which `text` is stripped of. Read by source discovery only.
+   * Absent when it linked nowhere, and on posts stored before 2026-12-30.
+   */
+  linksTo?: string[] | undefined;
+  /**
    * The post is its pictures: it has images and less text than the text fingerprint needs
    * (`isMediaLed`). Such a post is kept at collection where a short text-only one is dropped.
    */

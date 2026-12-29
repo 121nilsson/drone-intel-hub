@@ -1,13 +1,16 @@
 import { yieldBySource } from "@/entities/source/cadence";
 import {
-  MIN_PARSED_POSTS,
-  MIN_RELEVANT_POSTS,
   PROBATION_MS,
+  byWorth,
   discoveryExclusions,
+  fetchTestFailure,
   findCandidates,
+  onePerSite,
   probationVerdict,
+  sameKeyOrSite,
   sameSite,
   type DiscoveryCandidate,
+  type FetchTestCount,
 } from "@/entities/source/discovery";
 import { discoveryView } from "@/entities/source/discovery-view";
 import { SEED_SOURCES } from "@/entities/source/seed";
@@ -15,7 +18,9 @@ import type { MonitoredSource } from "@/entities/source/types";
 import { loopCap } from "@/shared/infra/autonomy/loop-cap";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
-import { DRONE_HINT, buildCatalogPattern } from "@/shared/infra/ingest/ingest-relevance";
+import type { Drone } from "@/entities/drone/types";
+import { catalogueOf } from "@/shared/infra/catalog-view";
+import { DRONE_HINT } from "@/shared/infra/ingest/ingest-relevance";
 import { serverServices } from "@/shared/infra/server-services.server";
 import {
   LocalDispatchRepository,
@@ -24,14 +29,17 @@ import {
 } from "@/shared/infra/storage/local-repository";
 import type { DiscoveryPanelView } from "./source-discovery.functions";
 import { FETCH_TIMEOUT_MS, fetchOne, type FetchedPost } from "./fetch-posts";
+import { mapWithConcurrency } from "./pool";
 import { fetchThirdParty } from "./safe-fetch.server";
 
 /**
  * The loop that finds its own sources. A channel or outlet that enough independent monitored
  * outlets cite in drone-relevant posts is fetched through the real collector; if it yields enough
- * posts and some of them pass the relevance gate it is added as an ordinary source with a
- * `discovered` marker and a ledger event. It then serves a probation: zero relevant posts turn it
- * off again (`source_discovery_withdrawn`, which `markReversed` links to the addition).
+ * posts, on topic and naming systems (`fetchTestFailure`), it is added as an ordinary source with a
+ * `discovered` marker and a ledger event. Of those that pass in a run, the ones that name the most
+ * systems are added first; the rest are candidates again the next night. An added source serves a
+ * probation: zero relevant posts turn it off again (`source_discovery_withdrawn`, which
+ * `markReversed` links to the addition).
  *
  * The analyst outranks it. A source it did not add is never touched. One an analyst switched off
  * stays in the list, so it is never a candidate again; one an analyst removed leaves no trace in
@@ -43,8 +51,9 @@ import { fetchThirdParty } from "./safe-fetch.server";
  * most are reversed). Its contract fits a daily loop: survival is one daily recheck.
  */
 export const MAX_ADDS_PER_RUN = 2;
-/** Fetch tests per run, so a day of unusable candidates costs a handful of requests. */
-export const MAX_TESTS_PER_RUN = 6;
+/** Fetch tests per run, each at most five addresses, so unusable candidates clear in days. */
+export const MAX_TESTS_PER_RUN = 12;
+const TEST_CONCURRENCY = 4;
 export const DISCOVERY_CATEGORY = "source:discovery";
 const ACTOR = "sources:discover";
 const EVENTS_READ = 2000;
@@ -106,25 +115,47 @@ function feedUrls(html: string | null, host: string): string[] {
 }
 
 type Adoption =
-  | { ok: true; platform: "Telegram" | "RSS"; handle: string; parsed: number; relevant: number }
+  | { ok: true; platform: "Telegram" | "RSS"; handle: string; count: FetchTestCount }
   | { ok: false; reason: string };
 
 /**
+ * Judges the posts of a fetch test. Stricter than the pipeline's gate, which must not miss a post:
+ * there "EW" also matches the end of "new" and "crew", "бла" (UAV) the inside of "область" (region),
+ * and a system's name the inside of a word, so half of a general news feed can pass. Here names are whole words, written as catalogued.
+ */
+export function topicCounter(
+  drones: readonly Drone[],
+): (texts: readonly string[]) => FetchTestCount {
+  const names = new Set<string>();
+  for (const d of drones)
+    for (const n of [d.name, d.cyrillic, ...(d.aliases ?? [])])
+      if (n && n.trim().length >= 4) names.add(n.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const named = names.size
+    ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...names].join("|")})(?![\\p{L}\\p{N}])`, "u")
+    : null;
+  const namesSystem = (t: string) => named?.test(t) ?? false;
+  const about = (t: string) =>
+    DRONE_HINT.test(t.replace(/\p{L}ew\b/giu, " ").replace(/(?<=\p{L})бла|бла(?=\p{L})/giu, " "));
+  return (texts) => ({
+    parsed: texts.length,
+    onTopic: texts.filter((t) => about(t) || namesSystem(t)).length,
+    naming: texts.filter(namesSystem).length,
+  });
+}
+
+/**
  * "200 OK is not usable content": the candidate is fetched the way the collector fetches it
- * (the public t.me/s preview, or a discovered feed through fetchOne) and must parse at least
- * MIN_PARSED_POSTS posts of which MIN_RELEVANT_POSTS pass the pipeline's relevance gate.
+ * (the public t.me/s preview, or a discovered feed through fetchOne) and must pass
+ * `fetchTestFailure`.
  */
 async function adoptionTest(
   c: DiscoveryCandidate,
-  relevantText: (text: string) => boolean,
+  countTopic: ReturnType<typeof topicCounter>,
 ): Promise<Adoption> {
   const judge = (platform: "Telegram" | "RSS", handle: string, posts: FetchedPost[]): Adoption => {
-    const relevant = posts.filter((p) => relevantText(p.text)).length;
-    if (posts.length < MIN_PARSED_POSTS)
-      return { ok: false, reason: `only ${posts.length} parsed posts, ${MIN_PARSED_POSTS} needed` };
-    if (relevant < MIN_RELEVANT_POSTS)
-      return { ok: false, reason: `${posts.length} parsed posts, none relevant` };
-    return { ok: true, platform, handle, parsed: posts.length, relevant };
+    const count = countTopic(posts.map((p) => p.text));
+    const reason = fetchTestFailure(count);
+    return reason ? { ok: false, reason } : { ok: true, platform, handle, count };
   };
   if (c.platform === "Telegram") {
     const r = await fetchOne(
@@ -223,20 +254,33 @@ export async function runSourceDiscovery(
   const cap = loopCap(events, now, { max: MAX_ADDS_PER_RUN });
   const maxAdd = opts.maxAdd ?? cap.cap;
   console.log(`[sources:discover] cap ${cap.cap} of ${MAX_ADDS_PER_RUN} (${cap.reason})`);
+  // A site an analyst removed stays out under its other names too. One turned down does not cover
+  // them: a site without a feed can have a section that has one.
   const candidates = findCandidates(archive, sources.list(), {
     now: now.getTime(),
     excludedKeys: excluded,
     seedSources: SEED_SOURCES,
-  });
-  const pattern = buildCatalogPattern(drones.list());
-  const relevantText = (text: string) => DRONE_HINT.test(text) || (pattern?.test(text) ?? false);
+  }).filter((c) => !sameKeyOrSite(exclusions.removed, c.key));
+  const countTopic = topicCounter(catalogueOf(drones));
 
-  let tests = 0;
-  for (const c of candidates) {
-    if (report.added.length >= maxAdd || tests >= (opts.maxTests ?? MAX_TESTS_PER_RUN)) break;
-    tests++;
-    const test = await adoptionTest(c, relevantText);
-    if (!test.ok) {
+  // Nothing is fetched while the cap is closed. Every channel is on t.me, so they go one at a time.
+  const tried =
+    maxAdd > 0 ? onePerSite(candidates).slice(0, opts.maxTests ?? MAX_TESTS_PER_RUN) : [];
+  const tests = await mapWithConcurrency(
+    tried,
+    TEST_CONCURRENCY,
+    (c) => adoptionTest(c, countTopic),
+    {
+      key: (c) => (c.platform === "Telegram" ? "t.me" : c.key),
+    },
+  );
+  const passed: { c: DiscoveryCandidate; test: Extract<Adoption, { ok: true }> }[] = [];
+  for (const [i, c] of tried.entries()) {
+    const settled = tests[i];
+    const test: Adoption =
+      settled?.status === "fulfilled" ? settled.value : { ok: false, reason: "fetch test failed" };
+    if (test.ok) passed.push({ c, test });
+    else {
       report.declined.push(c.key);
       await recordAutonomyEvent({
         action: "source_discovery_withdrawn",
@@ -250,8 +294,12 @@ export async function runSourceDiscovery(
         reason: `${c.handle} cited ${c.citations} times by ${c.citedBy.join(", ")}; not adopted: ${test.reason}`,
         reversible: false,
       });
-      continue;
     }
+  }
+
+  passed.sort((a, b) => byWorth(a.test.count, b.test.count));
+  for (const { c, test } of passed) {
+    if (report.added.length >= maxAdd) break;
     const slug = c.key.replace(/^tg:/, "tg-").replace(/[^a-z0-9]+/g, "-");
     const id = `discovered-${slug}`;
     if (present.has(id)) continue;
@@ -292,7 +340,8 @@ export async function runSourceDiscovery(
       },
       reason:
         `cited ${c.citations} times by ${c.outlets} independent outlets (${c.citedBy.join(", ")}); ` +
-        `fetch test parsed ${test.parsed} posts, ${test.relevant} relevant`,
+        `fetch test parsed ${test.count.parsed} posts, ${test.count.onTopic} on topic, ` +
+        `${test.count.naming} naming a system in the catalogue`,
       reversible: true,
     });
   }
@@ -301,7 +350,8 @@ export async function runSourceDiscovery(
   report.reason =
     `${report.added.length} added, ${report.withdrawn.length} withdrawn, ` +
     `${report.confirmed.length} confirmed, ${report.declined.length} turned down ` +
-    `(${candidates.length} candidates)`;
+    `(${candidates.length} candidates, ${tried.length} tested, ` +
+    `${passed.length - report.added.length} passed and wait)`;
   return report;
 }
 

@@ -8,6 +8,7 @@ import {
   discoveryExclusions,
   isRelevantPost,
   meetsBar,
+  sameKeyOrSite,
   sourceKeys,
   tallyCitations,
   DISCOVERY_WINDOW_MS,
@@ -139,7 +140,7 @@ export function discoveryView(input: {
       citedBy: c.citedBy,
     };
     const dec = declined.get(c.key);
-    if (removed.has(c.key)) {
+    if (sameKeyOrSite(removed, c.key)) {
       rows.set(c.key, {
         ...base,
         state: "removed",
@@ -216,7 +217,7 @@ export function discoveryView(input: {
       continue;
     const at = postTime(d);
     if (now - at > DISCOVERY_WINDOW_MS || at > now + 86_400_000) continue;
-    for (const host of blockedCitations(d.text)) {
+    for (const host of blockedCitations(d)) {
       const e = blocked.get(host) ?? { posts: 0, outlets: new Map() };
       e.posts++;
       const k = outletKey(d.sourceName);

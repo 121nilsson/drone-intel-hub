@@ -147,6 +147,7 @@ export async function collectSource(
     // Links only, as the source wrote them; the bytes are fetched later, by their own step.
     const media = (p.media ?? []).map(({ url, kind }) => ({ url, kind }));
     const mediaFields = media.length ? { media } : {};
+    const linkFields = p.linksTo?.length ? { linksTo: p.linksTo } : {};
     // A link preview is the linked page's picture, not the post's own: it never makes a post media-led.
     const ownImages = media.filter((m) => m.kind !== "link_preview").length;
 
@@ -184,6 +185,7 @@ export async function collectSource(
           status: "pending",
           contentHash: fingerprint,
           ...mediaFields,
+          ...linkFields,
           ...(isMediaLed(p.text, ownImages) ? { mediaLed: true } : {}),
           provenance: dispatchProvenanceFor(
             p,

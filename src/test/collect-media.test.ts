@@ -328,6 +328,17 @@ describe("collectSource media", () => {
     expect(c.mediaLed).toBeUndefined();
   });
 
+  it("stores where a post links, and no field on one that links nowhere", async () => {
+    const url = "https://t.me/c/";
+    await run([
+      { id: "l1", url: `${url}l1`, text: `${NEW} One.`, linksTo: ["maker.example.org"] },
+      { id: "l2", url: `${url}l2`, text: "A second and unrelated post about the weather" },
+    ]);
+    const stored = (id: string) => repo.list().find((d) => d.id === `s1|${id}`)!;
+    expect(stored("l1").linksTo).toEqual(["maker.example.org"]);
+    expect("linksTo" in stored("l2")).toBe(false);
+  });
+
   it("keeps links on a duplicate stub but never marks it media-led", async () => {
     await run([
       {

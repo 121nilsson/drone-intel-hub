@@ -89,7 +89,7 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     cron: "20 1 * * *",
     label: "Source discovery",
     every: "daily 01:20",
-    does: "Adds a source the archive keeps pointing at: a Telegram channel or outlet cited in three relevant posts by at least two independent monitored outlets, after a real fetch parses five posts and one passes the relevance gate. An added source is on probation for 21 days and is turned off when it yields no relevant posts. An analyst's removal or switch-off is never overridden. The cap grows with the additions that survived.",
+    does: "Adds a source the archive keeps pointing at: a Telegram channel or outlet cited, in words or by a link, in three relevant posts by at least two independent monitored outlets, after a real fetch parses five posts, at least 30 % of them on topic and one naming a system in the catalogue. Of those tested in a run, the one that names the most systems is added first. An added source is on probation for 21 days and is turned off when it yields no relevant posts. An analyst's removal or switch-off is never overridden. The cap grows with the additions that survived.",
     switch: "source_discovery",
   },
   {
