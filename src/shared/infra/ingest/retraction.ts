@@ -23,6 +23,7 @@ import { fold } from "@/entities/drone/verification-evidence";
 import { keepRuled } from "@/entities/drone/reread-keep";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { postText } from "@/entities/dispatch/post-text";
+import { BANDS_READER, misreadPoints } from "@/entities/normalization/frequency-text";
 import type { CandidateRepository, DroneRepository } from "@/shared/contracts/repository";
 import type { PipelineDeps } from "@/shared/infra/ingest/pipeline";
 
@@ -36,6 +37,8 @@ export function stageReanalysis(
   original: DroneRepository,
   /** Entries the post's candidates went into: one filed from the queue is not in `d.droneIds`. */
   filedOn: ReadonlySet<string> = new Set(),
+  /** Whether another report filed on the entry states this single frequency, in MHz. */
+  statedElsewhere: (droneId: string, mhz: number) => boolean = () => false,
 ) {
   const source = d.sourceName + " · " + d.url;
   const at = new Date().toISOString();
@@ -55,11 +58,27 @@ export function stageReanalysis(
     return !!o.evidence?.trim() && holds(o.evidence);
   };
 
+  // A band does not say which post gave it. One the earlier frequency reader misread is known by the
+  // post's text: a bare figure that this text does not state, and no other report on the entry does.
+  let points: Set<number> | undefined;
+  const misread = (mhz: number) => (points ??= misreadPoints(postText(d))).has(mhz);
+  function withoutMisread(drone: Drone): Drone {
+    if ((d.bandsReader ?? 1) >= BANDS_READER || !drone.rf?.length) return drone;
+    if (!d.droneIds?.includes(drone.id) && !filedOn.has(drone.id)) return drone;
+    const rf = drone.rf.filter((l) => {
+      const mhz = l.freqMHz?.[0];
+      const bare = l.role === "unknown" && /^[\d.,\s]+[mg]hz$/i.test(l.band);
+      if (!bare || mhz === undefined || mhz !== l.freqMHz![1] || !misread(mhz)) return true;
+      return statedElsewhere(drone.id, mhz);
+    });
+    return rf.length === drone.rf.length ? drone : { ...drone, rf };
+  }
+
   const mineCitation = (c: LinkCitation) => c.sourceId === d.id;
 
   function retract(stored: Drone): Drone {
     const drone = withoutCitations(
-      withoutObservations(stored, (o) => mineObservation(o, stored.id)),
+      withoutObservations(withoutMisread(stored), (o) => mineObservation(o, stored.id)),
       mineCitation,
     );
     const events = drone.reportedEvents && retractEventSources(drone.reportedEvents, mineEvent);

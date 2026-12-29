@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { SpectrumEntry } from "@/entities/normalization/spectrum-bands";
 import { SpectrumChart } from "@/features/spectrum/spectrum-chart";
 import { bandGroups, entriesAt, overlapping } from "@/features/spectrum/spectrum-overlap";
@@ -50,7 +50,7 @@ describe("SpectrumChart", () => {
   it("reports the system when a span is activated", () => {
     const onSelect = vi.fn();
     render(<SpectrumChart entries={[entry()]} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole("img", { name: /Alpha/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Alpha/ }));
     expect(onSelect).toHaveBeenCalledWith("alpha");
   });
 
@@ -121,6 +121,24 @@ describe("SpectrumChart", () => {
     );
   });
 
+  it("marks a detector that goes past the window, and draws no bar for one outside it", () => {
+    const { container } = render(
+      <SpectrumChart
+        entries={[
+          entry(),
+          entry({ systemId: "w", system: "Wide", kind: "detector", freqMHz: [1000, 40_000] }),
+          entry({ systemId: "o", system: "Far", kind: "detector", freqMHz: [24_000, 24_000] }),
+        ]}
+      />,
+    );
+    const parts = (name: RegExp) => {
+      const g = within(container).getByRole("img", { name });
+      return [g.querySelectorAll("rect").length, g.querySelectorAll("path").length];
+    };
+    expect(parts(/^Wide/)).toEqual([1, 2]);
+    expect(parts(/^Far .*outside the chart$/)).toEqual([0, 1]);
+  });
+
   it("keeps a detector from stretching the window", () => {
     const detector = entry({ systemId: "d", kind: "detector", freqMHz: [5, 6000] });
     expect(chartDomain([entry(), detector])).toEqual([2400 / 1.15, 2450 * 1.15]);
@@ -157,6 +175,12 @@ describe("what shares a frequency", () => {
     const point = entry({ freqMHz: [5800, 5800] });
     expect(entriesAt([point, jammer], 5820)).toEqual([point, jammer]);
     expect(entriesAt([point, jammer], 5000)).toEqual([jammer]);
+  });
+
+  it("does not take the anti-jam antenna of the system in focus for a frequency it uses", () => {
+    const antenna = entry({ kind: "antijam", freqMHz: [1560, 1610] });
+    const gnssJammer = entry({ systemId: "g", kind: "jammer", freqMHz: [1570, 1610] });
+    expect(overlapping([entry(), antenna, gnssJammer], "alpha").size).toBe(0);
   });
 
   it("leaves a named band out where the system has a frequency for the same use", () => {

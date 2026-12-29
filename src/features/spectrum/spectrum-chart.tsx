@@ -288,7 +288,10 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
                     const overlaps = shared.has(e);
                     const dim = focus && focus !== e.systemId && !overlaps;
                     const range = `${formatMHz(start)}${end !== start ? `–${formatMHz(end)}` : ""}`;
-                    const label = `${e.system} · ${e.label} · ${range}${
+                    // A detector may listen wholly outside the window: an arrow, and no bar at the edge.
+                    const outside = end < lo || start > hi;
+                    const barH = lane.rowH - 3;
+                    const label = `${e.system} · ${e.label} · ${range}${outside ? " · outside the chart" : ""}${
                       overlaps ? ` · shares a frequency with ${focusName}` : ""
                     }`;
                     const rowY = lane.top + rowIndex * lane.rowH;
@@ -296,32 +299,41 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
                     return (
                       <g
                         key={`${lane.kind}-${rowIndex}-${i}`}
-                        role="img"
+                        role={onSelect ? "button" : "img"}
                         aria-label={label}
+                        {...(onSelect ? { "aria-pressed": focus === e.systemId } : {})}
                         className={`${lane.cls} ${dim ? "opacity-25" : ""} ${
                           onSelect ? "cursor-pointer" : ""
                         }`}
-                        {...pressable(() => onSelect?.(e.systemId))}
+                        {...(onSelect ? pressable(() => onSelect(e.systemId)) : {})}
                       >
                         <title>{label}</title>
-                        <rect
-                          x={x}
-                          y={rowY}
-                          width={w}
-                          height={lane.rowH - 3}
-                          rx={1.5}
-                          fill="currentColor"
-                          opacity={quiet ? 0.4 : 0.75}
-                          {...(focus === e.systemId
-                            ? { className: "stroke-foreground", strokeWidth: 1.5 }
-                            : overlaps
-                              ? { stroke: "currentColor", strokeWidth: 1.5 }
-                              : {})}
-                        />
-                        {/* The span goes on past the edge of the window. */}
-                        {start < lo && end > lo && (
+                        {!outside && (
+                          <rect
+                            x={x}
+                            y={rowY}
+                            width={w}
+                            height={barH}
+                            rx={1.5}
+                            fill="currentColor"
+                            opacity={quiet ? 0.4 : 0.75}
+                            {...(focus === e.systemId
+                              ? { className: "stroke-foreground", strokeWidth: 1.5 }
+                              : overlaps
+                                ? { stroke: "currentColor", strokeWidth: 1.5 }
+                                : {})}
+                          />
+                        )}
+                        {/* The span goes on past an edge of the window. */}
+                        {start < lo && (
                           <path
-                            d={`M ${GUTTER - 2} ${rowY} v ${lane.rowH - 3} l -5 ${-(lane.rowH - 3) / 2} z`}
+                            d={`M ${GUTTER - 2} ${rowY} v ${barH} l -5 ${-barH / 2} z`}
+                            fill="currentColor"
+                          />
+                        )}
+                        {end > hi && (
+                          <path
+                            d={`M ${WIDTH - PAD_RIGHT + 2} ${rowY} v ${barH} l 5 ${-barH / 2} z`}
                             fill="currentColor"
                           />
                         )}
@@ -399,7 +411,12 @@ export function SpectrumChart({ entries, focus, onSelect }: SpectrumChartProps) 
           </svg>
         </div>
       </div>
-      <p className="mt-1 min-h-5 text-xs text-foreground" data-testid="spectrum-readout">
+      <p
+        className="mt-1 min-h-5 text-xs text-foreground"
+        data-testid="spectrum-readout"
+        // The sentence on a selected system is read out; the figures under a moving pointer are not.
+        aria-live={pointer === undefined ? "polite" : "off"}
+      >
         {pointer !== undefined ? (
           <>
             <span className="font-mono tabular-nums">{formatMHz(pointer)}</span>

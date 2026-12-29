@@ -124,9 +124,13 @@ export function bandsReadBefore(d: RawDispatch): boolean {
   );
 }
 
-/** Hand up to `limit` such posts back, newest first, as the stale sweep does. */
-export function requeueForBands(dispatches: DispatchRepository, limit: number): number {
-  const due = newestFirst(dispatches.list().filter(bandsReadBefore)).slice(0, Math.max(0, limit));
+/** Hand up to `limit` of these posts back, newest first, as the stale sweep does. */
+export function requeueForBands(
+  dispatches: DispatchRepository,
+  misread: readonly RawDispatch[],
+  limit: number,
+): number {
+  const due = newestFirst([...misread]).slice(0, Math.max(0, limit));
   for (const d of due)
     dispatches.update(d.id, { status: "pending", attempts: 0, error: undefined, reanalyze: true });
   return due.length;

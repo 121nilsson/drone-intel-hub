@@ -40,7 +40,8 @@ export function bandGroups(entries: SpectrumEntry[]): BandGroup[] {
 
 /** The entries of other systems with a frequency that one of the system's own bands also covers. */
 export function overlapping(entries: SpectrumEntry[], systemId: string): Set<SpectrumEntry> {
-  const own = entries.filter((e) => e.systemId === systemId && e.freqMHz);
+  // Its anti-jam antenna protects a receiver and is no frequency it sends on.
+  const own = entries.filter((e) => e.systemId === systemId && e.freqMHz && e.kind !== "antijam");
   return new Set(
     entries.filter(
       (e) =>

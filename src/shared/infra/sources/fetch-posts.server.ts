@@ -42,7 +42,7 @@ import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/r
 import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { originEvidence } from "@/shared/infra/identity/origin-evidence";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
-import { requeueStaleWhenClear } from "@/shared/infra/evaluation/reread-hold.server";
+import { requeueStaleWhenClear, staleStanding } from "@/shared/infra/evaluation/reread-hold.server";
 import { rereadBands } from "@/shared/infra/ingest/bands-reread.server";
 import { rereadDegraded } from "@/shared/infra/ingest/degraded-reread.server";
 import { serverServices } from "../server-services.server";
@@ -401,6 +401,7 @@ export async function fetchAllSources(
         forBands = await rereadBands(
           dispatches,
           serverServices().verification,
+          async (posts) => (await staleStanding(posts)).run,
           REANALYSIS_BATCH - rereadCount,
         );
     } catch (e) {

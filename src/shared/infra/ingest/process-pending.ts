@@ -23,7 +23,7 @@ import {
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
 import { attributedOrigins } from "@/entities/dispatch/attribution";
 import { imageTextOf, postText } from "@/entities/dispatch/post-text";
-import { BANDS_READER } from "@/entities/normalization/frequency-text";
+import { BANDS_READER, statedFrequencies } from "@/entities/normalization/frequency-text";
 import { evidencePhotos, MAX_MEDIA_PER_POST } from "@/entities/media/types";
 import { injectionStamp, isSuspectPost } from "@/entities/dispatch/injection-scan";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
@@ -36,6 +36,18 @@ const entriesOf = (d: RawDispatch, deps: Pick<PipelineDeps, "candidates">): Set<
       .list()
       .flatMap((c) => (c.dispatchId === d.id && c.resolvedInto ? [c.resolvedInto] : [])),
   );
+
+/** Whether a report other than this post, filed on the entry, states the single frequency. */
+const statedByOthers =
+  (d: RawDispatch, deps: Pick<PipelineDeps, "candidates">) => (droneId: string, mhz: number) =>
+    deps.candidates
+      .list()
+      .some(
+        (c) =>
+          c.resolvedInto === droneId &&
+          c.dispatchId !== d.id &&
+          statedFrequencies(c.raw).some(({ range }) => range[0] === mhz && range[1] === mhz),
+      );
 
 /** The outlets a post attributes its content to, for each claim's lineage (independence reads it). */
 const originsField = (d: RawDispatch): { origins?: string[] } => {
@@ -140,7 +152,7 @@ export async function processPending(
       const suspect = stamp !== undefined || isSuspectPost(d);
       const processingAttempt = beginProcessingLineage(d, opts.claimLineage);
       const reanalysis = d.reanalyze
-        ? stageReanalysis(d, deps.drones, entriesOf(d, deps))
+        ? stageReanalysis(d, deps.drones, entriesOf(d, deps), statedByOthers(d, deps))
         : undefined;
       // A post the relevance recovery sent back (a reader named a system in it) is analysed
       // whatever the gate says: the gate is what it is correcting, and the pipeline's own verdict
