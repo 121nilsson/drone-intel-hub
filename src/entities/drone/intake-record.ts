@@ -83,8 +83,8 @@ export const without = (a: ReadonlySet<string>, b: ReadonlySet<string>): Set<str
   new Set([...a].filter((k) => !b.has(k)));
 
 /**
- * The entry without the named facts. What a person ruled on stays: a reviewed claim, a payload or
- * part put back by hand, an alias with a verdict. So does an alias the system approved or demoted, which
+ * The entry without the named facts. What a person ruled on stays: a reviewed claim, a payload,
+ * part or operator put back by hand, an alias with a verdict. So does an alias the system approved or demoted, which
  * rests on the reports it read and has a withdrawal of its own.
  */
 export function withoutFacts(d: Drone, facts: ReadonlySet<string>): Drone {
@@ -96,7 +96,9 @@ export function withoutFacts(d: Drone, facts: ReadonlySet<string>): Drone {
       if (claims.length === s.claims.length) return [s];
       return claims.length ? [{ ...s, claims }] : [];
     }),
-    operators: d.operators.filter((o) => !has("operator", o)),
+    operators: d.operators.filter(
+      (o) => !has("operator", o) || d.operatorsKept?.some((k) => k.code === o),
+    ),
     components: withoutReadings(
       d.components,
       (c) => facts.has(partFact(c)) || has("component", formerComponentKey(c)),

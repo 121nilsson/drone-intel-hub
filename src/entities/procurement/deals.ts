@@ -100,12 +100,15 @@ const read = (row: Procurement): Read => ({
 const said = (p: Procurement) =>
   (isUnknown(p.company) ? 0 : 4) + (dealBuyers(p).length ? 3 : 0) + (p.program ? 1 : 0);
 
+/** The records of one deal, and the one that says most. */
+export type DealGroup = Pick<Deal, "contract" | "records" | "kind">;
+
 /**
  * The records as deals. A report read twice is one (same-deal.ts), and so is one deal that several
  * outlets reported: added up by record, the $22.9 billion Tomahawk contract would count once for
  * every outlet that wrote about it. Order follows the input.
  */
-export function deals(records: readonly Procurement[]): Deal[] {
+export function dealGroups(records: readonly Procurement[]): DealGroup[] {
   const groups: Read[][] = [];
   for (const { contract } of groupSameDeal(records)) {
     const r = read(contract);
@@ -115,8 +118,17 @@ export function deals(records: readonly Procurement[]): Deal[] {
   }
   return groups.map((group) => {
     const rows = group.map((r) => r.row);
-    const contract = rows.reduce((a, b) => (said(b) > said(a) ? b : a));
-    const kind = group[0]!.kind;
+    return {
+      contract: rows.reduce((a, b) => (said(b) > said(a) ? b : a)),
+      records: rows,
+      kind: group[0]!.kind,
+    };
+  });
+}
+
+/** Each deal with what its quotes say about it. */
+export function deals(records: readonly Procurement[]): Deal[] {
+  return dealGroups(records).map(({ contract, records: rows, kind }) => {
     const only = <T>(of: (p: Procurement) => T | undefined): T | undefined => {
       const stated = [...new Set(rows.map(of).filter((v): v is T & {} => v !== undefined))];
       return stated.length === 1 ? stated[0] : undefined;

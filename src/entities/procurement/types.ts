@@ -21,6 +21,14 @@ export interface Procurement {
    */
   systemIds?: string[];
   systemNames?: string[];
+  /**
+   * Set when the quote names no system and the links rest on the report's headline, which names
+   * that one and no other (linking.ts). Absent: the quote names them, or an
+   * analyst put them back (`linksKept`).
+   */
+  linkedBy?: "headline";
+  /** An analyst put links back that the catalogue repair took off: the repair leaves them. */
+  linksKept?: { by: "analyst"; at: string };
   notes?: string;
   /**
    * Content identity for a contract, used to ignore the same deal when a post is analysed
@@ -29,3 +37,6 @@ export interface Procurement {
   dedupeKey?: string;
   createdAt: string;
 }
+
+/** What a record says it is about: the fields the catalogue repair may take off and put back. */
+export type DealLinks = Pick<Procurement, "systemIds" | "systemNames" | "product">;

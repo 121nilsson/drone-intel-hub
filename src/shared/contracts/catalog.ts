@@ -13,6 +13,7 @@ import type {
 import type { DatedEvent } from "@/entities/drone/event-date-repair";
 import type { StartingLabels } from "@/entities/drone/starting-data";
 import type { SplitClaim } from "@/entities/drone/variant-split";
+import type { DealLinks, Procurement } from "@/entities/procurement/types";
 
 /**
  * What removing a catalog entry would touch, without changing anything.
@@ -69,6 +70,12 @@ export interface CatalogMutations {
    */
   restoreComponent(droneId: string, part: SupplyComponent): Drone | undefined;
   /**
+   * Put back an operator the catalogue repair took out because no report states it, as the ledger's
+   * `catalog_repaired` event kept it. It is marked kept, so the repair leaves it from then on.
+   * Returns the entry, or undefined when it is gone or an analyst has put that operator back already.
+   */
+  restoreOperator(droneId: string, code: string): Drone | undefined;
+  /**
    * Put back the outlets and dates the catalogue repair took off an entry's starting data, as the
    * `catalog_repaired` event kept them. They are marked kept, so the repair leaves them from then
    * on. Returns the entry, or undefined when it is gone or holds no such starting data any more.
@@ -81,6 +88,12 @@ export interface CatalogMutations {
    * the entry, or undefined when it or the event is gone, or the date was put back already.
    */
   restoreEventDate(droneId: string, dated: DatedEvent): Drone | undefined;
+  /**
+   * Put back the systems a deal was filed under before the catalogue repair took it off them, as the
+   * `catalog_repaired` event kept them. The links are marked the analyst's, so the repair leaves them
+   * from then on. Returns the deal, or undefined when it is gone or its links were put back already.
+   */
+  restoreDealLinks(dealId: string, links: DealLinks): Procurement | undefined;
   /**
    * Put back a counterpart link the catalogue repair removed because the other entry is this
    * one's own variant, parent or sibling. The link becomes the analyst's confirmed relation, which

@@ -2,7 +2,14 @@ import type { Drone, Extraction, ExtractedSpec, SpecAttribute } from "@/entities
 import type { Procurement } from "@/entities/procurement/types";
 import { parseMoney } from "@/entities/normalization/currency";
 import { countryCode } from "@/entities/normalization/country";
-import { namedIn, type SystemRef } from "./linking";
+import {
+  entryNamer,
+  entryRef,
+  headlineOf,
+  linkedSystems,
+  nameToStore,
+  type SystemRef,
+} from "./linking";
 
 /**
  * Financial / programme keys are deal facts, not hardware specs. They are moved out of
@@ -89,6 +96,10 @@ export function splitFinancialSpecs(extraction: Extraction): RoutedExtraction {
 export interface ProcurementContext {
   sourceId?: string;
   publishedAt?: string;
+  /** The post itself, for its headline: what a deal is about when its sentence names no system. */
+  post?: string;
+  /** The catalogue as readers see it: whose names count, and what else the headline may name. */
+  catalog?: readonly Drone[];
 }
 
 const unique = (values: (string | undefined)[]): string[] => [
@@ -130,33 +141,31 @@ export function procurementsFrom(
 ): Procurement[] {
   const now = new Date().toISOString();
   const announcedAt = isoDate(context.publishedAt);
-  // The post's own subject first: it is what a deal links to when its sentence names nothing.
-  const systems: SystemRef[] = [
+  const catalog = context.catalog ?? [];
+  const read: { name: string; matchId?: string | undefined; aliases?: string[] }[] = [
     ...(extraction.name
-      ? [
-          {
-            name: extraction.name,
-            aliases: extraction.aliases,
-            ...(extraction.matchId ? { id: extraction.matchId } : {}),
-          },
-        ]
+      ? [{ name: extraction.name, matchId: extraction.matchId, aliases: extraction.aliases }]
       : []),
-    ...(extraction.systemExtractions ?? []).map((x) => ({
-      name: x.name,
-      aliases: x.aliases,
-      ...(x.matchId ? { id: x.matchId } : {}),
-    })),
-    ...(extraction.systems ?? []).map((x) => ({
-      name: x.name,
-      ...(x.matchId ? { id: x.matchId } : {}),
-    })),
+    ...(extraction.systemExtractions ?? []),
+    ...(extraction.systems ?? []).map((x) => ({ name: x.name, matchId: x.matchId })),
   ];
+  // One system is often read twice, once with its id and once without: they are the same one.
+  const withId = read.flatMap((x): SystemRef[] => {
+    if (!x.matchId) return [];
+    const entry = catalog.find((d) => d.id === x.matchId);
+    return [entry ? entryRef(entry, x.name) : { name: x.name, id: x.matchId }];
+  });
+  const entryNamed = entryNamer(catalog);
+  const systems = read.map(({ name, matchId, aliases }): SystemRef => {
+    const twin = withId.find((s) => (matchId ? s.id === matchId : s.name === name));
+    const entry = twin?.entry ?? (matchId ? undefined : entryNamed(name, withId));
+    if (entry) return entryRef(entry, name);
+    const id = matchId ?? twin?.id;
+    return { name, ...(aliases ? { aliases } : {}), ...(id ? { id } : {}) };
+  });
+  const pool = [...catalog.map((d) => entryRef(d)), ...systems.filter((s) => !s.entry)];
+  const headline = context.post ? headlineOf(context.post) : undefined;
   return financial.map((s) => {
-    const named = s.evidence ? namedIn(s.evidence, systems) : [];
-    const linked = named.length ? named : systems.slice(0, 1);
-    const systemNames = unique(linked.map((x) => x.name));
-    const systemIds = unique(linked.map((x) => x.id));
-    const product = systemNames.join(", ");
     const amount = String(s.value) + (s.unit ? ` ${s.unit}` : "");
     const money = parseMoney(amount);
     const notes = `${s.label}${s.evidence ? `: ${s.evidence}` : ""}`.slice(0, 1000);
@@ -171,6 +180,11 @@ export function procurementsFrom(
       ...(context.sourceId ? { sourceId: context.sourceId } : {}),
       ...(url ? { sourceUrl: url } : {}),
     };
+    const { systems: linked, linkedBy } = linkedSystems(base, headline, systems, pool);
+    const words = (linkedBy ? headline : s.evidence) ?? "";
+    const systemNames = unique(linked.map((x) => nameToStore(x, words)));
+    const systemIds = unique(linked.map((x) => x.id));
+    const product = systemNames.join(", ");
     return {
       id: crypto.randomUUID(),
       ...base,
@@ -178,6 +192,7 @@ export function procurementsFrom(
       ...(product ? { product } : {}),
       ...(systemIds.length ? { systemIds } : {}),
       ...(systemNames.length ? { systemNames } : {}),
+      ...(linkedBy ? { linkedBy } : {}),
       ...(announcedAt ? { announcedAt } : {}),
       dedupeKey: procurementDedupeKey(base),
       createdAt: now,

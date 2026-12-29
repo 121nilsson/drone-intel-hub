@@ -1,7 +1,11 @@
 import type { Drone } from "@/entities/drone/types";
 import type { Procurement } from "@/entities/procurement/types";
 import { presentAmount } from "@/entities/procurement/display";
-import { procurementDay, procurementSystemRefs } from "@/entities/procurement/presentation";
+import {
+  LINKED_BY_HEADLINE,
+  procurementDay,
+  procurementSystemRefs,
+} from "@/entities/procurement/presentation";
 import { isUnknown } from "@/entities/procurement/same-deal";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { SourceRef, SystemChip } from "@/shared/ui/links";
@@ -74,6 +78,9 @@ export function ContractRow({
                 {system.name}
               </Tag>
             ),
+          )}
+          {contract.linkedBy === "headline" && (
+            <Tag title={LINKED_BY_HEADLINE}>from the headline</Tag>
           )}
         </div>
       )}
