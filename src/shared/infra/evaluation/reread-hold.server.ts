@@ -1,4 +1,5 @@
 import type { DispatchRepository } from "@/shared/contracts/repository";
+import type { RawDispatch } from "@/entities/dispatch/types";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
@@ -190,6 +191,19 @@ export function startProbeRun(): void {
   })();
 }
 
+/** `rereadStanding` for the versions these posts are in, starting the probes when it asks for them. */
+export async function staleStanding(
+  posts: readonly RawDispatch[],
+  opts: { now?: Date; start?: () => void } = {},
+): Promise<RereadStanding> {
+  const standing = await rereadStanding({
+    baselines: archiveVersions(posts),
+    ...(opts.now ? { now: opts.now } : {}),
+  });
+  if (standing.startProbes) (opts.start ?? startProbeRun)();
+  return standing;
+}
+
 /**
  * The sync's re-read of stale posts, through the hold: hands up to `limit` of them back for
  * analysis unless the hold says wait. Asked only when there is something to re-read.
@@ -201,11 +215,7 @@ export async function requeueStaleWhenClear(
 ): Promise<{ requeued: number; held?: string }> {
   const all = dispatches.list();
   if (!all.some(isStale)) return { requeued: 0 };
-  const standing = await rereadStanding({
-    baselines: archiveVersions(all),
-    ...(opts.now ? { now: opts.now } : {}),
-  });
-  if (standing.startProbes) (opts.start ?? startProbeRun)();
+  const standing = await staleStanding(all, opts);
   if (!standing.run) return { requeued: 0, held: standing.reason };
   return { requeued: requeueStale(dispatches, limit) };
 }

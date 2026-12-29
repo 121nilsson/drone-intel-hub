@@ -30,6 +30,7 @@ import {
 import { chipLinkClass } from "@/shared/ui/links";
 import { useRelatedIntel, RelatedRail } from "@/shared/ui/intel-graph";
 import { SpectrumChart } from "./spectrum-chart";
+import { bandGroups } from "./spectrum-overlap";
 import { unplottedLabel, unplottedSystems } from "./unplotted";
 
 /** What a band that is not a link of the system's own is, in a sentence. */
@@ -264,6 +265,10 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
     () => unplottedSystems(entries).filter((u) => cover.without.includes(u.systemId)),
     [entries, cover],
   );
+  const named = useMemo(() => {
+    const drawn = new Set(bandGroups(entries).flatMap((g) => g.systems.map((s) => s.id)));
+    return cover.without.filter((id) => drawn.has(id)).length;
+  }, [entries, cover]);
   const fiber = useMemo(
     () => [...new Map(fiberEntries(entries).map((e) => [e.systemId, e.system])).entries()],
     [entries],
@@ -422,12 +427,19 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
 
       <Panel title="Band occupancy">
         <p className="mb-3 text-sm text-foreground">
-          The chart rests on {num(cover.withFrequency.length)} of {num(drones.length)} systems: an
-          empty band means nothing on record, not an unused band.
+          The chart rests on {num(cover.withFrequency.length)} of {num(drones.length)} systems with
+          a frequency{named > 0 && <> and {num(named)} more with only a named band</>}: an empty
+          band means nothing on record, not an unused band.
         </p>
-        <SpectrumChart entries={entries} focus={focus} onSelect={setFocus} />
+        <SpectrumChart
+          entries={entries}
+          focus={focus}
+          onSelect={(id) => setFocus(id === focus ? undefined : id)}
+        />
         <p className="mt-2 text-xs text-muted-foreground">
-          Spans are recorded frequency ranges on a log axis. Select a span to inspect its system.
+          Solid spans are recorded frequencies on a log axis. A dashed box is a radar band that
+          reports name without a frequency, with the number of systems. Select a span to see which
+          systems share its frequencies.
         </p>
         {unplotted.length > 0 && (
           <DisclosureRow

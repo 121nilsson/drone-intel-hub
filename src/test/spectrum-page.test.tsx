@@ -67,7 +67,7 @@ describe("the spectrum page", () => {
 
   it("holds systems without a frequency as a number that opens", () => {
     render(<SpectrumPage />);
-    expect(screen.queryByText(/Old Radar/)).toBeNull();
+    expect(screen.queryByText(/Old Radar: /)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /no frequency 1/ }));
     expect(screen.getByText("Old Radar: 1 band without a frequency")).toBeTruthy();
   });

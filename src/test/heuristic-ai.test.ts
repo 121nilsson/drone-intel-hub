@@ -354,7 +354,7 @@ describe("HeuristicExtractor extraction", () => {
 
   it("picks up RF bands", async () => {
     const e = await t1.extract("operating on 900 MHz with CRPA", CATALOG);
-    expect(e.rfBands).toContain("900 MHZ");
+    expect(e.rfBands).toContain("900 MHz");
     expect(e.rfBands).toContain("CRPA");
   });
 

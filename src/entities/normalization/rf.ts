@@ -1,5 +1,5 @@
 import { ieeeBandsFor, natoBandsFor } from "./bands";
-import { parseNumber } from "./numeric";
+import { statedFrequencies } from "./frequency-text";
 import { matchTerms, PROTOCOL_TERMS } from "./taxonomy";
 
 export type NormalizedRFRole =
@@ -26,10 +26,13 @@ const NAMED_IEEE: Array<[RegExp, string]> = [
   [/\bk[-\s]band\b/i, "K"],
   [/\bvhf\b/i, "VHF"],
   [/\buhf\b/i, "UHF"],
-  [/\bx[-\s]band\b/i, "X"],
-  [/\bc[-\s]band\b/i, "C"],
-  [/\bs[-\s]band\b/i, "S"],
-  [/\bl[-\s]band\b/i, "L"],
+  [/\bx[-\s](?:band\b|діапазон|диапазон)/i, "X"],
+  [/\bc[-\s](?:band\b|діапазон|диапазон)/i, "C"],
+  [/\bs[-\s](?:band\b|діапазон|диапазон)/i, "S"],
+  [/\bl[-\s](?:band\b|діапазон|диапазон)/i, "L"],
+  // A letter alone, where it is no NATO band: "C", "K" and "L" are, at other frequencies.
+  [/^\s*x\s*$/i, "X"],
+  [/^\s*s\s*$/i, "S"],
 ];
 
 const ROLES: Array<{ role: NormalizedRFRole; re: RegExp; confidence: number }> = [
@@ -45,52 +48,9 @@ const ROLES: Array<{ role: NormalizedRFRole; re: RegExp; confidence: number }> =
   { role: "telemetry", re: /\btelemetry\b/i, confidence: 0.9 },
 ];
 
-function toMHz(n: number, unit: string): number | undefined {
-  switch (unit.toLowerCase()) {
-    case "hz":
-      return n / 1e6;
-    case "khz":
-      return n / 1_000;
-    case "mhz":
-      return n;
-    case "ghz":
-      return n * 1_000;
-    default:
-      return undefined;
-  }
-}
-
-/** RF GHz notation treats `5.725` as a decimal, never as a thousands-grouped integer. */
-function parseFrequencyNumber(raw: string, unit: string): number | undefined {
-  if (unit.toLowerCase() === "ghz" && /^\d+[.,]\d+$/.test(raw)) {
-    const value = Number(raw.replace(",", "."));
-    return Number.isFinite(value) ? value : undefined;
-  }
-  return parseNumber(raw);
-}
-
 /** Every frequency or frequency span in the text, in MHz. A protocol name contributes nothing. */
 export function parseFrequencies(raw: string): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  const re =
-    /(\d+(?:[.,]\d+)?)\s*(khz|mhz|ghz)?\s*(?:-|–|—|to)\s*(\d+(?:[.,]\d+)?)\s*(khz|mhz|ghz)|(\d+(?:[.,]\d+)?)\s*(khz|mhz|ghz)/gi;
-  for (const m of raw.matchAll(re)) {
-    if (m[1] && m[3] && (m[2] || m[4])) {
-      const unit = (m[4] ?? m[2])!;
-      const a = parseFrequencyNumber(m[1], m[2] ?? unit);
-      const b = parseFrequencyNumber(m[3], unit);
-      const lo = a === undefined ? undefined : toMHz(a, m[2] ?? unit);
-      const hi = b === undefined ? undefined : toMHz(b, unit);
-      if (lo === undefined || hi === undefined) continue;
-      out.push([Math.min(lo, hi), Math.max(lo, hi)]);
-    } else if (m[5] && m[6]) {
-      const n = parseFrequencyNumber(m[5], m[6]);
-      const mhz = n === undefined ? undefined : toMHz(n, m[6]);
-      if (mhz === undefined) continue;
-      out.push([mhz, mhz]);
-    }
-  }
-  return out;
+  return statedFrequencies(raw).map((f) => f.range);
 }
 
 export function detectProtocols(raw: string): string[] {
@@ -112,7 +72,8 @@ export function inferRole(raw: string): { role: NormalizedRFRole; confidence: nu
   return best;
 }
 
-function namedIeee(raw: string): string[] {
+/** The radar bands a text names by letter. */
+export function namedIeee(raw: string): string[] {
   const ids: string[] = [];
   for (const [re, id] of NAMED_IEEE) {
     if (re.test(raw) && !ids.includes(id)) ids.push(id);
