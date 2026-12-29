@@ -4,6 +4,7 @@ import type {
   SupplyComponent,
   SystemRelationClaim,
 } from "@/entities/drone/types";
+import { countryCode, isKnownCountry } from "@/entities/normalization/country";
 import { componentKey } from "@/entities/drone/component-key";
 import { withDatePutBack, type DatedEvent } from "@/entities/drone/event-date-repair";
 import { withInventedLabels, type StartingLabels } from "@/entities/drone/starting-data";
@@ -91,6 +92,40 @@ export function restoreComponent(
       : [...fresh.components, back],
     updatedAt: at,
   });
+  const next = apply(drone);
+  d.drones.upsert(next, apply);
+  return next;
+}
+
+/** See CatalogMutations.restoreOperator. */
+export function restoreOperator(
+  droneId: string,
+  code: string,
+  d: Pick<CatalogDeps, "drones">,
+  at = new Date().toISOString(),
+): Drone | undefined {
+  // The document itself, also of an entry merged into another: the repair changed its own list.
+  const drone = d.drones.get(droneId);
+  const known = countryCode(code);
+  const kept = (fresh: Drone) => fresh.operatorsKept?.some((k) => k.code === known);
+  const keeps = (fresh: Drone) => kept(fresh) && fresh.operators.includes(known);
+  if (!drone || !isKnownCountry(known) || keeps(drone)) return undefined;
+  const apply = (fresh: Drone): Drone =>
+    keeps(fresh)
+      ? fresh
+      : {
+          ...fresh,
+          operators: [...new Set([...fresh.operators, known])],
+          ...(kept(fresh)
+            ? {}
+            : {
+                operatorsKept: [
+                  ...(fresh.operatorsKept ?? []),
+                  { code: known, by: "analyst" as const, at },
+                ],
+              }),
+          updatedAt: at,
+        };
   const next = apply(drone);
   d.drones.upsert(next, apply);
   return next;

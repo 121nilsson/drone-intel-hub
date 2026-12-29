@@ -70,6 +70,12 @@ export interface CatalogMutations {
    */
   restoreComponent(droneId: string, part: SupplyComponent): Drone | undefined;
   /**
+   * Put back an operator the catalogue repair took out because no report states it, as the ledger's
+   * `catalog_repaired` event kept it. It is marked kept, so the repair leaves it from then on.
+   * Returns the entry, or undefined when it is gone or an analyst has put that operator back already.
+   */
+  restoreOperator(droneId: string, code: string): Drone | undefined;
+  /**
    * Put back the outlets and dates the catalogue repair took off an entry's starting data, as the
    * `catalog_repaired` event kept them. They are marked kept, so the repair leaves them from then
    * on. Returns the entry, or undefined when it is gone or holds no such starting data any more.

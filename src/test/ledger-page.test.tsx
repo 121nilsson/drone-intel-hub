@@ -27,6 +27,7 @@ const restoreCounterpart = vi.fn();
 const restorePayload = vi.fn();
 const restoreStartingLabels = vi.fn();
 const restoreEventDate = vi.fn();
+const restoreOperator = vi.fn();
 const reviewClaim = vi.fn();
 const getDrone = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
@@ -36,6 +37,7 @@ vi.mock("@/shared/infra/use-services", () => ({
       restorePayload,
       restoreStartingLabels,
       restoreEventDate,
+      restoreOperator,
       reviewClaim,
     },
     drones: { get: getDrone },
@@ -102,6 +104,7 @@ describe("LedgerPage", () => {
             payloads: [{ droneId: "s-400", name: "S-400", observations: [dropped] }],
             startingLabels: [{ droneId: "geran-2", name: "Geran-2", labels }],
             eventDates: [{ droneId: "geran", name: "Geran", events: [dated] }],
+            operators: [{ droneId: "hacm", name: "HACM", codes: ["RU"] }],
           },
         },
       ],
@@ -112,7 +115,7 @@ describe("LedgerPage", () => {
     restoreStartingLabels.mockReturnValue({ name: "Geran-2" });
     open();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Taken out or redated by this run 4" }),
+      await screen.findByRole("button", { name: "Taken out or redated by this run 5" }),
     );
     const buttons = screen.getAllByRole("button", { name: "Put it back" });
     fireEvent.click(buttons[0]!);
@@ -121,12 +124,17 @@ describe("LedgerPage", () => {
     expect(screen.getByRole("button", { name: "Put back" })).toBeDisabled();
     fireEvent.click(buttons[1]!);
     expect(restorePayload).toHaveBeenCalledWith("s-400", dropped);
-    expect(screen.getAllByRole("button", { name: "Put it back" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "Put it back" })).toHaveLength(4);
+    // The operator's row comes after the payload's.
+    restoreOperator.mockReturnValue({ name: "HACM" });
+    expect(screen.getByText("HACM: used by Russia")).toBeInTheDocument();
     fireEvent.click(buttons[2]!);
+    expect(restoreOperator).toHaveBeenCalledWith("hacm", "RU");
+    fireEvent.click(buttons[3]!);
     expect(restoreStartingLabels).toHaveBeenCalledWith("geran-2", labels);
     expect(screen.getByText(/Geran-2: outlet and date .*ISW/)).toBeInTheDocument();
     restoreEventDate.mockReturnValue({ name: "Geran" });
-    fireEvent.click(buttons[3]!);
+    fireEvent.click(buttons[4]!);
     expect(restoreEventDate).toHaveBeenCalledWith("geran", dated);
     expect(screen.getByText(/“Friday evening, Dec. 4”: no date → 2026-12-04/)).toBeInTheDocument();
   });

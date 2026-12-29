@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { changedDate } from "@/entities/drone/event-date-repair";
+import { countryName } from "@/entities/normalization/country";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import { useAttached, useServices } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
@@ -9,6 +10,7 @@ import { repairRemovals, type RepairRemoval } from "./repair-removals";
 
 const what = (r: RepairRemoval): string => {
   if (r.kind === "counterpart") return `${r.name}: counterpart link to ${r.otherId}`;
+  if (r.kind === "operator") return `${r.name}: used by ${countryName(r.code)}`;
   if (r.kind === "labels") {
     const rows = [...r.labels.claims, ...r.labels.notes];
     const outlets = [...new Set(rows.map((x) => x.source))].join(", ");
@@ -32,7 +34,7 @@ const what = (r: RepairRemoval): string => {
 };
 
 /**
- * The way back for a catalogue repair: each counterpart link, payload observation, part and set of
+ * The way back for a catalogue repair: each counterpart link, payload observation, part, operator and set of
  * starting data labels the run took out, each event whose date it changed and each deal it took off a system, with a button that puts it back as
  * it was, as the analyst's. A link put back is an analyst's relation and the others are marked kept, so the repair leaves them from
  * then on.
@@ -57,7 +59,9 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
               ? svc.catalog.restoreDealLinks(r.dealId, r.links)
               : r.kind === "component"
                 ? svc.catalog.restoreComponent(r.droneId, r.part)
-                : svc.catalog.restorePayload(r.droneId, r.observation);
+                : r.kind === "operator"
+                  ? svc.catalog.restoreOperator(r.droneId, r.code)
+                  : svc.catalog.restorePayload(r.droneId, r.observation);
     if (!back) {
       toast.error(
         r.kind === "counterpart"
@@ -68,7 +72,9 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
               ? "Not put back: it is put back already, or the event has changed."
               : r.kind === "deal_links"
                 ? "Not put back: it is put back already, or the deal is gone."
-                : "Not put back: the entry is gone.",
+                : r.kind === "operator"
+                  ? "Not put back: it is put back already, or the entry is gone."
+                  : "Not put back: the entry is gone.",
       );
       return;
     }
