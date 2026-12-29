@@ -1,3 +1,4 @@
+import { statedParent } from "./link-citations";
 import { numeralKey, trailingNumeral } from "./name-key";
 import { declined, storedEdges } from "./system-hierarchy";
 import type { Drone, Extraction } from "./types";
@@ -117,7 +118,8 @@ export function counterpartIdsFor(
   const declared: Array<[string, string]> = [];
   for (const s of extraction.systems ?? []) {
     const own = idOf(s.name, s.matchId);
-    const parent = s.variantOf ? (idOf(s.variantOf, s.variantOf) ?? s.variantOf) : undefined;
+    const said = s.variantOf ?? statedParent(extraction, [s])?.id;
+    const parent = said ? (idOf(said, said) ?? said) : undefined;
     if (own && parent) declared.push([own, parent]);
   }
   const relatives = familyIndex(catalog, declared).relativesOf(targetId);

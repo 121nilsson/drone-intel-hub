@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { combineExtractions, needsDeepAI, needsFastAI } from "@/entities/drone/extraction-gates";
-import type { Extraction } from "@/entities/drone/types";
+import type { DetectedSystem, Extraction } from "@/entities/drone/types";
 
 const extraction = (over: Partial<Extraction> = {}): Extraction => ({
   name: "Geran-2",
@@ -283,6 +283,124 @@ describe("combineExtractions: the AI decides identity", () => {
     );
     expect(c.systems).toEqual([{ name: "Svatove" }]);
     expect(c.confidence).toBe(0.4);
+  });
+
+  describe("the parent the AI states for a system the rules list too", () => {
+    const rules = (s: DetectedSystem): Extraction => ({
+      ...unnamed({ systems: [s], specs: [] }),
+      name: s.name,
+      metadata: { schemaVersion: 2, engine: "heuristic", analyzedAt: "" },
+    });
+    const listed = (a: DetectedSystem, b: DetectedSystem) =>
+      combineExtractions(rules(a), ai({ name: b.name, systems: [b], confidence: 0.9 })).systems;
+
+    it("is kept with its passage", () => {
+      const said = { variantOf: "geran", variantOfEvidence: "Geran-5, a Geran" };
+      const own = { name: "Geran-5", matchId: "geran-5" };
+      expect(listed(own, { ...own, ...said })).toEqual([{ ...own, ...said }]);
+      expect(listed({ name: "Geran-5" }, { name: "Geran 5", ...said })).toEqual([
+        { name: "Geran-5", ...said },
+      ]);
+    });
+
+    it("replaces the rules' guess, which stays when the AI names none", () => {
+      const guess = { name: "Geran-5", variantOf: "geran-2" };
+      expect(listed(guess, { name: "Geran-5", variantOf: "geran" })).toEqual([
+        { name: "Geran-5", variantOf: "geran" },
+      ]);
+      expect(listed(guess, { name: "Geran-5" })).toEqual([guess]);
+    });
+
+    it("is never the system itself, nor taken from a namesake matched to another entry", () => {
+      const own = { name: "Orca", matchId: "orca-ru" };
+      expect(listed(own, { name: "Orca", variantOf: "orca-ru" })).toEqual([own]);
+      const other = { name: "Orca", matchId: "orca-us", variantOf: "echo" };
+      expect(listed(own, other)).toEqual([own]);
+      expect(listed({ name: "Orca" }, { ...own, variantOf: "orca-ru" })).toEqual([
+        { name: "Orca" },
+      ]);
+    });
+
+    it("replaces an older one in both places, wherever the AI gives it", () => {
+      const slice = (variantOf?: string) => ({
+        name: "Zorka-9",
+        specs: [],
+        rfBands: [],
+        confidence: 0.9,
+        ...(variantOf ? { variantOf } : {}),
+      });
+      const guess = {
+        ...rules({ name: "Zorka-9", variantOf: "zorka-7" }),
+        systemExtractions: [slice("zorka-7")],
+      };
+      const system = (variantOf?: string) => ({
+        name: "Zorka-9",
+        ...(variantOf ? { variantOf } : {}),
+      });
+      for (const said of [
+        { systems: [system("zorka-8")] },
+        { systems: [system("zorka-8")], systemExtractions: [slice()] },
+        { systems: [system()], systemExtractions: [slice("zorka-8")] },
+      ]) {
+        const c = combineExtractions(guess, ai({ name: "Zorka-9", confidence: 0.9, ...said }));
+        expect([...c.systems!, ...c.systemExtractions!].map((s) => s.variantOf)).toEqual([
+          "zorka-8",
+          "zorka-8",
+        ]);
+        // A later reading that is silent on it leaves it.
+        const later = combineExtractions(c, ai({ name: "Zorka-9", systems: [system()] }));
+        expect(later.systems!.map((s) => s.variantOf)).toEqual(["zorka-8"]);
+      }
+    });
+
+    /** Rules that match both names to entries of their own; the AI's systems and slices. */
+    const both = (system: DetectedSystem, said: Partial<Extraction>) =>
+      combineExtractions(rules(system), ai({ name: system.name, confidence: 0.9, ...said }));
+    const part = (s: DetectedSystem) => ({ ...s, specs: [], rfBands: [], confidence: 0.9 });
+
+    it("gives a slice no match of its own, which would file its figures there", () => {
+      const sever = { name: "Zorka-9 Sever", matchId: "zorka-9", variantOf: "zorka-8" };
+      const c = both(
+        { name: "Bober-3", matchId: "bober-3" },
+        { systems: [sever], systemExtractions: [part({ name: "Zorka-9 Sever" })] },
+      );
+      expect(c.systemExtractions).toMatchObject([{ name: "Zorka-9 Sever", variantOf: "zorka-8" }]);
+      expect(c.systemExtractions![0]).not.toHaveProperty("matchId");
+    });
+
+    it("is not taken from a namesake's slice by way of an entry without a match", () => {
+      const own = { name: "Orca-2", matchId: "orca-ru" };
+      const us = { name: "Orca-2", matchId: "orca-us", variantOf: "echo" };
+      const c = both(own, { systems: [{ name: "Orca-2" }], systemExtractions: [part(us)] });
+      expect(c.systems).toEqual([own]);
+    });
+
+    it("is not taken from another name matched to the same entry", () => {
+      const own = { name: "Zorka-9", matchId: "zorka-9" };
+      const sever = { name: "Zorka-9 Sever", matchId: "zorka-9", variantOf: "zorka-8" };
+      expect(both(own, { systems: [own, sever] }).systems).toEqual([own]);
+    });
+
+    it("takes no passage from such a namesake", () => {
+      const own = { name: "Orca", matchId: "orca-ru", variantOf: "echo" };
+      const other = { ...own, matchId: "orca-us", variantOfEvidence: "The American Orca" };
+      expect(listed(own, other)).toEqual([own]);
+    });
+
+    it("comes with the entry the AI matched, where the rules matched none", () => {
+      const said = { name: "Geran-5", matchId: "geran-5", variantOf: "geran" };
+      expect(listed({ name: "Geran-5" }, said)).toEqual([said]);
+    });
+
+    it("asks for no deep reading unless the entry is its own parent", () => {
+      const read = (variantOf: string) =>
+        needsDeepAI(
+          extraction({ systems: [{ name: "Geran-5", matchId: "geran-5", variantOf }] }),
+          0.6,
+        ).reasons;
+      expect(read("geran")).toEqual([]);
+      expect(read("geran-5")).toEqual(["conflicting-identity"]);
+    });
   });
 
   it("skips the deep tier once the AI has found no system", () => {
