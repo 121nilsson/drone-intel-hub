@@ -264,14 +264,30 @@ export function unquoted<T extends Quoted>(
   return rest;
 }
 
+/**
+ * The parent a reading states for one system, with its passage. The prompt asks for it in the
+ * system's own slice, and a model may give it there, in `systems`, or in both.
+ */
+export function statedParent(
+  e: Extraction,
+  names: readonly { name?: string | undefined; matchId?: string | undefined }[],
+): { id: string; quote?: string | undefined } | undefined {
+  const readings = names.flatMap((s) => readingsOfSystem(e, s));
+  const self = new Set(names.map((s) => s.matchId));
+  const id = readings.find((r) => r.variantOf && !self.has(r.variantOf))?.variantOf;
+  return id ? { id, quote: linkQuotes({ variantOf: id }, readings).variantOfEvidence } : undefined;
+}
+
 /** Everything a reading says of one system's maker and parent: its slice, its `systems` entry, the top. */
 export function readingsOfSystem(
   e: Extraction,
   s: { name?: string | undefined; matchId?: string | undefined },
 ): Quoted[] {
+  // Two entries of the catalogue may share a name, so a match decides where both sides have one.
   const same = (o: { name?: string; matchId?: string }) =>
-    (!!s.matchId && o.matchId === s.matchId) ||
-    (!!s.name && !!o.name && fold(o.name) === fold(s.name));
+    s.matchId && o.matchId
+      ? o.matchId === s.matchId
+      : !!s.name && !!o.name && fold(o.name) === fold(s.name);
   return [
     ...(e.systemExtractions ?? []).filter(same),
     ...(e.systems ?? []).filter(same),

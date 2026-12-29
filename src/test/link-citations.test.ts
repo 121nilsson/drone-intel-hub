@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { combineExtractions } from "@/entities/drone/extraction-gates";
 import { catalogueView } from "@/entities/drone/identity-group";
@@ -184,7 +184,7 @@ describe("the post behind a maker", () => {
   });
 
   it("is stored for a new entry too, and nothing is stored without a post", () => {
-    const candidate = (dispatchId?: string): Candidate => ({
+    const candidate = (dispatchId?: string, over: Partial<Extraction> = {}): Candidate => ({
       id: "c1",
       raw: TEXT,
       source: source("p1"),
@@ -196,17 +196,29 @@ describe("the post behind a maker", () => {
         ...QUOTED,
         name: "Zorka-11",
         systems: [{ name: "Zorka-11", variantOf: "zorka-7", variantOfEvidence: VARIANT }],
+        ...over,
       }),
     });
     const file = (c: Candidate) => {
       const drones = repo(catalogue());
       return drones.get(promote(c, deps(drones, reading())).id)!;
     };
-    const cited = file(candidate("p1"));
-    expect(maker(cited)!.citations).toMatchObject([{ sourceId: "p1", quote: MAKER }]);
-    expect(cited.relationCitations).toMatchObject([
-      { targetSystemId: "zorka-7", kind: "variant_of", sourceId: "p1", quote: VARIANT },
-    ]);
+    const slice = {
+      name: "Zorka-11",
+      specs: [],
+      rfBands: [],
+      variantOf: "zorka-7",
+      variantOfEvidence: VARIANT,
+      confidence: 1,
+    };
+    for (const over of [{}, { systems: [{ name: "Zorka-11" }], systemExtractions: [slice] }]) {
+      const cited = file(candidate("p1", over));
+      expect(maker(cited)!.citations).toMatchObject([{ sourceId: "p1", quote: MAKER }]);
+      expect(cited.variantOfId).toBe("zorka-7");
+      expect(cited.relationCitations).toMatchObject([
+        { targetSystemId: "zorka-7", kind: "variant_of", sourceId: "p1", quote: VARIANT },
+      ]);
+    }
     const bare = file(candidate());
     expect(maker(bare)).not.toHaveProperty("citations");
     expect(bare.variantOfId).toBe("zorka-7");
@@ -243,6 +255,74 @@ describe("the post behind a relation", () => {
     const view = catalogueView(drones.list());
     const seen = (id: string) => view.find((x) => x.id === id)!;
     expect(relationCitationsOf(seen("zorka-9"), seen("zorka-7"), "variant_of")).toHaveLength(1);
+  });
+
+  /** The parent and its passage in the system's own slice, where the prompt asks for them. */
+  const IN_SLICE = (name = "Zorka-9"): Partial<Extraction> => ({
+    systems: [{ name }],
+    systemExtractions: [
+      {
+        name,
+        specs: [],
+        rfBands: [],
+        variantOf: "zorka-7",
+        variantOfEvidence: VARIANT,
+        confidence: 1,
+      },
+    ],
+  });
+
+  it.each([
+    ["in the list of systems", VARIANT_OF(VARIANT)],
+    ["in the system's own slice", IN_SLICE()],
+  ])("is stored when the rules list the system without its parent, given %s", async (_, said) => {
+    const drones = repo(catalogue());
+    const rules = reader({
+      ...reading({ confidence: 0.3 }),
+      metadata: { schemaVersion: 2, engine: "heuristic", analyzedAt: AT },
+    });
+    const heuristic = { ...rules, label: "rules" };
+    const extract = vi.fn(async () => reading(said));
+    const run = { ...deps(drones, reading(said)), heuristic };
+    run.tier2 = { tier: 2, label: "deep", extract };
+    await runTwoTier(TEXT, source("p1"), run, { dispatchId: "p1" });
+    // A variant the catalogue knows is no conflict that a second reading must settle.
+    expect(extract).not.toHaveBeenCalled();
+    const d = drones.get("zorka-9")!;
+    expect(d.variantOfId).toBe("zorka-7");
+    expect(variant(d, drones)).toMatchObject([{ sourceId: "p1", quote: VARIANT }]);
+  });
+
+  it("is stored when the entry is merged into another while the post is read", async () => {
+    const drones = repo([...catalogue(), drone("old", "Zorka 9M")]);
+    const listed = {
+      name: "Zorka-9M",
+      matchId: "old",
+      variantOf: "zorka-7",
+      variantOfEvidence: VARIANT,
+    };
+    const e = reading({ name: "Zorka-9M", matchId: "old", systems: [listed] });
+    const run = deps(drones, e);
+    run.tier1 = {
+      ...reader(e),
+      extract: async () => {
+        drones.upsert({ ...drones.get("old")!, mergedInto: "zorka-9" });
+        return structuredClone(e);
+      },
+    };
+    await runTwoTier(TEXT, source("p1"), run, { dispatchId: "p1" });
+    expect(variant(drones.get("zorka-9")!, drones)).toMatchObject([{ quote: VARIANT }]);
+  });
+
+  it("does not make the parent a counterpart as well when only the slice names it", async () => {
+    const drones = repo(catalogue());
+    const both = [
+      { name: "Zorka-9", matchId: "zorka-9" },
+      { name: "Zorka-7", matchId: "zorka-7" },
+    ];
+    const d = await read(drones, { ...IN_SLICE(), systems: both });
+    expect(d.variantOfId).toBe("zorka-7");
+    expect(d.counterpartIds).toEqual([]);
   });
 
   it("is not stored where the relation is turned down", async () => {

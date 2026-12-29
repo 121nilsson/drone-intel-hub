@@ -9,7 +9,7 @@ import {
 import { mergeLinks, normalizeExtraction, toRFLink } from "@/entities/normalization/apply";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { counterpartIdsFor } from "@/entities/drone/relations";
-import { linkQuotes, readingsOfSystem } from "@/entities/drone/link-citations";
+import { linkQuotes, readingsOfSystem, statedParent } from "@/entities/drone/link-citations";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { combineExtractions, needsDeepAI, needsFastAI } from "@/entities/drone/extraction-gates";
 import { outletKey } from "@/entities/source/outlet-record";
@@ -253,7 +253,19 @@ export async function runTwoTier(
     extraction = rest;
   } else if (extraction.matchId) {
     // A match on an entry merged away since the snapshot is filed under the entry it answers to.
-    extraction = { ...extraction, matchId: storedEntry(d.drones, extraction.matchId)!.id };
+    // So are its other mentions in the reading, which are found by the same id.
+    const from = extraction.matchId;
+    const matchId = storedEntry(d.drones, from)!.id;
+    const moved = <T extends { matchId?: string }>(s: T): T =>
+      s.matchId === from ? { ...s, matchId } : s;
+    extraction = {
+      ...extraction,
+      matchId,
+      ...(extraction.systems ? { systems: extraction.systems.map(moved) } : {}),
+      ...(extraction.systemExtractions
+        ? { systemExtractions: extraction.systemExtractions.map(moved) }
+        : {}),
+    };
   }
   // Somebody took this post back out of that entry: it goes to the queue, still refused there.
   let refusedEntryId: string | undefined;
@@ -381,15 +393,16 @@ export async function runTwoTier(
     const merged = applyMerge(target);
     d.drones.upsert(merged, applyMerge);
     const post = { sourceId: context.dispatchId, source };
-    const listed = extraction.systems?.find(
-      (s) => s.matchId === target.id || s.name.toLowerCase() === target.name.toLowerCase(),
-    );
-    if (listed?.variantOf) {
-      const parent = storedEntry(d.drones, listed.variantOf);
+    const stated = statedParent(extraction, [
+      { name: target.name, matchId: target.id },
+      { name: extraction.name, matchId: extraction.matchId },
+    ]);
+    if (stated) {
+      const parent = storedEntry(d.drones, stated.id);
       if (parent)
         fileVariant(d.drones, parent, merged, {
           ...post,
-          quote: listed.variantOfEvidence,
+          quote: stated.quote,
           reasoning: extraction.rationale,
         });
     }

@@ -38,7 +38,9 @@ export function needsDeepAI(e: Extraction, threshold: number): ExtractionGate {
     if (slices.length !== e.systems?.length || slices.some((s) => !s.specs.length))
       reasons.push("unresolved-multi-system-attribution");
   }
-  if (e.systems?.some((s) => s.matchId && s.variantOf)) reasons.push("conflicting-identity");
+  // A catalogued system with a parent is a plain variant. One that is its own parent is not.
+  if (e.systems?.some((s) => s.matchId && s.variantOf === s.matchId))
+    reasons.push("conflicting-identity");
   return { needed: reasons.length > 0, reasons };
 }
 
@@ -263,19 +265,49 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
     withoutContested(refinement, base),
     aiJudged,
   );
-  const refined = (s: DetectedSystem) =>
-    (refinement.systems ?? []).filter(
-      (x) => (s.matchId && s.matchId === x.matchId) || nameKey(s.name) === nameKey(x.name),
+  /**
+   * What the AI says of a system in its slices and in `systems`. One it matched to another entry is
+   * a namesake. Two names may be matched to one entry ("Zorka-9", "Zorka-9 Sever"): the entries of
+   * this name speak for it, where there are any.
+   */
+  const refined = (s: DetectedSystem | SystemExtraction) => {
+    const named = (x: { name: string }) => nameKey(x.name) === nameKey(s.name);
+    const same = [...(refinement.systemExtractions ?? []), ...(refinement.systems ?? [])].filter(
+      (x) => (s.matchId && x.matchId ? s.matchId === x.matchId : named(x)),
     );
+    return same.some(named) ? same.filter(named) : same;
+  };
+  /**
+   * With the parent the AI states: identity is its call, and the rules match names without knowing
+   * one is a variant of another. Slices and `systems` both get it: an older reading's parent left
+   * in one of them would be read as this one's. The entry itself is no parent.
+   */
+  const withParent = <T extends DetectedSystem | SystemExtraction>(s: T): T => {
+    const said = aiJudged ? refined(s) : [];
+    const variantOf = said.find(
+      (x) => x.variantOf && x.variantOf !== s.matchId && x.variantOf !== x.matchId,
+    )?.variantOf;
+    if (!variantOf) return s;
+    const { variantOfEvidence: _old, ...rest } = s;
+    void _old;
+    const { variantOfEvidence } = linkQuotes({ variantOf }, [...said, s]);
+    return { ...rest, variantOf, ...(variantOfEvidence ? { variantOfEvidence } : {}) } as T;
+  };
+  /** With the entry the AI matched. Never for a slice: its figures are filed by that id. */
+  const withMatch = (s: DetectedSystem): DetectedSystem => {
+    if (s.matchId || !s.variantOf || !aiJudged) return s;
+    const matchId = refined(s).find((x) => x.matchId && x.matchId !== s.variantOf)?.matchId;
+    return matchId ? { ...s, matchId } : s;
+  };
   const systems = [
-    ...baseSystems.map((s) => ({ ...s, ...linkQuotes(s, [s, ...refined(s)]) })),
+    ...baseSystems,
     ...(refinement.systems ?? []).filter(
       (x) =>
         !baseSystems.some(
           (s) => (s.matchId && s.matchId === x.matchId) || nameKey(s.name) === nameKey(x.name),
         ),
     ),
-  ];
+  ].map((s) => withMatch(withParent(s)));
   // With no name from the AI, the base name stands only if it is itself a catalog match.
   const { name: baseName, ...baseRest } = unquoted(base);
   const manufacturer = refinement.manufacturer ?? base.manufacturer;
@@ -296,7 +328,7 @@ export function combineExtractions(first: Extraction, second: Extraction): Extra
     specs: mergeSpecs(base.specs, refinement.specs, aiJudged),
     rfBands: [...new Set([...base.rfBands, ...refinement.rfBands])],
     systems,
-    systemExtractions,
+    systemExtractions: systemExtractions.map(withParent),
     components: [...(base.components ?? []), ...(refinement.components ?? [])],
     payloads: [...(base.payloads ?? []), ...(refinement.payloads ?? [])],
     sensors: [...(base.sensors ?? []), ...(refinement.sensors ?? [])],
