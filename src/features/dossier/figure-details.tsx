@@ -5,12 +5,19 @@ import { reasonText } from "@/entities/drone/unconfirmed-reason";
 import { StandingTag } from "@/shared/ui/primitives";
 import { previously, stepSources } from "./figure-change";
 import { supportDetail } from "./source-profiles";
-import { groupedSpread } from "@/shared/ui/format";
+import { grouped, groupedSpread } from "@/shared/ui/format";
 
 /** What each source stated as a range or bound, one line per source: never merged into one range. */
 const statedRanges = (c: Consensus): string[] =>
   (c.explicitRanges ?? []).map(
     (r) => `${r.source.split(" · ")[0] ?? r.source}: ${sourceRangeText(r)}`,
+  );
+
+/** What else a source's report gives for the figure, one line per source. */
+const alsoStated = (c: Consensus): string[] =>
+  (c.alsoStated ?? []).map(
+    (a) =>
+      `${a.source.split(" · ")[0] ?? a.source} also gives ${a.values.map(grouped).join(", ")}. It may be for another version or condition.`,
   );
 
 /** How a figure stands. Confirmed is plain text; the tags are for what a reader should mind. */
@@ -50,7 +57,7 @@ export function FigureDetails({ of, chips }: { of: Capability; chips: ReactNode 
         </p>
       )}
       {spreadText(c) && <p className="sm:hidden">Spread {groupedSpread(spreadText(c))}</p>}
-      {statedRanges(c).map((line) => (
+      {[...alsoStated(c), ...statedRanges(c)].map((line) => (
         <p key={line}>{line}</p>
       ))}
       {chips}

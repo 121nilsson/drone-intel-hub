@@ -19,6 +19,7 @@ import { toleranceFor, type AttributeTolerance } from "@/entities/normalization/
 import { claimCounts, claimGrade, claimKey, correctedPoint } from "./claim-review";
 import { clusterObservations } from "./verification-sources";
 import { withoutReport } from "./starting-data";
+import { readTime } from "@/entities/dispatch/post-time";
 import { claimTime, findStepChange } from "./figure-drift";
 import type { SourceInterest } from "@/entities/source/source-interest";
 import type { SpecAttribute, SpecClaim } from "./types";
@@ -122,6 +123,11 @@ export interface Consensus {
   /** Spread between point readings only. Present when at least two point readings differ. */
   observedSpread?: { min: number; max: number };
   /**
+   * What else a counted source's latest report gives for the figure, by source: a second fit, another
+   * circumstance, or a number filed here by mistake. No part of `display`, `sources` or `disputed`.
+   */
+  alsoStated?: SourceValues[];
+  /**
    * Present when the figure changed over time instead of being disputed (figure-drift.ts): the
    * headline, `sources` and `confidence` are the later regime's, `disputed` is false, and the
    * earlier regime is kept here so a reader sees what it used to be.
@@ -144,6 +150,13 @@ export interface FigureSupport {
   ownSide: number;
   unknown: number;
   ownSideOnly: boolean;
+}
+
+/** Values one source's report gives beside the one that speaks for it, lowest first. */
+export interface SourceValues {
+  source: string;
+  /** With their unit, a bound with its direction. */
+  values: string[];
 }
 
 /** A figure that changed: the later regime's value, since when, and what it was before. */
@@ -480,6 +493,13 @@ export function spreadText(c: Pick<Consensus, "observedSpread" | "currency">): s
   return low === high ? `≈${low}` : `${low}–${high}`;
 }
 
+/** "also 52 km" beside a figure whose own report gives other values too, "" when none does. */
+export function alsoText(c: Pick<Consensus, "alsoStated">): string {
+  const values = [...new Set((c.alsoStated ?? []).flatMap((a) => a.values))];
+  if (!values.length) return "";
+  return values.length <= 2 ? `also ${values.join(", ")}` : `also ${values.length} other values`;
+}
+
 /** The range or bound one source stated: "≤€455,000", "20–35 kW". */
 export function sourceRangeText(r: ExplicitSourceRange): string {
   const currency = currencyCode(r.canonicalUnit);
@@ -594,16 +614,151 @@ function explicitRangeOf(reading: Reading, semantic: string): ExplicitSourceRang
   };
 }
 
+/** The report a claim was read from. One that came from no post goes by its source and date. */
+const reportOf = (c: SpecClaim) => c.sourceId ?? `${c.source}\u0000${c.date}`;
+
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /**
- * Whether `a` speaks for its cluster instead of `b`: the later claim, and for the same date a
- * fixed order (key, then source), so the representative never depends on the order claims are stored.
+ * The claims of a cluster's latest report, which speaks for it: the one published last, or read last
+ * where some claim has no publication date stamped on it. Only the stamped date is used and not the
+ * caller's `publishedAt`, or a page that has the posts would show another figure than one that has
+ * not. The claims come in the order of what they say, the fullest wording first. Nothing here looks at
+ * a claim's id: that is drawn at random when a post is read, so a figure picked by it changed when the
+ * post was read again.
  */
-function supersedes(a: SpecClaim, b: SpecClaim): boolean {
-  if (a.date !== b.date) return a.date > b.date;
-  const ka = claimKey(a);
-  const kb = claimKey(b);
-  if (ka !== kb) return ka > kb;
-  return a.source > b.source;
+function latestReport(cluster: readonly SpecClaim[]): SpecClaim[] {
+  // A claim moved here from another attribute may lack the stamp its post's other claims carry.
+  const stamps = new Map(
+    cluster.flatMap((c) => (c.publishedAt ? [[reportOf(c), c.publishedAt]] : [])),
+  );
+  const published = cluster.map((c) => readTime(c.publishedAt ?? stamps.get(reportOf(c))));
+  const dated = published.every((at) => at !== undefined);
+  const later = (a: number, b: number) =>
+    (dated ? published[a]! - published[b]! : compareText(cluster[a]!.date, cluster[b]!.date)) ||
+    compareText(reportOf(cluster[a]!), reportOf(cluster[b]!));
+  const last = cluster[cluster.map((_, k) => k).reduce((a, b) => (later(b, a) > 0 ? b : a))]!;
+  const words = (c: SpecClaim) => `${String(c.value)}\u0000${c.raw ?? ""}\u0000${c.evidence ?? ""}`;
+  return cluster
+    .filter((c) => reportOf(c) === reportOf(last))
+    .sort((a, b) => words(b).length - words(a).length || compareText(words(a), words(b)));
+}
+
+/** One figure a report gives, with every claim of the report that gives it. */
+interface StatedValue {
+  /** The claim that speaks for it. */
+  reading: Reading;
+  /** Whether it is stated as a number or a range, not only as an open bound. */
+  closed: boolean;
+  /** How many different quotes state it. */
+  quotes: number;
+}
+
+/** Two sources this close state one figure, as `figureVoices` counts them. */
+const SAME_FIGURE = 0.05;
+/** Within one report, where the text does not show the unit of both: a rounding is one figure. */
+const ROUNDING = 0.01;
+
+/** Units a report gives a conversion for, or as one: "30 miles (50 km)", "Mach 2 (2,450 km/h)". */
+const CONVERTED = new Set(["mi", "nmi", "ft", "in", "lb", "oz", "mph", "kn", "gal", "hp", "Mach"]);
+
+const near = (a: number, b: number, share: number) =>
+  a === b || Math.abs(a - b) <= share * Math.max(Math.abs(a), Math.abs(b));
+
+/** The ends a reading names: a point or a bound its one number, a range two. */
+const named = (m: Point | Bound): number[] => {
+  const { lo, hi } = intervalOf(m);
+  return lo === hi ? [lo] : [lo, hi].filter(Number.isFinite);
+};
+
+/** Which way an open bound points, "" for a point or a range. */
+const direction = (m: Point | Bound): "≥" | "≤" | "" => {
+  const { lo, hi } = intervalOf(m);
+  return hi === Infinity ? "≥" : lo === -Infinity ? "≤" : "";
+};
+
+const sameValue = (a: Point | Bound, b: Point | Bound, share: number): boolean => {
+  const [x, y] = [named(a), named(b)];
+  const opposite = direction(a) !== "" && direction(b) !== "" && direction(a) !== direction(b);
+  return (
+    !opposite &&
+    (a.unit ?? "") === (b.unit ?? "") &&
+    x.length === y.length &&
+    x.every((n, k) => near(n, y[k]!, share))
+  );
+};
+
+/** Digits that say something: 1 for "100", 4 for the converted 99.78. */
+const significant = (n: number) =>
+  String(round(n))
+    .replace(/[-.]/g, "")
+    .replace(/^0+|0+$/g, "").length;
+
+/**
+ * The different figures among one report's readings. A conversion the report wrote beside the figure
+ * is rounded, so such a pair is one figure up to 5 % apart. Two numbers in the units of one system are
+ * two figures unless they are equal: 720 and 725 km/h, 9,600 m and 10 km.
+ */
+function statedValues(readings: readonly Reading[]): StatedValue[] {
+  const units = new Map(readings.map((r) => [r, claimSourceUnit(r.claim).unit]));
+  const same = (a: Reading, b: Reading) => {
+    const [x, y] = [units.get(a), units.get(b)];
+    const share = !x || !y ? ROUNDING : CONVERTED.has(x) !== CONVERTED.has(y) ? SAME_FIGURE : 1e-6;
+    return sameValue(a.m, b.m, share);
+  };
+  const groups: Reading[][] = [];
+  for (const r of [...readings].sort((a, b) => named(b.m)[0]! - named(a.m)[0]!)) {
+    const group = groups.find((g) => g.every((x) => same(x, r)));
+    if (group) group.push(r);
+    else groups.push([r]);
+  }
+  // "Over 1,500 km" beside "1,500 km" is the same words, one of them cut short: the bound speaks. Of
+  // two spellings of a number the rounder one does, as "100" beside the converted 99.78.
+  const rank = (r: Reading) => [
+    direction(r.m) ? 0 : 1,
+    named(r.m).reduce((sum, n) => sum + significant(n), 0),
+  ];
+  return groups.map((g) => ({
+    reading: g.reduce((a, b) => {
+      const [x, y] = [rank(a), rank(b)];
+      return (y[0]! - x[0]! || y[1]! - x[1]!) < 0 ? b : a;
+    }),
+    closed: g.some((r) => !direction(r.m)),
+    quotes: new Set(g.map((r) => r.claim.evidence ?? "")).size,
+  }));
+}
+
+/**
+ * The value that speaks for a report that gives several ("87 km from a fighter, 52 km from a drone"),
+ * by a fixed order: in the attribute's own unit, stated by most other sources, a number before an open bound, by most quotes of the
+ * report itself, and then the highest, since the figures are mostly maxima (the lowest of a minimum).
+ * The others are kept in `Consensus.alsoStated`. The order makes the figure stay the same, it does not
+ * make it right: in 36 cases read against their posts on 2026-12-29 it chose a right value in 21, as
+ * the random pick before it did. A span over all the values was tried and dropped the same day: 27 of
+ * 50 had an end that belonged to another system or measure.
+ */
+function speakingValue(
+  values: readonly StatedValue[],
+  others: readonly (readonly StatedValue[])[],
+  unit: string | undefined,
+  lowest: boolean,
+): StatedValue | undefined {
+  const rank = ({ reading: { m }, closed, quotes }: StatedValue) => {
+    const top = Math.max(...named(m));
+    return [
+      unit !== undefined && m.unit === unit ? 1 : 0,
+      others.filter((o) => o.some((v) => sameValue(v.reading.m, m, SAME_FIGURE))).length,
+      closed ? 1 : 0,
+      quotes,
+      lowest ? -top : top,
+    ];
+  };
+  const before = (a: StatedValue, b: StatedValue) => {
+    const [x, y] = [rank(a), rank(b)];
+    const k = x.findIndex((n, at) => n !== y[at]);
+    return k === -1 ? 0 : y[k]! - x[k]!;
+  };
+  return [...values].sort(before)[0];
 }
 
 /**
@@ -761,26 +916,31 @@ function aggregate(
       heldBack,
     };
   const indexOf = new Map<SpecClaim, number>(kept.map(({ claim, i }) => [claim, i]));
-  // One observation per outlet or repost cluster, stated by the cluster's latest claim. An outlet
+  // One observation per outlet or repost cluster, stated by the cluster's latest report. An outlet
   // that restated its figure counts once, with the restated figure; a wire text carried by two
   // outlets counts once, whatever figure each of them printed.
   const clusters = clusterObservations(kept.map(({ claim }) => claim));
   // Nothing but starting data: its figures are shown, each as it is, and none is a source.
-  const observed = (clusters.length ? clusters : kept.map(({ claim }) => [claim])).map(
-    (cluster) => {
-      const claim = cluster.reduce((latest, c) => (supersedes(c, latest) ? c : latest));
-      return { claim, index: indexOf.get(claim)!, cluster };
-    },
-  );
-  const sources = clusters.length;
-  trace.clusters = clusters;
-  const readings: Reading[] = observed.flatMap(({ claim, index }) => {
+  const readingsOf = (claim: SpecClaim): Reading[] => {
+    const index = indexOf.get(claim)!;
     // A corrected reading is already in the spec's unit (rawPoint is what it was derived from).
     const fixed = correctedPoint(claim);
     const m = fixed ? { ...fixed, claimIndex: index } : measurement(spec, claim, index);
     return m ? [{ m, claim, index }] : [];
-  });
+  };
   const semantic = spec.semantic ?? semanticKeyFor(spec.key, spec.label);
+  const reports = (clusters.length ? clusters : kept.map(({ claim }) => [claim])).map((cluster) => {
+    const said = latestReport(cluster);
+    return { cluster, said, values: statedValues(said.flatMap(readingsOf)) };
+  });
+  const observed = reports.map(({ cluster, said, values }, at) => {
+    const others = reports.filter((_, k) => k !== at).map((r) => r.values);
+    const speaks = speakingValue(values, others, targetUnit(spec), /[._]min$/.test(semantic));
+    return { claim: speaks?.reading.claim ?? said[0]!, speaks, values, said, cluster };
+  });
+  const sources = clusters.length;
+  trace.clusters = clusters;
+  const readings: Reading[] = observed.flatMap(({ speaks }) => (speaks ? [speaks.reading] : []));
   // Prices in two currencies have no common scale without an exchange rate: a median of SEK and
   // USD is neither. A price that cannot be read ("40 million rupees") may be just such a
   // second currency, so it does not drop out silently either. Such a row keeps the sources'
@@ -804,15 +964,16 @@ function aggregate(
 
   if (readable.length === 0) {
     const counts = new Map<string, number>();
-    observed.forEach(({ claim }) =>
-      counts.set(String(claim.value), (counts.get(String(claim.value)) ?? 0) + 1),
-    );
+    // A report with several wordings speaks for each of them.
+    for (const { said } of observed)
+      for (const words of new Set(said.map((c) => String(c.value))))
+        counts.set(words, (counts.get(words) ?? 0) + 1);
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
     const agree = top ? top[1] / observed.length : 0;
     // The wording a source used, with the money in it written as everywhere else. A bare price
     // takes the currency its own quote gives it; the attribute's may be another source's.
-    const quoted = observed.find(({ claim }) => String(claim.value) === top?.[0])?.claim;
-    const read = readings.find((r) => r.claim === quoted)?.m.unit ?? spec.unit;
+    const quoted = observed.flatMap((o) => o.said).find((c) => String(c.value) === top?.[0]);
+    const read = (quoted && readingsOf(quoted)[0]?.m.unit) ?? spec.unit;
     const words = top
       ? formatMoneyText(
           top[0],
@@ -902,6 +1063,22 @@ function aggregate(
           : asWritten()
         : one(central);
 
+  const alsoStated = observed.flatMap(({ claim, speaks, values }) => {
+    const rest = values
+      .filter((v) => v !== speaks)
+      .map(({ reading: { m } }) => ({ m, ends: named(m), way: direction(m) }))
+      .sort((a, b) => compareText(a.m.unit ?? "", b.m.unit ?? "") || a.ends[0]! - b.ends[0]!)
+      .map(({ m, ends: [from, to], way }) => {
+        // Each in the scale that suits it: 30 min beside 5 d, not 0.02 d.
+        const write = writer(m.unit, from!);
+        return to === undefined ? way + write.one(from!) : write.span(from!, to);
+      })
+      // What is shown already is no other value.
+      .filter((text) => text !== display);
+    return rest.length ? [{ source: claim.source, values: rest }] : [];
+  });
+  const also = alsoStated.length ? { alsoStated } : {};
+
   if (!hasPoints) {
     // "At least 100" with "up to 10" would put the lower figure above the higher one.
     const lo = envMin !== undefined && envMax !== undefined ? Math.min(envMin, envMax) : envMin;
@@ -917,6 +1094,7 @@ function aggregate(
       confidence: "low",
       ...money,
       ...explicit,
+      ...also,
     };
   }
 
@@ -952,6 +1130,7 @@ function aggregate(
     ...(observedSpread ? { observedSpread } : {}),
     ...money,
     ...explicit,
+    ...also,
     sources,
     disputed,
     confidence,

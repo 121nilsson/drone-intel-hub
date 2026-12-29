@@ -15,7 +15,7 @@ function Source({ c }: { c: OpenClaim }) {
   return (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
       <SourceRef source={name} href={url} className="max-w-full" />
-      <span className="font-mono whitespace-nowrap">{c.date.slice(0, 10) || "No date"}</span>
+      <span className="font-mono whitespace-nowrap">{c.date || "No date"}</span>
     </span>
   );
 }

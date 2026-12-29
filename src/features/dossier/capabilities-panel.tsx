@@ -7,7 +7,7 @@ import {
   type Capability,
   type FigureStanding,
 } from "@/entities/drone/capabilities";
-import { spreadText } from "@/entities/drone/consensus";
+import { alsoText, spreadText } from "@/entities/drone/consensus";
 import { evidenceOf } from "@/entities/drone/evidence";
 import {
   familyFigures,
@@ -49,7 +49,7 @@ const REASONS = 2;
  */
 export function CapabilitiesPanel({ drone, catalog }: { drone: Drone; catalog: readonly Drone[] }) {
   const options = useConsensusOptions(drone);
-  const { chips, sheet } = useClaimSheet(drone);
+  const { chips, sheet } = useClaimSheet(drone, options);
   const family = useMemo(() => familyFigures(drone, catalog, options), [drone, catalog, options]);
   const own = useMemo(() => (family ? [] : capabilities(drone, options)), [family, drone, options]);
   const shared = useMemo(() => (family ? familyHeadlines(family, MAX_CAPABILITIES) : []), [family]);
@@ -121,6 +121,7 @@ export function CapabilitiesPanel({ drone, catalog }: { drone: Drone; catalog: r
 const basisOf = ({ figure: c }: Capability) =>
   [
     c.sources ? `${c.sources} source${c.sources === 1 ? "" : "s"}` : "No report",
+    alsoText(c) && grouped(alsoText(c)),
     spreadText(c) && `spread ${groupedSpread(spreadText(c))}`,
   ]
     .filter(Boolean)

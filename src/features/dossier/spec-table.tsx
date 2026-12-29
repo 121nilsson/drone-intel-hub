@@ -65,7 +65,7 @@ export function SpecTable({ drone, catalog = [] }: { drone: Drone; catalog?: rea
 
 /** What was filed on the family itself: the claims of each attribute, with no figure over them. */
 function FamilyReports({ drone }: { drone: Drone }) {
-  const { chips, sheet } = useClaimSheet(drone);
+  const { chips, sheet } = useClaimSheet(drone, useConsensusOptions());
   return (
     <>
       {groupSpecs(drone.specs).map((g) => (
@@ -93,7 +93,7 @@ function FamilyReports({ drone }: { drone: Drone }) {
 
 function OwnSpecTable({ drone }: { drone: Drone }) {
   const options = useConsensusOptions(drone);
-  const { chips, sheet } = useClaimSheet(drone);
+  const { chips, sheet } = useClaimSheet(drone, options);
   const figures = useMemo(
     () => new Map(drone.specs.map((s) => [s, capabilityOf(s, options)])),
     [drone.specs, options],

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/sheet";
 import { Tag, Eyebrow } from "@/shared/ui/primitives";
 import { TranslateButton } from "@/shared/ui/translate-button";
+import { claimDayText } from "@/entities/drone/claim-day";
 import { claimKey } from "@/entities/drone/claim-review";
 import { noPostOrigin } from "./provenance-labels";
 import type { ClaimSelection } from "./provenance-types";
@@ -52,6 +53,7 @@ export function ProvenanceSheet({
   const sourceHref =
     monitored && /^https?:\/\//i.test(monitored.handle) ? monitored.handle : undefined;
   const n = claim?.normalized;
+  const day = claim ? claimDayText(claim, dispatch?.publishedAt) : "";
   return (
     <Sheet open={!!selection} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
@@ -67,7 +69,7 @@ export function ProvenanceSheet({
                   href={dispatch?.url ?? sourceHref}
                   className="max-w-full"
                 />
-                {claim.date && <span className="shrink-0">· {claim.date.slice(0, 10)}</span>}
+                {day && <span className="shrink-0">· {day}</span>}
                 {/* A claim that came from no post has nothing to look for in the feed. */}
                 {claim.sourceId && (
                   <Link

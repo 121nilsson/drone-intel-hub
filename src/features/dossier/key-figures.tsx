@@ -1,6 +1,6 @@
 import { Fragment, useId, useState, type ReactNode } from "react";
 import type { Capability } from "@/entities/drone/capabilities";
-import { spreadText } from "@/entities/drone/consensus";
+import { alsoText, spreadText } from "@/entities/drone/consensus";
 import type { SpecAttribute } from "@/entities/drone/types";
 import { DisclosureButton, DisclosureChevron } from "@/shared/ui/disclosure-row";
 import { Eyebrow, Tag } from "@/shared/ui/primitives";
@@ -103,6 +103,9 @@ function FigureRow({
           >
             {grouped(c.display)}
           </span>
+          {alsoText(c) && (
+            <span className="text-xs text-muted-foreground">{grouped(alsoText(c))}</span>
+          )}
           <Standing of={of} />
           {c.stepChange && (
             <span className="text-xs text-muted-foreground">{asOf(c.stepChange)}</span>

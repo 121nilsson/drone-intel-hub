@@ -5,6 +5,7 @@ import {
   isSearchOnly,
   readerObjects,
 } from "@/entities/drone/claim-review";
+import { claimDayText } from "@/entities/drone/claim-day";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { effectiveVerdict } from "@/entities/drone/verification-check";
 import { heldPathOf, passPathLabel, passPathOf } from "@/entities/drone/verifier-paths";
@@ -49,7 +50,17 @@ function verificationMark(v: ClaimVerification | undefined, reviewed: boolean): 
 }
 
 /** Short chip naming a claim's source; tapping opens the provenance sheet. */
-export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => void }) {
+export function ClaimChip({
+  claim,
+  published,
+  onOpen,
+}: {
+  claim: SpecClaim;
+  /** When the claim's post was published, where the page has the post. */
+  published?: string | undefined;
+  onOpen: () => void;
+}) {
+  const day = claimDayText(claim, published);
   // An analyst's verdict outranks the others, so the chip shows only that one. An applied
   // correction outranks the check, which saw the uncorrected figure.
   const fix = claim.review ? undefined : claim.autoCorrection;
@@ -67,7 +78,7 @@ export function ClaimChip({ claim, onOpen }: { claim: SpecClaim; onOpen: () => v
       {/* min-w-0: a flex item's default min-width is its content size, so without this the
           source string refuses to shrink and the ellipsis never appears. */}
       <span className="min-w-0 truncate">{claim.source}</span>
-      {claim.date && <span className="shrink-0 opacity-70">· {claim.date.slice(5, 10)}</span>}
+      {day && <span className="shrink-0 opacity-70">· {day}</span>}
       {verdict && (
         <span
           className={`shrink-0 ${verdict.verdict === "outlier" ? "text-destructive" : "text-primary"}`}

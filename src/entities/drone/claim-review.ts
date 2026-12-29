@@ -385,6 +385,7 @@ function filedClaim(
     ...(claim.sourceId ? { sourceId: claim.sourceId } : {}),
     ...(claim.evidence ? { evidence: claim.evidence } : {}),
     date: claim.date ?? at,
+    ...(claim.publishedAt ? { publishedAt: claim.publishedAt } : {}),
     movedFrom: sourceKey,
     movedFromMoveId: moveId,
     extractionEngine: "analyst",

@@ -13,6 +13,7 @@ import {
   headlineMeasures,
   inCatalogueScope,
 } from "@/entities/drone/headline-count";
+import { claimDayText } from "@/entities/drone/claim-day";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { effectiveVerdict } from "@/entities/drone/verification-check";
@@ -197,7 +198,7 @@ export function claimsWithMostEffect(drones: readonly Drone[], limit: number): O
           specLabel: s.label,
           value: "",
           source: c.source,
-          date: c.date,
+          date: claimDayText(c),
           state,
           ...(check?.detail ? { why: check.detail } : {}),
           effect:

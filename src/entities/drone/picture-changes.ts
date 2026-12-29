@@ -63,14 +63,17 @@ function figureChanges(d: Pick<Drone, "specs">, options: ConsensusOptions): Pict
     if (!isHardwareFigure(spec, attributeSemantic(spec))) return;
     const dated = spec.claims.flatMap((claim) => {
       if (!claimCounts(claim) || withoutReport(claim)) return [];
-      const day = isoDay(options.publishedAt?.get(claim.sourceId ?? "")) || isoDay(claim.date);
+      const day =
+        isoDay(options.publishedAt?.get(claim.sourceId ?? "")) ||
+        isoDay(claim.publishedAt) ||
+        isoDay(claim.date);
       return day ? [{ claim, day }] : [];
     });
     let before: { display: string; standing: FigureStanding; disputed: boolean } | undefined;
     const soFar: SpecClaim[] = [];
     for (const [day, claims] of byDay(dated)) {
       soFar.push(...claims);
-      // The stored order decides ties in the consensus, so it is kept.
+      // The stored order decides ties between wordings in the consensus, so it is kept.
       const known = { ...spec, claims: spec.claims.filter((c) => soFar.includes(c)) };
       const c = consensus(known, options);
       if (c.display === "—" || c.display === "unit unknown") continue;
