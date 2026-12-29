@@ -14,6 +14,7 @@ import { quoteIn } from "@/entities/link-graph/quote";
 import { findNodes, startingPoints } from "@/entities/link-graph/search";
 import { nodeFor } from "@/entities/link-graph/types";
 import type { Procurement } from "@/entities/procurement/types";
+import { shortNames } from "@/features/links/graph-labels";
 import { boxOf, place, type Places } from "@/features/links/layout";
 import { parseLinksSearch, withFocus, withGroup, withOpen } from "@/features/links/links-state";
 import { WORLD_EXTENT, clampView, fitView, minK, readableView } from "@/shared/ui/map/projection";
@@ -21,6 +22,22 @@ import { deal, drone, part } from "./link-graph-fixtures";
 
 const graph = (drones: Drone[], deals: Procurement[] = []) =>
   buildLinkGraph(catalogueView(drones), deals);
+
+describe("links: the names in the drawing", () => {
+  it("cuts a long name at its end, and in its middle where two would read the same", () => {
+    const names = ["Shahed Aviation Industries", "Shahed Aviation Industries Group", "HESA"];
+    const cut = shortNames([...names, "Alabuga Special Economic Zone"], 20);
+    expect(cut).toEqual([
+      "Shahed Avi…ndustries",
+      "Shahed Avi…ies Group",
+      "HESA",
+      "Alabuga Special Eco…",
+    ]);
+    expect(new Set(cut).size).toBe(4);
+    // The same name twice is the same name: its middle would tell nobody anything.
+    expect(shortNames([names[1]!, names[1]!], 20)).toEqual(Array(2).fill("Shahed Aviation Ind…"));
+  });
+});
 
 describe("links: the address", () => {
   it("drops what it does not know and keeps the rest", () => {
@@ -45,6 +62,9 @@ describe("links: the address", () => {
     const opened = withOpen(withOpen({ focus: "a" }, "b", true), "c", true);
     expect(opened.open).toEqual(["b", "c"]);
     expect(withOpen(opened, "b", false).open).toEqual(["c"]);
+    // Past what an address holds, the first opened goes and the one just opened stays.
+    const many = { focus: "a", open: Array.from({ length: 40 }, (_, i) => `n${i}`) };
+    expect(withOpen(many, "last", true).open).toEqual([...many.open.slice(1), "last"]);
     const noDeals = withGroup({ focus: "a" }, "deal");
     expect(noDeals.types).toEqual(["system", "part", "organisation"]);
     expect(withGroup(noDeals, "deal")).toEqual({ focus: "a" });

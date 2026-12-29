@@ -23,6 +23,21 @@ export const short = (text: string, max: number): string =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 
 /**
+ * Names cut to one length, still told apart: "Shahed Aviation Industries" and "Shahed Aviation
+ * Industries Research" would both be "Shahed Aviation In…", so those keep their ends instead.
+ */
+export function shortNames(names: readonly string[], max: number): string[] {
+  const cut = names.map((n) => short(n, max));
+  return cut.map((c, i) => {
+    const name = names[i]!;
+    const alike = cut.some((other, j) => other === c && names[j] !== name);
+    if (!alike || name.length <= max) return c;
+    const end = Math.floor((max - 1) / 2);
+    return `${name.slice(0, max - 1 - end).trimEnd()}…${name.slice(-end).trimStart()}`;
+  });
+}
+
+/**
  * The names that fit, the first ones first. Those in `wanted` go before all others and over any
  * node, so they are hidden only by one another: the one the reader points at, then the chosen one,
  * then the focus.

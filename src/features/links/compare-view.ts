@@ -1,12 +1,12 @@
 import type { Common, Shared } from "@/entities/link-graph/common";
-import type { DrawnEdge } from "@/entities/link-graph/neighbourhood";
+import { foldedEdge, type DrawnEdge } from "@/entities/link-graph/neighbourhood";
 import type { LinkPath } from "@/entities/link-graph/path";
 import type { LinkEdge, LinkNode } from "@/entities/link-graph/types";
 import type { Point } from "@/shared/ui/map/projection";
 import type { Places } from "./layout";
 
 /** Shared things drawn; the panel lists them all. */
-export const SHARED_DRAWN = 10;
+const SHARED_DRAWN = 10;
 
 /** Room for a row, and for a step along it. */
 const ROW = 68;
@@ -20,9 +20,7 @@ export function sideOf(s: Shared, end: string, side: "a" | "b"): DrawnEdge[] {
   const first = links[0]!;
   if (first.from === s.node.id || first.to === s.node.id) return links.map(own);
   const [from, to] = first.from === end ? [end, s.node.id] : [s.node.id, end];
-  return [
-    { id: `${from}|${first.kind}|${to}`, from, to, kind: first.kind, basis: "grouped", links },
-  ];
+  return [foldedEdge(from, first.kind, to, links)];
 }
 
 export interface Way {
@@ -43,14 +41,7 @@ export function wayOf({ nodes, edges }: LinkPath): Way {
       edges[i]!.kind === "carries" &&
       edges[i + 3]!.kind === "carries"
     ) {
-      const fold = (from: string, e: LinkEdge): DrawnEdge => ({
-        id: `${from}|carries|${family.id}`,
-        from,
-        to: family.id,
-        kind: "carries",
-        basis: "grouped",
-        links: [e],
-      });
+      const fold = (from: string, e: LinkEdge) => foldedEdge(from, "carries", family.id, [e]);
       way.nodes.push(family, after);
       way.edges.push(fold(before.id, edges[i]!), fold(after.id, edges[i + 3]!));
       i += 3;

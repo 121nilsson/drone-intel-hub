@@ -1,4 +1,5 @@
 import { phoneticKey } from "@/entities/drone/name-key";
+import { groups } from "./groups";
 import { withoutLegalForm } from "./organisations";
 import { otherEnd, type LinkGraph, type LinkKind, type LinkNode } from "./types";
 
@@ -64,17 +65,8 @@ const meet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((x)
 
 /** Every system tied to another, directly or through others, under one id. */
 function tied(graph: LinkGraph): (id: string) => string {
-  const up = new Map<string, string>();
-  const root = (id: string): string => {
-    let at = id;
-    for (let next = up.get(at); next !== undefined; next = up.get(at)) at = next;
-    return at;
-  };
-  for (const e of graph.edges) {
-    if (!TIES.has(e.kind)) continue;
-    const [a, b] = [root(e.from), root(e.to)];
-    if (a !== b) up.set(a, b);
-  }
+  const { root, join } = groups();
+  for (const e of graph.edges) if (TIES.has(e.kind)) join(e.from, e.to);
   return root;
 }
 

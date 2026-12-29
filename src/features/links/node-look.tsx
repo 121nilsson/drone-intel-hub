@@ -1,6 +1,8 @@
 import { Boxes, Building2, Cpu, Drone, Handshake, type LucideIcon } from "lucide-react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import type { LinkBasis, LinkNodeType } from "@/entities/link-graph/types";
 import { cn } from "@/lib/utils";
+import { Btn } from "@/shared/ui/primitives";
 import { LINE_LOOK, LINE_W, NODE_R } from "./look";
 
 /** Each type by shape, colour and icon, so that none of them carries it alone. */
@@ -54,6 +56,55 @@ export function NodeMark({ type, className }: { type: LinkNodeType; className?: 
     <svg aria-hidden viewBox="-25 -25 50 50" className={cn("size-6 shrink-0", className)}>
       <NodeShape type={type} />
     </svg>
+  );
+}
+
+/** A row that is pressed as a whole: a node, a link, a step of a way. */
+export function RowButton({
+  chosen = false,
+  className,
+  ...rest
+}: ComponentProps<typeof Btn> & { chosen?: boolean }) {
+  return (
+    <Btn
+      variant="quiet"
+      className={cn(
+        "h-auto w-full items-center justify-start gap-2 px-2 py-1.5 text-sm font-normal whitespace-normal text-foreground pointer-coarse:min-h-11",
+        chosen && "bg-selected",
+        className,
+      )}
+      {...rest}
+    />
+  );
+}
+
+/** What a panel or a card is about: the node, what it is, and what can be done with it. */
+export function NodeHeading({
+  as: H = "h2",
+  ref,
+  type,
+  label,
+  note,
+  children,
+}: {
+  as?: "h2" | "h3";
+  ref?: Ref<HTMLHeadingElement>;
+  type: LinkNodeType;
+  label: string;
+  note: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 items-start gap-2.5">
+      <NodeMark type={type} className="size-8" />
+      <div className="min-w-0 flex-1">
+        <H ref={ref} tabIndex={-1} className="font-semibold outline-none [overflow-wrap:anywhere]">
+          {label}
+        </H>
+        <div className="text-xs text-muted-foreground">{note}</div>
+      </div>
+      {children}
+    </div>
   );
 }
 

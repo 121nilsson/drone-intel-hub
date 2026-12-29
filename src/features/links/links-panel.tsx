@@ -10,7 +10,7 @@ import { Btn, EmptyNote, Segmented } from "@/shared/ui/primitives";
 import { LinkEvidence } from "./link-evidence";
 import { nodeNote, nodeText } from "./link-text";
 import { LinkRows } from "./links-list";
-import { NodeMark } from "./node-look";
+import { NodeHeading } from "./node-look";
 
 const ROWS = 30;
 
@@ -33,6 +33,7 @@ export function LinksPanel({
   node,
   edge,
   links,
+  listed,
   actions,
 }: {
   graph: LinkGraph;
@@ -41,20 +42,27 @@ export function LinksPanel({
   edge: DrawnEdge | undefined;
   /** Its links that the filters let through, drawn or not. */
   links: readonly DrawnEdge[];
+  /** They all stand in the list beside the panel, so it does not say them again. */
+  listed: boolean;
   actions: PanelActions;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  /** For what goes away when it is pressed: the keyboard's focus would go with it. */
+  const thenHeading = (act: () => void) => () => {
+    act();
+    heading.current?.focus();
+  };
   return (
     <div className="space-y-3">
       <Heading ref={heading} graph={graph} drones={drones} node={node} />
       <div className="flex flex-wrap gap-1.5">
         {actions.onExpand && (
-          <Btn size="sm" variant="ghost" onClick={actions.onExpand.act}>
+          <Btn size="sm" variant="ghost" onClick={thenHeading(actions.onExpand.act)}>
             {actions.onExpand.label}
           </Btn>
         )}
         {actions.onCollapse && (
-          <Btn size="sm" variant="ghost" onClick={actions.onCollapse}>
+          <Btn size="sm" variant="ghost" onClick={thenHeading(actions.onCollapse)}>
             Collapse
           </Btn>
         )}
@@ -93,27 +101,34 @@ export function LinksPanel({
         ]}
         onChange={(tab) => {
           if (tab === "connections") actions.onNode(node.id);
-          else if (!edge && links[0]) actions.onEdge(links[0].id, node.id);
+          else if (!edge) {
+            const read = telling(links);
+            if (read) actions.onEdge(read.id, node.id);
+          }
         }}
       />
       {edge ? (
         <LinkEvidence key={edge.id} graph={graph} edge={edge} />
+      ) : listed && links.length > 0 ? (
+        <EmptyNote>Choose a link to read its reports.</EmptyNote>
       ) : (
         <Connections
           key={node.id}
           graph={graph}
           node={node}
           links={links}
-          onEdge={(id, from) => {
-            actions.onEdge(id, from);
-            // The row that had the keyboard's focus goes away with the list.
-            heading.current?.focus();
-          }}
+          onEdge={(id, from) => thenHeading(() => actions.onEdge(id, from))()}
         />
       )}
     </div>
   );
 }
+
+/** The link to open first: one with a quote for it, else one with any report. */
+const telling = (links: readonly DrawnEdge[]) =>
+  links.find((e) => e.basis === "quoted") ??
+  links.find((e) => e.links.some((l) => l.reports.length)) ??
+  links[0];
 
 function Heading({
   ref,
@@ -135,19 +150,7 @@ function Heading({
   const note = nodeNote(node);
   return (
     <div className="space-y-1.5">
-      <div className="flex min-w-0 items-start gap-2.5">
-        <NodeMark type={node.type} className="size-8" />
-        <div className="min-w-0">
-          <h2
-            ref={ref}
-            tabIndex={-1}
-            className="font-semibold outline-none [overflow-wrap:anywhere]"
-          >
-            {node.label}
-          </h2>
-          <p className="text-xs text-muted-foreground">{nodeText(graph, node)}</p>
-        </div>
-      </div>
+      <NodeHeading ref={ref} type={node.type} label={node.label} note={nodeText(graph, node)} />
       {country?.code && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <CountryBadge code={country.code} />

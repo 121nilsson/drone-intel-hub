@@ -15,9 +15,10 @@ import { cn } from "@/lib/utils";
 import { inView, type Extent, type Point } from "@/shared/ui/map/projection";
 import { useMapView } from "@/shared/ui/map/use-map-view";
 import { Btn } from "@/shared/ui/primitives";
-import { fitting, short, type Label } from "./graph-labels";
+import { fitting, shortNames, type Label } from "./graph-labels";
 import { boxOf, LANE_W, LANES, laneX, type LayoutKind, type Places } from "./layout";
 import { kindFrom, plural, quotedIn } from "./link-text";
+import { GROUP_LABEL } from "./links-state";
 import { LINE_LOOK, LINE_W, NODE_R } from "./look";
 import { NodeShape } from "./node-look";
 
@@ -31,18 +32,12 @@ const SAME_NAME = 3;
  * The least zoom a drawing opens at. One too large for it opens around the focus, or no name would
  * fit; the rest is a drag or a button away.
  */
-const READABLE_K: Record<LayoutKind, number> = { network: 0.85, lanes: 0.7 };
+const READABLE_K: Record<LayoutKind, number> = { network: 0.85, lanes: 0.5 };
 /** Marks shrink with the drawing down to this, or a whole maker's systems are one blob. */
 const MARK_MIN = 0.55;
 const HINTS = {
   wheel: "Hold Ctrl or ⌘ and scroll to zoom",
   touch: "Use two fingers to move the drawing",
-};
-const LANE_NAME = {
-  deal: "Deals",
-  system: "Systems",
-  part: "Parts",
-  organisation: "Organisations",
 };
 
 export interface DrawingProps {
@@ -51,8 +46,8 @@ export interface DrawingProps {
   nodes: readonly LinkNode[];
   edges: readonly DrawnEdge[];
   places: Places;
-  /** Neighbours not drawn, by node. */
-  more: ReadonlyMap<string, number>;
+  /** Neighbours not drawn, by node, and what brings them in; unset: all there is is drawn. */
+  more?: ReadonlyMap<string, number>;
   focus: string;
   /** A second one that is marked as the focus is. */
   strong?: string | undefined;
@@ -61,7 +56,7 @@ export interface DrawingProps {
   edge?: string | undefined;
   onNode: (id: string) => void;
   onEdge: (id: string) => void;
-  onExpand: (id: string) => void;
+  onExpand?: (id: string) => void;
   label: string;
   /** In pixels, for a drawing that is all in view; unset: as tall as the screen allows. */
   height?: number;
@@ -133,10 +128,15 @@ export function GraphDrawing(props: DrawingProps) {
     const degree = new Map<string, number>();
     for (const e of edges)
       for (const id of [e.from, e.to]) degree.set(id, (degree.get(id) ?? 0) + 1);
+    const cut = shortNames(
+      nodes.map((n) => n.label),
+      widest,
+    );
+    const nameOf = new Map(nodes.map((n, i) => [n.id, cut[i]!]));
     const ofNodes = [...drawnFirst(nodes, degree)].flatMap((n): Label[] => {
       const p = at.get(n.id);
       if (!p) return [];
-      const text = n.id === pointed ? n.label : short(n.label, widest);
+      const text = n.id === pointed ? n.label : nameOf.get(n.id)!;
       const under = 14 + (n.type === "family" ? 22 : 15) * mark;
       return kind === "lanes"
         ? [{ id: n.id, text, at: [p[0] + NODE_R * mark + 8, p[1] + 4], anchor: "start" }]
@@ -155,7 +155,11 @@ export function GraphDrawing(props: DrawingProps) {
       kind === "network" && own.length <= NAMES_ON_LINES
         ? telling.map((l): Label => ({
             id: l.edge.id,
-            text: kindFrom(l.edge, active),
+            text: pointing(
+              kindFrom(l.edge, active),
+              at.get(active),
+              at.get(otherEnd(l.edge, active)),
+            ),
             at: [l.mid[0], l.mid[1] + 4],
             anchor: "middle",
           }))
@@ -263,7 +267,7 @@ export function GraphDrawing(props: DrawingProps) {
             })}
             {drawn.map((n) => {
               const [x, y] = at.get(n.id)!;
-              const hidden = more.get(n.id);
+              const hidden = more?.get(n.id);
               return (
                 <g
                   key={n.id}
@@ -299,7 +303,7 @@ export function GraphDrawing(props: DrawingProps) {
                       aria-hidden
                       data-more={n.id}
                       transform={kind === "lanes" ? "translate(-30 0)" : "translate(20 -17)"}
-                      onClick={click(() => onExpand(n.id))}
+                      onClick={click(() => onExpand?.(n.id))}
                     >
                       <rect
                         x={-12}
@@ -350,12 +354,18 @@ export function GraphDrawing(props: DrawingProps) {
                 strokeWidth={4}
                 paintOrder="stroke"
               >
-                {LANE_NAME[lane]}
+                {GROUP_LABEL[lane]}
               </text>
             ))}
         </svg>
       </div>
-      <div className="absolute top-2 right-2 flex flex-col gap-1">
+      {/* The lanes have their headings and the last lane's names at the top right. */}
+      <div
+        className={cn(
+          "absolute right-2 flex flex-col gap-1",
+          kind === "lanes" ? "bottom-2" : "top-2",
+        )}
+      >
         <FrameButton label="Zoom in" onClick={zoomIn}>
           <Plus aria-hidden className="size-4" />
         </FrameButton>
@@ -406,6 +416,14 @@ function FrameButton({
       {children}
     </Btn>
   );
+}
+
+/** The words on a line with the way they are read: "has the part →". */
+function pointing(said: string, from: Point | undefined, to: Point | undefined): string {
+  if (!from || !to) return said;
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? `← ${said}` : `${said} →`;
+  return dy < 0 ? `${said} ↑` : `${said} ↓`;
 }
 
 /** The best connected first: theirs are the names that hold the drawing together. */

@@ -3,8 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter } from "@tanstack/re
 import { RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LinksSearch } from "@/features/links/links-state";
-import type { SetLinksUrl } from "@/features/links/links-page";
+import type { LinksSearch, SetLinksUrl } from "@/features/links/links-state";
 
 const page = vi.hoisted(() => ({ props: undefined as unknown }));
 vi.mock("@/features/links/links-page", () => ({

@@ -325,7 +325,7 @@ describe("link graph: what a link rests on", () => {
     expect(neighbourhood(g, { focus: "deal:d", quotedOnly: true }).edges).toHaveLength(1);
   });
 
-  // Known limit, and why the words shown are "Both named in the quote" and nothing more.
+  // Known limit, and why the words shown are "A quote names both" and nothing more.
   it("is quoted by a sentence that denies the link", () => {
     expect(says("Atlas M2 does not use Iris V3", "Atlas M2", { part: "Iris V3" }).basis).toBe(
       "quoted",
@@ -570,6 +570,27 @@ describe("link graph: what is drawn", () => {
     const n = neighbourhood(big, { focus: org, max: 10 });
     expect(n.nodes).toHaveLength(10);
     expect(n.more.get(org)).toBe(21);
+  });
+
+  it("opens on some of each type, and draws the rest when that is asked for", () => {
+    const big = graph(
+      Array.from({ length: 60 }, (_, i) => drone(`s${i}`, { manufacturer: "Alpha" })),
+      Array.from({ length: 60 }, (_, i) =>
+        deal(`d${i}`, { company: "Alpha", amount: `$${i + 1} million`, notes: "Alpha won" }),
+      ),
+    );
+    const org = [...big.nodes.values()].find((n) => n.type === "organisation")!.id;
+    const drawn = (open?: string) => {
+      const n = neighbourhood(big, { focus: org, ...(open ? { open: new Set([open]) } : {}) });
+      return { n, ids: new Set(n.nodes.map((x) => x.id)) };
+    };
+    const first = drawn();
+    expect(first.n.nodes).toHaveLength(40);
+    expect(first.n.nodes.filter((x) => x.type === "system")).toHaveLength(19);
+    expect(first.n.more.get(org)).toBe(81);
+    const all = drawn(org);
+    expect(all.n.nodes).toHaveLength(80);
+    expect([...first.ids].every((id) => all.ids.has(id))).toBe(true);
   });
 
   it("goes one step out where two would be too many, and further from a node that is opened", () => {

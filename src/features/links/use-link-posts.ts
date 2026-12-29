@@ -14,10 +14,12 @@ export type PostState =
  * quote is stored on it, and an answer never changes the graph.
  */
 export function useLinkPosts(ids: readonly string[]): {
-  of: (id: string) => PostState;
+  /** Undefined: more posts are behind the link than are looked up, and this is one of the rest. */
+  of: (id: string) => PostState | undefined;
   retry: () => void;
 } {
-  const key = JSON.stringify([...new Set(ids)].slice(0, MAX_LINK_POSTS));
+  const asked = [...new Set(ids)].slice(0, MAX_LINK_POSTS);
+  const key = JSON.stringify(asked);
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; posts: Map<string, LinkPost> | undefined }>();
   useEffect(() => {
@@ -42,7 +44,8 @@ export function useLinkPosts(ids: readonly string[]): {
     setAnswer(undefined);
     setAttempt((n) => n + 1);
   }, []);
-  const of = (id: string): PostState => {
+  const of = (id: string): PostState | undefined => {
+    if (!asked.includes(id)) return undefined;
     // An answer for the link opened before is not one for this link.
     if (answer?.key !== key) return { state: "loading" };
     if (!answer.posts) return { state: "error" };

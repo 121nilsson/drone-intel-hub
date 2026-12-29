@@ -2,22 +2,15 @@ import { cn } from "@/lib/utils";
 import { FilterChip } from "@/shared/ui/filters";
 import { Btn } from "@/shared/ui/primitives";
 import { plural } from "./link-text";
-import type { SetLinksUrl } from "./links-page";
 import {
+  GROUP_LABEL,
   NODE_GROUPS,
   parseLinksSearch,
   withGroup,
   type LinksSearch,
-  type NodeGroup,
+  type SetLinksUrl,
 } from "./links-state";
 import { NodeMark } from "./node-look";
-
-const GROUP_LABEL: Record<NodeGroup, string> = {
-  system: "Systems",
-  part: "Parts",
-  organisation: "Organisations",
-  deal: "Deals",
-};
 
 /** The legend is the filter: what each mark is, and whether it is shown. */
 export function LinkFilters({

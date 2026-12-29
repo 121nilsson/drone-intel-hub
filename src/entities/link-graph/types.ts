@@ -94,6 +94,14 @@ export const otherEnd = (e: Pick<LinkEdge, "from" | "to">, id: string): string =
 export const quotedReports = (e: Pick<LinkEdge, "reports">): number =>
   e.reports.filter((r) => r.names.from && r.names.to).length;
 
+/** Systems that carry a part of a family. */
+export const systemsWith = (graph: LinkGraph, family: string): number =>
+  new Set(
+    (graph.at.get(family) ?? []).flatMap((e) =>
+      (graph.at.get(e.from) ?? []).flatMap((x) => (x.kind === "carries" ? [x.from] : [])),
+    ),
+  ).size;
+
 /** The node an id leads to: its own, or the one it has moved to. */
 export function nodeFor(graph: LinkGraph, id: string): LinkNode | undefined {
   return graph.nodes.get(id) ?? graph.nodes.get(graph.moved.get(id) ?? "");

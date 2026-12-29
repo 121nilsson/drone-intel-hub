@@ -7,11 +7,11 @@ import type { Procurement } from "@/entities/procurement/types";
 import { finish } from "@/lib/steps";
 import { organisationName, organisationNames, organisationReader } from "./organisations";
 import { makersDiffer, partNodes, type PartNode } from "./parts";
+import { fold } from "@/entities/drone/verification-evidence";
 import { basisOf, namesAny, onePerPost, systemNamer, type NamesSystem } from "./quote";
 import type { LinkEdge, LinkGraph, LinkKind, LinkNode, LinkReport } from "./types";
 
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const norm = (s: string) => s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 /** Kinds that read the same from both ends: stored once, from the lower id. */
 const SYMMETRIC: ReadonlySet<LinkKind> = new Set(["counterpart_to", "same_model_name"]);
 
@@ -311,7 +311,7 @@ function* dealLinks(
         if (d) about.set(d, ref);
       }
       for (const n of p.systemNames ?? []) {
-        const d = byName.get(norm(n));
+        const d = byName.get(fold(n));
         if (d && !about.has(d)) about.set(d, d.id);
       }
       for (const [d, ref] of about) {
@@ -358,7 +358,7 @@ function systemsByName(systems: readonly Drone[]): ReadonlyMap<string, Drone> {
   for (const namesOf of levels) {
     const here = new Map<string, Set<Drone>>();
     for (const d of systems)
-      for (const n of namesOf(d).map(norm))
+      for (const n of namesOf(d).map(fold))
         if (n && !taken.has(n)) here.set(n, (here.get(n) ?? new Set()).add(d));
     for (const [n, ds] of here) {
       taken.add(n);

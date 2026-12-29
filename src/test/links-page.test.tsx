@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DealReports } from "@/features/procurement/deal-row";
 import { RelatedPanel, StrongestLinks } from "@/features/dossier/related-panel";
+import { catalogueView } from "@/entities/drone/identity-group";
 import { componentKey } from "@/entities/drone/component-key";
 import { deals as dealsOf } from "@/entities/procurement/deals";
 import type { Drone } from "@/entities/drone/types";
@@ -132,8 +133,43 @@ describe("the links page", () => {
     const line = document.querySelector('[data-basis="quoted"][data-edge*="kometa"]')!;
     fireEvent.click(line);
     expect(panel().getByText(`“${QUOTE}”`)).toBeVisible();
-    expect(panel().getByText("Both named in the quote")).toBeVisible();
+    expect(panel().getByText("A quote names both")).toBeVisible();
     await waitFor(() => expect(store.posts).toHaveBeenCalledWith({ data: { ids: ["p1"] } }));
+  });
+
+  it("opens the evidence on a link that has a quote, not on the first in the list", async () => {
+    await open({ focus: "system:kite" });
+    fireEvent.click(panel().getByRole("button", { name: "Evidence" }));
+    expect(panel().getByText(`“${QUOTE}”`)).toBeVisible();
+  });
+
+  it("shows as many more as it says, also when some of them are opened already", async () => {
+    store.drones = [
+      drone("hub", { name: "Hub", manufacturer: "Gamma", counterpartIds: ["kite"] }),
+      ...Array.from({ length: 45 }, (_, i) => drone(`s${i}`, { manufacturer: "Gamma" })),
+      ...catalog(),
+      drone("tern", { name: "Tern", components: [part({ part: "Antenna", model: "Kometa M12" })] }),
+    ];
+    await open({ focus: "system:hub", open: ["family:kometa"] });
+    fireEvent.click(document.querySelector('[data-node="system:kite"]')!);
+    const drawn = () => document.querySelectorAll("[data-node]").length;
+    const before = drawn();
+    const button = panel().getByRole("button", { name: /^Show \d+ more$/ });
+    const said = Number(/\d+/.exec(button.textContent!)![0]);
+    fireEvent.click(button);
+    expect(drawn() - before).toBe(said);
+    expect(said).toBeGreaterThan(4);
+    expect(panel().getByRole("heading", { name: "Kite" })).toHaveFocus();
+  });
+
+  it("writes on a line which way its words are read", async () => {
+    await open({ focus: "system:owl" });
+    const said = [...document.querySelectorAll("svg text")].map((t) => t.textContent);
+    expect(said.filter((t) => /variant/.test(t ?? ""))).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^(← is a variant of|is a variant of [→↑↓])$/),
+      ]),
+    );
   });
 
   it.each([
@@ -195,6 +231,20 @@ describe("the links page", () => {
     expect(drawnAt("system:eagle")).toBeTruthy();
     expect(places()).toEqual(before);
     expect(viewAt()).toBe(view);
+  });
+
+  it("keeps what is chosen and where it stands when its entry is merged into another", async () => {
+    await open({ focus: "system:kite" });
+    fireEvent.click(document.querySelector('[data-node="system:hawk"]')!);
+    const [stood, view] = [drawnAt("system:hawk"), viewAt()];
+    store.drones = catalogueView([
+      ...catalog().map((d) => (d.id === "hawk" ? { ...d, mergedInto: "falcon" } : d)),
+      drone("falcon", { name: "Falcon", counterpartIds: ["kite"] }),
+    ]);
+    act(() => reload());
+    await waitFor(() => expect(drawnAt("system:falcon")).toBe(stood));
+    expect(viewAt()).toBe(view);
+    expect(panel().getByRole("heading", { name: "Falcon" })).toBeVisible();
   });
 
   it("shows a family's parts beside it, and takes nothing away for them", async () => {
@@ -274,8 +324,14 @@ describe("the links page", () => {
       .getAllByRole("button")
       .filter((b) => b.title);
     expect(rows).toHaveLength(count);
+    expect(panel().getByText("Choose a link to read its reports.")).toBeVisible();
     fireEvent.click(rows.find((r) => /Kometa/.test(r.textContent!))!);
     expect(panel().getByText(`“${QUOTE}”`)).toBeVisible();
+  });
+
+  it("says that the filters hide every link, also as a list", async () => {
+    await open({ focus: "system:owl", view: "list", quoted: true });
+    expect(panel().getByText(/the filters hide them all/)).toBeVisible();
   });
 });
 
@@ -308,6 +364,21 @@ describe("comparing two", () => {
     expect(screen.queryByRole("heading", { name: "Tern" })).toBeNull();
     act(() => goBack());
     expect(panel().getByRole("heading", { name: "Kite" })).toBeVisible();
+  });
+
+  it("shows a quote both sides rest on once", async () => {
+    const both = "Kite and Hawk carry the Kometa-M antenna";
+    const with1 = {
+      components: [part({ part: "Antenna", model: "Kometa-M", evidence: both, sourceId: "p1" })],
+    };
+    store.drones = [
+      drone("kite", { name: "Kite", ...with1 }),
+      drone("hawk", { name: "Hawk", ...with1 }),
+    ];
+    await open({ tab: "compare", a: "system:kite", b: "system:hawk" });
+    fireEvent.click(between().getByRole("button", { name: /Kometa/ }));
+    expect(screen.getAllByText(`“${both}”`)).toHaveLength(1);
+    expect(screen.getByText("Same quote as above.")).toBeVisible();
   });
 
   it("shows what each side rests on, and the way back to the list", async () => {
@@ -351,6 +422,10 @@ describe("comparing two", () => {
     cleanup();
     await open({ tab: "compare", a: "system:gone" });
     expect(screen.getByText(/Nothing in the catalogue has this address/)).toBeVisible();
+    cleanup();
+    await open({ tab: "compare", a: "system:gone", b: "system:kite" });
+    expect(screen.getByText(/Pick another object .* with Kite/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Quoted only" })).toBeNull();
   });
 
   it("compares a chosen object with the one in the middle", async () => {

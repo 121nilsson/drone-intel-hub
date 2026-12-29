@@ -3,6 +3,7 @@ import type { DrawnEdge } from "@/entities/link-graph/neighbourhood";
 import {
   otherEnd,
   quotedReports,
+  systemsWith,
   type FamilySort,
   type LinkBasis,
   type LinkEdge,
@@ -17,9 +18,9 @@ export const plural = (n: number, one: string, many = `${one}s`): string =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 export const BASIS_LABEL: Record<LinkBasis, string> = {
-  quoted: "Both named in the quote",
-  recorded: "In the catalogue",
-  grouped: "Grouped by name",
+  quoted: "A quote names both",
+  recorded: "No quote names both",
+  grouped: "Matched by part name",
 };
 
 /** Reports whose quote names both ends. Only a link of the graph's own has them, not a folded one. */
@@ -28,7 +29,7 @@ export const quotedIn = (e: DrawnEdge): number =>
 
 export const basisText = (e: DrawnEdge): string => {
   const n = quotedIn(e);
-  return n > 1 ? `Both named in ${n} reports` : BASIS_LABEL[e.basis];
+  return n > 1 ? `Quotes in ${n} reports name both` : BASIS_LABEL[e.basis];
 };
 
 /** The parts a folded line stands for, by name; empty for a link of the graph's own. */
@@ -92,9 +93,6 @@ const FAMILY_NAME: Record<FamilySort, string> = {
   service: "Service",
 };
 
-const familyParts = (graph: LinkGraph, id: string): number =>
-  (graph.at.get(id) ?? []).filter((e) => e.kind === "in_part_family").length;
-
 /** What a node is, in one line. */
 export function nodeText(graph: LinkGraph, n: LinkNode): string {
   switch (n.type) {
@@ -107,13 +105,13 @@ export function nodeText(graph: LinkGraph, n: LinkNode): string {
     case "part":
       return n.maker ? `Part, ${n.maker}` : "Part";
     case "family":
-      return `${FAMILY_NAME[n.family ?? "product"]}, ${plural(familyParts(graph, n.id), "part")}`;
+      return `${FAMILY_NAME[n.family ?? "product"]} in ${plural(systemsWith(graph, n.id), "system")}`;
   }
 }
 
 /** What there is to know of a node that its links do not say. */
 export function nodeNote(n: LinkNode): string | undefined {
-  if (n.type === "family") return "Grouped by name: two systems here may carry different models.";
+  if (n.type === "family") return "Matched by name: two systems here may carry different models.";
   if (n.type === "deal" && n.unnamedSystems)
     return `Also filed under ${plural(n.unnamedSystems, "system")} its quote does not name, not drawn.`;
   return undefined;

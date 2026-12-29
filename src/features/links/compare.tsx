@@ -7,15 +7,13 @@ import { nodeFor, type LinkGraph, type LinkNode } from "@/entities/link-graph/ty
 import { Btn, EmptyState } from "@/shared/ui/primitives";
 import { compareView, sideOf, type Way } from "./compare-view";
 import { GraphDrawing } from "./graph-drawing";
+import { LineKey } from "./line-key";
 import { LinkEvidence } from "./link-evidence";
 import { kindFrom, nodeText, plural, quotedIn } from "./link-text";
-import { nodeTypes, type LinksSearch } from "./links-state";
-import type { SetLinksUrl } from "./links-page";
-import { LineMark, NodeMark } from "./node-look";
+import { nodeTypes, type LinksSearch, type SetLinksUrl } from "./links-state";
+import { LineMark, NodeHeading, NodeMark, RowButton } from "./node-look";
 import { NodeSearch } from "./node-search";
 import { useFocusAfter } from "./use-focus-after";
-
-const NO_MORE = new Map<string, number>();
 
 /** Two things side by side: what they have in common and how else one leads to the other. */
 export function Compare({
@@ -38,28 +36,17 @@ export function Compare({
   return (
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
-        <Side
-          graph={graph}
-          node={a}
-          asked={url.a}
-          label="The first to compare"
-          onPick={pick("a")}
-        />
-        <Side
-          graph={graph}
-          node={b}
-          asked={url.b}
-          label="The second to compare"
-          onPick={pick("b")}
-        />
+        <Side graph={graph} node={a} asked={url.a} label="First" onPick={pick("a")} />
+        <Side graph={graph} node={b} asked={url.b} label="Second" onPick={pick("b")} />
       </div>
       {a && b && a.id !== b.id && (
-        <Pair key={`${a.id} ${b.id}`} graph={graph} a={a} b={b} url={url} onExplore={onExplore} />
+        <Pair key={`${url.a} ${url.b}`} graph={graph} a={a} b={b} url={url} onExplore={onExplore} />
       )}
-      {!(url.a && url.b) && (
+      {!(a && b) && (
         <EmptyState>
-          Pick two objects of any kind to see what they have in common, and how one leads to the
-          other.
+          {a || b
+            ? `Pick another object to see what it has in common with ${(a ?? b)!.label}.`
+            : "Pick two objects of any kind to see what they have in common, and how one leads to the other."}
         </EmptyState>
       )}
       {a && b && a.id === b.id && <EmptyState>These are the same. Pick another.</EmptyState>}
@@ -88,7 +75,12 @@ function Side({
   if (!node)
     return (
       <div ref={ref} tabIndex={-1} className="space-y-1.5 outline-none">
-        <NodeSearch graph={graph} label={label} onPick={pick} />
+        <NodeSearch
+          graph={graph}
+          label={`${label} to compare`}
+          placeholder={`${label}: a system, part or organisation…`}
+          onPick={pick}
+        />
         {asked && (
           <p className="text-xs text-muted-foreground">
             Nothing in the catalogue has this address.
@@ -147,9 +139,11 @@ function Pair({
     setChosen(next);
   };
   const edge = view.edges.find((e) => e.id === chosen.edge);
-  const own = both.shared.find((s) => s.node.id === chosen.node);
+  // A merge or a better spelling may have moved it since it was chosen.
+  const picked = chosen.node && nodeFor(graph, chosen.node)?.id;
+  const own = both.shared.find((s) => s.node.id === picked);
   // A filter may have taken it away; the list says what is left.
-  const node = own?.node ?? view.nodes.find((n) => n.id === chosen.node);
+  const node = own?.node ?? view.nodes.find((n) => n.id === picked);
   const isEnd = node?.id === a.id || node?.id === b.id;
   const nodeEdges = own
     ? [...sideOf(own, a.id, "a"), ...sideOf(own, b.id, "b")]
@@ -168,7 +162,7 @@ function Pair({
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           {/* On a phone the panel says the same in less room. */}
-          <div className="hidden min-w-0 md:block">
+          <div className="hidden min-w-0 space-y-2 md:block">
             <GraphDrawing
               key={JSON.stringify([url.types, url.quoted])}
               kind="network"
@@ -176,16 +170,15 @@ function Pair({
               nodes={view.nodes}
               edges={view.edges}
               places={view.places}
-              more={NO_MORE}
               focus={a.id}
               strong={b.id}
               selected={node?.id}
               edge={edge?.id}
               onNode={(id) => setChosen({ node: id })}
               onEdge={(id) => setChosen({ edge: id })}
-              onExpand={(id) => setChosen({ node: id })}
               label={`${a.label} and ${b.label}: ${plural(both.shared.length, "thing")} in common`}
             />
+            <LineKey />
           </div>
           <section
             ref={back.ref}
@@ -279,11 +272,7 @@ function Row({
 }) {
   return (
     <li>
-      <Btn
-        variant="quiet"
-        onClick={onClick}
-        className="h-auto w-full items-center justify-start gap-2 px-2 py-1.5 text-sm font-normal whitespace-normal text-foreground pointer-coarse:min-h-11"
-      >
+      <RowButton onClick={onClick}>
         {mark}
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="block font-medium">{label}</span>
@@ -296,7 +285,7 @@ function Row({
             ))}
           </span>
         )}
-      </Btn>
+      </RowButton>
     </li>
   );
 }
@@ -338,18 +327,13 @@ function NodeEvidence({
 }) {
   return (
     <div className="space-y-5">
-      <div className="flex min-w-0 items-start gap-2.5">
-        <NodeMark type={node.type} className="size-8" />
-        <div className="min-w-0 flex-1">
-          <h3 className="font-semibold [overflow-wrap:anywhere]">{node.label}</h3>
-          <p className="text-xs text-muted-foreground">{nodeText(graph, node)}</p>
-        </div>
+      <NodeHeading as="h3" type={node.type} label={node.label} note={nodeText(graph, node)}>
         <Btn size="sm" variant="ghost" onClick={() => onExplore(node.id)}>
           Explore
         </Btn>
-      </div>
-      {edges.map((e) => (
-        <LinkEvidence key={e.id} graph={graph} edge={e} />
+      </NodeHeading>
+      {edges.map((e, i) => (
+        <LinkEvidence key={e.id} graph={graph} edge={e} above={edges.slice(0, i)} />
       ))}
     </div>
   );

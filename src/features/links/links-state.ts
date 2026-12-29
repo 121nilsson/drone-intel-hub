@@ -7,6 +7,9 @@ export const NODE_GROUPS: readonly NodeGroup[] = ["system", "part", "organisatio
 
 export type LinksTab = "explore" | "compare" | "findings";
 
+/** Writes the page's state to the address. `push` makes it a step the reader can go back from. */
+export type SetLinksUrl = (next: LinksSearch, opts?: { push?: boolean }) => void;
+
 export interface LinksSearch {
   /** Unset: explore. */
   tab?: "compare" | "findings";
@@ -21,12 +24,12 @@ export interface LinksSearch {
   types?: NodeGroup[];
   /** Only links whose quote names both ends. */
   quoted?: true;
-  /** Unset: the list on a narrow screen, else the network. */
+  /** Unset: the list on a phone, else the network. */
   view?: LinksView;
 }
 
 const VIEWS: readonly LinksView[] = ["network", "lanes", "list"];
-/** Opened nodes a link carries at most: past this the address outgrows what others accept. */
+/** Opened nodes a link carries at most, the last: past this it outgrows what others accept. */
 const MAX_OPEN = 40;
 
 const texts = (v: unknown): string[] =>
@@ -37,7 +40,7 @@ export function parseLinksSearch(s: Record<string, unknown>): LinksSearch {
   const tab = (["compare", "findings"] as const).find((t) => t === s["tab"]);
   const focus = texts(s["focus"])[0];
   const [a, b] = [texts(s["a"])[0], texts(s["b"])[0]];
-  const open = [...new Set(texts(s["open"]))].slice(0, MAX_OPEN);
+  const open = [...new Set(texts(s["open"]))].slice(-MAX_OPEN);
   const named = texts(s["types"]);
   const types = NODE_GROUPS.filter((t) => named.includes(t));
   const view = VIEWS.find((v) => v === s["view"]);
@@ -80,6 +83,13 @@ export const withGroup = (url: LinksSearch, group: NodeGroup): LinksSearch => {
   const on = url.types ?? NODE_GROUPS;
   const types = on.includes(group) ? on.filter((t) => t !== group) : [...on, group];
   return parseLinksSearch({ ...url, types });
+};
+
+export const GROUP_LABEL: Record<NodeGroup, string> = {
+  system: "Systems",
+  part: "Parts",
+  organisation: "Organisations",
+  deal: "Deals",
 };
 
 export const nodeTypes = (groups: readonly NodeGroup[] | undefined) =>

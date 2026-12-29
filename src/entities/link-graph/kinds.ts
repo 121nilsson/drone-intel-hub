@@ -51,8 +51,8 @@ export const KINDS: Record<LinkKind, KindInfo> = {
   named_after_maker: { label: "carries the name of", inverse: "gives its name to" },
 };
 
-/** Under this share right, a kind's links are said to be often wrong and a path takes them last. */
-export const KIND_MIN_RIGHT = 0.9;
+/** Under this share right, a kind's figure is a warning and a step along such a link costs more. */
+const KIND_MIN_RIGHT = 0.9;
 
 export const isWeakKind = (kind: LinkKind): boolean => {
   const m = KINDS[kind].measured;

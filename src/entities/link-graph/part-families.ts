@@ -22,7 +22,7 @@ export interface NamedFamily {
 
 const word = (source: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${source})(?!\\p{L})`, "iu");
 
-export const NAMED_FAMILIES: readonly NamedFamily[] = [
+const NAMED_FAMILIES: readonly NamedFamily[] = [
   { key: "kometa", label: "Kometa", sort: "product", match: word("kometa|комет[аиуы]") },
   { key: "jetson", label: "Jetson", sort: "product", match: word("jetson") },
   { key: "raspberry-pi", label: "Raspberry Pi", sort: "product", match: word("raspberry\\s*pi") },
@@ -39,7 +39,7 @@ const NO_DESIGNATION = /^(?:mk|mark|v|ver|gen|type|block|usb|lte|wifi|gps|ip|ddr
 const COPY = word("clones?|cop(?:y|ies)|analog(?:ue)?s?|replica|копі[яїю]|копи[яию]|аналог\\p{L}*");
 
 /** The designations a part's name writes, "F135" for "F135-PW-100", each once. */
-export function designationsOf(text: string): string[] {
+function designationsOf(text: string): string[] {
   const found = text
     .normalize("NFKC")
     .split(/[^\p{L}\p{N}-]+/u)

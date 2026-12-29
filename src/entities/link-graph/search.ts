@@ -1,14 +1,17 @@
 import { phoneticKey } from "@/entities/drone/name-key";
-import type { LinkGraph, LinkNode } from "./types";
+import { fold } from "@/entities/drone/verification-evidence";
+import { systemsWith, type LinkGraph, type LinkNode } from "./types";
 
-const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+const MATCHES = 10;
+/** Starting points of each sort. */
+const EACH = 6;
 
 /**
  * Nodes by any of their names, the best match first: the name itself, then one that starts with
  * what was typed, then one that holds it. "Ланцет" finds Lancet by sound. A deal has no name of
  * its own, so it comes last.
  */
-export function findNodes(graph: LinkGraph, typed: string, limit = 10): LinkNode[] {
+export function findNodes(graph: LinkGraph, typed: string): LinkNode[] {
   const needle = fold(typed);
   if (!needle) return [];
   const sound = needle.length > 3 ? phoneticKey(needle) : "";
@@ -36,24 +39,21 @@ export function findNodes(graph: LinkGraph, typed: string, limit = 10): LinkNode
   }
   return found
     .sort((a, b) => a.rank - b.rank || b.links - a.links || (a.node.id < b.node.id ? -1 : 1))
-    .slice(0, limit)
+    .slice(0, MATCHES)
     .map((f) => f.node);
 }
 
 /** Somewhere to begin: the part families most systems share, and the best connected makers. */
-export function startingPoints(graph: LinkGraph, each = 6): LinkNode[] {
-  const systemsOf = (n: LinkNode) =>
-    new Set(
-      (graph.at.get(n.id) ?? []).flatMap((e) =>
-        (graph.at.get(e.from) ?? []).filter((x) => x.kind === "carries").map((x) => x.from),
-      ),
-    ).size;
+export function startingPoints(graph: LinkGraph): LinkNode[] {
   const top = (type: LinkNode["type"], size: (n: LinkNode) => number) =>
     [...graph.nodes.values()]
       .filter((n) => n.type === type)
       .map((n) => ({ n, size: size(n) }))
       .sort((a, b) => b.size - a.size || (a.n.id < b.n.id ? -1 : 1))
-      .slice(0, each)
+      .slice(0, EACH)
       .map((x) => x.n);
-  return [...top("family", systemsOf), ...top("organisation", (n) => graph.at.get(n.id)!.length)];
+  return [
+    ...top("family", (n) => systemsWith(graph, n.id)),
+    ...top("organisation", (n) => graph.at.get(n.id)!.length),
+  ];
 }

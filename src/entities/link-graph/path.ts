@@ -5,7 +5,7 @@ import type { LinkBasis, LinkEdge, LinkGraph, LinkNode } from "./types";
 
 /** Steps a path has at most: past this nearly everything is connected to everything. */
 export const MAX_STEPS = 6;
-export const MAX_PATHS = 3;
+const MAX_PATHS = 3;
 
 /** One way between two nodes: `nodes` has one more than `edges`, in the order they are walked. */
 export interface LinkPath {

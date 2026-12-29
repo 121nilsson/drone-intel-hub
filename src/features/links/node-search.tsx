@@ -11,11 +11,13 @@ import { NodeMark } from "./node-look";
 export function NodeSearch({
   graph,
   label,
+  placeholder = "Find a system, part or organisation…",
   onPick,
   className,
 }: {
   graph: LinkGraph;
   label: string;
+  placeholder?: string;
   onPick: (id: string) => void;
   className?: string;
 }) {
@@ -28,12 +30,7 @@ export function NodeSearch({
         if (e.key === "Escape") setTyped("");
       }}
     >
-      <SearchInput
-        label={label}
-        value={typed}
-        onChange={setTyped}
-        placeholder="Find a system, part or organisation…"
-      />
+      <SearchInput label={label} value={typed} onChange={setTyped} placeholder={placeholder} />
       {typed.trim() && (
         <ul
           aria-label="Matches"

@@ -1,10 +1,9 @@
 import { useMemo, useState } from "react";
 import { findings, FINDINGS_READ, type Finding } from "@/entities/link-graph/findings";
 import type { LinkGraph } from "@/entities/link-graph/types";
-import { cn } from "@/lib/utils";
 import { Btn, EmptyState } from "@/shared/ui/primitives";
 import { nodeText } from "./link-text";
-import { NodeMark } from "./node-look";
+import { NodeHeading, NodeMark, RowButton } from "./node-look";
 
 /** Makers named on a row. */
 const MAKERS = 2;
@@ -30,8 +29,7 @@ export function WorthALook({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Uncommon parts used by at least two makers, with no recorded relation between their systems.
-        Choose two systems to compare them.
+        Uncommon parts found in systems from different makers. Pick two systems to compare them.
       </p>
       <ul className="grid items-start gap-4 lg:grid-cols-2">
         {found.map((f) => (
@@ -41,8 +39,10 @@ export function WorthALook({
         ))}
       </ul>
       <p className="text-xs text-muted-foreground">
-        A part family is grouped by name, so its models may differ. On {at}, {right} of {read}{" "}
-        findings held when read against their posts: too few to say how often one does.
+        Systems without a known maker are left out, as are those whose names or recorded relations
+        already explain the part. A part family is matched by name, so its models may differ. On{" "}
+        {at}, {right} of {read} findings held when read against their posts: too few to say how
+        often one does.
       </p>
     </div>
   );
@@ -67,11 +67,11 @@ function Row({
   };
   return (
     <>
-      <div className="flex min-w-0 items-start gap-2.5">
-        <NodeMark type={node.type} className="size-8" />
-        <div className="min-w-0 flex-1">
-          <h2 className="font-semibold [overflow-wrap:anywhere]">{node.label}</h2>
-          <p className="text-xs text-muted-foreground">
+      <NodeHeading
+        type={node.type}
+        label={node.label}
+        note={
+          <>
             {nodeText(graph, node)}
             {also.map((o) => (
               <span key={o.node.id} className="block">
@@ -81,8 +81,9 @@ function Row({
                   : " is in the same systems"}
               </span>
             ))}
-          </p>
-        </div>
+          </>
+        }
+      >
         <Btn
           size="sm"
           variant="ghost"
@@ -91,18 +92,14 @@ function Row({
         >
           Explore
         </Btn>
-      </div>
+      </NodeHeading>
       <ul aria-label={`Systems with ${node.label}`} className="mt-2">
         {systems.map(({ node: s, makers }) => (
           <li key={s.id}>
-            <Btn
-              variant="quiet"
+            <RowButton
+              chosen={first === s.id}
               aria-pressed={first === s.id}
               onClick={() => choose(s.id)}
-              className={cn(
-                "h-auto w-full items-center justify-start gap-2 px-2 py-1.5 text-sm font-normal whitespace-normal text-foreground pointer-coarse:min-h-11",
-                first === s.id && "bg-selected",
-              )}
             >
               <NodeMark type={s.type} className="size-5" />
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -115,7 +112,7 @@ function Row({
                   {makers.length > MAKERS && ` +${makers.length - MAKERS}`}
                 </span>
               </span>
-            </Btn>
+            </RowButton>
           </li>
         ))}
       </ul>

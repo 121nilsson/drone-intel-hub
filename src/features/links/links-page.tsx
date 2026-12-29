@@ -7,15 +7,19 @@ import { Compare } from "./compare";
 import { Explore } from "./explore";
 import { LinkFilters } from "./link-filters";
 import { nodeText, plural } from "./link-text";
-import { withFocus, withPair, withTab, type LinksSearch, type LinksTab } from "./links-state";
+import {
+  withFocus,
+  withPair,
+  withTab,
+  type LinksSearch,
+  type LinksTab,
+  type SetLinksUrl,
+} from "./links-state";
 import { NodeMark } from "./node-look";
 import { NodeSearch } from "./node-search";
 import { useFocusAfter } from "./use-focus-after";
 import { useLinkGraph } from "./use-link-graph";
 import { WorthALook } from "./worth-a-look";
-
-/** Writes the page's state to the address. `push` makes it a step the reader can go back from. */
-export type SetLinksUrl = (next: LinksSearch, opts?: { push?: boolean }) => void;
 
 const TABS: readonly { value: LinksTab; label: string }[] = [
   { value: "explore", label: "Explore" },
@@ -54,7 +58,7 @@ export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksU
         {tab === "explore" && (
           <NodeSearch graph={graph} label="Find an object" onPick={go} className="sm:w-96" />
         )}
-        {tab === "compare" && url.a && url.b && (
+        {tab === "compare" && [url.a, url.b].every((id) => id && nodeFor(graph, id)) && (
           <div className="flex flex-wrap items-center gap-2">
             <LinkFilters url={url} setUrl={setUrl} />
           </div>
@@ -76,7 +80,7 @@ export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksU
           className="outline-none"
         >
           <Explore
-            key={focus.id}
+            key={url.focus}
             graph={graph}
             drones={drones}
             focus={focus}
@@ -95,13 +99,13 @@ export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksU
             </EmptyState>
           )}
           <Start graph={graph} onPick={go} />
+          {graph.unnamedDealSystems > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Left out: {plural(graph.unnamedDealSystems, "link")} from a deal to a system that its
+              quote does not name.
+            </p>
+          )}
         </>
-      )}
-      {tab === "explore" && graph.unnamedDealSystems > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {plural(graph.unnamedDealSystems, "link")} from a deal to a system its quote does not name{" "}
-          {graph.unnamedDealSystems === 1 ? "is" : "are"} left out.
-        </p>
       )}
     </div>
   );

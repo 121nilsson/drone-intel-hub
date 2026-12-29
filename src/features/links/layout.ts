@@ -8,6 +8,7 @@ import {
 } from "d3-force";
 import type { LinkNode, LinkNodeType } from "@/entities/link-graph/types";
 import type { Box, Point } from "@/shared/ui/map/projection";
+import type { NodeGroup } from "./links-state";
 
 /**
  * Where the nodes stand, in pixels at zoom 1 with the focus at 0, 0. Worked out in full before
@@ -111,12 +112,11 @@ function network(
   return new Map(bodies.map((b) => [b.id, [Math.round(b.x!), Math.round(b.y!)]]));
 }
 
-export type Lane = "deal" | "system" | "part" | "organisation";
-export const LANES: readonly Lane[] = ["deal", "system", "part", "organisation"];
+export const LANES: readonly NodeGroup[] = ["deal", "system", "part", "organisation"];
 export const LANE_W = 290;
 const ROW = 34;
-export const laneOf = (type: LinkNodeType): Lane => (type === "family" ? "part" : type);
-export const laneX = (lane: Lane): number => LANES.indexOf(lane) * LANE_W;
+const laneOf = (type: LinkNodeType): NodeGroup => (type === "family" ? "part" : type);
+export const laneX = (lane: NodeGroup): number => LANES.indexOf(lane) * LANE_W;
 
 function lanes(
   kept: Places,
@@ -193,7 +193,8 @@ export function boxOf(kind: LayoutKind, places: Places, ids: readonly string[]):
   const at = ids.flatMap((id) => (places.has(id) ? [places.get(id)!] : []));
   if (!at.length) return [-1, -1, 1, 1];
   const [xs, ys] = [at.map((p) => p[0]), at.map((p) => p[1])];
-  const [left, right] = kind === "lanes" ? [40, 200] : [60, 60];
+  // Room for a name to the right of the last lane.
+  const [left, right] = kind === "lanes" ? [40, LANE_W - 40] : [60, 60];
   return [
     Math.min(...xs) - left,
     Math.min(...ys) - (kind === "lanes" ? 44 : 24),

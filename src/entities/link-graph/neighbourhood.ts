@@ -15,8 +15,11 @@ import {
 
 /** Nodes drawn at most. Past this a drawing says nothing. */
 export const MAX_DRAWN = 80;
-/** The view opens two steps out where that is still easy to read, one step where it is not. */
-export const OPENING_NODES = 40;
+/**
+ * What a drawing opens with at most: two steps out where that is still easy to read, else one, and
+ * of a maker of a hundred systems only some, until the reader asks for more.
+ */
+const OPENING_NODES = 40;
 
 export interface ViewOptions {
   focus: string;
@@ -40,6 +43,14 @@ export interface DrawnEdge {
   /** The graph's own links it stands for. */
   links: LinkEdge[];
 }
+
+/** One line for links to parts that are drawn as their family: it rests on the name rule. */
+export const foldedEdge = (
+  from: string,
+  kind: LinkEdge["kind"],
+  to: string,
+  links: LinkEdge[],
+): DrawnEdge => ({ id: `${from}|${kind}|${to}`, from, to, kind, basis: "grouped", links });
 
 export interface Neighbourhood {
   nodes: LinkNode[];
@@ -95,10 +106,7 @@ function fold(
     const id = moved ? `${from}|${e.kind}|${to}` : e.id;
     const has = edges.get(id);
     if (has) has.links.push(e);
-    else {
-      const basis = moved ? "grouped" : e.basis;
-      edges.set(id, { id, from, to, kind: e.kind, basis, links: [e] });
-    }
+    else edges.set(id, moved ? foldedEdge(from, e.kind, to, [e]) : { ...e, links: [e] });
   }
   const at = new Map<string, DrawnEdge[]>();
   const hidden: DrawnEdge[] = [];
@@ -125,6 +133,20 @@ function ordered(at: Folded["at"], id: string): string[] {
     .map((x) => x.n);
 }
 
+/** The first of each type in turn, so that a cut leaves some of each and not deals alone. */
+function inTurn(graph: LinkGraph, ids: readonly string[]): string[] {
+  const nth = new Map<LinkNodeType, number>();
+  return ids
+    .map((id) => {
+      const { type } = graph.nodes.get(id)!;
+      const n = nth.get(type) ?? 0;
+      nth.set(type, n + 1);
+      return { id, n };
+    })
+    .sort((a, b) => a.n - b.n)
+    .map((x) => x.id);
+}
+
 /**
  * Whether a drawing opens two steps out from its focus. Asked once, before anything is opened or
  * filtered: asked again on the way, it would take half the drawing away from under the reader.
@@ -146,15 +168,16 @@ export function neighbourhood(graph: LinkGraph, opts: ViewOptions): Neighbourhoo
   const now = open.size ? fold(graph, focus, opts, open) : closed;
 
   const drawn = new Set([focus]);
-  const expand = (at: Folded["at"], id: string) => {
-    for (const n of ordered(at, id)) {
-      if (drawn.size >= max) return;
+  const expand = (at: Folded["at"], id: string, limit = max) => {
+    const all = ordered(at, id);
+    for (const n of all.length < limit ? all : inTurn(graph, all)) {
+      if (drawn.size >= limit) return;
       drawn.add(n);
     }
   };
   // What is drawn before anything is opened stays drawn. Opened, a family lies a step further out
   // than it did, so reading that graph from the focus would lose it.
-  expand(closed.at, focus);
+  expand(closed.at, focus, Math.min(max, OPENING_NODES));
   if (opts.wide ?? opensWide(graph, focus)) for (const id of [...drawn]) expand(closed.at, id);
   // Opened nodes may lie beyond one another, so go on until no new one is reached.
   const left = new Set(open);

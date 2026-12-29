@@ -1,11 +1,9 @@
-import { useMemo } from "react";
 import { attributedOrigins } from "@/entities/dispatch/attribution";
 import { groupVoices } from "@/entities/drone/verification-sources";
 import type { DrawnEdge } from "@/entities/link-graph/neighbourhood";
 import { quoteIn } from "@/entities/link-graph/quote";
 import type { LinkEdge, LinkGraph, LinkReport } from "@/entities/link-graph/types";
 import { KINDS } from "@/entities/link-graph/kinds";
-import { MAX_LINK_POSTS } from "@/shared/contracts/store";
 import { outletKey } from "@/entities/source/outlet-record";
 import { cn } from "@/lib/utils";
 import { SourceRef } from "@/shared/ui/links";
@@ -22,7 +20,23 @@ import { useLinkPosts, type PostState } from "./use-link-posts";
 const LINKS_SHOWN = 12;
 
 /** What a line rests on: each link behind it, and for each its reports in their own words. */
-export function LinkEvidence({ graph, edge }: { graph: LinkGraph; edge: DrawnEdge }) {
+export function LinkEvidence({
+  graph,
+  edge,
+  above = [],
+}: {
+  graph: LinkGraph;
+  edge: DrawnEdge;
+  /** Lines shown before this one: a quote they have is not repeated. */
+  above?: readonly DrawnEdge[];
+}) {
+  const read = new Set(
+    above.flatMap((e) =>
+      e.links
+        .slice(0, LINKS_SHOWN)
+        .flatMap((l) => l.reports.flatMap((r) => (r.text ? [saying(r)] : []))),
+    ),
+  );
   const name = (id: string) => graph.nodes.get(id)?.label ?? id;
   const links = edge.links.slice(0, LINKS_SHOWN);
   const withPosts = links.filter((l) => l.reports.length);
@@ -33,18 +47,7 @@ export function LinkEvidence({ graph, edge }: { graph: LinkGraph; edge: DrawnEdg
       .filter(Boolean)
       .join(", ") || KINDS[l.kind].label;
   const folded = !(edge.links.length === 1 && edge.links[0]!.id === edge.id);
-  const ids = useMemo(
-    () => [
-      ...new Set(
-        edge.links
-          .slice(0, LINKS_SHOWN)
-          .flatMap((l) => l.reports.flatMap((r) => (r.sourceId ? [r.sourceId] : []))),
-      ),
-    ],
-    [edge],
-  );
-  const posts = useLinkPosts(ids);
-  const asked = new Set(ids.slice(0, MAX_LINK_POSTS));
+  const posts = useLinkPosts(links.flatMap((l) => l.reports.flatMap((r) => r.sourceId ?? [])));
   const right = reliability(edge);
   return (
     <div className="space-y-4" data-testid="link-evidence">
@@ -74,7 +77,8 @@ export function LinkEvidence({ graph, edge }: { graph: LinkGraph; edge: DrawnEdg
           graph={graph}
           link={link}
           heading={folded ? heading(link) : undefined}
-          postOf={(id) => (asked.has(id) ? posts.of(id) : undefined)}
+          read={read}
+          postOf={posts.of}
           retry={posts.retry}
         />
       ))}
@@ -108,12 +112,14 @@ function Reports({
   graph,
   link,
   heading,
+  read,
   postOf,
   retry,
 }: {
   graph: LinkGraph;
   link: LinkEdge;
   heading: string | undefined;
+  read: ReadonlySet<string>;
   /** Undefined: the post was not asked for. */
   postOf: (id: string) => PostState | undefined;
   retry: () => void;
@@ -131,13 +137,22 @@ function Reports({
       <ul className="space-y-3">
         {link.reports.map((r, i) => (
           <li key={r.sourceId ?? i}>
-            <Report r={r} why={whyNotQuoted(r, from!, to!)} post={states[i]} retry={retry} />
+            <Report
+              r={r}
+              why={whyNotQuoted(r, from!, to!)}
+              again={read.has(saying(r))}
+              post={states[i]}
+              retry={retry}
+            />
           </li>
         ))}
       </ul>
     </section>
   );
 }
+
+/** A report and what it says. */
+const saying = (r: LinkReport) => `${r.sourceId} ${r.text}`;
 
 /** Reports are not sources: four reprints of one text are one. Known only from the posts. */
 function independent(states: readonly (PostState | undefined)[]): string {
@@ -158,17 +173,25 @@ const voiceOf = (p: LinkPost) => ({
 function Report({
   r,
   why,
+  again,
   post,
   retry,
 }: {
   r: LinkReport;
   why: string | undefined;
+  again: boolean;
   post: PostState | undefined;
   retry: () => void;
 }) {
   const found = post?.state === "present" ? post.post : undefined;
   const label = splitSourceLabel(r.source ?? found?.source ?? "");
   const url = r.sourceUrl ?? found?.url ?? label.url;
+  if (again)
+    return (
+      <p className="text-xs text-muted-foreground">
+        {why && `${why}. `}Same quote as above{label.name && `, from ${label.name}`}.
+      </p>
+    );
   return (
     <div className="min-w-0 space-y-1.5">
       {why && <p className="text-xs font-medium text-muted-foreground">{why}</p>}

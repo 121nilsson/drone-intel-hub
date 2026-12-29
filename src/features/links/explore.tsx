@@ -3,24 +3,24 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_DRAWN, neighbourhood, opensWide } from "@/entities/link-graph/neighbourhood";
-import {
-  nodeFor,
-  otherEnd,
-  type LinkBasis,
-  type LinkGraph,
-  type LinkNode,
-} from "@/entities/link-graph/types";
+import { nodeFor, otherEnd, type LinkGraph, type LinkNode } from "@/entities/link-graph/types";
 import { cn } from "@/lib/utils";
 import { Btn, EmptyState, Segmented } from "@/shared/ui/primitives";
 import { GraphDrawing } from "./graph-drawing";
 import { place, type LayoutKind, type Places } from "./layout";
-import { BASIS_LABEL, inOrder, nodeText, plural } from "./link-text";
+import { inOrder, nodeText, plural } from "./link-text";
 import { LinkFilters } from "./link-filters";
 import { LinksList } from "./links-list";
 import { LinksPanel } from "./links-panel";
-import type { SetLinksUrl } from "./links-page";
-import { nodeTypes, withOpen, type LinksSearch, type LinksView } from "./links-state";
-import { LineMark, NodeMark } from "./node-look";
+import {
+  nodeTypes,
+  withOpen,
+  type LinksSearch,
+  type LinksView,
+  type SetLinksUrl,
+} from "./links-state";
+import { LineKey } from "./line-key";
+import { NodeMark } from "./node-look";
 
 /** Too narrow for the drawing and the panel side by side (Tailwind `lg`). */
 const NARROW = "(max-width: 1023px)";
@@ -42,6 +42,17 @@ const VIEWS: readonly { value: LinksView; label: string }[] = [
   { value: "lanes", label: "Lanes" },
   { value: "list", label: "List" },
 ];
+
+/** The places so far, each under the id its node has now. */
+function stillAt(graph: LinkGraph, places: Places = new Map()): Places {
+  if ([...places.keys()].every((id) => graph.nodes.has(id))) return places;
+  const now = new Map(places);
+  for (const [id, at] of places) {
+    const to = nodeFor(graph, id)?.id;
+    if (to && !now.has(to)) now.set(to, at);
+  }
+  return now;
+}
 
 export function Explore({
   graph,
@@ -74,16 +85,18 @@ export function Explore({
     () => new Set((url.open ?? []).map((id) => nodeFor(graph, id)?.id ?? id)),
     [graph, url.open],
   );
-  const hood = useMemo(() => {
+  const drawnWith = useMemo(() => {
     const types = nodeTypes(url.types);
-    return neighbourhood(graph, {
-      focus: focus.id,
-      open,
-      wide,
-      quotedOnly: !!url.quoted,
-      ...(types ? { types } : {}),
-    });
-  }, [graph, focus.id, open, wide, url.types, url.quoted]);
+    return (opened: ReadonlySet<string>) =>
+      neighbourhood(graph, {
+        focus: focus.id,
+        open: opened,
+        wide,
+        quotedOnly: !!url.quoted,
+        ...(types ? { types } : {}),
+      });
+  }, [graph, focus.id, wide, url.types, url.quoted]);
+  const hood = useMemo(() => drawnWith(open), [drawnWith, open]);
 
   // Everything that was ever drawn keeps its place, so a filter turned off and on moves nothing.
   const kept = useRef<{ round: number; places: Partial<Record<LayoutKind, Places>> }>({
@@ -93,20 +106,34 @@ export function Explore({
   const kind: LayoutKind = view === "lanes" ? "lanes" : "network";
   const places = useMemo(() => {
     if (kept.current.round !== round) kept.current = { round, places: {} };
-    const next = place(kind, kept.current.places[kind] ?? new Map(), hood.nodes, hood.edges);
+    const before = stillAt(graph, kept.current.places[kind]);
+    const next = place(kind, before, hood.nodes, hood.edges);
     kept.current.places[kind] = next;
     return next;
-  }, [kind, hood, round]);
+  }, [graph, kind, hood, round]);
 
   const drawnIds = useMemo(() => new Set(hood.nodes.map((n) => n.id)), [hood]);
-  const node = drawnIds.has(chosen.node) ? graph.nodes.get(chosen.node)! : focus;
+  /** What was chosen, if it is drawn: under the id a merge or a better spelling has given it. */
+  const drawnNode = (id: string | undefined) => {
+    const n = id === undefined ? undefined : nodeFor(graph, id);
+    return n && drawnIds.has(n.id) ? n : undefined;
+  };
+  const node = drawnNode(chosen.node) ?? focus;
   const links = useMemo(
     () => inOrder(graph, hood.links.get(node.id) ?? [], node.id),
     [graph, hood, node.id],
   );
   const edge = links.find((e) => e.id === chosen.edge);
+  /** What opening it would add. Not its links that are left out: one may be opened already. */
+  const adds = useMemo(
+    () =>
+      open.has(node.id)
+        ? 0
+        : drawnWith(new Set([...open, node.id])).nodes.length - hood.nodes.length,
+    [drawnWith, open, node.id, hood],
+  );
 
-  const alone = isolated && drawnIds.has(isolated) ? isolated : undefined;
+  const alone = drawnNode(isolated)?.id;
   const { nodes, edges } = useMemo(() => {
     if (!alone) return hood;
     const own = hood.edges.filter((e) => e.from === alone || e.to === alone);
@@ -132,15 +159,8 @@ export function Explore({
     const others = (url.open ?? []).filter((x) => nodeFor(graph, x)?.id !== id);
     setUrl(withOpen({ ...url, open: others }, id, on));
   };
-  const more = hood.more.get(node.id) ?? 0;
   const expand =
-    open.has(node.id) || full
-      ? undefined
-      : node.type === "family"
-        ? "Show its parts"
-        : more && node.id !== focus.id
-          ? `Expand, ${more} more`
-          : undefined;
+    adds > 0 ? (node.type === "family" ? "Show its parts" : `Show ${adds} more`) : undefined;
 
   if (!graph.at.get(focus.id)?.length)
     return (
@@ -157,6 +177,10 @@ export function Explore({
       node={node}
       edge={edge}
       links={links}
+      listed={
+        // In a narrow window the panel covers the list.
+        view === "list" && !narrow && node.id === focus.id && !hood.more.has(node.id) && !alone
+      }
       actions={{
         isolated: alone === node.id,
         onIsolate: (on) => setIsolated(on ? node.id : undefined),
@@ -244,9 +268,7 @@ export function Explore({
               onNode={onNode}
               onEdge={onEdge}
               // Nothing more fits in a full drawing: the panel lists all of them.
-              onExpand={(id) =>
-                full || id === focus.id || open.has(id) ? onNode(id) : setOpen(id, true)
-              }
+              onExpand={(id) => (full || open.has(id) ? onNode(id) : setOpen(id, true))}
               label={`Links around ${focus.label}: ${plural(nodes.length, "object")}, ${plural(edges.length, "link")}`}
             />
           )}
@@ -277,28 +299,5 @@ export function Explore({
         </Sheet>
       )}
     </div>
-  );
-}
-
-const KEY: readonly { basis: LinkBasis; thick?: true; label: string }[] = [
-  { basis: "quoted", label: BASIS_LABEL.quoted },
-  { basis: "quoted", thick: true, label: "Both named in 2 reports or more" },
-  { basis: "recorded", label: BASIS_LABEL.recorded },
-  { basis: "grouped", label: BASIS_LABEL.grouped },
-];
-
-function LineKey() {
-  return (
-    <ul
-      aria-label="What a line rests on"
-      className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-    >
-      {KEY.map((k) => (
-        <li key={k.label} className="inline-flex items-center gap-1.5">
-          <LineMark basis={k.basis} thick={!!k.thick} />
-          {k.label}
-        </li>
-      ))}
-    </ul>
   );
 }

@@ -348,5 +348,5 @@ export const canCountArchive = (s: DocumentStore): s is DocumentStore & ArchiveC
 export type ServerDocumentStore = DocumentStore &
   Required<Pick<DocumentReader, "loadPage" | "loadByIds">>;
 
-/** Posts behind a link that are looked up at once: what its panel shows. */
+/** Posts behind a link that are looked up at once. Its panel says which were not. */
 export const MAX_LINK_POSTS = 20;

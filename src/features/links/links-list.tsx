@@ -1,11 +1,10 @@
 import { useMemo } from "react";
 import type { DrawnEdge } from "@/entities/link-graph/neighbourhood";
 import { otherEnd, type LinkGraph, type LinkNode } from "@/entities/link-graph/types";
-import { cn } from "@/lib/utils";
-import { Btn, EmptyNote } from "@/shared/ui/primitives";
+import { EmptyNote } from "@/shared/ui/primitives";
 import { short } from "./graph-labels";
 import { basisText, foldedNames, inOrder, kindFrom, nodeText, quotedIn } from "./link-text";
-import { LineMark, NodeMark } from "./node-look";
+import { LineMark, NodeMark, RowButton } from "./node-look";
 
 /** A node's links under how each is linked, which is then said once and not on every row. */
 export function LinkRows({
@@ -66,18 +65,14 @@ function LinkRow({
   chosen: boolean;
   onEdge: (id: string, from: string) => void;
 }) {
-  const parts = foldedNames(graph, edge);
   const other = graph.nodes.get(otherEnd(edge, from))!;
+  const parts = foldedNames(graph, edge).filter((name) => name !== other.label);
   return (
-    <Btn
-      variant="quiet"
+    <RowButton
+      chosen={chosen}
       aria-pressed={chosen}
       title={basisText(edge)}
       onClick={() => onEdge(edge.id, from)}
-      className={cn(
-        "h-auto w-full items-center justify-start gap-2 px-2 py-1.5 text-sm font-normal whitespace-normal text-foreground pointer-coarse:min-h-11",
-        chosen && "bg-selected",
-      )}
     >
       <NodeMark type={other.type} className="size-5" />
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -88,7 +83,7 @@ function LinkRow({
       </span>
       <LineMark basis={edge.basis} thick={quotedIn(edge) > 1} />
       <span className="sr-only">, {basisText(edge)}</span>
-    </Btn>
+    </RowButton>
   );
 }
 
@@ -125,18 +120,13 @@ export function LinksList({
     <ul aria-label="Links" className="space-y-3">
       {sections.map(({ node, own }) => (
         <li key={node.id} className="min-w-0 rounded-lg border border-border bg-card p-2">
-          <Btn
-            variant="quiet"
-            aria-pressed={selected === node.id && !chosen}
-            onClick={() => onNode(node.id)}
-            className="h-auto w-full justify-start gap-2 px-2 py-1.5 text-sm font-normal whitespace-normal text-foreground pointer-coarse:min-h-11"
-          >
+          <RowButton aria-pressed={selected === node.id && !chosen} onClick={() => onNode(node.id)}>
             <NodeMark type={node.type} />
             <span className="min-w-0 [overflow-wrap:anywhere]">
               <span className="font-semibold">{node.label}</span>{" "}
               <span className="text-xs text-muted-foreground">{nodeText(graph, node)}</span>
             </span>
-          </Btn>
+          </RowButton>
           <LinkRows
             graph={graph}
             links={own}

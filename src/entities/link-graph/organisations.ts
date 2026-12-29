@@ -3,6 +3,7 @@ import { isNamedMaker } from "@/entities/drone/named-part";
 import { organizationKey } from "@/entities/drone/types";
 import { buyerKey } from "@/entities/procurement/buyer-key";
 import { isUnknown } from "@/entities/procurement/same-deal";
+import { groups } from "./groups";
 
 /** " & " joins two companies in one string, or stands inside one company's name. */
 const AMPERSAND = /\s+&\s+/;
@@ -114,24 +115,17 @@ export function organisationReader(all: Iterable<string>): OrganisationReader {
     return key === "unknown" ? "" : key;
   };
 
-  const up = new Map<string, string>();
-  const root = (key: string): string => {
-    let at = key;
-    for (let next = up.get(at); next !== undefined; next = up.get(at)) at = next;
-    return at;
-  };
+  const { root, join, joined } = groups();
   const spelled = new Map<string, string>();
   for (const n of names) {
     const key = read(n);
     if (!key) continue;
     for (const s of spellings(n)) {
-      const [a, b] = [root(key), root(spelled.get(s) ?? key)];
-      // The first in the alphabet stands for all, whatever order they came in.
-      if (a !== b) up.set(a < b ? b : a, a < b ? a : b);
+      join(key, spelled.get(s) ?? key);
       spelled.set(s, key);
     }
   }
-  const moved = new Map([...up.keys()].map((key) => [key, root(key)]));
+  const moved = new Map(joined().map((key) => [key, root(key)]));
 
   // One maker is asked about once per system it builds.
   const answers = new Map<string, string>();
