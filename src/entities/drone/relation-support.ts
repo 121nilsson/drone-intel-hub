@@ -74,6 +74,10 @@ export function relationSupport(
 ): RelationSupport {
   const childNames = catalogNames(child);
   const parentNames = catalogNames(parent);
+  // Folded once: a name is looked for in every sentence of up to 900 posts.
+  const otherNames = [...new Set(others.flatMap((o) => catalogNames(o).map(foldName)))].filter(
+    Boolean,
+  );
   const stating: SupportPost[] = [];
   const conflicting: SupportPost[] = [];
   const quotes: RelationSupport["quotes"] = [];
@@ -87,14 +91,16 @@ export function relationSupport(
     reports++;
     let states = false;
     let conflicts = false;
-    for (const sentence of sentences) {
+    // Every rule here needs the child's name. Holding the others against every system took about
+    // six minutes for one pair, during which the server answered nobody.
+    for (const sentence of naming) {
       if (statesVariantOf(sentence, childNames, parentNames)) {
         states = true;
         if (quotes.length < 3) quotes.push({ postId: post.id, passage: sentence });
       }
       if (statesVariantOf(sentence, parentNames, childNames)) conflicts = true;
-      for (const other of others)
-        if (statesVariantOf(sentence, childNames, catalogNames(other))) conflicts = true;
+      const named = otherNames.filter((n) => sentence.includes(n));
+      if (statesVariantOf(sentence, childNames, named)) conflicts = true;
     }
     if (states) stating.push(post);
     if (conflicts) conflicting.push(post);
