@@ -59,6 +59,30 @@ export function organisationNames(name: string): string[] {
   return inside && (abbreviates(inside, own) || abbreviates(own, inside)) ? [own, inside] : [own];
 }
 
+/** What kind of company it is, in the scripts the posts are written in. */
+const LEGAL_FORM =
+  /(?<![\p{L}\p{N}])(?:p?jsc|[oc]jsc|llc|ltd|limited|inc|incorporated|corp|corporation|co|company|gmbh|plc|о?ао|пао|ооо|зао|тов|ат|прат|пат)(?![\p{L}\p{N}])\.?/giu;
+
+/** A name without "Inc." and the like. "Company" alone is all there is to that name. */
+export function withoutLegalForm(name: string): string {
+  const plain = organisationName(name).replace(LEGAL_FORM, " ").trim();
+  return /[\p{L}\p{N}]/u.test(plain) ? plain : organisationName(name);
+}
+
+/**
+ * What two spellings of one organisation have in common: the words of "U.S. Army" and "US Army", or
+ * the letters of "Fire Point" and "FirePoint", the latter also without a legal form. 28
+ * organisations were two or three nodes for that on 2026-12-29, each with some of the systems.
+ */
+function spellings(name: string): string[] {
+  // The words are read with the legal form still there: without it "Kingdom Co" has none left.
+  const words = buyerKey(organisationName(name));
+  const letters = withoutLegalForm(name)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+  return [...(words ? [words] : []), `letters:${letters}`];
+}
+
 export interface OrganisationReader {
   /** The key of the organisation a name stands for; "" when it stands for none. */
   (name: string | undefined): string;
@@ -70,7 +94,7 @@ export interface OrganisationReader {
  * Which organisation a name is, or none. Not knowing the maker must never look like sharing one, so
  * "Unknown", several companies in one string and a bare country are nobody. "Pratt & Whitney" is one
  * company unless both halves are known by themselves, and "U.S. Army" and "US Army" are one, as
- * `buyerKey` folds them. Both take every name the catalogue holds: `all` is read before any
+ * `spellings` folds them. Both take every name the catalogue holds: `all` is read before any
  * answer, so neither the order of the entries nor the role a name is met in decides anything.
  */
 export function organisationReader(all: Iterable<string>): OrganisationReader {
@@ -90,18 +114,24 @@ export function organisationReader(all: Iterable<string>): OrganisationReader {
     return key === "unknown" ? "" : key;
   };
 
-  const spelled = new Map<string, string[]>();
+  const up = new Map<string, string>();
+  const root = (key: string): string => {
+    let at = key;
+    for (let next = up.get(at); next !== undefined; next = up.get(at)) at = next;
+    return at;
+  };
+  const spelled = new Map<string, string>();
   for (const n of names) {
     const key = read(n);
     if (!key) continue;
-    const buyer = buyerKey(organisationName(n));
-    spelled.set(buyer, [...(spelled.get(buyer) ?? []), key]);
+    for (const s of spellings(n)) {
+      const [a, b] = [root(key), root(spelled.get(s) ?? key)];
+      // The first in the alphabet stands for all, whatever order they came in.
+      if (a !== b) up.set(a < b ? b : a, a < b ? a : b);
+      spelled.set(s, key);
+    }
   }
-  const moved = new Map<string, string>();
-  for (const keys of spelled.values()) {
-    const [first, ...rest] = [...new Set(keys)].sort();
-    for (const k of rest) moved.set(k, first!);
-  }
+  const moved = new Map([...up.keys()].map((key) => [key, root(key)]));
 
   // One maker is asked about once per system it builds.
   const answers = new Map<string, string>();

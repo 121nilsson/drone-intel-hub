@@ -4,6 +4,7 @@ import { catalogueView } from "@/entities/drone/identity-group";
 import { resolveRelations } from "@/entities/drone/system-hierarchy";
 import type { Drone, SupplyComponent } from "@/entities/drone/types";
 import { groupVoices } from "@/entities/drone/verification-sources";
+import { organisationNodeId } from "@/entities/link-graph/address";
 import { buildLinkGraph } from "@/entities/link-graph/build";
 import { KINDS, isWeakKind } from "@/entities/link-graph/kinds";
 import { neighbourhood } from "@/entities/link-graph/neighbourhood";
@@ -443,6 +444,33 @@ describe("link graph: who and what is the same", () => {
     const [army, ...others] = [...g.nodes.values()].filter((n) => n.type === "organisation");
     expect(others).toEqual([]);
     expect([army!.label, ...army!.aliases].sort()).toEqual(["U.S. Army", "US Army"]);
+  });
+
+  it("makes one organisation of a name with and without its legal form or its space", () => {
+    const makers = (names: string[]) => {
+      const g = graph(names.map((manufacturer, i) => drone(`s${i}`, { manufacturer })));
+      return [...g.nodes.values()].filter((n) => n.type === "organisation").length;
+    };
+    expect(makers(["AeroVironment", "AeroVironment, Inc.", "AeroVironment Inc"])).toBe(1);
+    expect(makers(["Атлант Аэро", "ООО «Атлант Аэро»", "ТОВ «Атлант Аэро»"])).toBe(1);
+    expect(makers(["JSC NPO Molniya", "NPO Molniya JSC", "NPO Molniya"])).toBe(1);
+    expect(makers(["FirePoint", "Fire Point"])).toBe(1);
+    // A word that merely starts or ends like one is the name.
+    expect(makers(["Incheon Works", "Heon Works"])).toBe(2);
+    expect(makers(["Elbit Systems", "Elbit America"])).toBe(2);
+    // Two that are nothing but a form and a country's name are not one for that.
+    expect(makers(["Kingdom Co", "Republic Ltd"])).toBe(2);
+    expect(makers(["American Robotics Inc", "US Robotics Corp"])).toBe(2);
+  });
+
+  it("finds an organisation by an address that names it in another spelling", () => {
+    const g = graph([
+      drone("a", { manufacturer: "Epirus, Inc." }),
+      drone("b", { manufacturer: "Epirus" }),
+    ]);
+    const id = organisationNodeId("Epirus, Inc.")!;
+    expect(nodeFor(g, id)!.id).toBe(nodeFor(g, organisationNodeId("Epirus")!)!.id);
+    expect(g.at.get(nodeFor(g, id)!.id)).toHaveLength(2);
   });
 });
 
