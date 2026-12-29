@@ -184,8 +184,8 @@ export function FamiliesPage() {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   {chip(idOf(t))}
-                  <ExploreLink focus={systemNodeId(idOf(t))} />
                   {t.root.drone.systemClass === "family" && <Tag>family</Tag>}
+                  <ExploreLink focus={systemNodeId(idOf(t))} />
                 </div>
                 {classings(t.root).map((n) => (
                   <div key={n.drone.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">

@@ -326,8 +326,8 @@ export function SupplyChainPage({
   // Before the store attaches the list holds the starting data, whose counts are not the catalogue's.
   if (!attached) return <Loading label="Loading supply chain…" />;
   return (
-    <div className="mx-auto max-w-7xl space-y-4 px-4 py-6">
-      <PageTitle subtitle="Which systems use a part, a maker or an organisation, and from which countries. Built from the components and organisation links already filed on each system.">
+    <div className="space-y-4">
+      <PageTitle subtitle="Which systems use a part, a maker or an organisation, and from which countries.">
         Supply chain
       </PageTitle>
       <Segmented
