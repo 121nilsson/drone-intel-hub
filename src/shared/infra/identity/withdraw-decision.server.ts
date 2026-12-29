@@ -4,6 +4,7 @@ import { withoutDistinctMark, isMarkedDistinct } from "@/entities/drone/duplicat
 import { withdrawRetirement } from "@/entities/drone/entry-retirement";
 import { withdrawFamilyClass } from "@/entities/drone/family-class";
 import { withdrawFlightProfile } from "@/entities/drone/flight-profile-class";
+import { makerLink, withoutFoundQuote } from "@/entities/drone/maker-quote-marks";
 import { withdrawOriginFill } from "@/entities/drone/origin-audit";
 import { withdrawScope } from "@/entities/drone/scope-class";
 import { autoRevokeRelation, restoreRelation } from "@/entities/drone/relation-auto";
@@ -18,6 +19,7 @@ import {
   MAX_DEMOTION_REREADS,
   requeueAliasPosts,
 } from "@/shared/infra/identity/alias-promotion.server";
+import { makerQuoteWithdrawnEvent } from "@/shared/infra/identity/maker-quotes.server";
 import {
   mergeUnappliedEvent,
   settleUndoneMerges,
@@ -51,6 +53,8 @@ export type DecisionRef =
   | { kind: "alias_demotion"; droneId: string; claimId: string }
   /** A stored relation the system returned to candidate: the withdrawal puts it back. */
   | { kind: "relation_demotion"; droneId: string; claimId: string }
+  /** The quote found for a maker link: `claimId` is the link's role and organisation. */
+  | { kind: "maker_quote"; droneId: string; claimId: string }
   /** A "two systems" mark of the duplicate jury: the pair is `droneId` and `claimId`, either way round. */
   | { kind: "distinct"; droneId: string; claimId: string }
   | { kind: "merge" | "split" | "family" | "retire"; droneId: string }
@@ -231,6 +235,21 @@ export function decisionWithdrawal(
           claim,
           actor,
           reason: `${reason} (${doc.name}: "variant of ${parent.name}" is put back)`,
+        }),
+      );
+      return true;
+    }
+    if (ref.kind === "maker_quote") {
+      const link = makerLink(doc, ref.claimId);
+      const next = withoutFoundQuote(doc, ref.claimId, reason, at);
+      if (!link || !next || !(await save(next))) return false;
+      await recordAutonomyEvent(
+        makerQuoteWithdrawnEvent({
+          drone: doc,
+          key: ref.claimId,
+          link,
+          actor,
+          reason: `${reason} (${doc.name}: the quote for ${link.name} as its maker is taken back)`,
         }),
       );
       return true;

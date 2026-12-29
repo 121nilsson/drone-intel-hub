@@ -207,6 +207,7 @@ function Report({
         {(label.name || url) && <SourceRef source={label.name} href={url} className="max-w-full" />}
         {found?.publishedAt && <TimeAgo iso={found.publishedAt} />}
         {r.filedUnder && <span>filed under an entry merged since</span>}
+        {r.found && <span>found by a rule in the stored posts</span>}
       </p>
       <PostNote r={r} post={post} retry={retry} />
     </div>

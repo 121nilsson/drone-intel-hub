@@ -1,4 +1,5 @@
 import { componentKey, foldSupplyName, formerComponentKey } from "./component-key";
+import { withoutReading } from "./link-citations";
 import { payloadKey, sensorKey } from "./merge-intelligence";
 import { isNamedMaker, partSays } from "./named-part";
 import { readingsOf, withoutReadings } from "./observation-sources";
@@ -63,8 +64,10 @@ export function factKeys(d: Drone): Set<string> {
   for (const l of d.organizationLinks ?? []) {
     keys.add(key("organization", l.organizationId, l.role));
     if (l.evidence) keys.add(key("organization", l.organizationId, l.role, "evidence"));
+    // A quote a rule found is not what a report added.
     for (const c of l.citations ?? [])
-      keys.add(key("organization", l.organizationId, l.role, "post", c.sourceId));
+      if (!c.auto || c.reasoning)
+        keys.add(key("organization", l.organizationId, l.role, "post", c.sourceId));
   }
   for (const c of d.components.flatMap(readingsOf)) keys.add(partFact(c));
   for (const p of (d.payloads ?? []).flatMap(readingsOf)) keys.add(payloadFact(p));
@@ -132,8 +135,10 @@ export function withoutFacts(d: Drone, facts: ReadonlySet<string>): Drone {
       if (has("organization", l.organizationId, l.role)) return [];
       const { evidence, citations, ...link } = l;
       const filled = has("organization", l.organizationId, l.role, "evidence");
-      const left = (citations ?? []).filter(
-        (c) => !has("organization", l.organizationId, l.role, "post", c.sourceId),
+      const left = (citations ?? []).flatMap((c) =>
+        has("organization", l.organizationId, l.role, "post", c.sourceId)
+          ? (withoutReading(c) ?? [])
+          : [c],
       );
       return [
         {

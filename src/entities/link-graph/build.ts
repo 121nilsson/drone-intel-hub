@@ -153,6 +153,7 @@ function cited(c: LinkCitation, names: (quote: string) => LinkReport["names"]): 
     ...(text ? { text } : {}),
     textKind: c.quote ? "quote" : c.reasoning ? "reasoning" : "none",
     names: c.quote ? names(c.quote) : { from: false, to: false },
+    ...(c.quote && c.auto ? { found: true as const } : {}),
     sourceId: c.sourceId,
     ...(c.source ? { source: c.source } : {}),
   };

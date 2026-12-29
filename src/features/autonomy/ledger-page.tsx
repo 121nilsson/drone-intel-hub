@@ -19,6 +19,7 @@ import {
 } from "@/shared/infra/media/media.functions";
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
+import { undoMakerQuote } from "@/shared/infra/identity/maker-quotes.functions";
 import { releaseReaderHold } from "@/shared/infra/verification/reader-hold.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { useDrones, useSources } from "@/shared/infra/use-services";
@@ -685,6 +686,14 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
         )}
         {e.action === "relation_auto_demoted" && !e.reversedBy && (
           <PutBackRelation target={e.targetId} />
+        )}
+        {e.action === "maker_quote_added" && !e.reversedBy && (
+          <TakeBack
+            question="Take this quote off the link? The link stays, and no quote is looked for again."
+            taken="Taken back. The Links page shows it within two minutes."
+            run={() => undoMakerQuote({ data: { target: e.targetId } })}
+            onDone={onReleased}
+          />
         )}
         {e.action === "external_answer_added" && !e.reversedBy && (
           <TakeBackExternalAnswer id={e.targetId} onDone={onReleased} />

@@ -47,6 +47,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       entry_auto_restored: "entry_auto_retired",
       relation_auto_unapplied: "relation_auto_applied",
       relation_demotion_withdrawn: "relation_auto_demoted",
+      maker_quote_withdrawn: "maker_quote_added",
       correction_unapplied: "correction_applied",
       spec_key_unmapped: "spec_key_mapped",
       taxonomy_alias_withdrawn: "taxonomy_alias_applied",

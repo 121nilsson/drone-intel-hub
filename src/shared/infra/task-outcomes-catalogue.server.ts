@@ -173,6 +173,20 @@ export const flightProfileOutcome = (r: {
     : r.reason,
 });
 
+export const makerQuotesOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  read: number;
+  added: string[];
+  withdrawn: string[];
+  waiting: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `${r.read} links read for, ${r.added.length} given a quote, ${r.withdrawn.length} taken back, ${r.waiting} waiting (${r.reason})`
+    : r.reason,
+});
+
 export const taxonomyOutcome = (r: {
   ran: boolean;
   reason: string;

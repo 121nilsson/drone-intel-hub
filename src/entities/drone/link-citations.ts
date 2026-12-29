@@ -123,15 +123,32 @@ export function relationCitationsOf(from: Drone, to: Drone, kind: RelationKind):
 
 type Mine = (c: LinkCitation) => boolean;
 
-/** The entry without what one post says behind its links. The links stay, as they do without it. */
+/**
+ * A citation without what a reading of its post said. A quote a rule found in the post is no
+ * reading's: it stays, and the loop that found it takes it back (maker-quotes.server.ts).
+ */
+export function withoutReading(c: LinkCitation): LinkCitation | undefined {
+  if (!c.auto) return undefined;
+  if (!c.reasoning) return c;
+  const { reasoning: _said, ...found } = c;
+  void _said;
+  return found;
+}
+
+/**
+ * The entry without what a reading of one post says behind its links. The links stay, as they do
+ * without it.
+ */
 export function withoutCitations(d: Drone, mine: Mine): Drone {
-  const cited = d.organizationLinks?.some((l) => l.citations?.some(mine));
+  const cited = d.organizationLinks?.some((l) =>
+    l.citations?.some((c) => mine(c) && withoutReading(c) !== c),
+  );
   const related = d.relationCitations?.some(mine);
   if (!cited && !related) return d;
   const next = { ...d };
   if (cited)
     next.organizationLinks = d.organizationLinks!.map(({ citations, ...link }) => {
-      const left = (citations ?? []).filter((c) => !mine(c));
+      const left = (citations ?? []).flatMap((c) => (mine(c) ? (withoutReading(c) ?? []) : [c]));
       return left.length ? { ...link, citations: left } : link;
     });
   if (related) {

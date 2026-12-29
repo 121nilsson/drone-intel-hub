@@ -46,6 +46,8 @@ export const EVENT_LABELS: Partial<Record<string, string>> = {
   relation_auto_unapplied: "Variant relation withdrawn",
   relation_auto_demoted: "Stored variant relation returned to candidate: other links contradict it",
   relation_demotion_withdrawn: "Returned variant relation put back",
+  maker_quote_added: "Quote found for who makes a system",
+  maker_quote_withdrawn: "Found maker quote taken back",
   origin_auto_applied: "Origin filled or changed from the reports",
   origin_auto_unapplied: "Automatic origin withdrawn",
   origin_fill_recounted:
@@ -178,6 +180,8 @@ export const EVENT_CATEGORY: Partial<Record<string, EventCategory>> = {
   relation_auto_unapplied: "Identity",
   relation_auto_demoted: "Identity",
   relation_demotion_withdrawn: "Identity",
+  maker_quote_added: "Identity",
+  maker_quote_withdrawn: "Identity",
   candidate_auto_merged: "Identity",
   candidate_merge_withdrawn: "Identity",
   candidate_auto_promoted: "Identity",

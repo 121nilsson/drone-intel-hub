@@ -6,6 +6,8 @@ export interface KindMeasurement {
   read: number;
   /** ISO date of the reading. */
   at: string;
+  /** Only quotes a rule found in the stored posts were read, none that a reading gave. */
+  foundOnly?: true;
 }
 
 export interface KindInfo {
@@ -30,7 +32,12 @@ export const KINDS: Record<LinkKind, KindInfo> = {
     measured: { right: 146, read: 150, at: "2026-12-28" },
   },
   part_made_by: { label: "is made by", inverse: "makes the part" },
-  made_by: { label: "is made by", inverse: "makes" },
+  made_by: {
+    label: "is made by",
+    inverse: "makes",
+    // Before the rule (maker-quotes.ts) was made stricter for what this reading and a review found.
+    measured: { right: 97, read: 100, at: "2026-12-29", foundOnly: true },
+  },
   deal_for: {
     label: "is about",
     inverse: "is the subject of",

@@ -21,6 +21,7 @@ export {
   retireOutcome,
   scopeOutcome,
   flightProfileOutcome,
+  makerQuotesOutcome,
   taxonomyOutcome,
   duplicateJuryOutcome,
   entryKindOutcome,

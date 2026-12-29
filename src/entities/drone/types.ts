@@ -980,6 +980,16 @@ export interface OrganizationLink {
   lastSeen?: string;
   /** The posts behind the link, one citation each (link-citations.ts). */
   citations?: LinkCitation[];
+  /** What the search for a quote in the stored posts has done here (maker-quote-marks.ts). */
+  quotesAuto?: MakerQuotesAuto;
+}
+
+/** The archive read for who makes a system: on a link stored before readings gave a quote. */
+export interface MakerQuotesAuto {
+  /** When the posts were last read for it. Absent when they are to be read again at once. */
+  checkedAt?: string;
+  revokedAt?: string;
+  revokedReason?: string;
 }
 
 /** What one post says behind a link between two systems, or a system and an organisation. */
@@ -992,6 +1002,8 @@ export interface LinkCitation {
   quote?: string;
   /** Why the reader says so, when it gave no quote that stands in the post. Never the post's words. */
   reasoning?: string;
+  /** The quote was found in the stored post by a rule, and no reading gave it. */
+  auto?: true;
   at: string;
 }
 
@@ -1079,6 +1091,11 @@ export interface Drone {
   originAuto?: OriginAuto;
   manufacturer?: string; // company that designed/produces the system
   organizationLinks?: OrganizationLink[]; // roles, evidence, and first/last-seen provenance
+  /**
+   * Maker links whose found quote the owner took back, as `makerLinkKey` names them: never read for
+   * again. On the entry, since a link can go and come back with the reports that name it.
+   */
+  makerQuotesRefused?: string[];
   operators: string[]; // battlefield operator codes
   /** Operators an analyst put back after the repair took them out: it leaves them (operator-audit.ts). */
   operatorsKept?: Array<{ code: string; by: "analyst"; at: string }>;

@@ -320,7 +320,7 @@ describe("link graph: what a link rests on", () => {
     );
     expect(isWeakKind("deal_for")).toBe(true);
     expect(isWeakKind("carries")).toBe(false);
-    expect(KINDS.made_by.measured).toBeUndefined();
+    expect(KINDS.part_made_by.measured).toBeUndefined();
     expect(links(g, "deal_for")[0]!.basis).toBe("quoted");
     expect(neighbourhood(g, { focus: "deal:d", quotedOnly: true }).edges).toHaveLength(1);
   });

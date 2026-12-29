@@ -29,6 +29,7 @@ export type LedgerState = (typeof LEDGER_STATES)[number];
 export const LEDGER_UNDO_KINDS: readonly AutonomyEventKind[] = [
   "candidate_auto_merged",
   "relation_auto_demoted",
+  "maker_quote_added",
   "verifier_path_held",
   "entailment_hold_applied",
   "external_answer_added",

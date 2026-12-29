@@ -23,6 +23,10 @@ import {
   MAX_APPLY_PER_RUN as MAX_ALIASES,
   MAX_DEMOTIONS_PER_RUN,
 } from "@/shared/infra/identity/alias-promotion.server";
+import {
+  MAKER_QUOTES_ACTOR,
+  MAX_MAKER_QUOTES_PER_RUN,
+} from "@/shared/infra/identity/maker-quotes.server";
 import { MAX_APPLY_PER_RUN as MAX_MERGES } from "@/shared/infra/identity/merge-promotion.server";
 import {
   MAX_RELATION_DEMOTIONS_PER_RUN,
@@ -81,6 +85,7 @@ interface Category {
     | "retire_read"
     | "relations"
     | "relation_demotions"
+    | "maker_quotes"
     | "merges"
     | "splits"
     | "families"
@@ -147,6 +152,17 @@ export const BREAKER_CATEGORIES: readonly Category[] = [
     refOf: (id) => {
       const s = split(id);
       return s && { kind: "relation_demotion", ...s };
+    },
+  },
+  {
+    // Quotes found in the stored posts for who makes a system: the withdrawal takes one off its link.
+    name: "maker_quotes",
+    loop: MAKER_QUOTES_ACTOR,
+    applied: "maker_quote_added",
+    max: MAX_MAKER_QUOTES_PER_RUN,
+    refOf: (id) => {
+      const s = split(id);
+      return s && { kind: "maker_quote", ...s };
     },
   },
   {

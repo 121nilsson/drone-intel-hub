@@ -94,6 +94,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the identity loop set the ballistic flight profile on an entry scoped as \"other\" when two independent sources call it a ballistic missile with the words bound to its name and none calls it another kind of missile or unmanned. A family or an entry with variants gets none. The profile swaps the plausible bounds of speed, altitude, range and weight for a ballistic missile's (higher ceilings, and floors a subsonic figure fails); setting it and taking it back both redo the bounds check of the entry's figures. Rechecked weekly and withdrawn when that stops holding. An analyst who sets or clears the profile owns it. Every profile and withdrawal is written to the ledger. Off leaves the flight profile to an analyst.",
   },
+  maker_quotes: {
+    env: "MAKER_QUOTES",
+    default: true,
+    description:
+      'Lets the system find, for a link that says who makes a system and has no quote, a sentence in a stored post that says so in one of a few closed wordings ("Raytheon\'s SPY-6", "CB90 made by Saab"), and put it on the link. The link and every figure stay as they are, and no model is asked. A quote is taken back when the names, the rule or the post no longer bear it out, or by the owner on the Ledger. Every addition and withdrawal is written to the ledger. Off finds nothing and checks nothing; the quotes already found stay.',
+  },
   identity_jury: {
     env: "IDENTITY_JURY",
     default: true,

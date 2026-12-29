@@ -125,6 +125,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "identity_flight_profile",
   },
   {
+    name: "identity:maker-quotes",
+    cron: "57 * * * *",
+    label: "Quotes for makers",
+    every: "hourly :57",
+    does: 'Finds the sentence in a stored post that says who makes a system, for a link that has no quote (most were stored before 2026-12-29, without their post). It takes one only where a closed wording ties the two names ("Raytheon\'s SPY-6", "Saab has introduced the CB90", "CB90 made by Saab"), never where the sentence denies it or speaks of a part, and never from a post flagged for text aimed at an AI reader. It adds the quote and nothing else, so the line on the Links page turns solid. Each run every found quote is held against the rule and its post again; one that no longer holds is taken back, and the link is read for once more. A link no post speaks for is read for again after 30 days, one the owner took back never. At most 40 links read a run; the cap on links given a quote starts at 1 and grows to 25 with the ones that survived. No AI call.',
+    switch: "maker_quotes",
+  },
+  {
     name: "taxonomy:review",
     cron: "52 * * * *",
     label: "Taxonomy",

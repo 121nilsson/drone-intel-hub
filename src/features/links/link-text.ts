@@ -75,12 +75,14 @@ const WHAT_WAS_RIGHT: Partial<Record<LinkKind, string>> = {
   deal_for: "The system was right in",
   supplied_by: "The supplier was right in",
   bought_by: "The buyer was right in",
+  made_by: "The maker was right in",
 };
 
 /** How often a quote that names both is right about the link. Of the kind, never of this link. */
 export function reliability(e: DrawnEdge): { text: string; weak: boolean } | undefined {
   const m = KINDS[e.kind].measured;
   if (!m || e.basis !== "quoted") return undefined;
+  if (m.foundOnly && !e.links.some((l) => l.reports.some((r) => r.found))) return undefined;
   return {
     text: `${WHAT_WAS_RIGHT[e.kind] ?? "The link was right in"} ${m.right} of ${m.read} such quotes read by hand (${m.at}).`,
     weak: isWeakKind(e.kind),

@@ -51,6 +51,8 @@ export interface LinkReport {
   text?: string;
   /** The post's own words, or the model's reason for what it read. A reason is never a quote. */
   textKind: "quote" | "reasoning" | "none";
+  /** The quote was found by a rule in the stored post; no reading of the post gave it. */
+  found?: true;
   /** Which ends of the link the quote names. */
   names: { from: boolean; to: boolean };
   sourceId?: string;
