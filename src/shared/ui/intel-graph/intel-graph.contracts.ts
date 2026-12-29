@@ -61,22 +61,8 @@ export const EDGE_TYPE_LABELS: Record<GraphEdgeType, string> = {
   "shared-component": "Shared Component",
   "shared-operator": "Shared Operator",
   "event-correlation": "Same Event",
-  lineage: "Variant Family",
+  lineage: "Family",
   "reference-shared": "Shared Reference",
-};
-
-// Icon mapping for edge types
-export const EDGE_TYPE_ICONS: Record<GraphEdgeType, string> = {
-  counterpart: "⚔️",
-  "rf-overlap": "📡",
-  "ew-interaction": "🛡️",
-  "kinetic-envelope": "🎯",
-  "spec-dispute": "⚠️",
-  "shared-component": "🔧",
-  "shared-operator": "🎖️",
-  "event-correlation": "📰",
-  lineage: "🌿",
-  "reference-shared": "📖",
 };
 
 /**

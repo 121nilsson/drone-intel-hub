@@ -1,201 +1,139 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { Link } from "@tanstack/react-router";
 import {
-  ExternalLink,
-  ChevronRight,
-  Zap,
-  Radio,
-  Shield,
-  Crosshair,
   AlertTriangle,
-  Wrench,
+  BookOpen,
+  Crosshair,
+  GitBranch,
   Medal,
   Newspaper,
-  GitBranch,
-  BookOpen,
+  Radio,
+  Shield,
+  Swords,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react";
-import { Tag } from "@/shared/ui/primitives";
-import { CountryBadge } from "@/shared/ui/country-badge";
-import type { GraphEdge, GraphEdgeType, DeepLink } from "./intel-graph.contracts";
-import { EDGE_TYPE_LABELS, EDGE_TYPE_ICONS, edgeFigure } from "./intel-graph.contracts";
-import { Eyebrow } from "../primitives";
+import { useState } from "react";
+import { DisclosureRow } from "@/shared/ui/disclosure-row";
+import { Btn, Eyebrow, Tag } from "@/shared/ui/primitives";
+import {
+  EDGE_TYPE_LABELS,
+  edgeFigure,
+  type GraphEdge,
+  type GraphEdgeType,
+} from "./intel-graph.contracts";
 
-interface RelatedRailProps {
-  edges: GraphEdge[];
-  title?: string;
-  maxItems?: number;
-  compact?: boolean;
-  onEdgeClick?: (edge: GraphEdge) => void;
-}
+type Tone = "primary" | "accent" | "danger" | "default";
 
-const ICON_MAP: Record<GraphEdgeType, typeof ExternalLink> = {
-  counterpart: Zap,
-  "rf-overlap": Radio,
-  "ew-interaction": Shield,
-  "kinetic-envelope": Crosshair,
-  "spec-dispute": AlertTriangle,
-  "shared-component": Wrench,
-  "shared-operator": Medal,
-  "event-correlation": Newspaper,
-  lineage: GitBranch,
-  "reference-shared": BookOpen,
+const LOOK: Record<GraphEdgeType, { icon: LucideIcon; tone: Tone }> = {
+  counterpart: { icon: Swords, tone: "primary" },
+  "rf-overlap": { icon: Radio, tone: "accent" },
+  "ew-interaction": { icon: Shield, tone: "danger" },
+  "kinetic-envelope": { icon: Crosshair, tone: "danger" },
+  "spec-dispute": { icon: AlertTriangle, tone: "danger" },
+  "shared-component": { icon: Wrench, tone: "default" },
+  "shared-operator": { icon: Medal, tone: "accent" },
+  "event-correlation": { icon: Newspaper, tone: "default" },
+  lineage: { icon: GitBranch, tone: "primary" },
+  "reference-shared": { icon: BookOpen, tone: "default" },
 };
 
-const TONE_MAP: Record<GraphEdgeType, "primary" | "accent" | "danger" | "default"> = {
-  counterpart: "primary",
-  "rf-overlap": "accent",
-  "ew-interaction": "danger",
-  "kinetic-envelope": "danger",
-  "spec-dispute": "danger",
-  "shared-component": "default",
-  "shared-operator": "accent",
-  "event-correlation": "default",
-  lineage: "primary",
-  "reference-shared": "default",
-};
-
+/** Related entries as a list, each with how it is related and what says so. */
 export function RelatedRail({
   edges,
-  title = "Related Intelligence",
+  title,
   maxItems = 8,
-  compact = false,
-  onEdgeClick,
-}: RelatedRailProps) {
-  const navigate = useNavigate();
-
-  const displayEdges = useMemo(() => edges.slice(0, maxItems), [edges, maxItems]);
-
-  if (!displayEdges.length) {
-    return (
-      <div className="text-sm text-muted-foreground">
-        {compact ? "No related intel" : `No ${title.toLowerCase()} found.`}
-      </div>
-    );
-  }
-
-  const handleDeepLink = (deepLink: DeepLink, edge: GraphEdge) => {
-    if (onEdgeClick) {
-      onEdgeClick(edge);
-      return;
-    }
-
-    if (deepLink.route.startsWith("/systems/")) {
-      navigate({
-        to: deepLink.route,
-        ...(deepLink.search ? { search: deepLink.search } : {}),
-        ...(deepLink.hash ? { hash: deepLink.hash } : {}),
-      });
-    } else {
-      navigate({
-        to: deepLink.route,
-        ...(deepLink.search ? { search: deepLink.search } : {}),
-        ...(deepLink.hash ? { hash: deepLink.hash } : {}),
-      });
-    }
-  };
-
-  if (compact) {
-    return (
-      <div className="flex flex-wrap gap-1.5">
-        {displayEdges.map((edge) => (
-          <RelatedRailItemCompact
-            key={`${edge.type}:${edge.targetId}`}
-            edge={edge}
-            onClick={handleDeepLink}
-          />
-        ))}
-      </div>
-    );
-  }
-
+}: {
+  edges: readonly GraphEdge[];
+  /** Unset where what stands above it says what it is. */
+  title?: string;
+  maxItems?: number;
+}) {
+  if (!edges.length) return <p className="text-sm text-muted-foreground">Nothing related found.</p>;
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
+      {title && (
         <Eyebrow as="h4">
-          {title} ({edges.length})
+          {title} ({edges.length > maxItems ? `${maxItems} of ${edges.length}` : edges.length})
         </Eyebrow>
-        {edges.length > maxItems && (
-          <span className="font-mono text-[10px] text-muted-foreground">
-            +{edges.length - maxItems} more
-          </span>
-        )}
-      </div>
-      <ul className="space-y-1.5">
-        {displayEdges.map((edge) => (
-          <RelatedRailItem
-            key={`${edge.type}:${edge.targetId}`}
-            edge={edge}
-            onClick={handleDeepLink}
-          />
+      )}
+      <ul className="-mx-2">
+        {edges.slice(0, maxItems).map((edge) => (
+          <Row key={`${edge.type}:${edge.targetId}`} edge={edge} />
         ))}
       </ul>
     </div>
   );
 }
 
-function RelatedRailItem({
-  edge,
-  onClick,
-}: {
-  edge: GraphEdge;
-  onClick: (deepLink: DeepLink, edge: GraphEdge) => void;
-}) {
-  const Icon = ICON_MAP[edge.type] ?? ExternalLink;
-  const tone = TONE_MAP[edge.type] ?? "default";
-
+/** Other posts about what a post reports, under it in the feed, closed until asked for. */
+export function RelatedDisclosure({ edges }: { edges: readonly GraphEdge[] }) {
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  if (!edges.length) return null;
   return (
-    <li className="group relative">
-      <button
-        onClick={() => onClick(edge.deepLink, edge)}
-        className="w-full flex items-start gap-2 p-2 text-left hover:bg-secondary rounded transition-colors"
-      >
-        <span className="flex-shrink-0 text-[13px] mt-0.5" aria-hidden="true">
-          {EDGE_TYPE_ICONS[edge.type]}
-        </span>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="font-medium truncate">{edge.targetLabel}</span>
-            <Tag tone={tone} className="shrink-0 text-[10px]">
-              {EDGE_TYPE_LABELS[edge.type]}
-            </Tag>
-            {edgeFigure(edge) && (
-              <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                {edgeFigure(edge)}
-              </span>
-            )}
-          </div>
-          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground line-clamp-1">
-            {edge.evidence.join(" · ")}
-          </p>
-        </div>
-        <ChevronRight className="flex-shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-      </button>
-    </li>
+    <DisclosureRow
+      as="div"
+      size="sm"
+      title="Posts about the same event"
+      count={edges.length}
+      open={open}
+      onToggle={() => setOpen((o) => !o)}
+    >
+      <ul className="-mx-2">
+        {(all ? edges : edges.slice(0, 2)).map((edge) => (
+          <Row key={edge.targetId} edge={edge} bare />
+        ))}
+      </ul>
+      {!all && edges.length > 2 && (
+        <Btn variant="link" className="text-xs" onClick={() => setAll(true)}>
+          Show {edges.length - 2} more
+        </Btn>
+      )}
+    </DisclosureRow>
   );
 }
 
-function RelatedRailItemCompact({
+function Row({
   edge,
-  onClick,
+  bare = false,
 }: {
   edge: GraphEdge;
-  onClick: (deepLink: DeepLink, edge: GraphEdge) => void;
+  /** Only its name: what stands above says how they are all related. */
+  bare?: boolean;
 }) {
-  const tone = TONE_MAP[edge.type] ?? "default";
-
+  const { icon: Icon, tone } = LOOK[edge.type];
+  const { route, search = {}, hash = "" } = edge.deepLink;
   return (
-    <button
-      onClick={() => onClick(edge.deepLink, edge)}
-      className="inline-flex items-center gap-1 px-2 py-1 border border-border bg-background rounded hover:bg-secondary transition-colors"
-      title={edge.evidence.join(" · ")}
-    >
-      <span className="text-[11px]" aria-hidden="true">
-        {EDGE_TYPE_ICONS[edge.type]}
-      </span>
-      <span className="font-mono text-[10px] truncate max-w-[120px]">{edge.targetLabel}</span>
-      <Tag tone={tone} className="text-[9px]">
-        {edgeFigure(edge) ?? EDGE_TYPE_LABELS[edge.type]}
-      </Tag>
-    </button>
+    <li>
+      <Link
+        to={route}
+        search={search}
+        hash={hash.replace(/^#+/, "")}
+        className="flex items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-secondary"
+      >
+        <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="truncate font-medium">{edge.targetLabel}</span>
+            {!bare && (
+              <Tag tone={tone} className="shrink-0">
+                {EDGE_TYPE_LABELS[edge.type]}
+              </Tag>
+            )}
+            {edgeFigure(edge) && (
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                {edgeFigure(edge)}
+              </span>
+            )}
+          </span>
+          {/* That a counterpart is recorded as one is what its tag says. */}
+          {!bare && edge.type !== "counterpart" && (
+            <span className="line-clamp-1 text-xs text-muted-foreground">
+              {edge.evidence.join(" · ")}
+            </span>
+          )}
+        </span>
+      </Link>
+    </li>
   );
 }

@@ -106,7 +106,7 @@ export function RelatedPanel({ droneId, edges }: { droneId: string; edges: Graph
         Recorded relations, shared traits and calculated overlaps.{" "}
         <ExploreLink focus={systemNodeId(droneId)}>Explore only what is recorded</ExploreLink>
       </p>
-      <RelatedRail edges={filtered} maxItems={limit} title="Connections" />
+      <RelatedRail edges={filtered} maxItems={limit} />
       {limit < filtered.length && (
         <Btn size="sm" variant="ghost" onClick={() => setLimit((n) => n + 20)}>
           Show more ({filtered.length - limit} remaining)

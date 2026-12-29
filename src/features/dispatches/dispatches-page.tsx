@@ -49,7 +49,7 @@ import { FilterChip } from "@/shared/ui/filters";
 import { ExpandableText } from "@/shared/ui/expandable-text";
 import { Btn, Loading, PageTitle, Panel, Tag, Card } from "@/shared/ui/primitives";
 import { formatProviderError, requeueFailed } from "@/shared/infra/ingest/auto-ingest";
-import { useRelatedIntel, RelatedInlineToast } from "@/shared/ui/intel-graph";
+import { useRelatedIntel, RelatedDisclosure } from "@/shared/ui/intel-graph";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import {
   DISPATCH_FILTERS,
@@ -326,7 +326,7 @@ const DispatchItem = memo(function DispatchItem({
       {copies && <AlsoIn original={d} copies={copies} />}
       <AnalysisDetail d={d} />
       {relatedIntel && relatedIntel.edges.length > 0 && (
-        <RelatedInlineToast edges={relatedIntel.edges} sourceLabel={d.sourceName} maxVisible={2} />
+        <RelatedDisclosure edges={relatedIntel.edges} />
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {d.text && <TranslateButton text={d.text} />}

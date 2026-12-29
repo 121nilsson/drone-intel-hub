@@ -14,12 +14,7 @@ import { ImageBlurToggle, MediaThumbs, RemoveImage } from "@/shared/ui/media";
 import { Figures, Stat } from "@/shared/ui/stat";
 import { SystemPicker } from "@/shared/ui/system-picker";
 import { TakeBack } from "@/shared/ui/take-back";
-import {
-  RelatedRail,
-  RelatedToast,
-  RelatedInlineToast,
-  type GraphEdge,
-} from "@/shared/ui/intel-graph";
+import { RelatedRail, RelatedDisclosure, type GraphEdge } from "@/shared/ui/intel-graph";
 import type { Example } from "./examples";
 import { Charts, Correction, ImagePreview } from "./data-controls";
 const day = "2025-03-01";
@@ -148,12 +143,9 @@ export const data: Example[] = [
   ["CorrectionActions", "Try a decision locally. No record is written.", <Correction />],
   ["RelatedRail", "Links to related entries from a dossier.", <RelatedRail edges={edges} />],
   [
-    "RelatedToast · RelatedInlineToast",
-    "A related entry in a notice and in running text.",
-    <>
-      <RelatedToast edges={edges} sourceLabel="Example" />
-      <RelatedInlineToast edges={edges} sourceLabel="Example" />
-    </>,
+    "RelatedDisclosure",
+    "Other posts about the same event, under a post in the feed.",
+    <RelatedDisclosure edges={edges} />,
   ],
   [
     "SystemChip · TranslateButton",
