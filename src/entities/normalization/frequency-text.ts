@@ -42,30 +42,60 @@ const WIDTH_AFTER =
   /^\s*(?:\([^)]*\)\s*)?(?:of\s+(?:[^\s.;]+\s+){0,4}(?:spectrum|bandwidth)|(?:channel\s+)?bandwidth)/iu;
 const WIDTH_BEFORE = /(?:bandwidth|полос[аы]\s+пропускания|смуг[аи]\s+пропускання)\s+(?:of\s+)?$/iu;
 /** "at 5.8 GHz of the RF spectrum" is a place in it after all. */
-const PLACED = /(?:^|\s)(?:at|on|near|around)\s+(?:the\s+)?$/iu;
+const PLACED = /(?:^|\s)(?:at|on|near|around|us(?:es|ing))\s+(?:the\s+)?$/iu;
+/** Wordings that leave no doubt that a width is meant: "unlocks 50 MHz of", "1,800 MHz of bandwidth". */
+const WIDENS = /(?:^|\s)(?:open\p{L}*|unlock\p{L}*|up to|additional|another|total of)\s+$/iu;
+const OF_BANDWIDTH = /^\s*(?:\([^)]*\)\s*)?of\s+(?:[^\s.;]+\s+){0,2}bandwidth/iu;
 
 /** "switches between 2.4 GHz and 5.8 GHz" is two frequencies, with nothing used between them. */
 const SWITCHES =
-  /(?:switch|hop|toggl|alternat|jump|chang|choos|choice|перемика|переключ|перестриб|перескак|виб[іо]р|выб[ио]р)\p{L}*[^.;!?\n]{0,40}$/iu;
+  /(?:switch|toggl|alternat|choos|choice|select|split|coexist|перемика|переключ|виб[іо]р|выб[ио]р)\p{L}*[^.;!?\n]{0,25}$/iu;
+/** So is a hop, but one inside a band is a span: "hopping between 902 and 928 MHz". */
+const HOPS = /(?:hop|jump|chang|перестриб|перескак)\p{L}*[^.;!?\n]{0,25}$/iu;
+const HOP_WITHIN_BAND = 1.5;
+/** What makes "between A and B" a span beyond doubt. */
+const RANGES =
+  /(?:operat|work|rang|band|frequenc|tun|cover|частот|д[іи]апазон|працю|работа)\p{L}*[^.;!?\n]{0,25}$/iu;
 
-/** A word with a figure after it that is no frequency's: "канал 1 – 433 МГц", "$500, 900 MHz". */
-const COUNTED = /(?:[$€£₴₽№#]\s?|(?<!\p{L})(?:channel|ch|канал|no)\p{L}{0,3}\.?\s)$/iu;
+/** Signs and names whose figure is never a frequency: "$500, 900 MHz", "Shahed 136 — 868 MHz". */
+const NEVER = /(?:[$€£₴₽№#]\s?|(?<!\p{L})(?:shahed|geran|шахед\p{L}{0,2}|герань?)[ -])$/iu;
+/** Words that count what follows them, up to two digits: "канал 1 – 433 МГц", "mode 2 - 5.8 GHz". */
+const COUNTED =
+  /(?<!\p{L})(?:channel|ch|no|mode|model|module|mark|mk|gen|version|ver|канал|режим|модел|модул|верс[іи])\p{L}{0,3}\.?\s$/iu;
+/** And a band's own number, before a figure in MHz: "Band 3 - 1800 MHz". */
+const BAND_NUMBER = /(?<!\p{L})(?:band|д[іи]апазон)\s$/iu;
 const LAST_WORD = /(?<![\p{L}\d])(\p{Lu}[\p{L}\d'’-]*)[ \u00a0]$/u;
 /** Words that begin with a capital at the start of a sentence, or always, and do stand before a frequency. */
 const BEFORE_FREQUENCY = new RegExp(
   [
-    String.raw`^(?:at|in|on|of|the|for|with|and|or|to|from|both|rf|[vus]hf|ism|gnss|gps|elrs|expresslrs|lora|crossfire|wi-?fi|в|у|на|з|с|із|від|от|до|для|по|і|й|и|та)$`,
-    String.raw`^(?:freq|band|rang|spectr|cover|operat|work|jam|suppress|detect|receiv|transmit|tun|scan|monitor|us(?:es|ing)|support)`,
-    String.raw`^(?:частот|д[іи]апазон|смуг|полос|працю|работ|рабоч|робоч|покри|покры|охопл|охват|глуш|подав|приду|виявл|обнаруж|перекр)`,
+    String.raw`^(?:at|in|on|of|the|for|with|and|or|to|from|both|rf|[vus]hf|ism|gnss|gps|elrs|expresslrs|lora|crossfire|wi-?fi|sdr|ew|reb|реб|рэб|рлс|в|у|на|з|с|із|від|от|до|для|по|і|й|и|та)$`,
+    String.raw`^(?:freq|band|rang|spectr|cover|operat|work|jam|suppress|detect|receiv|transmit|tun|scan|monitor|us(?:es|ing)|support|radar|antenn|video|control|telemetr|drone|analy[sz])`,
+    String.raw`^(?:частот|д[іи]апазон|смуг|полос|працю|работ|рабоч|робоч|покри|покры|охопл|охват|глуш|подав|приду|виявл|обнаруж|перекр|детектор|анал[іи]затор|антен|радар|в[іи]део|при[йе]м|дрон)`,
     String.raw`-(?:band|д[іи]апазон)$`,
   ].join("|"),
   "iu",
 );
-/** Whether the figure after this text belongs to a name or a count: "Mavic 3 — 5.8 GHz". */
-function countsOrNames(before: string): boolean {
-  if (COUNTED.test(before)) return true;
+/** Frequencies so common that they are one whatever name stands before them: "Bukovel 433, 868 MHz". */
+const COMMON: Partial<Record<Unit, RegExp>> = {
+  MHz: /^(?:433|868|915)$/,
+  GHz: /^(?:1[.,]2|2[.,]4|3[.,]3|5[.,]8)$/,
+};
+
+/** Whether the last word is a name that a figure after it may belong to: "Mavic 3 — 5.8 GHz". */
+function named(before: string): boolean {
   const word = LAST_WORD.exec(before)?.[1];
   return !!word && !BEFORE_FREQUENCY.test(word);
+}
+
+/**
+ * Whether the figure before a dash belongs to the words before it and is no low end. A name's number
+ * is told only where the dash stands apart, and only up to two digits: "Bukovel 400 - 1020 MHz".
+ */
+function numbersName(low: string, before: string, spaced: boolean, high: number, unit: Unit) {
+  if (NEVER.test(before)) return true;
+  if (!/^\d{1,2}$/.test(low)) return false;
+  if (unit === "MHz" && low.length === 1 && (high < 1_000 || BAND_NUMBER.test(before))) return true;
+  return COUNTED.test(before) || (spaced && named(before));
 }
 
 /**
@@ -127,7 +157,9 @@ function span(a: string, aUnit: Unit, b: string, bUnit: Unit): StatedFrequency |
  * 800 MHz".
  */
 function listed(raw: string, unit: Unit, before: string): boolean {
-  if (countsOrNames(before)) return false;
+  if (NEVER.test(before)) return false;
+  if (COMMON[unit]?.test(raw)) return true;
+  if (named(before)) return false;
   if (unit === "GHz") return /^\d{1,2}[.,]\d+$/.test(raw);
   if (unit !== "MHz" || !/^\d{3,5}$/.test(raw)) return false;
   if (!YEAR.test(raw)) return true;
@@ -136,39 +168,54 @@ function listed(raw: string, unit: Unit, before: string): boolean {
 }
 const YEAR = /^(?:19|20)\d\d$/;
 
+interface Found extends StatedFrequency {
+  at: number;
+  end: number;
+  unit: Unit;
+}
+
 /**
- * Every frequency the text states, in the order it states them. A span is one figure and not its
- * two ends: "5 MHz-6 GHz" read as 5 MHz and 6 GHz said that an analyser hears two frequencies.
+ * What the text states, and the single figures it plainly does not: the two ends of a span and a
+ * width of spectrum, in MHz, where the wording leaves no doubt.
  */
-export function statedFrequencies(raw: string): StatedFrequency[] {
+function read(raw: string): { found: Found[]; notStated: number[] } {
   const text = prepared(raw);
   const before = (at: number, chars = 60) => text.slice(Math.max(0, at - chars), at);
-  const found: Array<StatedFrequency & { at: number; end: number; unit: Unit }> = [];
+  const found: Found[] = [];
+  const notStated: number[] = [];
   const taken = (at: number) => found.some((f) => at >= f.at && at < f.end);
 
   for (const m of text.matchAll(SPAN)) {
     const g = m.groups as Partial<Record<SpanPart, string>>;
-    // The figures of a rejected span are read one by one below.
-    if (g.from && SWITCHES.test(before(m.index))) continue;
-    // A name's number is told from a low end where the dash stands apart, a channel's always.
-    if (g.low && !g.lowUnit) {
-      const lead = before(m.index);
-      if (/\s/.test(g.join!) ? countsOrNames(lead) : COUNTED.test(lead)) continue;
-    }
+    const lead = before(m.index);
     const unit = unitOf(g.unit!);
     const own = g.fromUnit ?? g.lowUnit;
     const s = span((g.from ?? g.low)!, own ? unitOf(own) : unit, g.high!, unit);
-    if (s) found.push({ ...s, at: m.index, end: m.index + m[0].length, unit });
+    // The figures of a rejected span are read one by one below.
+    if (!s) continue;
+    const wide = s.range[1] > s.range[0] * HOP_WITHIN_BAND;
+    if (g.from && (SWITCHES.test(lead) || (wide && HOPS.test(lead)))) continue;
+    const spaced = !!g.join && /\s/.test(g.join) && /[-‐‑‒–—−]/.test(g.join);
+    if (g.low && !g.lowUnit && numbersName(g.low, lead, spaced, s.range[1], unit)) continue;
+    found.push({ ...s, at: m.index, end: m.index + m[0].length, unit });
+    const plain = g.from ? RANGES.test(lead) : !!g.lowUnit || !spaced || !/^\d{1,2}$/.test(g.low!);
+    if (plain) notStated.push(...s.range);
   }
   for (const m of text.matchAll(SINGLE)) {
     if (taken(m.index)) continue;
     const end = m.index + m[0].length;
     const lead = before(m.index);
-    if (WIDTH_BEFORE.test(lead)) continue;
-    if (WIDTH_AFTER.test(text.slice(end, end + 120)) && !PLACED.test(lead)) continue;
+    const after = text.slice(end, end + 120);
     const unit = unitOf(m[2]!);
     const s = single(m[1]!, unit);
-    if (s) found.push({ ...s, at: m.index, end, unit });
+    if (!s) continue;
+    const width =
+      WIDTH_BEFORE.test(lead) ||
+      OF_BANDWIDTH.test(after) ||
+      (WIDTH_AFTER.test(after) && !PLACED.test(lead) && !COMMON[unit]?.test(m[1]!));
+    if (!width) found.push({ ...s, at: m.index, end, unit });
+    else if (WIDTH_BEFORE.test(lead) || WIDENS.test(lead) || OF_BANDWIDTH.test(after))
+      notStated.push(s.range[0]);
   }
   for (const last of [...found]) {
     for (let at = last.at; ;) {
@@ -187,7 +234,15 @@ export function statedFrequencies(raw: string): StatedFrequency[] {
       at = start;
     }
   }
-  return found.sort((a, b) => a.at - b.at).map(({ range, label }) => ({ range, label }));
+  return { found: found.sort((a, b) => a.at - b.at), notStated };
+}
+
+/**
+ * Every frequency the text states, in the order it states them. A span is one figure and not its
+ * two ends: "5 MHz-6 GHz" read as 5 MHz and 6 GHz said that an analyser hears two frequencies.
+ */
+export function statedFrequencies(raw: string): StatedFrequency[] {
+  return read(raw).found.map(({ range, label }) => ({ range, label }));
 }
 
 /** What the first version read: every "<figure> MHz" or "<figure> GHz", one at a time. */
@@ -205,14 +260,13 @@ export function statesBandsAnew(text: string): boolean {
 }
 
 /**
- * The single frequencies, in MHz, that the first version took from the text and that it does not
- * state: the ends of a span, a width of spectrum.
+ * The single frequencies, in MHz, that the first version took from the text and that the text plainly
+ * does not state: an end of a span, a width of spectrum. One this reader only fails to find is not
+ * among them, since bands are taken off an entry by this list.
  */
 export function misreadPoints(text: string): Set<number> {
-  const stated = new Set(statedFrequencies(text).map((f) => f.range.join("-")));
-  return new Set(
-    firstRead(text)
-      .filter((f) => !stated.has(f.range.join("-")))
-      .map((f) => f.range[0]),
-  );
+  const { found, notStated } = read(text);
+  const taken = new Set(firstRead(text).map((f) => f.range[0]));
+  const stated = new Set(found.filter((f) => f.range[0] === f.range[1]).map((f) => f.range[0]));
+  return new Set(notStated.filter((mhz) => taken.has(mhz) && !stated.has(mhz)));
 }

@@ -70,9 +70,10 @@ function covers(stored: RFLink, incoming: RFLink): boolean {
 export function mergeLinks(existing: RFLink[], incoming: RFLink[]): RFLink[] {
   const rf = existing.map((link) => ({ ...link }));
   for (const link of incoming) {
-    const hit = rf.find((r) => sameRfLink(r, link)) ?? rf.find((r) => covers(r, link));
+    const hit = rf.find((r) => sameRfLink(r, link));
     if (!hit) {
-      rf.push(link);
+      // A figure inside a stored span adds nothing, and must not fill in that span's own range.
+      if (!rf.some((r) => covers(r, link))) rf.push(link);
       continue;
     }
     if (!hit.freqMHz && link.freqMHz) hit.freqMHz = link.freqMHz;

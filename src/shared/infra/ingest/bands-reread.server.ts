@@ -1,7 +1,6 @@
 import { statesBandsAnew } from "@/entities/normalization/frequency-text";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { VerificationRepo } from "@/shared/contracts/verification-repo";
-import type { RawDispatch } from "@/entities/dispatch/types";
 import { bandsReadBefore, isStale, requeueForBands } from "@/shared/infra/ingest/requeue";
 
 /** Every spelling of a unit the frequency reader knows. */
@@ -22,7 +21,7 @@ export const resetBandsReread = () => void (settled = false);
 export async function rereadBands(
   dispatches: DispatchRepository,
   verification: Pick<VerificationRepo, "postsMentioning">,
-  mayRereadStale: (posts: readonly RawDispatch[]) => Promise<boolean>,
+  mayRereadStale: () => Promise<boolean>,
   limit: number,
 ): Promise<number> {
   if (settled || limit <= 0) return 0;
@@ -33,7 +32,6 @@ export async function rereadBands(
   await dispatches.preload?.([...found]);
   const misread = dispatches.list().filter(bandsReadBefore);
   if (!misread.length) settled = true;
-  const stale = misread.filter(isStale);
-  const clear = !stale.length || (await mayRereadStale(stale));
+  const clear = !misread.some(isStale) || (await mayRereadStale());
   return requeueForBands(dispatches, clear ? misread : misread.filter((d) => !isStale(d)), limit);
 }

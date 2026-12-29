@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { mergeLinks, normalizeExtraction, toRFLink } from "@/entities/normalization/apply";
-import { statedFrequencies, statesBandsAnew } from "@/entities/normalization/frequency-text";
+import {
+  misreadPoints,
+  statedFrequencies,
+  statesBandsAnew,
+} from "@/entities/normalization/frequency-text";
 import { normalizeRF, parseFrequencies } from "@/entities/normalization/rf";
 import type { Extraction, RFLink } from "@/entities/drone/types";
 import { extractRfBands } from "@/shared/infra/heuristics";
@@ -52,6 +56,8 @@ describe("the frequencies a text states", () => {
   it.each([
     ["the link switches between 2.4 GHz and 5.8 GHz", ["2.4 GHz", "5.8 GHz"]],
     ["hops between 900 MHz and 2.4 GHz", ["900 MHz", "2.4 GHz"]],
+    ["selectable between 2.4 GHz and 5.8 GHz", ["2.4 GHz", "5.8 GHz"]],
+    ["frequency-hopping between 902 and 928 MHz", ["902–928 MHz"]],
     ["перемикається між 2,4 ГГц та 5,8 ГГц", ["2.4 GHz", "5.8 GHz"]],
   ])("reads two frequencies where something changes between them: %s", (text, expected) => {
     expect(labels(text)).toEqual(expected);
@@ -62,6 +68,10 @@ describe("the frequencies a text states", () => {
     ["Autel EVO 2 - 5.8 GHz", ["5.8 GHz"]],
     ["Чуйка 3 — 5,8 ГГц", ["5.8 GHz"]],
     ["Канал 1 – 433 МГц, канал 2 – 868 МГц", ["433 MHz", "868 MHz"]],
+    ["Jams Band 1 - 433 MHz, Band 2 - 868 MHz", ["433 MHz", "868 MHz"]],
+    ["LTE Band 3 - 1800 MHz", ["1800 MHz"]],
+    ["The model 3 - 5.8 GHz video", ["5.8 GHz"]],
+    ["Shahed 136 — 868 MHz modem", ["868 MHz"]],
     ["Shahed 136, 868 MHz modem", ["868 MHz"]],
     ["Leleka 100, 900 MHz", ["900 MHz"]],
     ["costs $500, 900 MHz", ["900 MHz"]],
@@ -74,6 +84,13 @@ describe("the frequencies a text states", () => {
     ["Частоти 400 – 1020 МГц", ["400–1020 MHz"]],
     ["S-band 2 - 4 GHz", ["2–4 GHz"]],
     ["Bukovel 400-1020 MHz", ["400–1020 MHz"]],
+    ["Bukovel 400 - 1020 MHz", ["400–1020 MHz"]],
+    ["РЕБ 400 – 1020 МГц", ["400–1020 MHz"]],
+    ["SDR 70 - 6000 MHz", ["70–6000 MHz"]],
+    ["Radar 8 - 12 GHz", ["8–12 GHz"]],
+    ["каналы 5650 – 5925 МГц", ["5650–5925 MHz"]],
+    ["Bukovel 433, 868 MHz", ["433 MHz", "868 MHz"]],
+    ["Video 1.2, 5.8 GHz", ["1.2 GHz", "5.8 GHz"]],
     ["TBS Crossfire 868/915 MHz", ["868 MHz", "915 MHz"]],
   ])("still reads a frequency after a word with a capital: %s", (text, expected) => {
     expect(labels(text)).toEqual(expected);
@@ -93,6 +110,7 @@ describe("the frequencies a text states", () => {
     expect(labels("up to 14 megahertz (MHz) of spectrum in the 800 MHz band")).toEqual(["800 MHz"]);
     expect(labels("an instantaneous bandwidth of 3 GHz")).toEqual([]);
     expect(labels("works at 5.8 GHz of the RF spectrum")).toEqual(["5.8 GHz"]);
+    expect(labels("uses 5.8 GHz of the RF spectrum")).toEqual(["5.8 GHz"]);
   });
 
   it("reads its own label, and a stored one with underscores, back to the same range", () => {
@@ -142,6 +160,31 @@ describe("which posts the reader reads otherwise than its first version", () => 
   });
 });
 
+describe("the points the first reader took and the text does not state", () => {
+  it.each([
+    ["the 5 MHz-6 GHz spectrum", [5, 6000]],
+    ["operates in the Ku-band between 15.4 GHz and 16.6 GHz", [15_400, 16_600]],
+    ["on 915-950 MHz", [950]],
+    ["FCC Opens 50 MHz of Cellular Spectrum", [50]],
+    ["uses 1,800 MHz of bandwidth", [1800]],
+  ])("are the ends of a span and a width: %s", (text, expected) => {
+    expect([...misreadPoints(text)]).toEqual(expected);
+  });
+
+  it.each([
+    ["the 5.8-6 GHz band, with video on 6 GHz"],
+    ["Jams Band 1 - 433 MHz, Band 2 - 868 MHz"],
+    ["The model 3 - 5.8 GHz video"],
+    ["Orlan 10 of mode seven 9 - 5.8 GHz"],
+    ["coexistence between 2.4 GHz and 5 GHz"],
+    ["a gap between 2.4 GHz and 5.8 GHz"],
+    ["2.4 GHz of unlicensed spectrum"],
+    ["a 900 MHz bandwidth radio"],
+  ])("are none where the wording leaves a doubt: %s", (text) => {
+    expect([...misreadPoints(text)]).toEqual([]);
+  });
+});
+
 describe("bands joining the ones an entry has", () => {
   const stored = (...bands: string[]): RFLink[] => bands.map((b) => toRFLink(normalizeRF(b)));
   const joined = (have: RFLink[], ...bands: string[]) =>
@@ -166,8 +209,11 @@ describe("bands joining the ones an entry has", () => {
 
   it("fold a figure the entry has: inside a span, or in another spelling without its range", () => {
     expect(joined(stored("200–8800 MHz"), "200–6000 MHz", "2.4 GHz")).toEqual(["200–8800 MHz"]);
-    const unread = stored("200–8800 МГц").map(({ freqMHz: _, ...l }) => l);
+    const unread = stored("200–8800 МГц").map(({ freqMHz: _, ieeeBands: __, ...l }) => l);
     expect(joined(unread, "200–8800 MHz")).toEqual(["200–8800 МГц"]);
+    // The range is filled in from a report of the same range, never from a figure inside it.
+    expect(mergeLinks(unread, stored("2.4 GHz"))).toEqual(unread);
+    expect(mergeLinks(unread, stored("200–8800 MHz"))[0]!.freqMHz).toEqual([200, 8800]);
   });
 });
 

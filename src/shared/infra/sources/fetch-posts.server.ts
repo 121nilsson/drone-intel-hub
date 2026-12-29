@@ -401,7 +401,8 @@ export async function fetchAllSources(
         forBands = await rereadBands(
           dispatches,
           serverServices().verification,
-          async (posts) => (await staleStanding(posts)).run,
+          // Asked with every stale post, as the sweep does: a release is given to the whole archive.
+          async () => (await staleStanding(dispatches.list())).run,
           REANALYSIS_BATCH - rereadCount,
         );
     } catch (e) {

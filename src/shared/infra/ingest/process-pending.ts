@@ -40,14 +40,15 @@ const entriesOf = (d: RawDispatch, deps: Pick<PipelineDeps, "candidates">): Set<
 /** Whether a report other than this post, filed on the entry, states the single frequency. */
 const statedByOthers =
   (d: RawDispatch, deps: Pick<PipelineDeps, "candidates">) => (droneId: string, mhz: number) =>
-    deps.candidates
-      .list()
-      .some(
-        (c) =>
-          c.resolvedInto === droneId &&
-          c.dispatchId !== d.id &&
-          statedFrequencies(c.raw).some(({ range }) => range[0] === mhz && range[1] === mhz),
-      );
+    deps.candidates.list().some(
+      (c) =>
+        c.resolvedInto === droneId &&
+        c.dispatchId !== d.id &&
+        // What the model read in the post's images is kept apart from its words.
+        statedFrequencies([c.raw, c.imageText].filter(Boolean).join("\n")).some(
+          ({ range }) => range[0] === mhz && range[1] === mhz,
+        ),
+    );
 
 /** The outlets a post attributes its content to, for each claim's lineage (independence reads it). */
 const originsField = (d: RawDispatch): { origins?: string[] } => {
