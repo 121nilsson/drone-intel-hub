@@ -4,7 +4,13 @@ import { cn } from "@/lib/utils";
 
 import { shortUrl } from "./link-text";
 
-/** External link that always truncates within its container (mobile-safe). */
+/** Whether it is a web page. A feed's own words end up here, and "data:" and the like are links too. */
+const isWeb = (u: string | undefined): u is string => !!u && /^https?:\/\//i.test(u);
+
+/**
+ * External link that always truncates within its container (mobile-safe). What is no web address is
+ * shown as text.
+ */
 export function ExternalSourceLink({
   href,
   children,
@@ -14,6 +20,10 @@ export function ExternalSourceLink({
   children?: ReactNode;
   className?: string | undefined;
 }) {
+  if (!isWeb(href))
+    return (
+      <span className={cn("min-w-0 [overflow-wrap:anywhere]", className)}>{children ?? href}</span>
+    );
   return (
     <a
       href={href}
@@ -58,20 +68,15 @@ export function SystemChip({
 export function ExploreLink({
   focus,
   children = "Explore links",
-  className,
 }: {
   focus: string;
   children?: ReactNode;
-  className?: string | undefined;
 }) {
   return (
     <Link
       to="/links"
       search={{ focus }}
-      className={cn(
-        "inline-flex items-center text-xs font-medium text-primary underline-offset-[3px] hover:underline pointer-coarse:min-h-9",
-        className,
-      )}
+      className="inline-flex items-center text-xs font-medium text-primary underline-offset-[3px] hover:underline pointer-coarse:min-h-9"
     >
       {children}
     </Link>
@@ -89,11 +94,11 @@ export function SourceRef({
   className?: string | undefined;
 }) {
   const s = (source ?? "").trim();
-  const url = /^https?:\/\//i.test(s) ? s : href;
-  if (url) {
+  const url = isWeb(s) ? s : href;
+  if (isWeb(url)) {
     return (
       <ExternalSourceLink href={url} className={className}>
-        {s && !/^https?:\/\//i.test(s) ? s : shortUrl(url)}
+        {s && !isWeb(s) ? s : shortUrl(url)}
       </ExternalSourceLink>
     );
   }
