@@ -121,6 +121,23 @@ export interface RawDispatch {
    * (requeueForBands).
    */
   bandsReader?: number;
+  /**
+   * The version of the article reader (TEXT_READER) that collected the text. Absent: the first one,
+   * which cut text out of articles and read no lists or tables. Such a post is looked at once more
+   * (ingest/archive-look.server.ts).
+   */
+  textReader?: number;
+  /** When the archive was looked through and this post judged worth reading again, or not. Once. */
+  archiveLook?: {
+    at: string;
+    found: "article" | "figure" | "nothing" | "restored";
+    /** The pipeline version it was judged under: the stale sweep leaves it alone until the next one. */
+    version: string;
+    /** The text the article's present one replaced, so the owner can put it back. */
+    before?: string;
+  };
+  /** Times its article could not be fetched for that look; it is judged without after a few. */
+  archiveTries?: number;
   /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
   provenance?: DispatchProvenance;
   /** Forward capture declaration written at scheduled collection time. */

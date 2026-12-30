@@ -107,6 +107,7 @@ export async function identityLoopSetup(
           .filter((p) => ids.includes(p.id))
           .map((p) => ({ ...p, created_at: new Date(opts.at) })),
       postsFiledUnder: async (droneId) => opts.filed?.[droneId] ?? [],
+      postsNeverLookedAt: async () => [],
       recordUsage: async () => {},
       postsMentioning: async (name: string) => {
         read.push(name);

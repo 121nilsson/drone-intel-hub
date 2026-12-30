@@ -15,6 +15,7 @@ export const nullVerificationRepo: VerificationRepo = {
   postTexts: noDatabase,
   postsMentioning: noDatabase,
   postsFiledUnder: noDatabase,
+  postsNeverLookedAt: noDatabase,
   askedClaimIds: noDatabase,
   recordControl: noDatabase,
   // verifierControlsStatus: no database means an empty record.

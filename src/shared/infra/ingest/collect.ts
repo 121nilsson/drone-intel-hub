@@ -13,6 +13,7 @@ import {
   type RuntimeEnvironment,
 } from "@/entities/dispatch/types";
 import { isMediaLed } from "@/entities/dispatch/post-text";
+import { TEXT_READER } from "@/shared/infra/sources/content-filters";
 import type { FetchedPost } from "@/shared/infra/sources/source-fetch.functions";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { CollectReport } from "@/shared/infra/ingest/ingest-reports";
@@ -187,6 +188,7 @@ export async function collectSource(
           ...mediaFields,
           ...linkFields,
           ...(isMediaLed(p.text, ownImages) ? { mediaLed: true } : {}),
+          textReader: TEXT_READER,
           provenance: dispatchProvenanceFor(
             p,
             hashExecution,

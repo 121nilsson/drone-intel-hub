@@ -68,6 +68,8 @@ export interface VerificationPosts {
   postsMentioning(term: string, limit: number): Promise<VerificationPostRow[]>;
   /** The newest posts with text that are filed under this entry, at most `limit`. */
   postsFiledUnder(droneId: string, limit: number): Promise<VerificationPostRow[]>;
+  /** The newest processed posts an earlier article reader collected and no second look has marked. */
+  postsNeverLookedAt(limit: number): Promise<string[]>;
 }
 
 /** One control the second reader answered (migrations/025, kind from 032). */

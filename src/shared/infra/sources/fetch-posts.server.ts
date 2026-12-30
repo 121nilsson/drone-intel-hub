@@ -45,6 +45,7 @@ import { originEvidence } from "@/shared/infra/identity/origin-evidence";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { requeueStaleWhenClear, staleStanding } from "@/shared/infra/evaluation/reread-hold.server";
 import { rereadBands } from "@/shared/infra/ingest/bands-reread.server";
+import { lookAtArchive } from "@/shared/infra/ingest/archive-look.server";
 import { rereadDegraded } from "@/shared/infra/ingest/degraded-reread.server";
 import { serverServices } from "../server-services.server";
 import { serverExtraction, serverModelConfig } from "../ingest/server-extraction.server";
@@ -178,14 +179,10 @@ export async function fetchAllSources(
 
   // Article bodies need a DOM, so the extractor is server-only and injected into the shared
   // transport. Imported once per run, not once per source.
-  // Also import content filters for post-processing
   const article =
     process.env["FETCH_ARTICLE_BODIES"] !== "0"
       ? (await import("../article.server")).extractArticle
       : undefined;
-
-  // Content filters for reducing noise in extracted text
-  const { filterGeneralContent, getFilterForPlatform } = await import("./content-filters");
 
   // Collected in parallel lanes rather than one source at a time: ~79 hosts fetched sequentially
   // paid the sum of every latency, which ran to minutes before stage 2 even began. Same-host
@@ -421,6 +418,26 @@ export async function fetchAllSources(
     if (reread.requeued)
       console.log(`[sources:sync] queued ${reread.requeued} older post(s) for re-analysis`);
     if (reread.held) console.log(`[sources:sync] re-read of older posts held: ${reread.held}`);
+    // And old posts whose figures were lost or never read, from the whole archive. After the sweep: this
+    // brings old posts into the cache the sweep picks from, and it would hand back every one of them.
+    let fromArchive = 0;
+    try {
+      if (useRemote && backend.capabilities.sql && !health.offline)
+        fromArchive = await lookAtArchive(
+          {
+            dispatches,
+            verification: serverServices().verification,
+            drones: catalogueOf(drones),
+            mayRereadStale: async () => (await staleStanding(dispatches.list())).run,
+          },
+          REANALYSIS_BATCH - rereadCount - reread.requeued,
+        );
+    } catch (e) {
+      console.error("[sources:sync] could not look through the archive", e);
+    }
+    rereadCount += fromArchive;
+    if (fromArchive)
+      console.log(`[sources:sync] queued ${fromArchive} old post(s) with a figure that was missed`);
   }
   await recordCatalogDecisions(p.decisions ?? []);
   await recordInjectionSuspects(dispatches);
@@ -649,7 +666,9 @@ export async function fetchAllSources(
     ...(triageLine ? { triage: triageLine } : {}),
     ...(mediaLines.length ? { media: mediaLines.join("; ") } : {}),
     ...(rereadCount
-      ? { reread: `${rereadCount} post(s) read without a model queued to be read again` }
+      ? {
+          reread: `${rereadCount} post(s) queued to be read again: read without a model, or with something a reading missed`,
+        }
       : {}),
     // Backlog is reported whenever there is any, not only on failure - otherwise a queue that
     // is quietly growing looks identical to a healthy one.

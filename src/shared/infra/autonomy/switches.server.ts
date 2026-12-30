@@ -250,6 +250,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the sync read a post again when a model it was owed did not answer and the heuristic or the shallow result was kept instead. Such a post is marked when it is filed and handed back to the queue once the queue is clear: at most 25 a run, after 1 hour, then 4, then 16, then 64, and four times in all; a reading in which every model answered takes the mark off and replaces the earlier one. While the providers are out the post waits in the queue and nothing is filed. One ledger event a run that handed something back. Off: nothing is handed back, and a fallback reading stays until the pipeline version changes.",
   },
+  archive_look: {
+    env: "ARCHIVE_LOOK",
+    default: true,
+    description:
+      "Lets the sync look once more at each post collected before 2026-12-30, newest first and without a model, once the queue is clear: at most 60 posts and 20 pages a run. A post goes back to the queue when its article, fetched again, states a measured figure the stored text lacks (the page filter cut a quarter of the text away, and lists and tables were not read), or shows that a stored line with a figure had its middle cut out, or when an older pipeline version read it and the heuristics now read a headline figure in it that its catalogue system lacks. The new reading replaces the earlier one, and the verifier decides as for any post. One ledger event a run that handed something back. Off: no post is looked at, and the archive stays as it was read.",
+  },
   queue_drain: {
     env: "QUEUE_DRAIN",
     default: true,

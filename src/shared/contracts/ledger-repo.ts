@@ -33,6 +33,7 @@ export const LEDGER_UNDO_KINDS: readonly AutonomyEventKind[] = [
   "verifier_path_held",
   "entailment_hold_applied",
   "external_answer_added",
+  "archive_posts_requeued",
   "incidents_read",
   "incidents_put_back",
   "incidents_withdrawn",

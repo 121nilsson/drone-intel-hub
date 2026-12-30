@@ -53,7 +53,12 @@ function failedRecently(d: RawDispatch): boolean {
  * which replaces their earlier contribution (see retractContribution) once the new run succeeds.
  */
 export function requeueStale(dispatches: DispatchRepository, limit: number): number {
-  const stale = newestFirst(dispatches.list().filter(isStale)).slice(0, limit);
+  // Not a post the look at the archive found nothing in under this version (archive-look.server.ts): the look is
+  // there so that not every old post is read again.
+  const due = (d: RawDispatch) =>
+    isStale(d) &&
+    !(d.archiveLook?.found === "nothing" && d.archiveLook.version === PIPELINE_VERSION);
+  const stale = newestFirst(dispatches.list().filter(due)).slice(0, limit);
   for (const d of stale)
     dispatches.update(d.id, { status: "pending", attempts: 0, error: undefined, reanalyze: true });
   return stale.length;

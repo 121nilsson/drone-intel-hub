@@ -25,8 +25,7 @@ const MAX_CHARS = 50_000;
 /** Below this many paragraphs, the page is a stub or a redirect rather than a report. */
 const MIN_PARAGRAPHS = 2;
 
-// Import content filters for post-processing
-import { filterGeneralContent } from "./sources/content-filters";
+import { articleParagraphs } from "./sources/content-filters";
 
 import { cleanMediaUrl, dedupeMedia, looksDecorative } from "@/entities/media/collect-media";
 import type { FetchedMedia } from "@/entities/media/types";
@@ -45,6 +44,75 @@ function largestSrcset(srcset: string): string | undefined {
     if (!best || weight > best.weight) best = { url: u, weight };
   }
   return best?.url;
+}
+
+const BLOCK =
+  /^(?:br|p|div|section|article|li|ul|ol|dl|dt|dd|h[1-6]|table|tbody|tr|td|th|figure)$/i;
+/** The text under a node, with a space where the page breaks the line: "<li><b>Range</b><p>150 km". */
+function spaced(n: Node): string {
+  if (n.nodeType === 3) return n.textContent ?? "";
+  const inner = [...n.childNodes].map(spaced).join("");
+  return BLOCK.test(n.nodeName) ? ` ${inner} ` : inner;
+}
+const wordsOf = (e: Element): string => spaced(e).replace(/\s+/g, " ").trim();
+
+/** Whether a block is nothing but links: a teaser for another article, a tag, a share button. */
+function onlyLinks(e: Element, text: string): boolean {
+  let linked = 0;
+  for (const a of e.querySelectorAll("a")) linked += wordsOf(a).length;
+  return linked >= text.length * 0.9;
+}
+
+/** A list item without the lists inside it, whose items are blocks of their own. */
+function itemText(li: Element): string {
+  if (!li.querySelector("li")) return wordsOf(li);
+  return [...li.childNodes]
+    .filter((n) => !/^(?:ul|ol)$/i.test(n.nodeName))
+    .map(spaced)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** A table that only places things on the page: a cell with paragraphs of its own, not a value. */
+const placesText = (row: Element): boolean =>
+  !!row.querySelector("tr") ||
+  [...row.children].some((c) => c.querySelectorAll("p,h2,h3,h4,li").length > 1);
+
+/**
+ * The article's blocks in reading order: paragraphs, subheadings, list items and table rows. Only
+ * paragraphs were read before, and a maker states range, weight and endurance in a list or a table:
+ * 65 of 462 measured figures in the articles fetched again on 2026-12-29 stood in one. A row of two
+ * cells is written "- Range: 150 km" and a wider one keeps its cells apart, an empty one as a dash: the
+ * two forms the verifier reads as a specification under the heading above it (`LIST_SPEC_ROW`), and
+ * where a row with several values shows that they are several columns' (`identity.table_columns`).
+ */
+function blocksOf(body: Document): string[] {
+  const out: string[] = [];
+  for (const e of body.querySelectorAll("p,h2,h3,h4,li,tr")) {
+    if (e.localName === "tr") {
+      if (e.querySelector("tr")) continue;
+      if (placesText(e)) {
+        // Its paragraphs come as blocks of their own; a cell without any is read here.
+        for (const c of e.children)
+          if (!c.querySelector("p,h2,h3,h4,li") && wordsOf(c)) out.push(wordsOf(c));
+        continue;
+      }
+      const cells = [...e.children].map(wordsOf);
+      const filled = cells.filter(Boolean);
+      if (filled.length < 2) out.push(...filled);
+      else if (cells.length === 2) out.push(`- ${cells[0]!.replace(/\s*:$/, "")}: ${cells[1]}`);
+      else out.push(`| ${cells.map((c) => c || "–").join(" | ")} |`);
+      continue;
+    }
+    // A layout table that wraps the article holds its paragraphs in one cell: they stay paragraphs.
+    const row = e.closest("tr");
+    if ((row && !placesText(row)) || (e.localName !== "li" && e.closest("li"))) continue;
+    const text = e.localName === "li" ? itemText(e) : wordsOf(e);
+    if (!text || (text.length < 250 && onlyLinks(e, text))) continue;
+    out.push(e.localName === "li" ? `- ${text}` : text);
+  }
+  return out;
 }
 
 /**
@@ -118,18 +186,12 @@ export async function extractArticle(
     // better in the archive and gives the extractor a free signal. It is taken from the source
     // page rather than from Readability's `title`, which is usually `<title>` or og:title and on a
     // news site is more often the site's name than the story's.
-    // Paragraphs come from the markup, not textContent: Readability's text flattens block elements
+    // Blocks come from the markup, not textContent: Readability's text flattens block elements
     // together, and the archive reads better with the original paragraph breaks.
-    const paragraphs = [...body.querySelectorAll("p")].map((p) =>
-      (p.textContent ?? "").replace(/\s+/g, " ").trim(),
-    );
-    const text = [heading, ...paragraphs].filter(Boolean).join("\n\n");
+    // Readability turns an <h1> that differs from the <title> into a subheading: said once is enough.
+    const blocks = blocksOf(body).filter((b) => b !== heading);
+    const text = [heading, ...articleParagraphs(blocks, MIN_CHARS)].filter(Boolean).join("\n\n");
     if (text.length < MIN_CHARS) return null;
-
-    // Apply content filters to remove remaining noise (boilerplate, banners, etc.)
-    const filteredText = filterGeneralContent(text);
-
-    if (filteredText.length < MIN_CHARS) return null;
 
     for (const img of body.querySelectorAll("img")) {
       let src = img.getAttribute("src") ?? "";
@@ -153,7 +215,7 @@ export async function extractArticle(
     }
 
     return {
-      text: filteredText.length > MAX_CHARS ? filteredText.slice(0, MAX_CHARS) : filteredText,
+      text: text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text,
       media: dedupeMedia(media),
       links: [...body.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? ""),
     };

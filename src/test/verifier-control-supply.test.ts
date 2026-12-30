@@ -542,6 +542,7 @@ describe("the hourly job, with a claim that was already an altered control", () 
       postTexts: async (ids) => [post()].filter((p) => ids.includes(p.id)),
       postsMentioning: async () => [],
       postsFiledUnder: async () => [],
+      postsNeverLookedAt: async () => [],
       askedClaimIds: async (v, kind) =>
         controls
           .filter((c) => c.entailmentVersion === v && (!kind || c.kind === kind))
