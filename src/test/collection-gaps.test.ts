@@ -130,6 +130,23 @@ describe("missing figure targets", () => {
     expect(seek(claimed("uncertain", { entailment: undefined as never }))).toBe("speed");
   });
 
+  it("does not wait for a reader whose vote is closed for the rule that holds the figure", () => {
+    const check = { kind: "identity", verdict: "uncertain", applicable: true };
+    const seek = (rule: string) =>
+      search([
+        having("w", {
+          "range.max": [
+            claimed("uncertain", {
+              entailment: undefined as never,
+              verification: { state: "uncertain", checks: [{ ...check, rule }] } as never,
+            }),
+          ],
+        }),
+      ])[0]!.figure;
+    expect(seek("identity.both_named")).toBe("speed");
+    expect(seek("identity.other_named")).toBe("range");
+  });
+
   it("counts the posts of others, not what our own searches stored", () => {
     const stamp = { loop: "gap" as const, target: "t", query: "q", at: ago(1) };
     const drones = [drone("k", "Keeper", []), drone("m", "Merged", [], 3, { mergedInto: "k" })];

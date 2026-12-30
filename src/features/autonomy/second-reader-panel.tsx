@@ -82,7 +82,9 @@ export function SecondReaderPanel() {
           <p>
             Where its injected controls keep false supports (altered figure, wrong system) within 5
             % for the claim&apos;s attribute family and language, a &quot;supported&quot; confirms
-            the claim in consensus. Where its true controls keep false objections within 5 %, a
+            the claim in consensus, except one whose value is no property of the system (an order, a
+            plan, one flight) and, for now, one whose sentence names another system and not this
+            one. Where its true controls keep false objections within 5 %, a
             &quot;contradicted&quot; that quotes the post takes the claim out of the count; the
             claim stays shown. A &quot;not found&quot; never does.
           </p>

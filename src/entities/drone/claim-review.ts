@@ -172,22 +172,41 @@ const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
   "identity.namesake",
 ]);
 
-/** The claim is held by a rule no reader's vote lifts. */
-export const heldForItsFigure = (c: SpecClaim): boolean =>
+/**
+ * Rules about whose figure it is that the reader's vote does not lift yet. Unlike the set above this is a
+ * question the reader was built for, so it reads these claims, its answer is shown, and what it
+ * contradicts leaves the count as elsewhere (`readerObjects`).
+ * `identity.other_named` was a rejection until deterministic-38. Of 50 such claims read blind on 2026-12-29, 6
+ * were another system's, and the reader had supported 3 of 100 controls with the same error
+ * (`named_system` in real-error-controls.ts), which by its upper bound is 7.6 % and over the 5 % a vote
+ * takes. The owner lets the vote through when two things hold (2026-12-30): two readers who do not see
+ * the verdict find at most 5 % another system's among the claims it would confirm, and its record on those
+ * controls is within 5 %. Neither is built: until then the set is fixed. How it is opened, and what must close
+ * it again, is step 3a of docs/plans/figure-context.md.
+ */
+const VOTE_CLOSED: ReadonlySet<string> = new Set<VerifierRule>(["identity.other_named"]);
+
+const heldByOneOf = (c: SpecClaim, rules: ReadonlySet<string>): boolean =>
   !!c.verification?.checks.some(
-    (k) =>
-      k.applicable &&
-      !!k.rule &&
-      ABOUT_THE_FIGURE.has(k.rule) &&
-      effectiveVerdict(k) === "uncertain",
+    (k) => k.applicable && !!k.rule && rules.has(k.rule) && effectiveVerdict(k) === "uncertain",
   );
+
+/** The claim is held by a rule no reader's vote lifts. */
+export const heldForItsFigure = (c: SpecClaim): boolean => heldByOneOf(c, ABOUT_THE_FIGURE);
+
+/** The claim is held by a rule the reader's vote is not let through for yet. */
+export const voteClosed = (c: SpecClaim): boolean => heldByOneOf(c, VOTE_CLOSED);
 
 /**
  * The second reader found the claim in the post and holds a vote where it did (reader-vote.ts).
- * Only a "supported" carries the vote, and not past a rule about the figure itself.
+ * Only a "supported" carries the vote, and not past a rule about the figure itself or one the vote is
+ * closed for.
  */
 export const readerVouches = (c: SpecClaim): boolean =>
-  c.entailment?.vote === true && c.entailment.verdict === "supported" && !heldForItsFigure(c);
+  c.entailment?.vote === true &&
+  c.entailment.verdict === "supported" &&
+  !heldForItsFigure(c) &&
+  !voteClosed(c);
 
 /**
  * The second reader contradicted an uncertain claim, quoting the post, and holds an objection
