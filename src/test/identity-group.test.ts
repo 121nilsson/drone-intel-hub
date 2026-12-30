@@ -6,7 +6,9 @@ import {
   ownerOf,
   virtualEntry,
 } from "@/entities/drone/identity-group";
-import type { Drone, DroneReference, SpecClaim } from "@/entities/drone/types";
+import { aliasFold } from "@/entities/drone/alias-policy";
+import { catalogNames } from "@/entities/drone/catalog-names";
+import type { AliasClaim, Drone, DroneReference, SpecClaim } from "@/entities/drone/types";
 
 const makeDrone = (id: string, over: Partial<Drone> = {}): Drone => ({
   id,
@@ -182,6 +184,97 @@ describe("virtualEntry", () => {
     );
     expect(new Set(view.aliasClaims!.map((c) => c.id)).size).toBe(view.aliasClaims!.length);
     expect(view.aliases).toContain("Alpha Seven");
+  });
+
+  describe("the donor's own name, when a member already holds a claim of it", () => {
+    const waiting = {
+      id: `alias-${aliasFold("Reaper")}`,
+      alias: "Reaper",
+      status: "candidate" as const,
+      firstSeen: "2026-12-03",
+    };
+    const view = (held: Partial<AliasClaim>, on: "k" | "d" = "k") => {
+      const claims = { aliasClaims: [{ ...waiting, ...held }] };
+      const keep = makeDrone("k", { name: "MQ-9 Reaper", ...(on === "k" ? claims : {}) });
+      const other = makeDrone("o", { name: "Predator B", ...(on === "d" ? claims : {}) });
+      return virtualEntry([keep, other, makeDrone("d", { name: "Reaper" })]);
+    };
+
+    it.each<[string, Partial<AliasClaim>, "k" | "d"]>([
+      ["waiting on the keeper", {}, "k"],
+      ["waiting on another donor", {}, "d"],
+      [
+        "set aside because it was the donor's name",
+        {
+          setAside: {
+            at: "2026-12-16",
+            standing: "other_system",
+            reason: "it is the name of Reaper",
+            equivalenceSources: 3,
+          },
+        },
+        "k",
+      ],
+    ])("is a name of the group: %s", (_, held, on) => {
+      const v = view(held, on);
+      expect(v.aliases).toContain("Reaper");
+      expect(v.aliasClaims!.filter((c) => c.id === waiting.id)).toEqual([
+        expect.objectContaining({ alias: "Reaper", status: "verified", kind: "legacy" }),
+      ]);
+      expect(catalogNames(v)).toContain("Reaper");
+    });
+
+    it("stays out when an analyst rejected it", () => {
+      const review = { verdict: "rejected" as const, by: "analyst" as const, at: "2026-12-20" };
+      const v = view({ status: "rejected", review });
+      expect(v.aliases).not.toContain("Reaper");
+      expect(v.aliasClaims!.find((c) => c.id === waiting.id)).toMatchObject({ review });
+    });
+
+    it.each([
+      ["before", ["r", "d"]],
+      ["after", ["d", "r"]],
+    ])("stays out when an analyst rejected it on a member merged %s that one", (_, order) => {
+      const review = { verdict: "rejected" as const, by: "analyst" as const, at: "2026-12-20" };
+      const donors: Record<string, Drone> = {
+        r: makeDrone("r", {
+          name: "Predator B",
+          aliasClaims: [{ ...waiting, status: "rejected", review }],
+        }),
+        d: makeDrone("d", { name: "Reaper" }),
+      };
+      for (const aliasClaims of [[], [waiting]]) {
+        const v = virtualEntry([
+          makeDrone("k", { name: "MQ-9 Reaper", aliasClaims }),
+          ...order.map((id) => donors[id]!),
+        ]);
+        expect(v.aliases).not.toContain("Reaper");
+        expect(v.aliasClaims!.filter((c) => c.id === waiting.id)).toEqual([
+          expect.objectContaining({ review }),
+        ]);
+      }
+    });
+
+    it("keeps the record of a claim that is verified already", () => {
+      const v = view({ status: "verified", source: "Defence Blog" });
+      expect(v.aliasClaims!.find((c) => c.id === waiting.id)).toMatchObject({
+        source: "Defence Blog",
+      });
+    });
+
+    it("is not carried over when it is only a production standard", () => {
+      const named = (name: string) =>
+        virtualEntry([makeDrone("k", { name: "MQ-9A Block 5 Reaper" }), makeDrone("d", { name })])
+          .aliases;
+      expect(named("Block 5")).toEqual([]);
+      expect(named("Reaper Block 5")).toEqual(["Reaper Block 5"]);
+    });
+
+    it("leaves the stored candidate as it was", () => {
+      const keep = makeDrone("k", { name: "MQ-9 Reaper", aliasClaims: [waiting] });
+      virtualEntry([keep, makeDrone("d", { name: "Reaper" })]);
+      expect(keep.aliasClaims).toEqual([waiting]);
+    });
   });
 
   it("drops relations between members, canonicalises the rest, and keeps one claim per target", () => {

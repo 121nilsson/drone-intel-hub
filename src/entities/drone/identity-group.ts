@@ -1,6 +1,6 @@
 import type { AliasClaim, Drone, DroneReference, SpecAttribute, SpecClaim } from "./types";
 import { aliasClaimsFromList, claimsToAliases } from "./alias-claims";
-import { aliasFold } from "./alias-policy";
+import { aliasFold, isProductionStandard } from "./alias-policy";
 import { withActivity } from "./activity";
 import { withReportedEvents } from "./reported-events";
 import { canonicalJsonStringify } from "./claim-fingerprint";
@@ -129,6 +129,13 @@ function unionSpecs(members: readonly Drone[]): SpecAttribute[] {
   return rows;
 }
 
+/**
+ * The aliases of every member, one claim per folded name. A donor's own name is verified: the merge
+ * said it is this system. A candidate a member holds of that name does not stand in its way. "Reaper" waited
+ * as an alias of MQ-9 Reaper because it was another entry's name, and once that entry was merged in the
+ * group did not answer to it. Only an analyst's verdict on the name outranks the merge, on whichever member it was
+ * given (the latest, where there are several), and a bare "Block 5" is no name to carry over. The stored candidate is not touched: a merge taken back leaves it waiting as it was.
+ */
 function unionAliasClaims(members: readonly Drone[]): AliasClaim[] {
   const [head, ...donors] = members as [Drone, ...Drone[]];
   const claims: AliasClaim[] = [
@@ -144,14 +151,23 @@ function unionAliasClaims(members: readonly Drone[]): AliasClaim[] {
     for (const c of d.aliasClaims ?? aliasClaimsFromList(d.aliases, d.name, d.cyrillic)) add(c);
     // The donor's own name is a name the keeper now answers to.
     const fold = aliasFold(d.name);
-    if (fold && d.name.toLowerCase() !== head.name.toLowerCase())
-      add({
-        id: `alias-${fold}`,
-        alias: d.name,
-        status: "verified",
-        kind: "legacy",
-        firstSeen: d.createdAt,
-      });
+    if (!fold || d.name.toLowerCase() === head.name.toLowerCase()) continue;
+    if (isProductionStandard(d.name)) continue;
+    const id = `alias-${fold}`;
+    const ruled = members
+      .flatMap((m) => m.aliasClaims ?? [])
+      .filter((c) => c.id === id && c.review)
+      .sort((a, b) => Date.parse(b.review!.at) - Date.parse(a.review!.at))[0];
+    const own: AliasClaim = ruled ?? {
+      id,
+      alias: d.name,
+      status: "verified",
+      kind: "legacy",
+      firstSeen: d.createdAt,
+    };
+    const i = claims.findIndex((c) => c.id === id);
+    if (i < 0) add(own);
+    else if (ruled || claims[i]!.status !== "verified") claims[i] = own;
   }
   return claims;
 }

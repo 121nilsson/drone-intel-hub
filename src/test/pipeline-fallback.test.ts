@@ -193,6 +193,8 @@ describe("auto-promotion guard", () => {
     expect(notASystemName("unmanned systems battalion", src)).toBe(true);
     expect(notASystemName("Ukrainian Air Assault Forces Command", src)).toBe(true);
     expect(notASystemName("Azov military grouping", src)).toBe(true);
+    expect(notASystemName("Block 5", src)).toBe(true);
+    expect(notASystemName("MQ-9A Block 5", src)).toBe(false);
     expect(notASystemName("Lancet-3", src)).toBe(false);
     expect(notASystemName("Baba Yaga", src)).toBe(false);
   });

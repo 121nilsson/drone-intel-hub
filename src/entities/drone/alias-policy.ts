@@ -83,6 +83,17 @@ export function aliasStem(alias: string): string {
 const VARIANT_PHRASE =
   /^(?:extended|increased|enhanced|long(?:er)?|short|medium)[\s-]+(?:range|endurance)(?:\s+(?:variant|version|model|uav|drone|\([a-z]{1,4}\)))?$/i;
 
+/**
+ * A production standard without the system it is of: "Block 5", "Increment 4". Every maker numbers them, so
+ * alone it names none: 3 of the 12 posts with "Block 5" on 2026-12-30 were about another system, a Falcon 9
+ * among them. "Mk 48" is not one: there the number is the system's name.
+ */
+const PRODUCTION_STANDARD =
+  /^(?:block|batch|tranche|increment|flight|lot|mod|блок)[\s-]*(?:\d+|[ivx]+)[a-z]?(?:[./]\d+)?$/iu;
+
+export const isProductionStandard = (name: string): boolean =>
+  PRODUCTION_STANDARD.test(name.trim());
+
 /** True when the alias is a bare generic class phrase with no distinctive stem. */
 export function isGenericAlias(alias: string): boolean {
   if (VARIANT_PHRASE.test(alias.trim())) return true;

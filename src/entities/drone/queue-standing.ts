@@ -1,5 +1,6 @@
 import { sharePhoto, withinPhotoWindow } from "@/entities/media/phash";
 import { evidenceFrom, NEUTRAL_WEIGHT, outletKey } from "@/entities/source/outlet-record";
+import { isProductionStandard } from "./alias-policy";
 import { designationRelation } from "./designation";
 import { canonicalId, catalogueView, retiredInForce } from "./identity-group";
 import { numeralKey, phoneticKey, trailingNumeral } from "./name-key";
@@ -47,11 +48,12 @@ export const ORGANISATION =
 
 /**
  * True when a name should not be promoted into the catalog without an analyst: it reads as an
- * organisation, or it is the outlet the report came from ("Ukrinform" from "Ukrinform (War)").
+ * organisation, it is the outlet the report came from ("Ukrinform" from "Ukrinform (War)"), or it is a
+ * production standard alone: "Block 5" became an entry on 2026-12-16 and had to be merged into the Reaper it is of.
  * Only auto-promotion is gated; the candidate still goes to the Queue for review.
  */
 export function notASystemName(name: string, source: string): boolean {
-  if (ORGANISATION.test(name)) return true;
+  if (ORGANISATION.test(name) || isProductionStandard(name)) return true;
   const key = phoneticKey(name);
   const outlet = phoneticKey(source.split(" · ")[0]!.replace(/\(.*?\)/g, ""));
   // Short keys would match by accident ("UA" inside "Ukrainska Pravda").
@@ -430,7 +432,8 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
       const due = at(AGE_OUT_MS);
       const why = {
         no_name: "It has no name",
-        not_a_system: "Its name reads as an organisation or as its own outlet",
+        not_a_system:
+          "Its name reads as an organisation, as its own outlet or as a production standard alone",
         unusable_name: "Its name is too short to compare",
         suppressed: "Its name was learned as not a system",
       }[block];

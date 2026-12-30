@@ -1,4 +1,5 @@
 import type { Drone } from "@/entities/drone/types";
+import { aliasFold } from "@/entities/drone/alias-policy";
 import { locateClaim, uniqueSpec } from "@/entities/drone/claim-review";
 import { systemSlug } from "@/entities/drone/name-key";
 import { variantEntry, type SplitClaim } from "@/entities/drone/variant-split";
@@ -29,6 +30,13 @@ export async function splitVariant(
   const parent = members[0];
   const named = members.flatMap((m) => m.aliasClaims ?? []).find((c) => c.id === aliasClaimIds[0]);
   if (!parent || !named) return undefined;
+  // The name of an entry merged into this one: that entry still exists, and a second one is not made.
+  const fold = aliasFold(named.alias);
+  const merged = members.slice(1).find((m) => aliasFold(m.name) === fold);
+  if (merged)
+    throw new Error(
+      `${merged.name} is an entry merged into this one. Unmerge it instead of splitting it out.`,
+    );
   const shown = catalogueOf(d.drones).find((x) => x.id === parent.id) ?? parent;
   if (
     claims.some(

@@ -5,6 +5,7 @@ import {
   aliasStem,
   cleanAliasList,
   isGenericAlias,
+  isProductionStandard,
   pluralIdentities,
 } from "@/entities/drone/alias-policy";
 import { mergeDroneIntelligence } from "@/entities/drone/merge-intelligence";
@@ -295,4 +296,23 @@ describe("resolveSystems ignores generic aliases at match time", () => {
     ).filter((s) => s.matchId === "bars-b3ed");
     expect(hits).toEqual([{ name: "Bars", matchId: "bars-b3ed", matchedVia: "name" }]);
   });
+});
+
+describe("a production standard without its system", () => {
+  it.each([
+    "Block 5",
+    "Block II",
+    "block-70",
+    "Increment 4",
+    "Tranche 1A",
+    "Block 50/52",
+    "Block 5.2",
+    "Flight III",
+    "Mod 2",
+    "Блок 3",
+  ])("is no system's name: %s", (name) => expect(isProductionStandard(name)).toBe(true));
+  it.each(["MQ-9A Block 5", "Rogue 1 Block 2", "Mk 48", "Model 5", "Blockade 5", "Lot", "Reaper"])(
+    "leaves a name alone: %s",
+    (name) => expect(isProductionStandard(name)).toBe(false),
+  );
 });
