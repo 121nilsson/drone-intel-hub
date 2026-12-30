@@ -343,6 +343,8 @@ export async function drawMore(size = AUDIT_BATCH): Promise<{ batchId: string; s
     ).map((c) => byId.get(c.claimId)!);
     // A misread control is a rejected claim whose sentence names another system, with a post to
     // read: the person must say "no" to it, and a "yes" shows the system-versus-variant habit.
+    // Only claims judged before deterministic-38 qualify: 53 of 60 of them were this system's own, so
+    // the sentence naming another is a doubt now, and a batch without them holds altered controls only.
     const misread = drawAuditSample(
       all.filter((d) => d.state === "rejected" && d.identityFailed && d.postText),
       mix.misread,

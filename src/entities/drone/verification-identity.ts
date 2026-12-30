@@ -48,6 +48,21 @@ const SPEC_CONTINUATION =
 /** A bullet or markdown table line carrying a `Key: Value` or `| Key | Value |` pair. */
 const LIST_SPEC_ROW = /^(?:[-*•–—]+\s*[^.!?\n]{1,60}:\s*|\|\s*[^|]+\|\s*[^|]+\|)/u;
 
+/** A column that only says the unit of the value beside it. */
+const UNIT_CELL =
+  /^\s*(?:km|km\/h|m\/s|kg|g|m|cm|mm|ft|in|mi|mph|lbs?|h|hrs?|min|s|kw|w|mach|км|км\/год|км\/ч|м\/с|кг|г|м|см|мм|год|ч|хв|мин|квт)\.?\s*$/iu;
+
+/**
+ * A table row with more than one value: "| range | 1,500 km | 900 km |". The columns are different
+ * systems or versions, and the heading that says which is another row, so no sentence before it can.
+ */
+const severalColumns = (passage: string): boolean =>
+  passage.startsWith("|") &&
+  passage
+    .split("|")
+    .slice(2)
+    .filter((cell) => cell.trim() && !UNIT_CELL.test(cell)).length > 1;
+
 const SPEC_SUBHEADER =
   /^(?:#+\s*)?(?:technical\s+)?(?:specs|specifications|parameters|characteristics|performance|dimensions|data|overview|key\s+specs|технічні\s+характеристики|технические\s+характеристики|характеристики|ттх|параметри|параметры)\s*:?$/u;
 
@@ -672,10 +687,13 @@ function resolveIdentity(
     return {
       check: check({
         kind: "identity",
+        // In doubt, not refused: the other name is as often the target, the maker, what it is compared
+        // with or an ordinary word. Of 60 such claims read on 2026-12-30, 53 were this system's own, and
+        // no wording told the rest apart. The second reader never sees a refused claim.
         rule: "identity.other_named",
-        verdict: "fail",
+        verdict: "uncertain",
         applicable: true,
-        confidence: 0.7,
+        confidence: 0.2,
         detail: `the evidence sentence names ${other.name}, not ${drone.name}`,
         evidence,
         ...sourceId,
@@ -701,6 +719,9 @@ function resolveIdentity(
       blockReasons: [],
     };
 
+  // None of the paths below may vouch for one column of several, whatever stands before the table.
+  const columns = passages.some(severalColumns);
+
   // The sentence names no system. First check a verbatim context anchor carried by the claim: it
   // must occur in the post, name this system and no other, and stand before every passage that
   // carries the quote with nothing between that names another system or shifts the subject.
@@ -710,6 +731,7 @@ function resolveIdentity(
       ? naming(fold(anchorText), drone, catalog, ordinary)
       : undefined;
   if (
+    !columns &&
     anchorNaming?.own &&
     !anchorNaming.other &&
     anchorText &&
@@ -743,7 +765,12 @@ function resolveIdentity(
       ? []
       : found.map((p) => resolveAntecedent(p, drone, catalog, ordinary, sentences));
   const blockReasons = resolutions.flatMap((r) => (!r.resolved ? [r.reason] : []));
-  if (found.length && resolutions.length === found.length && resolutions.every((r) => r.resolved)) {
+  if (
+    !columns &&
+    found.length &&
+    resolutions.length === found.length &&
+    resolutions.every((r) => r.resolved)
+  ) {
     const resolved = resolutions as Extract<AntecedentResult, { resolved: true }>[];
     const maxSteps = Math.max(...resolved.map((r) => r.steps));
     const deepest = resolved.find((r) => r.steps === maxSteps) ?? resolved[0]!;
@@ -795,7 +822,7 @@ function resolveIdentity(
   // about 95 of 100 stored claims it passed were right, but it also passed most constructed posts
   // where the text had moved on to something uncatalogued, and two narrower versions still did.
   const postOpen = post.own && !post.other && !blocked && !competitorAnchor;
-  const mayPost = postOpen && semantic !== "cost.unit" && found.length > 0;
+  const mayPost = postOpen && !columns && semantic !== "cost.unit" && found.length > 0;
   // Why each occurrence of the quote was refused, read only where nothing else has closed the path.
   const refusals =
     mayPost && sentences
@@ -821,7 +848,8 @@ function resolveIdentity(
     };
 
   // Still uncertain, never a pass. Several reasons can hold at once; the first of these that holds
-  // names the rule, and a test pins the order. Reasons 1 and 2 come first because they are about
+  // names the rule, and a test pins the order. `table_columns` (the quote is a table row with several
+  // values) stands between 3 and 4. Reasons 1 and 2 come first because they are about
   // this claim's own context; 3 to 7 follow the order in which the post path tests its conditions
   // above:
   //  1. `blocked_by_other`: the antecedent walk met another system.
@@ -847,13 +875,15 @@ function resolveIdentity(
         ? "identity.post_names_other"
         : !post.own
           ? "identity.no_name"
-          : semantic === "cost.unit"
-            ? "identity.price"
-            : !found.length
-              ? "identity.quote_not_located"
-              : refusals.includes("subject_shift")
-                ? "identity.subject_shift"
-                : "identity.post_names_this";
+          : columns
+            ? "identity.table_columns"
+            : semantic === "cost.unit"
+              ? "identity.price"
+              : !found.length
+                ? "identity.quote_not_located"
+                : refusals.includes("subject_shift")
+                  ? "identity.subject_shift"
+                  : "identity.post_names_this";
   const blockedDetail = blocked
     ? blocked.steps === 1
       ? `the evidence sentence names no system; the sentence before it names ${
@@ -872,14 +902,16 @@ function resolveIdentity(
       confidence: post.own ? 0.5 : 0.2,
       detail:
         blockedDetail ??
-        // These three used to read as "names this one" or "names no system" and now say why.
+        // The first three used to read as "names this one" or "names no system" and now say why.
         (rule === "identity.competitor_anchor"
           ? `the evidence sentence names no system; its context anchor names ${anchorNaming!.other!.name}`
           : rule === "identity.price"
             ? "the evidence sentence names no system; a price is not taken from the post as a whole"
             : rule === "identity.subject_shift"
               ? "the evidence sentence names no system; another subject comes in before the figure"
-              : undefined) ??
+              : rule === "identity.table_columns"
+                ? "the figure stands in a table row with several values, one for each column"
+                : undefined) ??
         (post.own
           ? "the evidence sentence names no system; the post names this one"
           : post.other

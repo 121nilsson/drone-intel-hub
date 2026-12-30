@@ -57,6 +57,8 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
   if (check.kind === "identity") {
     if (check.held) return "the way it was matched to this system is on hold";
     switch (check.rule) {
+      case "identity.table_columns":
+        return "it stands in a table with several columns, and the row does not say whose it is";
       case "identity.no_name":
       case "identity.quote_not_located":
       case "identity.post_names_this":
@@ -85,7 +87,10 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
     case "image_text":
       return "read from an image by a model";
     case "attribute_words":
-      if (check.rule === "attribute_words.plan") return "the report describes a plan";
+      if (check.rule === "attribute_words.plan" || check.rule === "attribute_words.planned_figure")
+        return "the report describes a plan";
+      if (check.rule === "attribute_words.programme_money")
+        return "the money is a programme's, not one unit's price";
       if (check.rule === "attribute_words.one_flight") return "the report describes one flight";
       if (check.rule === "attribute_words.no_figure") return "the report gives no figure";
       if (check.rule === "attribute_words.traded_count")

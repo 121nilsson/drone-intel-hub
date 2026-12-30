@@ -12,7 +12,7 @@ import type { SpecAttribute, SpecClaim } from "./types";
  * comes from a person or from the check's own past verdicts:
  *
  *  - checks: the set-aside report fails one of the deterministic checks (its quote is not in the
- *    post, its unit or bounds fail, the sentence names another system);
+ *    post, its unit or bounds fail);
  *  - reader: the second reader (or the challenger) contradicted it with an earned objection;
  *  - confirmed: the picked report is confirmed (a passed verification, an earned reader vote, an
  *    applied unit correction) and the set-aside one is not;

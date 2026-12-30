@@ -92,9 +92,9 @@ describe("a shorter system named only inside this system's own longer name is no
     expect(c.verdict).toBe("uncertain");
   });
 
-  it("still fails a sentence that names an unrelated system", () => {
+  it("still doubts a sentence that names an unrelated system", () => {
     const c = identity("The Lancet has a range of 40 km.", "Viper Shield", ["VIPER", "Lancet"]);
-    expect(c.verdict).toBe("fail");
+    expect(c).toMatchObject({ verdict: "uncertain", rule: "identity.other_named" });
   });
 
   it("moves the verifier version so the catalogue is re-judged", () => {

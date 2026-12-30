@@ -150,7 +150,7 @@ describe("verifyClaim", () => {
     expect(check(v, "bounds")).toMatchObject({ verdict: "pass" });
   });
 
-  it("fails identity when the evidence names another catalog system", () => {
+  it("doubts identity when the evidence names another catalog system and not this one", () => {
     const claim = point(50, "km", "a", {
       evidence: "The Lancet loitering munition has a 50 km range.",
     });
@@ -165,8 +165,13 @@ describe("verifyClaim", () => {
       catalog: [held, other],
       at: AT,
     });
-    expect(check(v, "identity")).toMatchObject({ verdict: "fail" });
+    // The second reader decides: such a name is as often the target or the maker (deterministic-38).
+    expect(check(v, "identity")).toMatchObject({
+      verdict: "uncertain",
+      rule: "identity.other_named",
+    });
     expect(check(v, "identity")?.detail).toContain("Lancet");
+    expect(v.state).toBe("uncertain");
   });
 
   it("recognises the system through an alias", () => {
@@ -185,8 +190,11 @@ describe("verifyClaim", () => {
     const text = "Shahed-136 strikes continued overnight. Lancet-3 has a range of 40 km.";
     const v = verdict({ drone: held, spec: s, claim, text, catalog: [held, lancet], at: AT });
     // The post names Shahed-136, but the sentence carrying the figure is about Lancet-3.
-    expect(check(v, "identity")).toMatchObject({ verdict: "fail" });
-    expect(v.state).toBe("rejected");
+    expect(check(v, "identity")).toMatchObject({
+      verdict: "uncertain",
+      rule: "identity.other_named",
+    });
+    expect(v.state).toBe("uncertain");
   });
 
   it("passes at low confidence when the sentence names no system and the post names only this one", () => {
@@ -424,7 +432,10 @@ describe("verifyClaim", () => {
     const g5 = drone("g5", "Geran-5", []);
     const text = "Geran-5 reaches 1,000 km.";
     const v = verdict({ drone: g2, spec: s, claim, text, catalog: [g2, g5], at: AT });
-    expect(check(v, "identity")).toMatchObject({ verdict: "fail" });
+    expect(check(v, "identity")).toMatchObject({
+      verdict: "uncertain",
+      rule: "identity.other_named",
+    });
   });
 
   it("recognises the system in another script", () => {

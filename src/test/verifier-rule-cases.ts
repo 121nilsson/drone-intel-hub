@@ -241,6 +241,13 @@ export const HAND_CASES: HandCase[] = [
 
   // identity
   {
+    rule: "identity.table_columns",
+    input: around(
+      "The Shahed-136 is the older of the two.\n\n| Range | 40 km | 900 km |",
+      "| Range | 40 km | 900 km |",
+    ),
+  },
+  {
     rule: "identity.post_names_this",
     input: around(
       "It has a range of 40 km. Crews know the Shahed-136.",
@@ -443,6 +450,30 @@ export const HAND_CASES: HandCase[] = [
       spec("range", "km", [], "range"),
       claim({ value: "40 km", raw: "40 km", evidence: "The Shahed-136 flew 40 km on Monday." }),
       "The Shahed-136 flew 40 km on Monday.",
+    ),
+  },
+  {
+    rule: "attribute_words.planned_figure",
+    input: input(
+      spec("range", "km", [], "range"),
+      claim({
+        value: "400 km",
+        raw: "400 km",
+        evidence: "The Shahed-136 has a planned range of 400 km.",
+      }),
+      "The Shahed-136 has a planned range of 400 km.",
+    ),
+  },
+  {
+    rule: "attribute_words.programme_money",
+    input: input(
+      spec("unit_cost", "USD", [], "unit_cost"),
+      claim({
+        value: "$1.5 billion",
+        raw: "$1.5 billion",
+        evidence: "The Shahed-136 has brought in $1.5 billion.",
+      }),
+      "The Shahed-136 has brought in $1.5 billion.",
     ),
   },
   {

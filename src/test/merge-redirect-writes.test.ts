@@ -170,6 +170,6 @@ describe("writes in a merge group stay on the stored documents", () => {
       [keeper, donor],
       "2026-03-01T00:00:00.000Z",
     );
-    expect(alone.verdict).toBe("fail");
+    expect(alone).toMatchObject({ verdict: "uncertain", rule: "identity.other_named" });
   });
 });

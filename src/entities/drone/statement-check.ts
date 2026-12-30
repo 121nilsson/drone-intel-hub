@@ -64,6 +64,88 @@ const ONE_FLIGHT =
 const CAPABILITY =
   /(?<!\p{L})(?:can|could|capable|able to|up to|maximum|max|range of|endurance of|здатн\p{L}*|способн\p{L}*|мож(?:е|уть|ет)|могут|максимальн\p{L}*|до(?=\s*\d))(?!\p{L})/iu;
 
+/**
+ * A record: "set a world record", "встановивши рекорд". Judged whatever capability word stands beside
+ * it, and anywhere in the sentence: "reached a maximum of 400 km/h, a new record" is one flight.
+ */
+const RECORD = new RegExp(
+  String.raw`(?<!\p{L})(?:${[
+    String.raw`(?:world|speed|endurance|distance|national|new)\s(?:\p{L}{1,20}\s){0,3}records?|рекорд(?!смен)\p{L}*`,
+    String.raw`set (?:an?|the)\s(?:\p{L}{1,20}\s){0,4}records?`,
+    String.raw`record (?:flight|run|attempt)|record-(?:breaking|setting)|officially recorded flights?`,
+  ].join("|")})(?!\p{L})`,
+  "iu",
+);
+/** How a feat was measured, read in the figure's own clause: "a two-way speed of 727 km/h". */
+const FEAT =
+  /(?<!\p{L})(?:ferry|two-way|one-way run|(?<!(?:maximum|max|top) )ground speed)(?!\p{L})/iu;
+/**
+ * One flight told, for any figure of flying and in the figure's own clause: "then flew 875 miles
+ * nonstop at 19,000 feet". Not "which first flew in 2014" or "flown by two operators".
+ */
+const FLOWN =
+  /(?<!\p{L})(?:(?<!first )(?:flew|flown)(?! (?:by|in \d{4}))|cross-country|non-?stop|(?:completed|completing)\s(?:[\p{L}\d.,#&;’'-]{1,20}\s){0,6}flight|подола(?:в|ла|ло|ли)|преодолел\p{L}*)(?!\p{L})/iu;
+/** Where one clause ends and the next begins; not the comma or the point inside a number. */
+const CLAUSE_END = /[;!?]\s|[.,](?!\d)|\s(?:and|but|while|which|та|і|й|и|а|але|но)\s/giu;
+
+/** A clause that goes on with the flight before it: "…, taking 3 hours and 10 minutes and reaching 358 mph". */
+const GOES_ON =
+  /^[\s,;]*(?:(?:and|та|і|й|и)\s+)?(?:\d|(?:reach(?:ed|ing)|taking|climb(?:ed|ing)|hitting|досяг\p{L}*|розігна\p{L}*|достиг\p{L}*|разогна\p{L}*)(?!\p{L}))/iu;
+
+/** The clause around each place the figure stands, with the ones before it that it goes on from. */
+function clausesOf(digits: string, passage: string): string[] {
+  const ends = [...passage.matchAll(CLAUSE_END)].map((m) => m.index);
+  const figure = new RegExp(`(?<![\\d.,])${digits.replace(/[.,]/g, "[.,]")}(?!\\d|[.,]\\d)`, "gu");
+  return [...passage.matchAll(figure)].slice(0, 20).map((m) => {
+    const end = ends.find((e) => e > m.index) ?? passage.length;
+    const starts = [0, ...ends.filter((e) => e < m.index)];
+    while (starts.length > 1 && GOES_ON.test(passage.slice(starts.at(-1), end))) starts.pop();
+    return passage.slice(starts.at(-1), end);
+  });
+}
+
+const PROPERTY =
+  /(?<!\p{L})(?:range|endurance|дальн\p{L}*|дальніст\p{L}*|запас (?:ходу|хода)|автономн\p{L}*)(?!\p{L})/iu;
+const FLYING_KEY = /range|endurance|speed|altitude|ceiling/;
+/** Keys that ask for something else than how the system flies, or for the feat itself. */
+const NOT_FLYING_KEY =
+  /target|intercept|detect|engage|min|landing|record|test|demo|wind|environment|ferry|ground_speed/;
+
+/**
+ * A plan's words before the figure, in its own clause: "a planned range of 400 km", "selected to develop
+ * a 500 kW laser", "will increase the range to 80 km". Of "from 20 to 30 km" the first is what it does
+ * today (TODAY). Narrower than PLAN, which reads the whole
+ * sentence and is as often about something else in it, so a reader's vote lifts that one and not this.
+ */
+const PLANNED_FIGURE = new RegExp(
+  String.raw`(?<!\p{L})(?:${[
+    String.raw`(?<!as )planned(?! for)(?: (?:maximum|max|top|operational))?(?: (?:range|speed|payload|endurance|length|weight|altitude|capacity)(?: of)?)?`,
+    String.raw`(?:is|are) planned (?:at|to)|selected to (?:develop|build|design)`,
+    String.raw`should (?:be(?! noted)|have|weigh|carry|reach|fly)|aims? to(?! (?:field|buy|acquire|procure|order|deliver|supply|produce)(?!\p{L}))|aimed to`,
+    String.raw`will (?:increase|extend|raise)|would (?:extend|increase|allow)`,
+    String.raw`is expected to (?:have|reach|cost|weigh|carry)|requirement (?:is|of)|(?:goal|objective) (?:is|of)`,
+  ].join(
+    "|",
+  )})(?!\p{L})(?:(?!\s(?:and|but|while|which|та|і|й|и|а|але|но)\s)(?:[^.,;:]|[.,](?=\d))){0,110}$`,
+  "iu",
+);
+
+const TODAY = /(?<!\p{L})(?:from|від|з|от)\s(?:(?:about|around|roughly|близько|около)\s)?$/iu;
+
+/** A billion or more, in figures or in words. */
+const BILLION =
+  /(?<!\p{L})(?:billions?|bn|млрд|мільярд\p{L}*|миллиард\p{L}*)(?!\p{L})|\d\s?b(?![\p{L}\d])/iu;
+/** One thing named as what the billion buys: a battery, a ship or an aircraft can cost it. */
+const BIG_THING = String.raw`(?:batter(?:y|ies)|systems?|units?|ships?|submarines?|frigates?|destroyers?|carriers?|aircraft|батаре\p{L}*|комплекс\p{L}*|фрегат\p{L}*|корабл\p{L}*|есмин\p{L}*|эсмин\p{L}*)`;
+const ONE_OF_IT = new RegExp(
+  String.raw`(?<!\p{L})(?:${[
+    String.raw`(?:one|a single|per|each|every|один|одн\p{L}{1,4}|кожн\p{L}{1,4}|кажд\p{L}{1,4})\s(?:[\p{L}\d-]{1,20}\s){0,4}${BIG_THING}`,
+    String.raw`(?<!(?:for|of|on|to) )(?:an?|the)\s(?:(?!(?:for|of|program(?:me)?|project|contract|order|deal)\s)[\p{L}\d-]{1,20}\s){0,4}${BIG_THING}\s(?:costs?|is priced)`,
+    String.raw`(?:unit|per-unit) (?:cost|price)`,
+  ].join("|")})(?!\p{L})`,
+  "iu",
+);
+
 /** Satellite navigation named as what is missing, jammed or not needed. */
 const WITHOUT_GNSS =
   /(?<!\p{L})(?:gps|gnss|satellite navigation|satellite)[- ]?(?:denied|free|independent|jamm\p{L}+|contested|degraded|spoof\p{L}+|alternative)|(?<!\p{L})(?:without|no|not|loss of|lose|losing|lost|absence of|instead of|replac\p{L}+|jam(?:s|med|ming)?|independent of|deny\p{L}*|denied|relian(?:ce|t) on)(?:\s+[\p{L}-]+){0,3}\s+(?:gps|gnss|satellite)|(?<!\p{L})(?:без|відсутн\p{L}*|отсутств\p{L}*|глуш\p{L}*|придушен\p{L}*|подавлен\p{L}*|втрат\p{L}*|потер\p{L}*)(?:\s+[\p{L}-]+){0,4}\s+(?:gps|gnss|супутник\p{L}*|спутник\p{L}*)/iu;
@@ -399,6 +481,30 @@ export function statementVerdict(
   const numeric = Boolean(expectedUnit(spec)) || /price|cost|budget/.test(key);
   if (numeric && latinOnly(value) && !/\d/.test(value) && !NUMBER_WORD.test(value))
     return uncertain("attribute_words.no_figure", "the value has no figure in it");
+  const digits = figureDigits(value);
+  const places = digits ? placesOf(digits, passage) : [];
+  if (
+    places.length > 0 &&
+    places.every((p) => PLANNED_FIGURE.test(p.slice(-140)) && !TODAY.test(p))
+  )
+    return uncertain(
+      "attribute_words.planned_figure",
+      "the words before the figure state a plan or a target, not what the system does",
+    );
+  if (FLYING_KEY.test(key) && !NOT_FLYING_KEY.test(key)) {
+    const clauses = digits ? clausesOf(digits, passage) : [];
+    const told = (words: RegExp) =>
+      clauses.length > 0 && clauses.every((c) => words.test(c)) ? words.exec(clauses[0]!) : null;
+    const event =
+      RECORD.exec(passage.split(/;\s/).find((p) => !!digits && p.includes(digits)) ?? passage) ??
+      told(FEAT) ??
+      (CAPABILITY.test(passage) ? null : told(FLOWN));
+    if (event)
+      return uncertain(
+        "attribute_words.one_flight",
+        `the figure is one flight's ("${event[0].trim()}"), not what the system can do`,
+      );
+  }
   const plan = PLAN.exec(passage);
   if (plan && /\d|\p{L}/u.test(value))
     return uncertain(
@@ -421,6 +527,15 @@ export function statementVerdict(
       );
   }
 
+  if (
+    /^(?:unit_)?(?:cost|price)$/.test(key) &&
+    (BILLION.test(value) || (!!digits && magnitude(digits) >= 1e9)) &&
+    !ONE_OF_IT.test(passage)
+  )
+    return uncertain(
+      "attribute_words.programme_money",
+      "a billion or more is a programme's or an order's money, not one unit's price",
+    );
   if (/^(?:unit_)?(?:cost|price)|(?:cost|price)$/.test(key) && !/program|total/.test(key)) {
     const deal = DEAL.exec(passage);
     if (deal && !PER_UNIT.test(passage))
@@ -444,7 +559,12 @@ export function statementVerdict(
   }
   if (/^(?:max_|maximum_|operational_|flight_)?(?:range|endurance)(?:_max)?$/.test(key)) {
     const flown = ONE_FLIGHT.exec(passage);
-    if (flown && !CAPABILITY.test(passage))
+    // "It got past the air defence, its range is 30 km": the figure's own clause names the property.
+    const stated =
+      !!digits &&
+      clausesOf(digits, passage).every((c) => PROPERTY.test(c) && !ONE_FLIGHT.test(c)) &&
+      places.length > 0;
+    if (flown && !stated && !CAPABILITY.test(passage))
       return uncertain(
         "attribute_words.one_flight",
         `the figure is one flight's ("${flown[0].trim()}"), not what the system can do`,
